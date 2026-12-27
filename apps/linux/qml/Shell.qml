@@ -78,6 +78,10 @@ FocusScope {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => people.undo(undo))
     }
 
+    function tellOfTrip(text, undo) {
+        message.show(text, "", qsTr("Undo"), undo)
+    }
+
     function tellEdited(text, undo) {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoEdits(undo))
     }
@@ -521,6 +525,7 @@ FocusScope {
             onBack: pages.pop()
             onOpened: (scope, id, title) => root.open(scope, id, title)
             onTold: (text, undo) => root.tell(text, undo)
+            onToldOfTrip: (text, undo) => root.tellOfTrip(text, undo)
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
@@ -549,7 +554,18 @@ FocusScope {
         CollectionsPage {
             onBack: pages.pop()
             onPlacesRequested: root.show(root.destinations.findIndex(destination => destination.page === placesPage))
+            onTripsRequested: pages.push(tripsPage, { backTitle: title })
             onOpened: (scope, id, title) => root.open(scope, id, title)
+            onToldOfTrip: (text, undo) => root.tellOfTrip(text, undo)
+        }
+    }
+
+    Component {
+        id: tripsPage
+        TripsPage {
+            onBack: pages.pop()
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+            onToldOfTrip: (text, undo) => root.tellOfTrip(text, undo)
         }
     }
 

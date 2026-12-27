@@ -101,8 +101,7 @@ fn shown(connection: &Connection, pin: ServerPin) -> rusqlite::Result<Option<Pin
         ServerPin::Collection { collection } => Pin::Collection(collection),
         ServerPin::Album { album_id } => Pin::Album(album_id.to_string()),
         ServerPin::Person { person_id } => Pin::Person(person_id.to_string()),
-        // Trips are not told apart here yet.
-        ServerPin::Trip { .. } => return Ok(None),
+        ServerPin::Trip { trip_id } => Pin::Trip(trip_id.to_string()),
         ServerPin::Place { place_id } => {
             let city = connection
                 .prepare_cached("SELECT city FROM assets WHERE place_id = ?1 AND city IS NOT NULL LIMIT 1")?
@@ -122,6 +121,7 @@ fn named(connection: &Connection, pin: &Pin) -> Result<Vec<ServerPin>> {
         Pin::Collection(collection) => ServerPin::Collection { collection: *collection },
         Pin::Album(id) => ServerPin::Album { album_id: elea_id(id)? },
         Pin::Person(id) => ServerPin::Person { person_id: elea_id(id)? },
+        Pin::Trip(id) => ServerPin::Trip { trip_id: elea_id(id)? },
         Pin::Place(city) => {
             let mut places = connection.prepare_cached(
                 "SELECT place_id FROM assets WHERE city = ?1 AND place_id IS NOT NULL AND is_trashed = 0
@@ -181,7 +181,7 @@ mod tests {
     fn what_is_queued_shows_until_the_server_tells_it_or_refuses_it() {
         let home = Household::new();
         let raw = Pin::Collection(Collection::Raw);
-        tell(&home, &json!([{ "kind": "places" }, { "kind": "trip", "tripId": 1 }]));
+        tell(&home, &json!([{ "kind": "places" }, { "kind": "later", "id": 1 }]));
         assert!(home.store.enqueue_pin(&raw, true).expect("pin"));
         assert!(!home.store.enqueue_pin(&raw, true).expect("pin"), "is there");
         assert!(home.store.enqueue_pin(&Pin::Favorites, true).expect("pin"));

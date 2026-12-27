@@ -20,11 +20,13 @@ mod edits;
 mod frames;
 mod people;
 mod pins;
+mod trips;
 
 pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto};
 pub(crate) use frames::{FACE_COLUMNS, read_place};
 pub(crate) use people::{Answered, Faces, PeopleChange};
 pub(crate) use pins::{ListedPin, PinChange};
+pub(crate) use trips::TripChange;
 
 /// One change to the library, naming assets by their server id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +111,7 @@ pub(crate) enum Change {
     People(PeopleChange),
     Edit(EditChange),
     Pin(PinChange),
+    Trip(TripChange),
 }
 
 /// What a change of an album did, so it can be taken back.
@@ -397,7 +400,8 @@ impl Change {
             | Self::KeyPhoto { .. }
             | Self::People(_)
             | Self::Edit(_)
-            | Self::Pin(_) => false,
+            | Self::Pin(_)
+            | Self::Trip(_) => false,
         }
     }
 
@@ -470,7 +474,8 @@ impl Change {
             | Self::KeyPhoto { .. }
             | Self::People(_)
             | Self::Edit(_)
-            | Self::Pin(_) => None,
+            | Self::Pin(_)
+            | Self::Trip(_) => None,
         }
     }
 
@@ -512,7 +517,8 @@ impl Change {
             | Self::Describe { .. }
             | Self::KeyPhoto { .. }
             | Self::Edit(_)
-            | Self::Pin(_)) => vec![single],
+            | Self::Pin(_)
+            | Self::Trip(_)) => vec![single],
         }
     }
 
@@ -577,6 +583,7 @@ impl Change {
             Self::People(change) => change.command()?,
             Self::Edit(change) => return change.request(id, editing),
             Self::Pin(change) => change.command(),
+            Self::Trip(change) => change.command(),
         };
         Some(Request::Command(CommandRequest { id, command }))
     }
@@ -618,7 +625,8 @@ impl Change {
             | Self::Label { .. }
             | Self::People(_)
             | Self::Edit(_)
-            | Self::Pin(_) => return Err(Error::Unsupported),
+            | Self::Pin(_)
+            | Self::Trip(_) => return Err(Error::Unsupported),
         };
         Ok(sent?)
     }
@@ -679,14 +687,15 @@ impl Change {
                 let sql = "UPDATE online_entries SET is_shown = 0 WHERE asset_id = ?1 AND album_id = ?2";
                 each(transaction, sql, ids, |run, id| run.execute([id, album]))?;
             }
-            // The description lives on the server; details show the pending one meanwhile, and the lists of albums and
-            // pins what is on its way.
+            // The description lives on the server; details show the pending one meanwhile, and the lists of albums,
+            // pins and trips what is on its way.
             Self::Describe { .. }
             | Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
             | Self::AlbumCover { .. }
-            | Self::Pin(_) => {}
+            | Self::Pin(_)
+            | Self::Trip(_) => {}
             Self::Move { ids, shared } => {
                 let kind = if *shared { "shared" } else { "personal" };
                 let library: Option<String> = transaction

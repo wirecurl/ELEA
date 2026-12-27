@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::criteria::{CriteriaAnswer, PreviewAnswer};
 use crate::map::Tile;
+use crate::store::ToldTrip;
 use sync::SyncedPage;
 
 #[cfg(test)]
@@ -46,6 +47,8 @@ pub(crate) mod sync;
 pub(crate) mod testing;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod trip_tests;
 
 /// The codes of errors that come from the server's answer, as the API names them.
 pub(crate) mod code {
@@ -88,6 +91,7 @@ pub(crate) mod code {
     pub const INVALID_CAPTURE_TIME: &str = "invalid_capture_time";
     pub const NO_CAPTURE_TIME: &str = "no_capture_time";
     pub const ALBUM_NOT_FOUND: &str = "album_not_found";
+    pub const TRIP_NOT_FOUND: &str = "trip_not_found";
     pub const ALBUM_FORBIDDEN: &str = "album_forbidden";
     pub const ALBUM_ENTRY_FORBIDDEN: &str = "album_entry_forbidden";
     pub const ALBUM_CHANGE_NOT_FOUND: &str = "album_change_not_found";
@@ -508,6 +512,12 @@ impl Client {
     /// `None` from a server that knows no pins.
     pub async fn pins(&self) -> Result<Option<Vec<Value>>> {
         json_unless_missing(self.send(self.request(Method::GET, "pins")).await).await
+    }
+
+    /// The user's trips in both libraries, hidden ones too, the latest first; `None` from a server that finds none.
+    pub async fn trips(&self) -> Result<Option<Vec<ToldTrip>>> {
+        let request = self.request(Method::GET, "trips").query(&[("scope", TimelineScope::All)]);
+        json_unless_missing(self.send(request).await).await
     }
 
     /// Whom an album is shared with.

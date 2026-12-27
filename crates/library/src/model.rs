@@ -2,8 +2,8 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Collection as PhotoCollection, FacePlace, FoundPart, FoundRow, LinkAccess, MASKS_SINCE, PERSPECTIVE_SINCE,
-    PictureSearch, PlaceNames, TimelineScope,
+    Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess, MASKS_SINCE,
+    PERSPECTIVE_SINCE, PictureSearch, PlaceNames, TimelineScope,
 };
 use serde::Deserialize;
 use serde::de::value::StrDeserializer;
@@ -71,6 +71,8 @@ pub enum Scope {
     Person(String),
     /// Assets taken in a city, as reverse geocoding named it.
     Place(String),
+    /// What was taken on one of the user's trips.
+    Trip(String),
     /// The assets of a memory, in the order of the timeline or the one Immich chose.
     Memory(String),
     /// What the server's search found, best match first; by the [`PhotoSearch::id`].
@@ -90,6 +92,7 @@ pub enum Pin {
     Person(String),
     /// By its city, as in [`Scope::Place`].
     Place(String),
+    Trip(String),
 }
 
 /// The key a collection has on the server.
@@ -418,6 +421,25 @@ pub struct CollectionSummary {
     /// A stack counts once.
     pub count: u32,
     /// Key of the first asset its timeline shows.
+    pub cover: i64,
+}
+
+/// An unbroken run of photos and videos away from home, which the server found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trip {
+    pub id: String,
+    /// What the user called it.
+    pub name: Option<String>,
+    /// The user does not want it listed among the others.
+    pub is_hidden: bool,
+    /// What to call it without a name; `None` when nothing of it has a place any more.
+    pub destination: Option<Destination>,
+    /// Local wall-clock times of the first and the last that was taken on it, as seconds since 1970 read as UTC.
+    pub from: i64,
+    pub to: i64,
+    /// A stack counts once.
+    pub count: u32,
+    /// Key of the newest.
     pub cover: i64,
 }
 

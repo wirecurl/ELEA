@@ -74,10 +74,22 @@ static_assert(int(PhotoLibrary::PinKind::Collection) == int(elea::bridge::PinKin
 static_assert(int(PhotoLibrary::PinKind::Album) == int(elea::bridge::PinKind::Album));
 static_assert(int(PhotoLibrary::PinKind::Person) == int(elea::bridge::PinKind::Person));
 static_assert(int(PhotoLibrary::PinKind::Place) == int(elea::bridge::PinKind::Place));
+static_assert(int(PhotoLibrary::PinKind::Trip) == int(elea::bridge::PinKind::Trip));
 
 elea::bridge::Pin toPin(const QVariantMap &pin)
 {
     return {elea::bridge::PinKind(pin.value(u"kind"_s).toInt()), rust::String(pin.value(u"id"_s).toString().toStdString())};
+}
+
+// Where a trip went, in the language of the app.
+QString destination(const elea::bridge::Trip &trip)
+{
+    if (!trip.place.empty())
+        return toQString(trip.place);
+    QStringList countries;
+    for (const auto &code : trip.countries)
+        countries.append(countryName(toQString(code)));
+    return countries.isEmpty() ? PhotoLibrary::tr("Trip") : QLocale().createSeparatedList(countries);
 }
 
 // The codecs Qt Multimedia decodes here, by the names the Elea server uses; it transcodes anything else.
@@ -224,6 +236,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::SearchUnavailable;
     case ErrorKind::AlbumGone:
         return PhotoLibrary::Problem::AlbumGone;
+    case ErrorKind::TripGone:
+        return PhotoLibrary::Problem::TripGone;
     case ErrorKind::AlbumForbidden:
         return PhotoLibrary::Problem::AlbumForbidden;
     case ErrorKind::AlbumEntryForbidden:
@@ -754,15 +768,19 @@ void PhotoLibrary::readCollections()
     m_readers.start([this] {
         // What was there stays when the store is unreadable.
         std::optional<elea::bridge::Collections> read;
+        std::optional<rust::Vec<elea::bridge::Trip>> trips;
         try {
+            trips = m_bridge->trips(namesInGerman());
             read = m_bridge->collections();
         } catch (const rust::Error &) {
             // The next change reads them again.
         }
-        QMetaObject::invokeMethod(this, [this, read = std::move(read)] {
+        QMetaObject::invokeMethod(this, [this, read = std::move(read), trips = std::move(trips)] {
             m_readingCollections = false;
             if (m_collectionsStale)
                 readCollections();
+            if (trips)
+                setTrips(*trips);
             if (read)
                 setCollections(*read);
         }, Qt::QueuedConnection);
@@ -791,6 +809,31 @@ void PhotoLibrary::setCollections(const elea::bridge::Collections &read)
     m_collectionsComplete = read.complete;
     m_collections = collections;
     emit collectionsChanged();
+}
+
+QVariantList PhotoLibrary::trips() const
+{
+    return m_trips;
+}
+
+void PhotoLibrary::setTrips(const rust::Vec<elea::bridge::Trip> &read)
+{
+    QVariantList trips;
+    for (const auto &trip : read) {
+        const auto day = [](qint64 seconds) { return QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC).date(); };
+        const QString ownName = toQString(trip.name);
+        trips.append(QVariantMap{{u"id"_s, toQString(trip.id)},
+                                 {u"name"_s, ownName.isEmpty() ? destination(trip) : ownName},
+                                 {u"ownName"_s, ownName},
+                                 {u"hidden"_s, trip.hidden},
+                                 {u"days"_s, daySpan(day(trip.from), day(trip.to))},
+                                 {u"count"_s, trip.count},
+                                 {u"cover"_s, imageSource(trip.cover, u"large"_s)}});
+    }
+    if (trips == m_trips)
+        return;
+    m_trips = trips;
+    emit tripsChanged();
 }
 
 QVariantList PhotoLibrary::pins() const
@@ -1009,6 +1052,16 @@ void PhotoLibrary::movePin(const QVariantMap &pin, const QVariantMap &before)
     if (!before.isEmpty())
         next.push_back(toPin(before));
     report(m_bridge->move_pin(toPin(pin), rust::Slice<const elea::bridge::Pin>(next.data(), next.size())));
+}
+
+bool PhotoLibrary::renameTrip(const QString &trip, const QString &name)
+{
+    return report(m_bridge->rename_trip(toRust(trip.toUtf8()), toRust(name.toUtf8())));
+}
+
+bool PhotoLibrary::hideTrip(const QString &trip, bool hidden)
+{
+    return report(m_bridge->hide_trip(toRust(trip.toUtf8()), hidden));
 }
 
 void PhotoLibrary::setAlbumOrder(const QString &albumId, AlbumOrder order)
@@ -1486,6 +1539,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("Smart search is turned off on the server or isn’t ready yet. An admin can check it in the administration of the web app.");
     case Problem::AlbumGone:
         return tr("This album no longer exists, or is no longer shared with you.");
+    case Problem::TripGone:
+        return tr("This trip no longer exists.");
     case Problem::AlbumForbidden:
         return tr("This album belongs to somebody else, who decides what you can do in it.");
     case Problem::AlbumEntryForbidden:

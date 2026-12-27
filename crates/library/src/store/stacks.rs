@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 
 use rusqlite::{CachedStatement, Connection, Row, Rows, ToSql};
 
-use super::{COLUMNS, Store, asset_row, collections, lock, visible};
+use super::{COLUMNS, Store, asset_row, collections, lock, trips, visible};
 use crate::error::Result;
 use crate::model::{AssetRow, LibraryFilter, Scope, StackMember};
 
@@ -298,6 +298,7 @@ fn shown(scope: &Scope, x: &str, now: i64) -> Option<String> {
         Scope::Collection(collection) => format!("{visible} AND {}", collections::fits(*collection, x, now)),
         Scope::Archive => format!("{x}.visibility = 'archive' AND {x}.is_trashed = 0"),
         Scope::Place(_) => format!("{visible} AND {x}.city = :place"),
+        Scope::Trip(_) => format!("{} AND {visible}", trips::taken_on(x)),
         // Immich shows archived photos of a person too; it names them as members, an Elea server by their faces.
         Scope::Person(_) => format!(
             "{x}.is_trashed = 0 AND ({x}.visibility = 'timeline' OR {x}.library_id IS NULL) AND {x}.id IN (
@@ -313,6 +314,7 @@ pub(super) fn parameter(scope: &Scope) -> Option<(&'static str, &str)> {
     match scope {
         Scope::Place(city) => Some((":place", city)),
         Scope::Person(id) => Some((":person", id)),
+        Scope::Trip(id) => Some((":trip", id)),
         _ => None,
     }
 }

@@ -67,6 +67,9 @@ LibraryPage {
     readonly property bool albumFailed: root.albumUnread && !Library.refreshing
                                         && (root.albumProblem ?? Library.Problem.None) !== Library.Problem.None
 
+    // The trip of the page, as in Library.trips; null once it is gone, and on other pages.
+    readonly property var trip: root.scope === Assets.Trip ? Library.trips.find(trip => trip.id === root.scopeId) ?? null : null
+
     readonly property bool canChange: !Library.readOnly
     property bool keepsTrash: Library.keepsTrash
     readonly property bool inTrash: root.scope === Assets.Trash || root.inNotice
@@ -91,7 +94,7 @@ LibraryPage {
     readonly property bool takesOut: root.inAlbum && root.album?.smart !== true
     // Albums, people and searches show what they hold, whichever library it is in.
     readonly property bool libraryFiltered: [Assets.Library, Assets.Favorites, Assets.Collection, Assets.Place,
-                                             Assets.Memory, Assets.Archive, Assets.Trash].includes(root.scope)
+                                             Assets.Trip, Assets.Memory, Assets.Archive, Assets.Trash].includes(root.scope)
     // A reload is when these change, so reading the count ties them to it.
     readonly property bool viewedFavorite: viewer.shown.count > 0 && viewer.shown.isFavorite(viewer.shownIndex)
     readonly property string viewedDate: viewedInfo.undated ? qsTr("No capture time")
@@ -100,6 +103,8 @@ LibraryPage {
     readonly property string viewedPlace: viewer.shown.count > 0 ? viewer.shown.place(viewer.shownIndex) : ""
 
     signal back()
+    // As TripActions tells it.
+    signal toldOfTrip(string text, var undo)
 
     function stepBack(): bool {
         if (root.showingSlides) {
@@ -338,6 +343,10 @@ LibraryPage {
     onPeriodChanged: picked.active = false
     ground: Theme.ground(timelineView.ambientColor)
     onOfPersonChanged: root.readPerson()
+    onTripChanged: {
+        if (root.trip !== null)
+            root.title = root.trip.name
+    }
     onScopeIdChanged: {
         root.albumProblem = undefined
         root.readPerson()
@@ -381,6 +390,11 @@ LibraryPage {
             if (root.inAlbum && root.scopeId === id)
                 root.back()
         }
+    }
+
+    TripActions {
+        id: tripActions
+        onTold: (text, undo) => root.toldOfTrip(text, undo)
     }
 
     CorrectionActions {
@@ -762,6 +776,7 @@ LibraryPage {
                   : root.scope === Assets.Library ? qsTr("No photos yet")
                   : root.inNotice ? qsTr("None of these are in the trash any more")
                   : root.ofPerson && root.person === null ? qsTr("This person is not here")
+                  : root.scope === Assets.Trip ? qsTr("Nothing from this trip")
                   : parent.emptiness === Recognition.Fetching ? qsTr("Not loaded yet")
                   : parent.emptiness === Recognition.Asking ? ""
                   : parent.emptiness === Recognition.SoFar ? qsTr("Nothing found so far")
@@ -789,6 +804,7 @@ LibraryPage {
                                                              : Library.describe(Library.Problem.Offline)
                   : root.inNotice ? qsTr("They were restored or deleted permanently.")
                   : root.ofPerson && root.person === null ? qsTr("They were merged with somebody, or no photo shows them any more.")
+                  : root.scope === Assets.Trip ? qsTr("There are no photos or videos of it in this library.")
                   : root.ofPerson ? qsTr("Photos in the trash or the archive are not shown here.")
                   : root.scope !== Assets.Library ? ""
                   : Library.backend === Library.Backend.Elea ? qsTr("Photos and videos uploaded to %1 appear here.").arg(Application.displayName)
@@ -994,7 +1010,8 @@ LibraryPage {
                     return qsTr("Syncing…")
                 if (Library.problem === Library.Problem.Offline)
                     return qsTr("Offline")
-                const about = root.album?.about.join("  ·  ") ?? ""
+                const about = root.trip !== null ? [root.trip.hidden ? qsTr("Hidden") : "", root.trip.days].filter(part => part !== "").join("  ·  ")
+                                                 : root.album?.about.join("  ·  ") ?? ""
                 if (libraryAssets.count === 0)
                     return about
                 // Out of date order, no month stands for what is in view.
@@ -1350,7 +1367,7 @@ LibraryPage {
             }
             PinButton {
                 objectName: "pinButton"
-                // An album and a person have it in their menu.
+                // An album, a person and a trip have it in their menu.
                 pin: {
                     const kinds = {
                         [Assets.Favorites]: Library.PinKind.Favorites,
@@ -1385,6 +1402,24 @@ LibraryPage {
                     y: personButton.height + 6
                     actions: personActions
                     person: root.person
+                }
+            }
+            IconButton {
+                id: tripButton
+                objectName: "tripButton"
+                height: 36
+                visible: root.trip !== null && !picked.active
+                iconName: "more"
+                tip: qsTr("Actions for %1").arg(root.title)
+                ToolTip.visible: hovered && !tripMenu.visible
+                onClicked: tripMenu.open()
+
+                TripMenu {
+                    id: tripMenu
+                    x: tripButton.width - width
+                    y: tripButton.height + 6
+                    actions: tripActions
+                    trip: root.trip
                 }
             }
             IconButton {

@@ -29,6 +29,7 @@ mod mirror;
 mod people;
 mod pins;
 mod stacks;
+mod trips;
 
 pub(crate) use contents::{Said, show_content};
 pub use edits::{EditStatus, EditSummary};
@@ -36,6 +37,7 @@ pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use entries::{Kept, NOT_SYNCED, SeenAsset};
 pub(crate) use labels::show_keyword;
 pub(crate) use people::FacePicture;
+pub(crate) use trips::ToldTrip;
 
 use stacks::STACK_COLUMNS;
 
@@ -530,6 +532,18 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1 WHERE cursor IS NOT NULL;
 ",
+    r"
+    -- The trips the server found, as JSON in the form of the API and without what is queued.
+    CREATE TABLE trips (list TEXT NOT NULL) STRICT;
+    -- Who was on them from when to when, in local time to the second.
+    CREATE TABLE trip_parts (
+        trip_id TEXT NOT NULL,
+        contributor_id TEXT NOT NULL,
+        first INTEGER NOT NULL,
+        last INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX trip_parts_by_trip ON trip_parts (trip_id);
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -944,8 +958,8 @@ impl Store {
              DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
              DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people;
              DELETE FROM albums; DELETE FROM album_orders; DELETE FROM online_albums; DELETE FROM assets;
-             DELETE FROM presets; DELETE FROM pins; DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
-             DELETE FROM resync_seen;
+             DELETE FROM presets; DELETE FROM pins; DELETE FROM trips; DELETE FROM trip_parts;
+             DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users; DELETE FROM resync_seen;
              UPDATE sync_state SET cursor = NULL, resyncing = 0, tells_collections = NULL, tells_contents = 0,
                 tells_labels = 0, is_complete = 0;",
         )?;
@@ -955,8 +969,12 @@ impl Store {
     /// The assets of a scope in display order, newest first, from the libraries the filter lets through. Albums show
     /// all their assets, in an order of their own. Where the library shows stacks, each comes once.
     pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
-        if let Some(condition) = stacks::condition(scope, LibraryFilter::clause_once, filter, now) {
-            return self.view(scope, &condition);
+        let once = match scope {
+            Scope::Trip(_) => LibraryFilter::clause_once_for_few,
+            _ => LibraryFilter::clause_once,
+        };
+        if let Some(condition) = stacks::condition(scope, once, filter, now) {
+            return view(&lock(&self.reader), scope, &condition);
         }
         let libraries = filter.clause();
         let (sql, parameter): (String, Option<String>) = match scope {
@@ -983,20 +1001,6 @@ impl Store {
             None => statement.query_map([], asset_row)?.collect::<rusqlite::Result<Vec<_>>>()?,
         };
         Ok(rows)
-    }
-
-    /// The assets that meet `condition`, with each stack once.
-    fn view(&self, scope: &Scope, condition: &str) -> Result<Vec<AssetRow>> {
-        let connection = lock(&self.reader);
-        let mut statement = connection.prepare_cached(&view_sql(scope, condition))?;
-        let mut rows = match stacks::parameter(scope) {
-            Some(parameter) => statement.query(&[parameter])?,
-            None => statement.query([])?,
-        };
-        let is_placed = placed(scope).is_some();
-        let time = |row: &rusqlite::Row<'_>| if is_placed { row.get(stacks::NEXT_COLUMN).map(Some) } else { Ok(None) };
-        let assets = stacks::once_each(&mut rows, time)?.into_iter();
-        Ok(assets.map(|(asset, time)| AssetRow { placed_time: time.unwrap_or(asset.local_time), ..asset }).collect())
     }
 
     /// What the server found for `query`, best match first, with a stack as its best match.
@@ -1230,8 +1234,23 @@ fn placed(scope: &Scope) -> Option<&'static str> {
     }
 }
 
+/// The assets that meet `condition`, with each stack once.
+fn view(connection: &Connection, scope: &Scope, condition: &str) -> Result<Vec<AssetRow>> {
+    let mut statement = connection.prepare_cached(&view_sql(scope, condition))?;
+    let mut rows = match stacks::parameter(scope) {
+        Some(parameter) => statement.query(&[parameter])?,
+        None => statement.query([])?,
+    };
+    let is_placed = placed(scope).is_some();
+    let time = |row: &rusqlite::Row<'_>| if is_placed { row.get(stacks::NEXT_COLUMN).map(Some) } else { Ok(None) };
+    let assets = stacks::once_each(&mut rows, time)?.into_iter();
+    Ok(assets.map(|(asset, time)| AssetRow { placed_time: time.unwrap_or(asset.local_time), ..asset }).collect())
+}
+
 fn view_sql(scope: &Scope, condition: &str) -> String {
-    let from = format!("FROM assets a WHERE {condition}");
+    // SQLite would rather go through a whole library than through the days of a trip.
+    let index = if matches!(scope, Scope::Trip(_)) { "INDEXED BY assets_by_local_time" } else { "" };
+    let from = format!("FROM assets a {index} WHERE {condition}");
     match placed(scope) {
         Some(placed) => {
             format!("SELECT {COLUMNS}, {STACK_COLUMNS}, {placed} {from} ORDER BY {placed} DESC, a.key DESC")

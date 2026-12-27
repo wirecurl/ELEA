@@ -30,6 +30,7 @@ mod stay;
 mod store;
 mod sync;
 mod texts;
+mod trips;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -60,8 +61,8 @@ pub use elea_editing::{
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
     Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrushStroke,
-    Collection as PhotoCollection, CollectionProgress, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow, Keyword,
-    LinkAccess, MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch,
+    Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow,
+    Keyword, LinkAccess, MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch,
     PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState, RuleCamera,
     RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
@@ -73,7 +74,8 @@ pub use model::{
     FoundNote, FoundPlace, Household, ImageSize, Invitation, Labels, LibraryFilter, Member, MemoryKind, MemorySummary,
     Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces,
     PhotoSearch, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary,
-    SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, collection_key, collection_with, flags,
+    SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose, collection_key, collection_with,
+    flags,
 };
 
 pub use people::PeopleUndo;
@@ -1180,6 +1182,7 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                         tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client), client.presets())?;
                     inner.fetch_albums(&session).await?;
                     inner.fetch_pins(client, &session).await?;
+                    inner.fetch_trips(client, &session).await?;
                     elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
                     stay.keep(|| inner.keep_presets(asked, &presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);

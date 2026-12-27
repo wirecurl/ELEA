@@ -365,6 +365,7 @@ mod ffi {
         Album,
         Person,
         Place,
+        Trip,
         Memory,
         Search,
         Notice,
@@ -451,6 +452,23 @@ mod ffi {
         cover: i64,
     }
 
+    /// An unbroken run of photos and videos away from home, which the server found.
+    struct Trip {
+        id: String,
+        /// What the user called it; empty if they did not.
+        name: String,
+        hidden: bool,
+        /// The city or region with most of it, or else the codes of its countries; both are empty when nobody knows.
+        place: String,
+        countries: Vec<String>,
+        /// When the first and the last of it was taken, as the local wall clock read as UTC.
+        from: i64,
+        to: i64,
+        count: u32,
+        /// The newest.
+        cover: i64,
+    }
+
     struct FavoritesSummary {
         count: u32,
         /// The newest; meaningless when there are none.
@@ -466,11 +484,12 @@ mod ffi {
         Album,
         Person,
         Place,
+        Trip,
     }
 
     struct Pin {
         kind: PinKind,
-        /// The key of a collection, the id of an album or a person, or the city of a place; empty for the others.
+        /// The key of a collection, the id of an album, a person or a trip, or the city of a place; empty for the others.
         id: String,
     }
 
@@ -1305,6 +1324,7 @@ mod ffi {
         TimedOut,
         SearchUnavailable,
         AlbumGone,
+        TripGone,
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
@@ -1671,6 +1691,12 @@ mod ffi {
         fn collections(self: &Library) -> Result<Collections>;
         /// In the order the user gave them, also those the library shows nothing of.
         fn pins(self: &Library) -> Result<Pins>;
+        /// The trips the library filter shows something of, hidden ones too, the latest first. Takes a moment in a large
+        /// library.
+        fn trips(self: &Library, german: bool) -> Result<Vec<Trip>>;
+        /// Names a trip; an empty name takes the one it has away.
+        fn rename_trip(self: &Library, trip: &str, name: &str) -> Outcome;
+        fn hide_trip(self: &Library, trip: &str, hidden: bool) -> Outcome;
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
         /// Those of every library, whichever the timelines show.
         fn all_people(self: &Library) -> Result<Vec<PersonSummary>>;
@@ -2382,6 +2408,38 @@ impl Library {
     fn pins(&self) -> elea_library::Result<ffi::Pins> {
         let pins = self.0.pins()?;
         Ok(ffi::Pins { offered: pins.is_some(), all: pins.unwrap_or_default().into_iter().map(Into::into).collect() })
+    }
+
+    fn trips(&self, german: bool) -> elea_library::Result<Vec<ffi::Trip>> {
+        let trip = |trip: elea_library::Trip| {
+            let (place, countries) = match trip.destination {
+                Some(elea_library::Destination::City { name, de } | elea_library::Destination::Region { name, de }) => {
+                    (de.filter(|_| german).unwrap_or(name), Vec::new())
+                }
+                Some(elea_library::Destination::Countries { country_codes }) => (String::new(), country_codes),
+                None => (String::new(), Vec::new()),
+            };
+            ffi::Trip {
+                id: trip.id,
+                name: trip.name.unwrap_or_default(),
+                hidden: trip.is_hidden,
+                place,
+                countries,
+                from: trip.from,
+                to: trip.to,
+                count: trip.count,
+                cover: trip.cover,
+            }
+        };
+        Ok(self.0.trips()?.into_iter().map(trip).collect())
+    }
+
+    fn rename_trip(&self, trip: &str, name: &str) -> ffi::Outcome {
+        outcome(self.0.rename_trip(trip, name))
+    }
+
+    fn hide_trip(&self, trip: &str, hidden: bool) -> ffi::Outcome {
+        outcome(self.0.hide_trip(trip, hidden))
     }
 
     fn set_pinned(&self, pin: &ffi::Pin, pinned: bool) -> ffi::Outcome {
@@ -4006,6 +4064,7 @@ impl TryFrom<&ffi::Scope> for elea_library::Scope {
             ffi::ScopeKind::Album => Self::Album(scope.id.clone()),
             ffi::ScopeKind::Person => Self::Person(scope.id.clone()),
             ffi::ScopeKind::Place => Self::Place(scope.id.clone()),
+            ffi::ScopeKind::Trip => Self::Trip(scope.id.clone()),
             ffi::ScopeKind::Memory => Self::Memory(scope.id.clone()),
             ffi::ScopeKind::Search => Self::Search(scope.id.clone()),
             ffi::ScopeKind::Notice => Self::Notice(scope.id.clone()),
@@ -4027,6 +4086,7 @@ impl TryFrom<&ffi::Pin> for elea_library::Pin {
             ffi::PinKind::Album => Self::Album(pin.id.clone()),
             ffi::PinKind::Person => Self::Person(pin.id.clone()),
             ffi::PinKind::Place => Self::Place(pin.id.clone()),
+            ffi::PinKind::Trip => Self::Trip(pin.id.clone()),
             // cxx lets the other side make up a value.
             _ => return Err(elea_library::Error::Unsupported),
         })
@@ -4044,6 +4104,7 @@ impl From<elea_library::Pin> for ffi::Pin {
             elea_library::Pin::Album(id) => (ffi::PinKind::Album, id),
             elea_library::Pin::Person(id) => (ffi::PinKind::Person, id),
             elea_library::Pin::Place(city) => (ffi::PinKind::Place, city),
+            elea_library::Pin::Trip(id) => (ffi::PinKind::Trip, id),
         };
         Self { kind, id }
     }
@@ -4403,6 +4464,7 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,
         elea_library::ErrorKind::SearchUnavailable => ffi::ErrorKind::SearchUnavailable,
         elea_library::ErrorKind::AlbumGone => ffi::ErrorKind::AlbumGone,
+        elea_library::ErrorKind::TripGone => ffi::ErrorKind::TripGone,
         elea_library::ErrorKind::AlbumForbidden => ffi::ErrorKind::AlbumForbidden,
         elea_library::ErrorKind::AlbumEntryForbidden => ffi::ErrorKind::AlbumEntryForbidden,
         elea_library::ErrorKind::SmartAlbum => ffi::ErrorKind::SmartAlbum,

@@ -35,7 +35,7 @@ pub(crate) struct Trait;
 
 impl Trait {
     /// Its contributor took it with a camera.
-    const TAKEN_BY_CONTRIBUTOR: u32 = 1;
+    pub(super) const TAKEN_BY_CONTRIBUTOR: u32 = 1;
     const SELFIE: u32 = 1 << 1;
     const PANORAMA: u32 = 1 << 2;
     const SCREENSHOT: u32 = 1 << 3;

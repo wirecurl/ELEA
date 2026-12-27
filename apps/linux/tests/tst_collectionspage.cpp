@@ -1,3 +1,4 @@
+#include "assets.h"
 #include "photolibrary.h"
 #include "recognition.h"
 
@@ -39,6 +40,21 @@ elea::bridge::Pins pins(const QList<std::pair<PinKind, QString>> &all)
     for (const auto &[kind, id] : all)
         pins.all.push_back({kind, rust::String(id.toStdString())});
     return pins;
+}
+
+// A trip in May 2024 with an id of its number, which nobody named.
+elea::bridge::Trip trip(int number, const QString &place, bool hidden = false)
+{
+    const auto day = [](int day) { return QDateTime(QDate(2024, 5, day), QTime(12, 0), QTimeZone::UTC).toSecsSinceEpoch(); };
+    return {rust::String(std::to_string(number)), {}, hidden, rust::String(place.toStdString()), {}, day(number), day(number + 2), 3, -1};
+}
+
+rust::Vec<elea::bridge::Trip> trips(std::initializer_list<elea::bridge::Trip> all)
+{
+    rust::Vec<elea::bridge::Trip> trips;
+    for (const auto &trip : all)
+        trips.push_back(trip);
+    return trips;
 }
 
 const QStringList kContents{u"documents"_s, u"receipts"_s, u"handwriting"_s, u"illustrations"_s, u"qrCodes"_s};
@@ -247,6 +263,60 @@ private slots:
         press(u"Places"_s);
         QCOMPARE(places.count(), 1);
         QCOMPARE(opened.count(), 0);
+    }
+
+    void showsTheLatestTripsAndLeadsToAllOfThem()
+    {
+        open(u"CollectionsPage { backTitle: 'Albums' }"_s);
+        m_library->setCollections(collections(CollectionsState::Known, {u"raw"_s}));
+        QTRY_COMPARE(captions(), QStringList{u"RAW"_s});
+        QVERIFY2(!texts().contains(u"Trips"_s), "none was found");
+
+        m_library->setTrips(trips({trip(9, u"Oslo"_s), trip(8, u"Nice"_s, true), trip(7, u"Rome"_s), trip(6, u"Bern"_s),
+                                   trip(5, u"Lyon"_s), trip(4, u"Kiel"_s), trip(3, u"Graz"_s), trip(2, u"Riga"_s)}));
+        QTRY_COMPARE(captions(), QStringList({u"Oslo"_s, u"Rome"_s, u"Bern"_s, u"Lyon"_s, u"Kiel"_s, u"Graz"_s, u"RAW"_s}));
+        QSignalSpy opened(m_page.get(), SIGNAL(opened(int, QString, QString)));
+        press(u"Rome"_s);
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(opened.takeFirst(), QVariantList({int(Assets::Scope::Trip), u"7"_s, u"Rome"_s}));
+        QSignalSpy requested(m_page.get(), SIGNAL(tripsRequested()));
+        press(u"Trips"_s);
+        QCOMPARE(requested.count(), 1);
+
+        // From the menu, which offers no pin to a server without any.
+        press(u"Oslo"_s, Qt::RightButton);
+        QTRY_VERIFY(texts().contains(u"Hide trip"_s) && texts().contains(u"Add name…"_s));
+        QVERIFY(!texts().contains(u"Remove own name"_s) && !texts().contains(u"Pin to collections"_s));
+
+        m_library->setPins(pins({{PinKind::Trip, u"2"_s}, {PinKind::Trip, u"8"_s}, {PinKind::Trip, u"gone"_s}}));
+        QTRY_COMPARE(captions().value(0), u"Riga"_s);
+        QCOMPARE(captions().value(1), u"Oslo"_s);
+
+        m_library->setTrips(trips({trip(8, u"Nice"_s, true)}));
+        QTRY_VERIFY(texts().contains(u"All trips are hidden."_s));
+        QVERIFY(texts().contains(u"Trips"_s));
+        QCOMPARE(captions(), QStringList{u"RAW"_s});
+    }
+
+    void listsEveryTripAndTheHiddenOnesOnRequest()
+    {
+        open(u"TripsPage { backTitle: 'Collections' }"_s);
+        QTRY_VERIFY(std::ranges::any_of(texts(), [](const QString &text) { return text.startsWith(u"What you took far"_s); }));
+        auto named = trip(9, u"Oslo"_s);
+        named.name = "Fjords & <b>more</b>";
+        auto two = trip(7, {});
+        two.countries = {rust::String("AT"), rust::String("IT")};
+        m_library->setTrips(trips({named, trip(8, u"Nice"_s, true), two, trip(6, {})}));
+        QTRY_COMPARE(captions(), QStringList({u"Fjords & <b>more</b>"_s, u"Austria and Italy"_s, u"Trip"_s}));
+
+        auto *button = m_page->findChild<QQuickItem *>(u"hiddenButton"_s);
+        QVERIFY(button && button->isVisible());
+        QMetaObject::invokeMethod(button, "click");
+        QTRY_COMPARE(captions(), QStringList({u"Fjords & <b>more</b>"_s, u"Nice"_s, u"Austria and Italy"_s, u"Trip"_s}));
+
+        QSignalSpy back(m_page.get(), SIGNAL(back()));
+        press(u"Collections"_s);
+        QCOMPARE(back.count(), 1);
     }
 
     void movesAndUnpinsFromTheMenu()

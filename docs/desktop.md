@@ -297,11 +297,15 @@ app tells them from its own store, so they are there offline, and an edit that s
   says, with the host set off, and "Open page" there hands exactly the address shown to the browser. The key Return does
   not open it before it was moved to that button. An address Qt would write as another one is shown as text.
 - **Pinned** things stand above the groups, see [Concept](concept.md#collections). The menu of a card pins it, moves it
-  forward or back or takes it away; the pages of what can be pinned have a button, the menus of albums and people an
-  item. Each step waits in the queue on its own and is laid over the list the server last told, so a pin made elsewhere
-  meanwhile stays. The app tells places apart by their city, the server by a number: a pin goes to the place of the
-  latest photo there, and taking it away takes that of every place of the name. The update that brought pins fetches the
-  library once more for these numbers. An older server and Immich offer no pinning.
+  forward or back or takes it away; the pages of what can be pinned have a button, the menus of albums, people and
+  trips an item. Each step waits in the queue on its own and is laid over the list the server last told, so a pin made
+  elsewhere meanwhile stays. The app tells places apart by their city, the server by a number: a pin goes to the place
+  of the latest photo there, and taking it away takes that of every place of the name. The update that brought pins
+  fetches the library once more for these numbers. An older server and Immich offer no pinning.
+- **Trips** (see [Concept](concept.md#trips)) stand between what is pinned and the groups: the latest six, and all of
+  them behind the title, with the hidden ones on request. The server tells only who was on which when; what a trip holds
+  the library finds in its own store, so trips open offline and count what the chosen libraries have. Naming and hiding
+  are in the menu of a card and of the page and wait in the queue like pins.
 
 ## People
 

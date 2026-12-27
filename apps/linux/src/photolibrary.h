@@ -98,8 +98,12 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool recognises READ recognises NOTIFY recognisesChanged)
     // Whether the server has stars and keywords, as far as it has told.
     Q_PROPERTY(bool tellsLabels READ tellsLabels NOTIFY changed)
+    // [{id, name, ownName, hidden, days, count, cover}], the latest first: runs of photos away from home, which the server
+    // finds. ownName is what the user called it, else empty, and name that or where it went; days tells when it was and
+    // cover is where an Image shows it from. They follow a change a moment later, as the people do.
+    Q_PROPERTY(QVariantList trips READ trips NOTIFY tripsChanged)
     // [{kind, id}] of what the user pinned to the top of the collections, a PinKind each, in their order; id is the key of
-    // a collection, the id of an album or a person or the city of a place, and else empty. Also of what the library shows
+    // a collection, the id of an album, a person or a trip or the city of a place, and else empty. Also of what the library shows
     // nothing of, such as an album that is no longer shared.
     Q_PROPERTY(QVariantList pins READ pins NOTIFY pinsChanged)
     // Whether there is anything to pin with, which an older server has not.
@@ -182,6 +186,7 @@ public:
         TimedOut,
         SearchUnavailable,
         AlbumGone,
+        TripGone,
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
@@ -216,7 +221,7 @@ public:
     Q_ENUM(CollectionGroup)
 
     // What can be pinned; Places is the page of all of them.
-    enum class PinKind { Favorites, Places, Collection, Album, Person, Place };
+    enum class PinKind { Favorites, Places, Collection, Album, Person, Place, Trip };
     Q_ENUM(PinKind)
 
     // What a server recognises in a photo and the user can correct.
@@ -244,6 +249,8 @@ public:
     QVariant reportEdited(const elea::bridge::PhotosEdited &edited);
     // What the library answered about the collections.
     void setCollections(const elea::bridge::Collections &collections);
+    // The same of the trips.
+    void setTrips(const rust::Vec<elea::bridge::Trip> &trips);
     // The same of the pins.
     void setPins(const elea::bridge::Pins &pins);
     // The same for photos of an album; filed() tells what came of it.
@@ -283,6 +290,7 @@ public:
     bool collectionsComplete() const;
     bool recognises() const;
     bool tellsLabels() const;
+    QVariantList trips() const;
     QVariantList pins() const;
     bool offersPins() const;
     static QVariantList collectionChoices();
@@ -360,6 +368,10 @@ public:
     Q_INVOKABLE void setPinned(const QVariantMap &pin, bool pinned);
     // Right before another one, or to the end when that is empty.
     Q_INVOKABLE void movePin(const QVariantMap &pin, const QVariantMap &before);
+    // Names a trip; an empty name takes the one it has away. Whether it was done, as for the next.
+    Q_INVOKABLE bool renameTrip(const QString &trip, const QString &name);
+    // Leaves a trip out where they are listed, or shows it there again.
+    Q_INVOKABLE bool hideTrip(const QString &trip, bool hidden);
     // On this computer alone; for the albums of an Elea account.
     Q_INVOKABLE void setAlbumOrder(const QString &albumId, PhotoLibrary::AlbumOrder order);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
@@ -417,6 +429,7 @@ signals:
     void memoriesChanged();
     void peopleChanged();
     void collectionsChanged();
+    void tripsChanged();
     void pinsChanged();
     void recognisesChanged();
     void accountChanged();
@@ -492,6 +505,7 @@ private:
     Collections m_collectionsState = Collections::Unread;
     bool m_collectionsComplete = false;
     bool m_recognises = false;
+    QVariantList m_trips;
     QVariantList m_pins;
     bool m_offersPins = false;
     bool m_readingCollections = false;

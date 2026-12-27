@@ -903,6 +903,14 @@
         <translation>Angeheftet</translation>
     </message>
     <message>
+        <source>Trips</source>
+        <translation>Reisen</translation>
+    </message>
+    <message>
+        <source>All trips are hidden.</source>
+        <translation>Alle Reisen sind ausgeblendet.</translation>
+    </message>
+    <message>
         <source>Favorites</source>
         <translation>Favoriten</translation>
     </message>
@@ -3916,6 +3924,10 @@
         <translation>Kriterien prüfen</translation>
     </message>
     <message>
+        <source>Trip</source>
+        <translation>Reise</translation>
+    </message>
+    <message>
         <source>You can close this tab and return to %1.</source>
         <translation>Du kannst diesen Tab schließen und zu %1 zurückkehren.</translation>
     </message>
@@ -4098,6 +4110,10 @@
     <message>
         <source>This album no longer exists, or is no longer shared with you.</source>
         <translation>Dieses Album gibt es nicht mehr, oder es ist nicht mehr mit dir geteilt.</translation>
+    </message>
+    <message>
+        <source>This trip no longer exists.</source>
+        <translation>Diese Reise gibt es nicht mehr.</translation>
     </message>
     <message>
         <source>This album belongs to somebody else, who decides what you can do in it.</source>
@@ -5221,6 +5237,10 @@
         <translation>Diese Person gibt es hier nicht</translation>
     </message>
     <message>
+        <source>Nothing from this trip</source>
+        <translation>Nichts von dieser Reise</translation>
+    </message>
+    <message>
         <source>Nothing found so far</source>
         <translation>Bisher nichts gefunden</translation>
     </message>
@@ -5267,6 +5287,10 @@
     <message>
         <source>They were merged with somebody, or no photo shows them any more.</source>
         <translation>Sie wurde mit jemandem zusammengeführt, oder kein Foto zeigt sie mehr.</translation>
+    </message>
+    <message>
+        <source>There are no photos or videos of it in this library.</source>
+        <translation>In dieser Mediathek gibt es davon keine Fotos oder Videos.</translation>
     </message>
     <message>
         <source>Photos in the trash or the archive are not shown here.</source>
@@ -5622,6 +5646,85 @@
     <message>
         <source>Move to Trash</source>
         <translation>In den Papierkorb</translation>
+    </message>
+</context>
+<context>
+    <name>TripActions</name>
+    <message>
+        <source>Name removed</source>
+        <translation>Name entfernt</translation>
+    </message>
+    <message>
+        <source>Trip shown again</source>
+        <translation>Reise wieder eingeblendet</translation>
+    </message>
+    <message>
+        <source>Trip hidden. Its photos stay where they are.</source>
+        <translation>Reise ausgeblendet. Ihre Fotos bleiben, wo sie sind.</translation>
+    </message>
+    <message>
+        <source>What is the trip called?</source>
+        <translation>Wie heißt die Reise?</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+</context>
+<context>
+    <name>TripMenu</name>
+    <message>
+        <source>Add name…</source>
+        <translation>Namen hinzufügen …</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>Umbenennen …</translation>
+    </message>
+    <message>
+        <source>Remove own name</source>
+        <translation>Eigenen Namen entfernen</translation>
+    </message>
+    <message>
+        <source>Show trip</source>
+        <translation>Reise einblenden</translation>
+    </message>
+    <message>
+        <source>Hide trip</source>
+        <translation>Reise ausblenden</translation>
+    </message>
+</context>
+<context>
+    <name>TripsPage</name>
+    <message>
+        <source>Trips</source>
+        <translation>Reisen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln trip(s)</source>
+        <translation>
+            <numerusform>%Ln Reise</numerusform>
+            <numerusform>%Ln Reisen</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>All trips are hidden.</source>
+        <translation>Alle Reisen sind ausgeblendet.</translation>
+    </message>
+    <message>
+        <source>What you took far from home, with at least one night away, becomes a trip by itself once enough is known of where home is.</source>
+        <translation>Was du mit mindestens einer Übernachtung weit weg von zu Hause aufgenommen hast, wird von selbst zu einer Reise, sobald genug über dein Zuhause bekannt ist.</translation>
+    </message>
+    <message>
+        <source>Leave out hidden trips</source>
+        <translation>Ausgeblendete Reisen weglassen</translation>
+    </message>
+    <message numerus="yes">
+        <source>Show %Ln hidden trip(s)</source>
+        <translation>
+            <numerusform>%Ln ausgeblendete Reise zeigen</numerusform>
+            <numerusform>%Ln ausgeblendete Reisen zeigen</numerusform>
+        </translation>
     </message>
 </context>
 <context>

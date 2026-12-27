@@ -25,6 +25,26 @@ class TestMemoryDays : public QObject
     Q_OBJECT
 
 private slots:
+    void namesTheDaysOfATripInShort_data()
+    {
+        QTest::addColumn<QLocale>("locale");
+        QTest::addColumn<QDate>("last");
+        QTest::addColumn<QString>("days");
+        const QLocale german(QLocale::German, QLocale::Germany);
+        const QLocale american(QLocale::English, QLocale::UnitedStates);
+        QTest::newRow("German") << german << QDate(2024, 12, 31) << u"30.–31.Dez.2024"_s;
+        QTest::newRow("American") << american << QDate(2024, 12, 31) << u"Dec30–31,2024"_s;
+        QTest::newRow("across years") << american << QDate(2025, 1, 2) << u"Dec30,2024–Jan2,2025"_s;
+        QTest::newRow("one day") << german << QDate(2024, 12, 30) << u"30.Dez.2024"_s;
+    }
+
+    void namesTheDaysOfATripInShort()
+    {
+        QFETCH(const QLocale, locale);
+        QFETCH(const QDate, last);
+        QTEST(withoutSpaces(daySpan(QDate(2024, 12, 30), last, locale)), "days");
+    }
+
     void namesBothDaysOfFebruary_data()
     {
         QTest::addColumn<QLocale>("locale");

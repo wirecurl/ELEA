@@ -742,4 +742,21 @@
         </translation>
     </message>
 </context>
+<context>
+    <name>TripsPage</name>
+    <message numerus="yes">
+        <source>%Ln trip(s)</source>
+        <translation>
+            <numerusform>%Ln trip</numerusform>
+            <numerusform>%Ln trips</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Show %Ln hidden trip(s)</source>
+        <translation>
+            <numerusform>Show %Ln hidden trip</numerusform>
+            <numerusform>Show %Ln hidden trips</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

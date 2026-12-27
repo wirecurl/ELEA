@@ -255,7 +255,8 @@ void Assets::reload()
     }
     const elea::bridge::Scope scope = bridgeScope();
     const bool named = m_scope == Scope::Collection || m_scope == Scope::Album || m_scope == Scope::Person
-        || m_scope == Scope::Place || m_scope == Scope::Memory || m_scope == Scope::Search || m_scope == Scope::Notice;
+        || m_scope == Scope::Place || m_scope == Scope::Trip || m_scope == Scope::Memory
+        || m_scope == Scope::Search || m_scope == Scope::Notice;
     if (named && m_scopeId.isEmpty()) {
         setRows({});
         return;
@@ -595,6 +596,7 @@ elea::bridge::Scope Assets::bridgeScope() const
     using elea::bridge::ScopeKind;
     static constexpr std::array kKinds{ScopeKind::Library, ScopeKind::Favorites, ScopeKind::Collection,
                                        ScopeKind::Archive, ScopeKind::Trash, ScopeKind::Album, ScopeKind::Person,
-                                       ScopeKind::Place, ScopeKind::Memory, ScopeKind::Search, ScopeKind::Notice};
+                                       ScopeKind::Place, ScopeKind::Trip, ScopeKind::Memory, ScopeKind::Search,
+                                       ScopeKind::Notice};
     return {kKinds[size_t(m_scope)], rust::String(m_scopeId.toStdString())};
 }

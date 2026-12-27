@@ -104,6 +104,9 @@ qt_add_qml_module(eleaui
         qml/CardSection.qml
         qml/PeoplePage.qml
         qml/PlacesPage.qml
+        qml/TripsPage.qml
+        qml/TripActions.qml
+        qml/TripMenu.qml
         qml/PlaceNamesCredit.qml
         qml/PlacesMap.qml
         qml/TileMap.qml
@@ -256,7 +259,7 @@ qt_add_qml_module(eleaui
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
         icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/square-axis-horizontal.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
-        icons/star.svg icons/star-filled.svg
+        icons/star.svg icons/star-filled.svg icons/luggage.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

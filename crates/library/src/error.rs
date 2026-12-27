@@ -141,6 +141,7 @@ pub enum ErrorKind {
     UndoGone,
     /// The album was deleted, or is no longer shared with the user.
     AlbumGone,
+    TripGone,
     /// Only the owner of an album may do this, or somebody who may add to it.
     AlbumForbidden,
     /// Only who added something to an album or whose album it is takes it out.
@@ -225,6 +226,7 @@ impl Error {
                     | code::ALBUM_CHANGE_NOT_FOUND,
                 ) => ErrorKind::UndoGone,
                 Some(code::ALBUM_NOT_FOUND) => ErrorKind::AlbumGone,
+                Some(code::TRIP_NOT_FOUND) => ErrorKind::TripGone,
                 Some(code::ALBUM_FORBIDDEN) => ErrorKind::AlbumForbidden,
                 Some(code::ALBUM_ENTRY_FORBIDDEN) => ErrorKind::AlbumEntryForbidden,
                 Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
@@ -359,6 +361,7 @@ mod tests {
         assert_eq!(api(404, code::PHOTO_EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::ALBUM_CHANGE_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::ALBUM_NOT_FOUND).kind(), ErrorKind::AlbumGone);
+        assert_eq!(api(404, code::TRIP_NOT_FOUND).kind(), ErrorKind::TripGone);
         assert_eq!(api(403, code::ALBUM_FORBIDDEN).kind(), ErrorKind::AlbumForbidden);
         assert_eq!(api(403, code::ALBUM_ENTRY_FORBIDDEN).kind(), ErrorKind::AlbumEntryForbidden);
         assert_eq!(api(409, code::SMART_ALBUM).kind(), ErrorKind::SmartAlbum);

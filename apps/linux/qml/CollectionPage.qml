@@ -8,6 +8,8 @@ LibraryPage {
     id: root
 
     property string subtitle
+    // Shown on the back button; empty for the first page of a section.
+    property string backTitle
     property alias model: grid.model
     property alias delegate: grid.delegate
     property alias header: grid.header
@@ -27,6 +29,8 @@ LibraryPage {
     // Controls at the right end of the header.
     property alias tools: tools.data
     readonly property int columns: Math.max(2, Math.floor(grid.width / root.minimumCardWidth))
+
+    signal back()
 
     GridView {
         id: grid
@@ -84,11 +88,23 @@ LibraryPage {
             spacing: 8
         }
 
+        IconButton {
+            id: backButton
+            x: 16
+            anchors.verticalCenter: parent.verticalCenter
+            height: 44
+            visible: root.backTitle !== ""
+            iconName: "back"
+            text: root.backTitle
+            onClicked: root.back()
+        }
+
         PageTitle {
-            x: Theme.margin
+            x: backButton.visible ? backButton.x + backButton.width + 12 : Theme.margin
             anchors.verticalCenter: parent.verticalCenter
             title: root.title
             detail: root.subtitle
         }
     }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current && root.backTitle !== ""; onActivated: root.back() }
 }

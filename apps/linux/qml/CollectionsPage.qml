@@ -3,8 +3,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// What the user pinned, then the collections that hold something: those of what the user did, then by what photos show,
-// then by their kind.
+// What the user pinned, the latest trips, then the collections that hold something: those of what the user did, then by
+// what photos show, then by their kind.
 LibraryPage {
     id: root
 
@@ -16,16 +16,24 @@ LibraryPage {
 
     readonly property int known: Library.collectionsState
     readonly property list<var> pinned: Library.pins.map(pin => root.pinnedCard(pin)).filter(card => card !== undefined)
+    readonly property list<var> trips: Library.trips.filter(trip => !trip.hidden).slice(0, 6).map(trip => ({
+        id: "trip " + trip.id, trip, pin: { kind: Library.PinKind.Trip, id: trip.id }, name: trip.name, detail: trip.days,
+        icon: "luggage", scope: Assets.Trip, cover: trip.cover
+    }))
     readonly property list<var> groups: [
         { title: qsTr("Pinned"), collections: root.pinned },
+        {
+            title: qsTr("Trips"), leads: Library.trips.length > 0, collections: root.trips,
+            notes: Library.trips.length > 0 && root.trips.length === 0 ? [qsTr("All trips are hidden.")] : []
+        },
         { title: qsTr("For you"), group: Library.CollectionGroup.ForYou },
         { title: qsTr("Content"), group: Library.CollectionGroup.Content, notes: recognition.notes },
         { title: qsTr("Media types"), group: Library.CollectionGroup.MediaTypes }
-    ].map(({ title, group, notes = [], collections }) => ({
-        title, notes, collections: collections ?? Library.collections.filter(collection => collection.group === group)
+    ].map(({ title, group, notes = [], leads = false, collections }) => ({
+        title, notes, leads, collections: collections ?? Library.collections.filter(collection => collection.group === group)
                                                          .map(collection => root.collectionCard(collection)),
         mayGrow: group === Library.CollectionGroup.Content && recognition.unfinished
-    })).filter(group => group.collections.length > 0 || group.mayGrow)
+    })).filter(group => group.collections.length > 0 || group.mayGrow || group.leads)
     readonly property int columns: Math.max(2, Math.floor(content.width / 200))
     // The collection the keys went to last, by its id: every change of the library makes the cards anew.
     property string cursor
@@ -35,6 +43,9 @@ LibraryPage {
 
     signal back()
     signal placesRequested()
+    signal tripsRequested()
+    // As TripActions tells it.
+    signal toldOfTrip(string text, var undo)
 
     function goTo(id: string): void {
         root.cursor = id
@@ -81,6 +92,10 @@ LibraryPage {
             const place = Library.places.find(place => place.city === pin.id)
             return place && card(place.name, root.countOf(place.count), "map", Assets.Place,
                                  Library.imageSource(place.cover, "large"))
+        }
+        case Library.PinKind.Trip: {
+            const trip = Library.trips.find(trip => trip.id === pin.id && !trip.hidden)
+            return trip && card(trip.name, trip.days, "luggage", Assets.Trip, trip.cover)
         }
         }
         return undefined
@@ -154,6 +169,11 @@ LibraryPage {
                 root.opened(card.modelData.scope, card.modelData.pin.id, card.modelData.name)
         }
         onMenuRequested: position => {
+            if (card.modelData.trip !== undefined) {
+                tripMenu.trip = card.modelData.trip
+                tripMenu.popup(root, card.mapToItem(root, position))
+                return
+            }
             if (!Library.offersPins)
                 return
             pinMenu.card = card.modelData
@@ -204,6 +224,18 @@ LibraryPage {
         }
     }
 
+    TripActions {
+        id: tripActions
+        onTold: (text, undo) => root.toldOfTrip(text, undo)
+    }
+
+    TripMenu {
+        id: tripMenu
+        actions: tripActions
+        // As with the pins.
+        onClosed: root.forceActiveFocus(Qt.PopupFocusReason)
+    }
+
     Flickable {
         id: results
         objectName: "collections"
@@ -237,6 +269,8 @@ LibraryPage {
                     width: content.width
                     title: modelData.title
                     notes: modelData.notes
+                    leads: modelData.leads
+                    onMoreRequested: root.tripsRequested()
                     model: modelData.collections
                     delegate: Collection {}
                 }
