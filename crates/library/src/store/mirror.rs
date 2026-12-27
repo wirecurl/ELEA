@@ -572,9 +572,11 @@ pub(super) mod tests {
         let of_photo = |files: &[Value]| untouched(files, "image", "processed");
         let is = |id: Uuid, kind: &str| Some((id.to_string(), kind.to_owned()));
         let [photo, edit] = ["photo", "fullSizePhoto"];
+        let is_known = |id: Uuid| home.store.has_untouched(&id.to_string()).expect("known");
 
         let of_phone = [file(first, photo, true), file(third, photo, false), file(second, edit, false)];
         assert_eq!(of_photo(&of_phone), is(third, "image/heic"), "whenever it arrived");
+        assert_eq!([first, second, third].map(is_known), [false, false, true]);
         assert_eq!(untouched(&of_phone, "video", "processed"), None);
         assert_eq!(untouched(&of_phone, "image", "raw"), None, "the RAW is chosen, not edited");
         let of_raw = [file(first, photo, true), file(second, edit, false)];

@@ -278,7 +278,12 @@ impl Store {
 
     /// Whether an asset came with an edit made elsewhere of the file with this id.
     pub fn has_untouched(&self, id: &str) -> Result<bool> {
-        self.is_there("SELECT EXISTS (SELECT 1 FROM assets WHERE untouched_id = ?1)", id)
+        // By way of the file, as nothing finds an asset by `untouched_id` without going through all of them.
+        self.is_there(
+            "SELECT EXISTS (SELECT 1 FROM resources r JOIN assets a ON a.id = r.asset_id
+                WHERE r.id = ?1 AND a.untouched_id = r.id)",
+            id,
+        )
     }
 
     /// Whether a face with this id is in an asset or, on Immich, a person has it.
