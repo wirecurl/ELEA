@@ -100,13 +100,16 @@ const BESIDE: &str = "SELECT o.id FROM assets a JOIN assets o ON o.stack_id = a.
      UNION SELECT o.id FROM resources r JOIN resources p ON p.blob_sha256 = r.blob_sha256 \
        JOIN assets o ON o.id = p.asset_id AND o.primary_resource_id = p.id WHERE r.asset_id = ?1";
 
+/// The assets beside `?1` in the libraries of user `?2`. The plus keeps the library from choosing the index, or SQLite
+/// would go through all of it.
+fn beside_seen() -> String {
+    format!("SELECT x.id FROM assets x {} WHERE x.id IN ({BESIDE})", in_library_of!("+x.library_id", "?2"))
+}
+
 /// The assets with all that goes with them in the libraries of `user`.
 fn together(conn: &Connection, user: Uuid, assets: &[Uuid]) -> rusqlite::Result<BTreeSet<Uuid>> {
     let user = user.to_string();
-    let mut statement = conn.prepare(&format!(
-        "SELECT x.id FROM assets x {} WHERE x.id IN ({BESIDE})",
-        in_library_of!("x.library_id", "?2")
-    ))?;
+    let mut statement = conn.prepare(&beside_seen())?;
     let mut found: BTreeSet<Uuid> = assets.iter().copied().collect();
     let mut open = assets.to_vec();
     while let Some(asset) = open.pop() {
@@ -331,4 +334,19 @@ pub fn has_key(conn: &Connection, device: Uuid, key: TokenHash) -> rusqlite::Res
 pub fn forget_key(conn: &Connection, device: Uuid) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM hidden_keys WHERE device_id = ?1", [device.to_string()])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::beside_seen;
+    use crate::testing::TestApp;
+
+    #[tokio::test]
+    async fn finds_what_goes_with_an_asset_without_going_through_a_library() {
+        let plan = TestApp::new().query_plan(beside_seen()).await;
+
+        let of = |table: &str| plan.iter().filter(|step| step.contains(&format!(" {table} "))).collect::<Vec<_>>();
+        assert_eq!(of("x"), ["SEARCH x USING INDEX sqlite_autoindex_assets_1 (id=?)"], "{plan:#?}");
+        assert!(plan.iter().all(|step| !step.starts_with("SCAN")), "{plan:#?}");
+    }
 }
