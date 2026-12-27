@@ -15,6 +15,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -45,6 +46,11 @@ function setup() {
   const hook = renderHook(() => useLiveUpdates(), { wrapper })
   const stale = (key: unknown[]) => queryClient.getQueryState(key)?.isInvalidated
   return { queryClient, stale, ...hook }
+}
+
+function show(state: DocumentVisibilityState) {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+  act(() => void document.dispatchEvent(new Event('visibilitychange')))
 }
 
 describe('useLiveUpdates', () => {
@@ -166,6 +172,74 @@ describe('useLiveUpdates', () => {
     expect(stale(['trash'])).toBe(true)
   })
 
+  it('stops listening some time after the page goes out of sight, and catches up when it is back', async () => {
+    const { stale } = setup()
+    act(() => latest()?.change(7))
+
+    show('hidden')
+    await act(() => vi.advanceTimersByTimeAsync(9_999))
+    expect(latest()?.readyState).toBe(FakeEventSource.OPEN)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(latest()?.readyState).toBe(FakeEventSource.CLOSED)
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(FakeEventSource.opened).toHaveLength(1)
+
+    show('visible')
+    expect(FakeEventSource.opened).toHaveLength(2)
+    act(() => latest()?.change(7))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(stale(['trash'])).toBe(false)
+
+    show('hidden')
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    show('visible')
+    act(() => latest()?.change(9))
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(stale(['trash'])).toBe(true)
+  })
+
+  it('goes on listening through a short look at another tab', async () => {
+    setup()
+    act(() => latest()?.change(7))
+
+    show('hidden')
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    show('visible')
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+
+    expect(FakeEventSource.opened).toHaveLength(1)
+    expect(latest()?.readyState).toBe(FakeEventSource.OPEN)
+  })
+
+  it('listens for the first time when a page opened out of sight is shown, and fetches again what it has', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const { stale } = setup()
+    expect(FakeEventSource.opened).toHaveLength(0)
+
+    show('visible')
+    act(() => latest()?.change(7))
+    await act(() => vi.advanceTimersByTimeAsync(300))
+
+    expect(FakeEventSource.opened).toHaveLength(1)
+    expect(stale(['trash'])).toBe(true)
+  })
+
+  it('does not open a refused stream again until the page is in sight, and then at once', async () => {
+    setup()
+    act(() => latest()?.fail(FakeEventSource.CLOSED))
+    show('hidden')
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    show('visible')
+    expect(FakeEventSource.opened).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    expect(FakeEventSource.opened).toHaveLength(2)
+
+    show('hidden')
+    act(() => latest()?.fail(FakeEventSource.CLOSED))
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(FakeEventSource.opened).toHaveLength(2)
+  })
+
   it('ignores events it cannot read', async () => {
     const { stale } = setup()
     act(() => {
@@ -185,5 +259,7 @@ describe('useLiveUpdates', () => {
     unmount()
 
     expect(stream?.readyState).toBe(FakeEventSource.CLOSED)
+    show('visible')
+    expect(FakeEventSource.opened).toHaveLength(1)
   })
 })

@@ -11,6 +11,8 @@ const SETTLE_MS = 300
 const PEOPLE_MS = 5_000
 /** A refused stream is opened again after these delays, the last one repeating. */
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 60_000]
+/** For so long a page out of sight goes on listening, so that a look at another tab costs nothing. */
+const AWAY_MS = 10_000
 /** What another client's change can touch; `libraries` covers invitations and contribution rules too, `albums` links. */
 const LIVE_QUERIES = [
   ['timeline'],
@@ -66,6 +68,9 @@ const refetchPeople = (queryClient: QueryClient) =>
  * Listens to the server's change events while signed in and fetches the library again when its sequence number
  * moves, also across reconnects. The browser reopens a stream that ends by itself; one the server refused is opened
  * again here, after checking the session, which sends the app to sign-in when it has ended.
+ *
+ * Only a page in sight listens. Over HTTP/1.1 a browser has six connections to a server for all its tabs, each stream
+ * takes one, and the sixth tab would leave none to load anything.
  */
 export function useLiveUpdates() {
   const queryClient = useQueryClient()
@@ -76,6 +81,10 @@ export function useLiveUpdates() {
     let settle: ReturnType<typeof setTimeout> | undefined
     let people: ReturnType<typeof setTimeout> | undefined
     let reconnect: ReturnType<typeof setTimeout> | undefined
+    let away: ReturnType<typeof setTimeout> | undefined
+    const inSight = () => document.visibilityState === 'visible'
+    // A page opened out of sight fetched the library long before it listens for the first time.
+    const openedInSight = inSight()
 
     // The batches of a change this client sends come in a burst too, only slower.
     const refetchSettled = () => {
@@ -91,8 +100,8 @@ export function useLiveUpdates() {
         if (next === undefined || next.seq === last?.seq) return
         const before = last
         last = next
-        if (before === undefined) return
-        if (next.librarySeq === before.librarySeq) {
+        if (before === undefined && openedInSight) return
+        if (next.librarySeq === before?.librarySeq) {
           people ??= setTimeout(() => {
             people = undefined
             void refetchPeople(queryClient)
@@ -107,16 +116,31 @@ export function useLiveUpdates() {
         void queryClient.invalidateQueries({ queryKey: meQuery.queryKey })
         const delay = RECONNECT_DELAYS_MS[Math.min(failures, RECONNECT_DELAYS_MS.length - 1)]
         failures += 1
-        reconnect = setTimeout(connect, delay)
+        if (inSight()) reconnect = setTimeout(connect, delay)
       })
     }
-
-    connect()
-    return () => {
+    const leave = () => {
       source?.close()
+      clearTimeout(reconnect)
+    }
+    const follow = () => {
+      clearTimeout(away)
+      if (!inSight()) {
+        away = setTimeout(leave, AWAY_MS)
+      } else if (source === undefined || source.readyState === EventSource.CLOSED) {
+        clearTimeout(reconnect)
+        connect()
+      }
+    }
+
+    if (openedInSight) connect()
+    document.addEventListener('visibilitychange', follow)
+    return () => {
+      document.removeEventListener('visibilitychange', follow)
+      clearTimeout(away)
+      leave()
       clearTimeout(settle)
       clearTimeout(people)
-      clearTimeout(reconnect)
     }
   }, [queryClient])
 }
