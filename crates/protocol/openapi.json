@@ -17783,7 +17783,11 @@
             "items": {
               "type": "string"
             },
-            "description": "The assets have one of these keywords."
+            "description": "The assets have these keywords."
+          },
+          "keywordsMatch": {
+            "$ref": "#/components/schemas/KeywordsMatch",
+            "description": "Whether an asset has any of `keywords`, which it is without a word on it, or all of them."
           },
           "kind": {
             "oneOf": [
@@ -17840,10 +17844,14 @@
               }
             ]
           },
+          "unrated": {
+            "type": "boolean",
+            "description": "The assets have no stars; not together with `rating`."
+          },
           "version": {
             "type": "integer",
             "format": "int32",
-            "description": "The version of this format: 1, 2 with a collection, or 3 with a rating or keywords.",
+            "description": "The version of this format: 1, 2 with a collection, 3 with a rating or keywords, or 4 where all of the keywords\nare wanted or no stars.",
             "minimum": 0
           },
           "withoutPeople": {
@@ -24194,6 +24202,14 @@
             "description": "As the first of them spells it."
           }
         }
+      },
+      "KeywordsMatch": {
+        "type": "string",
+        "description": "How many of several keywords an asset has.",
+        "enum": [
+          "all",
+          "any"
+        ]
       },
       "LeaveKeep": {
         "type": "string",

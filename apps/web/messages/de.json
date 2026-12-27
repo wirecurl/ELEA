@@ -3387,6 +3387,10 @@
   "keywords_empty": "Kein Schlagwort gefunden.",
   "chip_create": "„{name}“ hinzufügen",
   "smart_rating": "Mindestens so viele Sterne",
+  "rating_none": "Ohne Sterne",
+  "keywords_match": "Wie viele dieser Schlagwörter ein Foto hat",
+  "keywords_all": "Alle davon",
+  "keywords_any": "Mindestens eins",
   "smart_keywords_pick": "Egal",
   "search_found_keyword": "Schlagwort: {text}",
   "rating_stars": [

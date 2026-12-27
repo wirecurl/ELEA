@@ -278,9 +278,13 @@ async fn stars_are_at_least_so_many_and_keywords_one_of_those_named() {
         (json!({ "keywords": ["Zoo", "Käse"], "rating": 5 }), vec![five]),
         (json!({ "keywords": ["nowhere"] }), vec![]),
         (json!({ "rating": 1, "collection": "selfies" }), vec![]),
+        (json!({ "version": 4, "keywords": ["ZOO", "see"], "keywordsMatch": "all" }), vec![three]),
+        (json!({ "version": 4, "keywords": ["Zoo", "Käse"], "keywordsMatch": "all" }), vec![]),
+        (json!({ "version": 4, "unrated": true }), vec![unrated, plain]),
+        (json!({ "version": 4, "unrated": true, "keywords": ["Zoo"] }), vec![]),
     ] {
         let mut criteria = criteria;
-        criteria["version"] = json!(3);
+        criteria["version"] = criteria.get("version").cloned().unwrap_or(json!(3));
         let album = smart(&app, &anna, &criteria).await;
         let expected: Vec<Value> = expected.into_iter().map(|id| json!(id)).collect();
         assert_eq!(shown(&app, &anna, album).await, expected, "{criteria}");

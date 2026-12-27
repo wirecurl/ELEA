@@ -7,15 +7,15 @@ import { CollectionSelect } from '@/components/collection-select'
 import { DatePicker } from '@/components/date-picker'
 import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
+import { KeywordsMatchToggle, StarsFilter } from '@/components/label-filters'
+import { MatchToggle } from '@/components/match-toggle'
 import { NumberField } from '@/components/number-field'
 import { ScopeSwitch } from '@/components/albums/scope-switch'
-import { StarPicker } from '@/components/star-rating'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Toggle } from '@/components/ui/toggle'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { MAX_ENTRIES, type RuleDraft, type TimeDraft, type TimeMode, timeError } from '@/lib/album-rules'
 import {
   albumsQuery,
@@ -26,7 +26,7 @@ import {
   placesQuery,
   userNamesQuery,
 } from '@/lib/api/endpoints'
-import type { PeopleMatch, PersonSummary, RuleCamera } from '@/lib/api/schema.gen'
+import type { PersonSummary, RuleCamera } from '@/lib/api/schema.gen'
 import { FIRST_YEAR } from '@/lib/capture-time'
 import { cameraName } from '@/lib/duplicates/facts'
 import { keywordOptions } from '@/lib/keywords'
@@ -69,6 +69,7 @@ export function AlbumRuleFields({
     () =>
       draft.collection !== undefined ||
       draft.rating !== undefined ||
+      draft.unrated ||
       draft.keywords.length > 0 ||
       draft.cameras.length > 0 ||
       draft.contributors.length > 0 ||
@@ -111,7 +112,12 @@ export function AlbumRuleFields({
         onChange={(people) => set({ people })}
       >
         {draft.people.length > 1 && (
-          <PeopleMatchToggle match={draft.peopleMatch} onChange={(peopleMatch) => set({ peopleMatch })} />
+          <MatchToggle
+            label={m.smart_people_match()}
+            names={{ all: m.smart_people_all(), any: m.smart_people_any() }}
+            match={draft.peopleMatch}
+            onChange={(peopleMatch) => set({ peopleMatch })}
+          />
         )}
       </Chips>
       <TimeFields time={draft.time} asked={asked} onChange={(time) => set({ time })} />
@@ -164,10 +170,7 @@ export function AlbumRuleFields({
                 onChange={(collection) => set({ collection })}
               />
             </Field>
-            <Field>
-              <FieldTitle>{m.smart_rating()}</FieldTitle>
-              <StarPicker label={m.smart_rating()} rating={draft.rating} onChange={(rating) => set({ rating })} />
-            </Field>
+            <StarsFilter rating={draft.rating} unrated={draft.unrated} onChange={set} />
             <Chips
               label={m.keywords()}
               placeholder={m.smart_keywords_pick()}
@@ -175,7 +178,11 @@ export function AlbumRuleFields({
               options={keywordOptions(keywords, draft.keywords)}
               chosen={draft.keywords}
               onChange={(keywords) => set({ keywords })}
-            />
+            >
+              {draft.keywords.length > 1 && (
+                <KeywordsMatchToggle match={draft.keywordsMatch} onChange={(keywordsMatch) => set({ keywordsMatch })} />
+              )}
+            </Chips>
             <Chips
               label={m.smart_cameras()}
               placeholder={m.smart_cameras_pick()}
@@ -259,34 +266,6 @@ function Chips<Value extends string | number>({
       />
       {children}
     </Field>
-  )
-}
-
-const MATCHES: { value: PeopleMatch; label: () => string }[] = [
-  { value: 'all', label: m.smart_people_all },
-  { value: 'any', label: m.smart_people_any },
-]
-
-function PeopleMatchToggle({ match, onChange }: { match: PeopleMatch; onChange: (match: PeopleMatch) => void }) {
-  return (
-    <ToggleGroup
-      aria-label={m.smart_people_match()}
-      variant="outline"
-      size="sm"
-      spacing={0}
-      value={[match]}
-      onValueChange={([next]: unknown[]) => {
-        // Pressing the chosen one again would leave none chosen; it stays.
-        const chosen = MATCHES.find(({ value }) => value === next)
-        if (chosen) onChange(chosen.value)
-      }}
-    >
-      {MATCHES.map(({ value, label }) => (
-        <ToggleGroupItem key={value} value={value}>
-          {label()}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
   )
 }
 

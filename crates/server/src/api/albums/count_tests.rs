@@ -40,9 +40,9 @@ impl Random {
 
     /// A rule with two criteria at most, so that most match something.
     fn rule(&mut self, people: &[Uuid], albums: &[Uuid], users: &[&Session]) -> Value {
-        let mut rule = json!({ "version": 3, "scope": self.of(&["all", "all", "personal", "shared"]) });
+        let mut rule = json!({ "version": 4, "scope": self.of(&["all", "all", "personal", "shared"]) });
         for _ in 0..=self.below(2) {
-            let (criterion, value) = match self.below(14) {
+            let (criterion, value) = match self.below(15) {
                 0 => ("favourites", json!(true)),
                 1 => ("kind", json!(self.of(&["image", "video"]))),
                 2 => {
@@ -61,7 +61,11 @@ impl Random {
                 9 => ("contributors", json!(self.some(&users.iter().map(|user| &user.id).collect::<Vec<_>>()))),
                 10 => ("albums", json!(self.some(albums))),
                 11 => ("rating", json!(1 + self.below(5))),
-                12 => ("keywords", json!(self.some(&["see", "zoo"]))),
+                12 => {
+                    rule["keywordsMatch"] = json!(self.of(&["all", "any"]));
+                    ("keywords", json!(self.some(&["see", "zoo"])))
+                }
+                13 => ("unrated", json!(true)),
                 _ => ("collection", json!(self.of(&["selfies", "panoramas", "takenByMe", "bursts", "recentlyAdded"]))),
             };
             rule[criterion] = value;

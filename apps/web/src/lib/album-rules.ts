@@ -2,6 +2,7 @@ import type {
   AlbumRule,
   AssetKind,
   Collection,
+  KeywordsMatch,
   PeopleMatch,
   RuleCamera,
   RuleGone,
@@ -11,8 +12,12 @@ import type { SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 
 /** The version of a rule, the first that has its criteria: apps from before read those of theirs. */
-const versionOf = ({ collection, rating, keywords = [] }: Pick<AlbumRule, 'collection' | 'rating' | 'keywords'>) =>
-  rating != null || keywords.length > 0 ? 3 : collection != null ? 2 : 1
+function versionOf(rule: Omit<AlbumRule, 'version'>): number {
+  if (rule.unrated || rule.keywordsMatch === 'all') return 4
+  if (rule.rating != null || (rule.keywords ?? []).length > 0) return 3
+  return rule.collection != null ? 2 : 1
+}
+
 const YEARS = { first: 1800, last: 9998 }
 const MAX_COUNT = 1000
 /** The most entries the server takes in a list. */
@@ -48,7 +53,10 @@ export interface RuleDraft {
   collection: Collection | undefined
   /** At least so many stars. */
   rating: number | undefined
+  /** No stars, which leaves `rating` out. */
+  unrated: boolean
   keywords: string[]
+  keywordsMatch: KeywordsMatch
 }
 
 const timeDraftOf = (time: AlbumRule['time'], today: Date): TimeDraft => {
@@ -91,7 +99,9 @@ export function draftOf(rule: AlbumRule | undefined, gone: RuleGone | undefined,
     albums: left(rule?.albums, gone?.albums),
     collection: rule?.collection ?? undefined,
     rating: rule?.rating ?? undefined,
+    unrated: rule?.unrated ?? false,
     keywords: rule?.keywords ?? [],
+    keywordsMatch: rule?.keywordsMatch ?? 'any',
   }
 }
 
@@ -125,6 +135,9 @@ function timeOf(time: TimeDraft): AlbumRule['time'] {
   return null
 }
 
+/** All and any of a single keyword are the same, and any is what more apps can read. */
+const matchOf = (keywords: readonly string[], match: KeywordsMatch) => (keywords.length > 1 ? match : 'any')
+
 /** The rule the form describes; nothing while the time is wrong or no criterion is chosen. */
 export function ruleOf({ time: entered, ...draft }: RuleDraft): AlbumRule | undefined {
   const time = timeOf(entered)
@@ -146,8 +159,11 @@ export function ruleOf({ time: entered, ...draft }: RuleDraft): AlbumRule | unde
     draft.favourites ||
     draft.collection !== undefined ||
     draft.rating !== undefined ||
+    draft.unrated ||
     lists.some((list) => list.length > 0)
-  return chosen ? { version: versionOf(draft), ...draft, time } : undefined
+  if (!chosen) return undefined
+  const rule = { ...draft, keywordsMatch: matchOf(draft.keywords, draft.keywordsMatch), time }
+  return { version: versionOf(rule), ...rule }
 }
 
 /**
@@ -160,8 +176,7 @@ export function ruleOfSearch(search: SearchOf): AlbumRule | undefined {
   const dated = from !== undefined || to !== undefined
   const narrowed = [kind, place, collection].some((filter) => filter !== undefined)
   if (!narrowed && !favourites && people.length === 0 && !dated) return undefined
-  return {
-    version: versionOf({ collection }),
+  const rule: Omit<AlbumRule, 'version'> = {
     scope: search.scope ?? 'all',
     kind,
     favourites,
@@ -170,6 +185,7 @@ export function ruleOfSearch(search: SearchOf): AlbumRule | undefined {
     people,
     time: dated ? { type: 'dates', from, to } : null,
   }
+  return { version: versionOf(rule), ...rule }
 }
 
 /** Whether a rule leaves something out, which is only as good as what is known of the photos: it is not shared. */

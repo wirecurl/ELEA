@@ -23,7 +23,7 @@ use super::album_access::BELONGS;
 use super::collections::Members;
 use super::sight::{Libraries, in_library_of, join_seen_by, seen_in};
 use super::timeline::{self, MONTH_ORDER, PLACED, View};
-use super::{next_seq, uuid};
+use super::{labels, next_seq, uuid};
 use crate::error::Error;
 
 /// The parameters of a statement by name.
@@ -349,17 +349,16 @@ impl Selection {
             )?;
         }
         if let Some(stars) = rule.rating {
-            selection.push(
-                "{x}.id IN (SELECT asset_id FROM asset_ratings WHERE rating >= :rule_rating)",
-                Some((":rule_rating", Value::Integer(stars.into()))),
-            );
+            selection.push(&format!("{{x}}.id IN ({})", labels::rated(stars)), None);
+        }
+        if rule.unrated {
+            selection.push(&format!("{{x}}.id NOT IN ({})", labels::rated(1)), None);
         }
         if !rule.keywords.is_empty() {
             let keys: Vec<String> =
                 rule.keywords.iter().filter_map(|name| Keyword::new(name)).map(|keyword| keyword.key).collect();
             selection.list(
-                "{x}.id IN (SELECT k.asset_id FROM json_each(:rule_keywords) j \
-                   JOIN asset_keywords k ON k.key = j.value AND k.belongs = 1)",
+                &format!("{{x}}.id IN ({})", labels::having(":rule_keywords", rule.keywords_match)),
                 ":rule_keywords",
                 &keys,
             )?;

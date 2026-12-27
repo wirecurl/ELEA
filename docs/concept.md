@@ -168,8 +168,8 @@ exports and sync know the libraries alone.
 
 A smart album holds criteria instead of photos and shows what matches all of them now: library, people (all or at least
 one of them), time (a year, dates, the last days or months), places, photos or videos, favourites, a collection, at
-least so many stars, keywords, cameras, who added it, other albums, and people and places to leave out. Smart search is
-no criterion, as it ranks and does not decide. An album is smart from the start or never.
+least so many stars or none, keywords (any of them or all), cameras, who added it, other albums, and people and places
+to leave out. Smart search is no criterion, as it ranks and does not decide. An album is smart from the start or never.
 
 - **What it shows** is what its owner sees in the timeline: nothing from the trash or the archive, a stack once, a photo
   in both libraries once. New photos, corrected times and places and recognised people count at once. The last days
@@ -523,7 +523,8 @@ Clients keep a full local store and read only from it; the server is the source 
   answers the owner with the rule as it stands and what in it is gone, `POST /api/albums/preview` with what a rule would
   show, `GET /api/cameras` and `GET /api/keywords` with what there is to choose from; the commands are
   `createSmartAlbum` and `setAlbumRule`. A rule carries its version, so an app offers to edit only what it knows: 1, 2
-  where it names a collection, or 3 where it names stars or keywords.
+  where it names a collection, 3 where it names stars or keywords, or 4 where it wants no stars or all of several
+  keywords.
 - **Collections** can be told from the local store: an asset says whether its contributor took it, which kinds of photo
   it is (`traits`) and when the user last edited it. An app that synced before these fields existed has them only for
   what changed since, so it syncs anew before it shows collections. A server that answers `GET /api/collections` with

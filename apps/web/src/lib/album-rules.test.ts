@@ -23,7 +23,9 @@ const full: AlbumRule = {
   cameras: [{ make: null, model: 'X100' }],
   contributors: ['dora'],
   albums: ['trip'],
+  unrated: false,
   keywords: [],
+  keywordsMatch: 'any',
 }
 
 describe('the form of a rule', () => {
@@ -44,7 +46,7 @@ describe('the form of a rule', () => {
     expect(ruleOf({ ...empty, collection: 'raw' })).toMatchObject({ version: 2, collection: 'raw' })
   })
 
-  it('is of the newest version with stars or keywords alone', () => {
+  it('is of the third version with stars or keywords alone', () => {
     const rule: AlbumRule = { ...full, version: 3, collection: 'selfies', rating: 4, keywords: ['Zoo'] }
     expect(ruleOf(draftOf(rule, undefined, today))).toEqual(rule)
     expect(ruleOf({ ...draftOf(rule, undefined, today), rating: undefined, keywords: [] })).toMatchObject({
@@ -52,6 +54,23 @@ describe('the form of a rule', () => {
     })
     expect(ruleOf({ ...empty, rating: 1 })).toMatchObject({ version: 3, rating: 1 })
     expect(ruleOf({ ...empty, keywords: ['Zoo'] })).toMatchObject({ version: 3, keywords: ['Zoo'] })
+  })
+
+  it('is of the newest version without stars or with all of several keywords', () => {
+    expect(ruleOf({ ...empty, unrated: true })).toMatchObject({ version: 4, unrated: true })
+    const keywords = ['Zoo', 'Strand']
+    const all = ruleOf({ ...empty, keywords, keywordsMatch: 'all' })
+    expect(all).toMatchObject({ version: 4, keywords, keywordsMatch: 'all' })
+    expect(ruleOf(draftOf(all, undefined, today))).toEqual(all)
+    expect(ruleOf({ ...empty, keywords, keywordsMatch: 'any' })).toMatchObject({ version: 3, keywordsMatch: 'any' })
+  })
+
+  it('reads all of one keyword as any, which more apps know', () => {
+    expect(ruleOf({ ...empty, keywords: ['Zoo'], keywordsMatch: 'all' })).toMatchObject({
+      version: 3,
+      keywordsMatch: 'any',
+    })
+    expect(ruleOf({ ...empty, favourites: true, keywordsMatch: 'all' })).toMatchObject({ version: 1 })
   })
 
   it('drops what is gone and keeps the rest', () => {

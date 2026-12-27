@@ -88,7 +88,6 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
             _ => None,
         };
         let rule = AlbumRule {
-            version: criteria.rule.version,
             scope: match told.scope {
                 ffi::RuleScope::Personal => TimelineScope::Personal,
                 ffi::RuleScope::Shared => TimelineScope::Shared,
@@ -115,6 +114,7 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
             },
             rating: Some(told.stars).filter(|&stars| stars > 0),
             keywords: told.keywords.clone(),
+            ..criteria.rule.clone()
         };
         Ok(criteria.with(rule))
     }

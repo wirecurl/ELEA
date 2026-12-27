@@ -1,7 +1,7 @@
 //! The stars and keywords of assets: what their files say, until a member of their library says otherwise.
 
 use elea_media::Labels;
-use elea_protocol::{Keyword, KeywordSummary, TimelineScope};
+use elea_protocol::{Keyword, KeywordSummary, KeywordsMatch, TimelineScope};
 use rusqlite::{Connection, Row, named_params};
 use serde::Serialize;
 use uuid::Uuid;
@@ -26,6 +26,22 @@ pub(crate) fn labels(row: &Row<'_>, index: usize) -> rusqlite::Result<(Option<u8
         rusqlite::Error::FromSqlConversionFailure(index + 1, rusqlite::types::Type::Text, error.into())
     })?;
     Ok((row.get(index)?, keywords))
+}
+
+/// The assets with at least `stars`.
+pub(super) fn rated(stars: u8) -> String {
+    format!("SELECT asset_id FROM asset_ratings WHERE rating >= {stars}")
+}
+
+/// The assets with the keywords whose keys the JSON list `keys` holds, each once.
+pub(super) fn having(keys: &str, keywords: KeywordsMatch) -> String {
+    let any = format!(
+        "SELECT k.asset_id FROM json_each({keys}) j JOIN asset_keywords k ON k.key = j.value AND k.belongs = 1"
+    );
+    match keywords {
+        KeywordsMatch::Any => any,
+        KeywordsMatch::All => format!("{any} GROUP BY k.asset_id HAVING count(*) = json_array_length({keys})"),
+    }
 }
 
 fn json(value: &impl Serialize) -> rusqlite::Result<String> {

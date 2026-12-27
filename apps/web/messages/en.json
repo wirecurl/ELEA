@@ -3372,6 +3372,10 @@
   "keywords_empty": "No keyword found.",
   "chip_create": "Add “{name}”",
   "smart_rating": "At least so many stars",
+  "rating_none": "Without stars",
+  "keywords_match": "How many of these keywords a photo has",
+  "keywords_all": "All of them",
+  "keywords_any": "Any of them",
   "smart_keywords_pick": "Any or none",
   "search_found_keyword": "Keyword: {text}",
   "rating_stars": [

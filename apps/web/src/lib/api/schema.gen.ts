@@ -3215,8 +3215,10 @@ export interface components {
             contributors?: string[];
             /** @description Only favourites. */
             favourites?: boolean;
-            /** @description The assets have one of these keywords. */
+            /** @description The assets have these keywords. */
             keywords?: string[];
+            /** @description Whether an asset has any of `keywords`, which it is without a word on it, or all of them. */
+            keywordsMatch?: components["schemas"]["KeywordsMatch"];
             kind?: components["schemas"]["AssetKind"] | null;
             /** @description People the assets show. Somebody of the same name in the owner's other library is the same person. */
             people?: string[];
@@ -3232,9 +3234,12 @@ export interface components {
             /** @description A criterion as well when it is not `all`. */
             scope: components["schemas"]["TimelineScope"];
             time?: components["schemas"]["RuleTime"] | null;
+            /** @description The assets have no stars; not together with `rating`. */
+            unrated?: boolean;
             /**
              * Format: int32
-             * @description The version of this format: 1, 2 with a collection, or 3 with a rating or keywords.
+             * @description The version of this format: 1, 2 with a collection, 3 with a rating or keywords, or 4 where all of the keywords
+             *     are wanted or no stars.
              */
             version: number;
             /** @description People the assets do not show, as far as their faces are known. */
@@ -5455,6 +5460,11 @@ export interface components {
             /** @description As the first of them spells it. */
             name: string;
         };
+        /**
+         * @description How many of several keywords an asset has.
+         * @enum {string}
+         */
+        KeywordsMatch: "all" | "any";
         /**
          * @description What a member who leaves the shared library keeps.
          * @enum {string}
@@ -7710,6 +7720,7 @@ export type InvitationInfo = components['schemas']['InvitationInfo'];
 export type KeepReason = components['schemas']['KeepReason'];
 export type KeywordChange = components['schemas']['KeywordChange'];
 export type KeywordSummary = components['schemas']['KeywordSummary'];
+export type KeywordsMatch = components['schemas']['KeywordsMatch'];
 export type LeaveKeep = components['schemas']['LeaveKeep'];
 export type Library = components['schemas']['Library'];
 export type LibraryKind = components['schemas']['LibraryKind'];

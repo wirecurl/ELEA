@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use elea_protocol::{
-    ALBUM_RULE_VERSION, AlbumRule, COLLECTION_RULE_VERSION, Keyword, LABEL_RULE_VERSION, RuleCamera, RuleDates,
-    RuleGone, TimelineScope,
+    ALBUM_RULE_VERSION, AlbumRule, COLLECTION_RULE_VERSION, Keyword, KeywordsMatch, LABEL_RULE_VERSION, RuleCamera,
+    RuleDates, RuleGone, TimelineScope,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -202,7 +202,9 @@ fn unset() -> AlbumRule {
         albums: Vec::new(),
         collection: None,
         rating: None,
+        unrated: false,
         keywords: Vec::new(),
+        keywords_match: KeywordsMatch::Any,
     }
 }
 

@@ -5,8 +5,8 @@ use std::hash::Hash;
 
 use axum::extract::State;
 use elea_protocol::{
-    AlbumCriteria, AlbumPreview, AlbumPreviewRequest, AlbumRule, CameraSummary, ErrorBody, KeywordSummary, RuleDates,
-    RuleSpan, RuleTime, RuleYear, TimelineScope,
+    AlbumCriteria, AlbumPreview, AlbumPreviewRequest, AlbumRule, CameraSummary, ErrorBody, KeywordSummary,
+    KeywordsMatch, RuleDates, RuleSpan, RuleTime, RuleYear, TimelineScope,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -31,7 +31,9 @@ fn invalid(message: &'static str) -> Error {
 /// Checks a rule and leaves each entry of its lists there once.
 pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
     if rule.version != rule.needed_version() {
-        return Err(invalid("the version of a rule is 1, 2 with a collection, or 3 with a rating or keywords"));
+        return Err(invalid(
+            "the version of a rule is 1, 2 with a collection, 3 with a rating or keywords, or 4 for all of the keywords or no stars",
+        ));
     }
     each_once(&mut rule.people)?;
     each_once(&mut rule.without_people)?;
@@ -46,6 +48,12 @@ pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
     }
     if rule.rating.is_some_and(|stars| !(1..=5).contains(&stars)) {
         return Err(invalid("a rating is 1 to 5 stars"));
+    }
+    if rule.rating.is_some() && rule.unrated {
+        return Err(invalid("rating and unrated exclude each other"));
+    }
+    if rule.keywords.is_empty() && rule.keywords_match == KeywordsMatch::All {
+        return Err(invalid("all of no keywords say nothing"));
     }
     let mut keys = HashSet::new();
     let mut keywords = Vec::with_capacity(rule.keywords.len());
@@ -85,6 +93,7 @@ pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
         && rule.albums.is_empty()
         && rule.collection.is_none()
         && rule.rating.is_none()
+        && !rule.unrated
         && rule.keywords.is_empty()
     {
         return Err(invalid("a rule has at least one criterion"));
