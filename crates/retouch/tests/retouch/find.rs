@@ -1,4 +1,4 @@
-use elea_retouch::{Finder, MAX_PIECES, NEAREST, POOR, Picture, Place, Spot, are_valid};
+use elea_retouch::{Finder, MAX_PIECES, NEAREST, POOR, Picture, Place, Spot, are_valid, off_stroke, simplified};
 
 use crate::made::{healed, noise, picture, skin, spot};
 
@@ -22,7 +22,8 @@ fn a_patch_is_found_right_beside_a_spot_on_skin() {
         assert!(misfit < POOR / 2.0, "{at:?}: {misfit}");
         let [x, y] = spot.pieces[0].from;
         assert!(x.hypot(y) < 0.1, "{at:?}: {spot:?}");
-        assert_eq!(finder.misfit(&spot, &[]), Some(misfit));
+        let again = finder.misfit(&spot, &[]).expect("room");
+        assert!((again - misfit).abs() < 1e-3, "{at:?}: {misfit} and now {again}");
     }
 }
 
@@ -94,12 +95,26 @@ fn a_cable_gets_as_many_patches_as_it_passes_things() {
     assert!((2..=MAX_PIECES).contains(&spot.pieces.len()), "{}", spot.pieces.len());
     let ends = (spot.pieces[0].points[0], *spot.pieces[spot.pieces.len() - 1].points.last().expect("points"));
     assert_eq!(ends, (points[0], points[10]));
+    let along: Vec<_> = spot.pieces.iter().flat_map(|piece| &piece.points).copied().collect();
+    assert_eq!(along.len(), 2 * spot.pieces.len(), "a straight line has only its ends and where pieces meet");
+    assert_eq!(found(&finder(&photo), &along, 0.008, &[]).expect("room").0, spot, "again");
     let pixels = healed(&photo, &[spot]);
     for (index, pixel) in pixels.iter().enumerate() {
         let (tone, row) = (f64::from(pixel[1]) / 65535.0, index / SIZE.0 as usize);
         let expected = if row < 340 { 0.83..0.87 } else { 0.2..0.95 };
         assert!(expected.contains(&tone), "{tone} in row {row}");
     }
+}
+
+#[test]
+fn a_stroke_loses_only_the_points_that_say_nothing() {
+    let wave: Vec<_> = (0..=100).map(|x| 0.01 * f64::from(x)).map(|x| [x, 0.3 + 0.1 * (6.0 * x).sin()]).collect();
+    let few = simplified(&wave, 0.003);
+    assert!(few.len() < 20 && few.first() == wave.first() && few.last() == wave.last(), "{few:?}");
+    assert!(wave.iter().all(|point| off_stroke(*point, &few) <= 0.003));
+    assert_eq!(simplified(&[[0.1, 0.1], [0.1, 0.1005]], 0.001), [[0.1, 0.1]]);
+    assert_eq!(simplified(&[], 0.001), Vec::<Place>::new());
+    assert!((off_stroke([0.3, 0.2], &[[0.3, 0.1]]) - 0.1).abs() < 1e-9);
 }
 
 #[test]

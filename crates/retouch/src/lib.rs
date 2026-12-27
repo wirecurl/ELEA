@@ -37,6 +37,7 @@
 
 mod find;
 mod heal;
+mod outline;
 mod parts;
 mod photo;
 mod redraw;
@@ -45,9 +46,11 @@ mod usual;
 
 pub use find::{Finder, Found, POOR};
 pub use heal::heal;
+pub use outline::outline;
 pub use parts::{Missing, Parts, needed};
 pub use photo::{Area, Photo, Picture, Rgb, colors, rgba};
 pub use redraw::to_redraw;
+pub use stroke::{off_stroke, simplified};
 
 /// The most spots of a photo.
 pub const MAX_SPOTS: usize = 100;
@@ -68,6 +71,8 @@ pub const AROUND: f64 = 1.2;
 /// hide does not blur into it.
 pub const CLEAR: f64 = 0.002;
 
+/// What a place that is found is rounded to: a tenth of a pixel of a photo of 100 megapixels.
+const DIGITS: f64 = 1e5;
 /// What the arithmetic of another app may differ by.
 const TOLERANCE: f64 = 1e-6;
 /// How far valid spots may reach over the edges: apps may know the sides of a photo only from those of its preview,
@@ -109,6 +114,26 @@ pub fn are_valid(spots: &[Spot], size: (u32, u32)) -> bool {
 }
 
 impl Spot {
+    /// The spot with all its patches as much further on, as far as they stay in a photo of `size` pixels; none when one
+    /// of them would be too close to it.
+    #[must_use]
+    pub fn with_patches_moved(&self, by: Place, size: (u32, u32)) -> Option<Self> {
+        let sides = sides(size);
+        let by: Place = std::array::from_fn(|axis| {
+            let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
+            for Piece { points, from } in &self.pieces {
+                let [low, high] = reach(points, self.radius, sides, axis);
+                least = least.max(-low - from[axis]);
+                most = most.min(sides[axis] - high - from[axis]);
+            }
+            // What came from another app may reach over an edge.
+            by[axis].max(least.min(0.0)).min(most.max(0.0))
+        });
+        let moved = |piece: &Piece| Piece { points: piece.points.clone(), from: rounded(sum(piece.from, by)) };
+        let moved = Self { pieces: self.pieces.iter().map(moved).collect(), ..*self };
+        moved.is_valid(sides).then_some(moved)
+    }
+
     /// Comparisons with NaN are false, so none gets past these.
     fn is_valid(&self, sides: Place) -> bool {
         (1..=MAX_PIECES).contains(&self.pieces.len())
@@ -136,11 +161,17 @@ fn is_stroke(points: &[Place], radius: f64, sides: Place) -> bool {
 /// Whether there is something in the photo for all of a stroke that is in it.
 fn has_patch(points: &[Place], radius: f64, from: Place, sides: Place, edge: f64) -> bool {
     [0, 1].into_iter().all(|axis| {
-        let along = || points.iter().map(|point| point[axis]);
-        let low = (along().fold(f64::INFINITY, f64::min) - radius).max(0.0);
-        let high = (along().fold(0.0, f64::max) + radius).min(sides[axis]);
+        let [low, high] = reach(points, radius, sides, axis);
         low + from[axis] >= -edge && high + from[axis] <= sides[axis] + edge
     })
+}
+
+/// The least and the largest place on one axis of what a stroke covers of the photo.
+fn reach(points: &[Place], radius: f64, sides: Place, axis: usize) -> [f64; 2] {
+    let along = || points.iter().map(|point| point[axis]);
+    let low = along().fold(f64::INFINITY, f64::min) - radius;
+    let high = along().fold(0.0, f64::max) + radius;
+    [low.max(0.0), high.min(sides[axis])]
 }
 
 /// The sides of a photo of so many pixels in parts of the longer one.
@@ -151,6 +182,10 @@ fn sides((width, height): (u32, u32)) -> Place {
 
 fn is_inside(place: Place, sides: Place, edge: f64) -> bool {
     place.iter().zip(sides).all(|(at, side)| (-edge..=side + edge).contains(at))
+}
+
+fn rounded(place: Place) -> Place {
+    place.map(|at| (at * DIGITS).round() / DIGITS)
 }
 
 fn sum([x, y]: Place, [across, down]: Place) -> Place {

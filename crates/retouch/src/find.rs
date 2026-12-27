@@ -4,10 +4,11 @@
 use std::f64::consts::TAU;
 
 use crate::photo::{Corners, Cutout, Picture};
-use crate::stroke::{STEP, Stroke, length, outline_off};
+use crate::stroke::{STEP, Stroke, length, outline_off, simplified};
 use crate::usual::{Usual, distance, median};
 use crate::{
-    MAX_LENGTH, MAX_PIECES, NEAREST, Photo, Piece, Place, Spot, TOLERANCE, are_valid, has_patch, is_stroke, sides, sum,
+    MAX_LENGTH, MAX_PIECES, NEAREST, Photo, Piece, Place, Spot, TOLERANCE, are_valid, has_patch, is_stroke, rounded,
+    sides, sum,
 };
 
 /// From which misfit on a person should look at what a patch does. Of 900 random places in 13 photos and drawn faces
@@ -27,6 +28,9 @@ const BIT: f64 = 5.0;
 const CHANGE: f64 = 0.004;
 /// How much worse a patch is for each radius that it is further away.
 const PER_RADIUS: f64 = 0.02;
+
+/// How far beside a straight line a point is still on it.
+const STRAIGHT: f64 = 2e-5;
 
 /// How many places around a stroke are compared at most; more say no more. A few are enough where many bits are.
 const MANY: usize = 160;
@@ -109,8 +113,10 @@ impl Finder {
         if !is_stroke(points, radius, self.sides) || length(points) > MAX_LENGTH {
             return None;
         }
-        let around = Around::new(self, points, radius, others);
-        let bits = bits(points, radius * BIT);
+        // A stroke that was found before has points where its pieces met.
+        let points = simplified(points, STRAIGHT);
+        let around = Around::new(self, &points, radius, others);
+        let bits = bits(&points, radius * BIT);
         let most = if bits.len() > 1 { FEW } else { MANY };
         let bits: Vec<_> = bits.into_iter().map(|points| around.bit(points, most)).collect();
         let pieces = match bits.as_slice() {
@@ -118,7 +124,13 @@ impl Finder {
             _ => around.pieces(&bits)?,
         };
         let misfit = around.misfit(&pieces)?;
-        Some(Found { pieces, misfit })
+        let told = |Piece { points: cut, from }: Piece| {
+            let last = cut.len() - 1;
+            // Those where it was only cut for the search say nothing.
+            let told = cut.iter().enumerate().filter(|(at, point)| [0, last].contains(at) || points.contains(point));
+            Piece { points: told.map(|(_, point)| rounded(*point)).collect(), from: rounded(from) }
+        };
+        Some(Found { pieces: pieces.into_iter().map(told).collect(), misfit })
     }
 
     /// [`Found::misfit`] of a spot as it is; none when a patch lies in what the spot or another one hides, or the

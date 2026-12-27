@@ -36,6 +36,46 @@ impl Stretch {
     }
 }
 
+/// How far a place is from the stroke through `points`.
+#[must_use]
+pub fn off_stroke(place: Place, points: &[Place]) -> f64 {
+    let stroke = Stroke::new(points);
+    stroke.stretches.iter().map(|stretch| stretch.off(place)).fold(f64::INFINITY, f64::min).sqrt()
+}
+
+/// The points of a stroke without those that lie so close to the line between the ones around them. There is at least
+/// one if there was any.
+#[must_use]
+pub fn simplified(points: &[Place], loose: f64) -> Vec<Place> {
+    let Some(last) = points.len().checked_sub(1) else { return Vec::new() };
+    let mut kept = vec![false; points.len()];
+    (kept[0], kept[last]) = (true, true);
+    let mut open = vec![(0, last)];
+    while let Some((first, last)) = open.pop() {
+        let stretch = Stretch::new(points[first], points[last]);
+        let mut furthest = None;
+        let mut distance = loose;
+        for (index, point) in points.iter().enumerate().take(last).skip(first + 1) {
+            let off = stretch.off(*point).sqrt();
+            if off > distance {
+                (furthest, distance) = (Some(index), off);
+            }
+        }
+        if let Some(furthest) = furthest {
+            kept[furthest] = true;
+            open.extend([(first, furthest), (furthest, last)]);
+        }
+    }
+    let mut left: Vec<_> = points.iter().zip(kept).filter(|(_, kept)| *kept).map(|(point, _)| *point).collect();
+    // Of a dab, one is enough.
+    if let [from, to] = left[..]
+        && Stretch::new(from, to).length.sqrt() <= loose
+    {
+        left.truncate(1);
+    }
+    left
+}
+
 /// The least and the largest of the coordinates of places.
 fn bounds(places: impl Iterator<Item = Place>) -> [Place; 2] {
     places.fold([[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]], |[low, high], place| {

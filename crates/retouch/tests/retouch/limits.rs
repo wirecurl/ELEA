@@ -118,3 +118,18 @@ fn a_spot_needs_room_beside_it() {
     assert!(!are_valid(&[spot([0.5, 0.001], 0.05, [0.0, 0.2])], narrow));
     assert!(!are_valid(&[spot([0.0, 0.0], 0.05, [0.2, 0.0])], (0, 0)));
 }
+
+#[test]
+fn patches_move_together_and_stay_in_the_photo() {
+    let mut held = stroke(&[&[[0.3, 0.3], [0.4, 0.3]], &[[0.4, 0.3], [0.5, 0.3]]]);
+    held.pieces[1].from = [0.1, -0.05];
+    let ways = |spot: &Spot| spot.pieces.iter().map(|piece| piece.from).collect::<Vec<_>>();
+    let moved = held.with_patches_moved([0.123_456_78, 0.1], SIZE).expect("room");
+    assert_eq!(ways(&moved), [[0.12346, 0.15], [0.22346, 0.05]]);
+    assert_eq!(Spot { pieces: held.pieces.clone(), ..moved }, held);
+    // The second one ends at 0.51 and may go on by 0.39, the first one ends at 0.31 of 2/3.
+    let moved = held.with_patches_moved([9.0, 9.0], SIZE).expect("room");
+    assert_eq!(ways(&moved), [[0.39, 0.35667], [0.49, 0.25667]]);
+    assert!(is_valid(moved));
+    assert_eq!(held.with_patches_moved([0.0, -0.05], SIZE), None, "the first would lie on the stroke");
+}
