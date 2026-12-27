@@ -11,6 +11,9 @@ find_package(Qt6 6.12 QUIET COMPONENTS LinguistTools)
 find_package(ICU REQUIRED COMPONENTS i18n uc)
 qt_standard_project_setup(REQUIRES 6.12 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
 
+# A hook of git in a linked worktree says here whose repository it is, and fetching Corrosion would work on that one.
+unset(ENV{GIT_DIR})
+unset(ENV{GIT_INDEX_FILE})
 include(FetchContent)
 FetchContent_Declare(Corrosion
     GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
