@@ -23,6 +23,7 @@ mod collections;
 mod contents;
 mod edits;
 mod entries;
+mod labels;
 mod memories;
 mod mirror;
 mod people;
@@ -33,6 +34,7 @@ pub(crate) use contents::{Said, show_content};
 pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use entries::{Kept, NOT_SYNCED, SeenAsset};
+pub(crate) use labels::show_keyword;
 pub(crate) use people::FacePicture;
 
 use stacks::STACK_COLUMNS;
@@ -516,6 +518,18 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1 WHERE cursor IS NOT NULL;
 ",
+    r"
+    -- The stars and keywords, as shown and as the server said; keywords as a JSON array in alphabetical order. The next
+    -- sync brings everything again for them.
+    ALTER TABLE assets ADD COLUMN rating INTEGER;
+    ALTER TABLE assets ADD COLUMN server_rating INTEGER;
+    ALTER TABLE assets ADD COLUMN keywords TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE assets ADD COLUMN server_keywords TEXT NOT NULL DEFAULT '[]';
+    -- Whether the server has ever told them of a photo.
+    ALTER TABLE sync_state ADD COLUMN tells_labels INTEGER NOT NULL DEFAULT 0;
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1 WHERE cursor IS NOT NULL;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -933,7 +947,7 @@ impl Store {
              DELETE FROM presets; DELETE FROM pins; DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen;
              UPDATE sync_state SET cursor = NULL, resyncing = 0, tells_collections = NULL, tells_contents = 0,
-                is_complete = 0;",
+                tells_labels = 0, is_complete = 0;",
         )?;
         Ok(())
     }
@@ -1289,7 +1303,8 @@ fn show_as_on_the_server(transaction: &Transaction<'_>, condition: &str, paramet
     transaction.execute(
         &format!(
             "UPDATE assets SET is_favorite = server_is_favorite, visibility = server_visibility,
-                is_trashed = server_is_trashed, library_id = server_library_id, traits = server_traits
+                is_trashed = server_is_trashed, library_id = server_library_id, traits = server_traits,
+                rating = server_rating, keywords = server_keywords
              WHERE id IN (
                 SELECT i.value FROM (SELECT change FROM changes WHERE {condition}) c, json_each(c.change, '$.ids') i)"
         ),

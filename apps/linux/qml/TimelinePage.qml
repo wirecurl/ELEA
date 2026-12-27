@@ -76,6 +76,7 @@ LibraryPage {
     readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.inTrash
     readonly property bool canCorrect: correctionActions.offered && !root.inTrash
     readonly property bool canRecognise: contentActions.offered && !root.inTrash
+    readonly property bool canLabel: root.canChange && !root.inTrash
     // What the photos of the page were recognised as, of Library.Content; undefined where that is nothing to correct.
     readonly property var content: root.canRecognise && root.scope === Assets.Collection ? Library.contentOf(root.scopeId) : undefined
     readonly property bool ofContent: root.content !== undefined
@@ -390,6 +391,16 @@ LibraryPage {
     ContentActions {
         id: contentActions
         onCorrected: (text, undo) => root.recognised(text, undo)
+    }
+
+    // Made when first asked for, as every timeline has it.
+    Loader {
+        id: labelsDialog
+        active: false
+        sourceComponent: LabelsDialog {
+            objectName: "labelsDialog"
+            info: viewedInfo
+        }
     }
 
     Recognition {
@@ -1929,6 +1940,7 @@ LibraryPage {
         enabled: !faceLayer.drawing
         canCorrect: root.canCorrect && !viewer.albumOnly
         canRecognise: root.canRecognise
+        canLabel: root.canLabel
         canChange: !root.inTrash
         faceMenuShown: faceMenu.visible
         opacity: root.infoShown && viewer.active ? 1 : 0
@@ -1939,6 +1951,10 @@ LibraryPage {
         onTimeRequested: root.correctTime()
         onLocationRequested: root.correctLocation()
         onContentsRequested: root.correctContents()
+        onLabelsRequested: {
+            labelsDialog.active = true;
+            (labelsDialog.item as LabelsDialog).open()
+        }
         onHistoryRequested: root.edit(root.target(), true)
         onResetRequested: root.resetEdit()
         onFaceMenuRequested: (face, button) => faceMenu.show(face, button, true)

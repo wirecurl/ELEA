@@ -37,6 +37,8 @@ QString sourceName(elea::bridge::FoundIn source)
         return ContentSearch::tr("Text:");
     case elea::bridge::FoundIn::Camera:
         return ContentSearch::tr("Camera:");
+    case elea::bridge::FoundIn::Keyword:
+        return ContentSearch::tr("Keyword:");
     }
     Q_UNREACHABLE_RETURN(QString());
 }

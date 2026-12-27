@@ -16,6 +16,7 @@ mod elea;
 mod error;
 mod export;
 mod household;
+mod labels;
 mod links;
 mod map;
 mod media;
@@ -59,20 +60,20 @@ pub use elea_editing::{
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
     Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrushStroke,
-    Collection as PhotoCollection, CollectionProgress, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess,
-    MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch, PlaceNames,
-    PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState, RuleCamera, RuleDates, RuleSpan,
-    RuleTime, RuleYear, SpanUnit, TimelineScope,
+    Collection as PhotoCollection, CollectionProgress, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow, Keyword,
+    LinkAccess, MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch,
+    PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState, RuleCamera,
+    RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing,
     AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, CollectionSummary,
     Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FavoritesSummary, Found,
-    FoundPlace, Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved,
-    NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PhotoSearch,
-    Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule,
-    Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, collection_key, collection_with, flags,
+    FoundNote, FoundPlace, Household, ImageSize, Invitation, Labels, LibraryFilter, Member, MemoryKind, MemorySummary,
+    Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces,
+    PhotoSearch, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary,
+    SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, collection_key, collection_with, flags,
 };
 
 pub use people::PeopleUndo;
@@ -965,8 +966,11 @@ impl Library {
         let now = jiff::Timestamp::now().as_second();
         session.stay.keep(|| self.inner.store.set_search_results(id, &ids, now)).ok_or(Error::SignedOut)??;
         let keys = self.inner.store.keys_by_id(&ids)?;
-        let rows = texts.into_iter().filter_map(|text| Some((*keys.get(&text.asset_id.to_string())?, text.rows)));
-        Ok(Found { rows: rows.collect(), pictures })
+        let notes = texts.into_iter().filter_map(|text| {
+            let key = *keys.get(&text.asset_id.to_string())?;
+            Some(FoundNote { key, rows: text.rows, keyword: text.keyword })
+        });
+        Ok(Found { notes: notes.collect(), pictures })
     }
 
     /// Where a media player streams the video of an asset from: the light version, which starts at once, unless there is

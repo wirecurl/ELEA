@@ -41,16 +41,9 @@ const QList<std::pair<QString, rust::Vec<rust::String> AlbumCriteria::*>> &lists
         {u"albums"_s, &AlbumCriteria::albums},
         {u"withoutPeople"_s, &AlbumCriteria::without_people},
         {u"withoutPlaces"_s, &AlbumCriteria::without_places},
+        {u"keywords"_s, &AlbumCriteria::keywords},
     };
     return lists;
-}
-
-QStringList toStrings(const rust::Vec<rust::String> &texts)
-{
-    QStringList strings;
-    for (const auto &text : texts)
-        strings.append(toQString(text));
-    return strings;
 }
 
 QString nameOf(Criterion criterion)
@@ -80,6 +73,10 @@ QString nameOf(Criterion criterion)
         return u"albums"_s;
     case Criterion::Collection:
         return u"collection"_s;
+    case Criterion::Rating:
+        return u"rating"_s;
+    case Criterion::Keywords:
+        return u"keywords"_s;
     }
     return {};
 }
@@ -218,6 +215,16 @@ QString SmartAlbumForm::collection() const
 void SmartAlbumForm::setCollection(const QString &id)
 {
     change(m_criteria.collection, rust::String(id.toStdString()));
+}
+
+int SmartAlbumForm::stars() const
+{
+    return m_criteria.stars;
+}
+
+void SmartAlbumForm::setStars(int stars)
+{
+    change(m_criteria.stars, std::uint8_t(stars));
 }
 
 bool SmartAlbumForm::favourites() const
@@ -466,8 +473,12 @@ void SmartAlbumForm::setChoices(const elea::bridge::RuleChoices &choices)
         const QVariantMap entry = user.toMap();
         users.append({entry[u"value"_s].toString(), entry[u"label"_s].toString(), {}, {}, {}});
     }
+    QList<Choice> keywords;
+    for (const QString &keyword : toStrings(choices.keywords))
+        keywords.append({keyword, keyword, {}, {}, {}});
     m_choices = {{u"people"_s, people},   {u"withoutPeople"_s, people}, {u"places"_s, places},
-                 {u"withoutPlaces"_s, places}, {u"cameras"_s, cameras}, {u"contributors"_s, users}};
+                 {u"withoutPlaces"_s, places}, {u"cameras"_s, cameras}, {u"contributors"_s, users},
+                 {u"keywords"_s, keywords}};
     emit changed();
 }
 

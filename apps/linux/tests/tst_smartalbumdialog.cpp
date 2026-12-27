@@ -39,6 +39,7 @@ elea::bridge::RuleChoices choices(int people)
         person.count = 1;
         choices.people.push_back(person);
     }
+    choices.keywords.push_back(rust::String("Strand"));
     return choices;
 }
 
@@ -202,6 +203,32 @@ private slots:
         QTRY_VERIFY(named(u"withoutPeople"_s)->isVisible());
         QVERIFY(shows(u"Person 01"_s));
         QVERIFY(!named(u"smartName"_s)->isVisible());
+    }
+
+    void starsAndKeywordsAreOfferedWhereTheServerHasThemOrTheyAreSet()
+    {
+        askNew(1);
+        named(u"moreCriteria"_s)->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QTRY_VERIFY(named(u"withoutPlaces"_s)->isVisible());
+        QVERIFY2(!named(u"star1"_s)->isVisible() && !named(u"keywords"_s)->isVisible(), "no server told of any");
+
+        auto set = criteria();
+        set.criteria.stars = 3;
+        set.criteria.keywords.push_back(rust::String("Strand"));
+        askCriteria(set);
+        QTRY_VERIFY(named(u"star1"_s)->isVisible());
+        QVERIFY(shows(u"Strand"_s));
+        const auto star = [this](int number) { return named(u"star%1"_s.arg(number)); };
+        const auto lit = [&](int number) { return star(number)->property("lit").toBool(); };
+        QVERIFY(lit(3) && !lit(4));
+        star(5)->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(m_form->stars(), 5);
+        QTRY_VERIFY(lit(5));
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(m_form->stars(), 0);
+        QTRY_VERIFY(!named(u"star1"_s)->isVisible());
     }
 
     void collectionsAreOfferedWhereTheServerKnowsThem()

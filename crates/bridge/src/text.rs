@@ -1,4 +1,6 @@
-use elea_library::{AssetCode, AssetTextLine, AssetTextWord, FoundIn, FoundRow, PhotoPoint, PictureSearch, Strip};
+use elea_library::{
+    AssetCode, AssetTextLine, AssetTextWord, FoundIn, FoundNote, FoundPart, FoundRow, PhotoPoint, PictureSearch, Strip,
+};
 
 use crate::ffi;
 
@@ -144,7 +146,10 @@ fn strips(strips: Vec<Strip>) -> Vec<ffi::Strip> {
     strips.into_iter().map(strip).collect()
 }
 
-pub fn found(key: i64, rows: Vec<FoundRow>) -> ffi::FoundText {
+pub fn found(FoundNote { key, rows, keyword }: FoundNote) -> ffi::FoundText {
+    let texts = |parts: Vec<FoundPart>| -> Vec<ffi::FoundPart> {
+        parts.into_iter().map(|part| ffi::FoundPart { text: part.text, found: part.found }).collect()
+    };
     let row = |row: FoundRow| ffi::FoundRow {
         source: match row.source {
             FoundIn::Caption => ffi::FoundIn::Caption,
@@ -152,9 +157,13 @@ pub fn found(key: i64, rows: Vec<FoundRow>) -> ffi::FoundText {
             FoundIn::Photo => ffi::FoundIn::Photo,
             FoundIn::Camera => ffi::FoundIn::Camera,
         },
-        parts: row.parts.into_iter().map(|part| ffi::FoundPart { text: part.text, found: part.found }).collect(),
+        parts: texts(row.parts),
     };
-    ffi::FoundText { key, rows: rows.into_iter().map(row).collect() }
+    let mut rows: Vec<ffi::FoundRow> = rows.into_iter().map(row).collect();
+    if !keyword.is_empty() {
+        rows.push(ffi::FoundRow { source: ffi::FoundIn::Keyword, parts: texts(keyword) });
+    }
+    ffi::FoundText { key, rows }
 }
 
 pub fn pictures(pictures: PictureSearch) -> ffi::PictureSearch {

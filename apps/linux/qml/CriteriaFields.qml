@@ -9,7 +9,8 @@ Column {
 
     required property SmartAlbumForm form
 
-    readonly property bool setsMore: ["cameras", "contributors", "albums", "withoutPeople", "withoutPlaces"]
+    readonly property bool setsMore: root.form.stars > 0 || root.form.unreadable.includes("rating")
+                                     || ["keywords", "cameras", "contributors", "albums", "withoutPeople", "withoutPlaces"]
         .some(list => root.form.chosen[list].length > 0 || root.form.unreadable.includes(list))
     property bool showsMore: false
     onSetsMoreChanged: if (root.setsMore) root.showsMore = true
@@ -387,11 +388,31 @@ Column {
         fill: Theme.control
         onClicked: root.showsMore = true
     }
+    Section {
+        criterion: "rating"
+        title: qsTr("At least so many stars")
+        // As for the collection.
+        visible: root.showsMore && (Library.tellsLabels || root.form.stars > 0 || !readable)
+
+        StarPicker {
+            stars: root.form.stars
+            onChosen: stars => root.form.stars = stars
+        }
+    }
     Column {
         width: parent.width
         visible: root.showsMore
         spacing: 6
 
+        ListRow {
+            list: "keywords"
+            visible: Library.tellsLabels || root.form.chosen.keywords.length > 0 || !readable
+            title: qsTr("Keywords")
+            anyText: qsTr("Any or none")
+            findText: qsTr("Find a keyword")
+            noneFoundText: qsTr("No keyword found")
+            noneText: qsTr("No photo in your library has a keyword yet.")
+        }
         ListRow {
             list: "cameras"
             title: qsTr("Cameras")

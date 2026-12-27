@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 use super::collections::Trait;
 use super::edits::{EDIT_COLUMNS, made, read_edits};
 use super::people::{put_face, put_person};
-use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, people, replay};
+use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, json_list, lock, people, replay};
 use crate::changes::Json;
 use crate::elea::sync::SyncedPage;
 use crate::error::Result;
@@ -79,7 +79,7 @@ impl Store {
     /// the last page, changes sent before the refresh of `epoch` began are dropped, and a resync removes what the
     /// pages did not bring.
     pub fn apply_page(&self, synced: &SyncedPage, epoch: i64) -> Result<()> {
-        let SyncedPage { rows: page, edits, untold, tells_contents } = synced;
+        let SyncedPage { rows: page, edits, untold, tells_contents, tells_labels } = synced;
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
@@ -155,8 +155,9 @@ impl Store {
             seen(Kind::Face, &face.id.to_string())?;
         }
         transaction.execute(
-            "UPDATE sync_state SET cursor = ?1, tells_contents = tells_contents OR ?2, is_complete = is_complete OR ?3",
-            params![page.cursor, tells_contents, !page.has_more],
+            "UPDATE sync_state SET cursor = ?1, tells_contents = tells_contents OR ?2, is_complete = is_complete OR ?3,
+                tells_labels = tells_labels OR ?4",
+            params![page.cursor, tells_contents, !page.has_more, tells_labels],
         )?;
         if !page.has_more {
             if resyncing {
@@ -369,6 +370,14 @@ fn taken(asset: &AssetSummary) -> (i64, i64, u32) {
     }
 }
 
+fn state_name(state: EditState) -> &'static str {
+    match state {
+        EditState::Pending => "pending",
+        EditState::Ready => "ready",
+        EditState::Failed => "failed",
+    }
+}
+
 /// Writes an asset with its resources, keeping the local key of an asset the store has or had until this sync.
 /// `is_told` says whether the server told what it is besides its kind.
 fn put_asset(
@@ -387,11 +396,6 @@ fn put_asset(
     let place = asset.place.as_ref();
     let german = place.and_then(|place| place.de.as_ref());
     let geometry = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()?.geometry_id);
-    let state = asset.edit.as_ref().map(|edit| match edit.state {
-        EditState::Pending => "pending",
-        EditState::Ready => "ready",
-        EditState::Failed => "failed",
-    });
     let file = file_of(asset);
     let ServerPicture { edits, rendering, file_thumbhash } = server_picture(transaction, asset, edit, file)?;
     let untouched = file.and_then(|file| untouched(asset, file));
@@ -403,10 +407,10 @@ fn put_asset(
                 server_is_favorite, server_visibility, server_is_trashed, geometry_id, server_ratio, edit, server_edit,
                 drawn_edit, rendering_id, edit_state, file_width, file_height, file_thumbhash, made, file_id,
                 untouched_id, untouched_type, region, city_de, region_de, traits, server_traits, own_edit_at,
-                server_own_edit_at, place_id, key)
+                server_own_edit_at, place_id, rating, server_rating, keywords, server_keywords, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?15, ?22, ?23, ?11, ?12, ?13, ?24, ?25, ?26, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-                ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?40, ?41, ?41, ?42,
+                ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?40, ?41, ?41, ?42, ?43, ?43, ?44, ?44,
                 IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
@@ -428,7 +432,9 @@ fn put_asset(
                 file_id = excluded.file_id, untouched_id = excluded.untouched_id, untouched_type = excluded.untouched_type,
                 region = excluded.region, city_de = excluded.city_de, region_de = excluded.region_de,
                 traits = excluded.traits, server_traits = excluded.server_traits, own_edit_at = excluded.own_edit_at,
-                server_own_edit_at = excluded.server_own_edit_at, place_id = excluded.place_id",
+                server_own_edit_at = excluded.server_own_edit_at, place_id = excluded.place_id,
+                rating = excluded.rating, server_rating = excluded.server_rating, keywords = excluded.keywords,
+                server_keywords = excluded.server_keywords",
         ))?
         .execute(params![
             id,
@@ -459,7 +465,7 @@ fn put_asset(
             edits.shown.as_ref().map(Json),
             edits.drawn.as_ref().map(Json),
             rendering,
-            state,
+            asset.edit.as_ref().map(|edit| state_name(edit.state)),
             edits.file.map(|(width, _)| width),
             edits.file.map(|(_, height)| height),
             file_thumbhash,
@@ -473,6 +479,8 @@ fn put_asset(
             is_told.then(|| Trait::of(asset)),
             asset.own_edit_at.map(OffsetDateTime::unix_timestamp),
             place.map(|place| place.id),
+            asset.rating,
+            json_list(&asset.keywords),
         ])?;
     put_resources(transaction, &id, &asset.resources)
 }

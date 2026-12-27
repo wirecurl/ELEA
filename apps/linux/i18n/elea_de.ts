@@ -1164,6 +1164,10 @@
         <source>Camera:</source>
         <translation>Kamera:</translation>
     </message>
+    <message>
+        <source>Keyword:</source>
+        <translation>Schlagwort:</translation>
+    </message>
 </context>
 <context>
     <name>ContentsDialog</name>
@@ -1419,6 +1423,30 @@
     <message>
         <source>More criteria</source>
         <translation>Weitere Kriterien</translation>
+    </message>
+    <message>
+        <source>At least so many stars</source>
+        <translation>Mindestens so viele Sterne</translation>
+    </message>
+    <message>
+        <source>Keywords</source>
+        <translation>Schlagwörter</translation>
+    </message>
+    <message>
+        <source>Any or none</source>
+        <translation>Egal</translation>
+    </message>
+    <message>
+        <source>Find a keyword</source>
+        <translation>Schlagwort suchen</translation>
+    </message>
+    <message>
+        <source>No keyword found</source>
+        <translation>Kein Schlagwort gefunden</translation>
+    </message>
+    <message>
+        <source>No photo in your library has a keyword yet.</source>
+        <translation>Bisher hat kein Foto in deiner Mediathek ein Schlagwort.</translation>
     </message>
     <message>
         <source>Cameras</source>
@@ -2517,6 +2545,14 @@
         <translation>Auf Karte zeigen</translation>
     </message>
     <message>
+        <source>Stars and keywords</source>
+        <translation>Sterne und Schlagwörter</translation>
+    </message>
+    <message>
+        <source>Change stars and keywords</source>
+        <translation>Sterne und Schlagwörter ändern</translation>
+    </message>
+    <message>
         <source>Recognised as</source>
         <translation>Erkannt als</translation>
     </message>
@@ -2578,6 +2614,29 @@
     <message>
         <source>Everyone on this server is a member or invited.</source>
         <translation>Alle auf diesem Server sind Mitglied oder eingeladen.</translation>
+    </message>
+</context>
+<context>
+    <name>LabelsDialog</name>
+    <message>
+        <source>Stars and keywords</source>
+        <translation>Sterne und Schlagwörter</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>Remove “%1”</source>
+        <translation>„%1“ entfernen</translation>
+    </message>
+    <message>
+        <source>Add a keyword</source>
+        <translation>Schlagwort hinzufügen</translation>
+    </message>
+    <message>
+        <source>Add “%1”</source>
+        <translation>„%1“ hinzufügen</translation>
     </message>
 </context>
 <context>
@@ -4911,6 +4970,26 @@
     <message>
         <source>Make Key Photo (%1)</source>
         <translation>Als Schlüsselfoto festlegen (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>StarPicker</name>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln Stern</numerusform>
+            <numerusform>%Ln Sterne</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>Stars</name>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln Stern</numerusform>
+            <numerusform>%Ln Sterne</numerusform>
+        </translation>
     </message>
 </context>
 <context>

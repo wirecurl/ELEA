@@ -37,6 +37,8 @@ Frost {
     property bool canCorrect: false
     // Whether the same goes for what it was recognised as.
     property bool canRecognise: false
+    // And for its stars and keywords.
+    property bool canLabel: false
     // Off in the trash, where the faces can only be looked at.
     property bool canChange: true
     property bool faceMenuShown: false
@@ -46,6 +48,7 @@ Frost {
     signal timeRequested()
     signal locationRequested()
     signal contentsRequested()
+    signal labelsRequested()
     signal historyRequested()
     signal resetRequested()
     signal faceMenuRequested(var face, Item button)
@@ -523,6 +526,43 @@ Frost {
                     visible: root.info.mapUrl.toString() !== ""
                     text: qsTr("Show on Map")
                     onClicked: Qt.openUrlExternally(root.info.mapUrl)
+                }
+            }
+
+            Group {
+                id: labels
+                objectName: "labelsGroup"
+                readonly property int stars: root.info.labels?.stars ?? 0
+                readonly property list<string> keywords: root.info.labels?.keywords ?? []
+                // Only its heading as long as there is nothing to say.
+                visible: root.info.labels !== undefined
+                         && (root.canLabel || labels.stars > 0 || labels.keywords.length > 0)
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Heading {
+                        Layout.fillWidth: true
+                        text: qsTr("Stars and keywords")
+                    }
+                    IconButton {
+                        objectName: "editLabels"
+                        visible: root.canLabel
+                        implicitHeight: 32
+                        iconName: "pencil"
+                        tip: qsTr("Change stars and keywords")
+                        onClicked: root.labelsRequested()
+                    }
+                }
+
+                Stars {
+                    visible: labels.stars > 0
+                    stars: labels.stars
+                }
+                Value {
+                    text: labels.keywords.join(", ")
+                    textFormat: Text.PlainText
                 }
             }
 

@@ -49,6 +49,8 @@ impl From<AlbumCriteria> for ffi::AlbumCriteria {
             contributors: texts(&rule.contributors),
             albums: texts(&rule.albums),
             collection: rule.collection.map(collection_key).unwrap_or_default(),
+            stars: rule.rating.unwrap_or_default(),
+            keywords: rule.keywords,
         };
         match rule.time {
             None => {}
@@ -111,8 +113,8 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
                 "" => None,
                 key => Some(collection_with(key).ok_or(Error::Unsupported)?),
             },
-            rating: None,
-            keywords: Vec::new(),
+            rating: Some(told.stars).filter(|&stars| stars > 0),
+            keywords: told.keywords.clone(),
         };
         Ok(criteria.with(rule))
     }
@@ -133,6 +135,8 @@ impl From<Criterion> for ffi::Criterion {
             Criterion::Contributors => Self::Contributors,
             Criterion::Albums => Self::Albums,
             Criterion::Collection => Self::Collection,
+            Criterion::Rating => Self::Rating,
+            Criterion::Keywords => Self::Keywords,
         }
     }
 }
@@ -197,6 +201,7 @@ pub(crate) fn choices(found: Result<elea_library::RuleChoices>, german: bool) ->
         places: found.places.into_iter().map(place).collect(),
         cameras: found.cameras.into_iter().map(camera).collect(),
         users: found.users.into_iter().map(|user| ffi::Person { id: user.id, name: user.name }).collect(),
+        keywords: found.keywords,
     }
 }
 
@@ -226,6 +231,7 @@ mod tests {
                 "cameras": [{ "make": "Canon", "model": "EOS R6" }, { "make": null, "model": "D1" }] }"#,
             r#"{ "version": 1, "scope": "all", "time": { "type": "year", "year": 1998 }, "kind": "panorama" }"#,
             r#"{ "version": 2, "scope": "all", "collection": "selfies" }"#,
+            r#"{ "version": 3, "scope": "all", "rating": 4, "keywords": ["Strand", "Meer"] }"#,
         ];
         for rule in rules {
             let criteria = AlbumCriteria::from_json(rule).expect("criteria");
@@ -248,6 +254,19 @@ mod tests {
 
         told.places = vec!["here".to_owned()];
         assert!(AlbumCriteria::try_from(&told).is_err());
+    }
+
+    #[test]
+    fn stars_and_keywords_come_and_go() {
+        let mut told = new_criteria();
+        (told.stars, told.keywords) = (3, vec!["Strand".to_owned()]);
+        let criteria = AlbumCriteria::try_from(&told).expect("criteria");
+        assert_eq!((criteria.rule.rating, criteria.rule.version, criteria.is_set()), (Some(3), 3, true));
+        let mut told = ffi::AlbumCriteria::from(criteria);
+        assert_eq!((told.stars, told.keywords.len(), told.newer), (3, 1, false));
+        (told.stars, told.keywords) = (0, Vec::new());
+        let criteria = AlbumCriteria::try_from(&told).expect("criteria");
+        assert_eq!((criteria.rule.rating, criteria.rule.version, criteria.is_set()), (None, 1, false));
     }
 
     #[test]

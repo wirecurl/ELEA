@@ -26,6 +26,7 @@ rust::Str toRust(const QByteArray &utf8);
 std::vector<std::int64_t> toKeys(const QList<qint64> &keys);
 rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys);
 QString toQString(const rust::String &text);
+QStringList toStrings(const rust::Vec<rust::String> &texts);
 // Copies the pixels; a null image when the bridge returned none.
 QImage toQImage(const elea::bridge::Image &image);
 // Of a map of the plane, given row by row.
@@ -95,6 +96,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool collectionsComplete READ collectionsComplete NOTIFY collectionsChanged)
     // Whether the server recognises what photos show, as far as it has told.
     Q_PROPERTY(bool recognises READ recognises NOTIFY recognisesChanged)
+    // Whether the server has stars and keywords, as far as it has told.
+    Q_PROPERTY(bool tellsLabels READ tellsLabels NOTIFY changed)
     // [{kind, id}] of what the user pinned to the top of the collections, a PinKind each, in their order; id is the key of
     // a collection, the id of an album or a person or the city of a place, and else empty. Also of what the library shows
     // nothing of, such as an album that is no longer shared.
@@ -279,6 +282,7 @@ public:
     Collections collectionsState() const;
     bool collectionsComplete() const;
     bool recognises() const;
+    bool tellsLabels() const;
     QVariantList pins() const;
     bool offersPins() const;
     static QVariantList collectionChoices();
@@ -359,6 +363,12 @@ public:
     // On this computer alone; for the albums of an Elea account.
     Q_INVOKABLE void setAlbumOrder(const QString &albumId, PhotoLibrary::AlbumOrder order);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
+    // Gives an asset 1 to 5 stars; 0 takes them away.
+    Q_INVOKABLE void rate(qint64 key, int stars);
+    // The keywords of what the library shows, the usual ones first.
+    Q_INVOKABLE QStringList keywords() const;
+    // Says whether a keyword belongs to an asset.
+    Q_INVOKABLE void label(qint64 key, const QString &keyword, bool belongs);
     // Clockwise by quarters. {count, undo}: how many photos show differently now, and what undoEdits() takes, empty when
     // there is nothing to undo; undefined when it failed.
     Q_INVOKABLE QVariant turn(const QList<qint64> &keys, int quarters);

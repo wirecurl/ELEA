@@ -1,6 +1,6 @@
 use std::sync::mpsc::Receiver;
 
-use elea_protocol::{AlbumMemberRole, PeopleMatch, RuleCamera, RuleTime, RuleYear};
+use elea_protocol::{AlbumMemberRole, Command, KeywordChange, PeopleMatch, RuleCamera, RuleTime, RuleYear};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -87,6 +87,7 @@ fn what_is_gone_is_taken_out() {
 fn a_later_form_of_the_rule_is_told_apart() {
     assert!(told(json!({ "version": 2, "all": [] }), nothing()).is_newer());
     assert!(told(json!({ "version": 3, "scope": "all", "collection": "raw" }), nothing()).is_newer());
+    assert!(told(json!({ "version": 4, "scope": "all", "rating": 3 }), nothing()).is_newer());
     assert!(
         told(json!({ "version": 1, "scope": "all", "collection": "raw" }), nothing()).is_newer(),
         "nobody writes that"
@@ -123,6 +124,29 @@ fn a_collection_this_version_does_not_know_stays_until_another_takes_its_place()
 
     let selfies = criteria.with(AlbumRule { collection: Some(PhotoCollection::Selfies), ..unset() });
     assert_eq!((selfies.unreadable(), &json_of(&selfies)["collection"]), (vec![], &json!("selfies")));
+}
+
+#[test]
+fn a_rule_with_stars_or_keywords_is_in_the_third_form() {
+    let keywords = || vec!["Strand".to_owned()];
+    let raw = Some(PhotoCollection::Raw);
+    let criteria = AlbumCriteria::default().with(AlbumRule { rating: Some(4), collection: raw, ..unset() });
+    assert!(criteria.is_set() && !criteria.is_newer() && !criteria.has_unknown());
+    assert_eq!(
+        json_of(&criteria.clone().with(AlbumRule { keywords: keywords(), ..criteria.rule.clone() })),
+        json_of(&AlbumCriteria::default().with(AlbumRule {
+            rating: Some(4),
+            keywords: keywords(),
+            collection: raw,
+            ..unset()
+        })),
+    );
+    let without = criteria.with(AlbumRule { collection: raw, ..unset() });
+    assert_eq!((&json_of(&without)["version"], json_of(&without).get("rating")), (&json!(2), None));
+    let words = AlbumCriteria::default().with(AlbumRule { keywords: keywords(), ..unset() });
+    let told = told(json_of(&words), nothing());
+    assert_eq!((told.rule.keywords.clone(), told.rule.version, told.is_newer()), (keywords(), 3, false));
+    assert_eq!(json_of(&told.with(unset())), json_of(&AlbumCriteria::default()), "as an older server wants it");
 }
 
 fn signed_in(server: &TestServer, user: &User) -> (Library, Receiver<Event>, tempfile::TempDir) {
@@ -217,6 +241,20 @@ fn tells_what_there_is_to_choose() {
     assert_eq!(choices.places.iter().map(|place| place.place.city.as_str()).collect::<Vec<_>>(), ["Basel"]);
     let users: Vec<&str> = choices.users.iter().map(|user| user.id.as_str()).collect();
     assert!(users.contains(&ben.id.to_string().as_str()) && users.len() == 2, "{users:?}");
+
+    let give = |photos: &[Uuid], keyword: &str| {
+        let (add, remove) = (vec![keyword.to_owned()], Vec::new());
+        let change = KeywordChange { asset_ids: photos.to_vec(), add, remove };
+        assert_eq!(server.command(&anna, Command::ChangeKeywords(change)), 200);
+    };
+    give(&photos[..1], "Berge");
+    give(&photos, "Strand");
+    let words = |keywords: &[&str]| {
+        let rule = AlbumRule { keywords: keywords.iter().map(ToString::to_string).collect(), ..unset() };
+        library.rule_choices(&rule).expect("choices").keywords
+    };
+    wait_until(&events, || words(&[]) == ["Strand", "Berge"]);
+    assert_eq!(words(&["Wald", "BERGE"]), ["Wald", "BERGE", "Strand"], "those of the rule as it spells them");
 
     let camera = RuleCamera { make: None, model: "D1".to_owned() };
     let rule = AlbumRule {

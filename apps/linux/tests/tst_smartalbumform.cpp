@@ -166,6 +166,32 @@ private slots:
         QCOMPARE(form.unreadable(), QStringList{u"collection"_s});
     }
 
+    void starsAndKeywordsAreCriteria()
+    {
+        SmartAlbumForm form;
+        auto offered = choices();
+        offered.keywords.push_back(rust::String("Strand"));
+        offered.keywords.push_back(rust::String("Käse"));
+        form.setChoices(offered);
+        form.setCriteria(criteria());
+        form.setStars(4);
+        QVERIFY(form.complete());
+        form.setStars(0);
+        QVERIFY(!form.complete());
+
+        QCOMPARE(labels(form.offered(u"keywords"_s, {})), (QStringList{u"Strand"_s, u"Käse"_s}));
+        QCOMPARE(labels(form.offered(u"keywords"_s, u"kase"_s)), QStringList{u"Käse"_s});
+        form.choose(u"keywords"_s, {u"Käse"_s, u"Strand"_s});
+        QVERIFY(form.complete());
+        QCOMPARE(form.summaries()[u"keywords"_s].toString(), u"Käse and Strand"_s);
+
+        auto told = criteria();
+        told.criteria.unreadable.push_back(elea::bridge::Criterion::Rating);
+        told.criteria.unreadable.push_back(elea::bridge::Criterion::Keywords);
+        form.setCriteria(told);
+        QCOMPARE(form.unreadable(), (QStringList{u"rating"_s, u"keywords"_s}));
+    }
+
     void criteriaOfALaterFormAreLeftAlone()
     {
         SmartAlbumForm form;

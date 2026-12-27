@@ -111,6 +111,21 @@ private slots:
         QVERIFY(!info.contents().isValid());
     }
 
+    void tellsTheStarsAndKeywords()
+    {
+        AssetInfo info;
+        QVERIFY(!info.labels().isValid());
+        info.setLabels({true, 0, {}});
+        QCOMPARE(info.labels().toMap(), (QVariantMap{{u"stars"_s, 0}, {u"keywords"_s, QStringList()}}));
+        elea::bridge::PhotoLabels labels{true, 4, {}};
+        labels.keywords.push_back(text("Käse"));
+        labels.keywords.push_back(text("Strand"));
+        info.setLabels(labels);
+        QCOMPARE(info.labels().toMap(), (QVariantMap{{u"stars"_s, 4}, {u"keywords"_s, QStringList{u"Käse"_s, u"Strand"_s}}}));
+        info.setKey(7);
+        QVERIFY2(!info.labels().isValid(), "another photo");
+    }
+
     void formatsWhatTheServerKnows()
     {
         AssetInfo info;

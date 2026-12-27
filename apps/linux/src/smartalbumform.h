@@ -29,11 +29,11 @@ class SmartAlbumForm : public QObject
     // There are criteria this version does not know. They stay as they are.
     Q_PROPERTY(bool hasUnknown READ hasUnknown NOTIFY changed)
     // The names of the criteria that say something this version cannot read, as those of the lists and "scope", "time",
-    // "kind", "favourites" and "collection".
+    // "kind", "favourites", "collection" and "rating".
     Q_PROPERTY(QStringList unreadable READ unreadable NOTIFY changed)
 
-    // The lists by name: "people", "places", "cameras", "contributors", "albums", "withoutPeople", "withoutPlaces". What
-    // is chosen are ids, in the order they were chosen.
+    // The lists by name: "people", "places", "cameras", "contributors", "albums", "withoutPeople", "withoutPlaces",
+    // "keywords". What is chosen are ids, and the keywords themselves, in the order they were chosen.
     Q_PROPERTY(QVariantMap chosen READ chosen NOTIFY changed)
     // What is chosen of each list in words; empty for nothing.
     Q_PROPERTY(QVariantMap summaries READ summaries NOTIFY changed)
@@ -42,6 +42,8 @@ class SmartAlbumForm : public QObject
     Q_PROPERTY(Kind kind READ kind WRITE setKind NOTIFY changed)
     // As PhotoLibrary::collectionChoices has them; empty for any.
     Q_PROPERTY(QString collection READ collection WRITE setCollection NOTIFY changed)
+    // At least so many; 0 for any.
+    Q_PROPERTY(int stars READ stars WRITE setStars NOTIFY changed)
     Q_PROPERTY(bool favourites READ favourites WRITE setFavourites NOTIFY changed)
     // What was entered for one time stays while another is chosen.
     Q_PROPERTY(Time time READ time WRITE setTime NOTIFY changed)
@@ -103,6 +105,8 @@ public:
     void setKind(Kind kind);
     QString collection() const;
     void setCollection(const QString &id);
+    int stars() const;
+    void setStars(int stars);
     bool favourites() const;
     void setFavourites(bool favourites);
     Time time() const;

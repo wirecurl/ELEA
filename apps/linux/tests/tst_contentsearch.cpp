@@ -87,9 +87,10 @@ private slots:
         elea::bridge::FoundText text{1, {}};
         text.rows.push_back(row(FoundIn::Caption, {{"a", true}}));
         text.rows.push_back(row(FoundIn::Camera, {{"b", true}}));
+        text.rows.push_back(row(FoundIn::Keyword, {{"c", true}}));
         result.texts.push_back(text);
         search.setResult(result);
-        QCOMPARE(written(search.noteOf(1)), u"Caption: [a]  ·  Camera: [b]"_s);
+        QCOMPARE(written(search.noteOf(1)), u"Caption: [a]  ·  Camera: [b]  ·  Keyword: [c]"_s);
     }
 
     void saysWhyOnlyTextsWereSearched()

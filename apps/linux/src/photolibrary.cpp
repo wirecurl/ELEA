@@ -43,15 +43,6 @@ QVariantList toList(const rust::Vec<std::int64_t> &keys)
     return list;
 }
 
-QStringList namesOf(const rust::Vec<rust::String> &names)
-{
-    QStringList list;
-    list.reserve(qsizetype(names.size()));
-    for (const rust::String &name : names)
-        list.append(toQString(name));
-    return list;
-}
-
 PhotoLibrary::Collections toState(elea::bridge::CollectionsState state)
 {
     switch (state) {
@@ -284,6 +275,15 @@ QString toQString(rust::Str text)
 QString toQString(const rust::String &text)
 {
     return QString::fromUtf8(text.data(), qsizetype(text.size()));
+}
+
+QStringList toStrings(const rust::Vec<rust::String> &texts)
+{
+    QStringList list;
+    list.reserve(qsizetype(texts.size()));
+    for (const rust::String &text : texts)
+        list.append(toQString(text));
+    return list;
 }
 
 QImage toQImage(const elea::bridge::Image &image)
@@ -730,6 +730,16 @@ bool PhotoLibrary::recognises() const
     return m_recognises;
 }
 
+bool PhotoLibrary::tellsLabels() const
+{
+    try {
+        return m_bridge->tells_labels();
+    } catch (const rust::Error &) {
+        // As in albums().
+        return false;
+    }
+}
+
 QVariantList PhotoLibrary::collectionChoices()
 {
     return ::collectionChoices();
@@ -834,13 +844,13 @@ QVariantList PhotoLibrary::places() const
         for (const auto &place : m_bridge->places(namesInGerman())) {
             const QString code = toQString(place.country_code);
             const QString country = code.isEmpty() ? toQString(place.country) : countryName(code);
-            QStringList areas = namesOf(place.region_names) + QStringList{country};
+            QStringList areas = toStrings(place.region_names) + QStringList{country};
             if (!code.isEmpty())
                 areas += {countryName(code, QLocale::English), countryName(code, QLocale::German)};
             QVariantMap fields{{u"city"_s, toQString(place.city)},
                                {u"name"_s, toQString(place.name)},
                                {u"country"_s, country},
-                               {u"cityNames"_s, namesOf(place.city_names)},
+                               {u"cityNames"_s, toStrings(place.city_names)},
                                {u"areaNames"_s, areas},
                                {u"count"_s, place.count},
                                {u"cover"_s, qint64(place.cover)}};
@@ -1007,6 +1017,26 @@ void PhotoLibrary::setAlbumOrder(const QString &albumId, AlbumOrder order)
     report(m_bridge->set_album_order(toRust(albumId.toUtf8()), order == AlbumOrder::Oldest ? Order::Oldest
                                          : order == AlbumOrder::Newest                     ? Order::Newest
                                                                                            : Order::Added));
+}
+
+QStringList PhotoLibrary::keywords() const
+{
+    try {
+        return toStrings(m_bridge->keywords());
+    } catch (const rust::Error &) {
+        // As in albums().
+        return {};
+    }
+}
+
+void PhotoLibrary::rate(qint64 key, int stars)
+{
+    report(m_bridge->rate(key, std::uint8_t(stars)));
+}
+
+void PhotoLibrary::label(qint64 key, const QString &keyword, bool belongs)
+{
+    report(m_bridge->label(key, toRust(keyword.toUtf8()), belongs));
 }
 
 void PhotoLibrary::setDescription(qint64 key, const QString &description)

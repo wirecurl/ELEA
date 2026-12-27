@@ -266,6 +266,8 @@ mod ffi {
         Contributors,
         Albums,
         Collection,
+        Rating,
+        Keywords,
     }
 
     /// The criteria of a smart album. The lists hold ids, as `RuleChoices` names them.
@@ -306,6 +308,9 @@ mod ffi {
         albums: Vec<String>,
         /// The key of a collection; empty for none.
         collection: String,
+        /// At least so many, 0 for any.
+        stars: u8,
+        keywords: Vec<String>,
     }
 
     /// The criteria are meaningful only when `error` is `None`.
@@ -340,6 +345,7 @@ mod ffi {
         places: Vec<RulePlace>,
         cameras: Vec<RuleCamera>,
         users: Vec<Person>,
+        keywords: Vec<String>,
     }
 
     /// How many assets meet the criteria, and the keys of the newest; meaningful only when `error` is `None`.
@@ -503,6 +509,21 @@ mod ffi {
         state: RecognitionState,
         read: u64,
         total: u64,
+    }
+
+    /// The stars and keywords of a photo.
+    struct PhotoLabels {
+        /// Whether the server has any and they can be changed; the rest is meaningful only then.
+        known: bool,
+        /// 0 for none.
+        stars: u8,
+        keywords: Vec<String>,
+    }
+
+    /// A keyword as it is written and as it is compared; both empty for a text that cannot be one.
+    struct Keyword {
+        name: String,
+        key: String,
     }
 
     /// The rest is meaningful only when `error` is `None`, and what is recognised only by a server that does.
@@ -1355,6 +1376,7 @@ mod ffi {
         FileName,
         Photo,
         Camera,
+        Keyword,
     }
 
     struct FoundPart {
@@ -1693,6 +1715,15 @@ mod ffi {
         /// Says that a photo shows just `shows`.
         fn recognise(self: &Library, key: i64, shows: &[PhotoContent]) -> PhotosEdited;
         fn undo_contents(self: &Library, undo: &str) -> Outcome;
+        fn labels(self: &Library, key: i64) -> Result<PhotoLabels>;
+        /// Whether the server has stars and keywords, as far as it has told.
+        fn tells_labels(self: &Library) -> Result<bool>;
+        /// Those in use, the usual ones first.
+        fn keywords(self: &Library) -> Result<Vec<String>>;
+        fn keyword(text: &str) -> Keyword;
+        /// 0 stars take them away.
+        fn rate(self: &Library, key: i64, stars: u8) -> Outcome;
+        fn label(self: &Library, key: i64, keyword: &str, belongs: bool) -> Outcome;
         /// Blocks on the network.
         fn collection_progress(self: &Library) -> CollectionProgress;
         /// Blocks on the network.
@@ -2516,6 +2547,29 @@ impl Library {
         outcome(self.0.undo_contents(undo))
     }
 
+    fn labels(&self, key: i64) -> elea_library::Result<ffi::PhotoLabels> {
+        let labels = self.0.labels(key)?;
+        let known = labels.is_some();
+        let elea_library::Labels { stars, keywords } = labels.unwrap_or_default();
+        Ok(ffi::PhotoLabels { known, stars: stars.unwrap_or_default(), keywords })
+    }
+
+    fn tells_labels(&self) -> elea_library::Result<bool> {
+        self.0.tells_labels()
+    }
+
+    fn keywords(&self) -> elea_library::Result<Vec<String>> {
+        self.0.keywords()
+    }
+
+    fn rate(&self, key: i64, stars: u8) -> ffi::Outcome {
+        outcome(self.0.rate(key, Some(stars).filter(|&stars| stars > 0)))
+    }
+
+    fn label(&self, key: i64, keyword: &str, belongs: bool) -> ffi::Outcome {
+        outcome(self.0.label(key, keyword, belongs))
+    }
+
     fn collection_progress(&self) -> ffi::CollectionProgress {
         contents::progress(self.0.collection_progress())
     }
@@ -2761,7 +2815,7 @@ impl Library {
             Ok(found) => ffi::SearchResult {
                 error: ffi::ErrorKind::None,
                 message: String::new(),
-                texts: found.rows.into_iter().map(|(key, rows)| text::found(key, rows)).collect(),
+                texts: found.notes.into_iter().map(text::found).collect(),
                 pictures: text::pictures(found.pictures),
             },
             Err(error) => ffi::SearchResult {
@@ -4270,6 +4324,12 @@ fn people_result(people: elea_library::Result<Vec<elea_library::Person>>) -> ffi
             ffi::PeopleResult { error: error_kind(error.kind()), message: error.to_string(), people: Vec::new() }
         }
     }
+}
+
+fn keyword(text: &str) -> ffi::Keyword {
+    let (name, key) =
+        elea_library::Keyword::new(text).map_or_else(Default::default, |keyword| (keyword.name, keyword.key));
+    ffi::Keyword { name, key }
 }
 
 fn outcome(result: elea_library::Result<()>) -> ffi::Outcome {

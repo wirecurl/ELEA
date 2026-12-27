@@ -33,6 +33,8 @@ mod collection_tests;
 #[cfg(test)]
 mod content_tests;
 pub(crate) mod events;
+#[cfg(test)]
+mod label_tests;
 pub(crate) mod notices;
 #[cfg(test)]
 mod pin_tests;

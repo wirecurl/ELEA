@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 
 use elea_protocol::{
-    ALBUM_RULE_VERSION, AlbumRule, COLLECTION_RULE_VERSION, RuleCamera, RuleDates, RuleGone, TimelineScope,
+    ALBUM_RULE_VERSION, AlbumRule, COLLECTION_RULE_VERSION, Keyword, LABEL_RULE_VERSION, RuleCamera, RuleDates,
+    RuleGone, TimelineScope,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -16,8 +17,9 @@ use crate::model::{Person, PersonSummary, RulePlace};
 use crate::{Error, Library, LibraryFilter, Result};
 
 const VERSION: &str = "version";
-/// Missing where there is none, as only a later form of the rule has it.
 const COLLECTION: &str = "collection";
+const RATING: &str = "rating";
+const KEYWORDS: &str = "keywords";
 
 /// The parts of a rule that change on their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,10 +36,12 @@ pub enum Criterion {
     Contributors,
     Albums,
     Collection,
+    Rating,
+    Keywords,
 }
 
 impl Criterion {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 14] = [
         Self::Scope,
         Self::People,
         Self::WithoutPeople,
@@ -50,6 +54,8 @@ impl Criterion {
         Self::Contributors,
         Self::Albums,
         Self::Collection,
+        Self::Rating,
+        Self::Keywords,
     ];
 
     /// As the server calls what belongs to it.
@@ -67,6 +73,8 @@ impl Criterion {
             Self::Contributors => &["contributors"],
             Self::Albums => &["albums"],
             Self::Collection => &[COLLECTION],
+            Self::Rating => &[RATING],
+            Self::Keywords => &[KEYWORDS],
         }
     }
 }
@@ -125,10 +133,17 @@ impl AlbumCriteria {
     #[must_use]
     pub fn with(mut self, rule: AlbumRule) -> Self {
         let rule = in_its_version(rule);
-        if self.rule.collection.is_some() {
-            self.json.remove(COLLECTION);
+        // Written only where they are set, as a server from before them refuses them.
+        for (key, was_set) in [
+            (COLLECTION, self.rule.collection.is_some()),
+            (RATING, self.rule.rating.is_some()),
+            (KEYWORDS, !self.rule.keywords.is_empty()),
+        ] {
+            if was_set {
+                self.json.remove(key);
+            }
         }
-        let before = written(&AlbumRule { collection: None, ..self.rule });
+        let before = written(&AlbumRule { collection: None, rating: None, keywords: Vec::new(), ..self.rule });
         let changed = written(&rule).into_iter().filter(|(key, value)| before.get(key) != Some(value));
         self.json.extend(changed);
         self.rule = rule;
@@ -151,8 +166,14 @@ impl AlbumCriteria {
     /// Whether they are in a form that came after this version, which must not touch them.
     #[must_use]
     pub fn is_newer(&self) -> bool {
-        let has_collection = self.json.get(COLLECTION).is_some_and(says_something);
-        let version = if has_collection { COLLECTION_RULE_VERSION } else { ALBUM_RULE_VERSION };
+        let has = |key: &str| self.json.get(key).is_some_and(says_something);
+        let version = if has(RATING) || has(KEYWORDS) {
+            LABEL_RULE_VERSION
+        } else if has(COLLECTION) {
+            COLLECTION_RULE_VERSION
+        } else {
+            ALBUM_RULE_VERSION
+        };
         self.json.get(VERSION) != Some(&json!(version))
     }
 
@@ -185,10 +206,9 @@ fn unset() -> AlbumRule {
     }
 }
 
-/// Only a rule with a collection is in the later version, so whoever knows the first alone reads all others.
+/// In the first version that has all of it, so that whoever can reads it.
 fn in_its_version(rule: AlbumRule) -> AlbumRule {
-    let version = if rule.collection.is_some() { COLLECTION_RULE_VERSION } else { ALBUM_RULE_VERSION };
-    AlbumRule { version, ..rule }
+    AlbumRule { version: rule.needed_version(), ..rule }
 }
 
 fn is_known(key: &str) -> bool {
@@ -242,6 +262,8 @@ pub struct RuleChoices {
     /// Likewise, and those the rule named already.
     pub cameras: Vec<RuleCamera>,
     pub users: Vec<Person>,
+    /// Those the rule named as it spells them, then the others, the usual ones first.
+    pub keywords: Vec<String>,
 }
 
 /// What a smart album would show now.
@@ -304,11 +326,16 @@ impl Library {
         let mut cameras: Vec<RuleCamera> = cameras.into_iter().map(|summary| summary.camera).collect();
         let others = rule.cameras.iter().filter(|camera| !cameras.contains(camera)).cloned().collect::<Vec<_>>();
         cameras.extend(others);
+        let key = |keyword: &String| Keyword::new(keyword).map(|keyword| keyword.key);
+        let taken: HashSet<_> = rule.keywords.iter().map(key).collect();
+        let mut keywords = rule.keywords.clone();
+        keywords.extend(self.inner.store.keywords()?.into_iter().filter(|keyword| !taken.contains(&key(keyword))));
         Ok(RuleChoices {
             people,
             places: places.into_iter().map(RulePlace::from).collect(),
             cameras,
             users: users.into_iter().map(|user| Person { id: user.id.to_string(), name: user.name }).collect(),
+            keywords,
         })
     }
 

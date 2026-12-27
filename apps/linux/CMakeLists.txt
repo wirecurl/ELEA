@@ -64,6 +64,7 @@ qt_add_qml_module(eleaui
         src/grainlayer.cpp src/grainlayer.h
         src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
+        src/keywordoffer.cpp src/keywordoffer.h
         src/lookrun.cpp src/lookrun.h
         src/mapflight.cpp src/mapflight.h
         src/masktool.cpp src/masktool.h
@@ -129,6 +130,9 @@ qt_add_qml_module(eleaui
         qml/CodeDialog.qml
         qml/ContentActions.qml
         qml/ContentsDialog.qml
+        qml/LabelsDialog.qml
+        qml/StarPicker.qml
+        qml/Stars.qml
         qml/CorrectionActions.qml
         qml/CaptureTimeDialog.qml
         qml/LocationDialog.qml
@@ -250,6 +254,7 @@ qt_add_qml_module(eleaui
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
         icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/square-axis-horizontal.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
+        icons/star.svg icons/star-filled.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

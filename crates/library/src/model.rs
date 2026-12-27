@@ -2,8 +2,8 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Collection as PhotoCollection, FacePlace, FoundRow, LinkAccess, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch,
-    PlaceNames, TimelineScope,
+    Collection as PhotoCollection, FacePlace, FoundPart, FoundRow, LinkAccess, MASKS_SINCE, PERSPECTIVE_SINCE,
+    PictureSearch, PlaceNames, TimelineScope,
 };
 use serde::Deserialize;
 use serde::de::value::StrDeserializer;
@@ -378,6 +378,15 @@ pub struct AlbumEntry {
     pub taken_at: Option<i64>,
     /// In pixels, width first.
     pub size: Option<(u32, u32)>,
+}
+
+/// The stars and keywords of a photo or video.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Labels {
+    /// 1 to 5.
+    pub stars: Option<u8>,
+    /// In alphabetical order.
+    pub keywords: Vec<String>,
 }
 
 /// What the user marked as favourites.
@@ -800,11 +809,20 @@ pub struct SharingRule {
     pub camera_only: bool,
 }
 
+/// By which text an asset was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundNote {
+    pub key: i64,
+    pub rows: Vec<FoundRow>,
+    /// The keyword it was found by; empty when it was none.
+    pub keyword: Vec<FoundPart>,
+}
+
 /// What a search tells beside which assets it found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
-    /// By which text the assets with these keys were found, where it was one.
-    pub rows: Vec<(i64, Vec<FoundRow>)>,
+    /// Of the assets that were found by a text.
+    pub notes: Vec<FoundNote>,
     /// Whether what the photos show was searched, too.
     pub pictures: PictureSearch,
 }

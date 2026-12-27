@@ -7,8 +7,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::server_tests::{ASSET, DEVICE, one_user};
 use super::testing::{MemorySecrets, PASSWORD, open, paths, wait_for};
 use crate::{
-    Error, Event, FoundIn, FoundPart, FoundRow, ImageSize, Library, PhotoPoint, PictureSearch, Ratio, Scope, Setting,
-    Strip, TextSheet,
+    Error, Event, FoundIn, FoundNote, FoundPart, FoundRow, ImageSize, Library, PhotoPoint, PictureSearch, Ratio, Scope,
+    Setting, Strip, TextSheet,
 };
 
 /// A library signed in at a server of one photo of 400 by 300 pixels, and the key of that.
@@ -228,14 +228,15 @@ fn a_search_tells_by_which_text_it_found_what() {
         });
         home.library.search("milch", "de").expect("found")
     };
-    let texts = json!([{ "assetId": ASSET, "rows": [row] }, { "assetId": unknown, "rows": [row] }]);
+    let texts = json!([{ "assetId": ASSET, "rows": [row], "keyword": [{ "text": "Milch", "found": true }] }, { "assetId": unknown, "rows": [row] }]);
 
     let assets = json!([asset(ASSET), asset(unknown)]);
     let found = search(json!({ "assets": assets, "total": 2, "texts": texts, "pictures": "notReady" }));
 
     let part = |text: &str, found| FoundPart { text: text.to_owned(), found };
     let row = FoundRow { source: FoundIn::Photo, parts: vec![part("Hafer ", false), part("Milch", true)] };
-    assert_eq!(found.rows, [(home.key, vec![row])], "what is not in the library yet shows nowhere");
+    let note = FoundNote { key: home.key, rows: vec![row], keyword: vec![part("Milch", true)] };
+    assert_eq!(found.notes, [note], "what is not in the library yet shows nowhere");
     assert_eq!(found.pictures, PictureSearch::NotReady);
 
     let older = search(json!({ "assets": [asset(ASSET)], "total": 1 }));

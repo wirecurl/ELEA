@@ -5,7 +5,8 @@ use elea_editing::Settings;
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
     AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumSelection, ArchiveChange, AssetMove, AssetSelection,
-    CaptionChange, Command, CommandRequest, ContentChange, FavouriteChange, LibraryKind, PhotoContent, StackKeyChange,
+    CaptionChange, Command, CommandRequest, ContentChange, FavouriteChange, KeywordChange, LibraryKind, PhotoContent,
+    RatingChange, StackKeyChange,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{Error, ErrorKind};
-use crate::store::{Collection, NOT_SYNCED, show_content};
+use crate::store::{Collection, NOT_SYNCED, show_content, show_keyword};
 
 mod edits;
 mod frames;
@@ -92,6 +93,17 @@ pub(crate) enum Change {
     Content {
         ids: Vec<String>,
         content: PhotoContent,
+        belongs: bool,
+    },
+    /// Gives photos so many stars, or takes theirs away.
+    Rate {
+        ids: Vec<String>,
+        stars: Option<u8>,
+    },
+    /// Says that a keyword belongs to photos, or that it does not.
+    Label {
+        ids: Vec<String>,
+        keyword: String,
         belongs: bool,
     },
     People(PeopleChange),
@@ -179,7 +191,7 @@ impl Undo {
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
                 ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46,
-                ?47, ?48, ?49, ?50)"
+                ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -235,6 +247,10 @@ impl Undo {
                 // Queued before anybody could correct them.
                 row.server_traits.or(row.traits),
                 row.place_id,
+                row.rating,
+                row.server_rating,
+                row.keywords,
+                row.server_keywords,
             ])?;
         }
         Ok(())
@@ -331,10 +347,22 @@ struct StoredAsset {
     server_traits: Option<u32>,
     #[serde(default)]
     place_id: Option<u32>,
+    #[serde(default)]
+    rating: Option<u8>,
+    #[serde(default)]
+    server_rating: Option<u8>,
+    #[serde(default = "no_keywords")]
+    keywords: String,
+    #[serde(default = "no_keywords")]
+    server_keywords: String,
 }
 
 fn dated() -> bool {
     true
+}
+
+fn no_keywords() -> String {
+    "[]".to_owned()
 }
 
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
@@ -342,7 +370,8 @@ const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_a
     stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos, server_is_favorite, server_visibility,
     server_is_trashed, geometry_id, server_ratio, edit, server_edit, drawn_edit, rendering_id, edit_state, file_width,
     file_height, file_thumbhash, made, file_id, untouched_id, untouched_type, region, city_de, region_de,
-    traits, own_edit_at, server_own_edit_at, server_traits, place_id";
+    traits, own_edit_at, server_own_edit_at, server_traits, place_id, rating, server_rating, keywords,
+    server_keywords";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -356,7 +385,9 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. }
-            | Self::Content { ids, .. } => ids.is_empty(),
+            | Self::Content { ids, .. }
+            | Self::Rate { ids, .. }
+            | Self::Label { ids, .. } => ids.is_empty(),
             Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
@@ -418,7 +449,9 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. }
-            | Self::Content { ids, .. } => {
+            | Self::Content { ids, .. }
+            | Self::Rate { ids, .. }
+            | Self::Label { ids, .. } => {
                 let named = ids.len();
                 ids.retain(|id| is_left(id));
                 Some((named, ids.len()))
@@ -466,6 +499,10 @@ impl Change {
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
             Self::Content { ids, content, belongs } => parts(ids, &|ids| Self::Content { ids, content, belongs }),
+            Self::Rate { ids, stars } => parts(ids, &|ids| Self::Rate { ids, stars }),
+            Self::Label { ids, keyword, belongs } => {
+                parts(ids, &|ids| Self::Label { ids, keyword: keyword.clone(), belongs })
+            }
             Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
             single @ (Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
@@ -531,6 +568,12 @@ impl Change {
             Self::Content { ids, content, belongs } => {
                 Command::SetContent(ContentChange { asset_ids: assets(ids)?, content: *content, belongs: *belongs })
             }
+            Self::Rate { ids, stars } => Command::SetRating(RatingChange { asset_ids: assets(ids)?, rating: *stars }),
+            Self::Label { ids, keyword, belongs } => {
+                let (named, none) = (vec![keyword.clone()], Vec::new());
+                let (add, remove) = if *belongs { (named, none) } else { (none, named) };
+                Command::ChangeKeywords(KeywordChange { asset_ids: assets(ids)?, add, remove })
+            }
             Self::People(change) => change.command()?,
             Self::Edit(change) => return change.request(id, editing),
             Self::Pin(change) => change.command(),
@@ -562,7 +605,7 @@ impl Change {
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
             // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits, and
-            // it does not tell what a photo shows or know pins.
+            // it does not tell what a photo shows or know pins. What it has of stars and keywords is not synced either.
             Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
@@ -571,6 +614,8 @@ impl Change {
             | Self::Move { .. }
             | Self::KeyPhoto { .. }
             | Self::Content { .. }
+            | Self::Rate { .. }
+            | Self::Label { .. }
             | Self::People(_)
             | Self::Edit(_)
             | Self::Pin(_) => return Err(Error::Unsupported),
@@ -668,6 +713,11 @@ impl Change {
                 transaction.prepare_cached(sql)?.execute([id])?;
             }
             Self::Content { ids, content, belongs } => show_content(transaction, ids, *content, *belongs)?,
+            Self::Rate { ids, stars } => {
+                let sql = "UPDATE assets SET rating = ?2 WHERE id = ?1 AND rating IS NOT ?2";
+                each(transaction, sql, ids, |run, id| run.execute(params![id, stars]))?;
+            }
+            Self::Label { ids, keyword, belongs } => show_keyword(transaction, ids, keyword, *belongs)?,
             Self::People(change) => change.apply(transaction)?,
             Self::Edit(change) => change.apply(transaction)?,
         }
@@ -793,6 +843,10 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         server_own_edit_at: row.get(47)?,
         server_traits: row.get(48)?,
         place_id: row.get(49)?,
+        rating: row.get(50)?,
+        server_rating: row.get(51)?,
+        keywords: row.get(52)?,
+        server_keywords: row.get(53)?,
     })
 }
 

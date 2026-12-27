@@ -156,6 +156,7 @@ void AssetInfo::readLocal()
         setFaces(bridge.faces(m_key));
         setEdit(bridge.edit_summary(m_key));
         setContents(bridge.contents(m_key));
+        setLabels(bridge.labels(m_key));
     } catch (const rust::Error &) {
         // The asset went away; the next change clears the key.
         setAlbumEntry({});
@@ -163,6 +164,7 @@ void AssetInfo::readLocal()
         setFaces({});
         setEdit({});
         setContents({});
+        setLabels({});
     }
 }
 
@@ -198,6 +200,12 @@ void AssetInfo::setEdit(const elea::bridge::EditSummary &edit)
 void AssetInfo::setContents(const elea::bridge::PhotoContents &contents)
 {
     m_contents = contents;
+    emit changed();
+}
+
+void AssetInfo::setLabels(const elea::bridge::PhotoLabels &labels)
+{
+    m_labels = labels;
     emit changed();
 }
 
@@ -238,6 +246,7 @@ void AssetInfo::clear(Status status)
     m_entry = {};
     m_edit = {};
     m_contents = {};
+    m_labels = {};
     m_problem = PhotoLibrary::Problem::None;
     m_status = status;
     emit changed();
@@ -478,6 +487,13 @@ bool AssetInfo::isEditedLater() const
 QVariant AssetInfo::contents() const
 {
     return PhotoLibrary::contentsOf(m_contents);
+}
+
+QVariant AssetInfo::labels() const
+{
+    if (!m_labels.known)
+        return {};
+    return QVariantMap{{u"stars"_s, m_labels.stars}, {u"keywords"_s, toStrings(m_labels.keywords)}};
 }
 
 void AssetInfo::updateFaces()

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use elea_editing::Settings;
 use elea_protocol::SyncPage;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -24,6 +25,8 @@ pub(crate) struct SyncedPage {
     pub untold: HashSet<Uuid>,
     /// Whether the server says of some asset what it shows.
     pub tells_contents: bool,
+    /// Whether the server says of some asset which stars and keywords it has.
+    pub tells_labels: bool,
 }
 
 impl SyncedPage {
@@ -40,6 +43,7 @@ impl SyncedPage {
             taken_by_contributor: Option<bool>,
             #[serde(default)]
             traits: Traits,
+            keywords: Option<IgnoredAny>,
         }
         #[derive(Default, Deserialize)]
         struct Traits {
@@ -54,12 +58,13 @@ impl SyncedPage {
         let untold = page.assets.iter().filter(|asset| asset.taken_by_contributor.is_none()).map(|asset| asset.id);
         let untold = untold.collect();
         let tells_contents = page.assets.iter().any(|asset| asset.traits.document.is_some());
+        let tells_labels = page.assets.iter().any(|asset| asset.keywords.is_some());
         let edit = |Asset { id, edit, .. }: Asset| {
             let Edit { settings, style } = edit?;
             Some((id, Settings::with_style(settings, style)?))
         };
         let edits = page.assets.into_iter().filter_map(edit).collect();
-        Ok(Self { rows: serde_json::from_slice(json)?, edits, untold, tells_contents })
+        Ok(Self { rows: serde_json::from_slice(json)?, edits, untold, tells_contents, tells_labels })
     }
 }
 
