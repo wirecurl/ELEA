@@ -49,6 +49,9 @@ private class UploadConfirmed(
     val stored: Set<String>,
 )
 
+/** The server takes no more at a time. */
+internal const val CONFIRMED_AT_ONCE = 200
+
 /** Asks which files the server keeps, by their SHA-256, as safely as whoever removes another copy needs it. */
 internal suspend fun ApiClient.kept(sha256: List<String>): Set<String> =
     send<UploadConfirm, UploadConfirmed>("POST", "api/uploads/confirm", UploadConfirm(sha256)).stored
@@ -284,7 +287,7 @@ public class Space internal constructor(
         val same = ArrayList<Spare>()
         var unreadable = 0
         for (spare in left) {
-            val contents = spare.files.map { contentOf(index, it.item) }
+            val contents = spare.files.map { contentOf(index, PhoneMedia(it.item.key, it.item.kind)) }
             when {
                 contents.any { it == null } -> unreadable += 1
                 contents == spare.files.map { it.sha256 } -> same += spare
@@ -296,19 +299,6 @@ public class Space internal constructor(
         if (unreadable > 0) staying[Stays.UNREADABLE] = unreadable
         left = same
         return staying
-    }
-
-    /** The SHA-256 of what [item] is made of now, with the position in it; null when it cannot be read. */
-    private suspend fun contentOf(
-        index: MediaIndex,
-        item: MediaItem,
-    ): String? {
-        val context = currentCoroutineContext()
-        return try {
-            index.open(item.key, item.kind, locations = true).use { it.hashed { context.ensureActive() } }.sha256
-        } catch (_: IOException) {
-            null
-        }
     }
 
     /** Those of [spares] the media store lists as they were, with nothing new that belongs to them. */
@@ -525,9 +515,6 @@ public class Space internal constructor(
         val PAUSE = 300.milliseconds
         const val NOT_FOUND = 404
         const val METHOD_NOT_ALLOWED = 405
-
-        /** The server takes no more at a time. */
-        const val CONFIRMED_AT_ONCE = 200
 
         /** Android refuses more in one question. */
         const val ASKED_AT_ONCE = 2000

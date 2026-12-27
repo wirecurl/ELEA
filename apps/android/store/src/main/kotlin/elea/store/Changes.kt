@@ -22,6 +22,9 @@ internal enum class Field(
     ARCHIVED("archived"),
     TRASHED("trashed"),
 
+    /** Whether the user hides them from themselves. One that ends that has the change's name as the id of its command. */
+    HIDDEN("hidden", "(trashed = $AS_HIDDEN)"),
+
     /** Whether it is in the shared library instead of the personal one. */
     SHARED("shared", "(library_id = (SELECT id FROM libraries WHERE kind = 'shared'))"),
 
@@ -287,6 +290,10 @@ internal class QueuedChange(
             if (field == Field.FAVOURITE || field == Field.ARCHIVED) put(field.text, value)
             if (field == Field.DISPLAY) put("display", if (value) "raw" else "processed")
             album?.let { put("albumId", it) }
+            if (field == Field.HIDDEN && !value) {
+                put("commandId", name)
+                return@buildJsonObject
+            }
             when (field) {
                 Field.CAPTION -> {
                     put("caption", name)
@@ -323,6 +330,7 @@ internal class QueuedChange(
                 Field.FAVOURITE -> "setFavourite"
                 Field.ARCHIVED -> "setArchived"
                 Field.TRASHED -> if (value) "trash" else "restore"
+                Field.HIDDEN -> if (value) "hide" else "undoHide"
                 Field.ALBUM -> if (value) "createAlbum" else "deleteAlbum"
                 Field.ALBUM_NAME -> "renameAlbum"
                 Field.ALBUM_ENTRY -> if (value) "addToAlbum" else "removeFromAlbum"
@@ -336,6 +344,9 @@ internal class QueuedChange(
                 else -> error("not a command about assets or albums")
             }
 }
+
+/** What `trashed` is of an asset whose hiding the sync has yet to bring: neither shown nor in the trash. */
+internal const val AS_HIDDEN = 2
 
 /** The most assets the server takes in one command. */
 internal const val MAX_COMMAND_ASSETS = 1000
@@ -562,6 +573,12 @@ internal class Changes(
 
     /** Takes edits back. */
     fun enqueue(undo: EditUndo) = database.write { undo(it, undo) }
+
+    /** Hides the assets with these [keys] from the user and queues that, see [elea.store.hide]. */
+    fun hide(keys: LongArray): Hiding? = database.write { hide(it, keys) }
+
+    /** Takes hiding back. */
+    fun enqueue(undo: Hiding) = database.write { undo(it, undo) }
 
     /** The oldest change the server does not have. */
     fun next(): QueuedChange? =
@@ -847,12 +864,13 @@ private fun undosOf(
 ) = connection.query(
     """
     SELECT u.id FROM changes u JOIN changes c ON c.command_id = u.name
-    WHERE u.field IN (?, ?, ?, ?) AND c.id IN (SELECT value FROM json_each(?))
+    WHERE u.field IN (?, ?, ?, ?, ?) AND c.id IN (SELECT value FROM json_each(?))
     """,
     Field.PEOPLE_UNDO.text,
     Field.CAPTURE_UNDO.text,
     Field.LOCATION_UNDO.text,
     Field.PHOTO_UNDO.text,
+    Field.HIDDEN.text,
     jsonOf(changes),
 ) { it.getLong(0) }
 
@@ -925,10 +943,12 @@ internal class Overlay(
     private val statement =
         connection.prepare(
             "UPDATE assets SET " +
-                listOf(Field.FAVOURITE, Field.ARCHIVED, Field.TRASHED).joinToString {
+                listOf(Field.FAVOURITE, Field.ARCHIVED).joinToString {
                     "${it.text} = coalesce(${queued(it.text)}, server_${it.text})"
                 } +
                 """
+                , trashed = CASE ${queued(Field.HIDDEN.text)} WHEN 1 THEN $AS_HIDDEN
+                    ELSE coalesce(${queued(Field.TRASHED.text)}, server_trashed) END
                 , library_id = coalesce(
                     (SELECT id FROM libraries
                      WHERE kind = CASE ${queued(Field.SHARED.text)} WHEN 1 THEN 'shared' WHEN 0 THEN 'personal' END),

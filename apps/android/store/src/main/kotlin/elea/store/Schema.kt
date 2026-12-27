@@ -12,7 +12,8 @@ package elea.store
  * that with the queued changes on top. Albums and their entries are only what the server said; whoever reads them puts
  * the changes on top, as they do for captions, the file shown and key photos of stacks. `raw` says whether an asset has
  * a file that shows as RAW, `trash_days` for how long the server keeps what is in the trash, null before it has told.
- * `time_read` says whether what only the file of a photo or video says was read.
+ * `time_read` says whether what only the file of a photo or video says was read, and `at_server`, by [AtServer], whether
+ * the server has a file without an asset. `trashed` is [AS_HIDDEN] for an asset the user hides, until the sync takes it away.
  *
  * People are only what the server said, as albums are. Faces have both, `server_person_id` and `person_id`, and a key of
  * the store's own; like the entry of an album, one may arrive before its asset. A person belongs to a library, and to
@@ -492,5 +493,10 @@ internal val MIGRATIONS =
             last INTEGER NOT NULL
         ) STRICT;
         CREATE INDEX trip_parts_by_trip ON trip_parts (trip_id)
+        """,
+        // A file whose asset is gone may be one the user hides, which only the server can tell.
+        """
+        ALTER TABLE phone_files ADD COLUMN at_server INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX phone_files_by_content ON phone_files (at_server) WHERE asset_key IS NULL AND sha256 IS NOT NULL
         """,
     )

@@ -75,6 +75,9 @@ internal class MediaCache(
     /** Deletes the pictures of all faces but those that [stay]. */
     fun keepFaces(stay: (String) -> Boolean) = keep(FACES, stay)
 
+    /** Deletes the pictures and files of the user's own assets but those that [stay]. */
+    fun keepOwn(stay: (String) -> Boolean) = Rendition.entries.forEach { keep(it.path, stay) }
+
     /** A rendition of the asset with this [id], which the user sees through an album alone, if it is there. */
     fun findShared(
         rendition: Rendition,

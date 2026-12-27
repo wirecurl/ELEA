@@ -25,7 +25,7 @@ internal fun readKnown(
                     """
                     SELECT a.key, a.trashed, l.kind IS 'shared' AS shared
                     FROM resources r JOIN assets a ON a.key = r.asset_key LEFT JOIN libraries l ON l.id = a.library_id
-                    WHERE r.sha256 = ? ORDER BY a.trashed, shared DESC, a.key LIMIT 1
+                    WHERE r.sha256 = ? AND a.trashed <> $AS_HIDDEN ORDER BY a.trashed, shared DESC, a.key LIMIT 1
                     """,
                     hash.hexToByteArray(),
                 ) { KnownFile(it.getLong(0), isTrashed = it.getLong(1) != 0L, isShared = it.getLong(2) != 0L) }

@@ -11,6 +11,7 @@ import elea.media.FakePhone
 import elea.media.hashed
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -34,6 +36,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -70,6 +73,10 @@ class LibraryTest {
     @Volatile
     private var media: (String) -> MockResponse = { refusal(404, "not_ready") }
 
+    /** Answers what is sent, by its path and body. */
+    @Volatile
+    private var posted: ((String, String) -> MockResponse)? = null
+
     @Before
     fun start() {
         server.dispatcher =
@@ -98,7 +105,9 @@ class LibraryTest {
                         }
 
                         else -> {
-                            media(request.url.encodedPath)
+                            val answer = posted?.takeIf { request.method == "POST" }
+                            val path = request.url.encodedPath
+                            answer?.invoke(path, request.body?.utf8().orEmpty()) ?: media(path)
                         }
                     }
             }
@@ -464,6 +473,147 @@ class LibraryTest {
             library.refresh()
             assertEquals("image 2", library.image(key, Rendition.THUMBNAIL)?.readText())
             assertEquals(listOf("thumbnail", "preview", "thumbnail").map { "/api/assets/${id(1)}/$it" }, paths)
+        }
+
+    private fun pictures() =
+        cache
+            .walk()
+            .filter { it.isFile }
+            .map { it.readText() }
+            .sorted()
+            .toList()
+
+    @Test
+    fun `no picture of a photo stays that the user hides here or elsewhere`() =
+        test { library ->
+            val live = listOf(resource(0x1001), resource(0x1009, "pairedVideo"))
+            sync = { answer(page(assets = listOf(asset(1, resources = live), asset(2), asset(3)))) }
+            media = { path -> if (path == "/api/commands") refusal(503, "unavailable") else image(path) }
+            library.refresh()
+            val timeline = library.timeline(TimelineView.LIBRARY).first()
+            val keys = (0..2).map(timeline::key).sorted()
+            keys.forEach { key ->
+                listOf(Rendition.THUMBNAIL, Rendition.PREVIEW, Rendition.ORIGINAL).forEach { library.image(key, it) }
+            }
+            assertEquals(9, pictures().size)
+
+            val undo = checkNotNull(library.hide(longArrayOf(keys[0])))
+            assertEquals(emptyList<String>(), pictures().filter { id(1) in it })
+            assertEquals(6, pictures().size)
+            assertNull("nor does one come back", library.image(keys[0], Rendition.THUMBNAIL))
+            assertEquals(6, pictures().size)
+
+            sync = { answer(page(tombstones = listOf(gone("asset", id(2))), cursor = "2")) }
+            library.refresh()
+            assertEquals("hidden on another device", listOf(id(3)), pictures().map { it.split('/')[3] }.distinct())
+
+            assertTrue(library.undo(undo))
+            assertNotNull(library.image(keys[0], Rendition.THUMBNAIL))
+        }
+
+    @Test
+    fun `a picture that arrives after its photo was hidden is not kept`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            library.refresh()
+            val key = library.timeline(TimelineView.LIBRARY).first().key(0)
+            val requested = CountDownLatch(1)
+            val hidden = CountDownLatch(1)
+            media = { path ->
+                if (path == "/api/commands") {
+                    refusal(503, "unavailable")
+                } else {
+                    requested.countDown()
+                    hidden.await(10, TimeUnit.SECONDS)
+                    image("late")
+                }
+            }
+            coroutineScope {
+                val late = async(Dispatchers.IO) { library.image(key, Rendition.THUMBNAIL) }
+                withContext(Dispatchers.IO) { requested.await() }
+                library.hide(longArrayOf(key))
+                hidden.countDown()
+                assertNull(late.await())
+            }
+            assertEquals(emptyList<String>(), pictures())
+        }
+
+    @Test
+    fun `asks the server by content alone which files of the phone belong to something hidden`() =
+        test { library ->
+            val phone = FakePhone(Clock())
+            phone.add("a.jpg", "secret".toByteArray())
+            val sha256 = "secret".byteInputStream().hashed { }.sha256
+            library.phone.update(phone, setOf(CAMERA_FOLDER))
+            val file = resource(0x1001, sha256 = sha256, size = 6)
+            sync = { answer(page(assets = listOf(asset(1, resources = listOf(file))))) }
+            library.refresh()
+            library.phone.update(phone, setOf(CAMERA_FOLDER))
+            val sent = CopyOnWriteArrayList<String>()
+            posted = { path, body ->
+                assertEquals("/api/uploads/check", path)
+                sent += body
+                answer("""{"items":[{"found":"library"}]}""")
+            }
+            sync = { answer(page(tombstones = listOf(gone("asset", id(1))), cursor = "2")) }
+            library.refresh()
+
+            withTimeoutOrNull(1.seconds) { library.settleFiles { emptySet() } }
+            assertEquals(
+                """{"items":[{"localId":"sha256:$sha256","role":"photo","sha256":"$sha256"}]}""",
+                sent.single(),
+            )
+            assertEquals("it is no photo of the phone alone", 0, library.count())
+        }
+
+    @Test
+    fun `says what hiding comes to, and leaves out what only the server knows without it`() =
+        test { library ->
+            sync = {
+                answer(
+                    page(
+                        libraries = listOf(library(), library(SHARED, "shared")),
+                        assets = listOf(asset(1), asset(2, library = SHARED)),
+                    ),
+                )
+            }
+            library.refresh()
+            val timeline = library.timeline(TimelineView.LIBRARY).first()
+            val keys = LongArray(2, timeline::key)
+            posted = { _, _ ->
+                answer(
+                    """{"photos":[{"assetIds":["a","b"],"inSharedLibrary":false,"contributed":[],"leavesAlbums":true},
+                        {"assetIds":["c"],"inSharedLibrary":true,"contributed":["c"],"leavesAlbums":false}]}""",
+                )
+            }
+            assertEquals(listOf(1, 1), library.hidingFacts(keys).let { listOf(it.inSharedLibrary, it.leavingAlbums) })
+            posted = { _, _ -> refusal(503, "unavailable") }
+            assertEquals(
+                listOf(1, null),
+                library.hidingFacts(keys).let { listOf(it.inSharedLibrary, it.leavingAlbums) },
+            )
+        }
+
+    @Test
+    fun `counts a photo once that disappears for others, though two questions tell of it`() =
+        test { library ->
+            sync = { answer(page(assets = List(MAX_COMMAND_ASSETS + 1, ::asset))) }
+            library.refresh()
+            val timeline = library.timeline(TimelineView.LIBRARY).first()
+            val asked = CopyOnWriteArrayList<Int>()
+            posted = { _, body ->
+                asked +=
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject
+                        .getValue("assetIds")
+                        .jsonArray.size
+                val photos = listOf("a", asked.size).map { """{"assetIds":["$it"],"leavesAlbums":true}""" }
+                answer("""{"photos":$photos}""")
+            }
+            val facts = library.hidingFacts(LongArray(timeline.size, timeline::key))
+            assertEquals(listOf(MAX_COMMAND_ASSETS, 1), asked)
+            assertEquals(3, facts.leavingAlbums)
         }
 
     @Test

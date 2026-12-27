@@ -333,7 +333,7 @@ class PeopleChangesTest {
         assertEquals("the sync under way may have missed it", listOf(33, 34), of(21))
 
         val changed = sync(page(faces = listOf(face(34, asset = 4, person = 21))))
-        assertEquals(Changed(library = false, people = true, removedFaces = false), changed)
+        assertEquals(Changed(library = false, people = true, removedFaces = false, removedAssets = false), changed)
         sync(page(faces = listOf(face(34, asset = 4))))
         assertEquals("somebody else took it back", listOf(33), of(21))
     }
@@ -342,7 +342,7 @@ class PeopleChangesTest {
     fun `a sync that only settles a change of people says so`() {
         changes.enqueue(PersonChange.Hide(id(20), hidden = true))
         sent()
-        assertEquals(Changed(library = false, people = true, removedFaces = false), sync(page()))
+        assertEquals(Changed(library = false, people = true, removedFaces = false, removedAssets = false), sync(page()))
         assertEquals(false, person(id(20))?.person?.isHidden)
     }
 

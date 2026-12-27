@@ -270,7 +270,7 @@ internal fun readAsset(
                 (SELECT tells_contents FROM sync_state), rating, keywords, (SELECT tells_labels FROM sync_state)
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 LEFT JOIN edits e ON e.asset_id = assets.id $WITH_CAPTION
-            WHERE key = ?
+            WHERE key = ? AND trashed <> $AS_HIDDEN
             """,
             key,
         ) { row ->

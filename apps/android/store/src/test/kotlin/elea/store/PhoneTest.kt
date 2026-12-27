@@ -120,6 +120,10 @@ class PhoneTest {
             },
     )
 
+    /** The server says that it has no file whose photo has disappeared. */
+    private fun serverHasNone() =
+        runBlocking { PhoneFilesAtServer(database, { emptySet() }, {}, {}).settle { emptySet() } }
+
     private fun arrives(vararg assets: String) = apply(page(assets = assets.toList()))
 
     /** As the backup tells what it has read. */
@@ -403,6 +407,7 @@ class PhoneTest {
         learn(file, "a")
         arrives(assetOf(1, "a"))
         apply(page(tombstones = listOf(gone("asset", id(1)))))
+        serverHasNone()
 
         assertEquals(key, keyOf("a.jpg"))
     }
@@ -416,6 +421,7 @@ class PhoneTest {
         apply(page(tombstones = listOf(gone("asset", id(2)))))
         assertEquals(listOf(id(1)), shown())
         apply(page(tombstones = listOf(gone("asset", id(1)))))
+        serverHasNone()
         assertEquals(listOf("a.jpg"), shown())
     }
 

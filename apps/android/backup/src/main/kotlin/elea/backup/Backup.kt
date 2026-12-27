@@ -296,6 +296,9 @@ public class Backup internal constructor(
             .distinctUntilChanged()
             .flowOn(io)
 
+    /** Which of the files with these SHA-256 [hashes] it knows the server to have had. */
+    public suspend fun atServer(hashes: List<String>): Set<String> = withContext(io) { record.atServer(hashes) }
+
     /** What it has read of files at [sinceMillis] or later, which others need not read again. */
     public suspend fun hashes(sinceMillis: Long): List<FileHash> = withContext(io) { record.hashes(sinceMillis) }
 

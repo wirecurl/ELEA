@@ -387,6 +387,14 @@ internal class Record(
 
     fun backedUp(): Count = read { count("sha256 IS NOT NULL AND sha256 = uploaded AND $PRESENT") }
 
+    /** Which of [hashes] the server was brought, by whatever file. */
+    fun atServer(hashes: List<String>): Set<String> {
+        val wanted = hashes.toSet()
+        // One look at all of them, as nothing is found by its hash here.
+        return read { query("SELECT DISTINCT uploaded FROM files WHERE uploaded IS NOT NULL") { it.getText(0) } }
+            .filterTo(HashSet()) { it in wanted }
+    }
+
     fun leftBytes(lane: Lane = Lane.ALL): Long =
         read { query("SELECT coalesce(sum(size), 0) FROM files WHERE ${lane.pending}") { it.getLong(0) }.single() }
 

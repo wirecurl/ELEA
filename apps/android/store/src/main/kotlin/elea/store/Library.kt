@@ -38,8 +38,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import okhttp3.Call
 import okhttp3.Request
 import okio.Buffer
@@ -151,9 +153,49 @@ public class Library private constructor(
     /** What is on this phone, whether the server has it or not. */
     public val phone: Phone = Phone(database, revision, { revision.update { it + 1 } })
 
+    /** Counts how often the store was brought up to date. */
+    private val refreshed = MutableStateFlow(0L)
+    private val filesAtServer = PhoneFilesAtServer(database, ::held, ::refresh, { revision.update { it + 1 } })
+
+    /**
+     * Finds out after each sync which files of the phone the user hides on the server, for as long as it runs.
+     * [backedUp] says which files with these hashes the backup has brought there.
+     */
+    public suspend fun settleFiles(backedUp: suspend (List<String>) -> Set<String>): Nothing =
+        withContext(Dispatchers.IO) {
+            refreshed.collect {
+                try {
+                    if (status.value.complete) filesAtServer.settle(backedUp)
+                } catch (_: SQLiteException) {
+                    // The phone is full, which the sync tells; the next one tries again.
+                }
+            }
+        }
+
+    private suspend fun held(hashes: List<String>): Set<String> {
+        val items =
+            buildJsonObject {
+                putJsonArray("items") {
+                    hashes.forEach { hash ->
+                        // No file of the backup has such an id, so only the bytes count.
+                        addJsonObject {
+                            put("localId", "sha256:$hash")
+                            put("role", "photo")
+                            put("sha256", hash)
+                        }
+                    }
+                }
+            }
+        val answer = answered { api.send<JsonObject, Checked>("POST", "api/uploads/check", items) }
+        return hashes.zip(answer.items).filter { (_, item) -> item.found != null }.mapTo(HashSet()) { it.first }
+    }
+
     /** Removes from the phone what the server has as well. */
     public val space: Space =
         Space(database, revision, scope, directory.resolve("space.json")) { hashes -> answered { api.kept(hashes) } }
+
+    /** What of the phone's gallery may go once it is hidden here. */
+    public val hiddenCopies: HiddenCopies = HiddenCopies { hashes -> answered { api.kept(hashes) } }
 
     /** What the server draws of an edit. */
     public val serverEditing: ServerEditing = ServerEditing(api, directory.resolve("editing"))
@@ -434,7 +476,9 @@ public class Library private constructor(
         var pause = FIRST_PAUSE
         repeat(MOST_TRIES) {
             try {
-                return answered { download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) } }
+                val file =
+                    answered { download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) } }
+                return whileShown(wanted.id, file)
             } catch (e: ApiException.Refused) {
                 if (e.status != 404) throw e
                 if (e.code != "not_ready") return null
@@ -482,7 +526,7 @@ public class Library private constructor(
                 ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, light, side) }
                 ?: return null
         return try {
-            media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
+            whileShown(drawing.id, media.write(rendition, drawing.id, drawing.version, Buffer().write(picture)))
         } catch (_: IOException) {
             // The phone is full, which the sync tells.
             null
@@ -522,7 +566,9 @@ public class Library private constructor(
     /** Deletes the pictures of faces that are gone. */
     private fun dropFacePictures() =
         database.look { connection ->
-            connection.prepare("SELECT 1 FROM faces WHERE id = ?").use { face ->
+            val sql =
+                "SELECT 1 FROM faces WHERE id = ? AND asset_id NOT IN (SELECT id FROM assets WHERE trashed = $AS_HIDDEN)"
+            connection.prepare(sql).use { face ->
                 media.keepFaces { id ->
                     face.reset()
                     face.bind(id).step()
@@ -530,11 +576,28 @@ public class Library private constructor(
             }
         }
 
+    /** Deletes the pictures of assets that are gone or hidden. */
+    private fun dropPictures() =
+        database.look { connection -> ShownIds(connection).use { shown -> media.keepOwn(shown::has) } }
+
     private fun requestOf(wanted: WantedFile) = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
 
     /** One of the user's own libraries; fails when it is not there. */
-    private suspend fun fetchExisting(wanted: WantedFile): File =
-        download(requestOf(wanted)) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
+    private suspend fun fetchExisting(wanted: WantedFile): File? =
+        whileShown(
+            wanted.id,
+            download(requestOf(wanted)) { media.write(wanted.rendition, wanted.id, wanted.version, it) },
+        )
+
+    /** The [file] just written for what has this [id], which must not outlive that the user hid it meanwhile. */
+    private fun whileShown(
+        id: String,
+        file: File,
+    ): File? {
+        if (database.look { connection -> ShownIds(connection).use { it.has(id) } }) return file
+        file.delete()
+        return null
+    }
 
     private suspend fun fetch(wanted: WantedFile): File? {
         if (wanted.shared == null) {
@@ -905,6 +968,53 @@ public class Library private constructor(
         change: Change,
         keys: LongArray,
     ): Boolean = enqueue { changes.enqueue(change, keys) }
+
+    /**
+     * What hiding the assets with these [keys] comes to. How many disappear for others only the server knows, which may
+     * be out of reach.
+     */
+    public suspend fun hidingFacts(keys: LongArray): HidingFacts =
+        withContext(Dispatchers.IO) {
+            val ids = database.look { shownIds(it, keys) }
+            val facts = database.look { readHidingFacts(it, ids) }
+            val leaving =
+                try {
+                    answered { api.leavingAlbumsWith(ids) }
+                } catch (_: ApiException) {
+                    null
+                }
+            facts.copy(leavingAlbums = leaving)
+        }
+
+    /**
+     * Hides the assets with these [keys] from the user, as [change] changes assets, with the rest of their stacks and what
+     * has the same file. Nothing of them stays on this phone but the files of its gallery. Says what takes it back; null
+     * when it changed nothing, or was not possible, about which [refused] tells.
+     */
+    public suspend fun hide(keys: LongArray): Hiding? {
+        var hiding: Hiding? = null
+        enqueue {
+            hiding = changes.hide(keys)
+            hiding != null
+        }
+        if (hiding != null) {
+            scope
+                .async {
+                    withContext(Dispatchers.IO) {
+                        dropFacePictures()
+                        dropPictures()
+                    }
+                }.await()
+        }
+        return hiding
+    }
+
+    /** Takes [hiding] back, also after the server took it, which allows that for a few minutes. */
+    public suspend fun undo(hiding: Hiding): Boolean =
+        enqueue {
+            changes.enqueue(hiding)
+            true
+        }
 
     /**
      * Gives the asset with this [key] another caption, as [change] does; none if nothing is left of [caption] without
@@ -1438,15 +1548,13 @@ public class Library private constructor(
             withContext(Dispatchers.IO) {
                 val changed = mirror.apply(page, sync)
                 if (changed.removedFaces) dropFacePictures()
+                if (changed.removedAssets) dropPictures()
                 if (changed.people) peopleRevision.update { it + 1 }
                 if (changed.library) revision.update { it + 1 }
             }
             if (!page.hasMore) return
         }
     }
-
-    /** Counts how often the store was brought up to date. */
-    private val refreshed = MutableStateFlow(0L)
 
     /** What guests sent to the user's albums. */
     public val guests: Guests = Guests(api, requests, refreshed)

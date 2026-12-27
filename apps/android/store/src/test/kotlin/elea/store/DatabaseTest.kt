@@ -465,7 +465,7 @@ class DatabaseTest {
     @Test
     fun `a store from before German names reads everything again a page at a time, and loses nothing meanwhile`() {
         val media = FakePhone(Clock())
-        val backedUp = media.add("a.jpg", "0123456789".toByteArray())
+        media.add("a.jpg", "0123456789".toByteArray())
         Database(file, MIGRATIONS.take(13)).use { old ->
             old.write { store ->
                 (1..3).forEach { store.insertAsset(it, PERSONAL) }
@@ -480,11 +480,14 @@ class DatabaseTest {
                 store.run("INSERT INTO change_assets VALUES (?, 1)", id(2))
                 store.execSQL("UPDATE assets SET favourite = key = 2")
             }
-            val hash = FileHash(backedUp, 10, media.modifiedSeconds(backedUp), "%064x".format(1), Long.MAX_VALUE)
-            val phone = Phone(old, MutableStateFlow(0L), {})
-            runBlocking {
-                phone.update(media, setOf(CAMERA_FOLDER))
-                phone.learn(listOf(hash))
+            runBlocking { Phone(old, MutableStateFlow(0L), {}).update(media, setOf(CAMERA_FOLDER)) }
+            // By hand, as joining them writes columns such a store has not got.
+            old.write {
+                it.run(
+                    "UPDATE phone_files SET sha256 = ?, hashed_at = ?, asset_key = 1",
+                    "%064x".format(1).hexToByteArray(),
+                    Long.MAX_VALUE,
+                )
             }
         }
 

@@ -792,7 +792,7 @@ internal fun phoneItem(row: SQLiteStatement) =
         durationMs = row.longOrNull(12),
     )
 
-private fun kindOf(
+internal fun kindOf(
     row: SQLiteStatement,
     column: Int,
 ) = if (row.getLong(column) == 1L) MediaKind.VIDEO else MediaKind.PHOTO

@@ -10,6 +10,8 @@ internal data class Changed(
     val people: Boolean,
     /** Faces are gone, and with them the right to keep their pictures. */
     val removedFaces: Boolean,
+    /** Assets are gone, of which the user may hide some, so that the phone must keep no picture of them. */
+    val removedAssets: Boolean,
 )
 
 /** The store as the mirror of what the server sends, a page at a time. */
@@ -82,6 +84,7 @@ internal class Mirror(
                     page.changesLibrary || removed || settled.any { !it.isOfPeople } || page.trashDays != trashDays,
                 people = page.changesPeople || settled.any { it.isOfPeople },
                 removedFaces = page.removesFaces || removed,
+                removedAssets = removed || page.tombstones.any { it.kind == "asset" || it.kind == "library" },
             )
         }
 
@@ -97,7 +100,7 @@ internal class Mirror(
                 )
                 buryFaces(connection, gone.id)
                 connection.run("DELETE FROM people WHERE library_id = ?", gone.id)
-                connection.run("DELETE FROM assets WHERE server_library_id = ?", gone.id)
+                connection.deleteAssets("server_library_id = ?", gone.id)
                 connection.run("DELETE FROM stacks WHERE library_id = ?", gone.id)
                 connection.run("DELETE FROM libraries WHERE id = ?", gone.id)
             }
@@ -105,7 +108,7 @@ internal class Mirror(
             "asset" -> {
                 connection.run("DELETE FROM album_assets WHERE asset_id = ?", gone.id)
                 connection.run("DELETE FROM faces WHERE asset_id = ?", gone.id)
-                connection.run("DELETE FROM assets WHERE id = ?", gone.id)
+                connection.deleteAssets("id = ?", gone.id)
             }
 
             "stack" -> {
@@ -160,13 +163,10 @@ internal class Mirror(
     private fun finish(connection: SQLiteConnection): Boolean {
         val resyncing = connection.query("SELECT resyncing FROM sync_state") { it.getLong(0) }.single() == 1L
         if (resyncing) {
-            listOf("users", "libraries", "stacks", "assets", "albums", "album_assets", "people", "faces").forEach {
-                connection.execSQL(
-                    """
-                    DELETE FROM $it
-                    WHERE generation < (SELECT generation FROM sync_state) AND generation <> $ONLY_HERE
-                    """,
-                )
+            val left = "generation < (SELECT generation FROM sync_state) AND generation <> $ONLY_HERE"
+            connection.deleteAssets(left)
+            listOf("users", "libraries", "stacks", "albums", "album_assets", "people", "faces").forEach {
+                connection.execSQL("DELETE FROM $it WHERE $left")
             }
         }
         connection.execSQL("UPDATE sync_state SET resyncing = 0, complete = 1")

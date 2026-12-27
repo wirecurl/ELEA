@@ -80,6 +80,11 @@ class TripsTest {
 
     private fun ids(vararg numbers: Int) = numbers.map(::id)
 
+    private fun key(number: Int) =
+        database.look { it.query("SELECT key FROM assets WHERE id = ?", id(number)) { row -> row.getLong(0) } }.single()
+
+    private fun hide(number: Int) = checkNotNull(changes.hide(longArrayOf(key(number))))
+
     private fun sent(): JsonObject {
         val next = checkNotNull(changes.next())
         changes.sent(next.id)
@@ -144,6 +149,19 @@ class TripsTest {
 
         assertEquals(listOf(Nice), trips().map { it.id })
         assertEquals(emptyList<Trip>(), trips(Scope.SHARED))
+    }
+
+    @Test
+    fun `what the user hides is in no trip, and one of nothing else is not listed`() {
+        apply(asset(1, taken = "2024-05-15T12:00:00"), asset(2, taken = "2024-05-16T12:00:00"))
+        tell(trip())
+
+        hide(2)
+        assertEquals(ids(1), shown())
+        assertEquals(1 to key(1), trips().single().run { count to cover.key })
+
+        hide(1)
+        assertEquals(emptyList<Trip>(), trips())
     }
 
     @Test

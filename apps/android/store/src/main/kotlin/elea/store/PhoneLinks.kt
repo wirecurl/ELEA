@@ -50,8 +50,27 @@ internal class PhoneLinks(
 internal fun SQLiteConnection.detach(file: Long): Long {
     val taken = query("SELECT 1 FROM assets WHERE key = ?", file) {}.isNotEmpty()
     val key = if (taken) newFileKey(this) else file
-    run("UPDATE phone_files SET asset_key = NULL, key = ? WHERE key = ?", key, file)
+    run(
+        "UPDATE phone_files SET asset_key = NULL, key = ?, at_server = ${AtServer.UNKNOWN} WHERE key = ?",
+        key,
+        file,
+    )
     return key
+}
+
+/** Deletes the assets that meet a [condition]. Their files are no entries of their own yet: the user may hide them. */
+internal fun SQLiteConnection.deleteAssets(
+    condition: String,
+    vararg values: Any?,
+) {
+    run(
+        """
+        UPDATE phone_files SET at_server = ${AtServer.ASKING}
+        WHERE asset_key IN (SELECT key FROM assets WHERE $condition)
+        """,
+        *values,
+    )
+    run("DELETE FROM assets WHERE $condition", *values)
 }
 
 /** A key no file and no asset has. */
@@ -79,6 +98,20 @@ private fun SQLiteStatement.find(value: Any): Long? {
     return if (step()) getLong(0) else null
 }
 
+/** What is known of whether the server has a file that is no asset the user sees, in `at_server`. */
+internal object AtServer {
+    const val UNKNOWN = 0
+
+    /** It said that it does not. */
+    const val NO = 1
+
+    /** The file is an entry only once the server said that it does not: its asset has just disappeared. */
+    const val ASKING = 2
+
+    /** The user hides it. */
+    const val HIDDEN = 3
+}
+
 private const val MOUNTED = "f.volume IN (SELECT name FROM phone_volumes WHERE mounted = 1)"
 
 /** Whether something of the server's has the same size as `f`, so that only its content can tell them apart. */
@@ -101,7 +134,7 @@ internal fun phoneTimeline(condition: String = "TRUE"): String =
                     AND c.companion = 1 AND c.is_video = 0))) * ${Timeline.RAW},
         ifnull(f.duration_ms, -1), CAST(f.modified || ' ' || f.size AS BLOB), -1, 1
     FROM phone_files f INDEXED BY phone_files_by_time
-    WHERE $condition AND f.asset_key IS NULL AND $MOUNTED
+    WHERE $condition AND f.asset_key IS NULL AND f.at_server < ${AtServer.ASKING} AND $MOUNTED
         AND NOT (f.hashed_at IS NULL AND $SAME_SIZE)
         AND NOT (f.companion = 1 AND EXISTS (
             SELECT 1 FROM phone_files p WHERE p.stem = f.stem AND p.folder = f.folder AND p.volume = f.volume

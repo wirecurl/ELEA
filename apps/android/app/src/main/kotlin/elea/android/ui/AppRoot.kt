@@ -107,6 +107,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Shows the library, and in it the [opening] asked for, to who is signed in and the sign-in to everyone else. */
 @Composable
@@ -204,6 +205,7 @@ private fun SignedInApp(
         val media = MediaStoreIndex(app)
         val folders = app.backup.settings.map { it.folders }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            launch { library.settleFiles(app.backup::atServer) }
             library.phone.follow(media, folders, mediaChanges(app), app.backup.revision, app.backup::hashes)
         }
     }

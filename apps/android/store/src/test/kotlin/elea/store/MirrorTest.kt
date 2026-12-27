@@ -102,7 +102,7 @@ class MirrorTest {
 
     @Test
     fun `tells what may have changed of what is shown`() {
-        val nothing = Changed(library = false, people = false, removedFaces = false)
+        val nothing = Changed(library = false, people = false, removedFaces = false, removedAssets = false)
         assertEquals(nothing.copy(library = true), apply(page(assets = listOf(asset(1)))))
         assertEquals(nothing, apply(page(cursor = "7")))
         assertEquals("7", mirror.cursor())
@@ -113,10 +113,16 @@ class MirrorTest {
             assertEquals(nothing.copy(people = true, removedFaces = true), apply(page(tombstones = listOf(it))))
         }
         listOf(gone("asset", id(1)), gone("library", SHARED)).forEach {
-            assertEquals(nothing.copy(library = true, removedFaces = true), apply(page(tombstones = listOf(it))))
+            assertEquals(
+                nothing.copy(library = true, removedFaces = true, removedAssets = true),
+                apply(page(tombstones = listOf(it))),
+            )
         }
         mirror.beginResync()
-        assertEquals(nothing.copy(library = true, removedFaces = true), apply(page(libraries = emptyList())))
+        assertEquals(
+            nothing.copy(library = true, removedFaces = true, removedAssets = true),
+            apply(page(libraries = emptyList())),
+        )
         assertEquals(nothing, apply(page()))
     }
 
