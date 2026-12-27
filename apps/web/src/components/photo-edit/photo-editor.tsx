@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
 import {
+  BandageIcon,
   CircleDashedIcon,
   CropIcon,
   HistoryIcon,
@@ -14,7 +15,16 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
-import { type KeyboardEvent, type RefObject, type SyntheticEvent, useMemo, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  type RefObject,
+  type SyntheticEvent,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { toast } from 'sonner'
 
 import { ActionAlert } from '@/components/action-alert'
@@ -78,6 +88,7 @@ import { m } from '@/paraglide/messages'
 
 import { ColourControls } from './colour-controls'
 import { CropControls } from './crop-controls'
+import { ARROWS } from './crop-frame'
 import { DetailControls } from './detail-controls'
 import { EditHistory } from './edit-history'
 import { type CanvasKeys, EditorCanvas } from './editor-canvas'
@@ -86,12 +97,14 @@ import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
 import { MaskControls } from './mask-controls'
+import { SpotControls } from './spot-controls'
 import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
 import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
+import { useSpots } from './use-spots'
 import { useWithSpots } from './use-with-spots'
 
 /** How many pixels of the photo the histogram counts. */
@@ -104,8 +117,15 @@ const PARTS = [
   { value: 'colour', label: m.edit_colour, icon: PaletteIcon },
   { value: 'detail', label: m.edit_detail, icon: SparklesIcon },
   { value: 'masks', label: m.edit_masks, icon: CircleDashedIcon },
+  { value: 'retouch', label: m.edit_retouch, icon: BandageIcon },
 ] as const
 type Part = (typeof PARTS)[number]['value']
+
+/** What comparing shows where it is not the photo without its light and colour. */
+const COMPARED: Partial<Record<Part, { action: () => string; note: () => string }>> = {
+  crop: { action: m.edit_compare, note: m.viewer_original },
+  retouch: { action: m.edit_compare_retouch, note: m.edit_without_retouch },
+}
 
 /** Crops a photo and changes its light, colour and detail on the whole screen. The file stays as it is. */
 export function PhotoEditor({
@@ -199,8 +219,15 @@ function Editor({
   // Where the mask is shows when asked for, and for as long as that is being changed.
   const [showsArea, setShowsArea] = useState(false)
   const [moving, setMoving] = useState(false)
+  // Whether it is to be saved once all patches are found.
+  const [waits, setWaits] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [showsHistory, setShowsHistory] = useState(history)
+  const tabs = useRef<HTMLDivElement>(null)
+  // On a very narrow screen not all of them have room.
+  useEffect(() => {
+    tabs.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [part])
   const wide = useMediaQuery('(min-width: 1280px)')
   const edits = usePhotoEdits()
   const copied = useCopiedColour()
@@ -217,13 +244,16 @@ function Editor({
   const adjustments = settings?.adjustments ?? NEUTRAL
   const colours = { adjustments, masks: settings?.masks }
   const image = ready?.preview.image
-  const made = useLut(colours, useWithSpots(image, draft?.retouch ?? NO_SPOTS))
+  const comparing = compares && ready !== undefined
+  // Where they are set it is only the spots that are left out.
+  const isSpotless = comparing && part === 'retouch'
+  const seen = isSpotless && draft ? { ...draft, retouch: NO_SPOTS } : draft
+  const made = useLut(colours, useWithSpots(image, seen?.retouch ?? NO_SPOTS))
   const lut = made?.lut
   const photo = made?.picture ?? image
   const picture = useMemo(() => photo && smallPicture(photo, COUNTED_PIXELS), [photo])
   const source = usePreviewSource(image, size)
   const disabled = !draft
-  const comparing = compares && ready !== undefined
   const peek = usePeek(comparing, setComparing)
 
   const update = (next: Session) => {
@@ -266,8 +296,22 @@ function Editor({
     else if (sameState(stateOf(next, size), stateOf(draft, size))) tell(m.edit_automatic_level())
     else change(() => next)
   })
-  const undo = () => now && update(undone(now))
-  const redo = () => now && update(redone(now))
+  const spots = useSpots({
+    image,
+    size,
+    draft,
+    onSpots: (retouch, subject) => change((held) => ({ ...held, retouch }), subject),
+    onSettle: settle,
+  })
+  const isSearching = spots.waiting.length > 0
+  /** What is only being looked for goes first. */
+  const undo = () => {
+    if (!spots.drop() && now) update(undone(now))
+  }
+  const redo = () => {
+    spots.hush()
+    if (now) update(redone(now))
+  }
 
   const masks = draft?.masks ?? []
   const begins = begun === masks.length
@@ -306,6 +350,12 @@ function Editor({
     ref.current?.focus()
   }
 
+  const removeSpot = () => {
+    spots.remove(spots.chosen)
+    // Its button goes with it.
+    ref.current?.focus()
+  }
+
   const copy = () => settings && copyColour(assetId, adjustments, draft.style)
   const paste = () => {
     if (copied) change((held) => ({ ...held, ...copied }))
@@ -315,13 +365,24 @@ function Editor({
       })
   }
 
-  const save = async () => {
-    if (!now || !size || !settings || edits.pending) return
+  /** Says whether it was done. */
+  const store = async (): Promise<boolean> => {
+    if (!now || !size || !settings || edits.pending) return false
     // Saved again, an edit that could not be drawn is tried once more.
     const same = sameState({ edit: settings, style: draft.style }, before) && asset.data?.edit?.state !== 'failed'
     const { steps, ...state } = saved(now, size)
-    if (same || (await edits.set(assetId, state, steps))) onSaved()
+    const isDone = same || (await edits.set(assetId, state, steps))
+    if (isDone) onSaved()
+    return isDone
   }
+  // Closed at once, it could not say that there is nothing for the last spot.
+  const storeNow = useEffectEvent(async () => spots.notice !== 'none' && spots.notice !== 'full' && store())
+  useEffect(() => {
+    if (waits && !isSearching) void storeNow().then((isDone) => !isDone && setWaits(false))
+  }, [waits, isSearching])
+  // What was set last belongs to it.
+  const save = () => (isSearching ? setWaits(true) : void store())
+
   /** Not from a dialog over the editor. */
   const isOwn = ({ target, currentTarget }: SyntheticEvent<HTMLElement>) =>
     target instanceof Node && currentTarget.contains(target)
@@ -342,6 +403,19 @@ function Editor({
     else return false
     return true
   }
+  /** Says whether it took the key. */
+  const onSpotKey = (event: KeyboardEvent) => {
+    // Everywhere else an arrow key has its own use.
+    const arrow = event.target === ref.current ? ARROWS.get(event.key) : undefined
+    if (isShortcut(event, EDITOR_KEYS.removeSpot) && spots.chosen >= 0) removeSpot()
+    else if (isShortcut(event, EDITOR_KEYS.smaller)) spots.resizeBy(-SIZE_STEP)
+    else if (isShortcut(event, EDITOR_KEYS.larger)) spots.resizeBy(SIZE_STEP)
+    else if (arrow && !event.altKey && !event.ctrlKey && !event.metaKey) spots.nudge(...arrow, event.shiftKey)
+    else return false
+    return true
+  }
+  const onPartKey = (event: KeyboardEvent) =>
+    part === 'masks' ? onMaskKey(event) : part === 'retouch' && onSpotKey(event)
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!isOwn(event)) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
@@ -356,7 +430,7 @@ function Editor({
     else if (isShortcut(event, EDITOR_KEYS.mirror)) change(mirror)
     else if (isShortcut(event, EDITOR_KEYS.level)) level()
     else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
-    else if (part !== 'masks' || !onMaskKey(event)) return
+    else if (!onPartKey(event)) return
     event.preventDefault()
   }
 
@@ -370,10 +444,12 @@ function Editor({
       source={source}
       session={now}
       onStep={(index) => {
+        spots.hush()
         update(wentTo(now, index))
         if (!wide) setShowsHistory(false)
       }}
       onEdit={({ edit, style }) => {
+        spots.hush()
         change((_, whole) => draftOf(edit, whole, style))
         if (!wide) setShowsHistory(false)
       }}
@@ -401,7 +477,7 @@ function Editor({
           label={m.edit_undo()}
           shortcut={EDITOR_KEYS.undo}
           icon={Undo2Icon}
-          inactive={!now || !canUndo(now)}
+          inactive={!now || !(isSearching || canUndo(now))}
           onClick={undo}
         />
         <ActionButton
@@ -411,11 +487,7 @@ function Editor({
           inactive={!now || !canRedo(now)}
           onClick={redo}
         />
-        <Compare
-          label={part === 'crop' ? m.edit_compare() : m.edit_compare_colour()}
-          button={peek.button}
-          disabled={!ready}
-        />
+        <Compare label={COMPARED[part]?.action() ?? m.edit_compare_colour()} button={peek.button} disabled={!ready} />
         <EntryMenu
           label={m.menu_more()}
           groups={[
@@ -445,8 +517,8 @@ function Editor({
           sections={[editorShortcuts()]}
           note={m.edit_zoom_mouse()}
         />
-        <Button className="ml-auto max-[16rem]:px-2" onClick={() => void save()} disabled={!settings || edits.pending}>
-          {edits.pending && <Spinner data-icon="inline-start" />}
+        <Button className="ml-auto max-[16rem]:px-2" onClick={save} disabled={!settings || waits || edits.pending}>
+          {(waits || edits.pending) && <Spinner data-icon="inline-start" />}
           {m.ui_save()}
         </Button>
       </header>
@@ -489,18 +561,16 @@ function Editor({
           </Sheet>
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
-              <PictureNote>
-                {comparing && (part === 'crop' ? m.viewer_original() : m.edit_without_colour())}
-              </PictureNote>
+              <PictureNote>{comparing && (COMPARED[part]?.note() ?? m.edit_without_colour())}</PictureNote>
             </div>
             <EditorCanvas
               ref={canvas}
               assetId={assetId}
               file={asset.data && uneditedFile(asset.data)}
-              draft={draft}
+              draft={seen}
               size={size}
               cropping={part === 'crop'}
-              comparing={comparing}
+              comparing={comparing && !isSpotless}
               photo={photo}
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
               lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
@@ -515,6 +585,7 @@ function Editor({
                     }
                   : undefined
               }
+              spots={part === 'retouch' && !comparing ? spots : undefined}
               caption={
                 <p role="status" className="min-h-5 text-center text-xs text-muted-foreground tabular-nums">
                   {lut === 'failed'
@@ -540,11 +611,15 @@ function Editor({
             className="min-h-0 shrink-0 gap-0 border-t max-lg:max-h-[50svh] lg:w-88 lg:border-t-0 lg:border-l"
           >
             {/* Below the parts on phones: above them it would move with their height. */}
-            <div className="flex shrink-0 justify-center p-2 max-lg:order-last max-lg:pb-[max(--spacing(3),env(safe-area-inset-bottom))] lg:pt-4">
-              <TabsList aria-label={m.edit_parts()} className="group-data-horizontal/tabs:h-11">
+            <div className="flex shrink-0 justify-center p-2 max-[21rem]:px-0.5 max-lg:order-last max-lg:pb-[max(--spacing(3),env(safe-area-inset-bottom))] lg:pt-4">
+              <TabsList
+                ref={tabs}
+                aria-label={m.edit_parts()}
+                className="max-w-full scroll-p-1 overflow-x-auto [scrollbar-width:none] group-data-horizontal/tabs:h-11"
+              >
                 {PARTS.map(({ value, label, icon: Icon }) => (
                   <Tooltip key={value}>
-                    <TooltipTrigger render={<TabsTrigger value={value} aria-label={label()} className="px-4.5" />}>
+                    <TooltipTrigger render={<TabsTrigger value={value} aria-label={label()} className="min-w-11" />}>
                       <Icon />
                     </TooltipTrigger>
                     <TooltipContent>{label()}</TooltipContent>
@@ -585,6 +660,9 @@ function Editor({
                 onMoving={setMoving}
                 onSettle={settle}
               />
+            </TabsContent>
+            <TabsContent value="retouch" className={PANEL}>
+              <SpotControls tool={spots} disabled={disabled} onRemove={removeSpot} />
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>
               <LookControls

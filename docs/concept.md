@@ -782,7 +782,18 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   server has yet to draw. Its editor looks at a preview, so nothing is drawn anew close up.
 - **The Android app** shows the photo at once as well and draws the spots on its preview and on what it reads of the file
   close up. What they show of the rest of the file is read for them in few pieces, as each takes reading all above it.
-- **No app can make spots yet.**
+- **The tool** is a part of its own in every editor, if the server is new enough. A tap sets a spot and a stroke covers a
+  cable, both as large as a slider says. What they are to show is looked for in a copy of the preview with 1024 pixels
+  a side, off the main thread and one after the other, so the next spot can be set meanwhile; saving waits for all. Only
+  what was found is a step of the history, so an undo takes back a search before anything else.
+- **The chosen spot** has a line around it and a dashed one around what it shows, and both can be dragged: its source to
+  show something else, the spot itself to cover something else, for which a patch is looked for anew. The others are
+  dots, and a tap on one chooses it. A stroke that begins on a dot is another stroke. An eye takes all marks away, and
+  so do comparing, the full screen of a phone and a slider that moves.
+- **It warns and never refuses.** A patch that may not fit is said in the line that else tells what to do, as is that
+  nothing fits or that a photo takes no more; the next action takes it away. Two of three warnings are about something
+  that looks fine, so none is a dialog.
+- **Comparing** in this part shows the photo without its spots, in all others with them.
 
 ### Styles fitted to the photo
 

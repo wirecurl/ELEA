@@ -23,6 +23,7 @@ import {
 import { formatDateTime } from './format'
 import { maskName } from './mask-names'
 import { MASK_AMOUNTS, sameMasks } from './masks'
+import { NO_SPOTS, sameSpots } from './retouch/spots'
 import { styleName } from './presets'
 import { AMOUNT_NAMES } from './setting-names'
 
@@ -164,6 +165,16 @@ function maskWords(before: PhotoEdit, after: PhotoEdit): string[] {
   })
 }
 
+/** What changed about the spots of a photo. */
+function spotWords(before: PhotoEdit, after: PhotoEdit): string[] {
+  const [old, next] = [before, after].map(({ retouch = NO_SPOTS }) => retouch)
+  if (sameSpots(old, next)) return []
+  const count = Math.abs(next.length - old.length)
+  if (count === 0) return [m.history_spot_changed()]
+  const told = { count, shown: plain(count) }
+  return [next.length > old.length ? m.history_spots_added(told) : m.history_spots_removed(told)]
+}
+
 /** Two phrases say what it was about; more would only be long. */
 const PHRASES = 2
 
@@ -210,6 +221,7 @@ export function changeWords(
     ...geometry,
     ...colourWords(before, after),
     ...maskWords(before.edit, after.edit),
+    ...spotWords(before.edit, after.edit),
   ]
   const back = phrases.length > 1 ? earlier.findLast((version) => sameState(version, after)) : undefined
   return back ? m.history_back({ date: formatDateTime(back.createdAt) }) : joined(phrases)

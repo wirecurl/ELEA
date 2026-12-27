@@ -1,4 +1,4 @@
-//! Drawing the spots of photos. `apps/web/src/lib/retouch` calls it.
+//! Drawing the spots of photos and finding what they are to show. `apps/web/src/lib/retouch` calls it.
 //!
 //! Spots come as numbers of 64 bits, one after the other: how many they are, then of each its radius, 1 if it copies,
 //! how many pieces it has, and of each piece the way to its patch, how many points it has, and these.
@@ -6,11 +6,14 @@
 use std::ptr;
 use std::sync::Mutex;
 
-use elea_retouch::{Area, Parts, Piece, Place, Spot, are_valid, colors, heal, needed, rgba};
+use elea_retouch::{
+    Area, Finder, Parts, Picture, Piece, Place, Spot, are_valid, colors, heal, needed, rgba, to_redraw,
+};
 
 use crate::{held, taken};
 
 static PARTS: Mutex<Option<Parts>> = Mutex::new(None);
+static FINDER: Mutex<Option<Finder>> = Mutex::new(None);
 static ANSWER: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 /// Begins with a photo of this size, of which nothing is there yet.
@@ -64,6 +67,60 @@ pub extern "C" fn draw(left: u32, top: u32, right: u32, bottom: u32) -> *const u
     answer(drawn)
 }
 
+/// The areas of a photo of this size that look different with other spots, as [`areas`] tells some. First come the spots
+/// it had and then those it has. Null when either are no spots of it.
+#[unsafe(no_mangle)]
+pub extern "C" fn changes(width: u32, height: u32) -> *const u8 {
+    let bytes = taken();
+    let mut numbers = numbers(&bytes);
+    let mut spots = || list(&mut numbers, spot).filter(|spots| are_valid(spots, (width, height)));
+    let areas = spots().zip(spots()).map(|(before, after)| to_redraw(&before, &after, (width, height)));
+    answer(areas.map(|areas| areas.into_iter().flat_map(self::bytes).collect()))
+}
+
+/// Takes the RGBA pixels of a small copy of a photo, in which [`find`] is to look. Whether they are one.
+#[unsafe(no_mangle)]
+pub extern "C" fn look(width: u32, height: u32, full_width: u32, full_height: u32) -> bool {
+    let picture = Picture::of_bytes((width, height), 4, &taken());
+    let finder = picture.map(|picture| Finder::new(&picture, (full_width, full_height)));
+    let is_one = finder.is_some();
+    *held(&FINDER) = finder;
+    is_one
+}
+
+/// The patches for a stroke of this radius, whose points come before the other spots: how badly they fit and the pieces,
+/// as numbers in the same order as in spots. Null when there is no room for any.
+#[unsafe(no_mangle)]
+pub extern "C" fn find(radius: f64) -> *const u8 {
+    let bytes = taken();
+    let mut numbers = numbers(&bytes);
+    let found = held(&FINDER).as_ref().and_then(|finder| {
+        let (points, others) = (list(&mut numbers, place)?, list(&mut numbers, spot)?);
+        let found = finder.find(&points, radius, &others)?;
+        let pieces = found.pieces.iter().flat_map(|Piece { points, from }| {
+            #[expect(clippy::cast_precision_loss, reason = "a few thousand")]
+            let count = points.len() as f64;
+            from.iter().copied().chain([count]).chain(points.iter().flatten().copied()).collect::<Vec<_>>()
+        });
+        #[expect(clippy::cast_precision_loss, reason = "a dozen")]
+        let count = found.pieces.len() as f64;
+        Some([found.misfit, count].into_iter().chain(pieces).flat_map(f64::to_le_bytes).collect())
+    });
+    answer(found)
+}
+
+/// How badly the patches of the first spot fit beside the others, less than zero when one shows what they or it hides.
+#[unsafe(no_mangle)]
+pub extern "C" fn misfit() -> f64 {
+    let bytes = taken();
+    let spots = list(&mut numbers(&bytes), spot);
+    let misfit = held(&FINDER).as_ref().zip(spots.as_deref()).and_then(|(finder, spots)| {
+        let (spot, others) = spots.split_first()?;
+        finder.misfit(spot, others)
+    });
+    misfit.unwrap_or(-1.0)
+}
+
 fn answer(bytes: Option<Vec<u8>>) -> *const u8 {
     bytes.map_or(ptr::null(), |bytes| {
         let mut answer = held(&ANSWER);
@@ -76,18 +133,22 @@ fn bytes(Area { left, top, right, bottom }: Area) -> impl Iterator<Item = u8> {
     [left, top, right, bottom].into_iter().flat_map(u32::to_le_bytes)
 }
 
+fn numbers(bytes: &[u8]) -> impl Iterator<Item = f64> {
+    bytes.as_chunks().0.iter().map(|number| f64::from_le_bytes(*number))
+}
+
 /// The spots of a photo of this size; none when they may not be its.
 fn spots(bytes: &[u8], size: (u32, u32)) -> Option<Vec<Spot>> {
-    let mut numbers = bytes.as_chunks().0.iter().map(|number| f64::from_le_bytes(*number));
-    let spots = list(&mut numbers, |numbers| {
-        let (radius, copies) = (numbers.next()?, numbers.next()? != 0.0);
-        let pieces = list(numbers, |numbers| {
-            let from = place(numbers)?;
-            Some(Piece { from, points: list(numbers, place)? })
-        });
-        Some(Spot { radius, copies, pieces: pieces? })
+    list(&mut numbers(bytes), spot).filter(|spots| are_valid(spots, size))
+}
+
+fn spot(numbers: &mut impl Iterator<Item = f64>) -> Option<Spot> {
+    let (radius, copies) = (numbers.next()?, numbers.next()? != 0.0);
+    let pieces = list(numbers, |numbers| {
+        let from = place(numbers)?;
+        Some(Piece { from, points: list(numbers, place)? })
     })?;
-    are_valid(&spots, size).then_some(spots)
+    Some(Spot { radius, copies, pieces })
 }
 
 /// As many as the next number says.

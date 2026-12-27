@@ -1,23 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useMemo } from 'react'
 
 import type { RetouchSpot } from '@/lib/api/schema.gen'
 import type { Source } from '@/lib/color/painter'
 import { withSpots } from '@/lib/retouch/retouched'
 import { toastError } from '@/lib/toast-error'
 
+import { useFollowing } from './use-following'
+
+interface Wanted {
+  image: HTMLImageElement
+  spots: readonly RetouchSpot[]
+}
+
+const draw = ({ image, spots }: Wanted): Promise<Source> =>
+  withSpots(image, spots).catch((error: unknown) => {
+    toastError(error)
+    return image
+  })
+
 /** The photo in `image` with its spots: without them until they are drawn, or as it was before they changed. */
 export function useWithSpots(image: HTMLImageElement | undefined, spots: readonly RetouchSpot[]): Source | undefined {
-  const [drawn, setDrawn] = useState<{ image: HTMLImageElement; picture: Source }>()
-  useEffect(() => {
-    if (!image || spots.length === 0) return
-    let isWanted = true
-    withSpots(image, spots).then(
-      (picture) => isWanted && setDrawn({ image, picture }),
-      (error: unknown) => isWanted && toastError(error),
-    )
-    return () => {
-      isWanted = false
-    }
-  }, [image, spots])
-  return spots.length > 0 && drawn && drawn.image === image ? drawn.picture : image
+  const wanted = useMemo(() => (image && spots.length > 0 ? { image, spots } : undefined), [image, spots])
+  const drawn = useFollowing(wanted, draw)
+  return wanted && drawn?.wanted.image === image ? drawn?.result : image
 }

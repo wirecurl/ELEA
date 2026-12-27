@@ -16,7 +16,7 @@ import {
   withRadius,
 } from '@/lib/mask-shape'
 import { cropOf, type Draft, type Size, turnedSize } from '@/lib/photo-edit'
-import type { Point } from '@/lib/projection'
+import { type Point, svgPoints } from '@/lib/projection'
 import { m } from '@/paraglide/messages'
 
 import { ARROWS, LONG_STEP, STEP } from './crop-frame'
@@ -28,7 +28,7 @@ const LONG_TURN_STEP = 15
 const CORNERS = 72
 
 /** How far a finger goes, in pixels of the screen, before it moves something: a second one may be on its way. */
-const SLOP = 6
+export const SLOP = 6
 /** A second finger this soon after the first landed with it, in milliseconds. */
 export const TOGETHER_MS = 300
 
@@ -46,8 +46,6 @@ interface Handle extends Grip {
   /** What an arrow key does instead of moving it, by a small or a long step one way. */
   turn?: (degrees: number) => Mask
 }
-
-const dots = (points: readonly Point[]) => points.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
 
 /** A line across everything through a place of a gradient, at right angles to its way in the photo. */
 function lineThrough({ toFrame }: MaskMap, { from, to }: MaskGradient, place: number[], reach: number): [Point, Point] {
@@ -179,7 +177,7 @@ export function MaskFrame({
     }
 
   const reach = frame.width + frame.height
-  const onScreen = (points: readonly Point[]) => dots(points.map(({ x, y }) => ({ x: x * scale, y: y * scale })))
+  const onScreen = (points: readonly Point[]) => points.map(({ x, y }) => ({ x: x * scale, y: y * scale }))
   const lines =
     gradient && ends
       ? [
@@ -209,7 +207,7 @@ export function MaskFrame({
         {circle && (
           <>
             <polygon
-              points={onScreen(outlineOf(map, circle, 1))}
+              points={svgPoints(onScreen(outlineOf(map, circle, 1)))}
               className="pointer-events-auto cursor-move touch-none fill-transparent"
               {...pointer(whole)}
             />
@@ -278,17 +276,17 @@ function circleHandles(mask: Mask, circle: MaskCircle, map: MaskMap, middle: Poi
 }
 
 /** A white line that shows on any ground, wide enough to be taken when it does something. */
-function Line({
+export function Line({
   points,
   closed = false,
   dashed = false,
   ...grip
 }: {
-  points: string
+  points: readonly Point[]
   closed?: boolean
   dashed?: boolean
 } & Omit<ComponentProps<'polyline'>, 'points'>) {
-  const line = closed ? `${points} ${points.split(' ')[0]}` : points
+  const line = svgPoints(closed ? [...points, points[0]] : points)
   return (
     <>
       <polyline points={line} strokeWidth={3} className="stroke-scrim" />

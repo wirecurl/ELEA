@@ -80,3 +80,7 @@ export function projectionOf(
     affine(1, 0, 0, 1, width / 2, height / 2),
   )
 }
+
+/** Points as the shapes of an SVG take them. */
+export const svgPoints = (points: readonly Point[]): string =>
+  points.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')

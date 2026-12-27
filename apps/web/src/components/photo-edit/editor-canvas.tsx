@@ -30,7 +30,9 @@ import { DevelopedPhoto } from './developed-photo'
 import { GrainLayer } from './grain-layer'
 import { MaskArea, type ShowCells } from './mask-area'
 import { MaskFrame } from './mask-frame'
+import { SpotLayer } from './spot-layer'
 import { useCloseUp } from './use-close-up'
+import type { Spots } from './use-spots'
 import { useStageZoom } from './use-stage-zoom'
 import { VignetteLayer } from './vignette-layer'
 
@@ -70,6 +72,7 @@ export function EditorCanvas({
   photo,
   lut,
   mask,
+  spots,
   caption,
   onLoad,
   onError,
@@ -90,6 +93,8 @@ export function EditorCanvas({
   lut: Lut | undefined
   /** The mask whose shape can be moved. */
   mask: MaskOnPhoto | undefined
+  /** The spots, while these are being set. */
+  spots: Spots | undefined
   /** Below the photo. */
   caption: ReactNode
   onLoad: (image: HTMLImageElement) => void
@@ -233,6 +238,15 @@ export function EditorCanvas({
             corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
             onCells={(cells, changed) => showCells.current?.(cells, changed)}
             onMoving={mask.onMoving}
+          />
+        )}
+        {spots && draft && size && view && corner && scale > 0 && !comparing && (
+          <SpotLayer
+            tool={spots}
+            draft={draft}
+            size={size}
+            scale={scale}
+            corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
           />
         )}
         {!frame && (

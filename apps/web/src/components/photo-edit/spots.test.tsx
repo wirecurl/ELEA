@@ -92,15 +92,19 @@ describe('the spots of an enlarged photo', () => {
     )
 
   it('are in the piece before that shows, and the last one stays meanwhile', async () => {
-    const done: (() => void)[] = []
+    const done: ((picture: HTMLCanvasElement) => void)[] = []
+    const picture = document.createElement('canvas')
     vi.mocked(drawSpots).mockImplementation(() => new Promise((resolve) => done.push(resolve)))
     const spots = [SPOT]
     const { result, rerender } = closeUp(spots)
     await waitFor(() => expect(done).toHaveLength(1))
     expect(result.current).toMatchObject({ piece: undefined, state: 'loading' })
-    const [, drawing] = vi.mocked(drawSpots).mock.calls[0]
-    expect(drawing).toMatchObject({ spots, size: SIZE, within: { left: 0, top: 940 } })
-    await act(async () => done[0]())
+    expect(vi.mocked(drawSpots).mock.calls[0]).toEqual([
+      expect.objectContaining({ size: SIZE, within: expect.objectContaining({ left: 0, top: 940 }) }),
+      spots,
+      undefined,
+    ])
+    await act(async () => done[0](picture))
     expect(result.current.state).toBe('loaded')
     const first = result.current.piece
     expect(first?.area.top).toBeCloseTo(940 / 4000)
@@ -108,8 +112,26 @@ describe('the spots of an enlarged photo', () => {
     rerender({ sight: sightAt(3000), spots })
     await waitFor(() => expect(done).toHaveLength(2))
     expect(result.current).toMatchObject({ piece: first, state: 'loading' })
-    await act(async () => done[1]())
+    await act(async () => done[1](picture))
     expect(result.current.piece?.area.left).toBeCloseTo(2910 / 6000)
+  })
+
+  it('that change are drawn on the piece there is, one after the other', async () => {
+    const done: ((picture: HTMLCanvasElement) => void)[] = []
+    vi.mocked(drawSpots).mockImplementation(() => new Promise((resolve) => done.push(resolve)))
+    const listAt = (x: number) => [{ ...SPOT, pieces: [{ points: [[x, 0.3]], from: [0.1, 0] }] }]
+    const sight = sightAt(0)
+    const lists = [0.1, 0.2, 0.3].map(listAt)
+    const { rerender } = closeUp(lists[0])
+    await waitFor(() => expect(done).toHaveLength(1))
+    // Nobody waits any longer for the second.
+    rerender({ sight, spots: lists[1] })
+    rerender({ sight, spots: lists[2] })
+    const picture = document.createElement('canvas')
+    await act(async () => done[0](picture))
+    await waitFor(() => expect(done).toHaveLength(2))
+    const [first, second] = vi.mocked(drawSpots).mock.calls
+    expect(second).toEqual([first[0], lists[2], { spots: lists[0], picture }])
   })
 
   it('leave the preview when they cannot be drawn', async () => {

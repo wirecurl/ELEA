@@ -132,6 +132,21 @@ describe('what an edit changed', () => {
     expect(words(UNEDITED, edit, 'Portrait')).toBe('Preset “Portrait”, Cropped to 1:1')
   })
 
+  it('counts the spots that came or went', () => {
+    const retouched = (count: number, x = 0.1): PhotoEdit => ({
+      ...UNEDITED,
+      retouch: Array.from({ length: count }, () => ({
+        radius: 0.01,
+        pieces: [{ points: [[0.4, 0.3]], from: [x, 0] }],
+      })),
+    })
+    expect(words(UNEDITED, retouched(1))).toBe('Spot retouched')
+    expect(words(retouched(1), retouched(4))).toBe('3 spots retouched')
+    expect(words(retouched(2), retouched(1))).toBe('Retouched spot removed')
+    expect(words(retouched(4), retouched(1))).toBe('3 retouched spots removed')
+    expect(words(retouched(2), retouched(2, 0.2))).toBe('Retouched spot changed')
+  })
+
   it('names masks by their kind and number, and what changed about one', () => {
     const [line, round]: Mask[] = [
       { gradient: { from: [0, 0], to: [0, 1] } },

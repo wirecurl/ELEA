@@ -1135,6 +1135,7 @@
   "shortcuts_speed": "Slower or faster",
   "shortcuts_favourite": "Add to or remove from favourites",
   "shortcuts_turn": "Turn right or left",
+  "shortcuts_spot_source": "Move the source of a spot",
   "shortcuts_viewer": "In the viewer",
   "shortcuts_step": "Previous or next",
   "shortcuts_original": "Original and back, or hold for a glance",
@@ -2370,6 +2371,7 @@
   "edit_colour": "Colour",
   "edit_detail": "Detail",
   "edit_compare_colour": "Show it without light and colour",
+  "edit_compare_retouch": "Show it without the retouching",
   "edit_undo": "Undo",
   "edit_redo": "Redo",
   "edit_discard_title": "Discard your changes?",
@@ -2424,6 +2426,19 @@
   "edit_mask_bottom": "Lower side of the circle",
   "edit_mask_turn": "Turn the circle",
   "edit_mask_degrees": "{degrees}°",
+  "edit_retouch": "Retouch",
+  "edit_spot_about": "Tap a blemish or draw along a cable.",
+  "edit_spot_poor": "May not quite fit. Drag the source somewhere else.",
+  "edit_spot_none": "Nothing in the photo fits there.",
+  "edit_spot_full": "No further spot fits: a photo has at most 100, and long ones take more room.",
+  "edit_spot_switch": "Heal or copy",
+  "edit_spot_heal": "Heal",
+  "edit_spot_copy": "Copy",
+  "edit_spot_show": "Show marks",
+  "edit_spot_delete": "Delete the spot",
+  "edit_spot_name": "Spot {number}",
+  "edit_spot_handle": "spot, the arrow keys move its source, Delete removes it",
+  "edit_spot_source": "Source at {position}",
   "edit_vignette": "Vignette",
   "edit_vignette_shape": "Shape of the vignette",
   "edit_vignette_midpoint": "Midpoint",
@@ -2494,6 +2509,27 @@
   "history_mask_removed": "{name} removed",
   "history_mask_changed": "{name} changed",
   "history_mask_amount": "{name}: {amount} {value}",
+  "history_spots_added": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Spot retouched",
+        "category=*": "{shown} spots retouched"
+      }
+    }
+  ],
+  "history_spots_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Retouched spot removed",
+        "category=*": "{shown} retouched spots removed"
+      }
+    }
+  ],
+  "history_spot_changed": "Retouched spot changed",
   "history_preset": "Preset “{name}”",
   "history_copied": "Light and colour of another photo",
   "history_reset": "Reset",
@@ -2711,6 +2747,7 @@
   "viewer_edited": "Edited",
   "viewer_edited_show": "Show the edited photo",
   "edit_without_colour": "Without light and colour",
+  "edit_without_retouch": "Without the retouching",
   "viewer_original": "Original",
   "viewer_original_loading": "Loading the original",
   "viewer_original_same": "This is the original, nothing is edited.",

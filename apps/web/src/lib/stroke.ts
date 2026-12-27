@@ -74,8 +74,10 @@ function simplified(path: readonly number[][], loose: number): number[][] {
   return points.length === 2 && Math.hypot(end[0] - start[0], end[1] - start[1]) <= loose ? [start] : points
 }
 
+type Place = readonly number[]
+
 /** How far a point is from the stretch between two others. */
-function offLine([x, y]: number[], [fromX, fromY]: number[], [toX, toY]: number[]): number {
+export function offLine([x, y]: Place, [fromX, fromY]: Place, [toX, toY]: Place): number {
   const [wayX, wayY] = [toX - fromX, toY - fromY]
   const length = wayX * wayX + wayY * wayY
   const part = length === 0 ? 0 : Math.min(Math.max(((x - fromX) * wayX + (y - fromY) * wayY) / length, 0), 1)

@@ -1135,6 +1135,7 @@
   "shortcuts_speed": "Langsamer oder schneller",
   "shortcuts_favourite": "Als Favorit setzen oder entfernen",
   "shortcuts_turn": "Nach rechts oder links drehen",
+  "shortcuts_spot_source": "Quelle eines Flecks verschieben",
   "shortcuts_viewer": "In der Einzelansicht",
   "shortcuts_step": "Vorheriges oder nächstes",
   "shortcuts_original": "Original und zurück, halten für einen Blick",
@@ -2379,6 +2380,7 @@
   "edit_colour": "Farbe",
   "edit_detail": "Details",
   "edit_compare_colour": "Ohne Licht und Farbe zeigen",
+  "edit_compare_retouch": "Ohne Retusche zeigen",
   "edit_undo": "Rückgängig",
   "edit_redo": "Wiederholen",
   "edit_discard_title": "Änderungen verwerfen?",
@@ -2433,6 +2435,19 @@
   "edit_mask_bottom": "Untere Seite des Kreises",
   "edit_mask_turn": "Kreis drehen",
   "edit_mask_degrees": "{degrees}°",
+  "edit_retouch": "Retusche",
+  "edit_spot_about": "Tippe auf einen Fleck oder streiche über ein Kabel.",
+  "edit_spot_poor": "Passt vielleicht nicht ganz. Zieh die Quelle an eine andere Stelle.",
+  "edit_spot_none": "Dafür findet sich im Foto nichts Passendes.",
+  "edit_spot_full": "Kein weiterer Fleck passt: Ein Foto hat höchstens 100, und lange brauchen mehr Platz.",
+  "edit_spot_switch": "Heilen oder kopieren",
+  "edit_spot_heal": "Heilen",
+  "edit_spot_copy": "Kopieren",
+  "edit_spot_show": "Markierungen zeigen",
+  "edit_spot_delete": "Fleck löschen",
+  "edit_spot_name": "Fleck {number}",
+  "edit_spot_handle": "Fleck, die Pfeiltasten verschieben seine Quelle, Entf löscht ihn",
+  "edit_spot_source": "Quelle bei {position}",
   "edit_vignette": "Vignette",
   "edit_vignette_shape": "Form der Vignette",
   "edit_vignette_midpoint": "Mittelpunkt",
@@ -2503,6 +2518,27 @@
   "history_mask_removed": "{name} entfernt",
   "history_mask_changed": "{name} geändert",
   "history_mask_amount": "{name}: {amount} {value}",
+  "history_spots_added": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Fleck retuschiert",
+        "category=*": "{shown} Flecken retuschiert"
+      }
+    }
+  ],
+  "history_spots_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Retusche eines Flecks entfernt",
+        "category=*": "Retusche von {shown} Flecken entfernt"
+      }
+    }
+  ],
+  "history_spot_changed": "Retusche eines Flecks geändert",
   "history_preset": "Preset „{name}“",
   "history_copied": "Licht und Farbe eines anderen Fotos",
   "history_reset": "Zurückgesetzt",
@@ -2720,6 +2756,7 @@
   "viewer_edited": "Bearbeitet",
   "viewer_edited_show": "Bearbeitetes Foto zeigen",
   "edit_without_colour": "Ohne Licht und Farbe",
+  "edit_without_retouch": "Ohne Retusche",
   "viewer_original": "Original",
   "viewer_original_loading": "Original wird geladen",
   "viewer_original_same": "Das ist das Original, nichts ist bearbeitet.",

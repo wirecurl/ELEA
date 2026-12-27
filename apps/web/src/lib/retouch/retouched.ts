@@ -1,69 +1,120 @@
 import type { RetouchSpot } from '@/lib/api/schema.gen'
 import { drawnIn, sizeOf, type Source } from '@/lib/color/painter'
-import type { Rect } from '@/lib/photo-edit'
+import type { Rect, Size } from '@/lib/photo-edit'
 
-import type { Drawing } from './module'
-import { requestSpots } from './requests'
+import { requestChanges, requestSpots } from './requests'
 import { NO_SPOTS } from './spots'
 
 /** The colours of a file that a canvas can hold. */
-const COLOURS: CanvasRenderingContext2DSettings = { colorSpace: 'display-p3' }
+export const COLOURS: CanvasRenderingContext2DSettings = { colorSpace: 'display-p3' }
 
 /** So many pictures of a photo are kept, for going back and forth between its edits. */
 const KEPT = 4
 
-interface Kept {
-  spots: string
-  picture: Promise<HTMLCanvasElement>
-}
-const kept = new WeakMap<Source, readonly Kept[]>()
-
-/**
- * Draws spots on the canvas that has what they are to be drawn `within` of the photo, all in its pixels. `readBeyond`
- * gives what else of it that takes.
- */
-export async function drawSpots(
-  context: CanvasRenderingContext2D,
-  drawing: Drawing,
-  readBeyond: (area: Rect) => ImageData,
-): Promise<void> {
-  const { left, top, width, height } = drawing.within
-  let colorSpace: PredefinedColorSpace = 'srgb'
-  const parts = await requestSpots(drawing, (area) => {
-    const [x, y] = [area.left - left, area.top - top]
-    const isWithin = x >= 0 && y >= 0 && x + area.width <= width && y + area.height <= height
-    const picture = isWithin ? context.getImageData(x, y, area.width, area.height) : readBeyond(area)
-    // Not every browser has a canvas of the colours that were asked for.
-    colorSpace = picture.colorSpace
-    return { area, data: new Uint8ClampedArray(picture.data) }
-  })
-  for (const { area, data } of parts) {
-    context.putImageData(new ImageData(data, area.width, area.height, { colorSpace }), area.left - left, area.top - top)
-  }
+/** A part of a photo of `size` pixels as its file has it. */
+export interface Ground {
+  size: Size
+  within: Rect
+  picture: HTMLCanvasElement
+  /** Gives what lies beyond that part. */
+  readBeyond: (area: Rect) => ImageData
 }
 
-async function draw(source: Source, spots: readonly RetouchSpot[]): Promise<HTMLCanvasElement> {
-  const size = sizeOf(source)
-  const picture = drawnIn(source, size, COLOURS)
-  const context = picture.getContext('2d')
+/** The same part with spots. */
+export interface Drawn {
+  spots: readonly RetouchSpot[]
+  picture: HTMLCanvasElement
+}
+
+function contextOf(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  const context = canvas.getContext('2d', COLOURS)
   if (!context) throw new Error('no canvas for the spots')
-  await drawSpots(context, { spots, size, within: { left: 0, top: 0, ...size } }, () => {
-    throw new Error('there is nothing beyond the photo')
-  })
+  return context
+}
+
+/** What two areas share; none that has no pixels. */
+function shared(one: Rect, other: Rect): Rect[] {
+  const [left, top] = [Math.max(one.left, other.left), Math.max(one.top, other.top)]
+  const width = Math.min(one.left + one.width, other.left + other.width) - left
+  const height = Math.min(one.top + one.height, other.top + other.height) - top
+  return width > 0 && height > 0 ? [{ left, top, width, height }] : []
+}
+
+/** Draws a part of a photo with its spots. Of what `last` has with others, only what differs is drawn. */
+export async function drawSpots(
+  { size, within, picture: bare, readBeyond }: Ground,
+  spots: readonly RetouchSpot[],
+  last?: Drawn,
+): Promise<HTMLCanvasElement> {
+  const from = contextOf(bare)
+  let colorSpace: PredefinedColorSpace = 'srgb'
+  const read = (area: Rect) => {
+    const [x, y] = [area.left - within.left, area.top - within.top]
+    const isWithin = x >= 0 && y >= 0 && x + area.width <= within.width && y + area.height <= within.height
+    const pixels = isWithin ? from.getImageData(x, y, area.width, area.height) : readBeyond(area)
+    // Not every browser has a canvas of the colours that were asked for.
+    colorSpace = pixels.colorSpace
+    return { area, data: new Uint8ClampedArray(pixels.data) }
+  }
+  const areas = last
+    ? (await requestChanges(size, last.spots, spots)).flatMap((area) => shared(area, within))
+    : [within]
+  const parts = await Promise.all(areas.map((area) => requestSpots({ spots, size, within: area }, read)))
+  const picture = drawnIn(last?.picture ?? bare, within, COLOURS)
+  const context = contextOf(picture)
+  if (last) {
+    for (const { left, top, width, height } of areas) {
+      const [x, y] = [left - within.left, top - within.top]
+      context.drawImage(bare, x, y, width, height, x, y, width, height)
+    }
+  }
+  for (const { area, data } of parts.flat()) {
+    const pixels = new ImageData(data, area.width, area.height, { colorSpace })
+    context.putImageData(pixels, area.left - within.left, area.top - within.top)
+  }
   return picture
+}
+
+interface Known {
+  ground: Ground
+  /** The last one first. */
+  drawn: readonly { spots: string; result: Promise<Drawn> }[]
+  /** What another picture can go on from. */
+  last?: Drawn
+}
+const known = new WeakMap<Source, Known>()
+
+function groundOf(source: Source): Ground {
+  const size = sizeOf(source)
+  const readBeyond = () => {
+    throw new Error('there is nothing beyond the photo')
+  }
+  return { size, within: { left: 0, top: 0, ...size }, picture: drawnIn(source, size, COLOURS), readBeyond }
 }
 
 /** The photo in a picture with its spots, if there are any. */
 export const withSpots = async <S extends Source>(source: S, spots: readonly RetouchSpot[] = NO_SPOTS) =>
-  spots.length > 0 ? retouched(source, spots) : source
+  spots.length > 0 ? (await retouched(source, spots)).picture : source
 
-function retouched(source: Source, spots: readonly RetouchSpot[]): Promise<HTMLCanvasElement> {
+function retouched(source: Source, spots: readonly RetouchSpot[]): Promise<Drawn> {
   const wanted = JSON.stringify(spots)
-  const others = (kept.get(source) ?? []).filter((each) => each.spots !== wanted)
-  const known = kept.get(source)?.find((each) => each.spots === wanted)
-  const entry = known ?? { spots: wanted, picture: draw(source, spots) }
-  kept.set(source, [entry, ...others].slice(0, KEPT))
-  // What failed is tried again.
-  entry.picture.catch(() => kept.set(source, kept.get(source)?.filter((each) => each !== entry) ?? []))
-  return entry.picture
+  const held = known.get(source) ?? { ground: groundOf(source), drawn: [] }
+  known.set(source, held)
+  const there = held.drawn.find((each) => each.spots === wanted)
+  const entry = there ?? { spots: wanted, result: draw(held, spots) }
+  held.drawn = [entry, ...held.drawn.filter((each) => each !== entry)].slice(0, KEPT)
+  return entry.result
+}
+
+async function draw(held: Known, spots: readonly RetouchSpot[]): Promise<Drawn> {
+  try {
+    const drawn = { spots, picture: await drawSpots(held.ground, spots, held.last) }
+    held.last = drawn
+    return drawn
+  } catch (error) {
+    // What failed is tried again.
+    const wanted = JSON.stringify(spots)
+    held.drawn = held.drawn.filter((each) => each.spots !== wanted)
+    throw error
+  }
 }

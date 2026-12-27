@@ -6,7 +6,8 @@ import type { Rect } from '@/lib/photo-edit'
 
 // `mise run web:module` builds it.
 import instantiate from './elea_web.wasm?init'
-import { areasFor, draw, type Drawing, type Part } from './module'
+import { areasFor, changedAreas, draw, type Drawing, findPatches, lookIn, misfitOf, type Part } from './module'
+import { POOR } from './spots'
 
 const SIZE = { width: 400, height: 300 }
 const WHOLE = { left: 0, top: 0, ...SIZE }
@@ -122,5 +123,49 @@ describe('the module of crates/web', () => {
     expect(() => areasFor(instance, { ...drawing, spots: [beyond] })).toThrow()
     const short = { area: { left: 0, top: 0, width: 10, height: 10 }, data: new Uint8ClampedArray(4) }
     expect(() => draw(instance, drawing, [short])).toThrow()
+  })
+
+  it('tells where a photo changes with its spots', () => {
+    const [dust, scratch] = SPOTS
+    expect(changedAreas(instance, SIZE, SPOTS, SPOTS)).toEqual([])
+    const [area, ...others] = changedAreas(instance, SIZE, SPOTS, [scratch])
+    expect(others).toEqual([])
+    expect(area).toEqual({ left: 92, top: 52, width: 16, height: 16 })
+    expect(changedAreas(instance, SIZE, [], [dust])).toEqual([area])
+    expect(() => changedAreas(instance, SIZE, SPOTS, [{ ...dust, radius: 1 }])).toThrow()
+  })
+
+  it('finds what a stroke may show, and says how well that fits', () => {
+    const { data } = read(WHOLE)
+    const picture = { data, ...SIZE }
+    const dust = { radius: 0.02, points: [[0.25, 0.15]] }
+    expect(findPatches(instance, { ...dust, others: [] })).toBeUndefined()
+    lookIn(instance, picture, { width: 4000, height: 3000 })
+    const found = findPatches(instance, { ...dust, others: [] })
+    if (!found) throw new Error('nothing found')
+    expect(found.misfit).toBeLessThan(POOR)
+    const [{ points, from }] = found.pieces
+    expect(points).toEqual([[0.25, 0.15]])
+    expect(Math.hypot(from[0], from[1])).toBeGreaterThanOrEqual(0.04)
+
+    const scratch = findPatches(instance, {
+      radius: 0.02,
+      points: [
+        [0.5, 0.5],
+        [0.65, 0.5],
+      ],
+      others: [{ radius: 0.02, pieces: found.pieces }],
+    })
+    expect(scratch?.pieces.flatMap((piece) => piece.points)).toEqual(expect.arrayContaining([[0.65, 0.5]]))
+
+    const spot = { radius: 0.02, pieces: found.pieces }
+    expect(misfitOf(instance, spot, [])).toBeCloseTo(found.misfit, 2)
+    // On the scratch, and on what another spot hides.
+    const onScratch = { radius: 0.02, pieces: [{ points, from: [0.3, 0.35] }] }
+    expect(misfitOf(instance, onScratch, [])).toBeGreaterThan(POOR)
+    const beside = { radius: 0.02, pieces: [{ points: [[0.25 + from[0], 0.15 + from[1]]], from: [0, 0.2] }] }
+    expect(misfitOf(instance, spot, [beside])).toBeUndefined()
+    expect(findPatches(instance, { radius: 0.02, points: [[5, 5]], others: [] })).toBeUndefined()
+    expect(() => lookIn(instance, { ...picture, data: data.slice(4) }, SIZE)).toThrow()
   })
 })
