@@ -129,9 +129,10 @@ async fn reports_what_stands_between_the_server_and_immich() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "major": 1, "minor": 99, "patch": 0 })))
         .mount(&old)
         .await;
-    // A closed port; a dropped mock server goes back to a pool that other tests take from.
-    let gone = std::net::TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr()).expect("port");
-    let gone = format!("http://{gone}");
+    // Bound but not listening: a port let go of may be taken by another test at once.
+    let closed = tokio::net::TcpSocket::new_v4().expect("socket");
+    closed.bind("127.0.0.1:0".parse().expect("address")).expect("port");
+    let gone = format!("http://{}", closed.local_addr().expect("address"));
 
     let rejected = setup.create(&immich.uri(), "another-key", &setup.anna).await;
     assert_error(&rejected, StatusCode::BAD_REQUEST, "immich_key_rejected");
