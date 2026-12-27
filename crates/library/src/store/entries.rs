@@ -892,6 +892,36 @@ mod tests {
     }
 
     #[test]
+    fn an_older_list_does_not_take_a_chosen_cover_back() {
+        let mut album = Shared::new();
+        let ((own, own_key), seen) = (album.add(1), Uuid::now_v7());
+        let synced = json!({ "id": album.id, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z" });
+        let filed = json!({ "albumId": album.id, "assetId": own, "addedAt": "2026-12-02T10:00:00Z" });
+        album.home.sync(&json!({ "albums": [synced], "albumAssets": [filed] }));
+        let old = json!({ "role": "owner", "coverAssetId": own, "coverInLibrary": true, "coverChosen": true });
+        album.list(&old);
+        album.read(&[album.own(own), album.seen(seen, Some(2))]);
+        let seen_key = album.keys()[1];
+        let cover = |album: &Shared| (album.summary().cover, album.summary().is_cover_chosen);
+
+        for (chosen, shown) in [(Some(seen_key), (Some(seen_key), true)), (None, (Some(own_key), false))] {
+            let refresh = album.home.store.begin_refresh();
+            album.home.store.enqueue_cover(&album.id.to_string(), chosen).expect("queued");
+            album.home.send();
+            album.list(&old);
+            assert_eq!(cover(&album), shown, "{chosen:?}");
+            album.home.sync_since(refresh, &json!({}));
+            assert_eq!(cover(&album), shown, "{chosen:?}");
+        }
+
+        // Another one was chosen elsewhere since.
+        let refresh = album.home.store.begin_refresh();
+        album.list(&json!({ "coverAssetId": seen, "coverInLibrary": false }));
+        album.home.sync_since(refresh, &json!({}));
+        assert_eq!(cover(&album), (Some(seen_key), true));
+    }
+
+    #[test]
     fn a_refused_removal_shows_the_asset_again() {
         let mut album = Shared::new();
         let (own, own_key) = album.add(1);

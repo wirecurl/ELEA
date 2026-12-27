@@ -184,7 +184,9 @@ impl Store {
 
     /// The user's albums and those shared with them, the one with the newest photo first.
     pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
-        let connection = lock(&self.reader);
+        let mut connection = lock(&self.reader);
+        // What the server told and what is queued belong together.
+        let connection = connection.transaction()?;
         let mut albums = albums_of_immich(&connection)?;
         // Of the user's own ones, only the sync tells for sure whether they are still there, except for smart albums. On
         // top comes what is queued.
@@ -332,7 +334,8 @@ fn told(connection: &Connection, id: &str) -> rusqlite::Result<Option<Told>> {
 
 /// The one its owner chose, here or anywhere, else the one the server picked, else the one added last, and whether it was
 /// chosen. The sync knows better than the list of albums what was added last of the user's own libraries, and what is on
-/// its way into the album came after either.
+/// its way into the album came after either. A choice counts from the queue also once the server has it, since the list
+/// kept last may be from before.
 fn cover(
     connection: &Connection,
     id: &str,
@@ -342,7 +345,7 @@ fn cover(
     let queued: Option<Option<String>> = connection
         .prepare_cached(
             "SELECT change ->> '$.id' FROM changes
-             WHERE sent_epoch IS NULL AND change ->> '$.kind' = 'album_cover' AND change ->> '$.album' = ?1
+             WHERE change ->> '$.kind' = 'album_cover' AND change ->> '$.album' = ?1
              ORDER BY id DESC LIMIT 1",
         )?
         .query_row([id], |row| row.get(0))
