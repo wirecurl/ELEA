@@ -1880,7 +1880,7 @@
   "trips_back": "All trips",
   "trip": "Trip",
   "trip_actions": "Actions for {name}",
-  "trip_add_name": "Name …",
+  "trip_add_name": "Add name …",
   "trip_rename": "Rename …",
   "trip_name_title": "What is the trip called?",
   "trip_remove_name": "Remove own name",
