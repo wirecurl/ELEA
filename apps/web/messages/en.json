@@ -3468,5 +3468,10 @@
         "category=*": "{shown} items are in the trash and stay hidden."
       }
     }
-  ]
+  ],
+  "export_include_hidden": "Take hidden photos along too",
+  "export_include_hidden_hint": "Otherwise what you hid is missing in the parts.",
+  "export_confirm_reason": "The parts also hold what you hid, so confirm it's you first.",
+  "export_locked": "“{name}” with hidden photos is locked",
+  "export_locked_hint": "Unlock it to see and download the parts."
 }

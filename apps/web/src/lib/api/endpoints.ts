@@ -13,6 +13,7 @@ import type {
   ContributionRules,
   DeviceUse,
   DownloadRequest,
+  Export,
   ExportCreate,
   FaceRecognitionUpdate,
   GuestFileFilter,
@@ -334,13 +335,18 @@ export const createInvitation = (body: InvitationCreate) => request('post', '/ap
 
 export const withdrawInvitation = (id: string) => request('delete', '/api/admin/invitations/{id}', { params: { id } })
 
+/** Whether an export shows that it holds hidden photos, which the server does while their area is open. */
+export const isUnlocked = ({ includesHidden, state }: Export) => includesHidden && state !== 'locked'
+
 /** The exports the user prepared. Asked again while one is being prepared, or a part may be on its way. */
 export const exportsQuery = queryOptions({
   queryKey: ['exports'],
   queryFn: ({ signal }) => request('get', '/api/exports', { signal }),
   refetchInterval: ({ state: { data } }) => {
     if (data?.some(({ state }) => state === 'preparing')) return 2_000
-    return data?.some(({ parts }) => parts.some(({ downloaded }) => !downloaded)) ? 10_000 : false
+    // What holds hidden photos locks again some time after it was unlocked.
+    const changes = (item: Export) => isUnlocked(item) || item.parts.some(({ downloaded }) => !downloaded)
+    return data?.some(changes) ? 10_000 : false
   },
 })
 

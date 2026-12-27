@@ -3483,5 +3483,10 @@
         "category=*": "{shown} Objekte liegen im Papierkorb und bleiben ausgeblendet."
       }
     }
-  ]
+  ],
+  "export_include_hidden": "Auch Ausgeblendetes mitnehmen",
+  "export_include_hidden_hint": "Sonst fehlt in den Teilen, was du ausgeblendet hast.",
+  "export_confirm_reason": "Die Teile enthalten auch, was du ausgeblendet hast. Bestätige darum zuerst, dass du es bist.",
+  "export_locked": "„{name}“ mit Ausgeblendetem ist gesperrt",
+  "export_locked_hint": "Entsperre es, um die Teile zu sehen und herunterzuladen."
 }

@@ -14,6 +14,7 @@ import { PresetsSection } from '@/components/presets/presets-section'
 import { SharedLibrarySection } from '@/components/shared-library/shared-library-section'
 import { meQuery } from '@/lib/api/endpoints'
 import { errorCode } from '@/lib/error-code'
+import { lockExports } from '@/lib/hidden-area'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/account')({
@@ -22,6 +23,7 @@ export const Route = createFileRoute('/_app/account')({
     oidc: search.oidc === 'linked' || search.oidc === 'confirmed' ? search.oidc : undefined,
     oidcError: errorCode(search.oidcError),
   }),
+  onLeave: ({ context }) => lockExports(context.queryClient),
   component: Account,
 })
 
@@ -38,7 +40,7 @@ function Account() {
       <OidcSection username={me.username} />
       <DevicesSection />
       <DeletedFilesSection />
-      <ExportSection />
+      <ExportSection username={me.username} />
     </SectionPage>
   )
 }

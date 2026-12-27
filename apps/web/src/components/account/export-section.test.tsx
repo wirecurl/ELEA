@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Export } from '@/lib/api/schema.gen'
 import { formatBytes, formatDate, formatDay, formatDayRange } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { lockInAnotherTab } from '@/test/other-tab'
 import { ben, personal, shared } from '@/test/timeline'
 
 afterEach(() => {
@@ -83,6 +84,7 @@ describe('taking everything along', () => {
     expect(calls.find(({ method }) => method === 'POST')?.body).toEqual({
       libraryId: shared.id,
       partBytes: 2_000_000_000,
+      includeHidden: false,
     })
     expect(within(section).getByRole('button', { name: m.export_prepare() }).hasAttribute('disabled')).toBe(true)
   })
@@ -173,5 +175,129 @@ describe('taking everything along', () => {
     await user.click(within(section).getByRole('button', { name: m.export_prepare() }))
 
     expect(await screen.findByText(m.error_export_running())).toBeTruthy()
+  })
+
+  describe('with what the user hides', () => {
+    const locked: Export = { ...preparing, state: 'locked', includesHidden: true, photos: 0 }
+    let open: boolean
+    let exports: Export[]
+    const handlers: Handlers = {
+      'GET /api/exports': () => json(200, open ? exports : exports.map(() => locked)),
+      'POST /api/me/confirmation': () => {
+        open = true
+        return empty()
+      },
+      'DELETE /api/hidden/open': () => {
+        open = false
+        return empty()
+      },
+    }
+    beforeEach(() => {
+      open = false
+      exports = [{ ...ready, includesHidden: true }]
+    })
+    const confirm = async (user: Awaited<ReturnType<typeof openAccount>>['user']) => {
+      const dialog = await screen.findByRole('dialog', { name: m.confirm_title() })
+      expect(within(dialog).getByText(m.export_confirm_reason())).toBeTruthy()
+      await user.type(within(dialog).getByLabelText(m.field_password()), 'correct horse')
+      await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
+    }
+
+    it('takes it along only when asked, after a confirmation', async () => {
+      exports = []
+      const { calls, section, user } = await openAccount({
+        ...handlers,
+        'POST /api/exports': () => {
+          if (!open) return apiError(403, 'confirmation_required')
+          exports = [{ ...preparing, includesHidden: true }]
+          return json(202, exports[0])
+        },
+      })
+      const choice = within(section).getByRole('checkbox', { name: m.export_include_hidden() })
+      expect(choice.getAttribute('aria-checked')).toBe('false')
+      expect(within(section).getByText(m.export_include_hidden_hint())).toBeTruthy()
+
+      await user.click(choice)
+      await user.click(within(section).getByRole('button', { name: m.export_prepare() }))
+      await confirm(user)
+
+      expect(await within(section).findByText(m.export_preparing({ name: m.library_personal() }))).toBeTruthy()
+      expect(screen.queryByText(m.error_confirmation_required())).toBeNull()
+      const sent = calls.filter(({ method, path }) => method === 'POST' && path === '/api/exports')
+      expect(sent.map(({ body }) => body)).toEqual(
+        Array(2).fill({ libraryId: personal.id, partBytes: 10_000_000_000, includeHidden: true }),
+      )
+      expect(calls.find(({ path }) => path === '/api/me/confirmation')?.body).toEqual({
+        password: 'correct horse',
+        purpose: 'hidden',
+      })
+    })
+
+    it('tells nothing of it until it is unlocked, and locks it when the page is left', async () => {
+      const { router, section, user } = await openAccount({
+        ...handlers,
+        'GET /api/trash?offset=0&limit=200': () => json(200, { assets: [], hasMore: false }),
+      })
+      const name = m.library_personal()
+      expect(await within(section).findByText(m.export_locked({ name }))).toBeTruthy()
+      expect(within(section).queryByText(m.export_ready({ name }))).toBeNull()
+
+      await user.click(within(section).getByRole('button', { name: m.hidden_unlock() }))
+      await confirm(user)
+      expect(await within(section).findByText(m.export_ready({ name }))).toBeTruthy()
+
+      await user.click(screen.getByRole('link', { name: m.nav_trash() }))
+      await screen.findByText(m.trash_empty_title())
+      expect(open).toBe(false)
+      router.history.back()
+      expect(await screen.findByText(m.export_locked({ name }))).toBeTruthy()
+    })
+
+    it('locks it when the browser leaves or reloads the page', async () => {
+      const { calls, section, user } = await openAccount(handlers)
+      const name = m.library_personal()
+      const closed = () => calls.filter(({ path }) => path === '/api/hidden/open').length
+      await within(section).findByText(m.export_locked({ name }))
+      window.dispatchEvent(new Event('pagehide'))
+      expect(closed()).toBe(0)
+
+      await user.click(within(section).getByRole('button', { name: m.hidden_unlock() }))
+      await confirm(user)
+      await within(section).findByText(m.export_ready({ name }))
+      window.dispatchEvent(new Event('pagehide'))
+
+      expect(await within(section).findByText(m.export_locked({ name }))).toBeTruthy()
+      expect(within(section).queryByText(m.export_ready({ name }))).toBeNull()
+      await waitFor(() => expect(closed()).toBe(1))
+      expect(open).toBe(false)
+    })
+
+    it('locks it with another tab', async () => {
+      open = true
+      const { calls, section } = await openAccount(handlers)
+      const name = m.library_personal()
+      await within(section).findByText(m.export_ready({ name }))
+
+      open = false
+      lockInAnotherTab()
+
+      expect(await within(section).findByText(m.export_locked({ name }))).toBeTruthy()
+      expect(calls.filter(({ path }) => path === '/api/hidden/open')).toEqual([])
+    })
+
+    it('can be removed while it is locked', async () => {
+      const { calls, section, user } = await openAccount({
+        ...handlers,
+        [`DELETE /api/exports/${ready.id}`]: () => {
+          exports = []
+          return empty()
+        },
+      })
+      await user.click(await within(section).findByRole('button', { name: m.export_delete() }))
+      await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.export_delete() }))
+
+      await waitFor(() => expect(within(section).queryByText(m.export_locked_hint())).toBeNull())
+      expect(calls.some(({ path }) => path === '/api/me/confirmation')).toBe(false)
+    })
   })
 })
