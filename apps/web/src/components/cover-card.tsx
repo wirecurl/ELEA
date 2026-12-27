@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import type { ReactNode } from 'react'
 
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { Skeleton } from '@/components/ui/skeleton'
 import { entriesOf, type EntryGroups } from '@/lib/entries'
 import { m } from '@/paraglide/messages'
 
@@ -45,5 +46,18 @@ export function CoverCard({
         <EntryMenu label={m.card_actions({ name })} groups={groups} className={cn(CARD_MENU, 'top-2 right-2')} />
       )}
     </EntryContextMenu>
+  )
+}
+
+/** Stands where a {@link CoverCard} with its detail will, and is as high. */
+export function CoverSkeleton() {
+  return (
+    <div className="flex flex-col gap-2">
+      <Skeleton className="aspect-square rounded-2xl" />
+      <div className="flex flex-col px-1">
+        <Skeleton className="my-1 h-4 w-2/3 rounded-md" />
+        <Skeleton className="my-1 h-3 w-1/2 rounded-md" />
+      </div>
+    </div>
   )
 }

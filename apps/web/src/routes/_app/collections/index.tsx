@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ChevronRightIcon, GalleryVerticalEndIcon } from 'lucide-react'
 
-import { COVER_GRID, CoverCard } from '@/components/cover-card'
+import { COVER_GRID, CoverCard, CoverSkeleton } from '@/components/cover-card'
 import { HeaderActions } from '@/components/header-actions'
 import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
@@ -49,8 +49,7 @@ function Collections() {
   } else if (
     collections.isPending ||
     pinned.pending ||
-    trips.isPending ||
-    (collections.data.length === 0 && recognition.isPending)
+    (collections.data.length === 0 && (recognition.isPending || trips.isPending))
   ) {
     content = (
       <div role="status" aria-label={m.ui_loading()} className={COVER_GRID}>
@@ -113,7 +112,7 @@ function Collections() {
           </ul>
         </section>
       )}
-      {!pinned.pending && trips.data && trips.data.length > 0 && (
+      {!pinned.pending && ((trips.isPending ? collections.data : trips.data)?.length ?? 0) > 0 && (
         <section aria-label={m.trips()} className="flex flex-col gap-3">
           <h2 className="text-headline">
             <Link
@@ -125,7 +124,13 @@ function Collections() {
               <ChevronRightIcon aria-hidden className="size-5 text-muted-foreground" />
             </Link>
           </h2>
-          {latestTrips.length > 0 ? (
+          {trips.isPending ? (
+            <div role="status" aria-label={m.ui_loading()} className={COVER_GRID}>
+              {Array.from({ length: LATEST_TRIPS }, (_, index) => (
+                <CoverSkeleton key={index} />
+              ))}
+            </div>
+          ) : latestTrips.length > 0 ? (
             <ul className={COVER_GRID}>
               {latestTrips.map((trip) => (
                 <TripCard key={trip.id} trip={trip} scope={scope} />

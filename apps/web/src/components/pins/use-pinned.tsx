@@ -13,6 +13,7 @@ import {
 import { type ReactNode, type RefObject, useRef } from 'react'
 
 import { Thumbnail } from '@/components/timeline/thumbnail'
+import { Skeleton } from '@/components/ui/skeleton'
 import { coverUrl } from '@/lib/albums'
 import {
   albumsQuery,
@@ -133,10 +134,15 @@ export function usePinned(scope: TimelineScope): {
         }
       }
       case 'trip': {
+        const link = { to: '/collections/trips/$tripId', params: { tripId: pin.tripId } } satisfies LinkProps
+        // The page does not wait for the trips, and their pins hold their place meanwhile.
+        if (trips.isLoading) {
+          return { link, picture: <Skeleton className="size-full" />, name: m.trip(), detail: m.ui_loading() }
+        }
         const trip = trips.data?.find(({ id }) => id === pin.tripId)
         if (!trip || trip.hidden) return undefined
         return {
-          link: { to: '/collections/trips/$tripId', params: { tripId: trip.id } },
+          link,
           picture: <Thumbnail id={trip.coverAssetId} version={trip.coverThumbhash} lazy />,
           name: tripName(trip),
           detail: tripDays(trip),
@@ -176,8 +182,7 @@ export function usePinned(scope: TimelineScope): {
     run: () => act(pin, { type: 'movePin', pin, before }),
   })
   return {
-    pending:
-      pins.isPending || [collections, albums, people, places, trips, favourites, newest].some((list) => list.isLoading),
+    pending: pins.isPending || [collections, albums, people, places, favourites, newest].some((list) => list.isLoading),
     list,
     cards: seen.map(({ pin, card }, index) => ({
       ...card,

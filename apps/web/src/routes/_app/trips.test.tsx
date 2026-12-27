@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Pin, Trip } from '@/lib/api/schema.gen'
+import { collectionName } from '@/lib/collections'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { chooseLibrary, me, renderApp, shellApi } from '@/test/app'
@@ -70,6 +71,36 @@ describe('trips', () => {
 
     expect(await screen.findByText(m.collections_empty_title())).toBeTruthy()
     expect(screen.queryByRole('region', { name: m.trips() })).toBeNull()
+  })
+
+  it('hold up neither the other collections nor what else is pinned', async () => {
+    let answer: (response: Response) => void = () => {}
+    const pins: Pin[] = [{ kind: 'trip', tripId: nice.id }, { kind: 'places' }]
+    tripsApi(() => [], {
+      'GET /api/collections': () =>
+        json(200, [{ collection: 'screenshots', assetCount: 3, coverAssetId: 'c', coverThumbhash: null }]),
+      'GET /api/places': () => json(200, []),
+      'GET /api/pins': () => json(200, pins),
+      'GET /api/trips': () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    renderApp('/collections')
+    const headings = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+
+    expect(await screen.findByText(collectionName('screenshots'))).toBeTruthy()
+    const before = headings()
+    expect(before).toContain(m.trips())
+    expect(within(await section()).getByRole('status', { name: m.ui_loading() })).toBeTruthy()
+    const pinned = within(screen.getByRole('region', { name: m.collections_pinned() }))
+    expect(pinned.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      m.trip() + m.ui_loading(),
+      expect.stringContaining(m.nav_places()),
+    ])
+    answer(json(200, [nice]))
+
+    expect(await within(await section()).findByText('Nice')).toBeTruthy()
+    expect(within(await section()).queryByRole('status')).toBeNull()
+    expect(pinned.getByText('Nice')).toBeTruthy()
+    expect(headings()).toEqual(before)
   })
 
   it('can still be reached when all are hidden', async () => {
@@ -159,7 +190,7 @@ describe('trips', () => {
     const { user, router } = renderApp(`/collections/trips/${nice.id}`)
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Nice' })).toBeTruthy()
-    const days = screen.getByText(/2024 · /).textContent.replaceAll(/\s/g, ' ')
+    const days = (await screen.findByText(/2024 · /)).textContent.replaceAll(/\s/g, ' ')
     expect(days).toBe(`May 15 – 17, 2024 · ${m.timeline_count({ count: 2, shown: '2' })}`)
     await waitFor(() => expect(document.querySelectorAll('[data-asset-id]')).toHaveLength(2))
     const tile = document.querySelector<HTMLElement>('[data-asset-id="b"]')
