@@ -37,7 +37,7 @@ impl Store {
         let mut places = HashMap::new();
         for spelling in spellings {
             let (name, count) = spelling?;
-            let place = *places.entry(key_of(&name)).or_insert(keywords.len());
+            let place = *places.entry(keyword_key(&name)).or_insert(keywords.len());
             match keywords.get_mut(place) {
                 Some((_, total)) => *total += count,
                 None => keywords.push((name, count)),
@@ -90,7 +90,7 @@ pub(crate) fn show_keyword(
     keyword: &str,
     belongs: bool,
 ) -> rusqlite::Result<()> {
-    let key = key_of(keyword);
+    let key = keyword_key(keyword);
     let mut select = connection.prepare_cached("SELECT keywords FROM assets WHERE id = ?1")?;
     let mut update = connection.prepare_cached("UPDATE assets SET keywords = ?2 WHERE id = ?1")?;
     for id in ids {
@@ -100,9 +100,9 @@ pub(crate) fn show_keyword(
         }
         if belongs {
             keywords.push(keyword.to_owned());
-            keywords.sort_by_cached_key(|name| key_of(name));
+            keywords.sort_by_cached_key(|name| keyword_key(name));
         } else {
-            keywords.retain(|name| key_of(name) != key);
+            keywords.retain(|name| keyword_key(name) != key);
         }
         update.execute(params![id, json_list(&keywords)])?;
     }
@@ -110,11 +110,11 @@ pub(crate) fn show_keyword(
 }
 
 fn has(keywords: &[String], key: &str) -> bool {
-    keywords.iter().any(|name| key_of(name) == key)
+    keywords.iter().any(|name| keyword_key(name) == key)
 }
 
 /// As the server compares it. What it took from somewhere is a keyword.
-fn key_of(name: &str) -> String {
+pub(crate) fn keyword_key(name: &str) -> String {
     Keyword::new(name).map_or_else(|| name.to_owned(), |keyword| keyword.key)
 }
 

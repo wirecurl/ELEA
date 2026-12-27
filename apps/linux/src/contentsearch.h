@@ -17,7 +17,7 @@ struct FoundPiece
 };
 
 // Asks the server for photos matching a description. The results land in the store and are
-// read with the search scope of Assets.
+// read with the search scope of Assets. Without a text there is nothing to ask, as the store filters.
 class ContentSearch : public QObject
 {
     Q_OBJECT
@@ -25,11 +25,11 @@ class ContentSearch : public QObject
     // QML takes in the enums of PhotoLibrary with its properties here, whose value names clash without their enum.
     Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
-    // The id() of a search, which starts as soon as it is set; empty for none.
+    // What PhotoQuery::id() is of a search, which starts as soon as it is set; empty for none.
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
-    // What it looks for, and the name of the collection it stays within; empty for everything.
+    // What it looks for, and the same with its filters in words.
     Q_PROPERTY(QString text READ text NOTIFY queryChanged)
-    Q_PROPERTY(QString within READ within NOTIFY queryChanged)
+    Q_PROPERTY(QString summary READ summary NOTIFY queryChanged)
     Q_PROPERTY(Status status READ status NOTIFY statusChanged)
     Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY statusChanged)
     // Whether what the photos show was searched, or why only their texts were.
@@ -48,9 +48,7 @@ public:
     QString query() const;
     void setQuery(const QString &query);
     QString text() const;
-    QString within() const;
-    // Of a text, within the collection with this id unless it is empty.
-    Q_INVOKABLE static QString id(const QString &text, const QString &collection);
+    QString summary() const;
     Status status() const;
     PhotoLibrary::Problem problem() const;
     Pictures pictures() const;

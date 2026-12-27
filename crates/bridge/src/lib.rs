@@ -5,7 +5,9 @@ use std::iter;
 use std::path::PathBuf;
 
 use elea_library::masks::MaskName;
-use elea_library::{AlbumCriteria, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, Tilt};
+use elea_library::{
+    AlbumCriteria, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, SearchFilters, Tilt,
+};
 
 use criteria::{criteria_are_set, new_criteria};
 use masks::{MaskArea, Stroke, brush_radius, most_masks, number};
@@ -1533,6 +1535,13 @@ mod ffi {
         text: String,
         /// The key of the collection it stays within; empty for everything.
         collection: String,
+        /// At least so many, 0 for any.
+        stars: u8,
+        /// Without any, which `stars` then does not say.
+        unrated: bool,
+        keywords: Vec<String>,
+        /// At least one of the keywords instead of all.
+        any_keyword: bool,
     }
 
     /// The rest is meaningful only when `error` is `None`.
@@ -4350,13 +4359,26 @@ impl From<elea_library::Pin> for ffi::Pin {
 }
 
 fn search_id(search: &ffi::PhotoSearch) -> String {
-    let collection = elea_library::collection_with(&search.collection);
-    elea_library::PhotoSearch { text: search.text.clone(), collection }.id()
+    let filters = SearchFilters {
+        collection: elea_library::collection_with(&search.collection),
+        rating: (search.stars > 0 && !search.unrated).then_some(search.stars),
+        unrated: search.unrated,
+        keywords: search.keywords.clone(),
+        keywords_match: if search.any_keyword { KeywordsMatch::Any } else { KeywordsMatch::All },
+    };
+    elea_library::PhotoSearch { text: search.text.clone(), filters }.id()
 }
 
 fn search_with(id: &str) -> ffi::PhotoSearch {
-    let elea_library::PhotoSearch { text, collection } = elea_library::PhotoSearch::with_id(id);
-    ffi::PhotoSearch { text, collection: collection.map(elea_library::collection_key).unwrap_or_default() }
+    let elea_library::PhotoSearch { text, filters } = elea_library::PhotoSearch::with_id(id);
+    ffi::PhotoSearch {
+        text,
+        collection: filters.collection.map(elea_library::collection_key).unwrap_or_default(),
+        stars: filters.rating.unwrap_or_default(),
+        unrated: filters.unrated,
+        keywords: filters.keywords,
+        any_keyword: filters.keywords_match == KeywordsMatch::Any,
+    }
 }
 
 fn account(account: Option<elea_library::Account>) -> ffi::Account {

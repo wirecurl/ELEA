@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "photoquery.h"
 
 #include <QJSEngine>
 #include <QSignalSpy>
@@ -212,7 +213,12 @@ private slots:
         assets.setScope(Assets::Scope::Collection);
         QVERIFY(assets.chronological());
         assets.setScope(Assets::Scope::Search);
-        QVERIFY(!assets.chronological());
+        assets.setScopeId(u"beach"_s);
+        QVERIFY2(!assets.chronological(), "the best match first");
+        PhotoQuery query;
+        query.setStars(3);
+        assets.setScopeId(query.id());
+        QVERIFY2(assets.chronological(), "there is no better match");
         assets.setScope(Assets::Scope::Notice);
         QVERIFY(assets.chronological());
     }

@@ -1,6 +1,6 @@
 #include "contentsearch.h"
 
-#include "collections.h"
+#include "photoquery.h"
 
 #include <QLocale>
 #include <QThreadPool>
@@ -98,15 +98,9 @@ QString ContentSearch::text() const
     return toQString(elea::bridge::search_with(toRust(m_query.toUtf8())).text);
 }
 
-QString ContentSearch::within() const
+QString ContentSearch::summary() const
 {
-    return collectionName(toQString(elea::bridge::search_with(toRust(m_query.toUtf8())).collection));
-}
-
-QString ContentSearch::id(const QString &text, const QString &collection)
-{
-    const elea::bridge::PhotoSearch search{rust::String(text.toStdString()), rust::String(collection.toStdString())};
-    return toQString(elea::bridge::search_id(search));
+    return describeSearch(elea::bridge::search_with(toRust(m_query.toUtf8())));
 }
 
 ContentSearch::Status ContentSearch::status() const
@@ -149,6 +143,10 @@ void ContentSearch::fetch()
     const QString query = m_query.trimmed();
     if (!m_library || query.isEmpty()) {
         setStatus(Status::None, PhotoLibrary::Problem::None);
+        return;
+    }
+    if (text().isEmpty()) {
+        setStatus(Status::Ready, PhotoLibrary::Problem::None);
         return;
     }
     setStatus(Status::Searching, PhotoLibrary::Problem::None);

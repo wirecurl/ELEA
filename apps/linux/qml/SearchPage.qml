@@ -10,26 +10,25 @@ LibraryPage {
 
     readonly property string query: field.text.trim()
 
-    // The id of the collection photos are searched in; empty for everything.
-    property string collection
-    readonly property var collectionChoices: [{ value: "", label: qsTr("Any collection") },
-        ...Library.collectionChoices.filter(choice => !choice.recognised || Library.recognises)]
-    readonly property bool offersCollections: Library.collectionsState === Library.Collections.Known
-    readonly property string within: root.offersCollections && root.collectionChoices.some(choice => choice.value === root.collection)
-                                     ? root.collection : ""
-    readonly property string withinName: root.collectionChoices.find(choice => choice.value === root.within).label
-
     title: qsTr("Search")
 
     function searchPhotos() {
-        if (root.query === "")
-            return
-        root.opened(Assets.Search, contentSearch.id(root.query, root.within),
-                    root.within === "" ? qsTr("“%1”").arg(root.query)
-                                       : qsTr("“%2” in %1").arg(root.withinName).arg(root.query))
+        if (search.id !== "")
+            root.opened(Assets.Search, search.id, search.title)
     }
 
-    ContentSearch { id: contentSearch }
+    PhotoQuery {
+        id: search
+        text: root.query
+        takesCollections: Library.collectionsState === Library.Collections.Known
+        takesLabels: Library.filtersLabels && Library.tellsLabels
+    }
+    SearchFiltersDialog {
+        id: filtersDialog
+        objectName: "filtersDialog"
+        query: search
+        onClosed: field.forceActiveFocus()
+    }
 
     Suggestions {
         id: suggestions
@@ -58,10 +57,31 @@ LibraryPage {
             width: results.width - 2 * x
             spacing: 28
 
+            Flow {
+                x: 8
+                width: parent.width - 16
+                visible: search.filters.length > 0
+                spacing: 6
+
+                Repeater {
+                    model: search.filters
+
+                    KeywordChip {
+                        id: filter
+                        required property int index
+                        required property string modelData
+                        objectName: "filter"
+                        removable: true
+                        text: filter.modelData
+                        onClicked: search.remove(filter.index)
+                    }
+                }
+            }
+
             AppLabel {
                 x: 8
                 width: Math.min(520, parent.width - 16)
-                visible: root.query === ""
+                visible: search.id === ""
                 wrapMode: Text.Wrap
                 text: qsTr("Search for what is in your photos, like “beach” or “birthday cake”, or for a person, place or album.")
                 color: Theme.secondaryText
@@ -71,15 +91,14 @@ LibraryPage {
             ItemDelegate {
                 id: photos
                 width: Math.min(560, parent.width)
-                visible: root.query !== ""
+                visible: search.id !== ""
                 leftPadding: 16
                 rightPadding: 16
                 topPadding: 12
                 bottomPadding: 12
                 hoverEnabled: true
                 Accessible.name: text
-                text: root.within === "" ? qsTr("Photos matching “%1”").arg(root.query)
-                                         : qsTr("Photos matching “%2” in %1").arg(root.withinName).arg(root.query)
+                text: qsTr("Photos matching %1").arg(search.title)
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
                 onClicked: root.searchPhotos()
@@ -205,7 +224,7 @@ LibraryPage {
             height: 48
             focus: true
             leftPadding: 46
-            rightPadding: collectionButton.visible ? collectionButton.width + 12 : 16
+            rightPadding: filtersButton.visible ? filtersButton.width + 12 : 16
             placeholderText: qsTr("Photos, people, places, albums")
             font.pixelSize: 16
             Accessible.name: qsTr("Search")
@@ -214,41 +233,21 @@ LibraryPage {
 
             // Lit while the search leaves something out.
             IconButton {
-                id: collectionButton
-                objectName: "collectionButton"
+                id: filtersButton
+                objectName: "filtersButton"
                 anchors.right: parent.right
                 anchors.rightMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
                 width: 36
                 height: 36
-                visible: root.offersCollections
-                iconName: "collections"
-                fill: root.within !== "" ? Theme.accent : "transparent"
-                tip: root.within !== "" ? root.withinName : qsTr("Search in a collection")
-                ToolTip.visible: hovered && !collectionMenu.visible
-                onClicked: collectionMenu.open()
+                visible: search.takesCollections || search.takesLabels
+                iconName: "filter"
+                fill: search.filters.length > 0 ? Theme.accent : "transparent"
+                tip: qsTr("Filters")
+                onClicked: filtersDialog.open()
 
                 // Not the one of the text beneath.
                 HoverHandler { cursorShape: Qt.ArrowCursor }
-
-                AppMenu {
-                    id: collectionMenu
-                    x: collectionButton.width - width
-                    y: collectionButton.height + 10
-
-                    Repeater {
-                        model: root.collectionChoices
-
-                        AppMenuItem {
-                            id: choice
-                            required property var modelData
-                            text: choice.modelData.label
-                            tickable: true
-                            ticked: root.collection === choice.modelData.value
-                            onTriggered: root.collection = choice.modelData.value
-                        }
-                    }
-                }
             }
 
             background: FieldGround {

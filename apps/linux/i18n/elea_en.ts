@@ -562,6 +562,16 @@
     </message>
 </context>
 <context>
+    <name>PhotoQuery</name>
+    <message numerus="yes">
+        <source>At least %Ln star(s)</source>
+        <translation>
+            <numerusform>At least %Ln star</numerusform>
+            <numerusform>At least %Ln stars</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>PlacesMap</name>
     <message numerus="yes">
         <source>%1 and %Ln more</source>

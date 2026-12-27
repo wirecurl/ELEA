@@ -83,6 +83,8 @@ target_link_libraries(tst_photoeditor PRIVATE eleauiplugin)
 elea_test(tst_photolibrary)
 elea_test(tst_photopreview)
 target_link_libraries(tst_photopreview PRIVATE eleauiplugin Qt6::OpenGL)
+elea_test(tst_photoquery)
+target_link_libraries(tst_photoquery PRIVATE eleauiplugin)
 elea_test(tst_placeclusters)
 elea_test(tst_placesmap)
 # A socket stands in for the server of the tiles.

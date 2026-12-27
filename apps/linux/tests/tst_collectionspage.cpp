@@ -406,24 +406,40 @@ private slots:
         QTRY_COMPARE(opened.count(), 1);
         QCOMPARE(opened.takeFirst().mid(1), QVariantList({u"selfies"_s, u"Selfies"_s}));
 
-        press(u"Search in a collection"_s);
-        QTRY_VERIFY(texts().contains(u"Any collection"_s) && texts().contains(u"RAW"_s));
-        QVERIFY(texts().contains(u"Receipts"_s));
-        press(u"Panoramas"_s);
-        QTRY_VERIFY(texts().contains(u"Photos matching “self” in Panoramas"_s));
-        press(u"Photos matching “self” in Panoramas"_s);
+        QObject *dialog = m_page->findChild<QObject *>(u"filtersDialog"_s);
+        QVERIFY(dialog);
+        press(u"Filters"_s);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        dialog->property("query").value<QObject *>()->setProperty("collection", u"panoramas"_s);
+        QTRY_VERIFY2(texts().contains(u"Photos matching “self”  ·  Panoramas"_s), qPrintable(texts().join(u'|')));
+        press(u"Photos matching “self”  ·  Panoramas"_s);
         QTRY_COMPARE(opened.count(), 1);
-        const QString narrowed = opened[0][1].toString();
-        QVERIFY(narrowed != u"self"_s);
-        QCOMPARE(opened.takeFirst()[2].toString(), u"“self” in Panoramas"_s);
+        QVERIFY(opened[0][1].toString() != u"self"_s);
+        QCOMPARE(opened.takeFirst()[2].toString(), u"“self”  ·  Panoramas"_s);
 
         // A server that cannot do that is not asked to.
         m_library->setCollections(collections(CollectionsState::Untold, {}));
         QTRY_VERIFY(texts().contains(u"Photos matching “self”"_s));
-        QVERIFY(!m_page->findChild<QQuickItem *>(u"collectionButton"_s)->isVisible());
+        QVERIFY(!m_page->findChild<QQuickItem *>(u"filtersButton"_s)->isVisible());
         press(u"Photos matching “self”"_s);
         QTRY_COMPARE(opened.count(), 1);
-        QCOMPARE(opened[0].mid(1), QVariantList({u"self"_s, u"“self”"_s}));
+        QCOMPARE(opened.takeFirst().mid(1), QVariantList({u"self"_s, u"“self”"_s}));
+
+        // Without a text the filters are enough, and without either there is nothing to look for.
+        m_library->setCollections(collections(CollectionsState::Known, kEvery));
+        for (int i = 0; i < 4; ++i)
+            QTest::keyClick(m_window.get(), Qt::Key_Backspace);
+        QTRY_VERIFY(texts().contains(u"Photos matching Panoramas"_s));
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(opened.takeFirst()[2].toString(), u"Panoramas"_s);
+        press(u"Remove “Panoramas”"_s);
+        QTRY_VERIFY(!texts().contains(u"Photos matching Panoramas"_s));
+        m_page->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(opened.count(), 0);
     }
 
 private:

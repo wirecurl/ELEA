@@ -191,9 +191,10 @@ private slots:
         QCOMPARE(labels(form.offered(u"keywords"_s, u"kase"_s)), QStringList{u"Käse"_s});
         form.choose(u"keywords"_s, {u"Käse"_s, u"Strand"_s});
         QVERIFY(form.complete());
-        QCOMPARE(form.summaries()[u"keywords"_s].toString(), u"Käse and Strand"_s);
+        QCOMPARE(form.summaries()[u"keywords"_s].toString(), u"Käse or Strand"_s);
         QVERIFY2(!form.allKeywords(), "an album gathers unless told otherwise");
         form.setAllKeywords(true);
+        QCOMPARE(form.summaries()[u"keywords"_s].toString(), u"Käse and Strand"_s);
         QVERIFY(form.allKeywords() && form.preview() == SmartAlbumForm::Preview::Asking);
 
         auto told = criteria();

@@ -7,12 +7,11 @@ use std::time::Duration;
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
     AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection, AssetText,
-    CameraSummary, Collection, CollectionProgress, CommandResult, ContributionRule, ContributionRules,
-    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview,
-    KeywordsMatch, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen,
-    PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults,
-    ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
-    TimelineScope,
+    CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange,
+    DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview, LeaveKeep, Library,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
+    Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -24,6 +23,7 @@ use uuid::Uuid;
 
 use crate::criteria::{CriteriaAnswer, PreviewAnswer};
 use crate::map::Tile;
+use crate::search::PhotoSearch;
 use crate::store::ToldTrip;
 use sync::SyncedPage;
 
@@ -403,10 +403,10 @@ impl Client {
         self.send(self.request(Method::PUT, "me/contribution-rules").json(&body)).await.map(drop)
     }
 
-    /// The best matches of a description in both libraries, or in a collection of them, the best first.
-    pub async fn search(&self, text: &str, collection: Option<Collection>, limit: u32) -> Result<SearchResults> {
+    /// The best matches of a description in both libraries, the best first.
+    pub async fn search(&self, PhotoSearch { text, filters }: PhotoSearch, limit: u32) -> Result<SearchResults> {
         let body = SearchQuery {
-            text: text.to_owned(),
+            text,
             scope: TimelineScope::All,
             kind: None,
             favourites: false,
@@ -415,11 +415,11 @@ impl Client {
             people: Vec::new(),
             from: None,
             to: None,
-            collection,
-            rating: None,
-            unrated: false,
-            keywords: Vec::new(),
-            keywords_match: KeywordsMatch::All,
+            collection: filters.collection,
+            rating: filters.rating,
+            unrated: filters.unrated,
+            keywords: filters.keywords,
+            keywords_match: filters.keywords_match,
             offset: None,
             limit: Some(limit),
         };

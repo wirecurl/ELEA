@@ -81,6 +81,7 @@ qt_add_qml_module(eleaui
         src/photoeditor.cpp src/photoeditor.h
         src/photolibrary.cpp src/photolibrary.h
         src/photopreview.cpp src/photopreview.h
+        src/photoquery.cpp src/photoquery.h
         src/vignettelayer.cpp src/vignettelayer.h
         src/phototext.cpp src/phototext.h
         src/placeclusters.cpp src/placeclusters.h
@@ -124,6 +125,7 @@ qt_add_qml_module(eleaui
         qml/RoundedImage.qml
         qml/MemoriesPage.qml
         qml/PeriodsView.qml
+        qml/SearchFiltersDialog.qml
         qml/SearchPage.qml
         qml/Slide.qml
         qml/SlideshowView.qml
@@ -141,6 +143,7 @@ qt_add_qml_module(eleaui
         qml/CodeDialog.qml
         qml/ContentActions.qml
         qml/ContentsDialog.qml
+        qml/KeywordChip.qml
         qml/KeywordsMatch.qml
         qml/LabelsDialog.qml
         qml/StarPicker.qml
@@ -266,7 +269,7 @@ qt_add_qml_module(eleaui
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/pin-off.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/slideshow.svg icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg icons/collections.svg
-        icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
+        icons/filter.svg icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
         icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/palette.svg icons/redo.svg
         icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg

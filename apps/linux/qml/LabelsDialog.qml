@@ -33,14 +33,6 @@ AppDialog {
         typed: field.text
     }
 
-    component Keyword: IconButton {
-        implicitHeight: 32
-        width: Math.min(implicitWidth, 400)
-        font.pixelSize: 13
-        icon.width: 14
-        icon.height: 14
-    }
-
     contentItem: Column {
         spacing: 12
 
@@ -57,17 +49,12 @@ AppDialog {
             Repeater {
                 model: root.keywords
 
-                Keyword {
+                KeywordChip {
                     id: keyword
                     required property string modelData
                     objectName: "keyword"
+                    removable: true
                     text: keyword.modelData
-                    fill: Theme.control
-                    iconName: "close"
-                    LayoutMirroring.enabled: true
-                    leftPadding: 14
-                    rightPadding: 10
-                    tip: qsTr("Remove “%1”").arg(keyword.modelData)
                     onClicked: Library.label(root.info.key, keyword.modelData, false)
                 }
             }
@@ -93,19 +80,17 @@ AppDialog {
             Repeater {
                 model: offer.known
 
-                Keyword {
+                KeywordChip {
                     id: known
                     required property string modelData
                     objectName: "knownKeyword"
-                    outlined: true
                     text: known.modelData
                     onClicked: root.add(known.modelData)
                 }
             }
-            Keyword {
+            KeywordChip {
                 objectName: "newKeyword"
                 visible: offer.fresh !== ""
-                outlined: true
                 iconName: "plus"
                 text: qsTr("Add “%1”").arg(offer.fresh)
                 onClicked: root.add(offer.fresh)

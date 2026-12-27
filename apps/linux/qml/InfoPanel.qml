@@ -55,6 +55,8 @@ Frost {
 
     radius: 22
 
+    PhotoQuery { id: withKeyword }
+
     function askFace(face: var) {
         root.actions.askFace(face, Library.whereabouts([root.info.key]).shared)
     }
@@ -561,8 +563,30 @@ Frost {
                     visible: labels.stars > 0
                     stars: labels.stars
                 }
-                Value {
-                    text: labels.keywords.join(", ")
+                // Each leads to the photos with it.
+                Flow {
+                    Layout.fillWidth: true
+                    visible: labels.keywords.length > 0
+                    spacing: 6
+
+                    Repeater {
+                        model: labels.keywords
+
+                        IconButton {
+                            id: keyword
+                            required property string modelData
+                            objectName: "keyword"
+                            implicitHeight: 32
+                            width: Math.min(implicitWidth, parent?.width ?? 0)
+                            text: keyword.modelData
+                            fill: Theme.control
+                            font.pixelSize: 13
+                            onClicked: {
+                                withKeyword.keywords = [keyword.modelData]
+                                root.opened(Assets.Search, withKeyword.id, withKeyword.title)
+                            }
+                        }
+                    }
                 }
             }
 

@@ -209,7 +209,9 @@ bool Assets::chronological() const
 {
     if (m_scope == Scope::Album)
         return m_albumOrder != PhotoLibrary::AlbumOrder::Added;
-    return m_scope != Scope::Memory && m_scope != Scope::Search;
+    if (m_scope == Scope::Search)
+        return toQString(elea::bridge::search_with(toRust(m_scopeId.toUtf8())).text).isEmpty();
+    return m_scope != Scope::Memory;
 }
 
 PhotoLibrary::AlbumOrder Assets::albumOrder() const

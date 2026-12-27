@@ -1,6 +1,7 @@
 //! Stacks of an Elea library. Where the timeline shows one it stands for all its photos: as its key photo or, where
 //! that is not shown, as the earliest that is. Order and choice are the server's, so every client shows the same.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
@@ -9,6 +10,7 @@ use rusqlite::{CachedStatement, Connection, Row, Rows, ToSql};
 use super::{COLUMNS, Store, asset_row, collections, lock, trips, visible};
 use crate::error::Result;
 use crate::model::{AssetRow, LibraryFilter, Scope, StackMember};
+use crate::search::{PhotoSearch, SearchFilters};
 
 /// What [`Standing::read`] reads of asset `a`, after [`COLUMNS`].
 pub(super) const STACK_COLUMNS: &str = "a.stack_id, a.library_id,
@@ -118,7 +120,7 @@ pub(super) fn once_each<T>(
 /// Looks up the stacks of a few assets one by one, with all that a view shows of each.
 pub(super) struct Stacks<'a> {
     members: CachedStatement<'a>,
-    parameter: Option<(&'static str, &'a str)>,
+    parameter: Option<(&'static str, Cow<'a, str>)>,
 }
 
 impl<'a> Stacks<'a> {
@@ -131,8 +133,7 @@ impl<'a> Stacks<'a> {
     ) -> Result<Option<Self>> {
         match scope {
             Scope::Memory(_) => return Self::of_the_library(connection, filter).map(Some),
-            // The server searches both libraries.
-            Scope::Search(_) => return Self::of_the_library(connection, LibraryFilter::All).map(Some),
+            Scope::Search(id) => return Self::of_the_search(connection, id, now).map(Some),
             _ => {}
         }
         let Some(condition) = condition(scope, LibraryFilter::clause_once_for_few, filter, now) else {
@@ -146,6 +147,14 @@ impl<'a> Stacks<'a> {
     pub fn of_the_library(connection: &'a Connection, filter: LibraryFilter) -> Result<Self> {
         let condition = format!("{} {}", visible("a"), filter.clause_once_for_few(&visible("s")));
         Ok(Self { members: connection.prepare_cached(&members_sql(&condition))?, parameter: None })
+    }
+
+    /// The stacks as a search shows them: what its filters leave of each.
+    pub fn of_the_search(connection: &'a Connection, id: &str, now: i64) -> Result<Self> {
+        let filters = PhotoSearch::with_id(id).filters;
+        let condition = searched(&filters, LibraryFilter::clause_once_for_few, now);
+        let members = connection.prepare_cached(&members_sql(&condition))?;
+        Ok(Self { members, parameter: wanted(&filters) })
     }
 
     /// What the view shows of a stack, the earliest first.
@@ -277,12 +286,34 @@ pub(super) fn condition(
     filter: LibraryFilter,
     now: i64,
 ) -> Option<String> {
+    if let Scope::Search(id) = scope {
+        return PhotoSearch::filters_alone(id).map(|filters| searched(&filters, once, now));
+    }
     let condition = shown(scope, "a", now)?;
     if matches!(scope, Scope::Person(_)) {
         return Some(condition);
     }
     // A personal copy steps back only for one this scope shows as well.
     Some(format!("{condition} {}", once(filter, &shown(scope, "s", now)?)))
+}
+
+/// What the `filters` of a search leave of both libraries, which it always covers.
+fn searched(filters: &SearchFilters, once: impl Fn(LibraryFilter, &str) -> String, now: i64) -> String {
+    let fits = |x| format!("{}{}", visible(x), passes(filters, x, now));
+    format!("{} {}", fits("a"), once(LibraryFilter::All, &fits("s")))
+}
+
+/// The condition of the `filters` on the asset `x`, each part of which begins with AND, with their [`wanted`].
+pub(super) fn passes(filters: &SearchFilters, x: &str, now: i64) -> String {
+    let within = filters
+        .collection
+        .map(|collection| format!(" AND ({})", collections::fits(collection, x, now)))
+        .unwrap_or_default();
+    format!("{within}{}", filters.labels(x))
+}
+
+pub(super) fn wanted(filters: &SearchFilters) -> Option<(&'static str, Cow<'static, str>)> {
+    filters.keyword_keys().map(|keys| (":keywords", keys.into()))
 }
 
 /// The part of [`condition`] without the libraries, on the asset `x`.
@@ -312,11 +343,12 @@ fn shown(scope: &Scope, x: &str, now: i64) -> Option<String> {
 }
 
 /// The parameter in the [`condition`] of a scope.
-pub(super) fn parameter(scope: &Scope) -> Option<(&'static str, &str)> {
+pub(super) fn parameter(scope: &Scope) -> Option<(&'static str, Cow<'_, str>)> {
     match scope {
-        Scope::Place(city) => Some((":place", city)),
-        Scope::Person(id) => Some((":person", id)),
-        Scope::Trip(id) => Some((":trip", id)),
+        Scope::Place(city) => Some((":place", city.into())),
+        Scope::Person(id) => Some((":person", id.into())),
+        Scope::Trip(id) => Some((":trip", id.into())),
+        Scope::Search(id) => wanted(&PhotoSearch::with_id(id).filters),
         _ => None,
     }
 }

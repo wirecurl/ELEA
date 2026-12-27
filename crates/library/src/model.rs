@@ -75,7 +75,8 @@ pub enum Scope {
     Trip(String),
     /// The assets of a memory, in the order of the timeline or the one Immich chose.
     Memory(String),
-    /// What the server's search found, best match first; by the [`PhotoSearch::id`].
+    /// What the server's search found, best match first, or without a text what passes the filters; by the
+    /// [`crate::PhotoSearch::id`].
     Search(String),
     /// The assets one of the user's notices names that are still in the trash.
     Notice(String),
@@ -122,36 +123,6 @@ pub fn collection_key(collection: PhotoCollection) -> String {
 #[must_use]
 pub fn collection_with(key: &str) -> Option<PhotoCollection> {
     PhotoCollection::deserialize(StrDeserializer::<serde::de::value::Error>::new(key)).ok()
-}
-
-/// What photos are searched for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PhotoSearch {
-    pub text: String,
-    /// Only what belongs to it.
-    pub collection: Option<PhotoCollection>,
-}
-
-impl PhotoSearch {
-    /// Tells its results apart from those of others.
-    #[must_use]
-    pub fn id(&self) -> String {
-        match self.collection {
-            // Nobody types a line break into a search.
-            Some(collection) => format!("{}\n{}", collection_key(collection), self.text),
-            None => self.text.clone(),
-        }
-    }
-
-    /// The search with this [`PhotoSearch::id`].
-    #[must_use]
-    pub fn with_id(id: &str) -> Self {
-        let within = id.split_once('\n').and_then(|(key, text)| Some((collection_with(key)?, text)));
-        match within {
-            Some((collection, text)) => Self { text: text.to_owned(), collection: Some(collection) },
-            None => Self { text: id.to_owned(), collection: None },
-        }
-    }
 }
 
 /// Which of the user's libraries timelines show, on a server with a shared library.

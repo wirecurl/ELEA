@@ -2769,6 +2769,13 @@
     </message>
 </context>
 <context>
+    <name>KeywordChip</name>
+    <message>
+        <source>Remove “%1”</source>
+        <translation>„%1“ entfernen</translation>
+    </message>
+</context>
+<context>
     <name>KeywordsMatch</name>
     <message>
         <source>How many of these keywords a photo has</source>
@@ -2792,10 +2799,6 @@
     <message>
         <source>Done</source>
         <translation>Fertig</translation>
-    </message>
-    <message>
-        <source>Remove “%1”</source>
-        <translation>„%1“ entfernen</translation>
     </message>
     <message>
         <source>Add a keyword</source>
@@ -4332,6 +4335,28 @@
     </message>
 </context>
 <context>
+    <name>PhotoQuery</name>
+    <message>
+        <source>Without stars</source>
+        <translation>Ohne Sterne</translation>
+    </message>
+    <message numerus="yes">
+        <source>At least %Ln star(s)</source>
+        <translation>
+            <numerusform>Mindestens %Ln Stern</numerusform>
+            <numerusform>Mindestens %Ln Sterne</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 or %2</source>
+        <translation>%1 oder %2</translation>
+    </message>
+    <message>
+        <source>“%1”</source>
+        <translation>„%1“</translation>
+    </message>
+</context>
+<context>
     <name>PinButton</name>
     <message>
         <source>Unpin</source>
@@ -4622,34 +4647,61 @@
     </message>
 </context>
 <context>
-    <name>SearchPage</name>
+    <name>SearchFiltersDialog</name>
+    <message>
+        <source>Filters</source>
+        <translation>Filter</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>Collection</source>
+        <translation>Sammlung</translation>
+    </message>
     <message>
         <source>Any collection</source>
         <translation>Jede Sammlung</translation>
     </message>
     <message>
+        <source>At least so many stars</source>
+        <translation>Mindestens so viele Sterne</translation>
+    </message>
+    <message>
+        <source>Keywords</source>
+        <translation>Schlagwörter</translation>
+    </message>
+    <message>
+        <source>Find a keyword</source>
+        <translation>Schlagwort suchen</translation>
+    </message>
+    <message>
+        <source>No more than %1 can be chosen.</source>
+        <translation>Mehr als %1 lassen sich nicht wählen.</translation>
+    </message>
+    <message>
+        <source>No keyword found</source>
+        <translation>Kein Schlagwort gefunden</translation>
+    </message>
+    <message>
+        <source>No photo in your library has a keyword yet.</source>
+        <translation>Bisher hat kein Foto in deiner Mediathek ein Schlagwort.</translation>
+    </message>
+</context>
+<context>
+    <name>SearchPage</name>
+    <message>
         <source>Search</source>
         <translation>Suchen</translation>
-    </message>
-    <message>
-        <source>“%1”</source>
-        <translation>„%1“</translation>
-    </message>
-    <message>
-        <source>“%2” in %1</source>
-        <translation>„%2“ in %1</translation>
     </message>
     <message>
         <source>Search for what is in your photos, like “beach” or “birthday cake”, or for a person, place or album.</source>
         <translation>Suche nach dem, was auf deinen Fotos zu sehen ist, etwa „Strand“ oder „Geburtstagskuchen“, oder nach einer Person, einem Ort oder einem Album.</translation>
     </message>
     <message>
-        <source>Photos matching “%1”</source>
-        <translation>Fotos zu „%1“</translation>
-    </message>
-    <message>
-        <source>Photos matching “%2” in %1</source>
-        <translation>Fotos zu „%2“ in %1</translation>
+        <source>Photos matching %1</source>
+        <translation>Fotos zu %1</translation>
     </message>
     <message>
         <source>People</source>
@@ -4679,8 +4731,8 @@
         <translation>Fotos, Personen, Orte, Alben</translation>
     </message>
     <message>
-        <source>Search in a collection</source>
-        <translation>In einer Sammlung suchen</translation>
+        <source>Filters</source>
+        <translation>Filter</translation>
     </message>
 </context>
 <context>
@@ -5565,14 +5617,6 @@
         <translation>Keine Treffer</translation>
     </message>
     <message>
-        <source>Nothing in your library matches “%1”.</source>
-        <translation>Nichts in deiner Mediathek passt zu „%1“.</translation>
-    </message>
-    <message>
-        <source>Nothing in %1 matches “%2”.</source>
-        <translation>Nichts in %1 passt zu „%2“.</translation>
-    </message>
-    <message>
         <source>Select items</source>
         <translation>Objekte auswählen</translation>
     </message>
@@ -5762,6 +5806,10 @@
     <message>
         <source>Only texts, file names and cameras were searched. Smart search cannot run right now.</source>
         <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche kann gerade nicht laufen.</translation>
+    </message>
+    <message>
+        <source>Nothing in your library matches %1.</source>
+        <translation>Nichts in deiner Mediathek passt zu %1.</translation>
     </message>
     <message>
         <source>Show again</source>

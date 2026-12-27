@@ -1,4 +1,5 @@
 #include "contentsearch.h"
+#include "photoquery.h"
 
 #include <QSignalSpy>
 #include <QTest>
@@ -119,17 +120,20 @@ private slots:
     void tellsWhatItLooksForAndWhere()
     {
         ContentSearch search;
-        search.setQuery(ContentSearch::id(u"100 %1 beach"_s, {}));
-        QCOMPARE(search.query(), u"100 %1 beach"_s);
+        search.setQuery(u"100 %1 beach"_s);
         QCOMPARE(search.text(), u"100 %1 beach"_s);
-        QCOMPARE(search.within(), QString());
+        QCOMPARE(search.summary(), u"“100 %1 beach”"_s);
 
-        const QString query = ContentSearch::id(u"beach"_s, u"selfies"_s);
-        QVERIFY2(query != ContentSearch::id(u"beach"_s, u"videos"_s), "each has its own results");
-        search.setQuery(query);
+        PhotoQuery query;
+        query.setText(u"beach"_s);
+        query.setCollection(u"selfies"_s);
+        search.setQuery(query.id());
         QCOMPARE(search.text(), u"beach"_s);
-        QCOMPARE(search.within(), u"Selfies"_s);
-        QCOMPARE(ContentSearch::id(u"beach"_s, u"pets"_s), u"beach"_s);
+        QCOMPARE(search.summary(), u"“beach”  ·  Selfies"_s);
+        query.setText({});
+        search.setQuery(query.id());
+        QCOMPARE(search.text(), QString());
+        QCOMPARE(search.summary(), u"Selfies"_s);
     }
 
     void asksInTheLanguageOfTheInterface()

@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 use base64ct::{Base64, Encoding};
 use elea_immich::{Album, AssetKind, Location, Memory, Person, TimelineAsset, Visibility};
 use elea_protocol::PlaceNames;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::hooks::Action;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -17,6 +18,7 @@ use crate::model::{
     AssetOrigin, AssetRow, CityNames, FavoritesSummary, LibraryFilter, Member, MemoryKind, MemorySummary, Moved,
     PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
 };
+use crate::search::PhotoSearch;
 
 mod albums;
 mod captures;
@@ -37,7 +39,7 @@ pub(crate) use contents::{Said, show_content};
 pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use entries::{Kept, NOT_SYNCED, Reading, SeenAsset};
-pub(crate) use labels::show_keyword;
+pub(crate) use labels::{keyword_key, show_keyword};
 pub(crate) use people::FacePicture;
 pub(crate) use trips::ToldTrip;
 
@@ -1062,7 +1064,7 @@ impl Store {
                 ),
                 Some(id.clone()),
             ),
-            Scope::Search(query) => return self.found(query),
+            Scope::Search(id) => return self.found(id, now),
             // The others are views; notices are not stored, and the library asks for their assets with
             // `trashed_among`.
             _ => return Ok(Vec::new()),
@@ -1076,17 +1078,22 @@ impl Store {
         Ok(rows)
     }
 
-    /// What the server found for `query`, best match first, with a stack as its best match.
-    fn found(&self, query: &str) -> Result<Vec<AssetRow>> {
+    /// What the server found for the search with this `id` and its filters still let through, best match first, with a
+    /// stack as its best match.
+    fn found(&self, id: &str, now: i64) -> Result<Vec<AssetRow>> {
         let connection = lock(&self.reader);
-        // The server searches both libraries.
-        let mut stacks = stacks::Stacks::of_the_library(&connection, LibraryFilter::All)?;
+        let mut stacks = stacks::Stacks::of_the_search(&connection, id, now)?;
+        let filters = PhotoSearch::with_id(id).filters;
+        let passes = stacks::passes(&filters, "a", now);
         let mut statement = connection.prepare_cached(&format!(
             "SELECT {COLUMNS}, {STACK_COLUMNS} FROM assets a JOIN search_results s ON s.asset_id = a.id
-             WHERE s.query = ?1 AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive')
+             WHERE s.query = :id AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive') {passes}
              ORDER BY s.position"
         ))?;
-        stacks.by_the_first(&mut statement.query([query])?)
+        let wanted = stacks::wanted(&filters);
+        let mut parameters: Vec<(&str, &dyn ToSql)> = vec![(":id", &id)];
+        parameters.extend(wanted.iter().map(|(name, value)| (*name, value as &dyn ToSql)));
+        stacks.by_the_first(&mut statement.query(&parameters[..])?)
     }
 
     /// The assets among `ids` that are in the trash, as the trash shows them.
@@ -1347,6 +1354,8 @@ fn configure(connection: &Connection) -> Result<()> {
     connection.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
     )?;
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    connection.create_scalar_function("keyword_key", 1, flags, |call| Ok(keyword_key(call.get_raw(0).as_str()?)))?;
     Ok(())
 }
 
@@ -1649,6 +1658,9 @@ pub(crate) fn average_color(thumbhash: Option<&str>) -> u32 {
     let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
     (channel(r) << 16) | (channel(g) << 8) | channel(b)
 }
+
+#[cfg(test)]
+mod search_tests;
 
 #[cfg(test)]
 mod tests {

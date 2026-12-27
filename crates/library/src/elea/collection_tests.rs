@@ -12,7 +12,7 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::server_tests::{DEVICE, one_user};
 use super::testing::{MemorySecrets, PASSWORD, open, paths, queue, wait_for};
-use crate::{Collections, ErrorKind, Event, Library, PhotoSearch, Scope, flags};
+use crate::{Collections, ErrorKind, Event, Library, PhotoSearch, Scope, SearchFilters, flags};
 
 /// What the server says to the address asked, by the cursor of a sync.
 type Answers = Arc<dyn Fn(Option<&str>) -> ResponseTemplate + Send + Sync>;
@@ -291,7 +291,11 @@ fn a_library_that_is_empty_or_told_from_the_start_is_not_asked_about() {
 #[test]
 fn a_search_within_a_collection_keeps_its_results_apart() {
     let home = Home::new();
-    let (library, _events) = home.signed_in();
+    let (library, events) = home.signed_in();
+    home.collections.say(|_| none());
+    let after = home.after();
+    home.says(&[(Some("end"), home.page(&[], "end", false)), (None, home.page(&after, "end", false))]);
+    assert_eq!(refresh(&library, &events), None);
     let [first, second, _] = home.photos;
     let found = move |request: &Request| {
         let query: Value = request.body_json().expect("a query");
@@ -299,7 +303,7 @@ fn a_search_within_a_collection_keeps_its_results_apart() {
         let id = match query.get("collection") {
             None => first,
             Some(collection) => {
-                assert_eq!(collection, "livePhotos");
+                assert_eq!(collection, "selfies");
                 second
             }
         };
@@ -311,8 +315,9 @@ fn a_search_within_a_collection_keeps_its_results_apart() {
     };
     home.runtime.block_on(Mock::given(path("/api/search")).respond_with(found).with_priority(1).mount(&home.server));
 
-    let everywhere = PhotoSearch { text: "beach".to_owned(), collection: None };
-    let within = PhotoSearch { collection: Some(Collection::LivePhotos), ..everywhere.clone() };
+    let everywhere = PhotoSearch { text: "beach".to_owned(), ..PhotoSearch::default() };
+    let filters = SearchFilters { collection: Some(Collection::Selfies), ..SearchFilters::default() };
+    let within = PhotoSearch { filters, ..everywhere.clone() };
     for (search, photo) in [(&everywhere, first), (&within, second)] {
         assert_eq!(&PhotoSearch::with_id(&search.id()), search);
         library.search(&search.id(), "en").expect("search");
@@ -321,5 +326,4 @@ fn a_search_within_a_collection_keeps_its_results_apart() {
         assert_eq!(ids, [photo.to_string()]);
     }
     assert_eq!(library.timeline(&Scope::Search(everywhere.id())).expect("results").len(), 1, "still there");
-    assert_eq!(PhotoSearch::with_id("pets\nbeach").collection, None, "no collection this version knows");
 }

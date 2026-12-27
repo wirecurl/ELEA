@@ -264,7 +264,6 @@ private slots:
             QVERIFY2(std::ranges::count_if(all, [&](const QString &shown) { return shown.contains(name); }) >= 6,
                      qPrintable(all.join(u'\n')));
         }
-        QVERIFY(plain().contains(m_names.join(u" · "_s)) || plain().contains(m_names.join(u", "_s)));
         nothingWasAsked();
     }
 

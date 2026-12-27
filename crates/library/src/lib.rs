@@ -28,6 +28,7 @@ mod pictures;
 mod pins;
 mod proxy;
 mod runtime;
+mod search;
 mod stay;
 mod store;
 mod sync;
@@ -77,12 +78,13 @@ pub use model::{
     Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FavoritesSummary, Found,
     FoundNote, FoundPlace, HidingFacts, Household, ImageSize, Invitation, Labels, LibraryFilter, Member, MemoryKind,
     MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person,
-    PersonSummary, PhotoFaces, PhotoSearch, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind,
-    SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose,
-    collection_key, collection_with, flags,
+    PersonSummary, PhotoFaces, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum,
+    SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose, collection_key,
+    collection_with, flags,
 };
 
 pub use people::PeopleUndo;
+pub use search::{PhotoSearch, SearchFilters};
 pub use texts::{SheetLink, Spot, Strip, TextSheet};
 
 use account::AccountFile;
@@ -977,16 +979,16 @@ impl Library {
     /// [`Scope::Search`]. `language` is the ISO 639-1 code of its text. Blocks; call it from a
     /// worker thread.
     pub fn search(&self, id: &str, language: &str) -> Result<Found> {
-        let PhotoSearch { text, collection } = PhotoSearch::with_id(id);
+        let search = PhotoSearch::with_id(id);
         let session = self.live_session()?;
         let (ids, texts, pictures) = match &session.backend {
             Backend::Immich(client) => {
-                let ids = self.inner.runtime.block_on(client.smart_search(&text, language))?;
+                let ids = self.inner.runtime.block_on(client.smart_search(&search.text, language))?;
                 (ids, Vec::new(), PictureSearch::Searched)
             }
             // The server's model reads the query in any language.
             Backend::Elea(client) => {
-                let found = self.inner.runtime.block_on(client.search(&text, collection, SEARCH_RESULTS))?;
+                let found = self.inner.runtime.block_on(client.search(search, SEARCH_RESULTS))?;
                 let ids: Vec<String> = found.assets.into_iter().map(|asset| asset.id.to_string()).collect();
                 (ids, found.texts, found.pictures)
             }

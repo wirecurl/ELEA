@@ -930,9 +930,7 @@ LibraryPage {
             visible: parent.answered
             text: contentSearch.status === ContentSearch.Status.Failed
                   ? Library.describe(contentSearch.problem)
-                  : [contentSearch.within === "" ? qsTr("Nothing in your library matches “%1”.").arg(contentSearch.text)
-                     : qsTr("Nothing in %1 matches “%2”.").arg(contentSearch.within).arg(contentSearch.text),
-                     root.onlyTextsNote].filter(part => part !== "").join(" ")
+                  : [qsTr("Nothing in your library matches %1.").arg(contentSearch.summary), root.onlyTextsNote].filter(part => part !== "").join(" ")
             color: Theme.secondaryText
             font.pixelSize: 14
         }

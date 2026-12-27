@@ -23,7 +23,7 @@ hyper-util.workspace = true
 image = { workspace = true, features = ["jpeg", "webp"] }
 jiff.workspace = true
 reqwest.workspace = true
-rusqlite = { workspace = true, features = ["cache", "hooks"] }
+rusqlite = { workspace = true, features = ["cache", "functions", "hooks"] }
 rustls.workspace = true
 serde.workspace = true
 # Light and colour of a photo go back to the server as they came, to the last digit.

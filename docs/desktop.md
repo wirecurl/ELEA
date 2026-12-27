@@ -96,7 +96,10 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   the update that added it syncs once from the start.
 - **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.
-  A search within a collection asks for the same among what belongs to it, and its results are kept apart.
+  The icon in the field narrows it to a collection, stars and keywords, which show as chips below, and each search with
+  its filters keeps its own results. What the user changes meanwhile leaves them where it no longer fits. Without a text
+  the store answers alone, offline as well, tested against the server with `label-cases.json` beside the protocol.
+  Stars and keywords are offered once the server says that it searches by them.
 - **People** and their faces come with the sync into the store, so the list, a person's photos and who is in a photo need
   no server; only a face never shown before does. Those with a name come first, then those in more photos; the hidden
   ones only on request.
@@ -281,7 +284,7 @@ app tells them from its own store, so they are there offline, and an edit that s
   reader of its own; the last result shows until the next one is there.
 - **What was added or edited last** goes by that time in the months, which say so, the days and the scale at the side.
   Months are those in UTC, as on the server and in the other apps. The viewer still tells when a photo was taken.
-- **Search** lists collections by name beside people and places, and stays within one chosen behind the icon in its field.
+- **Search** lists collections by name beside people and places, and one of them is among its filters.
 - **A smart album** can take one as a criterion. Its rule then has version 2, and version 1 again without.
 - **What photos show** (see [Concept](concept.md#what-photos-show)) is part of the same bits, with those of the server
   beside them and the queued corrections folded over. The update that brought them fetches the library once more from any
