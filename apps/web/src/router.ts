@@ -23,6 +23,8 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     /** The viewer was opened from the grid under it, such as the timeline, so closing it goes back there. */
     fromTimeline?: boolean
+    /** The hidden photo or video in the viewer. Its address does not name it, as the history of the browser would. */
+    hiddenAsset?: string
   }
 
   interface StaticDataRouteOption {

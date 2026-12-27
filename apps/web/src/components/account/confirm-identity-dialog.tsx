@@ -28,21 +28,22 @@ import {
   startPasskeyConfirmation,
 } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
-import type { OidcProviderName } from '@/lib/api/schema.gen'
+import type { ConfirmationPurpose, OidcProviderName } from '@/lib/api/schema.gen'
 import { getPasskey, passkeyFailure, passkeysSupported } from '@/lib/passkeys'
 import { m } from '@/paraglide/messages'
 
 /**
- * Asks the user to prove it is them before they add a lasting way to sign in (`reason` says which): with their
- * password, one of their passkeys, or by signing in again at a provider their account is connected to. The server
- * then allows it for a few minutes. The password and a passkey call `onConfirmed`; a provider sends the browser away
- * and back to `returnTo`, a path of the app, or to the account page.
+ * Asks the user to prove it is them before they add a lasting way to sign in or see what they hide (`reason` says
+ * which): with their password, one of their passkeys, or by signing in again at a provider their account is connected
+ * to. The server then allows it for a few minutes, only what `purpose` says. The password and a passkey call
+ * `onConfirmed`; a provider sends the browser away and back to `returnTo`, a path of the app, or to the account page.
  */
 export function ConfirmIdentityDialog({
   open,
   onOpenChange,
   username,
   reason,
+  purpose = 'account',
   returnTo,
   onConfirmed,
 }: {
@@ -50,6 +51,7 @@ export function ConfirmIdentityDialog({
   onOpenChange: (open: boolean) => void
   username: string
   reason: string
+  purpose?: ConfirmationPurpose
   returnTo?: string
   onConfirmed: () => void
 }) {
@@ -63,7 +65,7 @@ export function ConfirmIdentityDialog({
   const [error, setError] = useState<string>()
 
   const confirm = useMutation({
-    mutationFn: confirmPassword,
+    mutationFn: (entered: string) => confirmPassword(entered, purpose),
     onSuccess: () => {
       setPassword('')
       onConfirmed()
@@ -73,13 +75,13 @@ export function ConfirmIdentityDialog({
     },
   })
   const reauthenticate = useMutation({
-    mutationFn: (provider: OidcProviderName) => startOidcConfirmation(provider.id, { redirect: returnTo }),
+    mutationFn: (provider: OidcProviderName) => startOidcConfirmation(provider.id, { redirect: returnTo, purpose }),
     onSuccess: ({ url }) => window.location.assign(url),
   })
   const withPasskey = useMutation({
     mutationFn: async () => {
       const { challengeId, options } = await startPasskeyConfirmation()
-      await confirmWithPasskey({ challengeId, credential: await getPasskey(options) })
+      await confirmWithPasskey({ challengeId, credential: await getPasskey(options), purpose })
     },
     onSuccess: () => {
       setPassword('')

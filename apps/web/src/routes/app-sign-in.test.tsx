@@ -96,7 +96,7 @@ describe('app sign-in', () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://pocket.example.org/authorize'))
     const started = calls.find((call) => call.path === `/api/me/oidc-identities/${provider}/confirmation`)
-    expect(started?.body).toEqual({ redirect: PAGE })
+    expect(started?.body).toEqual({ redirect: PAGE, purpose: 'account' })
   })
 
   it('says when the provider confirmed it', async () => {

@@ -3398,5 +3398,37 @@
         "category=*": "{count} Sterne"
       }
     }
+  ],
+  "nav_hidden": "Ausgeblendet",
+  "action_unhide": "Wieder einblenden",
+  "unhide_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt wieder eingeblendet.",
+        "category=*": "{shown} Objekte wieder eingeblendet."
+      }
+    }
+  ],
+  "hidden_locked_title": "Gesperrt",
+  "hidden_locked_description": "Was du ausblendest, liegt nur hier. Entsperre die Seite, um es zu sehen. Das schützt dich vor Leuten, die dein offenes Gerät in der Hand haben; verschlüsselt sind die Dateien nicht.",
+  "hidden_unlock": "Entsperren",
+  "hidden_lock": "Sperren",
+  "hidden_confirm_reason": "Danach siehst du, was du ausgeblendet hast, bis du die Seite verlässt oder fünf Minuten lang nichts tust.",
+  "hidden_note": "Das hier fehlt dir überall sonst: in der Mediathek, in Alben und in der Suche. Die Seite sperrt sich, wenn du sie verlässt oder fünf Minuten lang nichts tust.",
+  "hidden_empty_title": "Nichts ausgeblendet",
+  "hidden_empty_description": "Um Fotos und Videos auszublenden, wähle sie aus und nimm im Menü „Ausblenden“.",
+  "hidden_in_trash": "Im Papierkorb",
+  "hidden_trash_stays": "Hier siehst du es weiterhin, bis es endgültig gelöscht wird.",
+  "hidden_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt liegt im Papierkorb und bleibt ausgeblendet.",
+        "category=*": "{shown} Objekte liegen im Papierkorb und bleiben ausgeblendet."
+      }
+    }
   ]
 }

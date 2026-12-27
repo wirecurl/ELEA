@@ -133,7 +133,10 @@ describe('sign-in providers on the account page', () => {
     await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://pocket.example.org/authorize'))
-    expect(calls.find((call) => call.path === '/api/me/confirmation')?.body).toEqual({ password: 'correct horse' })
+    expect(calls.find((call) => call.path === '/api/me/confirmation')?.body).toEqual({
+      password: 'correct horse',
+      purpose: 'account',
+    })
     expect(screen.queryByText(m.error_confirmation_required())).toBeNull()
   })
 

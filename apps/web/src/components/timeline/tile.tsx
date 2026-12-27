@@ -48,6 +48,7 @@ export type TileOpen =
   | { search: SearchOf }
   | { memory: MemoryOf }
   | { guests: GuestFileFilter }
+  | { hidden: true }
 
 export function Tile({
   asset,

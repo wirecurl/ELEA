@@ -9,6 +9,7 @@ import type {
   AlbumRule,
   AssetMove,
   BackupRestoreRequest,
+  ConfirmationPurpose,
   ContributionRules,
   DeviceUse,
   DownloadRequest,
@@ -170,8 +171,9 @@ export const passkeysQuery = queryOptions({
   queryFn: ({ signal }) => request('get', '/api/me/passkeys', { signal }),
 })
 
-/** Lets this session start registering passkeys for a few minutes. */
-export const confirmPassword = (password: string) => request('post', '/api/me/confirmation', { body: { password } })
+/** Lets this session do for a few minutes what `purpose` says, such as start registering passkeys for the account. */
+export const confirmPassword = (password: string, purpose: ConfirmationPurpose) =>
+  request('post', '/api/me/confirmation', { body: { password, purpose } })
 
 /** Asks for one of the user's own passkeys, to confirm this session like the password does. */
 export const startPasskeyConfirmation = () => request('post', '/api/me/confirmation/passkey/challenge')
@@ -797,6 +799,41 @@ export const restoreGuestFiles = (fileIds: string[]) =>
   request('post', '/api/guest-files/restore', { body: { fileIds } })
 
 export const deleteGuestFiles = (fileIds: string[]) => request('post', '/api/guest-files/delete', { body: { fileIds } })
+
+/** All that is asked of the area of what the user hides is below this key, so that it can be dropped at once. */
+export const HIDDEN_KEY = ['hidden']
+
+/** What the user hides, the newest first; refused while the area is closed. */
+export const hiddenQuery = infiniteQueryOptions({
+  queryKey: [...HIDDEN_KEY, 'assets'],
+  queryFn: ({ pageParam, signal }) =>
+    request('get', '/api/hidden/assets', { query: { offset: pageParam, limit: PAGE_SIZE }, signal }),
+  initialPageParam: 0,
+  getNextPageParam: nextOffset,
+  gcTime: 0,
+})
+
+const hiddenPath = (id: string) => `/api/hidden/assets/${encodeURIComponent(id)}`
+
+export const hiddenMediaUrls = mediaUrls(hiddenPath)
+
+export const hiddenOriginalUrl = (id: string) => `${hiddenPath(id)}/original`
+
+/** Keeps the area open for another while; refused once it is closed. */
+export const keepHiddenOpen = () => request('get', '/api/hidden/assets', { query: { limit: 1 } })
+
+/** Closes the area, also while the page that asks for it goes away. */
+export const closeHidden = () =>
+  fetch('/api/hidden/open', { method: 'DELETE', credentials: 'same-origin', keepalive: true })
+
+export const unhideAssets = (assetIds: string[]) => request('post', '/api/hidden/assets/unhide', { body: { assetIds } })
+
+export const trashHidden = (assetIds: string[]) => request('post', '/api/hidden/assets/trash', { body: { assetIds } })
+
+export const restoreHidden = (assetIds: string[]) =>
+  request('post', '/api/hidden/assets/restore', { body: { assetIds } })
+
+export const deleteHidden = (assetIds: string[]) => request('post', '/api/hidden/assets/delete', { body: { assetIds } })
 
 /** Whether links may let guests add photos, for admins. */
 export const guestAccessQuery = queryOptions({

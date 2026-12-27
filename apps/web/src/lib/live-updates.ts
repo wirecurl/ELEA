@@ -26,6 +26,7 @@ const LIVE_QUERIES = [
   ['notices'],
   ['guests'],
   ['pins'],
+  ['hidden'],
 ]
 
 const numberIn = (value: object, key: string): number | undefined => {
@@ -45,7 +46,8 @@ function changeIn(data: unknown): ChangeEvent | undefined {
   }
 }
 
-const refetchAll = (queryClient: QueryClient) =>
+/** Fetches again what of the library is shown, such as after a change that is no command. */
+export const refetchLibrary = (queryClient: QueryClient) =>
   Promise.all(LIVE_QUERIES.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
 
 /** The timelines of a person and the searches for people, whose photos change with the people. */
@@ -89,7 +91,7 @@ export function useLiveUpdates() {
     // The batches of a change this client sends come in a burst too, only slower.
     const refetchSettled = () => {
       if (queryClient.isMutating({ mutationKey: BATCH_KEY }) > 0) settle = setTimeout(refetchSettled, SETTLE_MS)
-      else void refetchAll(queryClient)
+      else void refetchLibrary(queryClient)
     }
     const connect = () => {
       const stream = new EventSource('/api/events')

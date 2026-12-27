@@ -24,8 +24,8 @@ import type { Slide } from '@/lib/slideshow'
 import { partsOf } from '@/lib/timeline/parts'
 import type { TimelineOf } from '@/lib/timeline/views'
 
-/** The places a slideshow can run in; what guests sent is looked through by hand. */
-export type SlideshowOf = Exclude<TileOpen, { guests: unknown }>
+/** The places a slideshow can run in; what guests sent and what the user hides is looked through by hand. */
+export type SlideshowOf = Exclude<TileOpen, { guests: unknown } | { hidden: unknown }>
 
 /** Which photos and videos of a place to show: all from one on, or only some. */
 export interface Shown {

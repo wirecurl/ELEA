@@ -25,6 +25,9 @@ const open = (): ShortcutSection['items'] => [
 /** The shortcuts of a grid whose tiles can only be picked, as in the trash. */
 export const tileShortcuts = () => [tiles()]
 
+/** Those of what the user hides, which opens but has none of the actions elsewhere. */
+export const hiddenGridShortcuts = () => [tiles({ keys: ['Enter'], label: m.shortcuts_open() })]
+
 /** Those of a grid whose photos and videos open and take actions. */
 export const assetGridShortcuts = () => [tiles(...open()), assetShortcuts()]
 

@@ -65,5 +65,6 @@ export function tileLink(open: TileOpen, assetId: string) {
       ...opened,
     })
   }
+  if ('hidden' in open) return linkOptions({ to: '/hidden', state: { hiddenAsset: assetId }, resetScroll: false })
   return linkOptions({ ...timelineAssetLink(open.timeline, assetId), ...opened })
 }

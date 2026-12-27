@@ -4,6 +4,7 @@ import {
   ArchiveIcon,
   ContactRoundIcon,
   CopyIcon,
+  EyeOffIcon,
   GalleryVerticalEndIcon,
   HeartIcon,
   ImagesIcon,
@@ -34,6 +35,8 @@ const LIBRARY: readonly LibraryDestination[] = [
   { to: '/places', label: m.nav_places, icon: MapPinIcon, entry: 'places' },
   { to: '/favourites', label: m.nav_favourites, icon: HeartIcon, entry: 'favourites' },
   { to: '/archive', label: m.nav_archive, icon: ArchiveIcon, entry: 'archive' },
+  // Always there and without a number, so that it tells nobody whether anything is hidden.
+  { to: '/hidden', label: m.nav_hidden, icon: EyeOffIcon },
   { to: '/duplicates', label: m.nav_duplicates, icon: CopyIcon, entry: 'duplicates' },
   { to: '/guest-photos', label: m.nav_guests, icon: InboxIcon, entry: 'guestPhotos' },
   { to: '/trash', label: m.nav_trash, icon: Trash2Icon, entry: 'trash' },

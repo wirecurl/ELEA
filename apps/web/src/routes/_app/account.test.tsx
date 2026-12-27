@@ -95,11 +95,12 @@ describe('the sidebar', () => {
     m.nav_places(),
     m.nav_favourites(),
     m.nav_archive(),
+    m.nav_hidden(),
     m.nav_duplicates(),
     m.nav_trash(),
   ]
 
-  it('hides a page and shows it again, and never offers to hide the photos', async () => {
+  it('hides a page and shows it again, and never offers to hide the photos or the hidden ones', async () => {
     let hidden: unknown = []
     const { calls, user } = await openAccount({
       'GET /api/me/navigation': () => json(200, { hidden }),
@@ -111,6 +112,7 @@ describe('the sidebar', () => {
     expect(links()).toEqual(all)
     expect((await toggle(m.nav_archive())).getAttribute('aria-checked')).toBe('true')
     expect(screen.queryByRole('switch', { name: m.nav_photos() })).toBeNull()
+    expect(screen.queryByRole('switch', { name: m.nav_hidden() })).toBeNull()
     expect(screen.queryByRole('switch', { name: m.nav_guests() })).toBeNull()
 
     await user.click(await toggle(m.nav_archive()))
@@ -514,6 +516,7 @@ describe('passkeys', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls.find((call) => call.path === '/api/me/confirmation')?.body).toEqual({
       password: 'correct horse',
+      purpose: 'account',
     })
     expect(calls.find((call) => call.method === 'POST' && call.path === '/api/me/passkeys')?.body).toEqual({
       challengeId: '01890a5d-ac96-774b-bcce-b302099a8301',
@@ -582,6 +585,7 @@ describe('passkeys', () => {
         signature: encoded('signature'),
         userHandle: encoded('user handle'),
       },
+      purpose: 'account',
     })
     expect(calls.some((call) => call.path === '/api/me/confirmation')).toBe(false)
   })

@@ -138,7 +138,9 @@ export function AssetGrid<A extends GridAsset>({
           {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
         </SelectAllContext>
       )}
-      {open && !('guests' in open) && <GridSlideshow of={open} grid={containerRef} enabled={picked.length === 0} />}
+      {open && !('guests' in open) && !('hidden' in open) && (
+        <GridSlideshow of={open} grid={containerRef} enabled={picked.length === 0} />
+      )}
       {virtualItems.map((virtualItem) => {
         const item = grid.items[virtualItem.index]
         if (!item) return null

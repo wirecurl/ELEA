@@ -3383,5 +3383,37 @@
         "category=*": "{count} stars"
       }
     }
+  ],
+  "nav_hidden": "Hidden",
+  "action_unhide": "Show again",
+  "unhide_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item is shown again.",
+        "category=*": "{shown} items are shown again."
+      }
+    }
+  ],
+  "hidden_locked_title": "Locked",
+  "hidden_locked_description": "What you hide is only here. Unlock the page to see it. This protects you from people who hold your open device; the files are not encrypted.",
+  "hidden_unlock": "Unlock",
+  "hidden_lock": "Lock",
+  "hidden_confirm_reason": "You then see what you hid until you leave the page or do nothing for five minutes.",
+  "hidden_note": "This is missing for you everywhere else: in the library, in albums and in search. The page locks when you leave it or do nothing for five minutes.",
+  "hidden_empty_title": "Nothing hidden",
+  "hidden_empty_description": "To hide photos and videos, select them and choose “Hide” in the menu.",
+  "hidden_in_trash": "In the trash",
+  "hidden_trash_stays": "You go on seeing it here until it is deleted for good.",
+  "hidden_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item is in the trash and stays hidden.",
+        "category=*": "{shown} items are in the trash and stay hidden."
+      }
+    }
   ]
 }
