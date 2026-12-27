@@ -11,6 +11,7 @@ publish.workspace = true
 elea-color.workspace = true
 elea-level.workspace = true
 elea-protocol.workspace = true
+elea-retouch.workspace = true
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use elea_color::Lut;
-use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -48,6 +48,7 @@ pub struct Stage {
     pub(crate) geometry: PhotoEdit,
     pub(crate) colour: Colour,
     pub(crate) masks: Vec<Mask>,
+    pub(crate) spots: Vec<RetouchSpot>,
     /// Whether this version knows all that shows; otherwise nobody can go back to it here.
     pub is_known: bool,
 }
@@ -135,15 +136,20 @@ pub struct Version {
 }
 
 impl Stage {
-    /// One that this version made, without masks.
+    /// One that this version made, without masks and spots.
     #[must_use]
     pub fn new(geometry: PhotoEdit, colour: Colour) -> Self {
-        Self { geometry, colour, masks: Vec::new(), is_known: true }
+        Self { geometry, colour, masks: Vec::new(), spots: Vec::new(), is_known: true }
     }
 
     #[must_use]
     pub fn with_masks(self, masks: Vec<Mask>) -> Self {
         Self { masks, ..self }
+    }
+
+    #[must_use]
+    pub fn with_spots(self, spots: Vec<RetouchSpot>) -> Self {
+        Self { spots, ..self }
     }
 
     #[must_use]
@@ -161,6 +167,11 @@ impl Stage {
         &self.masks
     }
 
+    #[must_use]
+    pub fn spots(&self) -> &[RetouchSpot] {
+        &self.spots
+    }
+
     /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo, and
     /// `lut` makes tables as for [`Development::new`].
     pub fn tile(
@@ -170,7 +181,7 @@ impl Stage {
         lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>,
     ) -> Result<Image, SizeMismatch> {
         let side = side.max(1);
-        let shown = room.for_squares(&self.geometry, side);
+        let shown = room.for_squares(&self.geometry, &self.spots, side);
         let development = Development::new(&self.colour.adjustments, &lut).masked(&self.masks, room, &lut);
         room.square(shown, &self.geometry, &development, side)
     }
@@ -186,6 +197,7 @@ impl Stage {
             geometry: Settings::geometry_of(settings),
             colour: Colour::of(settings),
             masks: settings.map(Settings::masks).unwrap_or_default(),
+            spots: settings.map(Settings::spots).unwrap_or_default(),
             is_known: !settings.is_some_and(Settings::is_of_a_later_version),
         }
     }
@@ -205,11 +217,15 @@ impl Stage {
             && is_near(&self.geometry, &other.geometry, NEAR)
             && self.colour.adjustments == other.colour.adjustments
             && self.masks == other.masks
+            && self.spots == other.spots
             && (self.is_plain() || self.colour.style == other.colour.style)
     }
 
     fn is_plain(&self) -> bool {
-        self.is_known && self.colour.settings(None, &self.geometry).is_none() && self.masks.is_empty()
+        self.is_known
+            && self.colour.settings(None, &self.geometry).is_none()
+            && self.masks.is_empty()
+            && self.spots.is_empty()
     }
 }
 
@@ -477,6 +493,7 @@ mod tests {
 
     use super::*;
     use crate::masks::{MaskKind, moved_to, new_circle, new_gradient, with_mask_amount};
+    use crate::settings::tests::{dust, settings};
     use crate::{Ratio, Tilt};
 
     const SIZE: Size = Size { width: 3000.0, height: 2000.0 };
@@ -517,6 +534,14 @@ mod tests {
         };
         change(&mut style);
         style
+    }
+
+    #[test]
+    fn states_with_other_spots_are_not_the_same() {
+        let spots = settings(&json!({ "retouch": [dust()] })).spots();
+        let (plain, retouched) = (Stage::original(), Stage::original().with_spots(spots));
+        assert!(!plain.is_same(&retouched) && retouched.is_same(&retouched));
+        assert_eq!(words(&retouched, &plain), [Phrase::Reset]);
     }
 
     #[test]

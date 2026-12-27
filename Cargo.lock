@@ -1178,6 +1178,7 @@ dependencies = [
  "elea-color",
  "elea-level",
  "elea-protocol",
+ "elea-retouch",
  "image",
  "serde",
  "serde_json",

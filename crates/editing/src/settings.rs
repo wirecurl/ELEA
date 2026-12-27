@@ -1,6 +1,6 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
-use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -13,6 +13,7 @@ const SAME: f64 = 1e-9;
 const STYLE: &str = "style";
 const PERSPECTIVE: &str = "perspective";
 const MASKS: &str = "masks";
+const RETOUCH: &str = "retouch";
 
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,13 +49,23 @@ impl Settings {
     /// This edit, or none, with `masks` in the place of its own, which stay as they came where they are the same.
     #[must_use]
     pub fn with_masks(this: Option<&Self>, masks: &[Mask]) -> Option<Self> {
-        if this.map(Self::masks).unwrap_or_default() == masks {
+        Self::with_list(this, MASKS, &this.map(Self::masks).unwrap_or_default(), masks)
+    }
+
+    /// The same with `spots`.
+    #[must_use]
+    pub fn with_spots(this: Option<&Self>, spots: &[RetouchSpot]) -> Option<Self> {
+        Self::with_list(this, RETOUCH, &this.map(Self::spots).unwrap_or_default(), spots)
+    }
+
+    fn with_list<T: PartialEq + Serialize>(this: Option<&Self>, name: &str, own: &[T], new: &[T]) -> Option<Self> {
+        if own == new {
             return this.cloned();
         }
         let mut fields = Self::placed(this, &Self::geometry_of(this));
-        fields.remove(MASKS);
-        if !masks.is_empty() {
-            fields.insert(MASKS.to_owned(), json!(masks));
+        fields.remove(name);
+        if !new.is_empty() {
+            fields.insert(name.to_owned(), json!(new));
         }
         Self::of(Value::Object(fields))
     }
@@ -79,9 +90,19 @@ impl Settings {
 
     /// The same for masks.
     #[must_use]
-    pub fn telling_masks(mut sent: Value) -> Value {
+    pub fn telling_masks(sent: Value) -> Value {
+        Self::telling(sent, MASKS)
+    }
+
+    /// The same for spots.
+    #[must_use]
+    pub fn telling_spots(sent: Value) -> Value {
+        Self::telling(sent, RETOUCH)
+    }
+
+    fn telling(mut sent: Value, name: &str) -> Value {
         if let Value::Object(fields) = &mut sent {
-            fields.entry(MASKS).or_insert_with(|| json!([]));
+            fields.entry(name).or_insert_with(|| json!([]));
         }
         sent
     }
@@ -123,6 +144,11 @@ impl Settings {
     }
 
     #[must_use]
+    pub fn spots(&self) -> Vec<RetouchSpot> {
+        self.known().and_then(|edit| edit.retouch).unwrap_or_default()
+    }
+
+    #[must_use]
     pub fn style(&self) -> Option<EditStyle> {
         serde_json::from_value(self.0.get(STYLE)?.clone()).ok()
     }
@@ -157,6 +183,7 @@ impl Settings {
         let is_known = |(name, value): &(&str, &Value)| match *name {
             "adjustments" => true,
             MASKS => Mask::all_known(*value).is_some(),
+            RETOUCH => RetouchSpot::all_known(*value).is_some(),
             _ => false,
         };
         !has_crop_only || !self.others().iter().all(is_known)
@@ -217,6 +244,11 @@ pub(crate) fn is_near(one: &PhotoEdit, other: &PhotoEdit, distance: f64) -> bool
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A spot as the server has it.
+    pub fn dust() -> Value {
+        json!({ "radius": 0.02, "pieces": [{ "points": [[0.5, 0.3]], "from": [0.1, 0.0] }] })
+    }
 
     /// Settings with a crop, light a later version may have written and, if any, further fields.
     pub fn settings(further: &Value) -> Settings {
@@ -312,6 +344,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn that_there_are_no_spots_can_be_told() {
+        let sent = |edit: Option<&Settings>| Settings::telling_spots(Settings::to_send(edit).0)["retouch"].clone();
+        assert_eq!((sent(None), sent(Some(&settings(&json!({}))))), (json!([]), json!([])));
+        assert_eq!(sent(Some(&settings(&json!({ "retouch": [dust()] })))), json!([dust()]));
+    }
+
+    #[test]
+    fn spots_take_the_place_of_those_there_were_and_all_else_stays() {
+        let mut later = dust();
+        later["glow"] = json!(1);
+        let round = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20 } });
+        let retouched = settings(&json!({ "retouch": [later], "masks": [round], "lens": 3 }));
+        let spots = retouched.spots();
+        assert_eq!(json!(spots), json!([dust()]));
+        let kept = Settings::with_spots(Some(&retouched), &spots).expect("an edit");
+        assert_eq!(kept, retouched, "to the last field of a later version");
+        assert_eq!(Settings::turned_by(Some(&retouched), 1).expect("an edit").0["retouch"], json!([later]));
+        let without = Settings::with_spots(Some(&retouched), &[]).expect("an edit");
+        assert_eq!((without.spots().len(), without.masks().len(), &without.0["lens"]), (0, 1, &json!(3)));
+        assert_eq!(Settings::quarters_between(Some(&retouched), Some(&without)), None);
+        let alone = Settings::with_spots(None, &spots);
+        assert_eq!(alone.as_ref().map(Settings::spots), Some(spots));
+        assert_eq!(Settings::with_spots(alone.as_ref(), &[]), None, "then the file shows");
+    }
+
+    #[test]
     fn that_there_are_no_masks_can_be_told() {
         let sent = |edit: Option<&Settings>| Settings::telling_masks(Settings::to_send(edit).0)["masks"].clone();
         assert_eq!((sent(None), sent(Some(&settings(&json!({}))))), (json!([]), json!([])));
@@ -371,6 +429,15 @@ pub(crate) mod tests {
         flat["circle"]["radii"] = json!([0.1, 0.0]);
         for later in [json!([glowing]), json!([flat]), json!([{ "sky": true }])] {
             assert!(settings(&json!({ "masks": later })).is_of_a_later_version(), "{later}");
+        }
+
+        assert!(!settings(&json!({ "retouch": [dust()] })).is_of_a_later_version());
+        let mut large = dust();
+        large["radius"] = json!(0.2);
+        let mut blurred = dust();
+        blurred["blur"] = json!(3);
+        for later in [json!([large]), json!([blurred])] {
+            assert!(settings(&json!({ "retouch": later })).is_of_a_later_version(), "{later}");
         }
     }
 }

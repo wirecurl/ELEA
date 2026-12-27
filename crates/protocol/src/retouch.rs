@@ -42,6 +42,11 @@ pub struct RetouchPiece {
 }
 
 impl RetouchSpot {
+    /// Those of an edit if this version knows all there is about them, whatever photo they are in.
+    pub fn all_known<'de, D: Deserializer<'de>>(spots: D) -> Option<Vec<Self>> {
+        strict(spots).ok().flatten().filter(|spots| Self::are_valid(spots, 1, 1))
+    }
+
     /// Whether these may be the spots of a photo of `width` x `height` pixels as displayed.
     #[must_use]
     pub fn are_valid(spots: &[Self], width: u32, height: u32) -> bool {
@@ -123,6 +128,18 @@ mod tests {
             later.pointer_mut(path).expect("a place")["later"] = json!(1);
             assert!(serde_json::from_value::<Vec<RetouchSpot>>(later.clone()).is_ok(), "{path}");
             assert!(read(&later).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn spots_of_a_later_version_are_not_known() {
+        let known = RetouchSpot::all_known(spots()).expect("known");
+        assert_eq!(json!(known), spots());
+        let mut later = spots();
+        later[1]["pieces"][0]["later"] = json!(1);
+        let many = json!(vec![spots()[0].clone(); 101]);
+        for unknown in [later, many, json!({ "all": true })] {
+            assert_eq!(RetouchSpot::all_known(&unknown), None);
         }
     }
 

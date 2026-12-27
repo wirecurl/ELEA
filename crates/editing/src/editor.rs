@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use elea_color::GrainPattern;
 use elea_level::Level;
 use elea_protocol::{
-    Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection,
+    Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection, RetouchSpot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -48,11 +48,18 @@ pub enum MaskPart {
     Amount(Setting),
 }
 
+/// What is done to a photo.
 #[derive(Debug, Clone)]
-struct Step {
+struct Work {
     draft: Draft,
     colour: Colour,
     masks: Vec<Mask>,
+    spots: Vec<RetouchSpot>,
+}
+
+#[derive(Debug, Clone)]
+struct Step {
+    work: Work,
     subject: Option<Subject>,
     /// The step an undo leads to.
     before: usize,
@@ -183,13 +190,16 @@ impl Editor {
         let size = Size { width: f64::from(width), height: f64::from(height) };
         let draft = Draft::of(&Settings::geometry_of(saved.as_ref()), size);
         let masks = saved.as_ref().map(Settings::masks).unwrap_or_default();
-        let steps = vec![Step { draft, colour: Colour::of(saved.as_ref()), masks, subject: None, before: 0 }];
+        let spots = saved.as_ref().map(Settings::spots).unwrap_or_default();
+        let work = Work { draft, colour: Colour::of(saved.as_ref()), masks, spots };
+        let steps = vec![Step { work, subject: None, before: 0 }];
         Self { size, saved, failed, steps, at: 0, ahead: Vec::new(), joins: Joins::Never, held: None }
     }
 
     #[must_use]
     pub fn state(&self) -> EditorState {
-        let Step { draft, colour, masks, .. } = &self.steps[self.at];
+        let Work { draft, colour, masks, spots } = self.work();
+        let opened = &self.steps[0].work;
         let frame = draft.frame(self.size);
         let edit = draft.edit(self.size);
         let pixels = edit.crop_of(whole(frame.width), whole(frame.height));
@@ -207,10 +217,11 @@ impl Editor {
             ratio: draft.ratio,
             upright: draft.upright,
             has_orientation: draft.has_orientation(),
-            plain: colour.settings(None, &edit).is_none() && masks.is_empty(),
+            plain: colour.settings(None, &edit).is_none() && masks.is_empty() && spots.is_empty(),
             unsaved: !is_same(&edit, &Settings::geometry_of(self.saved.as_ref()))
-                || *colour != self.steps[0].colour
-                || *masks != self.steps[0].masks,
+                || *colour != opened.colour
+                || *masks != opened.masks
+                || *spots != opened.spots,
             can_undo: self.at > 0,
             can_redo: !self.ahead.is_empty(),
         }
@@ -235,11 +246,11 @@ impl Editor {
         self.change(self.draft().tilted(self.size, way, amount), Some(Subject::Tilt(way)));
     }
 
-    /// Straightens and tilts the photo in one step, as its lines tell in this `room`; `tilts` when its perspective can
-    /// change, too.
+    /// Straightens and tilts the photo in one step, as the lines of its file tell in this `room`; `tilts` when its
+    /// perspective can change, too.
     pub fn level(&mut self, room: &Darkroom, tilts: bool) -> Levelling {
         let draft = self.draft();
-        let Image { width, height, pixels } = room.picture();
+        let Image { width, height, pixels } = room.file();
         let found = elea_level::level(pixels, (*width, *height), draft.mirrored, draft.quarter_turns);
         let wanted = found.map(|found| {
             let Perspective { vertical, horizontal } = draft.tilt();
@@ -426,7 +437,13 @@ impl Editor {
 
     #[must_use]
     pub fn masks(&self) -> &[Mask] {
-        &self.steps[self.at].masks
+        &self.work().masks
+    }
+
+    /// In the photo as its file is displayed.
+    #[must_use]
+    pub fn spots(&self) -> &[RetouchSpot] {
+        &self.work().spots
     }
 
     /// Adds a mask as the last one; its place, or `None` when the photo has as many as it can or none can be so.
@@ -485,14 +502,15 @@ impl Editor {
     fn change_masks(&mut self, masks: Vec<Mask>, subject: Option<Subject>) -> bool {
         let is_valid = Mask::are_valid(&masks);
         if is_valid {
-            self.change_to(self.draft(), self.colour().clone(), masks, subject);
+            self.change_to(Work { masks, ..self.work().clone() }, subject);
         }
         is_valid
     }
 
     /// Shows the photo as its file is.
     pub fn reset(&mut self) {
-        self.change_to(Draft::of(&PhotoEdit::none(), self.size), Colour::default(), Vec::new(), None);
+        let draft = Draft::of(&PhotoEdit::none(), self.size);
+        self.change_to(Work { draft, colour: Colour::default(), masks: Vec::new(), spots: Vec::new() }, None);
     }
 
     pub fn undo(&mut self) {
@@ -513,8 +531,9 @@ impl Editor {
     /// The states since the photo was opened, the first of them as it was then, and what each changed in the one before.
     #[must_use]
     pub fn stages(&self) -> Vec<(Words, Stage)> {
-        let stage =
-            |step: &Step| Stage::new(step.draft.edit(self.size), step.colour.clone()).with_masks(step.masks.clone());
+        let stage = |Step { work: Work { draft, colour, masks, spots }, .. }: &Step| {
+            Stage::new(draft.edit(self.size), colour.clone()).with_masks(masks.clone()).with_spots(spots.clone())
+        };
         let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
         words_of(&stages, self.size()).into_iter().zip(stages).collect()
     }
@@ -537,8 +556,8 @@ impl Editor {
     /// Shows the photo as it was once, which is a step of its own. Not when a later version made it so.
     pub fn go_back_to(&mut self, stage: &Stage) {
         if stage.is_known {
-            let draft = Draft::of(&stage.geometry, self.size);
-            self.change_to(draft, stage.colour.clone(), stage.masks.clone(), None);
+            let Stage { geometry, colour, masks, spots, .. } = stage.clone();
+            self.change_to(Work { draft: Draft::of(&geometry, self.size), colour, masks, spots }, None);
         }
     }
 
@@ -549,43 +568,52 @@ impl Editor {
     }
 
     /// The edit to save, none for the file as it is, and how it came to be; the last step is the edit. When nobody
-    /// touched light and colour here they stay as `now` has them, what the photo shows by now, and so do the masks.
+    /// touched light and colour here they stay as `now` has them, what the photo shows by now, and so do masks and spots.
     #[must_use]
     pub fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<EditorStep>) {
-        let is_touched = self.steps.iter().any(|step| step.colour != self.steps[0].colour);
-        let kept = (!is_touched).then(|| Colour::of(now));
-        let has_touched_masks = self.steps.iter().any(|step| step.masks != self.steps[0].masks);
-        let kept_masks = (!has_touched_masks).then(|| now.map(Settings::masks).unwrap_or_default());
-        let stage = |step: &Step| {
-            Stage::new(step.draft.edit(self.size), kept.as_ref().unwrap_or(&step.colour).clone())
-                .with_masks(kept_masks.as_ref().unwrap_or(&step.masks).clone())
+        let opened = &self.steps[0].work;
+        let is_as_opened = |same: fn(&Work, &Work) -> bool| self.steps.iter().all(|step| same(&step.work, opened));
+        let colour = is_as_opened(|work, opened| work.colour == opened.colour).then(|| Colour::of(now));
+        let masks = is_as_opened(|work, opened| work.masks == opened.masks)
+            .then(|| now.map(Settings::masks).unwrap_or_default());
+        let spots = is_as_opened(|work, opened| work.spots == opened.spots)
+            .then(|| now.map(Settings::spots).unwrap_or_default());
+        let stage = |Step { work, .. }: &Step| {
+            Stage::new(work.draft.edit(self.size), colour.as_ref().unwrap_or(&work.colour).clone())
+                .with_masks(masks.as_ref().unwrap_or(&work.masks).clone())
+                .with_spots(spots.as_ref().unwrap_or(&work.spots).clone())
         };
         let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
         let steps = steps_of(&stages, self.at, now);
         (steps.last().and_then(|step| step.edit.clone()), steps)
     }
 
+    fn work(&self) -> &Work {
+        &self.steps[self.at].work
+    }
+
     fn colour(&self) -> &Colour {
-        &self.steps[self.at].colour
+        &self.work().colour
     }
 
     fn draft(&self) -> Draft {
-        self.steps[self.at].draft
+        self.work().draft
     }
 
     fn change(&mut self, draft: Draft, subject: Option<Subject>) {
-        self.change_to(draft, self.colour().clone(), self.masks().to_vec(), subject);
+        self.change_to(Work { draft, ..self.work().clone() }, subject);
     }
 
     fn change_colour(&mut self, colour: Colour, subject: Option<Subject>) {
-        self.change_to(self.draft(), colour, self.masks().to_vec(), subject);
+        self.change_to(Work { colour, ..self.work().clone() }, subject);
     }
 
-    fn change_to(&mut self, draft: Draft, colour: Colour, masks: Vec<Mask>, subject: Option<Subject>) {
-        let is_lying_so = is_same(&draft.edit(self.size), &self.draft().edit(self.size));
-        if is_lying_so && colour == *self.colour() && masks == self.masks() {
+    fn change_to(&mut self, work: Work, subject: Option<Subject>) {
+        let now = self.work();
+        let is_lying_so = is_same(&work.draft.edit(self.size), &now.draft.edit(self.size));
+        if is_lying_so && work.colour == now.colour && work.masks == now.masks && work.spots == now.spots {
             // The ratio and the like are no part of the photo yet.
-            self.steps[self.at].draft = draft;
+            self.steps[self.at].work.draft = work.draft;
             return;
         }
         let last = self.steps.len() - 1;
@@ -595,7 +623,7 @@ impl Editor {
             Joins::Until(end) => Instant::now() < end,
         };
         if goes_on && subject.is_some() && self.at == last && self.steps[last].subject == subject {
-            self.steps[last] = Step { draft, colour, masks, ..self.steps[last] };
+            self.steps[last].work = work;
             self.joins = Joins::Always;
             return;
         }
@@ -604,7 +632,7 @@ impl Editor {
             let back = self.steps[self.at].clone();
             self.steps.push(back);
         }
-        self.steps.push(Step { draft, colour, masks, subject, before: self.steps.len() - 1 });
+        self.steps.push(Step { work, subject, before: self.steps.len() - 1 });
         self.at = self.steps.len() - 1;
         self.ahead.clear();
         self.joins = if subject.is_some() { Joins::Always } else { Joins::Never };
@@ -621,7 +649,10 @@ pub fn steps_of(stages: &[Stage], at: usize, now: Option<&Settings>) -> Vec<Edit
         told.push(shown);
     }
     told.dedup_by(|next, step| {
-        is_same(&next.geometry, &step.geometry) && next.colour == step.colour && next.masks == step.masks
+        is_same(&next.geometry, &step.geometry)
+            && next.colour == step.colour
+            && next.masks == step.masks
+            && next.spots == step.spots
     });
     // Of two alike the later one was left out, so the last may differ from what is shown by rounding.
     if let Some(last) = told.last_mut() {
@@ -630,13 +661,14 @@ pub fn steps_of(stages: &[Stage], at: usize, now: Option<&Settings>) -> Vec<Edit
     let mut before = &start.colour.style;
     let steps: Vec<EditorStep> = told
         .into_iter()
-        .map(|Stage { geometry, colour, masks, .. }| {
+        .map(|Stage { geometry, colour, masks, spots, .. }| {
             // Of a preset only the step that laid it on or changed its strength is one of it.
             let laid = colour.style.as_ref().filter(|style| before.as_ref() != Some(*style));
             let preset = laid.and_then(|style| style.name.clone());
             before = &colour.style;
             let masked = Settings::with_masks(now, masks);
-            EditorStep { edit: colour.settings(masked.as_ref(), geometry), preset }
+            let retouched = Settings::with_spots(masked.as_ref(), spots);
+            EditorStep { edit: colour.settings(retouched.as_ref(), geometry), preset }
         })
         .collect();
     sendable(&steps)
@@ -677,13 +709,43 @@ mod tests {
     use crate::masks::{
         MaskKind, MaskName, mask_amount, middle_of, moved_to, new_circle, new_gradient, with_mask_amount,
     };
-    use crate::settings::tests::settings;
+    use crate::settings::tests::{dust, settings};
 
     const SIZE: (u32, u32) = (4000, 3000);
     const RIGHT: Grip = Grip { x: 1, y: 0 };
 
     fn turns(steps: &[EditorStep]) -> Vec<u8> {
         steps.iter().map(|step| Settings::geometry_of(step.edit.as_ref()).quarter_turns).collect()
+    }
+
+    #[test]
+    fn spots_stay_through_all_else_and_go_with_the_edit() {
+        let saved = settings(&json!({ "retouch": [dust()] }));
+        let spots = saved.spots();
+        let mut editor = Editor::new(SIZE, Some(saved.clone()), false);
+        assert_eq!(editor.spots(), spots);
+        assert!(!editor.state().unsaved && !editor.state().plain);
+        editor.turn(1);
+        editor.set_amount(Setting::Contrast, 20.0);
+        assert_eq!(editor.result(Some(&saved)).0.expect("an edit").spots(), spots);
+        assert_eq!(editor.result(None).0.expect("an edit").spots(), [], "as the photo has none by now");
+
+        editor.reset();
+        assert!(editor.spots().is_empty() && editor.state().plain && editor.state().unsaved);
+        let (edit, steps) = editor.result(Some(&saved));
+        assert_eq!((edit, steps.len()), (None, 3));
+        assert_eq!(steps[1].edit.as_ref().map(Settings::spots), Some(spots.clone()));
+        editor.undo();
+        assert_eq!(editor.spots(), spots);
+
+        let (_, first) = editor.stages().swap_remove(0);
+        editor.reset();
+        editor.go_back_to(&first);
+        assert_eq!((editor.spots(), editor.state().unsaved), (&spots[..], false));
+        let only = Settings::with_spots(None, &spots);
+        let editor = Editor::new(SIZE, only.clone(), false);
+        assert!(!editor.state().plain);
+        assert_eq!(editor.result(only.as_ref()).0, only);
     }
 
     #[test]

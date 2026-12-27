@@ -4,12 +4,13 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
 use elea_color::{BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Space};
-use elea_protocol::{Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit};
+use elea_protocol::{Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot};
 use image::imageops;
 
 use crate::draw::{self, Recipe};
 use crate::raster::{Image, SizeMismatch, bounded, raster};
 use crate::recent::Recent;
+use crate::spots::retouch;
 
 /// Of the pictures the server makes.
 const SPACE: Space = Space::Srgb;
@@ -55,18 +56,21 @@ impl Coverages {
     }
 }
 
-/// The picture a photo is edited on, without its edit.
+/// The picture a photo is edited on, without its edit but for the spots.
 #[derive(Debug)]
 pub struct Darkroom {
-    picture: Image,
+    /// Without those, too.
+    file: Arc<Image>,
+    spots: Vec<RetouchSpot>,
+    picture: Arc<Image>,
     small: OnceLock<Image>,
     tiny: OnceLock<Image>,
     map: OnceLock<LightMap>,
     detail: OnceLock<DetailMap>,
     brightness: OnceLock<BrightnessMap>,
-    coverages: Coverages,
+    coverages: Arc<Coverages>,
     /// Quick ones and fine ones, which a slider leaves alone.
-    tables: [Recent<Adjustments, Lut>; 2],
+    tables: Arc<[Recent<Adjustments, Lut>; 2]>,
 }
 
 /// Light and colour, ready to be drawn with: without masks on any photo, else on the one these are of.
@@ -83,21 +87,58 @@ pub struct Development {
 impl Darkroom {
     #[must_use]
     pub fn new(picture: Image) -> Self {
+        let coverages = Arc::new(Coverages::new((picture.width, picture.height)));
+        let picture = Arc::new(picture);
+        let tables = Arc::new([Recent::new(TABLES), Recent::new(TABLES)]);
+        Self::with(Arc::clone(&picture), Vec::new(), picture, coverages, tables)
+    }
+
+    /// The same photo with `spots` in the place of those it has here.
+    #[must_use]
+    pub fn retouched(&self, spots: &[RetouchSpot]) -> Self {
+        let mut picture = Arc::clone(&self.file);
+        if !spots.is_empty() {
+            retouch(Arc::make_mut(&mut picture), spots);
+        }
+        let (coverages, tables) = (Arc::clone(&self.coverages), Arc::clone(&self.tables));
+        Self::with(Arc::clone(&self.file), spots.to_vec(), picture, coverages, tables)
+    }
+
+    fn with(
+        file: Arc<Image>,
+        spots: Vec<RetouchSpot>,
+        picture: Arc<Image>,
+        coverages: Arc<Coverages>,
+        tables: Arc<[Recent<Adjustments, Lut>; 2]>,
+    ) -> Self {
         Self {
-            coverages: Coverages::new((picture.width, picture.height)),
+            file,
+            spots,
             picture,
             small: OnceLock::new(),
             tiny: OnceLock::new(),
             map: OnceLock::new(),
             detail: OnceLock::new(),
             brightness: OnceLock::new(),
-            tables: [Recent::new(TABLES), Recent::new(TABLES)],
+            coverages,
+            tables,
         }
     }
 
     #[must_use]
     pub fn picture(&self) -> &Image {
         &self.picture
+    }
+
+    /// Without the spots.
+    #[must_use]
+    pub fn file(&self) -> &Image {
+        &self.file
+    }
+
+    #[must_use]
+    pub fn spots(&self) -> &[RetouchSpot] {
+        &self.spots
     }
 
     /// What is where in the photo, for evening out its light. The first call takes a while.
@@ -190,18 +231,23 @@ impl Darkroom {
     }
 
     fn shrunk(&self, side: u32) -> Image {
-        // The picture has as many pixels as its size says, or there would be none to shrink.
-        bounded(self.picture.clone(), Some(side)).unwrap_or_else(|_| self.picture.clone())
+        shrunk(&self.picture, side)
     }
 
-    /// The photo, shrunk so far that the shorter side of what `edit` shows of it is about `side` pixels long.
-    pub(crate) fn for_squares(&self, edit: &PhotoEdit, side: u32) -> Image {
-        let Image { width, height, .. } = self.picture;
+    /// The photo with `spots`, shrunk so far that the shorter side of what `edit` shows of it is about `side` pixels long.
+    pub(crate) fn for_squares(&self, edit: &PhotoEdit, spots: &[RetouchSpot], side: u32) -> Image {
+        let Image { width, height, .. } = *self.picture;
         let turned = if edit.quarter_turns.is_multiple_of(2) { (width, height) } else { (height, width) };
         let shown = edit.crop_of(turned.0, turned.1);
         let edge = u64::from(shown.width.min(shown.height).max(1));
         let long = u64::from(width.max(height));
-        self.shrunk(u32::try_from((long * u64::from(side)).div_ceil(edge).min(long)).unwrap_or(u32::MAX))
+        let side = u32::try_from((long * u64::from(side)).div_ceil(edge).min(long)).unwrap_or(u32::MAX);
+        if spots == self.spots {
+            return self.shrunk(side);
+        }
+        let mut picture = shrunk(&self.file, side);
+        retouch(&mut picture, spots);
+        picture
     }
 
     /// Gives a copy of the whole photo of any size the light and colour.
@@ -316,6 +362,11 @@ impl Development {
     }
 }
 
+fn shrunk(picture: &Image, side: u32) -> Image {
+    // It has as many pixels as its size says, or there would be none to shrink.
+    bounded(picture.clone(), Some(side)).unwrap_or_else(|_| picture.clone())
+}
+
 fn detail_of(&Adjustments { texture, clarity, dehaze, .. }: &Adjustments) -> [f64; 3] {
     [texture, clarity, dehaze].map(|amount| amount / MAX_AMOUNT)
 }
@@ -327,6 +378,8 @@ mod tests {
     use elea_protocol::{BrightnessRange, CropArea, Look, MaskGradient, Vignette};
 
     use super::*;
+    use crate::Stage;
+    use crate::spots::tests::{spot, wall};
 
     /// Dark on its left, bright on its right.
     fn room(width: u32, height: u32) -> Darkroom {
@@ -456,6 +509,41 @@ mod tests {
             assert!(Arc::ptr_eq(&first, &coverages.of(&left(0.5))));
         }
         assert!(!Arc::ptr_eq(&inverted, &coverages.of(&Mask { inverted: true, ..left(0.5) })));
+    }
+
+    #[test]
+    fn spots_take_the_place_of_the_ones_before_and_leave_what_was_found_out() {
+        let dusty = Darkroom::new(wall((400, 200), &[[100, 60]]));
+        let spots = [spot([0.25, 0.15], 0.03, [0.1, 0.1])];
+        let clean = dusty.retouched(&spots);
+        assert_eq!((clean.spots(), clean.file()), (&spots[..], dusty.picture()));
+        assert_ne!(clean.picture(), dusty.picture());
+        let elsewhere = clean.retouched(&[spot([0.75, 0.15], 0.03, [0.1, 0.1])]);
+        let at = |room: &Darkroom| room.picture().pixels[(60 * 400 + 100) * 4];
+        assert!(at(&dusty) == 10 && at(&clean) > 100 && at(&elsewhere) == 10, "each time from the file");
+        assert_eq!(clean.retouched(&[]).picture(), dusty.picture());
+        assert_ne!(clean.map(), dusty.map(), "light is evened out by what shows");
+
+        let make = |adjustments: &Adjustments, steps| draw::lut(adjustments, None, SPACE, steps);
+        let before = dusty.development(&Adjustments::default(), &[left(0.5)], false, make);
+        let after = clean.development(&Adjustments::default(), &[left(0.5)], false, |_, _| None);
+        assert!(after.complete, "the tables are there already");
+        assert!(std::ptr::eq(before.lut(), after.lut()));
+        assert!(Arc::ptr_eq(&dusty.coverages().of(&left(0.5)), &clean.coverages().of(&left(0.5))));
+    }
+
+    #[test]
+    fn a_square_of_a_state_has_the_spots_of_that() {
+        let dusty = Darkroom::new(wall((400, 400), &[[200, 200]]));
+        let spots = vec![spot([0.5, 0.5], 0.03, [0.1, 0.1])];
+        let retouched = Stage::original().with_spots(spots.clone());
+        let middle = |room: &Darkroom, stage: &Stage| {
+            let tile = stage.tile(room, 100, table).expect("a square");
+            tile.pixels[(50 * 100 + 50) * 4]
+        };
+        for room in [&dusty, &dusty.retouched(&spots)] {
+            assert!(middle(room, &retouched) > 100 && middle(room, &Stage::original()) < 60);
+        }
     }
 
     #[test]

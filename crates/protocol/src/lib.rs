@@ -85,6 +85,9 @@ pub const PERSPECTIVE_SINCE: u32 = 3;
 /// The same for masks.
 pub const MASKS_SINCE: u32 = 4;
 
+/// The same for spots of retouching.
+pub const RETOUCH_SINCE: u32 = 5;
+
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

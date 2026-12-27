@@ -13,6 +13,7 @@ mod picture;
 mod raster;
 mod recent;
 mod settings;
+mod spots;
 pub mod stroke;
 
 pub use colour::{Channel, ColorPart, Colour, Section, Setting};
@@ -26,3 +27,4 @@ pub use picture::{Edits, Picture, file_size};
 pub use raster::{Image, SizeMismatch, bounded, raster, scaled};
 pub use recent::Recent;
 pub use settings::Settings;
+pub use spots::retouch;
