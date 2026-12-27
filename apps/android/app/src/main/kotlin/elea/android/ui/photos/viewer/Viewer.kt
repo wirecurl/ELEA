@@ -29,8 +29,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import elea.android.R
+import elea.android.ui.components.covered
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.photos.Action
@@ -168,8 +168,7 @@ internal fun Viewer(
                 val photo = shownAt(page)
                 placeholders.orBlurred(photo.timeline, photo.index, thumbnail(photo))
             },
-            // What is done to the photo covers it for a screen reader as well.
-            if (state.framing == null && !state.editing) Modifier else Modifier.clearAndSetSemantics {},
+            Modifier.covered(state.framing != null || state.editing),
         ) { page ->
             val isCurrent = page == index
             val photo = shownAt(page)

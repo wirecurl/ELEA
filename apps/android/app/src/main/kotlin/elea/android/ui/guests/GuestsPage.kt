@@ -56,7 +56,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +68,7 @@ import elea.android.R
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
+import elea.android.ui.components.covered
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.Absence
 import elea.android.ui.photos.BarRoom
@@ -162,8 +162,7 @@ internal fun GuestsPage(
         Page(
             stringResource(R.string.guests),
             remember(files.isEmpty()) { if (files.isEmpty()) PageScroll { empty.value } else grid.pageScroll() },
-            // A screen reader must not wander through what the viewer covers.
-            if (views) Modifier.clearAndSetSemantics {} else Modifier,
+            Modifier.covered(views),
             onBack,
             header = {
                 Header(

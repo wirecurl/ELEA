@@ -58,7 +58,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -73,6 +72,7 @@ import elea.android.ui.albums.AddToAlbum
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
+import elea.android.ui.components.covered
 import elea.android.ui.components.pageBarBottom
 import elea.android.ui.corrections.CorrectionOutcomes
 import elea.android.ui.corrections.CorrectionQuestion
@@ -528,14 +528,7 @@ internal fun PhotosPage(
             remember(state, instead != null) {
                 PageScroll { if (instead != null || state.isEmpty) state.empty.value else grid.offset }
             },
-            // A screen reader must not wander through what the viewer covers.
-            if (state.views || state.slideshow != null ||
-                lookRun.question != null
-            ) {
-                Modifier.clearAndSetSemantics {}
-            } else {
-                Modifier
-            },
+            Modifier.covered(state.views || state.slideshow != null || lookRun.question != null),
             onBack,
             actions = {
                 if (instead == null && !state.isEmpty && view != TimelineView.TRASH) {
