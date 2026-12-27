@@ -12,7 +12,9 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -67,10 +69,16 @@ internal fun Named(
     name: String,
     modifier: Modifier = Modifier,
     button: @Composable () -> Unit,
-) = TooltipBox(
-    TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-    tooltip = { PlainTooltip { Text(name) } },
-    rememberTooltipState(),
-    modifier,
-    content = button,
-)
+) {
+    val state = rememberTooltipState()
+    val isInFront = LocalWindowInfo.current.isWindowFocused
+    // The first key in a sheet that a touch opened gives a button behind it the focus as well, and with that its name.
+    LaunchedEffect(state, state.isVisible, isInFront) { if (!isInFront) state.dismiss() }
+    TooltipBox(
+        TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(name) } },
+        state,
+        modifier,
+        content = button,
+    )
+}
