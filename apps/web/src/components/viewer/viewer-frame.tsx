@@ -140,8 +140,10 @@ export function ViewerFrame({
   useEffect(() => {
     if (listed) placed.current = { previous, next }
   })
-  const leave = () => {
-    const target = stacked.next ?? stacked.previous ?? placed.current.next ?? placed.current.previous
+  const leave = (change: AssetChange) => {
+    // Hiding takes the whole stack along.
+    const inStack = change === 'hidden' ? undefined : (stacked.next ?? stacked.previous)
+    const target = inStack ?? placed.current.next ?? placed.current.previous
     if (target) onShow(target.id)
     else onClose()
   }
@@ -161,7 +163,7 @@ export function ViewerFrame({
   }
   const { actions, entries, groups, keys, dialogs } = useAssetEntries({
     assets: asset.data ? [actionAsset(asset.data)] : [],
-    onDone: (change) => leaveAfter.includes(change) && leave(),
+    onDone: (change) => leaveAfter.includes(change) && leave(change),
     here,
     people: faces.people,
     look: [

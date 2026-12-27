@@ -16,6 +16,7 @@ import type {
   ExportCreate,
   FaceRecognitionUpdate,
   GuestFileFilter,
+  HidingPreview,
   ImmichSourceCreate,
   ImmichSourceUpdate,
   ImportCreate,
@@ -834,6 +835,10 @@ export const restoreHidden = (assetIds: string[]) =>
   request('post', '/api/hidden/assets/restore', { body: { assetIds } })
 
 export const deleteHidden = (assetIds: string[]) => request('post', '/api/hidden/assets/delete', { body: { assetIds } })
+
+/** What hiding the assets comes to, which are as many as a command takes. */
+export const previewHiding = (assetIds: string[]): Promise<HidingPreview> =>
+  request('post', '/api/hidden/preview', { body: { assetIds } })
 
 /** Whether links may let guests add photos, for admins. */
 export const guestAccessQuery = queryOptions({

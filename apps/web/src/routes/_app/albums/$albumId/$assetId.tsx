@@ -77,7 +77,7 @@ function AlbumViewer() {
       <ViewerFrame
         {...viewer}
         current={asset?.source === 'library' ? tileOf(asset) : undefined}
-        leaveAfter={['trashed']}
+        leaveAfter={['trashed', 'hidden']}
         here={coverOf(assetId)}
       />
     )

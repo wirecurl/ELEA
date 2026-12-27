@@ -14,4 +14,4 @@ export interface ActionAsset extends Placed, Dated {
 }
 
 /** A change after which the assets may no longer belong where they are shown. */
-export type AssetChange = 'archived' | 'moved' | 'trashed' | 'added' | 'redated' | `no-${PhotoContent}`
+export type AssetChange = 'archived' | 'hidden' | 'moved' | 'trashed' | 'added' | 'redated' | `no-${PhotoContent}`

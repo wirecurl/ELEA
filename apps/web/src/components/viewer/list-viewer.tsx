@@ -61,7 +61,7 @@ export function ListViewer({
       previous={index > 0 ? assets[index - 1] : undefined}
       next={index >= 0 ? assets[index + 1] : undefined}
       find={find}
-      leaveAfter={timeline.scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
+      leaveAfter={['trashed', 'archived', 'hidden', ...(timeline.scope === 'all' ? [] : (['moved'] as const))]}
       onShow={(id) => onShow(id, { fromTimeline })}
       onClose={() => {
         if (fromTimeline) backToGrid(router)

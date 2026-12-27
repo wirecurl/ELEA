@@ -6,6 +6,7 @@ import {
   ClipboardPasteIcon,
   CopyIcon,
   DownloadIcon,
+  EyeOffIcon,
   FolderInputIcon,
   HeartIcon,
   HeartOffIcon,
@@ -210,6 +211,7 @@ export function useAssetEntries({
     icon: actions.allArchived ? ArchiveRestoreIcon : ArchiveIcon,
     run: actions.toggleArchived,
   }
+  const hide: ActionEntry = { key: 'hide', label: m.action_hide(), icon: EyeOffIcon, run: actions.askHide }
   const zip: ActionEntry = {
     key: 'download',
     label: m.action_download(),
@@ -236,6 +238,7 @@ export function useAssetEntries({
     look,
     [
       archived,
+      hide,
       ...(move
         ? [
             {

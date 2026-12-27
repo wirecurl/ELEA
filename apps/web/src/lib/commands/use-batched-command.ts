@@ -16,8 +16,8 @@ import { sendCommand } from './send'
 export const BATCH_KEY = ['batch']
 
 interface ReportOptions extends BatchOptions {
-  /** Whether the change is to take the assets away, so it is as good as done for those that no longer exist. */
-  removes?: boolean
+  /** The refusals after which the change is as good as done for the assets they name, as it was to take those away. */
+  goneIsDone?: readonly string[]
 }
 
 /**
@@ -27,21 +27,25 @@ interface ReportOptions extends BatchOptions {
 export async function sendAndReport<Answer>(
   ids: readonly string[],
   send: (batch: string[]) => Promise<Answer>,
-  { removes = false, ...options }: ReportOptions = {},
+  { goneIsDone = [], ...options }: ReportOptions = {},
 ): Promise<BatchResult<Answer>> {
   let refusal: unknown
+  const settled = new Set<string>()
   const result = await sendInBatches(
     ids,
     (batch) =>
       send(batch).catch((error: unknown) => {
         if (options.leaveOut !== undefined && isApiError(error, options.leaveOut)) throw error
-        if (isGone(error) && batch.some((id) => error.assetIds.includes(id))) refusal = error
-        else toastError(error)
+        if (isGone(error) && batch.some((id) => error.assetIds.includes(id))) {
+          if (goneIsDone.some((code) => isApiError(error, code))) error.assetIds.forEach((id) => settled.add(id))
+          else refusal = error
+        } else toastError(error)
         throw error
       }),
     options,
   )
-  if (removes) result.done.push(...result.gone.splice(0))
+  result.done.push(...result.gone.filter((id) => settled.has(id)))
+  result.gone = result.gone.filter((id) => !settled.has(id))
   const { done, failed, gone } = result
   if (done.length === 0) {
     if (gone.length > 0) toastError(refusal)
@@ -61,6 +65,18 @@ export async function sendAndReport<Answer>(
   return result
 }
 
+/** Removing is done for what is gone; what is in the trash is not hidden, though, and shows there. */
+const GONE_IS_DONE: Partial<Record<Command['type'], readonly string[]>> = {
+  trash: ['assets_not_found', 'asset_trashed'],
+  deletePermanently: ['assets_not_found', 'asset_trashed'],
+  hide: ['assets_not_found'],
+}
+
+export interface SendOptions extends BatchOptions {
+  /** Hears how it went before what the batches changed is fetched again. */
+  onApplied?: (result: BatchResult<CommandResult>) => void
+}
+
 /**
  * Sends a command for any number of assets, in batches the server takes. A refused batch shows as a toast, as with
  * `useCommand`, and the later ones still go, see {@link sendAndReport}. Of assets that `leaveOut` leaves out there is no
@@ -75,7 +91,7 @@ export function useBatchedCommand() {
   const send = async (
     ids: readonly string[],
     make: (assetIds: string[]) => Command,
-    options: BatchOptions = {},
+    { onApplied, ...options }: SendOptions = {},
   ): Promise<BatchResult<CommandResult>> => {
     const sent: Command[] = []
     const sendBatch = (batch: string[]) => {
@@ -86,10 +102,10 @@ export function useBatchedCommand() {
     setRunning((count) => count + 1)
     try {
       const whole = make([...ids])
-      const removes = whole.type === 'trash' || whole.type === 'deletePermanently'
       const rollback = await applyOptimistic(queryClient, whole)
-      const result = await sendAndReport(ids, sendBatch, { ...options, removes })
+      const result = await sendAndReport(ids, sendBatch, { ...options, goneIsDone: GONE_IS_DONE[whole.type] })
       if (result.done.length === 0) rollback()
+      onApplied?.(result)
       await invalidateAfter(queryClient, ...sent)
       return result
     } finally {

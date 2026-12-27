@@ -90,6 +90,7 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
       leaveAfter={[
         'trashed',
         'archived',
+        'hidden',
         ...(of.scope === 'all' ? [] : (['moved'] as const)),
         ...(content ? ([`no-${content}`] as const) : []),
       ]}

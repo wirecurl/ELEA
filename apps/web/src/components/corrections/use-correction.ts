@@ -3,12 +3,11 @@ import { toast } from 'sonner'
 
 import { isTransient } from '@/lib/api/client'
 import type { Command, CommandResult } from '@/lib/api/schema.gen'
-import type { BatchOptions } from '@/lib/commands/batches'
-import { useBatchedCommand } from '@/lib/commands/use-batched-command'
+import { type SendOptions, useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { useCommand } from '@/lib/commands/use-command'
 import { m } from '@/paraglide/messages'
 
-export interface CorrectOptions extends BatchOptions {
+export interface CorrectOptions extends SendOptions {
   /** Says more below the message. */
   description?: string
   /** Hears of the assets that `leaveOut` left out. */

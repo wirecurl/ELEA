@@ -112,6 +112,8 @@ export async function applyOptimistic(queryClient: QueryClient, command: Command
 /** The lists that show photos with their shape and the version of their pictures. */
 const PICTURES: QueryKey[] = [['timeline'], ['albums'], ['duplicates']]
 
+const HIDING: QueryKey[] = [...PICTURES, ['people'], ['pins'], ['trash'], ['notices'], ['assets']]
+
 /** The queries whose answers a command can change. */
 function affected(command: Command): QueryKey[] {
   switch (command.type) {
@@ -141,7 +143,7 @@ function affected(command: Command): QueryKey[] {
       ]
     case 'hide':
     case 'undoHide':
-      return [...PICTURES, ['people'], ['trash'], ['notices'], ['assets']]
+      return HIDING
     case 'mergeDuplicates':
       return [
         ['timeline'],
@@ -208,6 +210,13 @@ function affected(command: Command): QueryKey[] {
 
 /** Fetches again, once, what commands changed, or would have changed when they failed. */
 export async function invalidateAfter(queryClient: QueryClient, ...commands: Command[]): Promise<void> {
+  // What is hidden must not show for a moment on the pages opened next, as other changes may.
+  const forget = () => {
+    for (const queryKey of commands.some(({ type }) => type === 'hide') ? HIDING : []) {
+      queryClient.removeQueries({ queryKey, type: 'inactive' })
+    }
+  }
+  forget()
   const keys = [...new Map(commands.flatMap(affected).map((key) => [JSON.stringify(key), key])).values()]
   const isAsset = ([area, id]: QueryKey) => area === 'assets' && id !== undefined
   const ids = new Set(keys.filter(isAsset).map(([, id]) => id))
@@ -215,6 +224,8 @@ export async function invalidateAfter(queryClient: QueryClient, ...commands: Com
     ...keys.filter((key) => !isAsset(key)).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     queryClient.invalidateQueries(queriesOf(ids)),
   ])
+  // The viewer has left them meanwhile.
+  forget()
 }
 
 /** Fetches the lists again that show photos whose pictures have changed. */

@@ -3385,7 +3385,60 @@
     }
   ],
   "nav_hidden": "Hidden",
+  "action_hide": "Hide",
   "action_unhide": "Show again",
+  "hide_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Hide {shown} item?",
+        "category=*": "Hide {shown} items?"
+      }
+    }
+  ],
+  "hide_description": "You then see this only under “Hidden”, once you confirm it's you. It protects you from people who hold your open device; nothing is encrypted.",
+  "hide_along": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "The rest of the stack adds {shown} more item.",
+        "category=*": "The rest of the stacks adds {shown} more items."
+      }
+    }
+  ],
+  "hide_shared": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item is in the shared library. The others go on seeing it.",
+        "category=*": "{shown} items are in the shared library. The others go on seeing them."
+      }
+    }
+  ],
+  "hide_leaving": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item disappears for others too, who see it through you in an album or by a link.",
+        "category=*": "{shown} items disappear for others too, who see them through you in an album or by a link."
+      }
+    }
+  ],
+  "hide_move": "Move to my library and hide",
+  "hide_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item hidden.",
+        "category=*": "{shown} items hidden."
+      }
+    }
+  ],
   "unhide_done": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

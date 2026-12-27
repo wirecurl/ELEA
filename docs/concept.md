@@ -1145,9 +1145,9 @@ app too.
 - **One definition** says what can be done with photos, in which order and with which key. The menu of a tile, that of
   the photo in the viewer, the "…" of the viewer and of the selection bar and the buttons beside them are all made from
   it. What makes no sense for the photos is left out; what the user may not do says why.
-- **Groups:** open; favourite and album; edit and correct; ways to look at it; archive, library and download; trash,
-  last and apart. What is needed less often lies one level down. Only what is used all the time is a button as well:
-  in the viewer favourite, edit, album, trash and info, and the text of a photo that has some.
+- **Groups:** open; favourite and album; edit and correct; ways to look at it; archive, hiding, library and download;
+  trash, last and apart. What is needed less often lies one level down. Only what is used all the time is a button as
+  well: in the viewer favourite, edit, album, trash and info, and the text of a photo that has some.
 - **The same by every way:** a right click, a long press, the menu key or Shift+F10 and "…" open the same entries.
   Nothing is behind a right click or a key alone. In fields and over selected text the menu of the browser stays.
 - **Where there is a menu:** albums, in their list, in the sidebar and on their page, and the heading over them there;

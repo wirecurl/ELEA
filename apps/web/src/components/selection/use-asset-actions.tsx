@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
 import { ContentDialog } from '@/components/corrections/content-dialog'
 import { LocationDialog } from '@/components/corrections/location-dialog'
+import { HideDialog } from '@/components/hidden/hide-dialog'
 import { PhotoEditor } from '@/components/photo-edit/photo-editor'
 import { StyleDialog } from '@/components/photo-edit/style-dialog'
 import { useCopyColour } from '@/components/photo-edit/use-copy-colour'
@@ -38,9 +39,9 @@ const BLOCKS: Record<MoveBlock, () => string> = {
 const idsOf = (assets: readonly { id: string }[]) => assets.map((asset) => asset.id)
 
 /**
- * Favourite, add to an album, archive, correct, move between the libraries and trash, for one asset or a selection, with the
- * dialogs that ask first; `dialogs` must stay rendered while they are open. `onDone` follows a change that may take
- * the assets out of where they are shown.
+ * Favourite, add to an album, archive, hide, correct, move between the libraries and trash, for one asset or a
+ * selection, with the dialogs that ask first; `dialogs` must stay rendered while they are open. `onDone` follows a
+ * change that may take the assets out of where they are shown.
  *
  * With `stacks`, an asset that stands for a stack in that timeline is archived, corrected, moved and trashed with every
  * asset of the stack the timeline shows, so the stack goes as one; favourites, albums and edits take only the asset
@@ -65,6 +66,7 @@ export function useAssetActions({
   const [album, setAlbum] = useState<{ open: boolean; create: boolean }>({ open: false, create: false })
   // The assets the trash dialog asks about, kept while it is open even if a live update takes them from the view.
   const [trash, setTrash] = useState<{ open: boolean; assets: readonly ActionAsset[] }>({ open: false, assets: [] })
+  const [hiding, setHiding] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
   const [captureTime, setCaptureTime] = useState<{ open: boolean; assets: readonly Dated[] }>({
     open: false,
     assets: [],
@@ -160,6 +162,10 @@ export function useAssetActions({
         if (failed.length === 0) onDone('archived')
       })
     },
+    /** The server hides stacks as a whole by itself. */
+    askHide: () => {
+      if (count > 0) setHiding({ open: true, ids })
+    },
     /** Asks for the album to add to, or with `create` for the name of a new one. */
     askAlbum: (create = false) => setAlbum({ open: true, create }),
     addToAlbum: async (target: Album) => {
@@ -232,6 +238,12 @@ export function useAssetActions({
           onOpenChange={(open) => setAlbum((current) => ({ ...current, open }))}
           assetIds={ids}
           onAdded={() => onDone('added')}
+        />
+        <HideDialog
+          open={hiding.open}
+          onOpenChange={(open) => setHiding((current) => ({ ...current, open }))}
+          ids={hiding.ids}
+          onHidden={() => onDone('hidden')}
         />
         <CaptureTimeDialog
           open={captureTime.open}

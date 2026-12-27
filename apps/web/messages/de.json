@@ -3400,7 +3400,60 @@
     }
   ],
   "nav_hidden": "Ausgeblendet",
+  "action_hide": "Ausblenden",
   "action_unhide": "Wieder einblenden",
+  "hide_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt ausblenden?",
+        "category=*": "{shown} Objekte ausblenden?"
+      }
+    }
+  ],
+  "hide_description": "Das siehst du dann nur noch unter „Ausgeblendet“, wenn du bestätigst, dass du es bist. Es schützt dich vor Leuten, die dein offenes Gerät in der Hand haben; verschlüsselt wird nichts.",
+  "hide_along": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Mit dem Rest des Stapels kommt {shown} weiteres Objekt mit.",
+        "category=*": "Mit dem Rest der Stapel kommen {shown} weitere Objekte mit."
+      }
+    }
+  ],
+  "hide_shared": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt liegt in der geteilten Mediathek. Die anderen sehen es weiterhin.",
+        "category=*": "{shown} Objekte liegen in der geteilten Mediathek. Die anderen sehen sie weiterhin."
+      }
+    }
+  ],
+  "hide_leaving": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt verschwindet auch für andere, die es durch dich in einem Album oder über einen Link sehen.",
+        "category=*": "{shown} Objekte verschwinden auch für andere, die sie durch dich in einem Album oder über einen Link sehen."
+      }
+    }
+  ],
+  "hide_move": "In meine Mediathek verschieben und ausblenden",
+  "hide_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt ausgeblendet.",
+        "category=*": "{shown} Objekte ausgeblendet."
+      }
+    }
+  ],
   "unhide_done": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
