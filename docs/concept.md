@@ -1464,6 +1464,8 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   paints instead. Two still move and zoom, and a second one within 300 ms takes back the shape or the stroke. The area
   shows in red while a shape, a stroke or the brightness range changes, and on demand. A screen reader finds each handle
   and moves it with actions.
+- **The tabs** stand close together on a narrow phone, and without the name of the open one where it has no room; none is
+  smaller than 48 dp. Below 360 dp they scroll, with the open one always in sight.
 - **Enlarged, the photo is sharp:** the editor works on the preview with 2048 pixels, about 11 MB. Once the screen would
   show more, the part in sight and half as much again around it is read from the file on the phone or the server's
   original, in no more pixels than the screen needs and at most 32 MB or a 256th of the phone's memory. Tables and maps

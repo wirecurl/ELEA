@@ -11,6 +11,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/** How large icons are where nothing else is said. */
+internal val IconSize = 22.dp
+
 /** One of the `lucide_…` drawables, which `scripts/lucide.mjs` makes. */
 @Composable
 fun EleaIcon(
@@ -18,7 +21,7 @@ fun EleaIcon(
     /** Null when a text beside the icon says the same. */
     description: String?,
     modifier: Modifier = Modifier,
-    size: Dp = 22.dp,
+    size: Dp = IconSize,
     tint: Color = LocalContentColor.current,
 ) {
     Icon(painterResource(icon), description, modifier.size(size), tint)

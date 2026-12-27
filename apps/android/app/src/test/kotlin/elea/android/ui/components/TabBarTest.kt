@@ -1,5 +1,6 @@
 package elea.android.ui.components
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -33,4 +34,14 @@ class TabBarTest {
 
     @Test
     fun `finds nothing without tabs`() = assertNull(nearest(10f, emptyList()))
+
+    @Test
+    fun `tabs give up their names and gaps before they get smaller, and then scroll`() {
+        assertEquals("seven on a phone that is 412 wide", TabRoom.TIGHT, tabRoomIn(396.dp, 7))
+        assertEquals("and on one of 360", TabRoom.TIGHT, tabRoomIn(344.dp, 7))
+        assertEquals(TabRoom.NONE, tabRoomIn(343.dp, 7))
+        assertEquals(TabRoom.AMPLE, tabRoomIn(500.dp, 7))
+        assertEquals("those of the app on one of 360", TabRoom.AMPLE, tabRoomIn(336.dp, 4))
+        assertEquals(356.dp, railHeightOf(7))
+    }
 }
