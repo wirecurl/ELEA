@@ -320,7 +320,8 @@ pub(super) async fn original(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, media_type(mime_type.as_deref()));
     headers.insert(header::CONTENT_DISPOSITION, content_disposition(filename.as_deref())?);
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+    // The file never changes, but the user may stop seeing it, so what a client kept is asked about each time.
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     // An original opened in the browser must not run as a page of this origin, whatever it holds.
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
@@ -1043,12 +1044,19 @@ pub(crate) mod tests {
             headers[header::CONTENT_DISPOSITION],
             "inline; filename=\"Ferien _S_d_.heic\"; filename*=UTF-8''Ferien%20%22S%C3%BCd%22.heic"
         );
-        assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+        assert_eq!(headers[header::CACHE_CONTROL], "private, no-cache");
         assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         assert_eq!(headers[header::CONTENT_SECURITY_POLICY], "default-src 'none'; sandbox");
         assert_eq!((part.status, &part.body[..]), (StatusCode::PARTIAL_CONTENT, &b"bytes"[..]));
         assert_eq!(part.headers[header::CONTENT_RANGE], "bytes 9-13/14");
         assert_eq!(outside.status, StatusCode::RANGE_NOT_SATISFIABLE);
+
+        let kept = headers[header::LAST_MODIFIED].to_str().expect("a date");
+        let ask_again =
+            || app.send(request(Method::GET, &uri).session(&anna).header(header::IF_MODIFIED_SINCE, kept).empty());
+        assert_eq!(ask_again().await.status, StatusCode::NOT_MODIFIED);
+        app.sql("INSERT INTO hidden_assets SELECT user_id, ?1, 'c', 1, 1 FROM sessions", [id.to_string()]).await;
+        assert_eq!(ask_again().await.status, StatusCode::NOT_FOUND, "what was kept is not shown any more");
     }
 
     #[tokio::test]
