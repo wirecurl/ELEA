@@ -183,6 +183,7 @@
     <string name="keyword_add">Schlagwort hinzufügen</string>
     <string name="keyword_create">„%1$s“ hinzufügen</string>
     <string name="keyword_remove">„%1$s“ entfernen</string>
+    <string name="rating_clear">Abwählen</string>
     <plurals name="rating_stars">
         <item quantity="one">%1$s Stern</item>
         <item quantity="other">%1$s Sterne</item>

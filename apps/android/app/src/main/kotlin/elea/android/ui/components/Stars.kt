@@ -10,9 +10,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -44,16 +46,19 @@ internal fun StarPicker(
     labels: Labels,
     onChoose: (Int?) -> Unit,
 ) = Row(Modifier.selectableGroup()) {
+    val clear = stringResource(R.string.rating_clear)
     PhotoLabels.STARS.forEach { star ->
         val name = labels.count(R.plurals.rating_stars, star)
         val isLit = stars != null && star <= stars
+        val isChosen = star == stars
         val colors = MaterialTheme.colorScheme
         Named(name) {
             IconButton(
-                { onChoose(star.takeUnless { it == stars }) },
+                { onChoose(star.takeUnless { isChosen }) },
                 Modifier.semantics {
-                    role = Role.RadioButton
-                    selected = star == stars
+                    selected = isChosen
+                    // For a screen reader there is no second tap on a radio button that is chosen.
+                    if (isChosen) onClick(clear, action = null) else role = Role.RadioButton
                 },
                 colors =
                     IconButtonDefaults.iconButtonColors(
