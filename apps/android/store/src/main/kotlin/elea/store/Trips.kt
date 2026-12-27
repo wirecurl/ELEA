@@ -109,13 +109,15 @@ internal fun ofTrip(alias: String): String =
 internal const val TRIP_SPAN =
     "(SELECT min(first) FROM trip_parts WHERE trip_id = ?6) AND (SELECT max(last) FROM trip_parts WHERE trip_id = ?6)"
 
-/** Keeps the trips the server [told] of, the latest first; says whether that is news. */
+/** Keeps the trips the server [told] sync number [sync], the latest first; says whether that is news. */
 internal fun keepTrips(
     connection: SQLiteConnection,
     told: List<ToldTrip>,
+    sync: Long,
 ): Boolean {
+    val letGo = ToldList.TRIPS.letGo(connection, sync)
     val list = JSON.encodeToString(told)
-    if (connection.query("SELECT list FROM trips") { it.getText(0) }.firstOrNull() == list) return false
+    if (connection.query("SELECT list FROM trips") { it.getText(0) }.firstOrNull() == list) return letGo
     connection.run("DELETE FROM trips")
     connection.run("DELETE FROM trip_parts")
     connection.run("INSERT INTO trips (list) VALUES (?)", list)

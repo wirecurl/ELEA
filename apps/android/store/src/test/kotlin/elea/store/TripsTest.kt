@@ -60,8 +60,10 @@ class TripsTest {
         contributor: String = ME,
     ) = """{"contributorId":"$contributor","from":"$from","to":"$to"}"""
 
-    private fun tell(vararg trips: String) =
-        database.write { keepTrips(it, LENIENT.decodeFromString<List<ToldTrip>>("${trips.toList()}")) }
+    private fun tell(vararg trips: String): Boolean {
+        val told = LENIENT.decodeFromString<List<ToldTrip>>("${trips.toList()}")
+        return database.write { keepTrips(it, told, changes.beginSync()) }
+    }
 
     private fun trips(scope: Scope = Scope.ALL) = database.scan { readTrips(it, scope) }
 

@@ -185,13 +185,15 @@ public sealed class Pinned {
     }
 }
 
-/** Keeps what the server says is pinned, null when it knows no pins; says whether that is news. */
+/** Keeps what the server told sync number [sync] is pinned, null when it knows no pins; says whether that is news. */
 internal fun keepPins(
     connection: SQLiteConnection,
     told: JsonArray?,
+    sync: Long,
 ): Boolean {
+    val letGo = ToldList.PINS.letGo(connection, sync)
     val list = told?.toString()
-    if (connection.query("SELECT list FROM pins") { it.getText(0) }.firstOrNull() == list) return false
+    if (connection.query("SELECT list FROM pins") { it.getText(0) }.firstOrNull() == list) return letGo
     connection.run("DELETE FROM pins")
     if (list != null) connection.run("INSERT INTO pins (list) VALUES (?)", list)
     return true

@@ -54,7 +54,10 @@ class PinsTest {
 
     private fun told(vararg pins: Pin) = told(pins.joinToString(",", "[", "]") { it.json.toString() })
 
-    private fun told(list: String) = database.write { keepPins(it, Json.parseToJsonElement(list).jsonArray) }
+    private fun told(list: String): Boolean {
+        val pins = Json.parseToJsonElement(list).jsonArray
+        return database.write { keepPins(it, pins, changes.beginSync()) }
+    }
 
     private fun shown() = database.look(::readPins)
 
@@ -85,7 +88,7 @@ class PinsTest {
         assertTrue(told())
         assertFalse("the same is no news", told())
         assertEquals(emptyList<Pin>(), shown())
-        assertTrue("gone with an older server", database.write { keepPins(it, null) })
+        assertTrue("gone with an older server", database.write { keepPins(it, null, changes.beginSync()) })
         assertNull(shown())
     }
 
@@ -167,6 +170,9 @@ class LibraryPinsTest {
     @Volatile
     private var isDown = false
 
+    /** What the server has only an error for, by its path. */
+    private val failing = ConcurrentHashMap.newKeySet<String>()
+
     @Before
     fun start() {
         server.dispatcher =
@@ -174,6 +180,7 @@ class LibraryPinsTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     if (isDown) return MockResponse.Builder().code(503).build()
                     val path = request.url.encodedPath
+                    if (path in failing) return MockResponse.Builder().code(500).build()
                     if (path == "/api/commands") {
                         sent += Json.parseToJsonElement(checkNotNull(request.body).utf8()).jsonObject
                     }
@@ -319,6 +326,33 @@ class LibraryPinsTest {
             assertEquals(listOf(Raw, Trip), library.pins.first { it?.size == 2 })
             library.status.first { it.waiting == 0 }
             assertEquals(json(Trip), sent.single().getValue("command"))
+        }
+    }
+
+    @Test
+    fun `changes of pins and trips show until the lists that tell of them come`() {
+        told(Raw)
+        val part = """{"contributorId":"$ME","from":"2024-05-01T00:00:00","to":"2024-05-02T00:00:00"}"""
+        answers["/api/trips"] = """[{"id":"${Holiday.id}","name":"Alps","hidden":false,"parts":[$part]}]"""
+        test { library ->
+            suspend fun shown() = library.pins.first() to library.trips(Scope.ALL).first().map { it.name }
+            library.refresh()
+            val told = listOf(Raw) to listOf("Alps")
+            assertEquals(told, shown())
+
+            failing += listOf("/api/pins", "/api/trips")
+            library.change(PinChange.Add(Mia))
+            library.change(TripChange.Rename(Holiday.id, "By the sea"))
+            library.status.first { it.waiting == 0 }
+            repeat(2) {
+                library.refresh()
+                assertNull(library.status.value.problem)
+                assertEquals(listOf(Raw, Mia) to listOf("By the sea"), shown())
+            }
+
+            failing.clear()
+            library.refresh()
+            assertEquals("the server has the last word", told, shown())
         }
     }
 

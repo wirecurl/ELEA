@@ -366,7 +366,7 @@ internal class Changes(
         database.write { it.execSQL("UPDATE changes SET sent_before_sync = 1 WHERE sent_before_sync IS NOT NULL") }
     }
 
-    /** Numbers a sync that begins now; it brings every change the server took before. */
+    /** Numbers a sync or a reading of an album that begins now; it brings every change the server took before. */
     @Synchronized
     fun beginSync(): Long = ++syncs
 
@@ -892,17 +892,67 @@ private fun dropRefused(
     changes: List<Long>,
 ) = drop(connection, changes + undosOf(connection, changes))
 
-/** Drops the changes that sync number [sync] has brought; says what they set. */
+/**
+ * What the server tells in a list of its own beside the sync, with the [condition] for a queued change to be about that.
+ * Such a change shows on top until the list comes, however often a sync ends without it.
+ */
+internal enum class ToldList(
+    val condition: String,
+) {
+    /** Of the albums it brings, the sync tells itself what they are called and whether they are there. */
+    ALBUMS(
+        """
+        (field = '${Field.ALBUM_COVER.text}' OR field IN ('${Field.ALBUM.text}', '${Field.ALBUM_NAME.text}')
+            AND album_id IN (
+                SELECT l.id FROM online_albums l
+                WHERE (l.role <> 'owner' OR l.smart = 1) AND l.id NOT IN (SELECT id FROM albums)))
+        """,
+    ),
+    PINS("field IN ('${Field.PIN.text}', '${Field.PIN_MOVE.text}')"),
+    TRIPS("field IN ('${Field.TRIP_NAME.text}', '${Field.TRIP_HIDDEN.text}')"),
+    ;
+
+    /**
+     * Drops the changes about it that the server had when sync number [sync] began, which now brings the list. To be
+     * called before that is kept. Says whether there were any.
+     */
+    fun letGo(
+        connection: SQLiteConnection,
+        sync: Long,
+    ): Boolean =
+        connection
+            .query("DELETE FROM changes WHERE sent_before_sync <= ? AND $condition RETURNING 1", sync) {}
+            .isNotEmpty()
+}
+
+/**
+ * Drops the changes that sync number [sync] has brought, but for those a [ToldList] tells of; says what they set. What
+ * is in an album beyond the sync comes with [readings] of it alone, which have the number of the last one by its id.
+ */
 internal fun forgetSent(
     connection: SQLiteConnection,
     sync: Long,
+    readings: Map<String, Long>,
 ): List<Field> {
+    class Sent(
+        val id: Long,
+        val field: Field,
+        val album: String?,
+        val beforeSync: Long,
+    )
+    val lists = ToldList.entries.joinToString(" OR ") { it.condition }
+    val sent =
+        connection.query(
+            "SELECT id, field, album_id, sent_before_sync FROM changes WHERE sent_before_sync <= ? AND NOT ($lists)",
+            sync,
+        ) { Sent(it.getLong(0), fieldOf(it.getText(1)), it.textOrNull(2), it.getLong(3)) }
     val brought =
-        connection.query("SELECT id, field FROM changes WHERE sent_before_sync <= ?", sync) {
-            it.getLong(0) to fieldOf(it.getText(1))
+        sent.filter {
+            it.field != Field.ALBUM_ENTRY || it.album == null || it.beforeSync <= (readings[it.album] ?: 0) ||
+                !isBeyondSync(connection, it.album)
         }
-    drop(connection, brought.map { it.first })
-    return brought.map { it.second }
+    drop(connection, brought.map { it.id })
+    return brought.map { it.field }
 }
 
 private fun fieldOf(text: String) = Field.entries.first { it.text == text }

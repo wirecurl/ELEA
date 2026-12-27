@@ -136,6 +136,9 @@ public class Library private constructor(
     /** One for each album, so that what is in it is read once at a time. */
     private val readings = ConcurrentHashMap<String, Mutex>()
 
+    /** By album, the number of the last reading that brought all of what is in it. */
+    private val readAs = ConcurrentHashMap<String, Long>()
+
     /** The albums that are open, which [reading] keeps up to date. */
     private val openAlbums = ConcurrentHashMap.newKeySet<String>()
 
@@ -1440,9 +1443,9 @@ public class Library private constructor(
                         launch { guests.count() }
                         household.inbox.fetch()
                     }
-                fetchAlbums()
-                fetchTrips()
-                fetchPins()
+                fetchAlbums(sync)
+                fetchTrips(sync)
+                fetchPins(sync)
                 pull(sync)
                 told?.let(household.inbox::keep)
                 mutableStatus.update { it.copy(complete = true, problem = null) }
@@ -1498,7 +1501,7 @@ public class Library private constructor(
                 }
             // Most syncs bring nothing, and a large timeline is not read again for that.
             withContext(Dispatchers.IO) {
-                val changed = mirror.apply(page, sync)
+                val changed = mirror.apply(page, sync, readAs)
                 if (changed.removedFaces) pictures.note(Pictured.FACES)
                 if (changed.removedAssets) pictures.note(Pictured.OWN)
                 pictures.dropGone()
@@ -1524,26 +1527,27 @@ public class Library private constructor(
      * Fetches the list of albums, and what is in those the user changed, before the sync that lets go of the changes on
      * top.
      */
-    private suspend fun fetchAlbums() =
+    private suspend fun fetchAlbums(sync: Long) {
         beside {
             val told = api.get<List<ToldAlbum>>("api/albums")
-            withContext(Dispatchers.IO) { settle(database.write { keepAlbums(it, told, userId) }) }
-            withContext(Dispatchers.IO) { database.look(::albumsWithSentEntries) }.forEach { read(it) }
+            withContext(Dispatchers.IO) { settle(database.write { keepAlbums(it, told, userId, sync) }) }
         }
+        withContext(Dispatchers.IO) { database.look(::albumsWithSentEntries) }.forEach { beside { read(it) } }
+    }
 
     /** Fetches the pins, which one server knows and an older one does not, before the sync lets go of the changes on top. */
-    private suspend fun fetchPins() =
+    private suspend fun fetchPins(sync: Long) =
         beside {
             val told = unlessMissing { api.get<JsonArray>("api/pins") }
-            val isNews = withContext(Dispatchers.IO) { database.write { keepPins(it, told) } }
+            val isNews = withContext(Dispatchers.IO) { database.write { keepPins(it, told, sync) } }
             if (isNews) revision.update { it + 1 }
         }
 
     /** Fetches the trips, as [fetchPins] does the pins. */
-    private suspend fun fetchTrips() =
+    private suspend fun fetchTrips(sync: Long) =
         beside {
             val told = unlessMissing { api.get<List<ToldTrip>>("api/trips", mapOf("scope" to Scope.ALL.key)) }
-            val isNews = withContext(Dispatchers.IO) { database.write { keepTrips(it, told.orEmpty()) } }
+            val isNews = withContext(Dispatchers.IO) { database.write { keepTrips(it, told.orEmpty(), sync) } }
             if (isNews) revision.update { it + 1 }
         }
 
@@ -1615,6 +1619,7 @@ public class Library private constructor(
         withContext(Dispatchers.IO) {
             readings.computeIfAbsent(album) { Mutex() }.withLock {
                 val reading = database.look { beginReading(it, album, userId) } ?: return@withLock
+                val number = changes.beginSync()
                 var offset = 0
                 while (true) {
                     val page = entriesOf(album, offset) ?: return@withLock
@@ -1623,6 +1628,7 @@ public class Library private constructor(
                     if (!page.hasMore || page.items.isEmpty()) break
                 }
                 settle(database.write { reading.finish(it, System.currentTimeMillis()) })
+                readAs[album] = number
             }
         }
 

@@ -164,12 +164,14 @@ internal data class Kept(
     val removed: Boolean,
 )
 
-/** Replaces the list of albums by [told]. What is in an album that is no longer there goes with it. */
+/** Replaces the list of albums by the one sync number [sync] was [told]. What is in an album that is gone goes with it. */
 internal fun keepAlbums(
     connection: SQLiteConnection,
     told: List<ToldAlbum>,
     userId: String,
+    sync: Long,
 ): Kept {
+    val letGo = ToldList.ALBUMS.letGo(connection, sync)
     val ids = jsonOf(told.map { it.id })
     connection.run("DELETE FROM online_albums WHERE id NOT IN (SELECT value FROM json_each(?))", ids)
     val removed = changed(connection)
@@ -213,7 +215,7 @@ internal fun keepAlbums(
         }
     val left = droppedWithTheLast(connection)
     if (changed) keepCovers(connection)
-    return Kept(changed || left, removed || left || (changed && droppedCovers(connection)))
+    return Kept(changed || left || letGo, removed || left || (changed && droppedCovers(connection)))
 }
 
 /** Forgets what others added to an album in which nobody is left who could have, so the sync brings all of it again. */

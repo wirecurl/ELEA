@@ -51,11 +51,13 @@ internal class Mirror(
 
     /**
      * Applies a page of sync number [sync] in one transaction: what disappeared, then its rows with the queued changes
-     * on top, then its cursor. After the last page, changes the server had when the sync began are no longer needed.
+     * on top, then its cursor. After the last page, changes the server had when the sync began are no longer needed as
+     * far as it or the [readings] of albums, by their ids, brought them.
      */
     fun apply(
         page: SyncPage,
         sync: Long,
+        readings: Map<String, Long> = emptyMap(),
     ): Changed =
         database.write { connection ->
             val (generation, trashDays) =
@@ -75,7 +77,7 @@ internal class Mirror(
             }
             val removed = !page.hasMore && finish(connection)
             if (removed || page.tombstones.isNotEmpty()) findAssets(connection)
-            val settled = if (page.hasMore) emptyList() else forgetSent(connection, sync)
+            val settled = if (page.hasMore) emptyList() else forgetSent(connection, sync, readings)
             if (removed || page.libraries.isNotEmpty() || page.tombstones.any { it.kind == "library" }) {
                 applyMoves(connection)
             }

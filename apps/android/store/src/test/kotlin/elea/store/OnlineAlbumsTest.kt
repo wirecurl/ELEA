@@ -684,6 +684,71 @@ class OnlineAlbumsTest {
     }
 
     @Test
+    fun `a new name and cover show until the list that tells of them comes`() =
+        test { library ->
+            sync(assets = listOf(asset(1)))
+            val list = told(9, name = "Lake", count = 2, role = "owner", smart = true, cover = 1, coverInLibrary = true)
+            albums(list)
+            entries(ownItem(1), seenItem(2))
+            library.refresh()
+            library.open()
+            val (own, theirs) = library.key(1) to library.shown().keys.single { it >= ALBUM_KEYS }
+
+            suspend fun shown() = library.album()?.let { Triple(it.name, it.cover?.key, it.isCoverChosen) }
+            answers["GET /api/albums"] = { answer(500, "") }
+            library.change(listOf(AlbumChange.Rename(album, "Sea"), AlbumChange.Cover(album, theirs)))
+            library.status.first { it.waiting == 0 }
+            repeat(2) {
+                library.refresh()
+                assertNull(library.status.value.problem)
+                assertEquals(Triple("Sea", theirs, true), shown())
+            }
+            albums(list)
+            library.refresh()
+            assertEquals("the server has the last word", Triple("Lake", own, false), shown())
+
+            answers["GET /api/albums"] = { answer(500, "") }
+            library.change(listOf(AlbumChange.Delete(album)))
+            library.status.first { it.waiting == 0 }
+            library.refresh()
+            assertNull(library.album())
+            albums(list)
+            library.refresh()
+            assertNotNull(library.album())
+        }
+
+    @Test
+    fun `what was put into an album or taken out shows until the album can be read`() =
+        test { library ->
+            sync(assets = listOf(asset(1)))
+            albums(told(9, count = 1, role = "contributor"), told(10, count = 1, role = "contributor"))
+            entries(seenItem(2, canRemove = true))
+            entries(seenItem(3), album = 10)
+            library.refresh()
+            library.open()
+            library.open(id(10))
+            val (own, theirs) = library.key(1) to library.shown().key(0)
+            val other = TimelineView.Album(id(10))
+            val before = library.shown(other).keys.toList()
+
+            answers["GET /api/albums/$album/assets"] = { answer(500, "") }
+            library.change(listOf(AlbumChange.Add(album, longArrayOf(own))))
+            library.change(listOf(AlbumChange.Remove(album, longArrayOf(theirs))))
+            library.change(listOf(AlbumChange.Add(id(10), longArrayOf(own))))
+            library.status.first { it.waiting == 0 }
+            repeat(2) {
+                library.refresh()
+                assertNull(library.status.value.problem)
+                assertEquals(listOf(own), library.shown().keys.toList())
+            }
+            assertEquals("the other one was read, without it", before, library.shown(other).keys.toList())
+
+            entries(seenItem(2, canRemove = true))
+            library.refresh()
+            assertEquals("the server has the last word", listOf(theirs), library.shown().keys.toList())
+        }
+
+    @Test
     fun `an album that cannot be read says so and is asked for again after the next sync`() =
         test { library ->
             albums(told(9, count = 1))
