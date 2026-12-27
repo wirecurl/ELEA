@@ -3,6 +3,7 @@ use elea_protocol::ResourceRole;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
+use super::sight::in_library_of;
 use super::uuid;
 use crate::storage::Sha256;
 
@@ -161,38 +162,45 @@ pub fn has_role(conn: &Connection, asset: Uuid, role: ResourceRole) -> rusqlite:
 /// An asset in one of `user`'s libraries that has these bytes, preferring what the user contributed, then the oldest.
 pub fn asset_with_blob(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row(
-        "SELECT a.id FROM resources r JOIN assets a ON a.id = r.asset_id \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         WHERE r.blob_sha256 = ?2 ORDER BY a.contributor_id = ?1 DESC, a.id LIMIT 1",
+        concat!(
+            "SELECT a.id FROM resources r JOIN assets a ON a.id = r.asset_id ",
+            in_library_of!("a.library_id", "?1"),
+            " WHERE r.blob_sha256 = ?2 ORDER BY a.contributor_id = ?1 DESC, a.id LIMIT 1",
+        ),
         (user.to_string(), sha256.to_string()),
         |row| uuid(row, 0),
     )
     .optional()
 }
 
-/// The size of these bytes when an asset `user` sees has them, in the trash or not, and the scrub found nothing wrong
-/// with them.
+/// The size of these bytes when an asset in a library of `user` has them, in the trash or not, and the scrub found
+/// nothing wrong with them.
 pub fn known_size(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result<Option<u64>> {
     conn.query_row(
-        "SELECT b.size FROM blobs b WHERE b.sha256 = ?2 \
-         AND EXISTS (SELECT 1 FROM resources r JOIN assets a ON a.id = r.asset_id \
-           JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 WHERE r.blob_sha256 = b.sha256) \
-         AND NOT EXISTS (SELECT 1 FROM blob_checks c WHERE c.sha256 = b.sha256 AND c.problem IS NOT NULL)",
+        concat!(
+            "SELECT b.size FROM blobs b WHERE b.sha256 = ?2 \
+             AND EXISTS (SELECT 1 FROM resources r JOIN assets a ON a.id = r.asset_id ",
+            in_library_of!("a.library_id", "?1"),
+            " WHERE r.blob_sha256 = b.sha256) \
+             AND NOT EXISTS (SELECT 1 FROM blob_checks c WHERE c.sha256 = b.sha256 AND c.problem IS NOT NULL)",
+        ),
         (user.to_string(), sha256.to_string()),
         |row| super::unsigned(0, row.get(0)?),
     )
     .optional()
 }
 
-/// The size of these bytes when an asset `user` sees outside the trash has them as a file and the scrub found nothing
-/// wrong with them.
+/// The size of these bytes when an asset in a library of `user`, outside the trash, has them as a file and the scrub
+/// found nothing wrong with them.
 pub fn kept_size(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result<Option<u64>> {
     conn.query_row(
-        "SELECT b.size FROM blobs b WHERE b.sha256 = ?2 \
-         AND EXISTS (SELECT 1 FROM resources r JOIN assets a ON a.id = r.asset_id \
-           JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-           WHERE r.blob_sha256 = b.sha256 AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL) \
-         AND NOT EXISTS (SELECT 1 FROM blob_checks c WHERE c.sha256 = b.sha256 AND c.problem IS NOT NULL)",
+        concat!(
+            "SELECT b.size FROM blobs b WHERE b.sha256 = ?2 \
+             AND EXISTS (SELECT 1 FROM resources r JOIN assets a ON a.id = r.asset_id ",
+            in_library_of!("a.library_id", "?1"),
+            " WHERE r.blob_sha256 = b.sha256 AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL) \
+             AND NOT EXISTS (SELECT 1 FROM blob_checks c WHERE c.sha256 = b.sha256 AND c.problem IS NOT NULL)",
+        ),
         (user.to_string(), sha256.to_string()),
         |row| super::unsigned(0, row.get(0)?),
     )
@@ -206,10 +214,11 @@ pub fn camera_pair_candidates(conn: &Connection, user: Uuid, media: &MediaFacts)
     let (Some(model), Some(capture)) = (&media.camera_model, media.capture) else {
         return Ok(Vec::new());
     };
-    let mut statement = conn.prepare(
-        "SELECT DISTINCT a.id, r.image_number, r.image_unique_id FROM resources r \
-         JOIN assets a ON a.id = r.asset_id JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         WHERE a.contributor_id = ?1 AND a.guest_name IS NULL AND r.kind = 'image' AND r.role IN ('photo', 'alternate_photo') \
+    let mut statement = conn.prepare(concat!(
+        "SELECT DISTINCT a.id, r.image_number, r.image_unique_id FROM resources r JOIN assets a ON a.id = r.asset_id ",
+        in_library_of!("a.library_id", "?1"),
+        " WHERE a.contributor_id = ?1 AND a.guest_name IS NULL AND r.kind = 'image' \
+         AND r.role IN ('photo', 'alternate_photo') \
          AND r.camera_raw != ?2 AND r.captured_local = ?3 AND r.captured_nanos = ?4 \
          AND r.camera_model = ?5 AND r.camera_make IS ?6 \
          AND (r.camera_serial IS NULL OR ?7 IS NULL OR r.camera_serial = ?7) \
@@ -217,7 +226,7 @@ pub fn camera_pair_candidates(conn: &Connection, user: Uuid, media: &MediaFacts)
          AND (r.image_unique_id IS NULL OR ?9 IS NULL OR r.image_unique_id = ?9) \
          AND NOT EXISTS (SELECT 1 FROM resources o WHERE o.asset_id = a.id \
            AND o.role IN ('photo', 'alternate_photo') AND o.camera_raw = ?2)",
-    )?;
+    ))?;
     let rows = statement.query_map(
         rusqlite::params![
             user.to_string(),
@@ -254,14 +263,14 @@ pub fn live_photo_candidates(
     content_id: &str,
     kind: MediaKind,
 ) -> rusqlite::Result<Vec<Uuid>> {
-    let mut statement = conn.prepare(
-        "SELECT DISTINCT a.id FROM resources r JOIN assets a ON a.id = r.asset_id \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         WHERE a.contributor_id = ?1 AND a.guest_name IS NULL AND r.content_id = ?2 AND r.kind != ?3 \
+    let mut statement = conn.prepare(concat!(
+        "SELECT DISTINCT a.id FROM resources r JOIN assets a ON a.id = r.asset_id ",
+        in_library_of!("a.library_id", "?1"),
+        " WHERE a.contributor_id = ?1 AND a.guest_name IS NULL AND r.content_id = ?2 AND r.kind != ?3 \
          AND r.role IN ('photo', 'video', 'paired_video') \
          AND NOT EXISTS (SELECT 1 FROM resources o WHERE o.asset_id = a.id AND o.kind = ?3 \
            AND o.role IN ('photo', 'video', 'paired_video'))",
-    )?;
+    ))?;
     statement.query_map((user.to_string(), content_id, kind_name(kind)), |row| uuid(row, 0))?.collect()
 }
 

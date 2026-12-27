@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::assets::optional_uuid;
 use super::imports::{parsed, size};
+use super::sight::in_library_of;
 use super::{unsigned, uuid};
 use crate::imports::folders::Purpose;
 use crate::imports::is_takeout;
@@ -393,11 +394,11 @@ pub fn recognise(conn: &Connection, import: Uuid, user: Uuid, after: i64, limit:
 
 pub fn known(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Result<Option<Known>> {
     let found = conn
-        .prepare(
-            "SELECT a.id, a.trashed_at IS NOT NULL FROM resources r JOIN assets a ON a.id = r.asset_id \
-             JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-             WHERE r.blob_sha256 = ?2 ORDER BY a.trashed_at IS NOT NULL LIMIT 1",
-        )?
+        .prepare(concat!(
+            "SELECT a.id, a.trashed_at IS NOT NULL FROM resources r JOIN assets a ON a.id = r.asset_id ",
+            in_library_of!("a.library_id", "?1"),
+            " WHERE r.blob_sha256 = ?2 ORDER BY a.trashed_at IS NOT NULL LIMIT 1",
+        ))?
         .query_row((user.to_string(), sha256), |row| Ok((uuid(row, 0)?, row.get(1)?)))
         .optional()?;
     match found {

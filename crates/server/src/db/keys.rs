@@ -2,6 +2,7 @@ use elea_protocol::{AssetKey, AssetKeyKind};
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
+use super::sight::in_library_of;
 use super::uuid;
 
 /// Another name an asset is known by.
@@ -59,12 +60,14 @@ pub fn has_any(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
     })
 }
 
-/// The asset a key names, and whether `user` may see it.
+/// The asset a key names, and whether it is in a library of `user`.
 pub fn find(conn: &Connection, user: Uuid, key: &Key) -> rusqlite::Result<Option<(Uuid, bool)>> {
     conn.query_row(
-        "SELECT k.asset_id, EXISTS (SELECT 1 FROM assets a JOIN library_members m ON m.library_id = a.library_id \
-           WHERE a.id = k.asset_id AND m.user_id = ?4) \
-         FROM asset_keys k WHERE k.kind = ?1 AND k.scope = ?2 AND k.key = ?3",
+        concat!(
+            "SELECT k.asset_id, EXISTS (SELECT 1 FROM assets a ",
+            in_library_of!("a.library_id", "?4"),
+            " WHERE a.id = k.asset_id) FROM asset_keys k WHERE k.kind = ?1 AND k.scope = ?2 AND k.key = ?3",
+        ),
         (key.kind.name(), &key.scope, &key.value, user.to_string()),
         |row| Ok((uuid(row, 0)?, row.get(1)?)),
     )
