@@ -618,6 +618,12 @@ async fn the_album_gives_its_photos_and_no_other() {
                 assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
             }
         }
+        for media in ["thumbnail", "preview", "video?codecs=h264", "original"] {
+            let uri = format!("/api/albums/{}/assets/{}/{media}", Uuid::now_v7(), house.inside);
+            let response = house.ben(Method::GET, &uri, None).await;
+            let refused = (response.status, response.error());
+            assert_eq!(refused, (StatusCode::NOT_FOUND, "asset_not_found".to_owned()), "no such album: {media}");
+        }
         let links = house.ben(Method::GET, &format!("/api/albums/{}/links", house.album), None).await;
         assert_eq!((links.status, links.error()), (StatusCode::FORBIDDEN, "album_forbidden".to_owned()));
     }

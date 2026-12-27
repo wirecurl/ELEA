@@ -33,15 +33,14 @@ pub(super) type Params = Vec<(&'static str, Value)>;
 /// How many assets a preview shows.
 const PREVIEWED: u32 = 12;
 
-/// The rule of an album; `None` when it is filled by hand.
+/// The rule of an album; `None` when it is filled by hand or there is no such album.
 pub fn rule(conn: &Connection, album: Uuid) -> rusqlite::Result<Option<AlbumRule>> {
-    let rule: Option<String> =
-        conn.query_row("SELECT rule FROM albums WHERE id = ?1", [album.to_string()], |row| row.get(0))?;
-    rule.map(|rule| {
-        serde_json::from_str(&rule)
-            .map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error)))
-    })
-    .transpose()
+    let rule: Option<Option<String>> =
+        conn.query_row("SELECT rule FROM albums WHERE id = ?1", [album.to_string()], |row| row.get(0)).optional()?;
+    let Some(rule) = rule.flatten() else { return Ok(None) };
+    serde_json::from_str(&rule)
+        .map(Some)
+        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error)))
 }
 
 fn json(value: &impl Serialize) -> rusqlite::Result<String> {
