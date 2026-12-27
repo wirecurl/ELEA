@@ -2,6 +2,7 @@ package elea.android.ui.photos.edit
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.graphics.createBitmap
 import elea.android.ui.photos.decoding
@@ -9,86 +10,128 @@ import elea.core.RetouchSpot
 import elea.engine.Part
 import elea.engine.Retouching
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 
 /** The most pixels of a file to read at once for patches that a close-up does not have, 8 MB. */
 private const val AT_ONCE = 2_000_000
 
+/** A close-up with [spots] on it, and in the memory of the app what drawing others takes if it had to be drawn. */
+internal class RetouchedCloseUp(
+    val ground: CloseUp,
+    val spots: List<RetouchSpot>,
+    val shown: CloseUp,
+    val drawing: Drawing? = null,
+) {
+    /** The [file] as it is, and the [picture] with the spots. */
+    class Drawing(
+        val file: Bitmap,
+        val picture: Bitmap,
+    )
+}
+
 /**
  * Keeps [Source.Ready.retouched] at the photo with the last of the [spots], until it is cancelled. [closely] draws them
- * on a close-up, or gives null when it cannot be told what they show.
+ * on a close-up, going on from the last one if there is one, or gives null when it cannot be told what they show.
  */
 internal suspend fun Source.Ready.retouch(
     spots: Flow<List<RetouchSpot>>,
-    closely: suspend (CloseUp, List<RetouchSpot>) -> CloseUp?,
+    closely: suspend (CloseUp, List<RetouchSpot>, RetouchedCloseUp?) -> RetouchedCloseUp?,
 ) {
     var drawn = retouched
-    combine(spots, snapshotFlow { negative.closeUp }, ::Pair).collectLatest { (spots, closeUp) ->
+    var close: RetouchedCloseUp? = null
+    // One after the other: while a source is dragged there are new ones all the time, and each has to be seen.
+    combine(spots, snapshotFlow { negative.closeUp }, ::Pair).conflate().collect { (spots, closeUp) ->
         if (spots.isEmpty()) {
             retouched = negative
-            return@collectLatest
+            return@collect
         }
-        if (drawn.spots != spots) drawn = withContext(decoding) { negative.with(spots) }
-        val next = drawn
+        if (drawn.spots != spots) drawn = withContext(decoding) { negative.with(spots, drawn) }
+        if (closeUp !== close?.ground || spots != close?.spots) close = closeUp?.let { closely(it, spots, close) }
         // Both at once, or the photo would be blurred for a moment with each new spot.
-        next.closeUp = closeUp?.let { closely(it, spots) }
-        retouched = next
+        drawn.closeUp = close?.shown
+        retouched = drawn
     }
 }
 
-/** The preview with [spots] in place of those it has. */
-private fun Negative.with(spots: List<RetouchSpot>): Negative {
-    val picture = own.copy(Bitmap.Config.ARGB_8888, true)
-    picture.retouch(spots)
+/** The preview with [spots] in place of those it has, going on from the [last] one that had some. */
+private fun Negative.with(
+    spots: List<RetouchSpot>,
+    last: Negative,
+): Negative {
+    val whole = Part(0, 0, own.width, own.height)
+    val retouching = Retouching.of(spots, whole.width, whole.height, before = last.spots) ?: return this
+    // The last one may still be shown.
+    val picture = last.own.copy(Bitmap.Config.ARGB_8888, true)
+    retouching.use { it.drawOn(picture, own, whole) { null } }
     return Negative(picture.forScreen(), spots, picture)
 }
 
 /** Draws [spots] on this picture of a whole photo, which can be changed and is in the memory of the app. */
 internal fun Bitmap.retouch(spots: List<RetouchSpot>) {
     val whole = Part(0, 0, width, height)
-    Retouching.of(spots, width, height)?.use { retouching -> retouching.drawOn(this, whole) { null } }
+    Retouching.of(spots, width, height)?.use { retouching -> retouching.drawOn(this, this, whole) { null } }
 }
 
-/** The same with [spots]; null when they cannot be its. */
-internal fun CloseUp.retouched(spots: List<RetouchSpot>): CloseUp? =
-    Retouching.of(spots, bitmap.width, bitmap.height)?.use {
-        retouched(it, Part(0, 0, bitmap.width, bitmap.height)) { null }
-    }
-
-/** What a [retouching] makes of this close-up, which has the pixels [at] some part of the photo; null as [drawOn] says. */
+/** A close-up of all of the photo with [spots], going on from the [last] one; null when they cannot be its. */
 internal fun CloseUp.retouched(
-    retouching: Retouching,
-    at: Part,
-    read: (Part) -> Bitmap?,
-): CloseUp? {
-    if (retouching.needs.isEmpty()) return this
-    val picture = bitmap.copy(Bitmap.Config.ARGB_8888, true)
-    if (!retouching.drawOn(picture, at, read)) return null
-    val shown = picture.forScreen()
-    if (shown !== picture) picture.recycle()
-    return CloseUp(cut, shown, lie, start, every)
+    spots: List<RetouchSpot>,
+    last: RetouchedCloseUp?,
+): RetouchedCloseUp? {
+    val whole = Part(0, 0, bitmap.width, bitmap.height)
+    return retouched(spots, last, whole, { Retouching.of(spots, whole.width, whole.height, before = it) }) { null }
 }
 
 /**
- * Draws the spots on a [picture] that has the pixels [at] some part of the photo and is in the memory of the app. What
- * they show of the rest is [read]; false when that cannot be, which leaves the picture as it is.
+ * This close-up, which has the pixels [at] some part of the photo, with [spots] as what is [begun][begin] with those it
+ * had before or without any draws them; null as [drawOn] says.
+ */
+internal fun CloseUp.retouched(
+    spots: List<RetouchSpot>,
+    last: RetouchedCloseUp?,
+    at: Part,
+    begin: (List<RetouchSpot>?) -> Retouching?,
+    read: (Part) -> Bitmap?,
+): RetouchedCloseUp? {
+    val known = last?.takeIf { it.ground === this && it.drawing != null }
+    return begin(known?.spots)?.use { retouching ->
+        if (known == null && retouching.needs.isEmpty()) return RetouchedCloseUp(this, spots, this)
+        val file = known?.drawing?.file ?: bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        val picture = (known?.drawing?.picture ?: file).copy(Bitmap.Config.ARGB_8888, true)
+        if (!retouching.drawOn(picture, file, at, read)) return null
+        val shown = CloseUp(cut, picture.forScreen(), lie, start, every)
+        RetouchedCloseUp(this, spots, shown, RetouchedCloseUp.Drawing(file, picture))
+    }
+}
+
+/**
+ * Draws the spots on a [picture] of the pixels [at] some part of the photo, which has others on it or none, while the
+ * [file] has none; both are in the memory of the app. What they show of the rest is [read]; false when that cannot be,
+ * which leaves the picture as it is.
  */
 private fun Retouching.drawOn(
     picture: Bitmap,
+    file: Bitmap,
     at: Part,
     read: (Part) -> Bitmap?,
 ): Boolean {
     val (here, elsewhere) = needs.partition { it in at }
-    here.forEach { tell(it, picture.pixels(it, at)) }
+    here.forEach { tell(it, file.pixels(it, at)) }
     for ((all, parts) in elsewhere.together(AT_ONCE)) {
         val other = read(all) ?: return false
         parts.forEach { tell(it, other.pixels(it, all)) }
         other.recycle()
     }
     val canvas = Canvas(picture)
+    if (file !== picture) {
+        for (area in areas) {
+            val (left, top, right, bottom) = area
+            val place = Rect(left - at.left, top - at.top, right - at.left, bottom - at.top)
+            canvas.drawBitmap(file, place, place, copying)
+        }
+    }
     draw { part, pixels ->
         val tile = createBitmap(part.width, part.height, colorSpace = picture.colorSpace ?: SRGB)
         tile.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))

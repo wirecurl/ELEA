@@ -1464,6 +1464,10 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   paints instead. Two still move and zoom, and a second one within 300 ms takes back the shape or the stroke. The area
   shows in red while a shape, a stroke or the brightness range changes, and on demand. A screen reader finds each handle
   and moves it with actions.
+- **[Retouching](#retouching)** takes all that one finger does on the photo. It takes hold of what is closest within
+  20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
+  top of the photo beside it. A screen reader finds each spot, chooses and deletes it, and moves the source of the
+  chosen one with actions. A drag draws only what changed, on the preview and on what was read of the file.
 - **The tabs** stand close together on a narrow phone, and without the name of the open one where it has no room; none is
   smaller than 48 dp. Below 360 dp they scroll, with the open one always in sight.
 - **Enlarged, the photo is sharp:** the editor works on the preview with 2048 pixels, about 11 MB. Once the screen would

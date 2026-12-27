@@ -18,6 +18,7 @@ import elea.core.CropGrip
 import elea.core.CropRatio
 import elea.core.Mask
 import elea.core.PhotoDraft
+import elea.core.RetouchSpot
 import elea.engine.Colour
 import kotlin.math.min
 
@@ -80,6 +81,7 @@ internal class EditorState(
     val draft: PhotoDraft get() = now.draft
     val colour: Colour get() = now.colour
     val masks: List<Mask> get() = now.masks
+    val spots: List<RetouchSpot> get() = now.spots
     val canUndo: Boolean get() = trail.canUndo
     val canRedo: Boolean get() = trail.canRedo
 
@@ -87,6 +89,13 @@ internal class EditorState(
 
     /** Whether the photo shows without the edit, or without its light and colour where those are changed. */
     var compares by mutableStateOf(false)
+
+    /** Whether the spots are what is changed, which are what the photo then shows without. */
+    var isRetouching by mutableStateOf(false)
+    val isSpotless: Boolean get() = compares && isRetouching
+
+    /** Whether it shows without light and colour. */
+    val showsPlain: Boolean get() = compares && !isRetouching
 
     /** What the photo is shown on, and what of it is left free around the crop. */
     var stage by mutableStateOf(Rect.Zero)
@@ -144,6 +153,9 @@ internal class EditorState(
 
     /** Goes on to these [masks] in one step. */
     fun change(masks: List<Mask>) = change(now.copy(masks = masks))
+
+    /** Goes on to these [spots][RetouchSpot] in one step. */
+    fun retouch(spots: List<RetouchSpot>) = change(now.copy(spots = spots))
 
     /** Goes on to [step], once what a gesture made is one, too. */
     fun change(step: Step) = move { it.with(step) }

@@ -19,6 +19,10 @@ internal class StageMap(
     private val long = draft.size.run { max(width, height) }.toDouble()
     private val source = draft.edit.source(draft.size)
     private val way = draft.edit.projection(draft.size)
+    private val crop = placement.rectOf(draft.crop)
+
+    /** Whether the crop leaves what is at a [point]. */
+    operator fun contains(point: Offset): Boolean = crop.contains(point)
 
     private fun Offset.inFrame(): Pair<Double, Double> =
         ((this - placement.origin) / placement.scale).let { it.x.toDouble() to it.y.toDouble() }
@@ -118,3 +122,9 @@ private fun distance(
     val part = (there.x * way.x + there.y * way.y) / way.getDistanceSquared().coerceAtLeast(1e-6f)
     return (there - way * part.coerceIn(0f, 1f)).getDistance()
 }
+
+/** How far a [point] is from the closest of the lines through these [points], of which there may be but one. */
+internal fun distance(
+    point: Offset,
+    points: List<Offset>,
+): Float = points.zipWithNext().minOfOrNull { distance(point, it) } ?: distance(point, points.first() to points.first())

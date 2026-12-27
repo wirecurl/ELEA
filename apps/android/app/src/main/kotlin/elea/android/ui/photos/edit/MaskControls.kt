@@ -252,7 +252,7 @@ private fun MaskChips(
 }
 
 @Composable
-private fun IconChip(
+internal fun IconChip(
     text: String,
     @DrawableRes icon: Int,
     isChosen: Boolean,

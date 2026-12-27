@@ -38,6 +38,26 @@ import elea.core.PhotoEdit
 import elea.engine.Colour
 import kotlinx.coroutines.launch
 
+/** What takes fingers on the photo for itself. */
+internal interface StageTool {
+    /** Whether those that it leaves turn no dial. */
+    val takesAll: Boolean
+
+    /** What a finger that landed [at] a point does from there on; null if that is nothing. */
+    fun strokeAt(
+        at: Offset,
+        map: StageMap,
+        reach: MaskReach,
+    ): Stroke?
+
+    /** Has a finger tapped [at] a point, and says whether that did something. */
+    fun tap(
+        at: Offset,
+        map: StageMap,
+        reach: MaskReach,
+    ): Boolean
+}
+
 /** The shortest and the longest way over the photo from one end of a dial to the other. */
 private val ShortestWay = 280.dp
 private val LongestWay = 640.dp
@@ -45,7 +65,7 @@ private val LongestWay = 640.dp
 /**
  * What the edit leaves of the photo in the [darkroom], enlarged by two fingers as [zoom] says. A finger that lies still
  * has it show without the light and colour of the edit, and one that moves turns the [dial]; [onTurn] tells of that. What
- * the [masks] take of the fingers comes first.
+ * a [tool] takes of the fingers comes first.
  */
 @Composable
 internal fun PhotoStage(
@@ -55,7 +75,7 @@ internal fun PhotoStage(
     zoom: StageZoom,
     dial: Dial?,
     modifier: Modifier = Modifier,
-    masks: MaskTool? = null,
+    tool: StageTool? = null,
     onTurn: (Boolean) -> Unit = {},
 ) {
     val vignette = remember { VignetteLayer() }
@@ -64,7 +84,7 @@ internal fun PhotoStage(
     val scope = rememberCoroutineScope()
     val now by rememberUpdatedState(dial)
     val turn by rememberUpdatedState(onTurn)
-    val tool by rememberUpdatedState(masks)
+    val taker by rememberUpdatedState(tool)
     val reach = rememberMaskReach()
     Canvas(
         modifier
@@ -79,23 +99,16 @@ internal fun PhotoStage(
                     object : Touches {
                         override fun stroke(at: Offset): Stroke? {
                             if (at in edges) return null
-                            tool?.run {
+                            taker?.run {
                                 val stroke = strokeAt(at, stageMap(), reach)
-                                if (stroke != null || paints) return stroke
+                                if (stroke != null || takesAll) return stroke
                             }
                             val way = size.width.toFloat().coerceIn(ShortestWay.toPx(), LongestWay.toPx())
                             val tick = haptics::performHapticFeedback
                             return now?.let { DialStroke(state, it, way, density, turn, tick) }
                         }
 
-                        override fun tap(at: Offset): Boolean {
-                            val painter = tool?.takeIf { it.paints } ?: return false
-                            painter.strokeAt(at, stageMap(), reach)?.run {
-                                begin(at)
-                                end()
-                            }
-                            return true
-                        }
+                        override fun tap(at: Offset): Boolean = taker?.tap(at, stageMap(), reach) == true
 
                         private fun stageMap() = StageMap(state.draft, zoom.placementOf(state))
 
@@ -115,11 +128,11 @@ internal fun PhotoStage(
             },
     ) {
         if (state.room.isEmpty || grain.run { drawGrained(state, zoom) }) return@Canvas
-        val photo = (if (state.compares) darkroom.plain else darkroom.shown) ?: return@Canvas
+        val photo = (if (state.showsPlain) darkroom.plain else darkroom.shown) ?: return@Canvas
         val placement = zoom.placementOf(state)
         val crop = placement.rectOf(state.draft.crop)
         clipRect(crop.left, crop.top, crop.right, crop.bottom) {
-            state.run { drawEdit(draft, colour, placement, swing, photo, vignette.takeUnless { compares }) }
+            state.run { drawEdit(draft, colour, placement, swing, photo, vignette.takeUnless { showsPlain }) }
         }
     }
 }
@@ -147,12 +160,13 @@ private fun rememberEdges(): Edges {
     }
 }
 
-/** Lets a screen reader, which holds nothing, switch between the edit and the photo without light and colour. */
+/** Lets a screen reader, which holds nothing, switch between the edit and the photo without what is being changed. */
 @Composable
 private fun Modifier.comparable(state: EditorState): Modifier {
     val name = stringResource(R.string.edit_photo)
     val label = stringResource(R.string.edit_compare_switch)
-    val shows = stringResource(if (state.compares) R.string.edit_shows_plain else R.string.edit_shows_edit)
+    val without = if (state.isRetouching) R.string.edit_shows_unretouched else R.string.edit_shows_plain
+    val shows = stringResource(if (state.compares) without else R.string.edit_shows_edit)
     return semantics {
         contentDescription = name
         stateDescription = shows

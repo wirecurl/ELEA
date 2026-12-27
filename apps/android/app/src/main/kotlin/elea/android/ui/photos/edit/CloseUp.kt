@@ -62,7 +62,7 @@ private const val AROUND = 2.25f
 
 /**
  * What part of the memory of a phone a close-up may take, and the most pixels of one: 32 MB, for a moment three times
- * that, as it is read into the memory of the app and the one before it still shows, and twice as much with spots.
+ * that, as it is read into the memory of the app and the one before it still shows, and four times as much with spots.
  */
 private const val SHARE = 256
 private const val MOST_PIXELS = 8_000_000L
@@ -291,7 +291,13 @@ internal fun FollowPhoto(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             CloseUpFile(context, library, asset, negative.preview).use { file ->
                 coroutineScope {
-                    launch { photo.retouch(snapshotFlow { state.now.spots }, file::retouched) }
+                    launch {
+                        photo
+                            .retouch(
+                                snapshotFlow { if (state.isSpotless) emptyList() else state.now.spots },
+                                file::retouched,
+                            )
+                    }
                     if (!asset.file.isRaw) photo.enlarge(state, zoom, file)
                 }
             }
@@ -358,15 +364,16 @@ private class CloseUpFile(
         whole()?.let { onRead(CloseUp(Cut(Whole, every = 1), it, Lie.whole(it.width, it.height))) }
     }
 
-    /** What this has read with [spots] on it; null when it cannot be read what they show. */
+    /** What this has read with [spots] on it, going on from the [last] one; null when it cannot be read what they show. */
     suspend fun retouched(
         closeUp: CloseUp,
         spots: List<RetouchSpot>,
-    ): CloseUp? {
-        if (closeUp.start == null) return withContext(decoding) { closeUp.retouched(spots) }
+        last: RetouchedCloseUp?,
+    ): RetouchedCloseUp? {
+        if (closeUp.start == null) return withContext(decoding) { closeUp.retouched(spots, last) }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
         val parts = parts ?: open().also { parts = it }
-        return withContext(decoding) { parts?.retouched(closeUp, closeUp.start, spots, space) }
+        return withContext(decoding) { parts?.retouched(closeUp, closeUp.start, spots, last, space) }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -435,8 +442,9 @@ private class Parts(
         closeUp: CloseUp,
         start: IntOffset,
         spots: List<RetouchSpot>,
+        last: RetouchedCloseUp?,
         space: ColorSpace,
-    ): CloseUp? {
+    ): RetouchedCloseUp? {
         val every = closeUp.every
         // As if all of the file had been read by every so many pixels.
         val (width, height) = max(decoder.width / every, 1) to max(decoder.height / every, 1)
@@ -445,11 +453,11 @@ private class Parts(
         val long = max(decoder.width, decoder.height).toDouble()
         val sides = Place(decoder.width / long, decoder.height / long)
         val (wide, high) = if (posture.swaps) Place(sides.y, sides.x) else sides
-        val own = spots.map { posture.inFile(it, wide, high) }
         val at = Part(start.x, start.y, right, bottom)
-        return Retouching.of(own, width, height, at)?.use { retouching ->
-            closeUp.retouched(retouching, at) { read(it, every, space) }
-        }
+
+        fun own(spots: List<RetouchSpot>) = spots.map { posture.inFile(it, wide, high) }
+        val begin = { before: List<RetouchSpot>? -> Retouching.of(own(spots), width, height, at, before?.let(::own)) }
+        return closeUp.retouched(spots, last, at, begin) { read(it, every, space) }
     }
 
     private fun read(

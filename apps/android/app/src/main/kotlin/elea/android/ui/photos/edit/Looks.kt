@@ -94,9 +94,9 @@ internal suspend fun <T> unlessRefused(ask: suspend () -> T): T? =
         null
     }
 
-/** All of this picture in sRGB, with no side longer than [SMALL_SIDE]. */
-internal fun Bitmap.toPixels(): Pixels {
-    val scale = min(1f, SMALL_SIDE / max(width, height).toFloat())
+/** All of this picture in sRGB, with no side longer than [longest]. */
+internal fun Bitmap.toPixels(longest: Int = SMALL_SIDE): Pixels {
+    val scale = min(1f, longest / max(width, height).toFloat())
     val (across, down) = listOf(width, height).map { max((it * scale).roundToInt(), 1) }
     val small = createBitmap(across, down, colorSpace = SRGB)
     // Halved until it is close, for the filter looks at no more than four pixels.

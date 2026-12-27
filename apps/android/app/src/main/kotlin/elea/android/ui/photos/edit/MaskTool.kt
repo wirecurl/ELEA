@@ -47,7 +47,7 @@ internal enum class MaskPart(
 internal class MaskTool(
     private val state: EditorState,
     view: View = View(),
-) {
+) : StageTool {
     @Serializable
     data class View(
         val index: Int = 0,
@@ -180,8 +180,9 @@ internal class MaskTool(
         view = view.copy(index = (gone - 1).coerceAtLeast(0), paints = false)
     }
 
-    /** What a finger that landed [at] a point does to the mask; null if that is nothing. */
-    fun strokeAt(
+    override val takesAll: Boolean get() = paints
+
+    override fun strokeAt(
         at: Offset,
         map: StageMap,
         reach: MaskReach,
@@ -189,6 +190,19 @@ internal class MaskTool(
         if (paints) return if (room > 0) PaintStroke(at, map) else null
         val mask = mask ?: return null
         return shapeOn(map, reach.gap)?.heldAt(at, mask, map, reach)?.let { ShapeStroke(mask, it, map) }
+    }
+
+    override fun tap(
+        at: Offset,
+        map: StageMap,
+        reach: MaskReach,
+    ): Boolean {
+        if (!paints) return false
+        strokeAt(at, map, reach)?.run {
+            begin(at)
+            end()
+        }
+        return true
     }
 
     /** Where the shape of the mask is on the screen, with what turns a circle by a [gap] away from it. */
@@ -272,4 +286,5 @@ internal class MaskTool(
     }
 }
 
-private val PhotoDraft.geometry: String get() = EDITS.encodeToString(edit)
+/** What of an edit moves the photo about. */
+internal val PhotoDraft.geometry: String get() = EDITS.encodeToString(edit)

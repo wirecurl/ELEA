@@ -9,6 +9,8 @@
     <string name="edit_shows_edit">Shows the edit</string>
     <string name="edit_compare_colour">Hold to see it without light and colour</string>
     <string name="edit_shows_plain">Shows it without light and colour</string>
+    <string name="edit_compare_retouch">Hold to see it without the retouching</string>
+    <string name="edit_shows_unretouched">Shows it without the retouching</string>
     <string name="edit_photo">Photo</string>
     <string name="edit_compare_switch">Compare</string>
     <string name="edit_full">Full screen</string>
@@ -123,6 +125,17 @@
     <string name="edit_mask_right">Right side of the circle</string>
     <string name="edit_mask_bottom">Lower side of the circle</string>
     <string name="edit_mask_turn">Turn the circle</string>
+    <string name="edit_retouch">Retouch</string>
+    <string name="edit_spot_about">Tap a blemish or draw along a cable.</string>
+    <string name="edit_spot_poor">May not quite fit. Drag the source somewhere else.</string>
+    <string name="edit_spot_none">Nothing in the photo fits there.</string>
+    <string name="edit_spot_full">No further spot fits: a photo has at most 100, and long ones take more room.</string>
+    <string name="edit_spot_heal">Heal</string>
+    <string name="edit_spot_copy">Copy</string>
+    <string name="edit_spot_show">Show marks</string>
+    <string name="edit_spot_delete">Delete the spot</string>
+    <string name="edit_spot_name">Spot %1$s</string>
+    <string name="edit_spot_source">Source</string>
     <string name="edit_neutral">Set %1$s back</string>
     <string name="edit_crop">Crop</string>
     <string name="edit_percent">%1$s %%</string>

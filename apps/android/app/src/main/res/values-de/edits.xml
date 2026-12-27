@@ -9,6 +9,8 @@
     <string name="edit_shows_edit">Zeigt die Bearbeitung</string>
     <string name="edit_compare_colour">Halten, um das Foto ohne Licht und Farbe zu sehen</string>
     <string name="edit_shows_plain">Zeigt das Foto ohne Licht und Farbe</string>
+    <string name="edit_compare_retouch">Halten, um das Foto ohne Retusche zu sehen</string>
+    <string name="edit_shows_unretouched">Zeigt das Foto ohne Retusche</string>
     <string name="edit_photo">Foto</string>
     <string name="edit_compare_switch">Vergleichen</string>
     <string name="edit_full">Vollbild</string>
@@ -123,6 +125,17 @@
     <string name="edit_mask_right">Rechte Seite des Kreises</string>
     <string name="edit_mask_bottom">Untere Seite des Kreises</string>
     <string name="edit_mask_turn">Kreis drehen</string>
+    <string name="edit_retouch">Retusche</string>
+    <string name="edit_spot_about">Tippe auf einen Fleck oder streiche über ein Kabel.</string>
+    <string name="edit_spot_poor">Passt vielleicht nicht ganz. Zieh die Quelle an eine andere Stelle.</string>
+    <string name="edit_spot_none">Dafür findet sich im Foto nichts Passendes.</string>
+    <string name="edit_spot_full">Kein weiterer Fleck passt: Ein Foto hat höchstens 100, und lange brauchen mehr Platz.</string>
+    <string name="edit_spot_heal">Heilen</string>
+    <string name="edit_spot_copy">Kopieren</string>
+    <string name="edit_spot_show">Markierungen zeigen</string>
+    <string name="edit_spot_delete">Fleck löschen</string>
+    <string name="edit_spot_name">Fleck %1$s</string>
+    <string name="edit_spot_source">Quelle</string>
     <string name="edit_neutral">%1$s zurücksetzen</string>
     <string name="edit_crop">Zuschnitt</string>
     <string name="edit_percent">%1$s %%</string>

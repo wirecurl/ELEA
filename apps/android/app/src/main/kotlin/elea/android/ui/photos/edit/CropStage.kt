@@ -60,9 +60,6 @@ internal val CropMargin = 28.dp
 /** From how far a finger takes hold of a side or corner. */
 private val Reach = 28.dp
 
-/** What a screen reader finds a side of the crop by. */
-private val Target = 48.dp
-
 /** How much of the crop one action of a screen reader moves it by, and enlarges it by. */
 private const val MOVE = 0.1
 private const val GROWTH = 1.15

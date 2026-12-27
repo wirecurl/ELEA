@@ -111,7 +111,7 @@ private fun EditorState.placeOfGrain(
     height: Int,
     zoom: StageZoom,
 ): Rect? {
-    if (compares || swing != Swing() || room.isEmpty || colour[Setting.GRAIN] == 0.0) return null
+    if (showsPlain || swing != Swing() || room.isEmpty || colour[Setting.GRAIN] == 0.0) return null
     // It is not that of this crop, but for the rounding to whole pixels.
     val crop = draft.crop
     if (abs(width / crop.width - height / crop.height) * min(crop.width, crop.height) > 1) return null

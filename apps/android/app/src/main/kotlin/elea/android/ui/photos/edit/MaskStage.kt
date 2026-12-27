@@ -49,8 +49,8 @@ private val HandleReach = 28.dp
 private val LineReach = 20.dp
 private val TurnGap = 32.dp
 
-/** What a screen reader finds a handle by. */
-private val Target = 48.dp
+/** What a screen reader finds something on the photo by. */
+internal val Target = 48.dp
 
 /** How much of the longer side of the photo one action of a screen reader moves a handle by, and turns a circle by. */
 private const val MOVE = 0.05
@@ -101,10 +101,10 @@ internal fun MaskStage(
                 }
             }
             val softness = tool.brush.softness
-            tool.stroke?.finger?.let { drawRing(it.at, it.radius, softness, pen) }
+            tool.stroke?.finger?.let { drawRing(it.at, it.radius, pen, softness) }
             if (tool.isSizing) {
                 val long = map.longAt(crop.center)
-                drawRing(crop.center, (tool.brush.radiusOn(long) * long).toFloat(), softness, pen)
+                drawRing(crop.center, (tool.brush.radiusOn(long) * long).toFloat(), pen, softness)
             }
         }
         if (!tool.paints) tool.mask?.let { HandlesForReaders(state, tool, it, zoom, gap, labels) }
@@ -123,12 +123,12 @@ private fun DrawScope.drawArea(
 }
 
 /** Draws what shows on any ground: a thin line in [colour] on a wider one, its [edge]. */
-private class Pen(
+internal class Pen(
     val colour: Color,
     val edge: Color,
 )
 
-private fun DrawScope.drawLine(
+internal fun DrawScope.drawLine(
     path: Path,
     isDashed: Boolean,
     pen: Pen,
@@ -138,7 +138,7 @@ private fun DrawScope.drawLine(
     drawPath(path, pen.colour, style = Stroke(1.5.dp.toPx(), pathEffect = dashes))
 }
 
-private fun lineThrough(
+internal fun lineThrough(
     points: List<Offset>,
     isClosed: Boolean = false,
 ) = Path().apply {
@@ -156,7 +156,7 @@ private fun DrawScope.drawLines(
     shape.top?.let { drawLine(lineThrough(listOf(it, shape.handles.last().at)), isDashed = false, pen) }
 }
 
-private fun DrawScope.drawHandle(
+internal fun DrawScope.drawHandle(
     at: Offset,
     radius: Dp,
     pen: Pen,
@@ -166,11 +166,11 @@ private fun DrawScope.drawHandle(
 }
 
 /** How large a brush is, and up to where it paints in full. */
-private fun DrawScope.drawRing(
+internal fun DrawScope.drawRing(
     at: Offset,
     radius: Float,
-    softness: Double,
     pen: Pen,
+    softness: Double = 0.0,
 ) {
     for ((colour, width) in listOf(pen.edge to 3.dp, pen.colour to 1.5.dp)) {
         drawCircle(colour, radius, at, style = Stroke(width.toPx()))
@@ -180,7 +180,7 @@ private fun DrawScope.drawRing(
     if (whole > 0 && softness > 0) drawCircle(pen.colour, whole, at, style = Stroke(1.dp.toPx(), pathEffect = dashes))
 }
 
-private val WAYS =
+internal val WAYS =
     listOf(
         R.string.move_left to Offset(-1f, 0f),
         R.string.move_right to Offset(1f, 0f),
