@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::assets::optional_uuid;
+use super::sight::join_seen_by;
 use super::{next_seq, people, unsigned, uuid};
 use crate::faces::group::{self, Found, Moment, Rules};
 use crate::faces::{Area, Detected, Turn, framed, same_place};
@@ -469,9 +470,12 @@ pub fn delete_derived(conn: &Connection, now: i64) -> rusqlite::Result<()> {
 pub fn place(conn: &Connection, user: Uuid, face: Uuid) -> rusqlite::Result<Option<(Uuid, Area, Turn)>> {
     let place = conn
         .query_row(
-            "SELECT f.asset_id, f.\"left\", f.top, f.width, f.height FROM faces f JOIN assets a ON a.id = f.asset_id \
-         JOIN library_members m ON m.library_id = f.library_id AND m.user_id = ?2 \
-         WHERE f.id = ?1 AND a.primary_resource_id IS NOT NULL",
+            concat!(
+                "SELECT f.asset_id, f.\"left\", f.top, f.width, f.height FROM faces f \
+                 JOIN assets a ON a.id = f.asset_id ",
+                join_seen_by!("a", "?2"),
+                " WHERE f.id = ?1 AND a.primary_resource_id IS NOT NULL",
+            ),
             (face.to_string(), user.to_string()),
             |row| Ok((uuid(row, 0)?, area(row, 1)?)),
         )

@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::super::assets::optional_uuid;
+use super::super::sight::{in_library_of, join_seen_by};
 use super::super::{next_seq, uuid};
 use super::{frames, library_of, ordered, settle};
 use crate::error::Error;
@@ -83,10 +84,11 @@ fn find(conn: &Connection, user: Uuid, faces: &FaceSelection) -> Result<(Vec<Uui
 }
 
 pub(super) fn find_ids(conn: &Connection, user: Uuid, faces: &[Uuid]) -> Result<(Vec<Uuid>, Uuid), Error> {
-    let mut statement = conn.prepare(
-        "SELECT f.library_id FROM faces f \
-         JOIN library_members m ON m.library_id = f.library_id AND m.user_id = ?2 WHERE f.id = ?1",
-    )?;
+    let mut statement = conn.prepare(concat!(
+        "SELECT f.library_id FROM faces f JOIN assets a ON a.id = f.asset_id ",
+        join_seen_by!("a", "?2"),
+        " WHERE f.id = ?1",
+    ))?;
     let mut library = None;
     for face in faces {
         let of_face = statement
@@ -433,9 +435,11 @@ pub fn undo(conn: &Connection, user: Uuid, edit: Uuid, now: i64) -> Result<(), E
     let id = edit.to_string();
     let library = conn
         .query_row(
-            "SELECT e.library_id FROM people_edits e \
-             JOIN library_members m ON m.library_id = e.library_id AND m.user_id = e.user_id \
-             WHERE e.id = ?1 AND e.user_id = ?2",
+            concat!(
+                "SELECT e.library_id FROM people_edits e ",
+                in_library_of!("e.library_id", "e.user_id"),
+                " WHERE e.id = ?1 AND e.user_id = ?2",
+            ),
             (&id, user.to_string()),
             |row| row.get::<_, String>(0),
         )

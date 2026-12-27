@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 
 use elea_protocol::{AlikePeople, FaceRef, PeopleSuggestions, PersonFaces, PersonSummary, SuggestedFaces};
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, Row, named_params};
 use uuid::Uuid;
 
 use super::super::assets::optional_uuid;
-use super::super::sight::Libraries;
+use super::super::sight::{Libraries, seen_in};
 use super::super::uuid;
 use super::{LOOKS, PRESENT, library_of};
 use crate::error::Error;
@@ -18,30 +18,38 @@ const SUGGESTED_FACES: u32 = 60;
 /// The people of the libraries, those with a name first, then by how many photos of the library view show them. One
 /// without a name and without such a photo is left out.
 pub fn list(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<PersonSummary>> {
-    let ids = serde_json::to_string(&libraries.ids())
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     let mut statement = conn.prepare(&format!(
         "SELECT p.id, p.library_id, p.name, p.hidden, p.cover_face_id, coalesce(c.photos, 0) FROM people p \
-         JOIN json_each(?1) l ON l.value = p.library_id \
          LEFT JOIN (SELECT f.person_id AS person, count(DISTINCT coalesce(a.stack_id, a.id)) AS photos \
            FROM faces f JOIN assets a ON a.id = f.asset_id \
-           WHERE f.person_id IS NOT NULL AND a.archived = 0 AND {PRESENT} GROUP BY f.person_id) c ON c.person = p.id \
-         WHERE p.name IS NOT NULL OR c.photos > 0 \
-         ORDER BY p.name IS NULL, c.photos DESC, p.id"
+           WHERE f.person_id IS NOT NULL AND {seen} AND a.archived = 0 AND {PRESENT} GROUP BY f.person_id) c \
+           ON c.person = p.id \
+         WHERE p.library_id IN (:personal, :shared) AND (p.name IS NOT NULL OR c.photos > 0) \
+         ORDER BY p.name IS NULL, c.photos DESC, p.id",
+        seen = seen_in("+a"),
     ))?;
-    statement.query_map([ids], summary)?.collect()
+    statement
+        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, summary)?
+        .collect()
 }
 
-/// One person `user` may see, as [`list`] shows them.
-pub fn get(conn: &Connection, user: Uuid, person: Uuid) -> Result<PersonSummary, Error> {
+/// One person `user` may see, as [`list`] shows them for their `libraries`.
+pub fn get(conn: &Connection, user: Uuid, libraries: Libraries, person: Uuid) -> Result<PersonSummary, Error> {
     library_of(conn, user, person)?;
     Ok(conn.query_row(
         &format!(
             "SELECT p.id, p.library_id, p.name, p.hidden, p.cover_face_id, \
-               (SELECT count(DISTINCT coalesce(a.stack_id, a.id)) FROM faces f JOIN assets a ON a.id = f.asset_id \
-                WHERE f.person_id = p.id AND a.archived = 0 AND {PRESENT}) FROM people p WHERE p.id = ?1"
+               (SELECT count(DISTINCT coalesce(a.stack_id, a.id)) FROM faces f \
+                JOIN assets a ON a.id = f.asset_id \
+                WHERE f.person_id = p.id AND {seen} AND a.archived = 0 AND {PRESENT}) \
+             FROM people p WHERE p.id = :person",
+            seen = seen_in("+a"),
         ),
-        [person.to_string()],
+        named_params! {
+            ":person": person.to_string(),
+            ":personal": libraries.personal(),
+            ":shared": libraries.shared(),
+        },
         summary,
     )?)
 }
@@ -57,14 +65,32 @@ fn summary(row: &Row<'_>) -> rusqlite::Result<PersonSummary> {
     })
 }
 
-/// Up to `limit` faces of the person outside the trash after skipping `offset`, the best looking first.
-pub fn faces(conn: &Connection, person: Uuid, offset: u32, limit: u16) -> rusqlite::Result<PersonFaces> {
+/// Up to `limit` faces of the person in photos of the libraries, outside the trash, after skipping `offset`, the best
+/// looking first.
+pub fn faces(
+    conn: &Connection,
+    libraries: Libraries,
+    person: Uuid,
+    offset: u32,
+    limit: u16,
+) -> rusqlite::Result<PersonFaces> {
     let mut statement = conn.prepare(&format!(
         "SELECT f.id, f.asset_id FROM faces f JOIN assets a ON a.id = f.asset_id \
-         WHERE f.person_id = ?1 AND {PRESENT} ORDER BY {LOOKS} DESC, f.id LIMIT ?2 OFFSET ?3"
+         WHERE f.person_id = :person AND {seen} AND {PRESENT} ORDER BY {LOOKS} DESC, f.id LIMIT :limit OFFSET :offset",
+        seen = seen_in("+a"),
     ))?;
-    let mut faces: Vec<FaceRef> =
-        statement.query_map((person.to_string(), i64::from(limit) + 1, offset), face_ref)?.collect::<Result<_, _>>()?;
+    let mut faces: Vec<FaceRef> = statement
+        .query_map(
+            named_params! {
+                ":person": person.to_string(),
+                ":personal": libraries.personal(),
+                ":shared": libraries.shared(),
+                ":limit": i64::from(limit) + 1,
+                ":offset": offset,
+            },
+            face_ref,
+        )?
+        .collect::<Result<_, _>>()?;
     let has_more = faces.len() > usize::from(limit);
     faces.truncate(usize::from(limit));
     Ok(PersonFaces { faces, has_more })
@@ -81,18 +107,33 @@ fn suggested_faces(conn: &Connection, libraries: Libraries) -> rusqlite::Result<
         let mut people = conn.prepare(&format!(
             "SELECT p.id, count(*) FROM people p JOIN faces f ON f.suggested_person_id = p.id \
              JOIN assets a ON a.id = f.asset_id \
-             WHERE p.library_id = ?1 AND p.name IS NOT NULL AND p.hidden = 0 AND {PRESENT} GROUP BY p.id"
+             WHERE p.library_id = :library AND p.name IS NOT NULL AND p.hidden = 0 AND {seen} AND {PRESENT} \
+             GROUP BY p.id",
+            seen = seen_in("+a"),
         ))?;
         let people: Vec<(Uuid, u32)> = people
-            .query_map([library.to_string()], |row| Ok((uuid(row, 0)?, row.get(1)?)))?
+            .query_map(
+                named_params! {
+                    ":library": library.to_string(),
+                    ":personal": libraries.personal(),
+                    ":shared": libraries.shared(),
+                },
+                |row| Ok((uuid(row, 0)?, row.get(1)?)),
+            )?
             .collect::<Result<_, _>>()?;
         let mut faces = conn.prepare(&format!(
             "SELECT f.id, f.asset_id FROM faces f JOIN assets a ON a.id = f.asset_id \
-             WHERE f.suggested_person_id = ?1 AND {PRESENT} ORDER BY {LOOKS} DESC, f.id LIMIT ?2"
+             WHERE f.suggested_person_id = :person AND {seen} AND {PRESENT} ORDER BY {LOOKS} DESC, f.id LIMIT :limit",
+            seen = seen_in("+a"),
         ))?;
         for (person_id, count) in people {
-            let faces =
-                faces.query_map((person_id.to_string(), SUGGESTED_FACES), face_ref)?.collect::<Result<_, _>>()?;
+            let params = named_params! {
+                ":person": person_id.to_string(),
+                ":personal": libraries.personal(),
+                ":shared": libraries.shared(),
+                ":limit": SUGGESTED_FACES,
+            };
+            let faces = faces.query_map(params, face_ref)?.collect::<Result<_, _>>()?;
             found.push(SuggestedFaces { person_id, faces, count });
         }
     }
@@ -125,7 +166,7 @@ pub fn suggestions(conn: &Connection, user: Uuid, libraries: Libraries) -> Resul
     let mut people = BTreeMap::new();
     let named = faces.iter().map(|suggested| suggested.person_id);
     for person in named.chain(alike.iter().flat_map(|pair| [pair.person_id, pair.other_id])) {
-        people.insert(person, get(conn, user, person)?);
+        people.insert(person, get(conn, user, libraries, person)?);
     }
     Ok(PeopleSuggestions { people: people.into_values().collect(), faces, alike })
 }
@@ -138,9 +179,14 @@ pub fn suggestion_count(conn: &Connection, libraries: Libraries) -> rusqlite::Re
             &format!(
                 "SELECT count(DISTINCT p.id) FROM people p JOIN faces f ON f.suggested_person_id = p.id \
                  JOIN assets a ON a.id = f.asset_id \
-                 WHERE p.library_id = ?1 AND p.name IS NOT NULL AND p.hidden = 0 AND {PRESENT}"
+                 WHERE p.library_id = :library AND p.name IS NOT NULL AND p.hidden = 0 AND {seen} AND {PRESENT}",
+                seen = seen_in("+a"),
             ),
-            [library.to_string()],
+            named_params! {
+                ":library": library.to_string(),
+                ":personal": libraries.personal(),
+                ":shared": libraries.shared(),
+            },
             |row| row.get::<_, u32>(0),
         )?;
     }

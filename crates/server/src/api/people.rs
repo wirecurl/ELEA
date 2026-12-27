@@ -114,7 +114,14 @@ async fn show(
     auth: Auth,
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<PersonSummary>, Error> {
-    Ok(axum::Json(state.store().read(move |conn| db::people::get(conn, auth.user, id)).await?))
+    let person = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, TimelineScope::All)?;
+            db::people::get(conn, auth.user, libraries, id)
+        })
+        .await?;
+    Ok(axum::Json(person))
 }
 
 #[utoipa::path(
@@ -142,7 +149,8 @@ async fn faces(
         .store()
         .read(move |conn| {
             db::people::library_of(conn, auth.user, id)?;
-            Ok::<_, Error>(db::people::faces(conn, id, window.offset, window.limit)?)
+            let libraries = Libraries::of(conn, auth.user, TimelineScope::All)?;
+            Ok::<_, Error>(db::people::faces(conn, libraries, id, window.offset, window.limit)?)
         })
         .await?;
     Ok(axum::Json(faces))

@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::assets::optional_uuid;
+use super::sight::in_library_of;
 use super::{next_seq, uuid};
 use crate::error::Error;
 
@@ -30,8 +31,7 @@ const PRESENT: &str = "a.primary_resource_id IS NOT NULL AND a.trashed_at IS NUL
 /// The library of a person `user` may see, else `person_not_found`.
 pub fn library_of(conn: &Connection, user: Uuid, person: Uuid) -> Result<Uuid, Error> {
     conn.query_row(
-        "SELECT p.library_id FROM people p JOIN library_members m ON m.library_id = p.library_id AND m.user_id = ?2 \
-         WHERE p.id = ?1",
+        concat!("SELECT p.library_id FROM people p ", in_library_of!("p.library_id", "?2"), " WHERE p.id = ?1"),
         (person.to_string(), user.to_string()),
         |row| uuid(row, 0),
     )
