@@ -178,12 +178,23 @@ private slots:
         QVERIFY(form.complete());
         form.setStars(0);
         QVERIFY(!form.complete());
+        form.setUnrated(true);
+        QVERIFY(form.complete());
+        form.setStars(3);
+        QVERIFY2(!form.unrated(), "it is one or the other");
+        form.setUnrated(true);
+        QCOMPARE(form.stars(), 0);
+        form.setUnrated(false);
+        QVERIFY(!form.complete());
 
         QCOMPARE(labels(form.offered(u"keywords"_s, {})), (QStringList{u"Strand"_s, u"Käse"_s}));
         QCOMPARE(labels(form.offered(u"keywords"_s, u"kase"_s)), QStringList{u"Käse"_s});
         form.choose(u"keywords"_s, {u"Käse"_s, u"Strand"_s});
         QVERIFY(form.complete());
         QCOMPARE(form.summaries()[u"keywords"_s].toString(), u"Käse and Strand"_s);
+        QVERIFY2(!form.allKeywords(), "an album gathers unless told otherwise");
+        form.setAllKeywords(true);
+        QVERIFY(form.allKeywords() && form.preview() == SmartAlbumForm::Preview::Asking);
 
         auto told = criteria();
         told.criteria.unreadable.push_back(elea::bridge::Criterion::Rating);

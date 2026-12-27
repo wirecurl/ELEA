@@ -8,7 +8,7 @@ Column {
 
     required property SmartAlbumForm form
 
-    readonly property bool setsMore: root.form.stars > 0 || root.form.unreadable.includes("rating")
+    readonly property bool setsMore: root.form.stars > 0 || root.form.unrated || root.form.unreadable.includes("rating")
                                      || ["keywords", "cameras", "contributors", "albums", "withoutPeople", "withoutPlaces"]
         .some(list => root.form.chosen[list].length > 0 || root.form.unreadable.includes(list))
     property bool showsMore: false
@@ -391,27 +391,38 @@ Column {
         criterion: "rating"
         title: qsTr("At least so many stars")
         // As for the collection.
-        visible: root.showsMore && (Library.tellsLabels || root.form.stars > 0 || !readable)
+        visible: root.showsMore && (Library.tellsLabels || root.form.stars > 0 || root.form.unrated || !readable)
 
-        StarPicker {
+        StarsFilter {
             stars: root.form.stars
-            onChosen: stars => root.form.stars = stars
+            unrated: root.form.unrated
+            offersUnrated: Library.filtersLabels
+            onChosen: (stars, unrated) => {
+                root.form.unrated = unrated
+                root.form.stars = stars
+            }
         }
+    }
+    ListRow {
+        list: "keywords"
+        visible: root.showsMore && (Library.tellsLabels || root.form.chosen.keywords.length > 0 || !readable)
+        title: qsTr("Keywords")
+        anyText: qsTr("Any or none")
+        about: qsTr("Keywords of photos in your library.")
+        findText: qsTr("Find a keyword")
+        noneFoundText: qsTr("No keyword found")
+        noneText: qsTr("No photo in your library has a keyword yet.")
+    }
+    KeywordsMatch {
+        visible: root.showsMore && root.form.chosen.keywords.length > 1 && (Library.filtersLabels || root.form.allKeywords)
+        all: root.form.allKeywords
+        onChosen: all => root.form.allKeywords = all
     }
     Column {
         width: parent.width
         visible: root.showsMore
         spacing: 6
 
-        ListRow {
-            list: "keywords"
-            visible: Library.tellsLabels || root.form.chosen.keywords.length > 0 || !readable
-            title: qsTr("Keywords")
-            anyText: qsTr("Any or none")
-            findText: qsTr("Find a keyword")
-            noneFoundText: qsTr("No keyword found")
-            noneText: qsTr("No photo in your library has a keyword yet.")
-        }
         ListRow {
             list: "cameras"
             title: qsTr("Cameras")

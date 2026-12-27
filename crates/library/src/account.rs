@@ -39,6 +39,9 @@ pub(crate) struct AccountFile {
     /// What an Elea server draws of an edit, as `ServerInfo::editing` counts it.
     #[serde(default)]
     pub editing: u32,
+    /// What a search on an Elea server knows, as `ServerInfo::searching` counts it.
+    #[serde(default)]
+    pub searching: u32,
     /// The install's device on an Elea server, revoked when signing out.
     #[serde(default)]
     pub device_id: Option<Uuid>,
@@ -60,6 +63,7 @@ impl AccountFile {
             picture: user.picture,
             keeps_trash: features.trash,
             editing: 0,
+            searching: 0,
             device_id: None,
             expired: false,
         }
@@ -77,6 +81,7 @@ impl AccountFile {
             picture: None,
             keeps_trash: true,
             editing: 0,
+            searching: 0,
             device_id: Some(device_id),
             expired: false,
         }
@@ -99,6 +104,7 @@ impl AccountFile {
         self.user_name = me.name;
         self.login = me.username;
         self.editing = server.editing;
+        self.searching = server.searching;
         *self != before
     }
 
@@ -118,6 +124,7 @@ impl AccountFile {
             picture: self.picture.clone(),
             keeps_trash: self.keeps_trash,
             editing: self.editing,
+            searching: self.searching,
             expired: self.expired,
         }
     }
@@ -211,6 +218,7 @@ mod tests {
         assert!(!file.keeps_trash);
         assert!(!file.account().keeps_trash);
         assert_eq!(file.account().editing, 0, "nor is it known what the server draws");
+        assert!(!file.account().filters_labels(), "nor what it searches by");
         assert_eq!(file.kind, ServerKind::Immich, "files from before Elea servers are Immich accounts");
         assert_eq!(file.login, "ada@example.com");
         assert!(!file.expired);
@@ -241,6 +249,9 @@ mod tests {
         assert!(!file.update_elea(me.clone(), &server), "nothing changed");
         assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
         assert_eq!(file.account().user_name, "Ada L.");
+        server.searching = 1;
+        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
+        assert!(file.account().filters_labels());
         let known = [[false; 3], [false; 3], [true, false, false], [true, true, false], [true; 3]];
         for (editing, expected) in (1..).zip(known) {
             server.editing = editing;

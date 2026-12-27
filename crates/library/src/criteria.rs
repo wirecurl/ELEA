@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use elea_protocol::{
     ALBUM_RULE_VERSION, AlbumRule, COLLECTION_RULE_VERSION, Keyword, KeywordsMatch, LABEL_RULE_VERSION, RuleCamera,
-    RuleDates, RuleGone, TimelineScope,
+    RuleDates, RuleGone, STRICT_LABEL_RULE_VERSION, TimelineScope,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -19,7 +19,9 @@ use crate::{Error, Library, LibraryFilter, Result};
 const VERSION: &str = "version";
 const COLLECTION: &str = "collection";
 const RATING: &str = "rating";
+const UNRATED: &str = "unrated";
 const KEYWORDS: &str = "keywords";
+const KEYWORDS_MATCH: &str = "keywordsMatch";
 
 /// The parts of a rule that change on their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,8 +75,8 @@ impl Criterion {
             Self::Contributors => &["contributors"],
             Self::Albums => &["albums"],
             Self::Collection => &[COLLECTION],
-            Self::Rating => &[RATING],
-            Self::Keywords => &[KEYWORDS],
+            Self::Rating => &[RATING, UNRATED],
+            Self::Keywords => &[KEYWORDS, KEYWORDS_MATCH],
         }
     }
 }
@@ -137,13 +139,22 @@ impl AlbumCriteria {
         for (key, was_set) in [
             (COLLECTION, self.rule.collection.is_some()),
             (RATING, self.rule.rating.is_some()),
+            (UNRATED, self.rule.unrated),
             (KEYWORDS, !self.rule.keywords.is_empty()),
+            (KEYWORDS_MATCH, self.rule.keywords_match == KeywordsMatch::All),
         ] {
             if was_set {
                 self.json.remove(key);
             }
         }
-        let before = written(&AlbumRule { collection: None, rating: None, keywords: Vec::new(), ..self.rule });
+        let before = written(&AlbumRule {
+            collection: None,
+            rating: None,
+            unrated: false,
+            keywords: Vec::new(),
+            keywords_match: KeywordsMatch::Any,
+            ..self.rule
+        });
         let changed = written(&rule).into_iter().filter(|(key, value)| before.get(key) != Some(value));
         self.json.extend(changed);
         self.rule = rule;
@@ -167,7 +178,10 @@ impl AlbumCriteria {
     #[must_use]
     pub fn is_newer(&self) -> bool {
         let has = |key: &str| self.json.get(key).is_some_and(says_something);
-        let version = if has(RATING) || has(KEYWORDS) {
+        let is_strict = has(UNRATED) || self.json.get(KEYWORDS_MATCH).is_some_and(|with| with != "any");
+        let version = if is_strict {
+            STRICT_LABEL_RULE_VERSION
+        } else if has(RATING) || has(KEYWORDS) {
             LABEL_RULE_VERSION
         } else if has(COLLECTION) {
             COLLECTION_RULE_VERSION

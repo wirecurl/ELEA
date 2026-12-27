@@ -224,7 +224,35 @@ int SmartAlbumForm::stars() const
 
 void SmartAlbumForm::setStars(int stars)
 {
-    change(m_criteria.stars, std::uint8_t(stars));
+    if (m_criteria.stars == stars)
+        return;
+    m_criteria.stars = std::uint8_t(stars);
+    m_criteria.unrated = false;
+    edited();
+}
+
+bool SmartAlbumForm::unrated() const
+{
+    return m_criteria.unrated;
+}
+
+void SmartAlbumForm::setUnrated(bool unrated)
+{
+    if (m_criteria.unrated == unrated)
+        return;
+    m_criteria.stars = 0;
+    m_criteria.unrated = unrated;
+    edited();
+}
+
+bool SmartAlbumForm::allKeywords() const
+{
+    return m_criteria.all_keywords;
+}
+
+void SmartAlbumForm::setAllKeywords(bool all)
+{
+    change(m_criteria.all_keywords, all);
 }
 
 bool SmartAlbumForm::favourites() const

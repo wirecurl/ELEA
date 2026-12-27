@@ -64,6 +64,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool drawsMasks READ drawsMasks NOTIFY accountChanged)
     // The same of spots.
     Q_PROPERTY(bool drawsSpots READ drawsSpots NOTIFY accountChanged)
+    // The server searches by stars and keywords, and takes no stars and all of several keywords as criteria.
+    Q_PROPERTY(bool filtersLabels READ filtersLabels NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -276,6 +278,7 @@ public:
     bool drawsPerspective() const;
     bool drawsMasks() const;
     bool drawsSpots() const;
+    bool filtersLabels() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;

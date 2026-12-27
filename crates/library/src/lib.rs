@@ -65,9 +65,9 @@ pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
     Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrushStroke,
     Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow,
-    Keyword, LinkAccess, MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch,
-    PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState, RetouchSpot,
-    RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+    Keyword, KeywordsMatch, LinkAccess, MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint,
+    PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
+    RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use hidden::HiddenAction;

@@ -1,8 +1,8 @@
 //! The criteria of smart albums between the library and the app.
 
 use elea_library::{
-    AlbumCriteria, AlbumRule, AssetKind, Criterion, Error, PeopleMatch, Result, RuleCamera, RuleSpan, RuleTime,
-    RuleYear, SpanUnit, TimelineScope, collection_key, collection_with, rule_dates, rule_days,
+    AlbumCriteria, AlbumRule, AssetKind, Criterion, Error, KeywordsMatch, PeopleMatch, Result, RuleCamera, RuleSpan,
+    RuleTime, RuleYear, SpanUnit, TimelineScope, collection_key, collection_with, rule_dates, rule_days,
 };
 
 use crate::{error_kind, ffi, in_language};
@@ -50,7 +50,9 @@ impl From<AlbumCriteria> for ffi::AlbumCriteria {
             albums: texts(&rule.albums),
             collection: rule.collection.map(collection_key).unwrap_or_default(),
             stars: rule.rating.unwrap_or_default(),
+            unrated: rule.unrated,
             keywords: rule.keywords,
+            all_keywords: rule.keywords_match == KeywordsMatch::All,
         };
         match rule.time {
             None => {}
@@ -88,6 +90,7 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
             _ => None,
         };
         let rule = AlbumRule {
+            version: criteria.rule.version,
             scope: match told.scope {
                 ffi::RuleScope::Personal => TimelineScope::Personal,
                 ffi::RuleScope::Shared => TimelineScope::Shared,
@@ -113,8 +116,14 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
                 key => Some(collection_with(key).ok_or(Error::Unsupported)?),
             },
             rating: Some(told.stars).filter(|&stars| stars > 0),
+            unrated: told.unrated,
             keywords: told.keywords.clone(),
-            ..criteria.rule.clone()
+            // Of one it is the same, and any is what more servers and apps know.
+            keywords_match: if told.all_keywords && told.keywords.len() > 1 {
+                KeywordsMatch::All
+            } else {
+                KeywordsMatch::Any
+            },
         };
         Ok(criteria.with(rule))
     }
@@ -232,6 +241,7 @@ mod tests {
             r#"{ "version": 1, "scope": "all", "time": { "type": "year", "year": 1998 }, "kind": "panorama" }"#,
             r#"{ "version": 2, "scope": "all", "collection": "selfies" }"#,
             r#"{ "version": 3, "scope": "all", "rating": 4, "keywords": ["Strand", "Meer"] }"#,
+            r#"{ "version": 4, "scope": "all", "unrated": true, "keywords": ["Strand", "Meer"], "keywordsMatch": "all" }"#,
         ];
         for rule in rules {
             let criteria = AlbumCriteria::from_json(rule).expect("criteria");

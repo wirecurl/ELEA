@@ -582,6 +582,11 @@ bool PhotoLibrary::drawsSpots() const
     return m_account.draws_spots;
 }
 
+bool PhotoLibrary::filtersLabels() const
+{
+    return m_account.filters_labels;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);

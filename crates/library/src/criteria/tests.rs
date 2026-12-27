@@ -1,6 +1,8 @@
 use std::sync::mpsc::Receiver;
 
-use elea_protocol::{AlbumMemberRole, Command, KeywordChange, PeopleMatch, RuleCamera, RuleTime, RuleYear};
+use elea_protocol::{
+    AlbumMemberRole, Command, KeywordChange, KeywordsMatch, PeopleMatch, RuleCamera, RuleTime, RuleYear,
+};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -147,6 +149,30 @@ fn a_rule_with_stars_or_keywords_is_in_the_third_form() {
     let told = told(json_of(&words), nothing());
     assert_eq!((told.rule.keywords.clone(), told.rule.version, told.is_newer()), (keywords(), 3, false));
     assert_eq!(json_of(&told.with(unset())), json_of(&AlbumCriteria::default()), "as an older server wants it");
+}
+
+#[test]
+fn a_rule_that_wants_all_keywords_or_no_stars_is_in_the_fourth_form() {
+    let keywords = || vec!["Strand".to_owned(), "Zoo".to_owned()];
+    let all = AlbumRule { keywords: keywords(), keywords_match: KeywordsMatch::All, ..unset() };
+    let criteria = AlbumCriteria::default().with(all.clone());
+    let json = json_of(&criteria);
+    assert_eq!((&json["version"], &json["keywordsMatch"]), (&json!(4), &json!("all")));
+    let read = told(json, nothing());
+    assert!(!read.is_newer() && !read.has_unknown() && read.unreadable().is_empty());
+    assert_eq!((read.rule.keywords_match, read.rule.version), (KeywordsMatch::All, 4));
+
+    let any = json_of(&read.clone().with(AlbumRule { keywords_match: KeywordsMatch::Any, ..all.clone() }));
+    assert_eq!((&any["version"], any.get("keywordsMatch")), (&json!(3), None), "which more servers know");
+    let bare = read.with(AlbumRule { unrated: true, ..all });
+    assert_eq!((&json_of(&bare)["version"], &json_of(&bare)["unrated"]), (&json!(4), &json!(true)));
+    assert_eq!(json_of(&bare.with(unset())), json_of(&AlbumCriteria::default()));
+
+    let later = told(
+        json!({ "version": 5, "scope": "all", "keywords": ["Zoo"], "keywordsMatch": "most", "unrated": true }),
+        nothing(),
+    );
+    assert_eq!((later.unreadable(), later.is_newer()), (vec![Criterion::Keywords], true));
 }
 
 fn signed_in(server: &TestServer, user: &User) -> (Library, Receiver<Event>, tempfile::TempDir) {

@@ -82,6 +82,8 @@ mod ffi {
         draws_perspective: bool,
         draws_masks: bool,
         draws_spots: bool,
+        /// It searches by stars and keywords, and takes no stars and all of several keywords as criteria.
+        filters_labels: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -313,7 +315,11 @@ mod ffi {
         collection: String,
         /// At least so many, 0 for any.
         stars: u8,
+        /// Without any, which `stars` then does not say.
+        unrated: bool,
         keywords: Vec<String>,
+        /// All of the keywords instead of at least one.
+        all_keywords: bool,
     }
 
     /// The criteria are meaningful only when `error` is `None`.
@@ -4360,6 +4366,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_perspective: account.draws_perspective(),
             draws_masks: account.draws_masks(),
             draws_spots: account.draws_spots(),
+            filters_labels: account.filters_labels(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -4388,6 +4395,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_perspective: false,
             draws_masks: false,
             draws_spots: false,
+            filters_labels: false,
             expired: false,
         },
     }

@@ -1449,6 +1449,10 @@
         <translation>Egal</translation>
     </message>
     <message>
+        <source>Keywords of photos in your library.</source>
+        <translation>Schlagwörter, die auf Fotos in deiner Mediathek stehen.</translation>
+    </message>
+    <message>
         <source>Find a keyword</source>
         <translation>Schlagwort suchen</translation>
     </message>
@@ -2762,6 +2766,21 @@
     <message>
         <source>Everyone on this server is a member or invited.</source>
         <translation>Alle auf diesem Server sind Mitglied oder eingeladen.</translation>
+    </message>
+</context>
+<context>
+    <name>KeywordsMatch</name>
+    <message>
+        <source>How many of these keywords a photo has</source>
+        <translation>Wie viele dieser Schlagwörter ein Foto hat</translation>
+    </message>
+    <message>
+        <source>All of them</source>
+        <translation>Alle davon</translation>
+    </message>
+    <message>
+        <source>Any of them</source>
+        <translation>Mindestens eins</translation>
     </message>
 </context>
 <context>
@@ -5224,6 +5243,13 @@
             <numerusform>%Ln Stern</numerusform>
             <numerusform>%Ln Sterne</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>StarsFilter</name>
+    <message>
+        <source>Without stars</source>
+        <translation>Ohne Sterne</translation>
     </message>
 </context>
 <context>

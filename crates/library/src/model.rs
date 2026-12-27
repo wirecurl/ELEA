@@ -922,10 +922,15 @@ pub struct Account {
     /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette, from 2 on
     /// grain.
     pub editing: u32,
+    /// What a search on an Elea server knows, as `ServerInfo::searching` counts it.
+    pub searching: u32,
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.
     pub expired: bool,
 }
+
+/// From where on `ServerInfo::searching` stands for stars and keywords.
+const LABEL_FILTERS_SINCE: u32 = 1;
 
 impl Account {
     /// Whether the server takes an edit with a perspective and draws it.
@@ -944,5 +949,11 @@ impl Account {
     #[must_use]
     pub fn draws_spots(&self) -> bool {
         self.editing >= RETOUCH_SINCE
+    }
+
+    /// Whether the server searches by stars and keywords, and takes no stars and all of several keywords as criteria.
+    #[must_use]
+    pub fn filters_labels(&self) -> bool {
+        self.searching >= LABEL_FILTERS_SINCE
     }
 }

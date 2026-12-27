@@ -231,6 +231,38 @@ private slots:
         QTRY_VERIFY(!named(u"star1"_s)->isVisible());
     }
 
+    void noStarsAndAllKeywordsAreOfferedWhereTheyAreSet()
+    {
+        auto set = criteria();
+        set.criteria.stars = 3;
+        for (const char *keyword : {"Strand", "Zoo"})
+            set.criteria.keywords.push_back(rust::String(keyword));
+        askCriteria(set);
+        QTRY_VERIFY(named(u"star1"_s)->isVisible());
+        QVERIFY2(!named(u"unrated"_s)->isVisible() && !shows(u"All of them"_s), "the server does not take them");
+
+        set.criteria.stars = 0;
+        set.criteria.unrated = true;
+        set.criteria.all_keywords = true;
+        askCriteria(set);
+        QTRY_VERIFY(named(u"unrated"_s)->isVisible());
+        QVERIFY(named(u"unrated"_s)->property("chosen").toBool());
+        QVERIFY(shows(u"How many of these keywords a photo has"_s));
+        named(u"star2"_s)->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(m_form->stars(), 2);
+        QVERIFY(!m_form->unrated());
+        const auto all = below(m_window->contentItem());
+        const auto any = std::ranges::find_if(all, [](const QQuickItem *item) {
+            return item->isVisible() && item->inherits("QQuickControl") && item->property("text") == u"Any of them"_s;
+        });
+        QVERIFY(any != all.end());
+        (*any)->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QVERIFY(!m_form->allKeywords());
+        QTRY_VERIFY(!shows(u"All of them"_s));
+    }
+
     void collectionsAreOfferedWhereTheServerKnowsThem()
     {
         using elea::bridge::CollectionsState;

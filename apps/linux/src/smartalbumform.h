@@ -44,6 +44,10 @@ class SmartAlbumForm : public QObject
     Q_PROPERTY(QString collection READ collection WRITE setCollection NOTIFY changed)
     // At least so many; 0 for any.
     Q_PROPERTY(int stars READ stars WRITE setStars NOTIFY changed)
+    // No stars, which leaves `stars` out and the other way round.
+    Q_PROPERTY(bool unrated READ unrated WRITE setUnrated NOTIFY changed)
+    // All of the keywords instead of at least one; says something only with more than one.
+    Q_PROPERTY(bool allKeywords READ allKeywords WRITE setAllKeywords NOTIFY changed)
     Q_PROPERTY(bool favourites READ favourites WRITE setFavourites NOTIFY changed)
     // What was entered for one time stays while another is chosen.
     Q_PROPERTY(Time time READ time WRITE setTime NOTIFY changed)
@@ -107,6 +111,10 @@ public:
     void setCollection(const QString &id);
     int stars() const;
     void setStars(int stars);
+    bool unrated() const;
+    void setUnrated(bool unrated);
+    bool allKeywords() const;
+    void setAllKeywords(bool all);
     bool favourites() const;
     void setFavourites(bool favourites);
     Time time() const;

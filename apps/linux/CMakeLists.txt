@@ -141,8 +141,10 @@ qt_add_qml_module(eleaui
         qml/CodeDialog.qml
         qml/ContentActions.qml
         qml/ContentsDialog.qml
+        qml/KeywordsMatch.qml
         qml/LabelsDialog.qml
         qml/StarPicker.qml
+        qml/StarsFilter.qml
         qml/Stars.qml
         qml/CorrectionActions.qml
         qml/CaptureTimeDialog.qml
