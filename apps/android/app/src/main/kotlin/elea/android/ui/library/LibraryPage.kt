@@ -19,6 +19,7 @@ import elea.android.ui.ArchiveRoute
 import elea.android.ui.CollectionsRoute
 import elea.android.ui.FavouritesRoute
 import elea.android.ui.GuestsRoute
+import elea.android.ui.HiddenRoute
 import elea.android.ui.LibraryRoute
 import elea.android.ui.Nav
 import elea.android.ui.NoticesRoute
@@ -54,6 +55,9 @@ private enum class Shelf(
     Places(PlacesRoute, R.string.places, R.drawable.lucide_map_pin),
     Archive(ArchiveRoute, R.string.archive, R.drawable.lucide_archive),
     Trash(TrashRoute, R.string.trash, R.drawable.lucide_trash),
+
+    // Always there and without a number, or it would tell that something is hidden.
+    Hidden(HiddenRoute, R.string.hidden, R.drawable.lucide_eye_off),
 }
 
 /** What lies beside the photos and albums, and the way to the account and the settings. */

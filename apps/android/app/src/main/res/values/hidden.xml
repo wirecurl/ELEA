@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hidden">Hidden</string>
+    <string name="hidden_locked_text">What you hide is only here. Unlock the page to see it. This protects you from people who hold your open device; the files are not encrypted.</string>
+    <string name="hidden_unlock">Unlock</string>
+    <string name="hidden_unlock_finger">Unlock with your fingerprint</string>
+    <string name="hidden_unlock_password">Unlock with your password</string>
+    <string name="hidden_password">Password of your %1$s account</string>
+    <string name="hidden_finger_switch">Fingerprint next time</string>
+    <string name="hidden_finger_switch_summary">Only a finger this phone already knows opens the page then, not the PIN</string>
+    <string name="hidden_finger_open">Unlock “Hidden”</string>
+    <string name="hidden_finger_set_up">Set up your fingerprint for “Hidden”</string>
+    <string name="hidden_finger_not">Cancel</string>
+    <string name="hidden_finger_use">Set up the fingerprint</string>
+    <string name="hidden_finger_forget">Stop using the fingerprint</string>
+    <string name="hidden_finger_forgotten">From now on only your password opens the page.</string>
+    <string name="hidden_finger_lost">The fingerprint no longer counts, for example because a new one was added to the phone. Unlock with your password, then you can set it up anew.</string>
+    <string name="hidden_finger_failed">The phone couldn’t set up the fingerprint.</string>
+    <string name="hidden_wrong_password">The password is wrong.</string>
+    <string name="hidden_offline">What is hidden is only on the server, which can’t be reached right now.</string>
+    <string name="hidden_lock">Lock</string>
+    <string name="hidden_note">This is missing for you everywhere else: in the library, in albums and in search. The page locks when you leave it or the app, or do nothing for five minutes.</string>
+    <string name="hidden_empty_title">Nothing hidden</string>
+    <string name="hidden_empty_text">To hide photos and videos, select them and choose “Hide” in the menu.</string>
+    <string name="hidden_in_trash">In the trash</string>
+    <string name="hidden_unhide">Show again</string>
+    <string name="hidden_delete">Delete permanently</string>
+    <string name="hidden_delete_text">This can’t be undone. The original files are removed from the server.</string>
+    <string name="hidden_delete_forbidden">Only the person who added a photo to the shared library can delete it permanently.</string>
+    <string name="hidden_trash_stays">You go on seeing it here until it is deleted for good.</string>
+    <plurals name="hidden_unhidden">
+        <item quantity="one">%1$s item is shown again.</item>
+        <item quantity="other">%1$s items are shown again.</item>
+    </plurals>
+    <plurals name="hidden_trashed">
+        <item quantity="one">%1$s item is in the trash and stays hidden.</item>
+        <item quantity="other">%1$s items are in the trash and stay hidden.</item>
+    </plurals>
+    <plurals name="hidden_restored">
+        <item quantity="one">%1$s item restored. It stays hidden.</item>
+        <item quantity="other">%1$s items restored. They stay hidden.</item>
+    </plurals>
+    <plurals name="hidden_deleted">
+        <item quantity="one">%1$s item deleted permanently.</item>
+        <item quantity="other">%1$s items deleted permanently.</item>
+    </plurals>
+    <plurals name="hidden_delete_title">
+        <item quantity="one">Delete %1$s item permanently?</item>
+        <item quantity="other">Delete %1$s items permanently?</item>
+    </plurals>
+</resources>

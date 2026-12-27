@@ -16,15 +16,24 @@ internal class LockedPages(
     /** The page on the screen, the one above if there are two. */
     val top: Activity? get() = shown.lastOrNull()
 
+    /** Whether what is shown must be on no picture of the screen, whatever the user chose. */
+    var isSecret = false
+        set(value) {
+            field = value
+            hidePages()
+        }
+
     /** Follows what the user chooses for as long as it runs. */
-    suspend fun follow(): Nothing = lock.choice.collect { choice -> pages.forEach { it.hide(choice.isOn) } }
+    suspend fun follow(): Nothing = lock.choice.collect { hidePages() }
+
+    private fun hidePages() = pages.forEach { it.hide(lock.choice.value.isOn, isSecret) }
 
     override fun onActivityCreated(
         activity: Activity,
         savedInstanceState: Bundle?,
     ) {
         pages += activity
-        activity.hide(lock.choice.value.isOn)
+        activity.hide(lock.choice.value.isOn, isSecret)
     }
 
     override fun onActivityStarted(activity: Activity) {
@@ -54,10 +63,12 @@ internal class LockedPages(
 /** Before Android 13 there is only one way to do so, which takes screenshots away as well. */
 internal val lockForbidsScreenshots = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
-private fun Activity.hide(isHidden: Boolean) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        setRecentsScreenshotEnabled(!isHidden)
-    } else if (isHidden) {
+private fun Activity.hide(
+    isHidden: Boolean,
+    isSecret: Boolean,
+) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!isHidden)
+    if (isSecret || (isHidden && lockForbidsScreenshots)) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     } else {
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

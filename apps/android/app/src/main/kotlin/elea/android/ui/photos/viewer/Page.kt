@@ -133,7 +133,7 @@ internal fun Page(
 }
 
 @Composable
-private fun PlayButton(onPlay: () -> Unit) {
+internal fun PlayButton(onPlay: () -> Unit) {
     Surface(
         onPlay,
         Modifier.size(72.dp),
@@ -148,7 +148,7 @@ private fun PlayButton(onPlay: () -> Unit) {
 }
 
 @Composable
-private fun Progress(playback: Playback) {
+internal fun Progress(playback: Playback) {
     when (playback.phase) {
         Playback.Phase.READY, Playback.Phase.LOADING -> {
             val waits = playback.isWaiting || playback.phase == Playback.Phase.LOADING

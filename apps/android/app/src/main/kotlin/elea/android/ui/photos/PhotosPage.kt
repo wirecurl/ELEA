@@ -730,7 +730,7 @@ private fun inOrder(
 
 /** Names the months in view; only another month, not every pixel, makes it work. */
 @Composable
-private fun rememberMonthsInView(
+internal fun rememberMonthsInView(
     grid: GridState,
     labels: Labels,
 ): () -> String? =

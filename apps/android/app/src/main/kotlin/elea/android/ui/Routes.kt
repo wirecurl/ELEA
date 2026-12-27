@@ -31,6 +31,10 @@ data object ArchiveRoute : Route
 @Serializable
 data object TrashRoute : Route
 
+/** What the user hides. */
+@Serializable
+data object HiddenRoute : Route
+
 @Serializable
 data object PlacesRoute : Route
 

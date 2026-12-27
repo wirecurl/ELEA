@@ -408,5 +408,5 @@ private fun rememberStack(
 }
 
 /** The tile on the screen that the viewer's photo goes out of and into; null when it is not there. */
-private fun GridState.tileOnScreen(index: Int): Rect? =
+internal fun GridState.tileOnScreen(index: Int): Rect? =
     stage()?.takeUnless { it.moving }?.rectOf(index)?.takeIf { it.bottom > 0 && it.top < viewport.height }

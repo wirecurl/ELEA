@@ -64,6 +64,7 @@ import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
 import elea.android.ui.guests.GuestsPage
 import elea.android.ui.guests.rememberGuestDesk
+import elea.android.ui.hidden.HiddenPage
 import elea.android.ui.household.ContributionRulesPage
 import elea.android.ui.household.NoticeTrashPage
 import elea.android.ui.household.NoticesPage
@@ -295,6 +296,7 @@ private fun SignedInApp(
                     composable<TrashRoute> {
                         CollectionPage(library, TimelineView.TRASH, stringResource(R.string.trash), nav::back)
                     }
+                    composable<HiddenRoute> { HiddenPage(library, app.finger, app.pages, nav::back) }
                     composable<PlacesRoute> { PlacesPage(library, shown, nav) }
                     composable<PlaceRoute> { PlacePage(library, shown, it.toRoute<PlaceRoute>(), nav::back) }
                     composable<CollectionsRoute> { CollectionsPage(library, shown, nav) }

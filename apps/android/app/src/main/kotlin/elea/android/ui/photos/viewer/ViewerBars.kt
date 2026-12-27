@@ -335,7 +335,7 @@ private fun NamesButton(state: ViewerState) {
 
 /** Says that the photo has motion and plays it once. */
 @Composable
-private fun LiveButton(
+internal fun LiveButton(
     live: LivePhoto,
     playback: Playback?,
 ) {
@@ -370,7 +370,7 @@ private fun QualityItem(
 )
 
 @Composable
-private fun PlaybackBar(playback: Playback) {
+internal fun PlaybackBar(playback: Playback) {
     FloatingBar {
         if (playback.isPlaying) {
             IconAction(R.drawable.lucide_pause, stringResource(R.string.video_pause), onClick = playback::toggle)

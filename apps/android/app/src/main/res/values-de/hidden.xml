@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hidden">Ausgeblendet</string>
+    <string name="hidden_locked_text">Was du ausblendest, liegt nur hier. Entsperre die Seite, um es zu sehen. Das schützt dich vor Leuten, die dein offenes Gerät in der Hand haben; verschlüsselt sind die Dateien nicht.</string>
+    <string name="hidden_unlock">Entsperren</string>
+    <string name="hidden_unlock_finger">Mit Fingerabdruck entsperren</string>
+    <string name="hidden_unlock_password">Mit Passwort entsperren</string>
+    <string name="hidden_password">Passwort deines %1$s-Kontos</string>
+    <string name="hidden_finger_switch">Nächstes Mal mit Fingerabdruck</string>
+    <string name="hidden_finger_switch_summary">Nur ein Finger, den dieses Telefon jetzt schon kennt, öffnet die Seite dann, nicht die PIN</string>
+    <string name="hidden_finger_open">„Ausgeblendet“ entsperren</string>
+    <string name="hidden_finger_set_up">Fingerabdruck für „Ausgeblendet“ einrichten</string>
+    <string name="hidden_finger_not">Abbrechen</string>
+    <string name="hidden_finger_use">Fingerabdruck einrichten</string>
+    <string name="hidden_finger_forget">Fingerabdruck nicht mehr nutzen</string>
+    <string name="hidden_finger_forgotten">Ab jetzt öffnet nur noch dein Passwort die Seite.</string>
+    <string name="hidden_finger_lost">Der Fingerabdruck gilt nicht mehr, zum Beispiel weil auf dem Telefon ein neuer dazugekommen ist. Entsperre mit deinem Passwort, dann kannst du ihn neu einrichten.</string>
+    <string name="hidden_finger_failed">Das Telefon konnte den Fingerabdruck nicht einrichten.</string>
+    <string name="hidden_wrong_password">Das Passwort ist falsch.</string>
+    <string name="hidden_offline">Ausgeblendetes liegt nur auf dem Server, und der ist gerade nicht erreichbar.</string>
+    <string name="hidden_lock">Sperren</string>
+    <string name="hidden_note">Das hier fehlt dir überall sonst: in der Mediathek, in Alben und in der Suche. Die Seite sperrt sich, wenn du sie oder die App verlässt oder fünf Minuten lang nichts tust.</string>
+    <string name="hidden_empty_title">Nichts ausgeblendet</string>
+    <string name="hidden_empty_text">Um Fotos und Videos auszublenden, wähle sie aus und nimm im Menü „Ausblenden“.</string>
+    <string name="hidden_in_trash">Im Papierkorb</string>
+    <string name="hidden_unhide">Wieder einblenden</string>
+    <string name="hidden_delete">Endgültig löschen</string>
+    <string name="hidden_delete_text">Das lässt sich nicht rückgängig machen. Die Originaldateien werden vom Server entfernt.</string>
+    <string name="hidden_delete_forbidden">Nur wer ein Foto zur geteilten Mediathek hinzugefügt hat, kann es endgültig löschen.</string>
+    <string name="hidden_trash_stays">Hier siehst du es weiterhin, bis es endgültig gelöscht wird.</string>
+    <plurals name="hidden_unhidden">
+        <item quantity="one">%1$s Objekt wieder eingeblendet.</item>
+        <item quantity="other">%1$s Objekte wieder eingeblendet.</item>
+    </plurals>
+    <plurals name="hidden_trashed">
+        <item quantity="one">%1$s Objekt liegt im Papierkorb und bleibt ausgeblendet.</item>
+        <item quantity="other">%1$s Objekte liegen im Papierkorb und bleiben ausgeblendet.</item>
+    </plurals>
+    <plurals name="hidden_restored">
+        <item quantity="one">%1$s Objekt wiederhergestellt. Es bleibt ausgeblendet.</item>
+        <item quantity="other">%1$s Objekte wiederhergestellt. Sie bleiben ausgeblendet.</item>
+    </plurals>
+    <plurals name="hidden_deleted">
+        <item quantity="one">%1$s Objekt endgültig gelöscht.</item>
+        <item quantity="other">%1$s Objekte endgültig gelöscht.</item>
+    </plurals>
+    <plurals name="hidden_delete_title">
+        <item quantity="one">%1$s Objekt endgültig löschen?</item>
+        <item quantity="other">%1$s Objekte endgültig löschen?</item>
+    </plurals>
+</resources>

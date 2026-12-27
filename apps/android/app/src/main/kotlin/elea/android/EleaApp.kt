@@ -2,6 +2,7 @@ package elea.android
 
 import android.app.Application
 import android.os.SystemClock
+import elea.android.hidden.KeystoreFinger
 import elea.android.lock.AndroidLock
 import elea.android.lock.AppLock
 import elea.android.lock.LockPreferences
@@ -68,7 +69,8 @@ class EleaApp :
             SystemClock.elapsedRealtime().milliseconds
         }
     }
-    private val pages by lazy { LockedPages(lock) }
+    internal val pages by lazy { LockedPages(lock) }
+    internal val finger by lazy { KeystoreFinger(this, noBackupFilesDir.resolve("hidden")) }
     val libraries by lazy { Libraries(noBackupFilesDir, cacheDir, BitmapPainter(this)) }
     val session by lazy { Session(http, sessionFiles, scope) }
     override val backup by lazy { Backup.create(this, session.state) }
@@ -109,6 +111,8 @@ class EleaApp :
         scope.launch { libraries.follow(session.state) }
         scope.launch { reminders.follow(session.state) }
         scope.launch { memoryNotice.follow() }
+        // The key it keeps is the user's, and the server forgets it with the sign-in.
+        scope.launch { session.state.collect { if (it == SessionState.SignedOut) finger.forget() } }
         scope.launch { widgets.follow() }
         // It follows the session from the start: what it stores goes when the person signs out.
         scope.launch(Dispatchers.IO) { backup }
