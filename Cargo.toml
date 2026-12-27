@@ -5,6 +5,7 @@ members = [
   "crates/bridge",
   "crates/code-text",
   "crates/color",
+  "crates/detail",
   "crates/editing",
   "crates/immich",
   "crates/level",
@@ -36,6 +37,7 @@ cxx = "1.0"
 cxx-build = "1.0"
 elea-code-text = { path = "crates/code-text" }
 elea-color = { path = "crates/color" }
+elea-detail = { path = "crates/detail" }
 elea-editing = { path = "crates/editing" }
 elea-immich = { path = "crates/immich" }
 elea-level = { path = "crates/level" }
@@ -103,12 +105,17 @@ zip = { version = "9.8", default-features = false, features = ["deflate-flate2-z
 # Drawing the map takes seconds a tile without, and a photo with its detail many.
 [profile.dev.package]
 elea-color.opt-level = 3
+elea-detail.opt-level = 3
 elea-level.opt-level = 3
 elea-retouch.opt-level = 3
 rustybuzz.opt-level = 3
 tiny-skia.opt-level = 3
 tiny-skia-path.opt-level = 3
 ttf-parser.opt-level = 3
+
+# A quarter faster: its transforms are then where they are used.
+[profile.release.package.elea-detail]
+codegen-units = 1
 
 # The library inside the Android app. It keeps unwinding, by which a panic becomes an exception there.
 [profile.phone]

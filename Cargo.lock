@@ -1173,6 +1173,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "elea-detail"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "elea-editing"
 version = "0.1.0"
 dependencies = [

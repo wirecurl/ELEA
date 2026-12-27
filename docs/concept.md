@@ -2341,6 +2341,7 @@ Choices made when building stage 1, with the reason for each.
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, imports |
 | `crates/map` | `elea-map`: draws the tiles of the map from vector tiles |
 | `crates/color` | `elea-color`: what light and colour settings do to a pixel, looks and tables |
+| `crates/detail` | `elea-detail`: takes noise out of photos and sharpens them |
 | `crates/ml` | `elea-ml`: runs the models of search, faces and text on ONNX Runtime in a process beside the server |
 | `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
 | `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
