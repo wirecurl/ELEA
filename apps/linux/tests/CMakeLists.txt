@@ -3,9 +3,10 @@ function(elea_test name)
     target_compile_options(${name} PRIVATE ${ELEA_WARNINGS})
     target_link_libraries(${name} PRIVATE eleaui Qt6::Test)
     add_test(NAME ${name} COMMAND ${name})
-    # Without the theme of the desktop they run on, which also changes how some controls behave, and its session bus.
+    # Without the theme of the desktop they run on, which also changes how some controls behave, and its session bus,
+    # and in no language, as in CI: a test that needs one sets it.
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=;QT_QPA_PLATFORMTHEME_QT6=;DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null")
+        "LC_ALL=C;QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=;QT_QPA_PLATFORMTHEME_QT6=;DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null")
     # Qt only warns of it and gives up on the binding.
     set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "Binding loop detected")
 endfunction()
@@ -118,4 +119,4 @@ target_link_libraries(tst_viewer PRIVATE eleauiplugin)
 # These render for real, but in software and without a screen, so that it is the same everywhere. eglfs gives up where
 # there is no framebuffer device, as on a server, and never draws on the one it is told of.
 set_tests_properties(tst_mapcolours tst_photopreview PROPERTIES ENVIRONMENT
-    "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null;QT_QPA_PLATFORM=eglfs;QT_QPA_EGLFS_INTEGRATION=none;QT_QPA_EGLFS_FB=/dev/null;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
+    "LC_ALL=C;DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null;QT_QPA_PLATFORM=eglfs;QT_QPA_EGLFS_INTEGRATION=none;QT_QPA_EGLFS_FB=/dev/null;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
