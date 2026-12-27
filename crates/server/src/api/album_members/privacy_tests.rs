@@ -26,9 +26,9 @@ use crate::jobs::search::tests::indexed;
 use crate::jobs::{Job, run_now};
 use crate::testing::{PASSWORD, Session, TestApp, TestResponse, request};
 
-const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
+pub(crate) const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
 /// The table of a look both photos had once.
-const LUT: &str = "5ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2";
+pub(crate) const LUT: &str = "5ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2";
 /// Nothing of these may reach the member: what the owner wrote and named, and where the photos were taken.
 const PRIVATE: [&str; 5] = ["Secret", "5ec2e700", "47.5", "7.25", "Nikon"];
 /// The UTC offset of the photos, which tells where they were taken too.
@@ -60,22 +60,22 @@ fn an_offset_is_told_by_a_number_of_its_own() {
 
 /// Anna shares an album with Ben. `inside` is in it, `outside` is another photo of hers; they are the same to every
 /// other route: favourites with a caption, a place and a person, duplicates in one stack.
-struct House {
-    app: TestApp,
-    anna: Session,
-    ben: Session,
-    album: Uuid,
-    inside: Uuid,
-    outside: Uuid,
+pub(crate) struct House {
+    pub app: TestApp,
+    pub anna: Session,
+    pub ben: Session,
+    pub album: Uuid,
+    pub inside: Uuid,
+    pub outside: Uuid,
     stack: Uuid,
-    duplicates: Uuid,
+    pub duplicates: Uuid,
     /// An import of Anna's.
     import: String,
     /// What a guest sent her and waits for her decision.
     sent: Uuid,
 }
 
-fn face_of(asset: Uuid) -> Uuid {
+pub(crate) fn face_of(asset: Uuid) -> Uuid {
     // Derived from the asset, so a guessed asset has a guessed face.
     Uuid::from_u128(asset.as_u128() ^ 1)
 }
@@ -91,7 +91,7 @@ impl House {
 
     /// Before Anna has anything: Ben has a photo, and what the ids name does not exist yet. The hidden area of both is
     /// open, or its routes would tell nobody anything.
-    async fn empty() -> Self {
+    pub(crate) async fn empty() -> Self {
         let app = TestApp::new();
         app.install_models();
         let dir = tempfile::tempdir().expect("temporary directory");
@@ -124,7 +124,7 @@ impl House {
     }
 
     /// Gives Anna all she has. Nobody else sees any of it.
-    async fn fill(&mut self) {
+    pub(crate) async fn fill(&mut self) {
         let Self { app, anna, .. } = &*self;
         let dir = tempfile::tempdir().expect("temporary directory");
         app.sql(
@@ -191,7 +191,7 @@ impl House {
     }
 
     /// Everything the libraries and the album hold, to see that nothing changed.
-    async fn state(&self) -> String {
+    pub(crate) async fn state(&self) -> String {
         self.app
             .query_text(
                 "SELECT (SELECT group_concat(concat_ws(' ', id, library_id, contributor_id, favourite, archived, \
@@ -220,7 +220,7 @@ impl House {
     }
 
     /// What `session` gets from everything that lists or counts, by the request.
-    async fn told(&self, session: &Session) -> Vec<(String, String)> {
+    pub(crate) async fn told(&self, session: &Session) -> Vec<(String, String)> {
         let document = document();
         let mut requests = vec![(Method::GET, "/api/albums".to_owned(), None)];
         for (path, item) in document["paths"].as_object().expect("paths") {
@@ -291,7 +291,7 @@ async fn send(app: &TestApp, token: &str, name: &str) -> Uuid {
 }
 
 /// A searchable photo with a caption, a place, a camera, a person, text and an edit with a look in its history.
-async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> Uuid {
+pub(crate) async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> Uuid {
     let asset = indexed(app, session, dir, colour).await;
     let id = asset.to_string();
     app.sql(
@@ -345,7 +345,7 @@ async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> U
 }
 
 /// What a route that reads is to a member.
-enum Route {
+pub(crate) enum Route {
     /// Tells of an asset, a face, a stack, a person or the like by its id: the URI with the id of one of Anna's, and
     /// with one that does not exist.
     ById { real: Vec<String>, guessed: String },
@@ -358,7 +358,7 @@ enum Route {
 }
 
 #[expect(clippy::too_many_lines, reason = "one arm for each route")]
-fn route(house: &House, path: &str) -> Route {
+pub(crate) fn route(house: &House, path: &str) -> Route {
     let guess = Uuid::now_v7();
     let of_either = |uri: &dyn Fn(Uuid) -> String| Route::ById {
         real: [house.inside, house.outside].map(uri).to_vec(),
@@ -474,7 +474,7 @@ fn route(house: &House, path: &str) -> Route {
     }
 }
 
-fn document() -> Value {
+pub(crate) fn document() -> Value {
     serde_json::to_value(crate::api::openapi()).expect("the OpenAPI document")
 }
 
@@ -547,7 +547,7 @@ async fn photos_of_another_library_change_no_list_and_no_count() {
 }
 
 /// More of Anna's that a request can name.
-struct Named {
+pub(crate) struct Named {
     library: Uuid,
     export: Uuid,
     upload: Uuid,
@@ -556,7 +556,7 @@ struct Named {
 }
 
 /// What a request beside those that read is to somebody who does not see the photos.
-enum Written {
+pub(crate) enum Written {
     /// Names something by its id: the ids of Anna's, and the address and the body with an id.
     Names(Vec<Uuid>, Box<dyn Fn(Uuid) -> (String, Option<Value>)>),
     /// Has a test of its own.
@@ -565,7 +565,7 @@ enum Written {
     Elsewhere,
 }
 
-fn written(house: &House, named: &Named, method: &str, path: &str) -> Written {
+pub(crate) fn written(house: &House, named: &Named, method: &str, path: &str) -> Written {
     let import = house.import.parse().expect("an id");
     let (ben, link) = (house.ben.id.clone(), named.link);
     let about = |ids: &[Uuid], body: fn(Uuid) -> Value| {
@@ -722,7 +722,7 @@ async fn nothing_of_another_library_can_be_named() {
 }
 
 /// Something of Anna's of each kind that [`House`] has not.
-async fn named(house: &House) -> Named {
+pub(crate) async fn named(house: &House) -> Named {
     let House { app, anna, .. } = house;
     let id = |answer: &TestResponse| answer.json()["id"].as_str().expect("an id").parse().expect("an id");
     let library: Uuid = app.query_text("SELECT min(library_id) FROM people").await.parse().expect("an id");
@@ -879,12 +879,25 @@ async fn an_import_of_a_photo_the_member_sees_in_the_album_brings_a_new_one() {
 }
 
 /// The body of an answer without the id it was asked about.
-fn without(response: &TestResponse, id: Uuid) -> String {
+pub(crate) fn without(response: &TestResponse, id: Uuid) -> String {
     String::from_utf8_lossy(&response.body).replace(&id.to_string(), "")
 }
 
+/// The kinds of commands there are.
+pub(crate) fn commands() -> Vec<String> {
+    let document = document();
+    let kinds = document["components"]["schemas"]["Command"]["oneOf"].as_array().expect("the commands").iter();
+    kinds
+        .map(|variant| {
+            let parts = variant["allOf"].as_array().expect("parts").iter();
+            let mut tags = parts.filter_map(|part| part["properties"]["type"]["enum"][0].as_str());
+            tags.next().expect("a type").to_owned()
+        })
+        .collect()
+}
+
 /// A command of `kind` about `asset` or `person`, or `None` for one that names neither.
-fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uuid)) -> Option<Value> {
+pub(crate) fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uuid)) -> Option<Value> {
     let (stack_mate, duplicates) = others;
     let place = json!({ "left": 0.1, "top": 0.1, "width": 0.3, "height": 0.3 });
     let face = face_of(asset);
@@ -939,20 +952,7 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
 #[tokio::test]
 async fn no_command_changes_the_photos_of_an_album_or_tells_that_they_exist() {
     let house = House::new("contributor").await;
-    let document = document();
-    let kinds: Vec<String> = document["components"]["schemas"]["Command"]["oneOf"]
-        .as_array()
-        .expect("the commands")
-        .iter()
-        .map(|variant| {
-            let tag = variant["allOf"]
-                .as_array()
-                .expect("parts")
-                .iter()
-                .find_map(|part| part["properties"]["type"]["enum"][0].as_str().map(str::to_owned));
-            tag.expect("a type")
-        })
-        .collect();
+    let kinds = commands();
     assert!(kinds.len() > 30, "{kinds:?}");
     let person: Uuid = PERSON.parse().expect("an id");
     let before = house.state().await;

@@ -151,6 +151,6 @@ pub(super) async fn remove(
 }
 
 #[cfg(test)]
-mod privacy_tests;
+pub(crate) mod privacy_tests;
 #[cfg(test)]
 pub(crate) mod tests;

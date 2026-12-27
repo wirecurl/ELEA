@@ -424,4 +424,6 @@ async fn close(State(state): State<AppState>, auth: Auth) -> StatusCode {
 }
 
 #[cfg(test)]
+mod privacy_tests;
+#[cfg(test)]
 mod tests;

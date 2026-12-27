@@ -2,7 +2,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::commands::tests::command;
+use crate::api::commands::tests::{command, command_with};
 use crate::api::libraries::tests::{leave, shared_with};
 use crate::api::timeline::tests::{DAY, MAY, add, get, ids_in, set, stack};
 use crate::jobs::{Job, run_now};
@@ -354,6 +354,60 @@ async fn the_newest_of_a_trip_that_the_libraries_show_stands_for_it() {
     stack(&app, &[taken[1], taken[2], taken[3]], taken[1]).await;
     app.sql("UPDATE sequence SET value = value + 1", []).await;
     assert_eq!(cover("all").await, json!(taken[1]), "a stack shows as its key");
+}
+
+#[tokio::test]
+async fn a_trip_tells_nothing_of_what_the_user_hides() {
+    let (app, anna, ben) = house().await;
+    shared_with(&app, &anna, &[&ben]).await;
+    at_home(&app, &anna, "shared").await;
+    let taken = photos(&app, &anna, "shared", NICE, 0, 12).await;
+    let last = photos(&app, &anna, "shared", ANTIBES, 3, 1).await[0];
+    find(&app).await;
+    let id = trip(&app, &anna).await["id"].clone();
+    for change in [
+        json!({ "type": "renameTrip", "tripId": id, "name": "Kept" }),
+        json!({ "type": "pin", "pin": { "kind": "trip", "tripId": id } }),
+    ] {
+        run(&app, &anna, change).await;
+    }
+    let (whole, bens) = (trip(&app, &anna).await, trip(&app, &ben).await);
+    assert_eq!(whole["coverAssetId"], json!(last));
+    let hide = async |assets: &[Uuid]| {
+        let command = Uuid::now_v7();
+        let body = json!({ "type": "hide", "assetIds": assets });
+        assert_eq!(command_with(&app, &anna, command, &body).await.status, StatusCode::OK);
+        json!({ "type": "undoHide", "commandId": command })
+    };
+    // The change alone has the server look again.
+    let look = async || run_now(app.state(), Job::FindTrips).await.expect("looked");
+
+    let first = hide(&[taken[0], last]).await;
+
+    for when in ["at once", "and when looked for again"] {
+        let left = trip(&app, &anna).await;
+        assert_eq!((&left["name"], count(&app, &anna, "all", &left).await), (&json!("Kept"), 11), "{when}");
+        assert_eq!(left["coverAssetId"], json!(taken[11]), "{when}");
+        let part = json!({
+            "contributorId": anna.id, "from": "2024-05-15T13:00:00.000000000", "to": "2024-05-15T23:00:00.000000000",
+        });
+        assert_eq!(left["parts"], json!([part]), "{when}");
+        look().await;
+    }
+    let rest = hide(&taken[1..]).await;
+    for when in ["at once", "and when looked for again"] {
+        assert_eq!(trips(&app, &anna, "all").await, [Value::Null; 0], "{when}");
+        assert_eq!(pins(&app, &anna).await, json!([]), "{when}");
+        look().await;
+    }
+    assert_eq!(trip(&app, &ben).await, bens, "Ben's is as it was");
+
+    run(&app, &anna, rest).await;
+    run(&app, &anna, first).await;
+    look().await;
+
+    assert_eq!(trip(&app, &anna).await, whole);
+    assert_eq!(pins(&app, &anna).await.as_array().map(Vec::len), Some(1));
 }
 
 #[tokio::test]
