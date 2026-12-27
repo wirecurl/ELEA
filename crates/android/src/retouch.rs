@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::available_parallelism;
 
 use elea_protocol::RetouchSpot;
-use elea_retouch::{Area, Parts, Rgb, Spot, are_valid, colors, heal, needed, rgba};
+use elea_retouch::{Area, Parts, Rgb, Spot, are_valid, colors, heal, needed, rgba, to_redraw};
 use jni::Env;
 use jni::objects::{JByteArray, JIntArray, JString};
 use jni::sys::{jint, jlong};
@@ -17,11 +17,11 @@ use crate::{Error, Rows};
 /// More cores do not make it quicker.
 const THREADS: usize = 8;
 
-/// Spots that are to be drawn within an area of a photo.
+/// Spots that are to be drawn within some areas of a photo.
 struct Retouching {
     spots: Vec<Spot>,
     size: (u32, u32),
-    within: Area,
+    within: Vec<Area>,
     parts: Mutex<Parts>,
     drawn: Mutex<Vec<(Area, Vec<Rgb>)>>,
 }
@@ -31,6 +31,11 @@ static RETOUCHINGS: Held<Retouching> = Held::new();
 fn held<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     // Each change is complete by itself.
     what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read(env: &Env, spots: &JString) -> Result<Vec<Spot>, Error> {
+    let spots: Vec<RetouchSpot> = serde_json::from_str(&text(env, spots)?).map_err(|_| Error::Edit)?;
+    Ok(spots.iter().map(Spot::from).collect())
 }
 
 fn area([left, top, right, bottom]: [jint; 4]) -> Result<Area, Error> {
@@ -50,10 +55,12 @@ fn numbers<'local>(env: &mut Env<'local>, areas: impl Iterator<Item = Area>) -> 
 }
 
 exported! { "elea.engine.Native"
-    /// Begins to draw spots within an area of a photo of this size; 0 when they cannot be its.
+    /// Begins to draw spots within an area of a photo of this size, or what of that is not as with the spots `before`
+    /// unless that is null; 0 when they cannot be its.
     fn retouching<'local>(
         env,
         spots: JString<'local>,
+        before: JString<'local>,
         width: jint,
         height: jint,
         left: jint,
@@ -61,13 +68,19 @@ exported! { "elea.engine.Native"
         right: jint,
         bottom: jint,
     ) -> jlong {
-        let spots: Vec<RetouchSpot> = serde_json::from_str(&text(env, &spots)?).map_err(|_| Error::Edit)?;
-        let spots: Vec<Spot> = spots.iter().map(Spot::from).collect();
         let size = Rows::new(0..height, width, height)?.full;
-        if !are_valid(&spots, size) {
+        let whole = area([left, top, right, bottom])?;
+        let spots = read(env, &spots)?;
+        let before = if before.is_null() { None } else { Some(read(env, &before)?) };
+        if !are_valid(&spots, size) || before.as_ref().is_some_and(|before| !are_valid(before, size)) {
             return Ok(0);
         }
-        let (within, parts) = (area([left, top, right, bottom])?, Mutex::new(Parts::new(size)));
+        let within = match before {
+            Some(before) => to_redraw(&before, &spots, size).into_iter().map(|area| area.within(whole)).collect(),
+            None => vec![whole],
+        };
+        let within = within.into_iter().filter(|area: &Area| !area.is_empty()).collect();
+        let parts = Mutex::new(Parts::new(size));
         Ok(RETOUCHINGS.keep(Retouching { spots, size, within, parts, drawn: Mutex::default() }))
     }
 
@@ -75,7 +88,13 @@ exported! { "elea.engine.Native"
     fn retouching_needs<'local>(env, retouching: jlong) -> JIntArray<'local> {
         let retouching = RETOUCHINGS.get(retouching)?;
         let Retouching { spots, size, within, .. } = &*retouching;
-        numbers(env, needed(spots, *size, *within).into_iter())
+        numbers(env, within.iter().flat_map(|area| needed(spots, *size, *area)))
+    }
+
+    /// The areas in which all of them are drawn, four numbers each.
+    fn retouching_areas<'local>(env, retouching: jlong) -> JIntArray<'local> {
+        let retouching = RETOUCHINGS.get(retouching)?;
+        numbers(env, retouching.within.iter().copied())
     }
 
     /// Tells it the pixels of one of them.
@@ -103,7 +122,9 @@ exported! { "elea.engine.Native"
             held(drawn).push((area, pixels.to_vec()));
             Ok(())
         };
-        heal(&*held(parts), spots, *within, threads, lay).map_err(|_| Error::Rows)?;
+        for area in within {
+            heal(&*held(parts), spots, *area, threads, lay).map_err(|_| Error::Rows)?;
+        }
         numbers(env, held(drawn).iter().map(|(area, _)| *area))
     }
 

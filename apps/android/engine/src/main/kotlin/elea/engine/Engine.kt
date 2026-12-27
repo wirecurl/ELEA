@@ -743,6 +743,7 @@ internal object Native {
     @JvmStatic
     external fun retouching(
         spots: String,
+        before: String?,
         width: Int,
         height: Int,
         left: Int,
@@ -753,6 +754,9 @@ internal object Native {
 
     @JvmStatic
     external fun retouchingNeeds(retouching: Long): IntArray
+
+    @JvmStatic
+    external fun retouchingAreas(retouching: Long): IntArray
 
     @JvmStatic
     external fun tellRetouching(
@@ -775,4 +779,86 @@ internal object Native {
 
     @JvmStatic
     external fun closeRetouching(retouching: Long)
+
+    @JvmStatic
+    external fun spotRadius(size: Double): Double
+
+    @JvmStatic
+    external fun spotSize(radius: Double): Double
+
+    @JvmStatic
+    external fun spotMarks(
+        spots: String,
+        geometry: String,
+        width: Int,
+        height: Int,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun areSpots(
+        spots: String,
+        width: Int,
+        height: Int,
+    ): Boolean
+
+    @JvmStatic
+    external fun strokeOutline(
+        points: DoubleArray,
+        radius: Double,
+    ): String
+
+    @JvmStatic
+    external fun spotStroke(
+        path: DoubleArray,
+        radius: Double,
+        spots: String,
+        strokes: IntArray,
+        width: Int,
+        height: Int,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun movedStroke(
+        points: DoubleArray,
+        right: Double,
+        down: Double,
+        width: Int,
+        height: Int,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun withSourceMoved(
+        spot: String,
+        right: Double,
+        down: Double,
+        width: Int,
+        height: Int,
+    ): String?
+
+    @JvmStatic
+    external fun finder(
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        fullWidth: Int,
+        fullHeight: Int,
+    ): Long
+
+    @JvmStatic
+    external fun closeFinder(finder: Long)
+
+    @JvmStatic
+    external fun findPatches(
+        finder: Long,
+        points: DoubleArray,
+        radius: Double,
+        others: String,
+    ): String?
+
+    @JvmStatic
+    external fun misfit(
+        finder: Long,
+        spot: String,
+        others: String,
+    ): Double
 }

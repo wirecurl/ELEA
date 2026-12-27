@@ -75,7 +75,7 @@ public fun Mask.outline(
     if (kind == MaskKind.BRUSH) return null
     val reach = (width + height).toDouble()
     val numbers = Native.maskOutline(shape, geometry, width, height, reach)
-    return MaskOutline(kind, numbers.asList().chunked(2) { (x, y) -> Place(x, y) })
+    return MaskOutline(kind, numbers.places)
 }
 
 /** Without its strokes, which are many and no part of how it is dragged. */
@@ -133,6 +133,11 @@ public class MaskOutline internal constructor(
     }
 }
 
+internal val List<Place>.numbers: DoubleArray
+    get() = DoubleArray(size * 2) { this[it / 2].run { if (it % 2 == 0) x else y } }
+
+internal val DoubleArray.places: List<Place> get() = asList().chunked(2) { (x, y) -> Place(x, y) }
+
 /** How a finger paints. */
 @Serializable
 public data class Brush(
@@ -149,10 +154,8 @@ public data class Brush(
         path: List<Place>,
         radius: Double,
         most: Int,
-    ): BrushStroke? {
-        val numbers = DoubleArray(path.size * 2) { path[it / 2].run { if (it % 2 == 0) x else y } }
-        return Native.strokeAlong(numbers, radius, softness, erases, most)?.let { FORMAT.decodeFromString(it) }
-    }
+    ): BrushStroke? =
+        Native.strokeAlong(path.numbers, radius, softness, erases, most)?.let { FORMAT.decodeFromString(it) }
 
     public companion object {
         public const val MIDDLE: Double = 50.0

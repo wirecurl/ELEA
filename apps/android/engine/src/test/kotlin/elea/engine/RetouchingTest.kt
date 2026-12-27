@@ -66,6 +66,25 @@ class RetouchingTest {
     }
 
     @Test
+    fun `only what differs from before is drawn anew`() {
+        val other = RetouchSpot(radius = 0.02, pieces = listOf(RetouchPiece(listOf(Place(0.1, 0.1)), Place(0.1, 0.0))))
+        val both = listOf(spot(), other)
+        val all = checkNotNull(Retouching.of(both, WIDTH, HEIGHT)).use { it.needs }
+        checkNotNull(Retouching.of(both, WIDTH, HEIGHT, before = listOf(other))).use { retouching ->
+            assertTrue(retouching.needs.size < all.size)
+            assertTrue(retouching.areas.all { it.left > WIDTH / 4 })
+        }
+        checkNotNull(Retouching.of(listOf(other), WIDTH, HEIGHT, before = both)).use { retouching ->
+            assertEquals("nothing is there now", emptyList<Part>(), retouching.needs)
+            val (left, top, right, bottom) = retouching.areas.single()
+            assertTrue(200 in left until right && 150 in top until bottom)
+        }
+        checkNotNull(Retouching.of(both, WIDTH, HEIGHT, before = both)).use {
+            assertEquals(emptyList<Part>(), it.areas)
+        }
+    }
+
+    @Test
     fun `where no spot is, nothing is needed or drawn`() {
         checkNotNull(Retouching.of(listOf(spot()), WIDTH, HEIGHT, Part(0, 0, 50, 50))).use { retouching ->
             assertEquals(emptyList<Part>(), retouching.needs)

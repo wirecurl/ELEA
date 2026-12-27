@@ -23,6 +23,9 @@ public class Retouching private constructor(
     /** Also some around the spots and wherever their patches come from. */
     public val needs: List<Part> = parts(Native.retouchingNeeds(number))
 
+    /** Where it draws, over the photo as it is without any spots. */
+    public val areas: List<Part> get() = parts(Native.retouchingAreas(number))
+
     /** The [pixels] of one of the parts it [needs]; the array may be longer. */
     public fun tell(
         part: Part,
@@ -36,16 +39,21 @@ public class Retouching private constructor(
     override fun close(): Unit = Native.closeRetouching(number)
 
     public companion object {
-        /** Null when these cannot be the [spots] of a photo that is [width] by [height] pixels. */
+        /**
+         * Null when these cannot be the [spots] of a photo that is [width] by [height] pixels. With those it was drawn with
+         * [before] only what looks different is drawn.
+         */
         public fun of(
             spots: List<RetouchSpot>,
             width: Int,
             height: Int,
             within: Part = Part(0, 0, width, height),
+            before: List<RetouchSpot>? = null,
         ): Retouching? {
             val (left, top, right, bottom) = within
+            val known = before?.let { FORMAT.encodeToString(it) }
             return Native
-                .retouching(FORMAT.encodeToString(spots), width, height, left, top, right, bottom)
+                .retouching(FORMAT.encodeToString(spots), known, width, height, left, top, right, bottom)
                 .takeIf { it != 0L }
                 ?.let(::Retouching)
         }

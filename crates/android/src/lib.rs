@@ -12,6 +12,7 @@ mod level;
 mod looks;
 mod masks;
 mod retouch;
+mod spots;
 
 use std::iter;
 use std::ops::Range;
