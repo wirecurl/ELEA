@@ -40,6 +40,8 @@ mod hidden_tests;
 mod label_tests;
 pub(crate) mod notices;
 #[cfg(test)]
+mod picture_tests;
+#[cfg(test)]
 mod pin_tests;
 #[cfg(test)]
 mod server_tests;

@@ -39,9 +39,6 @@ pub(crate) struct Albums {
     reading: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Wakes the task that reads albums again.
     outdated: Notify,
-    /// Held while a picture of somebody else's is kept and while those are deleted that no album shows any more, so
-    /// that none on its way outlives that.
-    pictures: Mutex<()>,
 }
 
 /// Who asks for albums, and for how long the answers may be kept.
@@ -176,13 +173,7 @@ impl Library {
     }
 
     /// The picture of an asset the user sees through an album alone.
-    pub(crate) fn seen_picture(
-        &self,
-        source: Source,
-        key: i64,
-        asset: &SeenAsset,
-        size: ImageSize,
-    ) -> Result<Rendition> {
+    pub(crate) fn seen_picture(&self, source: Source, asset: &SeenAsset, size: ImageSize) -> Result<Rendition> {
         let (kind, is_preview) = match size {
             ImageSize::Small | ImageSize::Regular => (MediaKind::SeenThumbnail, false),
             ImageSize::Large | ImageSize::Full => (MediaKind::SeenPreview, true),
@@ -198,14 +189,9 @@ impl Library {
             let (album, id) = (elea_id(&asset.album)?, elea_id(&asset.id)?);
             let fetched = self.inner.runtime.block_on(client.rendition_in(Sight::Album(album), id, is_preview));
             let bytes = self.inner.noting(client, fetched)?;
-            let keep = || {
-                let _pictures = lock(&self.inner.albums.pictures);
-                if self.inner.store.seen_asset(key)?.is_none() {
-                    return Err(Error::UnknownAsset);
-                }
-                self.inner.media.write(kind, &asset.id, Some(version), &bytes)
-            };
-            session.stay.keep(keep).ok_or(Error::SignedOut)??;
+            if !self.inner.keep_media(&session, kind, &asset.id, Some(version), &bytes)? {
+                return Err(Error::UnknownAsset);
+            }
             bytes
         };
         Ok(Rendition { image: media::decode(&bytes, bound(size))?, version, stands_in: false })
@@ -257,22 +243,6 @@ impl Inner {
     /// Has the albums read again that are open or that changed since they were read.
     pub(crate) fn albums_may_be_outdated(&self) {
         self.albums.outdated.notify_one();
-    }
-
-    /// Deletes the pictures of others that no album shows the user any more.
-    pub(crate) fn drop_unseen_pictures(&self) -> Result<()> {
-        let _pictures = lock(&self.albums.pictures);
-        self.media.retain(&[MediaKind::SeenThumbnail, MediaKind::SeenPreview], |_, id| self.store.is_seen(id))
-    }
-
-    /// Deletes the pictures of what is not in the library any more, such as a photo the user hides.
-    pub(crate) fn drop_lost_pictures(&self) -> Result<()> {
-        let kinds = [MediaKind::Thumbnail, MediaKind::Preview, MediaKind::Original, MediaKind::Face];
-        self.media.retain(&kinds, |kind, id| match kind {
-            MediaKind::Original => self.store.has_untouched(id),
-            MediaKind::Face => self.store.has_face(id),
-            _ => self.store.has_asset(id),
-        })
     }
 
     /// Reads what is in an album from the server, unless the sync brings all of it, and in which order it came there if
@@ -353,7 +323,8 @@ impl Inner {
         let kept = stay.keep(|| {
             let kept = keep()?;
             if kept.removed {
-                self.drop_unseen_pictures()?;
+                self.store.note_loss();
+                self.drop_gone_pictures()?;
             }
             Ok::<_, Error>(kept)
         });

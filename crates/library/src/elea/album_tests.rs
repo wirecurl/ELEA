@@ -12,7 +12,7 @@ use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{DEVICE, holding_back, one_user, quit, set, settle, shown, signed_in, walk};
-use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, wait_for, wait_until};
+use super::testing::{MemorySecrets, PASSWORD, TestServer, User, eventually, open, paths, wait_for, wait_until};
 use crate::changes::Change;
 use crate::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ImageSize, Library, Scope, flags};
 
@@ -395,7 +395,7 @@ fn what_an_app_that_ended_too_early_left_goes_with_the_next_start() {
 
     let (_library, _events) = open(&paths(&directory), &secrets);
 
-    assert_eq!(seen_files(&directory), kept);
+    eventually(|| seen_files(&directory) == kept);
 }
 
 #[test]
@@ -458,7 +458,8 @@ fn a_picture_that_arrives_after_sharing_ended_is_not_kept() {
         asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
         // The server that is asked answers nothing else meanwhile.
         library.inner.store.forget_album(&album.to_string()).expect("forget");
-        library.inner.drop_unseen_pictures().expect("drop");
+        library.inner.store.note_loss();
+        library.inner.drop_gone_pictures().expect("drop");
         drop(go);
         let fetched = fetching.join().expect("no panic");
         assert!(matches!(fetched, Err(Error::UnknownAsset)), "{fetched:?}");

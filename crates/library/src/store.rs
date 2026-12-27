@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use base64ct::{Base64, Encoding};
 use elea_immich::{Album, AssetKind, Location, Memory, Person, TimelineAsset, Visibility};
 use elea_protocol::PlaceNames;
+use rusqlite::hooks::Action;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 use uuid::Uuid;
@@ -589,7 +590,13 @@ pub(crate) struct Store {
     slow_reader: Mutex<Connection>,
     /// Counts refreshes and readings of albums, so each knows which sent changes it already reflects.
     epoch: AtomicI64,
+    /// Something went whose pictures may still be on the disk. Set at the start, as the app may have ended, or been one
+    /// that left them, before they were deleted.
+    has_loss: Arc<AtomicBool>,
 }
+
+/// The tables with pictures of what is in them: those of assets, and of people on Immich.
+const PICTURED: [&str; 2] = ["assets", "people"];
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -606,12 +613,41 @@ impl Store {
              -- The epoch in which the list last told something new of an album.
              CREATE TEMP TABLE told_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL)",
         )?;
+        let has_loss = Arc::new(AtomicBool::new(true));
+        let lost = Arc::clone(&has_loss);
+        writer.update_hook(Some(move |action, _: &str, table: &str, _| {
+            if action == Action::SQLITE_DELETE && PICTURED.contains(&table) {
+                lost.store(true, Ordering::SeqCst);
+            }
+        }))?;
         let reader = || {
             let reader = Connection::open(path)?;
             configure(&reader)?;
             Ok::<_, Error>(Mutex::new(reader))
         };
-        Ok(Self { writer: Mutex::new(writer), reader: reader()?, slow_reader: reader()?, epoch: AtomicI64::new(0) })
+        Ok(Self {
+            writer: Mutex::new(writer),
+            reader: reader()?,
+            slow_reader: reader()?,
+            epoch: AtomicI64::new(0),
+            has_loss,
+        })
+    }
+
+    pub fn has_loss(&self) -> bool {
+        self.has_loss.load(Ordering::SeqCst)
+    }
+
+    /// Notes that pictures of what went may still be on the disk.
+    pub fn note_loss(&self) {
+        self.has_loss.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether something went since this was asked last. Whoever asks deletes its pictures or notes the loss again.
+    pub fn take_loss(&self) -> bool {
+        // It is noted while a transaction is under way, which others see once it is over.
+        let _writer = lock(&self.writer);
+        self.has_loss.swap(false, Ordering::SeqCst)
     }
 
     /// Marks the start of a refresh; pass the result to [`Store::apply`].

@@ -648,7 +648,7 @@ fn video() -> Vec<u8> {
     std::fs::read(&path).expect("the clip")
 }
 
-fn jpeg(seed: u8) -> Vec<u8> {
+pub(crate) fn jpeg(seed: u8) -> Vec<u8> {
     let pixels: Vec<u8> = (0..16 * 16).flat_map(|i: u32| [seed, i.to_le_bytes()[0], 255 - seed]).collect();
     encoded(&image::RgbImage::from_raw(16, 16, pixels).expect("pixels"))
 }
@@ -753,6 +753,15 @@ pub(crate) fn wait_for(events: &Receiver<Event>, wanted: impl Fn(&Event) -> bool
 pub(crate) fn wait_until(events: &Receiver<Event>, check: impl Fn() -> bool) {
     while !check() {
         wait_for(events, |_| true);
+    }
+}
+
+/// Waits for something that ends without an event.
+pub(crate) fn eventually(check: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !check() {
+        assert!(Instant::now() < deadline, "it did not come");
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

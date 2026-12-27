@@ -280,8 +280,13 @@ impl Store {
         self.is_there("SELECT EXISTS (SELECT 1 FROM assets WHERE untouched_id = ?1)", id)
     }
 
+    /// Whether a face with this id is in an asset or, on Immich, a person has it.
     pub fn has_face(&self, id: &str) -> Result<bool> {
-        self.is_there("SELECT EXISTS (SELECT 1 FROM faces WHERE id = ?1)", id)
+        self.is_there(
+            "SELECT EXISTS (SELECT 1 FROM faces f JOIN assets a ON a.id = f.asset_id WHERE f.id = ?1)
+                OR EXISTS (SELECT 1 FROM people WHERE id = ?1)",
+            id,
+        )
     }
 
     fn is_there(&self, sql: &str, id: &str) -> Result<bool> {

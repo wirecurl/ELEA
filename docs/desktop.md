@@ -459,8 +459,9 @@ On an Elea account the user can hide photos from their own sight (see [Concept](
   along with the stacks, what the others go on seeing in the shared library and what disappears for others from albums
   and links. Without the server it says that this is not known. The change waits in the queue like others, and the
   message takes it back.
-- **Off this computer.** The sync names a hidden photo as gone, and its pictures leave the disk cache with it. So do those
-  of a deleted one.
+- **Off this computer.** The pictures of a hidden photo leave the disk cache at once, offline too, and when the sync
+  names one hidden or deleted elsewhere. One still on its way is shown but not kept. What an app that ended too early or
+  an earlier version left goes with the next start, in the background.
 - **The area** stands among the albums, for everybody and without a number. It opens with the password of the account;
   who has none is led to the web app.
 - **In memory alone.** The library asks the server for what is in the area once it is open and gives it keys of its own,

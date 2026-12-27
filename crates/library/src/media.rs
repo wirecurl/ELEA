@@ -42,6 +42,10 @@ impl MediaKind {
         Self::Look,
     ];
 
+    /// Those that show what is in the library or in an album.
+    pub const OF_ASSETS: [Self; 6] =
+        [Self::Thumbnail, Self::Preview, Self::SeenThumbnail, Self::SeenPreview, Self::Original, Self::Face];
+
     fn directory(self) -> &'static str {
         match self {
             Self::Thumbnail => "thumbnails",
@@ -168,12 +172,12 @@ impl MediaCache {
         Ok(())
     }
 
-    /// Deletes the files of these kinds but for those whose id `is_kept`.
+    /// Deletes the files of these kinds but for those whose id `is_kept`, also what a write that never finished left.
     pub fn retain(&self, kinds: &[MediaKind], is_kept: impl Fn(MediaKind, &str) -> Result<bool>) -> Result<()> {
         for &kind in kinds {
-            for file in files(&self.root.join(kind.directory()))? {
+            for file in all_files(&self.root.join(kind.directory()))? {
                 let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-                if is_kept(kind, name.split('.').next().unwrap_or_default())? {
+                if is_kept(kind, name.trim_start_matches('.').split('.').next().unwrap_or_default())? {
                     continue;
                 }
                 match fs::remove_file(&file.path) {
@@ -248,9 +252,19 @@ struct CachedFile {
     path: PathBuf,
     size: u64,
     modified: SystemTime,
+    /// Under a temporary name.
+    is_temporary: bool,
 }
 
+/// The files but for those being written.
 fn files(root: &Path) -> Result<Vec<CachedFile>> {
+    let mut files = all_files(root)?;
+    let is_written = |file: &CachedFile| file.modified.elapsed().is_ok_and(|age| age < ABANDONED_AFTER);
+    files.retain(|file| !file.is_temporary || !is_written(file));
+    Ok(files)
+}
+
+fn all_files(root: &Path) -> Result<Vec<CachedFile>> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(directory) = pending.pop() {
@@ -272,11 +286,8 @@ fn files(root: &Path) -> Result<Vec<CachedFile>> {
                 continue;
             }
             let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-            let writing = entry.file_name().to_string_lossy().starts_with('.')
-                && modified.elapsed().is_ok_and(|age| age < ABANDONED_AFTER);
-            if !writing {
-                found.push(CachedFile { path: entry.path(), size: metadata.len(), modified });
-            }
+            let is_temporary = entry.file_name().to_string_lossy().starts_with('.');
+            found.push(CachedFile { path: entry.path(), size: metadata.len(), modified, is_temporary });
         }
     }
     Ok(found)

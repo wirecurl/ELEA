@@ -229,7 +229,8 @@ impl Library {
         let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
         let bytes = self.inner.runtime.block_on(client.file(elea_id(&photo.id)?, elea_id(&file)?));
         let bytes = self.inner.noting(client, bytes)?;
-        Ok((self.keep_media(&session, MediaKind::Original, &file, None, bytes)?, mime_type))
+        self.inner.keep_media(&session, MediaKind::Original, &file, None, &bytes)?;
+        Ok((bytes, mime_type))
     }
 
     /// The photo as it is shown.
@@ -251,7 +252,7 @@ impl Library {
             return Err(Error::NotKept);
         }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
-            let Rendition { image, version, .. } = self.seen_picture(Source::Cache, key, &seen, other)?;
+            let Rendition { image, version, .. } = self.seen_picture(Source::Cache, &seen, other)?;
             return Ok(Rendition { image: bounded(image, longest_side(size))?, version, stands_in: true });
         }
         let photo = self.photo_source(key)?;
@@ -276,7 +277,7 @@ impl Library {
             };
         }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
-            return self.seen_picture(source, key, &seen, size);
+            return self.seen_picture(source, &seen, size);
         }
         let photo = self.photo_source(key)?;
         let picture = photo.edits.picture();
@@ -381,7 +382,8 @@ impl Library {
                     self.inner.noting(client, bytes)?
                 }
             };
-            self.keep_media(&session, kind, id, Some(version), bytes)?
+            self.inner.keep_media(&session, kind, id, Some(version), &bytes)?;
+            bytes
         };
         media::decode(&bytes, bound(size))
     }
@@ -479,7 +481,7 @@ impl Library {
         let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
         let bytes = self.inner.noting(client, self.inner.runtime.block_on(client.look(sha256)))?;
         let look = read(&bytes).ok_or_else(|| Error::Decode("not the table of a look".to_owned()))?;
-        self.keep_media(&session, MediaKind::Look, sha256, None, bytes)?;
+        self.inner.keep_media(&session, MediaKind::Look, sha256, None, &bytes)?;
         Ok(look)
     }
 

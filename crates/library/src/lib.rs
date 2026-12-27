@@ -24,6 +24,7 @@ mod media;
 mod members;
 mod model;
 mod people;
+mod pictures;
 mod pins;
 mod proxy;
 mod runtime;
@@ -216,6 +217,11 @@ struct Inner {
     runtime: Runtime,
     store: Store,
     media: MediaCache,
+    /// Read from looking whether something is still there until its picture is kept, so that whoever deletes the
+    /// pictures of what went can wait for those on their way.
+    keeping_pictures: RwLock<()>,
+    /// Held while pictures of what went are deleted, so that whoever asks for that in the meantime waits for it.
+    dropping_pictures: Mutex<()>,
     albums: Arc<Albums>,
     paths: Paths,
     secrets: Box<dyn Secrets>,
@@ -288,6 +294,8 @@ impl Library {
             runtime,
             store,
             media,
+            keeping_pictures: RwLock::default(),
+            dropping_pictures: Mutex::default(),
             albums: Arc::default(),
             paths,
             secrets,
@@ -310,9 +318,8 @@ impl Library {
             notices: Mutex::new(HeldNotices::default()),
             hidden: hidden::Held::default(),
         };
-        // Left by an app that ended before it could.
-        inner.drop_unseen_pictures()?;
         let inner = Arc::new(inner);
+        inner.start_dropping_gone_pictures();
         start_sending(&inner);
         albums::start_reading(&inner);
         follow(&inner);
@@ -759,7 +766,8 @@ impl Library {
                     self.inner.noting(client, fetched)?
                 }
             };
-            self.keep_media(&session, MediaKind::Face, id, version, bytes)?
+            self.inner.keep_media(&session, MediaKind::Face, id, version, &bytes)?;
+            bytes
         };
         media::decode(&bytes, None)
     }
@@ -777,7 +785,8 @@ impl Library {
         } else {
             let Backend::Immich(client) = &session.backend else { return Err(Error::NoPicture) };
             let bytes = self.inner.runtime.block_on(client.profile_picture(user_id))?;
-            self.keep_media(&session, MediaKind::Picture, user_id, None, bytes)?
+            self.inner.keep_media(&session, MediaKind::Picture, user_id, None, &bytes)?;
+            bytes
         };
         media::decode(&bytes, None)
     }
@@ -921,6 +930,7 @@ impl Library {
         self.inner.events.send(Event::Changed);
         self.inner.events.send(Event::QueueChanged);
         self.inner.wake.notify_one();
+        self.inner.start_dropping_gone_pictures();
     }
 
     /// Saves the original file of an asset in `directory` under its original name, numbered when
@@ -1075,19 +1085,6 @@ impl Library {
         self.kept_picture_of(key, size)
     }
 
-    /// Caches what was fetched for the account of `session` and hands it on.
-    fn keep_media(
-        &self,
-        session: &Session,
-        kind: MediaKind,
-        id: &str,
-        version: Option<u32>,
-        bytes: Vec<u8>,
-    ) -> Result<Vec<u8>> {
-        session.stay.keep(|| self.inner.media.write(kind, id, version, &bytes)).ok_or(Error::SignedOut)??;
-        Ok(bytes)
-    }
-
     fn session(&self) -> Option<Session> {
         self.inner.session()
     }
@@ -1205,10 +1202,7 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     inner.fetch_albums(&session).await?;
                     inner.fetch_pins(client, &session).await?;
                     inner.fetch_trips(client, &session).await?;
-                    let lost = elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
-                    if lost {
-                        inner.drop_lost_pictures()?;
-                    }
+                    elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
                     stay.keep(|| inner.keep_presets(asked, &presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
                     keep_notices(&inner, stay, epoch, notices);
@@ -1222,6 +1216,8 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                 inner.noting(client, synced)
             }
         };
+        // Also after one that failed, which may have come far enough to take something away.
+        let result = result.and(inner.drop_gone_pictures());
         let mut refreshing = lock(&inner.refreshing);
         let again = refreshing.end();
         inner.refreshed.send_modify(|ended| *ended += 1);

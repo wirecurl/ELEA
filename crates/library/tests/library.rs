@@ -428,6 +428,38 @@ fn signed_in(server: &MockServer, directory: &tempfile::TempDir, read_only: bool
     (library, events)
 }
 
+#[test]
+fn the_picture_of_a_photo_that_went_goes_with_it() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let answer =
+        |address: String, answer: ResponseTemplate| Mock::given(path(address)).respond_with(answer).with_priority(1);
+    let server = runtime.block_on(async {
+        let server = server().await;
+        let ada = json!({ "id": USER, "name": "Ada", "isHidden": false, "isFavorite": false, "birthDate": null });
+        let people = json!({ "people": [ada], "hasNextPage": false, "hidden": 0, "total": 1 });
+        answer("/api/people".to_owned(), ResponseTemplate::new(200).set_body_json(people)).mount(&server).await;
+        for address in [format!("/api/people/{USER}/thumbnail"), format!("/api/assets/{ASSET}/thumbnail")] {
+            answer(address, ResponseTemplate::new(200).set_body_bytes(jpeg())).mount(&server).await;
+        }
+        server
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = signed_in(&server, &directory, true);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    library.image(key, ImageSize::Regular).expect("a picture");
+    library.face(USER).expect("a face");
+    assert_eq!(kept(&directory).len(), 2);
+
+    let none = ResponseTemplate::new(200).set_body_json(json!([]));
+    runtime.block_on(answer("/api/timeline/buckets".to_owned(), none).mount(&server));
+    library.refresh();
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+
+    assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 0);
+    let kept = kept(&directory);
+    assert!(kept.len() == 1 && kept[0].ends_with(USER), "only the face of a person who is still there: {kept:?}");
+}
+
 /// Has the server hold `answer` back until the sender is dropped; the receiver tells when it was asked for.
 fn held_back(
     answer: ResponseTemplate,
