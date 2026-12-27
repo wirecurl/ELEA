@@ -47,7 +47,8 @@ internal fun Pinned.cover(collections: Map<PhotoCollection, CollectionSummary>):
         is Pinned.OfCollection -> collections[collection]?.cover
         is Pinned.OfAlbum -> album.cover
         is Pinned.OfPlace -> summary.cover
-        is Pinned.OfPerson, is Pinned.Favourites, is Pinned.Places -> null
+        is Pinned.Favourites -> cover
+        is Pinned.OfPerson, is Pinned.Places -> null
     }
 
 /**

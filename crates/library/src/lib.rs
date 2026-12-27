@@ -68,11 +68,11 @@ pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing,
     AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, CollectionSummary,
-    Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, Found, FoundPlace,
-    Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink,
-    Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PhotoSearch, Pin,
-    PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage,
-    StackMember, SuggestedFaces, Whereabouts, Whose, collection_key, collection_with, flags,
+    Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FavoritesSummary, Found,
+    FoundPlace, Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved,
+    NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PhotoSearch,
+    Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule,
+    Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, collection_key, collection_with, flags,
 };
 
 pub use people::PeopleUndo;
@@ -683,6 +683,11 @@ impl Library {
     /// The cities of what the timeline shows from the libraries [`Library::set_library_filter`] chose.
     pub fn places(&self) -> Result<Vec<PlaceSummary>> {
         self.inner.store.places(*lock(&self.inner.filter))
+    }
+
+    /// The favourites from the libraries [`Library::set_library_filter`] chose.
+    pub fn favorites(&self) -> Result<FavoritesSummary> {
+        self.inner.store.favorites(self.library_filter())
     }
 
     /// The collections of what the timeline shows from the libraries [`Library::set_library_filter`] chose, of an Elea

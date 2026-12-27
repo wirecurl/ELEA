@@ -207,6 +207,25 @@ private slots:
         QTRY_COMPARE(focused(), u"Taken by me"_s);
     }
 
+    void showsTheNewestFavoriteOnTheirPin()
+    {
+        open(u"CollectionsPage { backTitle: 'Albums'; favorites: ({ count: 205, cover: 7 }) }"_s);
+        m_library->setPins(pins({{PinKind::Favorites, {}}}));
+        QTRY_COMPARE(captions(), QStringList{u"Favorites"_s});
+        const auto source = [this] {
+            for (const QQuickItem *item : visibleItems())
+                if (item->property("caption").toString() == u"Favorites"_s)
+                    return item->property("source").toUrl();
+            return QUrl(u"none"_s);
+        };
+        QCOMPARE(source().toString(), m_library->imageSource(7, u"large"_s));
+        QVERIFY(texts().contains(u"205 item(s)"_s));
+
+        m_page->setProperty("favorites", QVariantMap{{u"count"_s, 0}});
+        QTRY_VERIFY(texts().contains(u"0 item(s)"_s));
+        QCOMPARE(source(), QUrl());
+    }
+
     void showsPinsAboveAsFarAsTheLibraryKnowsThem()
     {
         open(u"CollectionsPage { backTitle: 'Albums' }"_s);

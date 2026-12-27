@@ -303,6 +303,8 @@ describe('collections', () => {
       'GET /api/places?scope=all': () => json(200, [place]),
       'GET /api/timeline/buckets?scope=all&view=favourites': () =>
         json(200, [bucket('2024-06', 2), bucket('2024-05', 1)]),
+      'GET /api/timeline?scope=all&view=favourites&month=2024-06&offset=0&limit=2000': () =>
+        json(200, [entry('d', '2024-06', 9, { thumbhash: 'AAAA' }), entry('e', '2024-06', 2)]),
       'POST /api/commands': applied,
     }
     const section = async () => within(await screen.findByRole('region', { name: m.collections_pinned() }))
@@ -325,13 +327,26 @@ describe('collections', () => {
       ])
       expect(cards.map((card) => card.querySelector('img')?.getAttribute('src') ?? null)).toEqual([
         '/api/faces/face/thumbnail',
-        null,
+        '/api/assets/d/thumbnail?v=AAAA',
         '/api/assets/b/thumbnail',
         '/api/assets/c/thumbnail',
         null,
         null,
       ])
       expect(headings()).toEqual([m.collections_pinned(), m.collections_media_types()])
+    })
+
+    it('show a heart for the favourites as long as there are none', async () => {
+      collectionsApi({
+        ...lists,
+        'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, []),
+        ...pinned([{ kind: 'favourites' }]),
+      })
+      renderApp('/collections')
+      const card = (await section()).getByRole('link')
+      expect(card.textContent).toBe(`${m.nav_favourites()}${m.timeline_count({ count: 0, shown: '0' })}`)
+      expect(card.querySelector('img')).toBeNull()
+      expect(card.querySelector('svg')).toBeTruthy()
     })
 
     it('leave out what the lists do not tell, and the heading with the last of them', async () => {

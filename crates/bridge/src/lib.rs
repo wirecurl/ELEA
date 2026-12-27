@@ -445,6 +445,12 @@ mod ffi {
         cover: i64,
     }
 
+    struct FavoritesSummary {
+        count: u32,
+        /// The newest; meaningless when there are none.
+        cover: i64,
+    }
+
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum PinKind {
         Favorites,
@@ -1911,6 +1917,7 @@ mod ffi {
         fn stage_tile(self: &Library, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image>;
         /// Whether there is something to send: a change, or an edit to have drawn once more.
         fn is_worth_saving(self: &Editor) -> bool;
+        fn favorites(self: &Library) -> Result<FavoritesSummary>;
         /// Names places in German if `german`, where they have another name there.
         fn places(self: &Library, german: bool) -> Result<Vec<PlaceSummary>>;
         fn memories(self: &Library) -> Result<Vec<MemorySummary>>;
@@ -2664,6 +2671,11 @@ impl Library {
 
     fn tile(&self, room: &Darkroom, sitting: &Sitting, fitting: &Fitting) -> elea_library::Result<ffi::Image> {
         Ok(image(self.0.tile(&room.0, &sitting.0, fitting.0.style.as_ref())?))
+    }
+
+    fn favorites(&self) -> elea_library::Result<ffi::FavoritesSummary> {
+        let elea_library::FavoritesSummary { count, cover } = self.0.favorites()?;
+        Ok(ffi::FavoritesSummary { count, cover: cover.unwrap_or_default() })
     }
 
     fn places(&self, german: bool) -> elea_library::Result<Vec<ffi::PlaceSummary>> {

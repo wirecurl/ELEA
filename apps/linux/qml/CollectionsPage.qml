@@ -12,6 +12,7 @@ LibraryPage {
     // Why the library could not ask the server.
     property int problem: Library.problem
     property bool refreshing: Library.refreshing
+    property var favorites: Library.favorites
 
     readonly property int known: Library.collectionsState
     readonly property list<var> pinned: Library.pins.map(pin => root.pinnedCard(pin)).filter(card => card !== undefined)
@@ -57,7 +58,8 @@ LibraryPage {
         })
         switch (pin.kind) {
         case Library.PinKind.Favorites:
-            return card(qsTr("Favorites"), "", "heart", Assets.Favorites)
+            return card(qsTr("Favorites"), root.countOf(root.favorites.count), "heart", Assets.Favorites,
+                        Library.imageSource(root.favorites.cover ?? -1, "large"))
         case Library.PinKind.Places:
             return card(qsTr("Places"), qsTr("%Ln place(s)", "", Library.places.length), "map", undefined)
         case Library.PinKind.Collection: {

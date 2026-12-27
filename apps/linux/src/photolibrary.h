@@ -103,6 +103,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool offersPins READ offersPins NOTIFY pinsChanged)
     // Every collection there is, as [{value, label, recognised}]; those with recognised need a server that does.
     Q_PROPERTY(QVariantList collectionChoices READ collectionChoices CONSTANT)
+    // {count, cover} of what the user marked, with the newest as the cover, which is left out while there are none.
+    Q_PROPERTY(QVariantMap favorites READ favorites NOTIFY changed)
     // [{city, name, country, cityNames, areaNames, count, cover}], the most photographed first: `city` tells a place
     // apart, `name` is what it is called in the user's language, and the lists hold what to find it by.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
@@ -280,6 +282,7 @@ public:
     QVariantList pins() const;
     bool offersPins() const;
     static QVariantList collectionChoices();
+    QVariantMap favorites() const;
     QVariantList places() const;
     QVariantList memories() const;
     int pendingChanges() const;

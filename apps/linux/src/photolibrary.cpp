@@ -814,6 +814,19 @@ void PhotoLibrary::setPins(const elea::bridge::Pins &read)
     emit pinsChanged();
 }
 
+QVariantMap PhotoLibrary::favorites() const
+{
+    QVariantMap result{{u"count"_s, 0}};
+    try {
+        const auto favorites = m_bridge->favorites();
+        if (favorites.count > 0)
+            result = {{u"count"_s, favorites.count}, {u"cover"_s, qint64(favorites.cover)}};
+    } catch (const rust::Error &) {
+        // As in albums().
+    }
+    return result;
+}
+
 QVariantList PhotoLibrary::places() const
 {
     QVariantList result;

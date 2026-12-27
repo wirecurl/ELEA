@@ -127,8 +127,10 @@ public sealed class PinChange {
 public sealed class Pinned {
     public abstract val pin: Pin
 
+    /** The [cover] is the newest of them; null as long as there are none. */
     public data class Favourites(
         val count: Int,
+        val cover: Cover?,
     ) : Pinned() {
         override val pin: Pin get() = Pin.Favourites
     }
@@ -224,7 +226,8 @@ internal fun readPinned(
     return pins.mapNotNull { pin ->
         when (pin) {
             Pin.Favourites -> {
-                Pinned.Favourites(readTimeline(connection, TimelineView.FAVOURITES, Scope.ALL, Subject.ANY).size)
+                val favourites = readTimeline(connection, TimelineView.FAVOURITES, Scope.ALL, Subject.ANY)
+                Pinned.Favourites(favourites.size, if (favourites.size > 0) coverAt(favourites, 0) else null)
             }
 
             Pin.Places -> {

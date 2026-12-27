@@ -13,8 +13,8 @@ use uuid::Uuid;
 use crate::changes::{Change, Undo, from_json};
 use crate::error::{Error, Result};
 use crate::model::{
-    AssetOrigin, AssetRow, CityNames, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, PlaceSummary, Scope,
-    SharedLibrary, Whereabouts, flags,
+    AssetOrigin, AssetRow, CityNames, FavoritesSummary, LibraryFilter, Member, MemoryKind, MemorySummary, Moved,
+    PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
 };
 
 mod albums;
@@ -1076,6 +1076,15 @@ impl Store {
             .flatten())
     }
 
+    /// The favourites from the libraries the filter lets through, as the timeline of them has them.
+    pub fn favorites(&self, filter: LibraryFilter) -> Result<FavoritesSummary> {
+        let favorites = self.timeline(&Scope::Favorites, filter, 0)?;
+        Ok(FavoritesSummary {
+            count: u32::try_from(favorites.len()).unwrap_or(u32::MAX),
+            cover: favorites.first().map(|newest| newest.key),
+        })
+    }
+
     /// Cities of what the timeline shows from the libraries the filter lets through, the one with the most first.
     pub fn places(&self, filter: LibraryFilter) -> Result<Vec<PlaceSummary>> {
         let connection = lock(&self.reader);
@@ -1611,6 +1620,11 @@ mod tests {
         };
         assert_eq!(ids(Scope::Library), ["elsewhere", "video", "favorite", "plain"]);
         assert_eq!(ids(Scope::Favorites), ["archived", "favorite"]);
+        let FavoritesSummary { count, cover } = store.favorites(LibraryFilter::All).expect("favourites");
+        let cover = cover.and_then(|key| store.asset_id(key).expect("id"));
+        assert_eq!((count, cover.as_deref()), (2, Some("archived")));
+        store.enqueue(&[Change::Favorite { ids: owned(&["archived", "favorite"]), favorite: false }]).expect("change");
+        assert_eq!(store.favorites(LibraryFilter::All).expect("favourites"), FavoritesSummary::default());
         assert_eq!(ids(Scope::Collection(PhotoCollection::Videos)), ["video"]);
         assert_eq!(ids(Scope::Archive), ["archived"]);
         assert_eq!(ids(Scope::Trash), ["trashed"]);

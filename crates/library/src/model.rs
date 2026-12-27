@@ -380,6 +380,15 @@ pub struct AlbumEntry {
     pub size: Option<(u32, u32)>,
 }
 
+/// What the user marked as favourites.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FavoritesSummary {
+    /// A stack counts once.
+    pub count: u32,
+    /// Key of the newest, unless there is none.
+    pub cover: Option<i64>,
+}
+
 /// What can be said of the collections of a library.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Collections {

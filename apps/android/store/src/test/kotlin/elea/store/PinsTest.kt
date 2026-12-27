@@ -189,7 +189,7 @@ class LibraryPinsTest {
         answers["/api/sync"] =
             page(
                 libraries = listOf(library(PERSONAL, "personal")),
-                assets = listOf(asset(1, favourite = true, city = "Bern"), asset(2)),
+                assets = listOf(asset(1, favourite = true, city = "Bern"), asset(2), asset(3)),
                 albums = listOf(album(0x20, "Trip")),
                 albumAssets = listOf(entry(0x20, 1)),
                 people = listOf(person(0x30, name = "Mia"), person(0x31, name = "Ben", hidden = true)),
@@ -229,13 +229,30 @@ class LibraryPinsTest {
             library.refresh()
             val pinned = checkNotNull(library.pinned(Scope.ALL).first())
             assertEquals(listOf(Mia, Pin.Favourites, Trip, Bern, Raw, Pin.Places), pinned.map { it.pin })
-            assertEquals(Pinned.Favourites(1), pinned[1])
+            assertEquals(1, (pinned[1] as Pinned.Favourites).count)
             assertEquals("Trip" to 1, (pinned[2] as Pinned.OfAlbum).album.let { it.name to it.count })
             assertEquals(1, (pinned[3] as Pinned.OfPlace).summary.count)
             assertEquals(Pinned.Places(1), pinned[5])
 
             val shared = checkNotNull(library.pinned(Scope.SHARED).first())
             assertEquals(listOf(Pin.Favourites, Trip, Raw, Pin.Places), shared.map { it.pin })
+        }
+    }
+
+    @Test
+    fun `the favourites show the newest of them, and nothing when there are none`() {
+        told(Pin.Favourites)
+        test { library ->
+            library.refresh()
+            val timeline = library.timeline(TimelineView.LIBRARY).first()
+            val (newest, oldest) = timeline.key(0) to timeline.key(2)
+
+            suspend fun shown() = checkNotNull(library.pinned(Scope.ALL).first()).single() as Pinned.Favourites
+            assertEquals(1 to oldest, shown().let { it.count to it.cover?.key })
+            library.change(Change.FAVOURITE, longArrayOf(newest))
+            assertEquals(2 to newest, shown().let { it.count to it.cover?.key })
+            library.change(Change.UNFAVOURITE, longArrayOf(newest, oldest))
+            assertEquals(Pinned.Favourites(0, cover = null), shown())
         }
     }
 

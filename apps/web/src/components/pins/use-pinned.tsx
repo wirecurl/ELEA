@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import type { LinkProps } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -22,6 +22,7 @@ import {
   pinsQuery,
   placesQuery,
   timelineBucketsQuery,
+  timelinePartQuery,
 } from '@/lib/api/endpoints'
 import type { Command, Pin, TimelineScope } from '@/lib/api/schema.gen'
 import { collectionName } from '@/lib/collections'
@@ -71,14 +72,18 @@ export function usePinned(scope: TimelineScope): {
   const people = useQuery({ ...peopleQuery(scope), enabled: has('person') })
   const places = useQuery({ ...placesQuery(scope), enabled: has('place', 'places') })
   const favourites = useQuery({ ...timelineBucketsQuery({ view: 'favourites', scope }), enabled: has('favourites') })
+  const newestMonth = has('favourites') ? favourites.data?.[0]?.month : undefined
+  const newestPart = timelinePartQuery({ view: 'favourites', scope }, { month: newestMonth ?? '', index: 0 })
+  const newest = useQuery({ ...newestPart, queryFn: newestMonth === undefined ? skipToken : newestPart.queryFn })
 
   const shown = (pin: Pin): Shown | undefined => {
     switch (pin.kind) {
       case 'favourites': {
         const count = favourites.data?.reduce((sum, bucket) => sum + bucket.count, 0)
+        const cover = newest.data?.[0]
         return {
           link: { to: '/favourites' },
-          picture: icon(HeartIcon),
+          picture: cover ? <Thumbnail id={cover.id} version={cover.thumbhash} lazy /> : icon(HeartIcon),
           name: m.nav_favourites(),
           detail: count === undefined ? undefined : items(count),
         }
@@ -158,7 +163,7 @@ export function usePinned(scope: TimelineScope): {
     run: () => act(pin, { type: 'movePin', pin, before }),
   })
   return {
-    pending: pins.isPending || [collections, albums, people, places, favourites].some((list) => list.isLoading),
+    pending: pins.isPending || [collections, albums, people, places, favourites, newest].some((list) => list.isLoading),
     list,
     cards: seen.map(({ pin, card }, index) => ({
       ...card,
