@@ -5,8 +5,8 @@ use elea_editing::Settings;
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
     AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumSelection, ArchiveChange, AssetMove, AssetSelection,
-    CaptionChange, Command, CommandRequest, ContentChange, FavouriteChange, KeywordChange, LibraryKind, PhotoContent,
-    RatingChange, StackKeyChange,
+    CaptionChange, Command, CommandRequest, ContentChange, FavouriteChange, HidingUndo, KeywordChange, LibraryKind,
+    PhotoContent, RatingChange, StackKeyChange,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -49,6 +49,14 @@ pub(crate) enum Change {
     /// Deletes for good, trashed or not; only for an action the user confirmed.
     Delete {
         ids: Vec<String>,
+    },
+    /// Hides assets from the user alone. Like a deletion it takes them out of the store, since the sync does too.
+    Hide {
+        ids: Vec<String>,
+    },
+    /// Takes back the hiding sent as `command`.
+    UndoHiding {
+        command: Uuid,
     },
     /// Makes an album under an id from here, so that it can be filled before the server knows it.
     CreateAlbum {
@@ -385,13 +393,15 @@ impl Change {
             | Self::Trash { ids }
             | Self::Restore { ids }
             | Self::Delete { ids }
+            | Self::Hide { ids }
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. }
             | Self::Content { ids, .. }
             | Self::Rate { ids, .. }
             | Self::Label { ids, .. } => ids.is_empty(),
-            Self::CreateAlbum { .. }
+            Self::UndoHiding { .. }
+            | Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
             | Self::UndoInAlbum(_)
@@ -450,6 +460,7 @@ impl Change {
             | Self::Trash { ids }
             | Self::Restore { ids }
             | Self::Delete { ids }
+            | Self::Hide { ids }
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. }
@@ -465,7 +476,8 @@ impl Change {
                 photos.retain(|photo| is_left(&photo.id));
                 Some((named, photos.len()))
             }
-            Self::CreateAlbum { .. }
+            Self::UndoHiding { .. }
+            | Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
             | Self::UndoInAlbum(_)
@@ -481,7 +493,7 @@ impl Change {
 
     /// Whether the change is to take assets away, so it is as good as done for those that are gone.
     pub fn removes(&self) -> bool {
-        matches!(self, Self::Trash { .. } | Self::Delete { .. })
+        matches!(self, Self::Trash { .. } | Self::Delete { .. } | Self::Hide { .. })
     }
 
     /// The change in parts naming at most `most` assets each, in order.
@@ -498,6 +510,7 @@ impl Change {
             Self::Trash { ids } => parts(ids, &|ids| Self::Trash { ids }),
             Self::Restore { ids } => parts(ids, &|ids| Self::Restore { ids }),
             Self::Delete { ids } => parts(ids, &|ids| Self::Delete { ids }),
+            Self::Hide { ids } => parts(ids, &|ids| Self::Hide { ids }),
             Self::AddToAlbum { album, ids } => parts(ids, &|ids| Self::AddToAlbum { album: album.clone(), ids }),
             Self::RemoveFromAlbum { album, ids } => {
                 parts(ids, &|ids| Self::RemoveFromAlbum { album: album.clone(), ids })
@@ -509,7 +522,8 @@ impl Change {
                 parts(ids, &|ids| Self::Label { ids, keyword: keyword.clone(), belongs })
             }
             Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
-            single @ (Self::CreateAlbum { .. }
+            single @ (Self::UndoHiding { .. }
+            | Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
             | Self::UndoInAlbum(_)
@@ -538,6 +552,8 @@ impl Change {
             Self::Trash { ids } => Command::Trash(AssetSelection { asset_ids: assets(ids)? }),
             Self::Restore { ids } => Command::Restore(AssetSelection { asset_ids: assets(ids)? }),
             Self::Delete { ids } => Command::DeletePermanently(AssetSelection { asset_ids: assets(ids)? }),
+            Self::Hide { ids } => Command::Hide(AssetSelection { asset_ids: assets(ids)? }),
+            Self::UndoHiding { command } => Command::UndoHide(HidingUndo { command_id: *command }),
             Self::CreateAlbum { album, name } => {
                 Command::CreateAlbum(AlbumName { album_id: Uuid::parse_str(album).ok()?, name: name.clone() })
             }
@@ -612,8 +628,11 @@ impl Change {
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
             // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits, and
-            // it does not tell what a photo shows or know pins. What it has of stars and keywords is not synced either.
-            Self::CreateAlbum { .. }
+            // it does not tell what a photo shows or know pins. What it has of stars and keywords is not synced either. Its
+            // locked folder is another thing than hiding: it takes a photo from everybody.
+            Self::Hide { .. }
+            | Self::UndoHiding { .. }
+            | Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
             | Self::UndoInAlbum(_)
@@ -652,15 +671,15 @@ impl Change {
                 let sql = "UPDATE assets SET is_trashed = 0 WHERE id = ?1 AND is_trashed = 1";
                 each(transaction, sql, ids, |run, id| run.execute([id]))?;
             }
-            Self::Delete { ids } => {
-                let mut select =
-                    transaction.prepare_cached(&format!("SELECT {ASSET_COLUMNS} FROM assets WHERE id = ?1"))?;
-                let mut delete = transaction.prepare_cached("DELETE FROM assets WHERE id = ?1")?;
-                for id in ids {
-                    if let Some(row) = select.query_row([id], read_asset).optional()? {
-                        delete.execute([id])?;
-                        undo.removed.push(row);
-                    }
+            Self::Delete { ids } | Self::Hide { ids } => undo.removed = take_out(transaction, ids)?,
+            Self::UndoHiding { command } => {
+                // Once a sync has brought the hiding, only the next one brings them back.
+                let hidden: Option<Undo> = transaction
+                    .prepare_cached("SELECT undo FROM changes WHERE command_id = ?1")?
+                    .query_row([command.to_string()], |row| row.get(0))
+                    .optional()?;
+                if let Some(hidden) = hidden {
+                    hidden.restore(transaction)?;
                 }
             }
             Self::AddToAlbum { album, ids } => {
@@ -784,6 +803,20 @@ impl Change {
 /// The visibility an archive change moves assets from and to.
 fn visibilities(archived: bool) -> (&'static str, &'static str) {
     if archived { ("timeline", "archive") } else { ("archive", "timeline") }
+}
+
+/// Takes the assets out of the store and returns them as they were.
+fn take_out(transaction: &Transaction<'_>, ids: &[String]) -> rusqlite::Result<Vec<StoredAsset>> {
+    let mut select = transaction.prepare_cached(&format!("SELECT {ASSET_COLUMNS} FROM assets WHERE id = ?1"))?;
+    let mut delete = transaction.prepare_cached("DELETE FROM assets WHERE id = ?1")?;
+    let mut taken = Vec::new();
+    for id in ids {
+        if let Some(row) = select.query_row([id], read_asset).optional()? {
+            delete.execute([id])?;
+            taken.push(row);
+        }
+    }
+    Ok(taken)
 }
 
 /// Prepares `sql` once and runs it for each id.

@@ -79,6 +79,19 @@ pub enum Scope {
     Search(String),
     /// The assets one of the user's notices names that are still in the trash.
     Notice(String),
+    /// What the user hides, while the area that shows it is open.
+    Hidden,
+}
+
+/// What hiding assets comes to, besides that they are gone for the user.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HidingFacts {
+    /// How many more photos and videos their stacks take along.
+    pub along: u32,
+    /// How many are in the shared library, where the other members go on seeing them.
+    pub in_shared_library: u32,
+    /// How many disappear for others too, from albums and links of the user's or albums they added them to.
+    pub leaving_albums: u32,
 }
 
 /// What a user can have at the top of their collections.

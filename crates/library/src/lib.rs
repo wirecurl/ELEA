@@ -15,6 +15,7 @@ mod edits;
 mod elea;
 mod error;
 mod export;
+mod hidden;
 mod household;
 mod labels;
 mod links;
@@ -67,15 +68,16 @@ pub use elea_protocol::{
     RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
+pub use hidden::HiddenAction;
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing,
     AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, CollectionSummary,
     Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FavoritesSummary, Found,
-    FoundNote, FoundPlace, Household, ImageSize, Invitation, Labels, LibraryFilter, Member, MemoryKind, MemorySummary,
-    Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces,
-    PhotoSearch, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary,
-    SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose, collection_key, collection_with,
-    flags,
+    FoundNote, FoundPlace, HidingFacts, Household, ImageSize, Invitation, Labels, LibraryFilter, Member, MemoryKind,
+    MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person,
+    PersonSummary, PhotoFaces, PhotoSearch, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind,
+    SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose,
+    collection_key, collection_with, flags,
 };
 
 pub use people::PeopleUndo;
@@ -85,6 +87,7 @@ use account::AccountFile;
 use albums::Albums;
 use backend::{Backend, Download, elea_id};
 use changes::{Answered, Change, Request};
+use elea::Sight;
 use media::{MediaCache, MediaKind};
 use proxy::{Proxy, Video};
 use runtime::Runtime;
@@ -144,6 +147,8 @@ pub enum Event {
     SharingChanged,
     /// The user has other presets than before; see [`Library::offers`].
     PresetsChanged,
+    /// The area of what the user hides was opened, closed or read again; see [`Library::load_hidden`].
+    HiddenChanged,
 }
 
 /// Receives [`Event`]s on one of the library's threads.
@@ -242,6 +247,7 @@ struct Inner {
     /// Why the oldest change could not be sent yet.
     held_up: Mutex<Option<(ErrorKind, String)>>,
     notices: Mutex<HeldNotices>,
+    hidden: hidden::Held,
 }
 
 /// What the Elea server keeps for the user outside the sync, once fetched.
@@ -302,6 +308,7 @@ impl Library {
             browser_sign_in: Mutex::new(None),
             held_up: Mutex::new(None),
             notices: Mutex::new(HeldNotices::default()),
+            hidden: hidden::Held::default(),
         };
         // Left by an app that ended before it could.
         inner.drop_unseen_pictures()?;
@@ -417,6 +424,7 @@ impl Library {
         let account = file.account();
         *self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
         forget_notices(&self.inner);
+        hidden::forget(&self.inner);
         self.inner.forget_colours();
         self.inner.events.send(Event::AccountChanged);
         self.inner.events.send(Event::QueueChanged);
@@ -460,6 +468,7 @@ impl Library {
         self.inner.wake.notify_one();
         *lock(&self.inner.filter) = LibraryFilter::All;
         forget_notices(&self.inner);
+        hidden::forget(&self.inner);
         self.inner.forget_colours();
         self.inner.events.send(Event::AccountChanged);
         self.inner.events.send(Event::Changed);
@@ -501,6 +510,9 @@ impl Library {
     /// The assets of `scope` in display order, from the libraries [`Library::set_library_filter`] chose; a notice's
     /// from either.
     pub fn timeline(&self, scope: &Scope) -> Result<Vec<AssetRow>> {
+        if *scope == Scope::Hidden {
+            return self.hidden_rows();
+        }
         if let Scope::Notice(id) = scope {
             let ids = lock(&self.inner.notices)
                 .current
@@ -914,6 +926,9 @@ impl Library {
     /// Saves the original file of an asset in `directory` under its original name, numbered when
     /// that name is taken, and returns where it went. Blocks; call it from a worker thread.
     pub fn export_original(&self, key: i64, directory: &Path) -> Result<PathBuf> {
+        if let Some(hidden) = self.hidden_asset(key) {
+            return self.export_hidden(&hidden, directory);
+        }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
             return self.export_seen(&seen, directory);
         }
@@ -979,11 +994,12 @@ impl Library {
     /// none or the `original` is asked for. Each player needs an address of its own, which gives it the same file for as
     /// long as it plays. Valid while the library is open; call it outside the library's threads.
     pub fn video_url(&self, key: i64, original: bool) -> Result<String> {
-        let (asset, album) = match self.inner.store.seen_asset(key)? {
-            Some(seen) => (seen.id, Some(seen.album)),
-            None => (self.asset_id(key)?, None),
+        let (asset, sight) = match (self.hidden_asset(key), self.inner.store.seen_asset(key)?) {
+            (Some(hidden), _) => (hidden.asset.id.to_string(), Sight::Hidden),
+            (None, Some(seen)) => (seen.id, Sight::Album(elea_id(&seen.album)?)),
+            (None, None) => (self.asset_id(key)?, Sight::Library),
         };
-        Ok(self.proxy()?.video_url(Video { asset, album, original }))
+        Ok(self.proxy()?.video_url(Video { asset, sight, original }))
     }
 
     /// Whether what a player got from this `url` is the light version of an original it decodes as well. Blocks; call it
@@ -995,16 +1011,19 @@ impl Library {
         let Backend::Elea(client) = self.live_session()?.backend else {
             return Ok(false);
         };
-        let (asset, album) = (elea_id(&video.asset)?, video.album.as_deref().map(elea_id).transpose()?);
+        let asset = elea_id(&video.asset)?;
         let codecs = lock(&self.inner.codecs).clone();
         let request = elea::VideoRequest { range: Some("bytes=0-0"), ..elea::VideoRequest::default() };
-        let best = self.inner.runtime.block_on(client.video(asset, album, &codecs, request))?;
+        let best = self.inner.runtime.block_on(client.video(asset, video.sight, &codecs, request))?;
         Ok(best.headers().contains_key(elea::HAS_LIGHT_VERSION))
     }
 
     /// Where a media player streams the motion of a Live Photo from; `None` for other assets.
     /// Valid while the library is open; call it outside the library's threads.
     pub fn live_video_url(&self, key: i64) -> Result<Option<String>> {
+        if let Some(hidden) = self.hidden_asset(key) {
+            return if hidden.asset.live_photo { self.video_url(key, false).map(Some) } else { Ok(None) };
+        }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
             return if seen.is_live { self.video_url(key, false).map(Some) } else { Ok(None) };
         }
@@ -1012,7 +1031,7 @@ impl Library {
         let Some(asset) = self.inner.store.live_video_id(key)? else {
             return Ok(None);
         };
-        Ok(Some(self.proxy()?.video_url(Video { asset, album: None, original: false })))
+        Ok(Some(self.proxy()?.video_url(Video { asset, sight: Sight::Library, original: false })))
     }
 
     /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`. The server draws those of an Elea account, dark, with
@@ -1038,6 +1057,9 @@ impl Library {
 
     /// Changes when the images of an asset do, so those of another version are stale; 0 when it is not there.
     pub fn version(&self, key: i64) -> Result<u32> {
+        if let Some(hidden) = self.hidden_asset(key) {
+            return Ok(store::rendition_version(hidden.asset.thumbhash.as_deref()));
+        }
         Ok(self.inner.store.version(key)?.unwrap_or(0))
     }
 
@@ -1183,7 +1205,10 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     inner.fetch_albums(&session).await?;
                     inner.fetch_pins(client, &session).await?;
                     inner.fetch_trips(client, &session).await?;
-                    elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
+                    let lost = elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
+                    if lost {
+                        inner.drop_lost_pictures()?;
+                    }
                     stay.keep(|| inner.keep_presets(asked, &presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
                     keep_notices(&inner, stay, epoch, notices);

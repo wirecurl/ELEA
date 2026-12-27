@@ -168,12 +168,12 @@ impl MediaCache {
         Ok(())
     }
 
-    /// Deletes the pictures of assets seen through an album but for those whose id `is_seen` still.
-    pub fn keep_seen(&self, is_seen: impl Fn(&str) -> Result<bool>) -> Result<()> {
-        for kind in [MediaKind::SeenThumbnail, MediaKind::SeenPreview] {
+    /// Deletes the files of these kinds but for those whose id `is_kept`.
+    pub fn retain(&self, kinds: &[MediaKind], is_kept: impl Fn(MediaKind, &str) -> Result<bool>) -> Result<()> {
+        for &kind in kinds {
             for file in files(&self.root.join(kind.directory()))? {
                 let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-                if is_seen(name.split('.').next().unwrap_or_default())? {
+                if is_kept(kind, name.split('.').next().unwrap_or_default())? {
                     continue;
                 }
                 match fs::remove_file(&file.path) {

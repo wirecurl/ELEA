@@ -23,6 +23,7 @@ mod collections;
 mod contents;
 mod edits;
 mod entries;
+mod hiding;
 mod labels;
 mod memories;
 mod mirror;
@@ -1366,7 +1367,9 @@ fn forget_deleted(
     mut is_gone: impl FnMut(&str, Option<&str>) -> rusqlite::Result<bool>,
 ) -> rusqlite::Result<()> {
     let deletions: Vec<(i64, Undo)> = transaction
-        .prepare_cached("SELECT id, undo FROM changes WHERE sent_epoch IS NULL AND change ->> '$.kind' = 'delete'")?
+        .prepare_cached(
+            "SELECT id, undo FROM changes WHERE sent_epoch IS NULL AND change ->> '$.kind' IN ('delete', 'hide')",
+        )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, mut undo) in deletions {

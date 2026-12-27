@@ -247,6 +247,9 @@ impl Library {
             ImageSize::Small | ImageSize::Regular => ImageSize::Full,
             ImageSize::Large | ImageSize::Full => ImageSize::Regular,
         };
+        if self.hidden_asset(key).is_some() {
+            return Err(Error::NotKept);
+        }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
             let Rendition { image, version, .. } = self.seen_picture(Source::Cache, key, &seen, other)?;
             return Ok(Rendition { image: bounded(image, longest_side(size))?, version, stands_in: true });
@@ -266,6 +269,12 @@ impl Library {
     }
 
     fn picture_from(&self, source: Source, key: i64, size: ImageSize) -> Result<Rendition> {
+        if let Some(hidden) = self.hidden_asset(key) {
+            return match source {
+                Source::Anywhere => self.hidden_picture(&hidden, size),
+                Source::Cache => Err(Error::NotKept),
+            };
+        }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
             return self.seen_picture(source, key, &seen, size);
         }
@@ -321,6 +330,9 @@ impl Library {
 
     /// A tiny blurred picture of the photo as it is shown.
     pub(crate) fn placeholder_of(&self, key: i64) -> Result<Option<Image>> {
+        if let Some(hidden) = self.hidden_asset(key) {
+            return Ok(hidden.asset.thumbhash.as_deref().and_then(media::placeholder));
+        }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
             return Ok(Self::seen_placeholder(&seen));
         }

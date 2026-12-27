@@ -286,7 +286,8 @@ pub(super) fn dependents(transaction: &Transaction<'_>, id: i64) -> rusqlite::Re
             (
                 Change::People(PeopleChange::Undo { command, .. })
                 | Change::Edit(EditChange { request: EditRequest::Undo { command }, .. })
-                | Change::UndoInAlbum(AlbumUndo { command, .. }),
+                | Change::UndoInAlbum(AlbumUndo { command, .. })
+                | Change::UndoHiding { command },
                 _,
             ) => gone.contains(command),
             (change, Change::CreateAlbum { album, .. }) => *other != id && change.album() == Some(album),

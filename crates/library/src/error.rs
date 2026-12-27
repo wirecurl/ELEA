@@ -85,6 +85,10 @@ pub enum ErrorKind {
     Keyring,
     /// The username or the password is wrong.
     InvalidCredentials,
+    /// The password that was to confirm who the user is does not fit.
+    WrongPassword,
+    /// The area of what the user hides is closed.
+    HiddenClosed,
     /// Too many failed sign-ins; the server waits before it takes another.
     TooManyAttempts,
     /// The server's certificate is not trusted, or the connection is no TLS.
@@ -196,6 +200,8 @@ impl Error {
             Self::Server(elea_immich::Error::ReadOnly) => ErrorKind::ReadOnly,
             Self::Elea(error) => match error.code() {
                 Some(code::INVALID_CREDENTIALS) => ErrorKind::InvalidCredentials,
+                Some(code::WRONG_PASSWORD) => ErrorKind::WrongPassword,
+                Some(code::CONFIRMATION_REQUIRED) => ErrorKind::HiddenClosed,
                 Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
                 Some(code::ASSETS_NOT_FOUND | code::PLACE_NOT_FOUND) => ErrorKind::AssetsGone,
                 Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
@@ -223,7 +229,8 @@ impl Error {
                     code::EDIT_NOT_FOUND
                     | code::CORRECTION_NOT_FOUND
                     | code::PHOTO_EDIT_NOT_FOUND
-                    | code::ALBUM_CHANGE_NOT_FOUND,
+                    | code::ALBUM_CHANGE_NOT_FOUND
+                    | code::HIDING_NOT_FOUND,
                 ) => ErrorKind::UndoGone,
                 Some(code::ALBUM_NOT_FOUND) => ErrorKind::AlbumGone,
                 Some(code::TRIP_NOT_FOUND) => ErrorKind::TripGone,
@@ -360,6 +367,9 @@ mod tests {
         assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::PHOTO_EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::ALBUM_CHANGE_NOT_FOUND).kind(), ErrorKind::UndoGone);
+        assert_eq!(api(403, code::WRONG_PASSWORD).kind(), ErrorKind::WrongPassword);
+        assert_eq!(api(403, code::CONFIRMATION_REQUIRED).kind(), ErrorKind::HiddenClosed);
+        assert_eq!(api(404, code::HIDING_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::ALBUM_NOT_FOUND).kind(), ErrorKind::AlbumGone);
         assert_eq!(api(404, code::TRIP_NOT_FOUND).kind(), ErrorKind::TripGone);
         assert_eq!(api(403, code::ALBUM_FORBIDDEN).kind(), ErrorKind::AlbumForbidden);

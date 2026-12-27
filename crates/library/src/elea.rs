@@ -6,12 +6,12 @@ use std::time::Duration;
 
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
-    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetText, CameraSummary,
-    Collection, CollectionProgress, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange,
-    DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me,
-    NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate,
-    SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
-    SharedLibraryName, TimelineScope,
+    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection, AssetText,
+    CameraSummary, Collection, CollectionProgress, CommandResult, ContributionRule, ContributionRules,
+    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview,
+    LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList,
+    PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo,
+    SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -35,6 +35,8 @@ mod collection_tests;
 mod content_tests;
 pub(crate) mod events;
 #[cfg(test)]
+mod hidden_tests;
+#[cfg(test)]
 mod label_tests;
 pub(crate) mod notices;
 #[cfg(test)]
@@ -53,6 +55,8 @@ mod trip_tests;
 /// The codes of errors that come from the server's answer, as the API names them.
 pub(crate) mod code {
     pub const INVALID_CREDENTIALS: &str = "invalid_credentials";
+    pub const WRONG_PASSWORD: &str = "wrong_password";
+    pub const CONFIRMATION_REQUIRED: &str = "confirmation_required";
     pub const TOO_MANY_ATTEMPTS: &str = "too_many_attempts";
     pub const RESYNC_REQUIRED: &str = "resync_required";
     pub const ASSETS_NOT_FOUND: &str = "assets_not_found";
@@ -95,6 +99,7 @@ pub(crate) mod code {
     pub const ALBUM_FORBIDDEN: &str = "album_forbidden";
     pub const ALBUM_ENTRY_FORBIDDEN: &str = "album_entry_forbidden";
     pub const ALBUM_CHANGE_NOT_FOUND: &str = "album_change_not_found";
+    pub const HIDING_NOT_FOUND: &str = "hiding_not_found";
     pub const SMART_ALBUM: &str = "smart_album";
     pub const ALBUM_MEMBER_NOT_FOUND: &str = "album_member_not_found";
     pub const ALBUM_NOT_SHAREABLE: &str = "album_not_shareable";
@@ -209,6 +214,26 @@ pub(crate) struct Client {
     http: reqwest::Client,
     base: Url,
     token: Token,
+}
+
+/// Where the user sees an asset, by which the server knows whether they may.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sight {
+    Library,
+    /// Through this album alone.
+    Album(Uuid),
+    /// In the area of what they hide.
+    Hidden,
+}
+
+impl Sight {
+    fn path(self, asset: Uuid, name: &str) -> String {
+        match self {
+            Self::Library => format!("assets/{asset}/{name}"),
+            Self::Album(album) => format!("albums/{album}/assets/{asset}/{name}"),
+            Self::Hidden => format!("hidden/assets/{asset}/{name}"),
+        }
+    }
 }
 
 impl Client {
@@ -592,33 +617,55 @@ impl Client {
         json(self.send(request).await?).await
     }
 
-    /// Like [`Client::rendition`], of what the user sees through an album alone.
-    pub async fn album_rendition(&self, album: Uuid, id: Uuid, preview: bool) -> Result<Vec<u8>> {
+    /// Like [`Client::rendition`], of what is in none of the user's libraries as they see them.
+    pub async fn rendition_in(&self, sight: Sight, id: Uuid, preview: bool) -> Result<Vec<u8>> {
         let name = if preview { "preview" } else { "thumbnail" };
-        let response = self.send(self.request(Method::GET, &format!("albums/{album}/assets/{id}/{name}"))).await?;
+        let response = self.send(self.request(Method::GET, &sight.path(id, name))).await?;
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
-    /// The file of what the user sees through an album alone, as far as the album allows downloads.
-    pub async fn album_original(&self, album: Uuid, id: Uuid) -> Result<Response> {
-        self.send(self.request(Method::GET, &format!("albums/{album}/assets/{id}/original"))).await
+    /// The file of what is in none of the user's libraries as they see them, as far as the album allows downloads.
+    pub async fn original_in(&self, sight: Sight, id: Uuid) -> Result<Response> {
+        self.send(self.request(Method::GET, &sight.path(id, "original"))).await
+    }
+
+    /// Confirms who the user is with their password.
+    pub async fn confirm(&self, confirmation: &PasswordConfirmation) -> Result<()> {
+        self.send(self.request(Method::POST, "me/confirmation").json(confirmation)).await.map(drop)
+    }
+
+    /// What hiding at most [`MAX_COMMAND_ASSETS`](elea_protocol::MAX_COMMAND_ASSETS) assets comes to.
+    pub async fn hiding_preview(&self, ids: &[Uuid]) -> Result<HidingPreview> {
+        let body = AssetSelection { asset_ids: ids.to_vec() };
+        json(self.send(self.request(Method::POST, "hidden/preview").json(&body)).await?).await
+    }
+
+    /// A page of what the user hides, the newest first, while its area is open.
+    pub async fn hidden_assets(&self, offset: u32, limit: u32) -> Result<HiddenPage> {
+        let request = self.request(Method::GET, "hidden/assets").query(&[("offset", offset), ("limit", limit)]);
+        json(self.send(request).await?).await
+    }
+
+    /// Does what the API calls `action` to hidden assets.
+    pub async fn change_hidden(&self, action: &str, ids: &[Uuid]) -> Result<()> {
+        let body = AssetSelection { asset_ids: ids.to_vec() };
+        self.send(self.request(Method::POST, &format!("hidden/assets/{action}")).json(&body)).await.map(drop)
+    }
+
+    pub async fn close_hidden(&self) -> Result<()> {
+        self.send(self.request(Method::DELETE, "hidden/open")).await.map(drop)
     }
 
     /// The video an asset plays, in a form the player decodes: `codecs` lists them as the API names them. Answers
-    /// `202 Accepted` while the server makes its light version. `album` is the one the user sees the asset through if
-    /// it is in none of their libraries.
+    /// `202 Accepted` while the server makes its light version.
     pub async fn video(
         &self,
         id: Uuid,
-        album: Option<Uuid>,
+        sight: Sight,
         codecs: &str,
         VideoRequest { light, range, etag }: VideoRequest<'_>,
     ) -> Result<Response> {
-        let path = match album {
-            Some(album) => format!("albums/{album}/assets/{id}/video"),
-            None => format!("assets/{id}/video"),
-        };
-        let mut request = self.request(Method::GET, &path).query(&[("codecs", codecs)]);
+        let mut request = self.request(Method::GET, &sight.path(id, "video")).query(&[("codecs", codecs)]);
         if light {
             request = request.query(&[("quality", "light")]);
         }

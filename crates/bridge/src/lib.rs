@@ -369,6 +369,31 @@ mod ffi {
         Memory,
         Search,
         Notice,
+        Hidden,
+    }
+
+    enum HiddenAction {
+        Unhide,
+        Trash,
+        Restore,
+        Delete,
+    }
+
+    /// Photos were hidden, and `undo` takes that back when it is handed to `undo_hiding`.
+    struct Hiding {
+        error: ErrorKind,
+        message: String,
+        undo: String,
+    }
+
+    /// How many more photos the stacks take along, how many the others go on seeing in the shared library and how many
+    /// disappear for them from albums and links; meaningful only when `error` is `None`.
+    struct HidingFacts {
+        error: ErrorKind,
+        message: String,
+        along: u32,
+        shared: u32,
+        leaving_albums: u32,
     }
 
     enum AlbumOrder {
@@ -1289,6 +1314,8 @@ mod ffi {
         ReadOnly,
         Keyring,
         InvalidCredentials,
+        WrongPassword,
+        HiddenClosed,
         TooManyAttempts,
         Tls,
         AnotherServer,
@@ -1561,6 +1588,8 @@ mod ffi {
         /// The invitations into the shared library or the rules for sharing.
         SharingChanged,
         PresetsChanged,
+        /// The area of what the user hides was opened, closed or read again.
+        HiddenChanged,
         /// How reading an album went that `open_album` opened.
         AlbumRead,
     }
@@ -2088,6 +2117,17 @@ mod ffi {
         fn add_to_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
         fn remove_from_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
         fn undo_in_album(self: &Library, undo: &str) -> Outcome;
+        /// Hides photos from the user alone, with the rest of their stacks. Elea only, as all of the area.
+        fn hide(self: &Library, keys: &[i64]) -> Hiding;
+        fn undo_hiding(self: &Library, undo: &str) -> Outcome;
+        /// Blocks on the network, as all that follows but `close_hidden`.
+        fn hiding_facts(self: &Library, keys: &[i64]) -> HidingFacts;
+        /// Opens the area with the password of the account and reads what is in it.
+        fn open_hidden(self: &Library, password: &str) -> Outcome;
+        fn is_hidden_open(self: &Library) -> bool;
+        fn close_hidden(self: &Library);
+        fn keep_hidden_open(self: &Library) -> Outcome;
+        fn change_hidden(self: &Library, keys: &[i64], action: HiddenAction) -> Outcome;
         /// Has an album of the user's shown by the asset with this key, or by the one the server picks when it is
         /// negative. Elea only.
         fn set_album_cover(self: &Library, album_id: &str, key: i64) -> Outcome;
@@ -2202,6 +2242,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             elea_library::Event::LeftOut(_) => (ffi::EventKind::LeftOut, ffi::ErrorKind::None, ""),
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
+            elea_library::Event::HiddenChanged => (ffi::EventKind::HiddenChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::PresetsChanged => (ffi::EventKind::PresetsChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::AlbumRead(album, problem) => {
                 read = album;
@@ -3155,6 +3196,54 @@ impl Library {
         outcome(self.0.undo_in_album(undo))
     }
 
+    fn hide(&self, keys: &[i64]) -> ffi::Hiding {
+        let (error, message, undo) = match self.0.hide(keys) {
+            Ok(undo) => (ffi::ErrorKind::None, String::new(), undo),
+            Err(error) => (error_kind(error.kind()), error.to_string(), String::new()),
+        };
+        ffi::Hiding { error, message, undo }
+    }
+
+    fn undo_hiding(&self, undo: &str) -> ffi::Outcome {
+        outcome(self.0.undo_hiding(undo))
+    }
+
+    fn hiding_facts(&self, keys: &[i64]) -> ffi::HidingFacts {
+        let (error, message, facts) = match self.0.hiding_facts(keys) {
+            Ok(facts) => (ffi::ErrorKind::None, String::new(), facts),
+            Err(error) => (error_kind(error.kind()), error.to_string(), elea_library::HidingFacts::default()),
+        };
+        let elea_library::HidingFacts { along, in_shared_library: shared, leaving_albums } = facts;
+        ffi::HidingFacts { error, message, along, shared, leaving_albums }
+    }
+
+    fn open_hidden(&self, password: &str) -> ffi::Outcome {
+        outcome(self.0.open_hidden(password))
+    }
+
+    fn is_hidden_open(&self) -> bool {
+        self.0.is_hidden_open()
+    }
+
+    fn close_hidden(&self) {
+        self.0.close_hidden();
+    }
+
+    fn keep_hidden_open(&self) -> ffi::Outcome {
+        outcome(self.0.keep_hidden_open())
+    }
+
+    fn change_hidden(&self, keys: &[i64], action: ffi::HiddenAction) -> ffi::Outcome {
+        let action = match action {
+            ffi::HiddenAction::Unhide => elea_library::HiddenAction::Unhide,
+            ffi::HiddenAction::Trash => elea_library::HiddenAction::Trash,
+            ffi::HiddenAction::Restore => elea_library::HiddenAction::Restore,
+            ffi::HiddenAction::Delete => elea_library::HiddenAction::Delete,
+            _ => return outcome(Err(elea_library::Error::Unsupported)),
+        };
+        outcome(self.0.change_hidden(keys, action))
+    }
+
     fn set_album_cover(&self, album_id: &str, key: i64) -> ffi::Outcome {
         outcome(self.0.set_album_cover(album_id, Some(key).filter(|key| *key >= 0)))
     }
@@ -4068,6 +4157,7 @@ impl TryFrom<&ffi::Scope> for elea_library::Scope {
             ffi::ScopeKind::Memory => Self::Memory(scope.id.clone()),
             ffi::ScopeKind::Search => Self::Search(scope.id.clone()),
             ffi::ScopeKind::Notice => Self::Notice(scope.id.clone()),
+            ffi::ScopeKind::Hidden => Self::Hidden,
             _ => Self::Library,
         })
     }
@@ -4429,6 +4519,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::ReadOnly => ffi::ErrorKind::ReadOnly,
         elea_library::ErrorKind::Keyring => ffi::ErrorKind::Keyring,
         elea_library::ErrorKind::InvalidCredentials => ffi::ErrorKind::InvalidCredentials,
+        elea_library::ErrorKind::WrongPassword => ffi::ErrorKind::WrongPassword,
+        elea_library::ErrorKind::HiddenClosed => ffi::ErrorKind::HiddenClosed,
         elea_library::ErrorKind::TooManyAttempts => ffi::ErrorKind::TooManyAttempts,
         elea_library::ErrorKind::Tls => ffi::ErrorKind::Tls,
         elea_library::ErrorKind::AnotherServer => ffi::ErrorKind::AnotherServer,

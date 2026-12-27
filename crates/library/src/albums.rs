@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::backend::{Backend, Download, elea_id};
 use crate::changes::{AlbumUndo, Change};
 use crate::edits::{Source, bound};
-use crate::elea::{self, code};
+use crate::elea::{self, Sight, code};
 use crate::error::{Error, Result};
 use crate::export;
 use crate::media::{self, MediaKind};
@@ -196,7 +196,7 @@ impl Library {
             let session = self.live_session()?;
             let Backend::Elea(client) = &session.backend else { return Err(Error::UnknownAsset) };
             let (album, id) = (elea_id(&asset.album)?, elea_id(&asset.id)?);
-            let fetched = self.inner.runtime.block_on(client.album_rendition(album, id, is_preview));
+            let fetched = self.inner.runtime.block_on(client.rendition_in(Sight::Album(album), id, is_preview));
             let bytes = self.inner.noting(client, fetched)?;
             let keep = || {
                 let _pictures = lock(&self.inner.albums.pictures);
@@ -214,17 +214,27 @@ impl Library {
     /// Saves the file of an asset the user sees through an album alone, which has to allow that.
     pub(crate) fn export_seen(&self, seen: &SeenAsset, directory: &Path) -> Result<PathBuf> {
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
-        let (album, asset) = (elea_id(&seen.album)?, elea_id(&seen.id)?);
+        self.export_attachment(&client, Sight::Album(elea_id(&seen.album)?), elea_id(&seen.id)?, directory)
+    }
+
+    /// Saves the file of an asset that is in none of the user's libraries as they see them.
+    pub(crate) fn export_attachment(
+        &self,
+        client: &elea::Client,
+        sight: Sight,
+        asset: Uuid,
+        directory: &Path,
+    ) -> Result<PathBuf> {
         let exported = self.inner.runtime.block_on(async {
-            let response = client.album_original(album, asset).await?;
+            let response = client.original_in(sight, asset).await?;
             // What a hotel's sign-in page answers is not the file.
             let Some(name) = response.headers().get(CONTENT_DISPOSITION).and_then(export::attachment_name) else {
                 return Err(elea::Error::Malformed("no file for a download".to_owned()).into());
             };
-            let name = export::file_name(&name, &seen.id);
+            let name = export::file_name(&name, &asset.to_string());
             export::save(directory, &name, async { Ok(Download::Elea(response)) }).await
         });
-        self.inner.noting(&client, exported)
+        self.inner.noting(client, exported)
     }
 
     pub(crate) fn seen_placeholder(asset: &SeenAsset) -> Option<Image> {
@@ -252,7 +262,17 @@ impl Inner {
     /// Deletes the pictures of others that no album shows the user any more.
     pub(crate) fn drop_unseen_pictures(&self) -> Result<()> {
         let _pictures = lock(&self.albums.pictures);
-        self.media.keep_seen(|id| self.store.is_seen(id))
+        self.media.retain(&[MediaKind::SeenThumbnail, MediaKind::SeenPreview], |_, id| self.store.is_seen(id))
+    }
+
+    /// Deletes the pictures of what is not in the library any more, such as a photo the user hides.
+    pub(crate) fn drop_lost_pictures(&self) -> Result<()> {
+        let kinds = [MediaKind::Thumbnail, MediaKind::Preview, MediaKind::Original, MediaKind::Face];
+        self.media.retain(&kinds, |kind, id| match kind {
+            MediaKind::Original => self.store.has_untouched(id),
+            MediaKind::Face => self.store.has_face(id),
+            _ => self.store.has_asset(id),
+        })
     }
 
     /// Reads what is in an album from the server, unless the sync brings all of it, and in which order it came there if

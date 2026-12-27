@@ -19,7 +19,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::backend::Backend;
-use crate::elea::VideoRequest;
+use crate::elea::{Sight, VideoRequest};
 use crate::error::Result;
 use crate::map::{self, Style, Tile};
 use crate::{Inner, elea, lock};
@@ -41,8 +41,7 @@ const MAX_VIDEOS: usize = 1024;
 #[derive(Debug, Clone)]
 pub(crate) struct Video {
     pub asset: String,
-    /// The one the user sees the asset through, if they do through it alone.
-    pub album: Option<String>,
+    pub sight: Sight,
     /// The original is asked for, although a light version may stand in for it.
     pub original: bool,
 }
@@ -194,12 +193,11 @@ async fn play(
     let client = match backend {
         Some(Backend::Immich(client)) => client,
         Some(Backend::Elea(client)) => {
-            let (Ok(asset), Ok(album)) =
-                (Uuid::parse_str(&video.asset), video.album.as_deref().map(Uuid::parse_str).transpose())
-            else {
+            let Ok(asset) = Uuid::parse_str(&video.asset) else {
                 return status(StatusCode::NOT_FOUND);
             };
-            let source = Source { client: &client, asset, album, original: video.original, codecs: &codecs, range };
+            let source =
+                Source { client: &client, asset, sight: video.sight, original: video.original, codecs: &codecs, range };
             if let Some(playing) = playing {
                 return source.go_on(&playing).await;
             }
@@ -225,7 +223,7 @@ async fn play(
 struct Source<'a> {
     client: &'a elea::Client,
     asset: Uuid,
-    album: Option<Uuid>,
+    sight: Sight,
     original: bool,
     codecs: &'a str,
     range: Option<&'a str>,
@@ -272,7 +270,7 @@ impl Source<'_> {
 
     async fn ask(&self, light: bool, etag: Option<&str>) -> std::result::Result<reqwest::Response, elea::Error> {
         let request = VideoRequest { light, range: self.range, etag };
-        self.client.video(self.asset, self.album, self.codecs, request).await
+        self.client.video(self.asset, self.sight, self.codecs, request).await
     }
 }
 
@@ -339,7 +337,7 @@ mod tests {
     #[test]
     fn remembers_the_latest_videos() {
         let mut videos = Videos::default();
-        let video = Video { asset: "a".to_owned(), album: None, original: false };
+        let video = Video { asset: "a".to_owned(), sight: crate::elea::Sight::Library, original: false };
         let numbers: Vec<_> = (0..=MAX_VIDEOS).map(|_| videos.add(video.clone())).collect();
         assert_eq!(numbers, (0..=MAX_VIDEOS).collect::<Vec<_>>());
         for number in [0, 1, MAX_VIDEOS] {

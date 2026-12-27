@@ -212,6 +212,23 @@ impl Store {
             .query_row([id], |row| row.get(0))?)
     }
 
+    pub fn has_asset(&self, id: &str) -> Result<bool> {
+        self.is_there("SELECT EXISTS (SELECT 1 FROM assets WHERE id = ?1)", id)
+    }
+
+    /// Whether an asset came with an edit made elsewhere of the file with this id.
+    pub fn has_untouched(&self, id: &str) -> Result<bool> {
+        self.is_there("SELECT EXISTS (SELECT 1 FROM assets WHERE untouched_id = ?1)", id)
+    }
+
+    pub fn has_face(&self, id: &str) -> Result<bool> {
+        self.is_there("SELECT EXISTS (SELECT 1 FROM faces WHERE id = ?1)", id)
+    }
+
+    fn is_there(&self, sql: &str, id: &str) -> Result<bool> {
+        Ok(lock(&self.reader).prepare_cached(sql)?.query_row([id], |row| row.get(0))?)
+    }
+
     /// What the album says about the asset with this `key`; `None` when it says nothing.
     pub fn album_entry(&self, album: &str, key: i64) -> Result<Option<AlbumEntry>> {
         let connection = lock(&self.reader);
