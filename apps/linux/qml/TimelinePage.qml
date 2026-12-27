@@ -328,6 +328,12 @@ LibraryPage {
         contentActions.ask(target.keys[0], () => root.finish(target))
     }
 
+    function changeLabels(target = root.target()) {
+        manyLabelsDialog.target = target
+        manyLabelsDialog.active = true;
+        (manyLabelsDialog.item as ManyLabelsDialog).ask(target.keys)
+    }
+
     function readPerson() {
         root.person = root.ofPerson ? personActions.people.find(root.scopeId) ?? null : null
         if (root.person !== null)
@@ -451,6 +457,20 @@ LibraryPage {
         sourceComponent: LabelsDialog {
             objectName: "labelsDialog"
             info: viewedInfo
+        }
+    }
+
+    Loader {
+        id: manyLabelsDialog
+        // What it is asked about, as target() has it.
+        property var target: null
+        active: false
+        sourceComponent: ManyLabelsDialog {
+            objectName: "manyLabelsDialog"
+            onRelabelled: (count, undo) => {
+                root.finish(manyLabelsDialog.target)
+                root.relabelled(qsTr("Changed the stars and keywords of %Ln item(s).", "", count), undo)
+            }
         }
     }
 
@@ -2008,6 +2028,13 @@ LibraryPage {
             iconName: "recognise"
             text: qsTr("Recognised as…")
             onTriggered: root.correctContents(photoMenu.target)
+        }
+        AppMenuItem {
+            objectName: "labelsItem"
+            visible: root.canLabel && Library.tellsLabels && photoMenu.owned
+            iconName: "star"
+            text: qsTr("Stars and keywords…")
+            onTriggered: root.changeLabels(photoMenu.target)
         }
         MoveMenu {
             offered: root.canMove && photoMenu.owned

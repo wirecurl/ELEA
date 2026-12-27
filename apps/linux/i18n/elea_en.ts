@@ -291,6 +291,16 @@
     </message>
 </context>
 <context>
+    <name>LabelDraft</name>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln star</numerusform>
+            <numerusform>%Ln stars</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>LocationDialog</name>
     <message numerus="yes">
         <source>Set where %Ln item(s) were taken. The files themselves stay as they are.</source>
@@ -376,6 +386,16 @@
         <translation>
             <numerusform>and %Ln more</numerusform>
             <numerusform>and %Ln more</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ManyLabelsDialog</name>
+    <message numerus="yes">
+        <source>For %Ln item(s). What you do not change stays as it is on each.</source>
+        <translation>
+            <numerusform>For %Ln item. What you do not change stays as it is.</numerusform>
+            <numerusform>For %Ln items. What you do not change stays as it is on each.</numerusform>
         </translation>
     </message>
 </context>
@@ -670,6 +690,20 @@
 <context>
     <name>Shell</name>
     <message numerus="yes">
+        <source>%Ln item(s) are as they were before.</source>
+        <translation>
+            <numerusform>%Ln item is as it was before.</numerusform>
+            <numerusform>%Ln items are as they were before.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) could not be put back: They were changed since or are no longer there.</source>
+        <translation>
+            <numerusform>%Ln item could not be put back: It was changed since or is no longer there.</numerusform>
+            <numerusform>%Ln items could not be put back: They were changed since or are no longer there.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%Ln item(s) moved to the shared library.</source>
         <translation>
             <numerusform>%Ln item moved to the shared library.</numerusform>
@@ -759,6 +793,13 @@
         <translation>
             <numerusform>%Ln item from others stayed as it was.</numerusform>
             <numerusform>%Ln items from others stayed as they were.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Changed the stars and keywords of %Ln item(s).</source>
+        <translation>
+            <numerusform>Changed the stars and keywords of %Ln item.</numerusform>
+            <numerusform>Changed the stars and keywords of %Ln items.</numerusform>
         </translation>
     </message>
     <message numerus="yes">

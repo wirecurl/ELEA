@@ -16,6 +16,7 @@ use text::{TextSheet, new_text_sheet, place_codes, read_code};
 
 mod contents;
 mod criteria;
+mod labels;
 mod masks;
 mod spots;
 mod text;
@@ -575,6 +576,45 @@ mod ffi {
         keywords: Vec<String>,
     }
 
+    /// What some photos have for stars and keywords, together.
+    struct LabelShares {
+        /// How many there are, of those that can be changed.
+        photos: u32,
+        /// The most stars first, and those without any last.
+        stars: Vec<StarsShare>,
+        /// In alphabetical order.
+        keywords: Vec<KeywordShare>,
+    }
+
+    /// So many photos have these stars, 0 for none.
+    struct StarsShare {
+        stars: u8,
+        count: u32,
+    }
+
+    /// So many photos have this keyword.
+    struct KeywordShare {
+        name: String,
+        count: u32,
+    }
+
+    /// What to change about the stars and keywords of photos. What it does not name stays.
+    struct LabelChange {
+        /// Whether all are to have `stars`, 0 for none.
+        rates: bool,
+        stars: u8,
+        add: Vec<String>,
+        remove: Vec<String>,
+    }
+
+    /// `back` photos have again what they had; `kept` were changed since or are gone, and stay as they are.
+    struct LabelsRestored {
+        error: ErrorKind,
+        message: String,
+        back: u32,
+        kept: u32,
+    }
+
     /// A keyword as it is written and as it is compared; both empty for a text that cannot be one.
     struct Keyword {
         name: String,
@@ -662,7 +702,7 @@ mod ffi {
     }
 
     /// `count` photos show differently now, or are recognised as something else; `undo` takes that back when it is
-    /// handed to `undo_edits` or `undo_contents`, and is empty when there is nothing to undo.
+    /// handed to `undo_edits`, `undo_contents` or `undo_labels`, and is empty when there is nothing to undo.
     struct PhotosEdited {
         error: ErrorKind,
         message: String,
@@ -1870,6 +1910,10 @@ mod ffi {
         /// 0 stars take them away.
         fn rate(self: &Library, key: i64, stars: u8) -> Outcome;
         fn label(self: &Library, key: i64, keyword: &str, belongs: bool) -> Outcome;
+        fn label_shares(self: &Library, keys: &[i64]) -> Result<LabelShares>;
+        fn relabel(self: &Library, keys: &[i64], change: &LabelChange) -> PhotosEdited;
+        /// Gives each photo back the stars and keywords it had, unless somebody changed them since.
+        fn undo_labels(self: &Library, undo: &str) -> LabelsRestored;
         /// Blocks on the network.
         fn collection_progress(self: &Library) -> CollectionProgress;
         /// Blocks on the network.
@@ -2818,6 +2862,18 @@ impl Library {
 
     fn label(&self, key: i64, keyword: &str, belongs: bool) -> ffi::Outcome {
         outcome(self.0.label(key, keyword, belongs))
+    }
+
+    fn label_shares(&self, keys: &[i64]) -> elea_library::Result<ffi::LabelShares> {
+        self.0.label_shares(keys).map(labels::shares)
+    }
+
+    fn relabel(&self, keys: &[i64], change: &ffi::LabelChange) -> ffi::PhotosEdited {
+        labels::changed(self.0.relabel(keys, &labels::change(change)))
+    }
+
+    fn undo_labels(&self, undo: &str) -> ffi::LabelsRestored {
+        labels::restored(self.0.undo_labels(undo))
     }
 
     fn collection_progress(&self) -> ffi::CollectionProgress {

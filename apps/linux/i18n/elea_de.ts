@@ -2776,6 +2776,17 @@
     </message>
 </context>
 <context>
+    <name>KeywordField</name>
+    <message>
+        <source>Add a keyword</source>
+        <translation>Schlagwort hinzufügen</translation>
+    </message>
+    <message>
+        <source>Add “%1”</source>
+        <translation>„%1“ hinzufügen</translation>
+    </message>
+</context>
+<context>
     <name>KeywordsMatch</name>
     <message>
         <source>How many of these keywords a photo has</source>
@@ -2791,6 +2802,45 @@
     </message>
 </context>
 <context>
+    <name>LabelDraft</name>
+    <message>
+        <source>Then holds for all %1.</source>
+        <translation>Gilt dann für alle %1.</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <comment>stars, then on how many</comment>
+        <translation>%1 %2</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln Stern</numerusform>
+            <numerusform>%Ln Sterne</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>no stars</source>
+        <translation>keine Sterne</translation>
+    </message>
+    <message>
+        <source>taken off everywhere</source>
+        <translation>wird überall entfernt</translation>
+    </message>
+    <message>
+        <source>all %1 get it</source>
+        <translation>bekommen alle %1</translation>
+    </message>
+    <message>
+        <source>on all %1</source>
+        <translation>bei allen %1</translation>
+    </message>
+    <message>
+        <source>on %1 of %2</source>
+        <translation>bei %1 von %2</translation>
+    </message>
+</context>
+<context>
     <name>LabelsDialog</name>
     <message>
         <source>Stars and keywords</source>
@@ -2799,14 +2849,6 @@
     <message>
         <source>Done</source>
         <translation>Fertig</translation>
-    </message>
-    <message>
-        <source>Add a keyword</source>
-        <translation>Schlagwort hinzufügen</translation>
-    </message>
-    <message>
-        <source>Add “%1”</source>
-        <translation>„%1“ hinzufügen</translation>
     </message>
 </context>
 <context>
@@ -3204,6 +3246,28 @@
     <message>
         <source>%1 of %2</source>
         <translation>%1 von %2</translation>
+    </message>
+</context>
+<context>
+    <name>ManyLabelsDialog</name>
+    <message>
+        <source>Stars and keywords</source>
+        <translation>Sterne und Schlagwörter</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>What you do not change stays as it is.</source>
+        <translation>Was du nicht änderst, bleibt, wie es ist.</translation>
+    </message>
+    <message numerus="yes">
+        <source>For %Ln item(s). What you do not change stays as it is on each.</source>
+        <translation>
+            <numerusform>Gilt für %Ln Objekt. Was du nicht änderst, bleibt, wie es ist.</numerusform>
+            <numerusform>Gilt für %Ln Objekte. Was du nicht änderst, bleibt bei jedem, wie es ist.</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -4788,6 +4852,20 @@
         <source>Search</source>
         <translation>Suchen</translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln item(s) are as they were before.</source>
+        <translation>
+            <numerusform>%Ln Objekt ist wieder wie vorher.</numerusform>
+            <numerusform>%Ln Objekte sind wieder wie vorher.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) could not be put back: They were changed since or are no longer there.</source>
+        <translation>
+            <numerusform>%Ln Objekt ließ sich nicht zurücksetzen: Es wurde seither geändert oder ist nicht mehr da.</numerusform>
+            <numerusform>%Ln Objekte ließen sich nicht zurücksetzen: Sie wurden seither geändert oder sind nicht mehr da.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Undone.</source>
         <translation>Rückgängig gemacht.</translation>
@@ -5428,6 +5506,13 @@
         <source>Back to the original.</source>
         <translation>Es gilt wieder das Original.</translation>
     </message>
+    <message numerus="yes">
+        <source>Changed the stars and keywords of %Ln item(s).</source>
+        <translation>
+            <numerusform>Sterne und Schlagwörter von %Ln Objekt geändert.</numerusform>
+            <numerusform>Sterne und Schlagwörter von %Ln Objekten geändert.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>The album may not be up to date.</source>
         <translation>Das Album ist vielleicht nicht aktuell.</translation>
@@ -5865,6 +5950,10 @@
     <message>
         <source>Adjust date and time…</source>
         <translation>Datum und Uhrzeit anpassen …</translation>
+    </message>
+    <message>
+        <source>Stars and keywords…</source>
+        <translation>Sterne und Schlagwörter …</translation>
     </message>
     <message>
         <source>Select All</source>

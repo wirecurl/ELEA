@@ -90,6 +90,17 @@ FocusScope {
         message.show(text, "", qsTr("Undo"), () => Library.undoContents(undo))
     }
 
+    function tellRelabelled(text, undo) {
+        message.show(text, "", qsTr("Undo"), () => {
+            const restored = Library.undoLabels(undo)
+            if (restored === undefined)
+                return
+            const back = restored.back > 0 ? qsTr("%Ln item(s) are as they were before.", "", restored.back) : ""
+            const kept = restored.kept > 0 ? qsTr("%Ln item(s) could not be put back: They were changed since or are no longer there.", "", restored.kept) : ""
+            message.show(back !== "" ? back : kept, back !== "" ? kept : "")
+        })
+    }
+
     // Corrected photos may have moved away, so there is more time to look and take it back.
     function tellCorrected(text, details, undo) {
         message.show(text, details, qsTr("Undo"), () => corrections.undo(undo), 12000)
@@ -518,6 +529,7 @@ FocusScope {
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
+            onRelabelled: (text, undo) => root.tellRelabelled(text, undo)
         }
     }
 
@@ -533,6 +545,7 @@ FocusScope {
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
+            onRelabelled: (text, undo) => root.tellRelabelled(text, undo)
         }
     }
 

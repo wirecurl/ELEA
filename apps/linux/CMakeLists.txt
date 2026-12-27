@@ -72,6 +72,7 @@ qt_add_qml_module(eleaui
         src/idlewatch.cpp src/idlewatch.h
         src/imageprovider.cpp src/imageprovider.h
         src/keywordoffer.cpp src/keywordoffer.h
+        src/labeldraft.cpp src/labeldraft.h
         src/lookrun.cpp src/lookrun.h
         src/mapflight.cpp src/mapflight.h
         src/masktool.cpp src/masktool.h
@@ -146,6 +147,8 @@ qt_add_qml_module(eleaui
         qml/KeywordChip.qml
         qml/KeywordsMatch.qml
         qml/LabelsDialog.qml
+        qml/ManyLabelsDialog.qml
+        qml/KeywordField.qml
         qml/StarPicker.qml
         qml/StarsFilter.qml
         qml/Stars.qml
@@ -233,6 +236,7 @@ qt_add_qml_module(eleaui
         qml/ChoiceRow.qml
         qml/FieldGround.qml
         qml/RadioMark.qml
+        qml/CheckMark.qml
         qml/RaisedPanel.qml
         qml/TextMenu.qml
         qml/Avatar.qml

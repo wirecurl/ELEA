@@ -1,14 +1,31 @@
 //! The stars and keywords of photos, as the server has them and the user changes them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use elea_protocol::Keyword;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
 
 use super::{Store, insert_changes, json_list, lock, visible};
 use crate::changes::Change;
 use crate::error::Result;
-use crate::model::Labels;
+use crate::labels::LabelsRestored;
+use crate::model::{LabelShares, Labels};
+
+/// As [`crate::LabelChange`], with keywords the server takes.
+pub(crate) struct Relabelling {
+    pub stars: Option<u8>,
+    pub add: Vec<Keyword>,
+    pub remove: Vec<Keyword>,
+}
+
+/// Assets that all had the same stars and keywords and now all have the same others.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Relabelled {
+    pub before: Labels,
+    pub after: Labels,
+    pub ids: Vec<String>,
+}
 
 impl Store {
     /// The stars and keywords of an asset; `None` as long as the server told those of no asset at all.
@@ -49,19 +66,96 @@ impl Store {
 
     /// Gives an asset so many stars, or takes them away, and queues that where it is news.
     pub fn rate(&self, key: i64, stars: Option<u8>) -> Result<()> {
-        self.relabel(key, |labels| labels.stars != stars, |id| Change::Rate { ids: vec![id], stars })
+        self.relabel_one(key, |labels| labels.stars != stars, |id| Change::Rate { ids: vec![id], stars })
     }
 
     /// Says whether a keyword belongs to an asset, and queues that where it is news. One it has keeps its spelling.
     pub fn label(&self, key: i64, keyword: &Keyword, belongs: bool) -> Result<()> {
-        self.relabel(
+        self.relabel_one(
             key,
             |labels| has(&labels.keywords, &keyword.key) != belongs,
             |id| Change::Label { ids: vec![id], keyword: keyword.name.clone(), belongs },
         )
     }
 
-    fn relabel(
+    /// What those of the assets have that are not in the trash.
+    pub fn label_shares(&self, keys: &[i64]) -> Result<LabelShares> {
+        let found = labels_of(&lock(&self.reader), Named::Keys(keys))?;
+        let mut stars = BTreeMap::new();
+        let mut keywords = BTreeMap::new();
+        for (_, labels) in &found {
+            *stars.entry(labels.stars).or_insert(0) += 1;
+            for name in &labels.keywords {
+                keywords.entry(keyword_key(name)).or_insert((name, 0)).1 += 1;
+            }
+        }
+        Ok(LabelShares {
+            assets: found.len(),
+            stars: stars.into_iter().rev().collect(),
+            keywords: keywords.into_values().map(|(name, count)| (name.clone(), count)).collect(),
+        })
+    }
+
+    /// Changes the same assets where it is news, in changes of at most `most`, and tells what became of them.
+    pub fn relabel(&self, keys: &[i64], change: &Relabelling, most: usize) -> Result<Vec<Relabelled>> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let before = labels_of(&transaction, Named::Keys(keys))?;
+        let with = |is_news: &dyn Fn(&Labels) -> bool| -> Vec<String> {
+            before.iter().filter(|(_, labels)| is_news(labels)).map(|(id, _)| id.clone()).collect()
+        };
+        if let Some(stars) = change.stars {
+            let stars = Some(stars).filter(|&stars| stars > 0);
+            queue(&transaction, Change::Rate { ids: with(&|labels| labels.stars != stars), stars }, most)?;
+        }
+        for (keywords, belongs) in [(&change.remove, false), (&change.add, true)] {
+            for keyword in keywords {
+                let ids = with(&|labels| has(&labels.keywords, &keyword.key) != belongs);
+                queue(&transaction, Change::Label { ids, keyword: keyword.name.clone(), belongs }, most)?;
+            }
+        }
+        let ids: Vec<String> = before.iter().map(|(id, _)| id.clone()).collect();
+        let after: HashMap<_, _> = labels_of(&transaction, Named::Ids(&ids))?.into_iter().collect();
+        transaction.commit()?;
+        let mut changed: Vec<Relabelled> = Vec::new();
+        let mut places = HashMap::new();
+        for (id, had) in before {
+            let Some(has) = after.get(&id).filter(|has| !is_same(has, &had)) else { continue };
+            let place = *places.entry((had.clone(), has.clone())).or_insert(changed.len());
+            match changed.get_mut(place) {
+                Some(group) => group.ids.push(id),
+                None => changed.push(Relabelled { before: had, after: has.clone(), ids: vec![id] }),
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Gives each asset back what it had, unless it has something else since.
+    pub fn undo_labels(&self, changed: &[Relabelled], most: usize) -> Result<LabelsRestored> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let mut restored = LabelsRestored::default();
+        for Relabelled { before, after, ids } in changed {
+            let found = labels_of(&transaction, Named::Ids(ids))?;
+            let still: Vec<String> =
+                found.into_iter().filter(|(_, now)| is_same(now, after)).map(|(id, _)| id).collect();
+            restored.back += still.len();
+            restored.kept += ids.len() - still.len();
+            if before.stars != after.stars {
+                queue(&transaction, Change::Rate { ids: still.clone(), stars: before.stars }, most)?;
+            }
+            for (from, to, belongs) in [(after, before, false), (before, after, true)] {
+                for name in from.keywords.iter().filter(|name| !has(&to.keywords, &keyword_key(name))) {
+                    let change = Change::Label { ids: still.clone(), keyword: name.clone(), belongs };
+                    queue(&transaction, change, most)?;
+                }
+            }
+        }
+        transaction.commit()?;
+        Ok(restored)
+    }
+
+    fn relabel_one(
         &self,
         key: i64,
         is_news: impl FnOnce(&Labels) -> bool,
@@ -81,6 +175,41 @@ impl Store {
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Copy)]
+enum Named<'a> {
+    Keys(&'a [i64]),
+    Ids(&'a [String]),
+}
+
+/// The ids and labels of those of the assets that are not in the trash, in the order they are named in.
+fn labels_of(connection: &Connection, assets: Named<'_>) -> Result<Vec<(String, Labels)>> {
+    let (column, named) = match assets {
+        Named::Keys(keys) => ("key", serde_json::Value::from(keys).to_string()),
+        Named::Ids(ids) => ("id", json_list(ids)),
+    };
+    let sql = format!(
+        "SELECT a.id, a.rating, a.keywords FROM json_each(?1) n JOIN assets a ON a.{column} = n.value
+         WHERE a.is_trashed = 0 ORDER BY n.key"
+    );
+    let mut select = connection.prepare_cached(&sql)?;
+    let found =
+        select.query_map([named], |row| Ok((row.get(0)?, Labels { stars: row.get(1)?, keywords: list(row, 2)? })))?;
+    Ok(found.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Applies a change and queues it in parts, unless it is one to nothing.
+fn queue(transaction: &Transaction<'_>, change: Change, most: usize) -> Result<()> {
+    let is_empty = matches!(&change, Change::Rate { ids, .. } | Change::Label { ids, .. } if ids.is_empty());
+    if is_empty { Ok(()) } else { insert_changes(transaction, &change.split(most)) }
+}
+
+/// Whether these are the same stars and keywords, however those are written.
+fn is_same(one: &Labels, other: &Labels) -> bool {
+    one.stars == other.stars
+        && one.keywords.len() == other.keywords.len()
+        && one.keywords.iter().all(|name| has(&other.keywords, &keyword_key(name)))
 }
 
 /// Shows that a keyword belongs to assets, or that it does not.
@@ -252,6 +381,106 @@ mod tests {
         assert_eq!((home.stars(key), home.words(key)), (Some(5), vec!["Strand".to_owned()]));
         home.refuse();
         assert_eq!(home.stars(key), Some(2));
+    }
+
+    fn named(names: &[&str]) -> Vec<Keyword> {
+        names.iter().map(|name| Keyword::new(name).expect("a keyword")).collect()
+    }
+
+    fn relabelling(stars: Option<u8>, add: &[&str], remove: &[&str]) -> Relabelling {
+        Relabelling { stars, add: named(add), remove: named(remove) }
+    }
+
+    fn count(changed: &[Relabelled]) -> usize {
+        changed.iter().map(|changed| changed.ids.len()).sum()
+    }
+
+    /// Three photos with something in common and something not.
+    fn three(home: &Household) -> [i64; 3] {
+        [home.labelled(Some(5), &["Strand", "Zoo"]), home.labelled(Some(2), &["STRAND"]), home.labelled(None, &[])]
+    }
+
+    #[test]
+    fn says_how_many_have_what() {
+        let home = Household::new();
+        let keys = three(&home);
+        let shares = home.store.label_shares(&keys).expect("shares");
+        assert_eq!((shares.assets, shares.stars), (3, vec![(Some(5), 1), (Some(2), 1), (None, 1)]));
+        assert_eq!(shares.keywords, [("Strand".to_owned(), 2), ("Zoo".to_owned(), 1)]);
+        home.store.enqueue(&[Change::Trash { ids: vec![home.id(keys[0]).to_string()] }]).expect("trash");
+        assert_eq!(home.store.label_shares(&keys).expect("shares").assets, 2, "what is in the trash cannot be changed");
+        assert_eq!(home.store.label_shares(&[4711]).expect("shares"), LabelShares::default());
+    }
+
+    #[test]
+    fn several_photos_change_in_what_is_named_and_each_gets_back_what_it_had() {
+        let home = Household::new();
+        let keys = three(&home);
+        let change = relabelling(Some(3), &["strand"], &["zoo"]);
+        let changed = home.store.relabel(&keys, &change, 1000).expect("relabel");
+        assert_eq!(count(&changed), 3);
+        assert_eq!(keys.map(|key| home.stars(key)), [Some(3); 3]);
+        assert_eq!(keys.map(|key| home.words(key)), [["Strand"], ["STRAND"], ["strand"]], "each keeps its spelling");
+
+        let restored = home.store.undo_labels(&changed, 1000).expect("undo");
+        assert_eq!(restored, LabelsRestored { back: 3, kept: 0 });
+        assert_eq!(keys.map(|key| home.stars(key)), [Some(5), Some(2), None]);
+        assert_eq!(keys.map(|key| home.words(key).join(" ")), ["Strand Zoo", "STRAND", ""]);
+    }
+
+    #[test]
+    fn takes_the_stars_of_all_away() {
+        let home = Household::new();
+        let keys = three(&home);
+        let changed = home.store.relabel(&keys, &relabelling(Some(0), &[], &[]), 1000).expect("relabel");
+        assert_eq!((count(&changed), keys.map(|key| home.stars(key))), (2, [None; 3]), "one had none");
+    }
+
+    #[test]
+    fn nothing_is_said_or_queued_where_all_is_like_that_already() {
+        let home = Household::new();
+        let key = three(&home)[0];
+        let same = relabelling(Some(5), &["ZOO"], &["Boot"]);
+        assert_eq!(home.store.relabel(&[key], &same, 1000).expect("the same"), []);
+        assert_eq!(home.waiting(), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn undoing_leaves_alone_what_was_changed_since_or_is_gone_and_says_so() {
+        let home = Household::new();
+        let keys = three(&home);
+        let changed = home.store.relabel(&keys, &relabelling(Some(4), &[], &[]), 1000).expect("relabel");
+        home.say(keys[0], "Boot", true);
+        home.store.enqueue(&[Change::Trash { ids: vec![home.id(keys[1]).to_string()] }]).expect("trash");
+        let restored = home.store.undo_labels(&changed, 1000).expect("undo");
+        assert_eq!(restored, LabelsRestored { back: 1, kept: 2 });
+        assert_eq!((home.stars(keys[0]), home.stars(keys[2])), (Some(4), None));
+        let again = home.store.undo_labels(&changed, 1000).expect("undo");
+        assert_eq!(again, LabelsRestored { back: 0, kept: 3 }, "nothing is left to do");
+    }
+
+    #[test]
+    fn undoing_still_works_once_the_server_has_the_change() {
+        let home = Household::new();
+        let key = home.labelled(None, &[]);
+        let changed = home.store.relabel(&[key], &relabelling(Some(4), &["Boot"], &[]), 1000).expect("relabel");
+        let epoch = home.store.begin_refresh();
+        home.send();
+        home.send();
+        home.sync_since(epoch, &home.relabelled(key, Some(4), &["Boot"]));
+        let restored = home.store.undo_labels(&changed, 1000).expect("undo");
+        assert_eq!(restored, LabelsRestored { back: 1, kept: 0 });
+        assert_eq!((home.stars(key), home.words(key)), (None, Vec::new()));
+    }
+
+    #[test]
+    fn asks_the_server_for_no_more_photos_at_once_than_it_takes() {
+        let home = Household::new();
+        let keys = three(&home);
+        let changed = home.store.relabel(&keys, &relabelling(Some(1), &[], &[]), 2).expect("relabel");
+        assert_eq!((count(&changed), home.waiting().len()), (3, 2));
+        home.store.undo_labels(&changed, 2).expect("undo");
+        assert_eq!(home.waiting().len(), 5, "one more for each that had others");
     }
 
     #[test]

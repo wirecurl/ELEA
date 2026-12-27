@@ -332,6 +332,16 @@ The people of an Elea account can be named, merged, hidden and corrected, by any
 - **No faces looked for.** An empty page then says so. Administrators read where the web app turns it on; the app
   does not, since that takes accepting the licence of the models.
 
+## Stars and keywords
+
+As in the [concept](concept.md#stars-and-keywords): one photo gets them in the info panel, where a keyword leads to the
+search for it, and several, or one in the timeline, by a dialog in their menu.
+
+- **Offline.** The store knows them of every photo, and changes wait in the queue in parts of 1,000 photos.
+- **Several photos** are changed in one step with what the dialog says they have, so nothing is lost in between. Undo
+  compares each photo with what it got, gives back the former stars and keywords where that is still the same, and the
+  message says how many were changed since or are gone.
+
 ## Corrections
 
 The capture time and the location of one or many photos of an Elea account can be corrected (see

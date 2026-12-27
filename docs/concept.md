@@ -419,7 +419,8 @@ For who has sorted photos with another program, or likes to. Nobody has to: a ph
   that is not touched. Of a stack it takes the photo shown. Undoing gives each photo back what it had, except those
   changed since, and says how many these are. The list of a timeline has neither stars nor keywords, so
   `POST /api/assets/labels` tells the web app those of up to 1,000 photos; it compares and then changes, so what somebody
-  changes within the same moment is lost. The Android app takes them from its store and does without the server.
+  changes within the same moment is lost. The apps for Android and the desktop take them from their store and do without
+  the server.
 - **Merging duplicates:** the kept photo takes over the keywords of the others and the most stars where it has none,
   except what somebody took away from it.
 

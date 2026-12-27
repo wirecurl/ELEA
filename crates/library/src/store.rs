@@ -39,7 +39,7 @@ pub(crate) use contents::{Said, show_content};
 pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use entries::{Kept, NOT_SYNCED, Reading, SeenAsset};
-pub(crate) use labels::{keyword_key, show_keyword};
+pub(crate) use labels::{Relabelled, Relabelling, keyword_key, show_keyword};
 pub(crate) use people::FacePicture;
 pub(crate) use trips::ToldTrip;
 

@@ -1120,6 +1120,20 @@ void PhotoLibrary::label(qint64 key, const QString &keyword, bool belongs)
     report(m_bridge->label(key, toRust(keyword.toUtf8()), belongs));
 }
 
+QVariant PhotoLibrary::relabel(const QList<qint64> &keys, const elea::bridge::LabelChange &change)
+{
+    return reportEdited(m_bridge->relabel(toRust(toKeys(keys)), change));
+}
+
+QVariant PhotoLibrary::undoLabels(const QString &undo)
+{
+    const elea::bridge::LabelsRestored restored = m_bridge->undo_labels(toRust(undo.toUtf8()));
+    if (restored.error == elea::bridge::ErrorKind::None)
+        return QVariantMap{{u"back"_s, restored.back}, {u"kept"_s, restored.kept}};
+    emit changeFailed(toProblem(restored.error), toQString(restored.message));
+    return {};
+}
+
 void PhotoLibrary::setDescription(qint64 key, const QString &description)
 {
     report(m_bridge->set_description(key, toRust(description.toUtf8())));

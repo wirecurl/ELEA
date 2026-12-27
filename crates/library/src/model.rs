@@ -5,8 +5,8 @@ use elea_protocol::{
     Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess, MASKS_SINCE,
     PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TimelineScope,
 };
-use serde::Deserialize;
 use serde::de::value::StrDeserializer;
+use serde::{Deserialize, Serialize};
 
 use crate::error::ErrorKind;
 
@@ -368,12 +368,23 @@ pub struct AlbumEntry {
 }
 
 /// The stars and keywords of a photo or video.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Labels {
     /// 1 to 5.
     pub stars: Option<u8>,
     /// In alphabetical order.
     pub keywords: Vec<String>,
+}
+
+/// What some assets have for stars and keywords, together.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LabelShares {
+    /// How many there are, of those that can be changed.
+    pub assets: usize,
+    /// How many have so many stars, `None` for none; the most stars first.
+    pub stars: Vec<(Option<u8>, usize)>,
+    /// How many have each keyword, in alphabetical order.
+    pub keywords: Vec<(String, usize)>,
 }
 
 /// What the user marked as favourites.

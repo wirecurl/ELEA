@@ -77,23 +77,11 @@ AppDialog {
                     return choice.checkState
                 }
 
-                indicator: Rectangle {
+                indicator: CheckMark {
                     x: choice.width - width - choice.rightPadding
                     y: (choice.height - height) / 2
-                    width: 22
-                    height: 22
-                    radius: 6
-                    color: choice.checked ? Theme.accent : "transparent"
-                    border.width: choice.checked ? 0 : 1.5
-                    border.color: Theme.trackHover
+                    checkState: choice.checkState
                     opacity: choice.enabled ? 1 : 0.4
-
-                    Image {
-                        anchors.centerIn: parent
-                        visible: choice.checked
-                        sourceSize: Qt.size(15, 15)
-                        source: Theme.icon("check")
-                    }
                 }
                 contentItem: Row {
                     spacing: 12

@@ -392,6 +392,11 @@ public:
     Q_INVOKABLE QStringList keywords() const;
     // Says whether a keyword belongs to an asset.
     Q_INVOKABLE void label(qint64 key, const QString &keyword, bool belongs);
+    // Changes the stars and keywords of assets; returns the same as turn(), for undoLabels().
+    QVariant relabel(const QList<qint64> &keys, const elea::bridge::LabelChange &change);
+    // {back, kept}: how many assets have again what they had, and how many were changed since or are gone, and stay as
+    // they are; undefined when it failed.
+    Q_INVOKABLE QVariant undoLabels(const QString &undo);
     // Clockwise by quarters. {count, undo}: how many photos show differently now, and what undoEdits() takes, empty when
     // there is nothing to undo; undefined when it failed.
     Q_INVOKABLE QVariant turn(const QList<qint64> &keys, int quarters);

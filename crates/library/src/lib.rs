@@ -72,12 +72,13 @@ pub use elea_protocol::{
 };
 pub use error::{Error, ErrorKind, Result};
 pub use hidden::HiddenAction;
+pub use labels::{LabelChange, LabelsChanged, LabelsRestored};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing,
     AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, CollectionSummary,
     Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FavoritesSummary, Found,
-    FoundNote, FoundPlace, HidingFacts, Household, ImageSize, Invitation, Labels, LibraryFilter, Member, MemoryKind,
-    MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person,
+    FoundNote, FoundPlace, HidingFacts, Household, ImageSize, Invitation, LabelShares, Labels, LibraryFilter, Member,
+    MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person,
     PersonSummary, PhotoFaces, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum,
     SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose, collection_key,
     collection_with, flags,

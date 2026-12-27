@@ -13,25 +13,11 @@ AppDialog {
 
     onLabelsChanged: if (root.labels === undefined) root.close()
 
-    function add(keyword: string) {
-        field.clear()
-        Library.label(root.info.key, keyword, true)
-    }
-
     title: qsTr("Stars and keywords")
     acceptText: qsTr("Done")
     cancellable: false
-    onAboutToShow: {
-        field.clear()
-        offer.used = Library.keywords()
-    }
-    onOpened: field.forceActiveFocus()
-
-    KeywordOffer {
-        id: offer
-        taken: root.keywords
-        typed: field.text
-    }
+    onAboutToShow: field.reset()
+    onOpened: field.edit()
 
     contentItem: Column {
         spacing: 12
@@ -59,42 +45,11 @@ AppDialog {
                 }
             }
         }
-        AppTextField {
+        KeywordField {
             id: field
-            objectName: "keywordField"
-            width: 400
-            placeholderText: qsTr("Add a keyword")
-            Accessible.name: placeholderText
-            onAccepted: {
-                if (offer.whole !== "")
-                    root.add(offer.whole)
-                else if (field.text.trim() === "")
-                    root.accept()
-            }
-        }
-        Flow {
-            width: 400
-            visible: offer.known.length > 0 || offer.fresh !== ""
-            spacing: 6
-
-            Repeater {
-                model: offer.known
-
-                KeywordChip {
-                    id: known
-                    required property string modelData
-                    objectName: "knownKeyword"
-                    text: known.modelData
-                    onClicked: root.add(known.modelData)
-                }
-            }
-            KeywordChip {
-                objectName: "newKeyword"
-                visible: offer.fresh !== ""
-                iconName: "plus"
-                text: qsTr("Add “%1”").arg(offer.fresh)
-                onClicked: root.add(offer.fresh)
-            }
+            taken: root.keywords
+            onAdded: keyword => Library.label(root.info.key, keyword, true)
+            onFinished: root.accept()
         }
     }
 }
