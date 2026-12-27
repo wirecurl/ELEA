@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { PlusIcon, SquareLibraryIcon, TriangleAlertIcon, UsersIcon, ZapIcon } from 'lucide-react'
@@ -15,11 +14,10 @@ import { PagePlaceholder } from '@/components/page-placeholder'
 import { SortMenu } from '@/components/sort-menu'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAlbums } from '@/hooks/use-albums'
 import { useAlbumsOrder } from '@/hooks/use-orders'
-import { coverUrl, sharedLine, sortedAlbums } from '@/lib/albums'
-import { albumsQuery } from '@/lib/api/endpoints'
+import { countLine, coverUrl, sharedLine, sortedAlbums } from '@/lib/albums'
 import type { Album } from '@/lib/api/schema.gen'
-import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/albums/')({
@@ -30,14 +28,14 @@ export const Route = createFileRoute('/_app/albums/')({
 const GRID = 'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6'
 
 function Albums() {
-  const albums = useQuery(albumsQuery)
+  const albums = useAlbums()
   const newAlbum = useNewAlbum()
   const [order, setOrder] = useAlbumsOrder()
 
   let content
   if (albums.isError) {
     content = <LoadError error={albums.error} onRetry={() => void albums.refetch()} />
-  } else if (albums.isPending) {
+  } else if (!albums.data) {
     content = (
       <div role="status" aria-label={m.ui_loading()} className={GRID}>
         {[0, 1, 2, 3].map((index) => (
@@ -114,6 +112,8 @@ function AlbumCard({ album }: { album: Album }) {
                 draggable={false}
                 className="size-full object-cover"
               />
+            ) : !album.counted ? (
+              <Skeleton className="size-full" />
             ) : (
               <SquareLibraryIcon aria-hidden className="size-10 text-muted-foreground" />
             )}
@@ -122,7 +122,7 @@ function AlbumCard({ album }: { album: Album }) {
             <span className="truncate font-medium">{album.name}</span>
             <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
               {album.smart && <ZapIcon role="img" aria-label={m.smart_album()} className="size-3.5 shrink-0" />}
-              {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+              {countLine(album) ?? m.ui_loading()}
             </span>
             {album.criteriaGone && (
               <span className="flex items-center gap-1.5 text-sm text-muted-foreground">

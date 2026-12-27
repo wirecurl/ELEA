@@ -518,10 +518,12 @@ Clients keep a full local store and read only from it; the server is the source 
   show them offline without having read them, sync needs kinds of rows and tombstones of its own for them.
 - **Smart albums** are not mirrored either, so an app that does not know them shows none and breaks nothing. To offer
   them, an app reads them online like shared albums; `smart` marks them and `criteriaGone` says that a criterion no
-  longer holds. `GET /api/albums/{id}/criteria` answers the owner with the rule as it stands and what in it is gone,
-  `POST /api/albums/preview` with what a rule would show, `GET /api/cameras` and `GET /api/keywords` with what there is
-  to choose from; the commands are `createSmartAlbum` and `setAlbumRule`. A rule carries its version, so an app offers
-  to edit only what it knows: 1, 2 where it names a collection, or 3 where it names stars or keywords.
+  longer holds. Counting what they show takes a while in a large library: `GET /api/albums?counted=known` answers
+  without it, and an album that is not `counted` has a count nobody knows yet, not none. `GET /api/albums/{id}/criteria`
+  answers the owner with the rule as it stands and what in it is gone, `POST /api/albums/preview` with what a rule would
+  show, `GET /api/cameras` and `GET /api/keywords` with what there is to choose from; the commands are
+  `createSmartAlbum` and `setAlbumRule`. A rule carries its version, so an app offers to edit only what it knows: 1, 2
+  where it names a collection, or 3 where it names stars or keywords.
 - **Collections** can be told from the local store: an asset says whether its contributor took it, which kinds of photo
   it is (`traits`) and when the user last edited it. An app that synced before these fields existed has them only for
   what changed since, so it syncs anew before it shows collections. A server that answers `GET /api/collections` with

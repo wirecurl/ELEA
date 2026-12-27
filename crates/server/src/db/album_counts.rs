@@ -124,13 +124,14 @@ pub(super) struct Smart {
     pub selection: Selection,
 }
 
-/// What the smart albums show `user`.
+/// What the smart albums show `user`; with `only_known`, those are missing that would have to be counted.
 pub(super) fn smart(
     conn: &Connection,
     user: Uuid,
     albums: &[Smart],
     today: Date,
     counts: &Counts,
+    only_known: bool,
 ) -> rusqlite::Result<HashMap<Uuid, Summary>> {
     let hidden = conn
         .prepare("SELECT asset_id FROM hidden_assets WHERE user_id = ?1")?
@@ -143,7 +144,7 @@ pub(super) fn smart(
     for album in albums {
         if let Some(known) = counts.smart.known(at, &question(album.album)) {
             summaries.insert(album.album, known);
-        } else {
+        } else if !only_known {
             unknown.entry(album.owner).or_default().push(album);
         }
     }

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-router'
 import {
   ChevronLeftIcon,
@@ -41,10 +41,11 @@ import { Button } from '@/components/ui/button'
 import { ContextMenuContent } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { FileDropZone } from '@/components/upload/drop-zone'
+import { useAlbums } from '@/hooks/use-albums'
 import { useAlbumOrder } from '@/hooks/use-orders'
-import { canAddTo, itemMediaUrls, pictureOf, sharedLine } from '@/lib/albums'
+import { canAddTo, countLine, itemMediaUrls, pictureOf, sharedLine } from '@/lib/albums'
 import { isApiError } from '@/lib/api/client'
-import { albumItemsQuery, albumOriginalUrl, albumsQuery } from '@/lib/api/endpoints'
+import { albumItemsQuery, albumOriginalUrl } from '@/lib/api/endpoints'
 import type { Album, AlbumItem, AssetSummary } from '@/lib/api/schema.gen'
 import { itemTileOf } from '@/lib/assets'
 import { useAlbumUndo } from '@/lib/commands/use-album-undo'
@@ -62,14 +63,14 @@ export const Route = createFileRoute('/_app/albums/$albumId')({
 function AlbumPage() {
   const { albumId } = Route.useParams()
   const navigate = useNavigate()
-  const albums = useQuery(albumsQuery)
+  const albums = useAlbums()
   const [order] = useAlbumOrder(albumId)
   const pages = useInfiniteQuery(albumItemsQuery(albumId, order))
   const items = useMemo(() => pages.data?.pages.flatMap((page) => page.items), [pages.data])
   const urls = useMemo(() => itemMediaUrls(albumId, items ?? []), [albumId, items])
   const [reveal, setReveal] = useState<RevealRequest>()
   const album = albums.data?.find((entry) => entry.id === albumId)
-  const gone = (albums.isSuccess && !album) || isApiError(pages.error, 'album_not_found')
+  const gone = (albums.data !== undefined && !albums.isError && !album) || isApiError(pages.error, 'album_not_found')
 
   let content
   if (gone) {
@@ -137,9 +138,7 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
             {album.smart && (
               <ZapIcon role="img" aria-label={m.smart_album()} className="me-1.5 inline size-3.5 align-[-0.125em]" />
             )}
-            {[m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) }), sharedLine(album)]
-              .filter(Boolean)
-              .join(' · ')}
+            {[countLine(album), sharedLine(album)].filter(Boolean).join(' · ')}
           </p>
           {actions.owned && <AlbumLinkCount album={album} onOpen={actions.shareLink} />}
         </div>

@@ -118,14 +118,15 @@ describe('the albums in the sidebar', () => {
   })
 
   it('says so quietly when the albums cannot be loaded, and tries again', async () => {
-    let calls = 0
-    signedIn(() => (++calls === 1 ? apiError(403, 'forbidden') : json(200, [empty])))
+    let refused = true
+    signedIn(() => (refused ? apiError(403, 'forbidden') : json(200, [empty])))
     const { user } = renderApp('/trash')
 
     const sidebar = await group()
     expect(await within(sidebar).findByText(m.nav_albums_failed())).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
 
+    refused = false
     await user.click(within(sidebar).getByRole('button', { name: m.error_retry() }))
 
     await waitFor(async () => expect(await linkNames()).toEqual([empty.name]))

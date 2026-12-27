@@ -648,6 +648,12 @@ export const albumsQuery = queryOptions({
   queryFn: ({ signal }) => request('get', '/api/albums', { signal }),
 })
 
+/** The same albums without waiting for the smart ones the server has yet to count. */
+export const knownAlbumsQuery = queryOptions({
+  queryKey: [...albumsQuery.queryKey, 'known'],
+  queryFn: ({ signal }) => request('get', '/api/albums', { query: { counted: 'known' }, signal }),
+})
+
 /** The links that show an album to people without an account, newest first; only its owner sees them. */
 export const albumLinksQuery = (id: string) =>
   queryOptions({

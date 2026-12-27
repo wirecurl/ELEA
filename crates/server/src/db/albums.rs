@@ -351,8 +351,9 @@ pub fn undo(conn: &Connection, user: Uuid, command: Uuid, now: i64) -> Result<()
     Ok(())
 }
 
-/// The user's albums and those shared with them, newest first.
-pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<Vec<Album>> {
+/// The user's albums and those shared with them, newest first. With `only_known`, a smart album that would have to be
+/// counted comes without its count.
+pub fn list(conn: &Connection, user: Uuid, counts: &Counts, only_known: bool) -> rusqlite::Result<Vec<Album>> {
     // One snapshot, so the counts agree with the covers.
     let tx = conn.unchecked_transaction()?;
     let id = user.to_string();
@@ -371,6 +372,7 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
                 name: row.get(1)?,
                 created_at: time(row, 2)?,
                 asset_count: 0,
+                counted: true,
                 cover_asset_id: None,
                 cover_thumbhash: None,
                 cover_in_library: false,
@@ -394,7 +396,7 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
         album.criteria_gone = album.role == AlbumRole::Owner && selection.gone != RuleGone::default();
         smart.push(Smart { album: album.id, owner: album.owner.id, selection });
     }
-    let smart = album_counts::smart(&tx, user, &smart, today, counts)?;
+    let smart = album_counts::smart(&tx, user, &smart, today, counts, only_known)?;
     let by_hand = album_counts::by_hand(&tx, user, today, counts)?;
     let mut cover = tx.prepare(&format!(
         "SELECT {IN_LIBRARY}, iif({IN_LIBRARY}, {own}, {shared}) FROM assets a WHERE a.id = ?2",
@@ -402,8 +404,9 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
         shared = edited_thumbhash!(),
     ))?;
     for (album, chosen) in &mut albums {
-        let summaries = if album.smart { &smart } else { &*by_hand };
-        let Summary { count, newest, cover: automatic } = summaries.get(&album.id).copied().unwrap_or_default();
+        let summary = if album.smart { &smart } else { &*by_hand }.get(&album.id).copied();
+        album.counted = summary.is_some() || !album.smart;
+        let Summary { count, newest, cover: automatic } = summary.unwrap_or_default();
         album.asset_count = count;
         album.newest_local = newest.map(local_time).transpose()?;
         let chosen = match *chosen {

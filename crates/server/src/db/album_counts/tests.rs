@@ -23,7 +23,7 @@ async fn counted(app: &TestApp, counts: &Arc<Counts>, owner: Uuid, today: Date) 
     .expect("a rule");
     let count = move |conn: &Connection| {
         let album = Smart { album: Uuid::nil(), owner, selection: Selection::on(conn, owner, rule, today)? };
-        Ok::<_, Error>(smart(conn, owner, &[album], today, &counts)?[&Uuid::nil()].count)
+        Ok::<_, Error>(smart(conn, owner, &[album], today, &counts, false)?[&Uuid::nil()].count)
     };
     app.store().read(count).await.expect("a count")
 }
@@ -76,13 +76,13 @@ fn looked_up(conn: &Connection, user: Uuid, album: &Album) -> rusqlite::Result<S
 pub(crate) async fn agrees(app: &TestApp, session: &Session) -> usize {
     let user: Uuid = session.id.parse().expect("an id");
     let compare = move |conn: &Connection| {
-        let list = albums::list(conn, user, &Counts::default())?;
+        let list = albums::list(conn, user, &Counts::default(), false)?;
         for album in &list {
             let expected = looked_up(conn, user, album)?;
             let newest = expected.newest.map(local_time).transpose()?;
             assert_eq!(
-                (album.asset_count, album.newest_local, album.cover_asset_id),
-                (expected.count, newest, expected.cover),
+                (album.counted, album.asset_count, album.newest_local, album.cover_asset_id),
+                (true, expected.count, newest, expected.cover),
                 "{}",
                 album.name
             );

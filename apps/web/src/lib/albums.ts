@@ -29,6 +29,11 @@ export function coverUrl({ id, coverAssetId, coverThumbhash, coverInLibrary }: A
   return thumbnail(coverAssetId, coverThumbhash)
 }
 
+/** How much an album shows, once the server counted it. */
+export function countLine({ counted, assetCount }: Album): string | undefined {
+  return counted ? m.timeline_count({ count: assetCount, shown: formatCount(assetCount) }) : undefined
+}
+
 /** Who shares an album with the user, or with how many people they share it; nothing for one of theirs alone. */
 export function sharedLine({ role, owner, memberCount }: Album): string | undefined {
   if (role !== 'owner') return m.album_shared_by({ name: owner.name })

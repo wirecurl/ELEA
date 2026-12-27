@@ -2294,6 +2294,14 @@ pub enum AlbumOrder {
     Added,
 }
 
+/// Which albums a list of them counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum CountedAlbums {
+    /// Those the server knows the count of already. Counting the others takes a while in a large library.
+    Known,
+}
+
 /// A month of the timeline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -3879,7 +3887,13 @@ pub struct Album {
     pub name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Zero as long as it is not `counted`.
     pub asset_count: u32,
+    /// Whether the server knows what the album shows. It always does, unless it was asked for what it knows alone: then a
+    /// smart album comes without its count, its newest asset and the cover the server picks.
+    #[serde(default = "is_counted")]
+    #[schema(required)]
+    pub counted: bool,
     /// The asset to show for the album: the one its owner chose while the album shows it to the user, else the one
     /// added last, of a smart album the one taken last.
     pub cover_asset_id: Option<Uuid>,
@@ -3903,6 +3917,11 @@ pub struct Album {
     #[serde(with = "local_date_time::option")]
     #[schema(value_type = Option<String>)]
     pub newest_local: Option<PrimitiveDateTime>,
+}
+
+/// A server that does not say so has counted.
+fn is_counted() -> bool {
+    true
 }
 
 /// The version of an [`AlbumRule`] without a collection. A client that meets a higher one than it knows shows the album

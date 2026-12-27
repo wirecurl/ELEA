@@ -2962,8 +2962,16 @@ export interface components {
          *     left out.
          */
         Album: {
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Zero as long as it is not `counted`.
+             */
             assetCount: number;
+            /**
+             * @description Whether the server knows what the album shows. It always does, unless it was asked for what it knows alone: then a
+             *     smart album comes without its count, its newest asset and the cover the server picks.
+             */
+            counted: boolean;
             /**
              * Format: uuid
              * @description The asset to show for the album: the one its owner chose while the album shows it to the user, else the one
@@ -4091,6 +4099,11 @@ export interface components {
              */
             commandId: string;
         };
+        /**
+         * @description Which albums a list of them counts.
+         * @enum {string}
+         */
+        CountedAlbums: "known";
         /** @description A part of a picture in fractions of its width and height, 0 to 1. */
         CropArea: {
             /** Format: double */
@@ -7586,6 +7599,7 @@ export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
 export type CorrectionUndo = components['schemas']['CorrectionUndo'];
+export type CountedAlbums = components['schemas']['CountedAlbums'];
 export type CropArea = components['schemas']['CropArea'];
 export type CurvePoint = components['schemas']['CurvePoint'];
 export type Curves = components['schemas']['Curves'];
@@ -9926,7 +9940,10 @@ export interface operations {
     };
     list_albums: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description All when left out. */
+                counted?: components["schemas"]["CountedAlbums"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

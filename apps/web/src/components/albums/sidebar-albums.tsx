@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { ChevronRightIcon, type LucideIcon, RotateCwIcon, SquareLibraryIcon, UsersIcon, ZapIcon } from 'lucide-react'
@@ -21,10 +20,11 @@ import {
   SidebarMenuSkeleton,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useAlbums } from '@/hooks/use-albums'
 import { useAlbumsOrder } from '@/hooks/use-orders'
 import { coverUrl, sharedLine, sortedAlbums } from '@/lib/albums'
-import { albumsQuery } from '@/lib/api/endpoints'
 import type { Album } from '@/lib/api/schema.gen'
 import { loadAlbumsShown, saveAlbumsShown } from '@/lib/sidebar-albums'
 import { m } from '@/paraglide/messages'
@@ -79,7 +79,7 @@ export function SidebarAlbums() {
 }
 
 function AlbumList({ onNavigate }: { onNavigate: () => void }) {
-  const albums = useQuery(albumsQuery)
+  const albums = useAlbums()
   const [order] = useAlbumsOrder()
 
   // Albums already shown stay while a later refresh fails; the next change refreshes them again.
@@ -154,6 +154,8 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
               draggable={false}
               className="size-6 shrink-0 rounded-sm bg-sidebar-accent object-cover"
             />
+          ) : !album.counted ? (
+            <Skeleton className="size-6 shrink-0 rounded-sm bg-sidebar-accent" />
           ) : (
             <span className="flex size-6 shrink-0 items-center justify-center rounded-sm bg-sidebar-accent text-sidebar-foreground/70">
               <SquareLibraryIcon aria-hidden />

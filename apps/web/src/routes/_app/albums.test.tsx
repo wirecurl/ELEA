@@ -71,6 +71,35 @@ describe('albums', () => {
     expect((await card('Empty')).querySelector('img')).toBeNull()
   })
 
+  it('shows the albums before all are counted, and a missing count never as an empty album', async () => {
+    const smart = albumOf({ ...summer, id: '01890a5d-ac96-774b-bcce-b302099a8102', name: 'Lake', smart: true })
+    const uncounted = { ...smart, assetCount: 0, counted: false, coverAssetId: null, newestLocal: null }
+    let count: () => void = () => {}
+    const counting = new Promise<void>((resolve) => (count = resolve))
+    albumsApi({
+      'GET /api/albums': () => counting.then(() => json(200, [summer, smart])),
+      'GET /api/albums?counted=known': () => json(200, [summer, uncounted]),
+      [`GET /api/albums/${smart.id}/assets?offset=0&limit=200`]: () =>
+        json(200, { items: entries.map((asset) => ownItem(summary(asset))), hasMore: false }),
+    })
+    const { router } = renderApp('/albums')
+    const three = m.timeline_count({ count: 3, shown: '3' })
+    const none = m.timeline_count({ count: 0, shown: '0' })
+
+    expect(within(await card('Summer')).getByText(three)).toBeTruthy()
+    expect(within(await card('Lake')).getByText(m.ui_loading())).toBeTruthy()
+    await act(() => router.navigate({ to: '/albums/$albumId', params: { albumId: smart.id } }))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Lake' })).toBeTruthy()
+    expect(screen.queryByText(none)).toBeNull()
+
+    act(() => count())
+
+    expect(await screen.findByText(three)).toBeTruthy()
+    await act(() => router.navigate({ to: '/albums' }))
+    expect(within(await card('Lake')).getByText(three)).toBeTruthy()
+    expect((await card('Lake')).querySelector('img')?.getAttribute('src')).toBe('/api/assets/c/thumbnail')
+  })
+
   it('leads to the first album where there is none', async () => {
     albumsApi({ 'GET /api/albums': () => json(200, []) })
     const { user } = renderApp('/albums')

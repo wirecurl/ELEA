@@ -14,9 +14,9 @@ import { type ReactNode, type RefObject, useRef } from 'react'
 
 import { Thumbnail } from '@/components/timeline/thumbnail'
 import { Skeleton } from '@/components/ui/skeleton'
-import { coverUrl } from '@/lib/albums'
+import { useAlbums } from '@/hooks/use-albums'
+import { countLine, coverUrl } from '@/lib/albums'
 import {
-  albumsQuery,
   collectionsQuery,
   faceUrl,
   peopleQuery,
@@ -71,7 +71,7 @@ export function usePinned(scope: TimelineScope): {
   const command = useCommand()
   const has = (...kinds: Pin['kind'][]) => pins.data?.some(({ kind }) => kinds.includes(kind)) ?? false
   const collections = useQuery({ ...collectionsQuery(scope), enabled: has('collection') })
-  const albums = useQuery({ ...albumsQuery, enabled: has('album') })
+  const albums = useAlbums(has('album'))
   const people = useQuery({ ...peopleQuery(scope), enabled: has('person') })
   const places = useQuery({ ...placesQuery(scope), enabled: has('place', 'places') })
   const trips = useQuery({ ...tripsQuery(scope), enabled: has('trip') })
@@ -120,9 +120,16 @@ export function usePinned(scope: TimelineScope): {
         const cover = coverUrl(album)
         return {
           link: { to: '/albums/$albumId', params: { albumId: album.id } },
-          picture: cover === undefined ? icon(SquareLibraryIcon) : image(cover),
+          picture:
+            cover !== undefined ? (
+              image(cover)
+            ) : album.counted ? (
+              icon(SquareLibraryIcon)
+            ) : (
+              <Skeleton className="size-full" />
+            ),
           name: album.name,
-          detail: items(album.assetCount),
+          detail: countLine(album) ?? m.ui_loading(),
         }
       }
       case 'person': {

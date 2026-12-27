@@ -1,13 +1,19 @@
 //! What the list of albums says of each, counted for all at once.
 
-use elea_protocol::AlbumRule;
+use std::sync::Arc;
+
+use elea_protocol::{Album, AlbumRule};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::album_rules::tests::person;
 use crate::api::libraries::tests::shared_with;
 use crate::api::timeline::tests::{DAY, MAY, add, add_resource, set, stack};
+use crate::db::album_counts::Counts;
 use crate::db::album_counts::tests::agrees;
+use crate::db::albums;
+use crate::error::Error;
 use crate::testing::{Session, TestApp};
 
 /// Knuth's MMIX generator; its low bits repeat soon.
@@ -220,4 +226,57 @@ async fn agrees_with_the_albums_whoever_shares_and_hides_what() {
             agrees(&app, session).await;
         }
     }
+}
+
+/// `user`'s albums as the server lists them with what it knows alone.
+async fn known(app: &TestApp, counts: &Arc<Counts>, session: &Session, only_known: bool) -> Vec<Album> {
+    let (user, counts) = (session.id.parse().expect("an id"), Arc::clone(counts));
+    let list = move |conn: &Connection| Ok::<_, Error>(albums::list(conn, user, &counts, only_known)?);
+    app.store().read(list).await.expect("a list")
+}
+
+#[tokio::test]
+async fn what_is_known_alone_leaves_smart_albums_uncounted_until_somebody_counted_them() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    let photo = add(&app, &anna, "personal", 1, Some(MAY)).await;
+    let rule = json!({ "version": 1, "scope": "all", "kind": "image" });
+    let smart = add_album(&app, &anna, "smart".to_owned(), Some(rule)).await;
+    add_member(&app, smart, &ben, "viewer").await;
+    let by_hand = add_album(&app, &anna, "by hand".to_owned(), None).await;
+    app.sql(
+        "INSERT INTO album_assets (album_id, asset_id, added_at, added_by, downloads, seq) VALUES (?1, ?2, 0, ?3, 0, 1)",
+        [by_hand.to_string(), photo.to_string(), anna.id.clone()],
+    )
+    .await;
+    let counts = Arc::default();
+    let of = |list: &[Album], id: Uuid| {
+        let album = list.iter().find(|album| album.id == id).expect("listed");
+        (album.counted, album.asset_count, album.newest_local.is_some(), album.cover_asset_id)
+    };
+
+    let list = known(&app, &counts, &anna, true).await;
+    assert_eq!(of(&list, smart), (false, 0, false, None));
+    assert_eq!(of(&list, by_hand), (true, 1, true, Some(photo)));
+    let list = known(&app, &counts, &anna, true).await;
+    assert!(!of(&list, smart).0, "asking for what is known counts nothing");
+
+    app.sql("UPDATE albums SET cover_id = ?1 WHERE rule IS NOT NULL", [photo.to_string()]).await;
+    let list = known(&app, &counts, &anna, true).await;
+    assert_eq!(of(&list, smart), (false, 0, false, Some(photo)), "the cover its owner chose needs no count");
+
+    known(&app, &counts, &anna, false).await;
+    for session in [&anna, &ben] {
+        let list = known(&app, &counts, session, true).await;
+        assert_eq!(of(&list, smart), (true, 1, true, Some(photo)), "it shows both the same");
+    }
+
+    app.sql(
+        "INSERT INTO hidden_assets (user_id, asset_id, command_id, hidden_at, seq) VALUES (?1, ?2, 'c', 0, 1)",
+        [ben.id.clone(), photo.to_string()],
+    )
+    .await;
+    assert_eq!(of(&known(&app, &counts, &ben, true).await, smart), (false, 0, false, None), "his own count");
+    assert_eq!(of(&known(&app, &counts, &ben, false).await, smart), (true, 0, false, None));
+    assert_eq!(of(&known(&app, &counts, &anna, true).await, smart).1, 1, "hers stays");
 }

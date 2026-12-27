@@ -2647,6 +2647,17 @@
           "albums"
         ],
         "operationId": "list_albums",
+        "parameters": [
+          {
+            "name": "counted",
+            "in": "query",
+            "description": "All when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CountedAlbums"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The user's albums and those shared with them, newest first",
@@ -17106,6 +17117,7 @@
           "name",
           "createdAt",
           "assetCount",
+          "counted",
           "coverInLibrary",
           "coverChosen",
           "owner",
@@ -17118,7 +17130,12 @@
           "assetCount": {
             "type": "integer",
             "format": "int32",
+            "description": "Zero as long as it is not `counted`.",
             "minimum": 0
+          },
+          "counted": {
+            "type": "boolean",
+            "description": "Whether the server knows what the album shows. It always does, unless it was asked for what it knows alone: then a\nsmart album comes without its count, its newest asset and the cover the server picks."
           },
           "coverAssetId": {
             "type": [
@@ -20857,6 +20874,13 @@
           }
         },
         "additionalProperties": false
+      },
+      "CountedAlbums": {
+        "type": "string",
+        "description": "Which albums a list of them counts.",
+        "enum": [
+          "known"
+        ]
       },
       "CropArea": {
         "type": "object",

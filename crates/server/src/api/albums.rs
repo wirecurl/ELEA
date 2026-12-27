@@ -1,7 +1,7 @@
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use elea_protocol::{Album, AlbumItemPage, AlbumOrder, ErrorBody, Paging};
+use elea_protocol::{Album, AlbumItemPage, AlbumOrder, CountedAlbums, ErrorBody, Paging};
 use rusqlite::Connection;
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -36,21 +36,38 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(album_links::update, album_links::revoke))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+struct ListQuery {
+    /// All when left out.
+    #[serde(default)]
+    #[param(required = false)]
+    counted: Option<CountedAlbums>,
+}
+
 #[utoipa::path(
     get,
     operation_id = "list_albums",
     path = "/api/albums",
     tag = "albums",
     security(("session" = []), ("device" = [])),
+    params(ListQuery),
     responses(
         (status = OK, description = "The user's albums and those shared with them, newest first", body = [Album]),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
 )]
-async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Vec<Album>>, Error> {
+async fn list(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<ListQuery>,
+) -> Result<axum::Json<Vec<Album>>, Error> {
     let store = state.store().clone();
-    let albums =
-        store.read(move |conn| Ok::<_, Error>(db::albums::list(conn, auth.user, state.album_counts())?)).await?;
+    let only_known = query.counted == Some(CountedAlbums::Known);
+    let list =
+        move |conn: &Connection| Ok::<_, Error>(db::albums::list(conn, auth.user, state.album_counts(), only_known)?);
+    let albums = store.read(list).await?;
     Ok(axum::Json(albums))
 }
 

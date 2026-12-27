@@ -7,6 +7,7 @@ const anna = { id: me.id, name: me.name }
 /** An album of the signed-in user's, shared with nobody, unless `fields` say otherwise. */
 export const albumOf = (fields: Pick<Album, 'id' | 'name'> & Partial<Album>): Album => ({
   assetCount: 0,
+  counted: true,
   coverAssetId: null,
   coverInLibrary: true,
   createdAt: '2026-01-01T00:00:00Z',
