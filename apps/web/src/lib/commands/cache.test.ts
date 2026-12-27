@@ -139,6 +139,18 @@ describe('invalidateAfter', () => {
     ]).toEqual([true, true, true, true])
   })
 
+  it('refetches what depends on keywords', async () => {
+    const queryClient = seeded()
+    queryClient.setQueryData(['albums'], [])
+    queryClient.setQueryData(['timeline', 'keywords'], [])
+
+    await invalidateAfter(queryClient, { type: 'changeKeywords', assetIds: ['a'], add: ['Zoo'] })
+
+    expect(
+      [['assets', 'a'], ['albums'], ['timeline', 'keywords'], month('library')].map((key) => stale(queryClient, key)),
+    ).toEqual([true, true, true, false])
+  })
+
   it('refetches the albums when people change, whom a smart one may look for', async () => {
     const queryClient = seeded()
     queryClient.setQueryData(['albums'], [])

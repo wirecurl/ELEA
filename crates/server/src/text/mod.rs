@@ -15,7 +15,7 @@ use url::Url;
 
 use crate::ml::{Failure, ModelFiles, Package, Spec, Worker, rounded};
 
-pub use excerpt::excerpt;
+pub use excerpt::{excerpt, parts};
 pub use query::Query;
 pub use words::{indexed, words_of};
 

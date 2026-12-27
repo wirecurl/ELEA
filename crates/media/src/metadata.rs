@@ -324,10 +324,13 @@ impl<'a> Tags<'a> {
 
     /// The values of a list tag in any group, which exiftool prints without the list when there is only one.
     pub fn list(&self, tag: &str) -> &'a [Value] {
-        self.first(&[&format!("*:{tag}")], |value| {
-            Some(value.as_array().map_or(std::slice::from_ref(value), Vec::as_slice))
-        })
-        .unwrap_or_default()
+        self.values(&format!("*:{tag}"))
+    }
+
+    /// The values under `key`, which like those of a list are printed without one when there is only one.
+    pub fn values(&self, key: &str) -> &'a [Value] {
+        self.first(&[key], |value| Some(value.as_array().map_or(std::slice::from_ref(value), Vec::as_slice)))
+            .unwrap_or_default()
     }
 
     /// A size printed as `W H` (numeric) or `WxH`.

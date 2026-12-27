@@ -267,6 +267,52 @@ async fn what_photos_show_is_as_it_was_said_then() {
 }
 
 #[tokio::test]
+async fn stars_and_keywords_are_as_they_were() {
+    let app = TestApp::new();
+    app.install_models();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let mut shoot = async || app.upload(&anna, "photo", &camera.shoot()).await;
+    let (gone, kept, unread) = (shoot().await, shoot().await, shoot().await);
+    let label = async |assets: &[Uuid], stars: Option<u8>, add: &[&str], remove: &[&str]| {
+        run(&app, &anna, json!({ "type": "setRating", "assetIds": assets, "rating": stars })).await;
+        let words = json!({ "type": "changeKeywords", "assetIds": assets, "add": add, "remove": remove });
+        run(&app, &anna, words).await;
+    };
+    label(&[gone, kept], Some(4), &["Zoo", "See"], &[]).await;
+    label(&[kept], Some(4), &["Berg"], &["See"]).await;
+    app.sql("INSERT INTO asset_labels_pending (asset_id) VALUES (?1)", [unread.to_string()]).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [gone] })).await;
+    label(&[kept], None, &["Now", "See"], &["Zoo"]).await;
+    label(&[unread], Some(1), &["Early"], &[]).await;
+    app.sql("DELETE FROM asset_labels_pending", []).await;
+    let since = shoot().await;
+    label(&[since], Some(2), &["Since"], &[]).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    let mut labels = Vec::new();
+    for asset in [gone, kept, since, unread] {
+        let shown = shown(&app, &anna, asset).await;
+        labels.push(json!([shown["rating"], shown["keywords"]]));
+    }
+    assert_eq!(json!(labels), json!([[4, ["See", "Zoo"]], [4, ["Berg", "Zoo"]], [2, ["Since"]], [null, []]]));
+    let waiting = "SELECT (SELECT count(*) FROM asset_labels_pending) \
+                   + 10 * (SELECT count(*) FROM jobs WHERE kind = 'read_labels')";
+    assert_eq!(app.query_i64(waiting, []).await, 11, "its file is asked again");
+    assert_eq!(restore.changes.map(|changes| (changes.photos_back, changes.photos_since)), Some((1, 1)));
+    let removed = "SELECT count(*) FROM asset_keywords WHERE belongs = 0";
+    assert_eq!(app.query_i64(removed, []).await, 1, "what was taken away then is still");
+    for (text, total) in [("zoo", 2), ("see", 1), ("berg", 1), ("now", 0), ("since", 1)] {
+        let body = json!({ "text": text, "scope": "all" });
+        let found = app.send(request(Method::POST, "/api/search").session(&anna).json(&body)).await.json();
+        assert_eq!(found["total"], total, "{text}");
+    }
+}
+
+#[tokio::test]
 async fn going_back_can_be_undone() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1515,6 +1561,9 @@ async fn every_table_is_decided_about() {
         "album_assets",
         "albums",
         "asset_keys",
+        "asset_keywords",
+        "asset_labels_pending",
+        "asset_ratings",
         "asset_traits",
         "asset_traits_pending",
         "asset_words",

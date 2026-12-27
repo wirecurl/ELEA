@@ -136,7 +136,9 @@ impl House {
                  || (SELECT group_concat(status, '|') FROM duplicate_groups) \
                  || (SELECT group_concat(key_asset_id, '|') FROM stacks) \
                  || (SELECT group_concat(album_id || asset_id || added_by, '|') FROM album_assets) \
-                 || (SELECT count(*) FROM content_choices) || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs)",
+                 || (SELECT count(*) FROM content_choices) \
+                 || (SELECT group_concat(asset_id || rating, '|') FROM asset_ratings) \
+                 || (SELECT group_concat(asset_id || name || belongs, '|') FROM asset_keywords) || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs)",
             )
             .await
     }
@@ -174,6 +176,12 @@ async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> U
         "UPDATE assets SET captured_local = 1000000000, captured_nanos = 0, captured_offset = 3600, \
            capture_source = 'gps', caption = 'Secret caption', latitude = 47.5, longitude = 7.25, place_id = 1, \
            place_checked = 1, favourite = 1 WHERE id = ?1",
+        [id.clone()],
+    )
+    .await;
+    app.sql("INSERT INTO asset_ratings (asset_id, rating, chosen) VALUES (?1, 5, 1)", [id.clone()]).await;
+    app.sql(
+        "INSERT INTO asset_keywords (asset_id, key, name, belongs) VALUES (?1, 'secret keyword', 'Secret keyword', 1)",
         [id.clone()],
     )
     .await;
@@ -288,6 +296,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/collections" => lists(&["/api/collections?scope=all"]),
         "/api/collections/progress" => lists(&["/api/collections/progress?scope=all"]),
         "/api/cameras" => lists(&["/api/cameras?scope=all"]),
+        "/api/keywords" => lists(&["/api/keywords?scope=all"]),
         "/api/duplicates"
         | "/api/exports"
         | "/api/guest-files"
@@ -377,6 +386,7 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
         (format!("/api/assets/{inside}/codes"), "Secret code"),
         (format!("/api/luts/{LUT}"), "\0"),
         ("/api/cameras?scope=all".to_owned(), "Nikon"),
+        ("/api/keywords?scope=all".to_owned(), "Secret keyword"),
     ] {
         let annas = house.app.send(request(Method::GET, &uri).session(&house.anna).empty()).await;
         assert!(String::from_utf8_lossy(&annas.body).contains(told), "{uri} does tell Anna: {:?}", annas.body);
@@ -389,7 +399,7 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
     let guess = Uuid::now_v7();
     let before = house.state().await;
 
-    for text in ["secret letter", "Secret.jpg", "Nikon"] {
+    for text in ["secret letter", "Secret.jpg", "Nikon", "secret keyword"] {
         let text = json!({ "text": text, "scope": "all" });
         house.tells_nothing("the search of words", &house.ben(Method::POST, "/api/search", Some(&text)).await);
         let annas = house.app.send(request(Method::POST, "/api/search").session(&house.anna).json(&text)).await;
@@ -494,6 +504,8 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
         "setArchived" => json!({ "assetIds": [asset], "archived": true }),
         "setContent" => json!({ "assetIds": [asset], "content": "receipt", "belongs": false }),
         "setCaption" => json!({ "assetId": asset, "caption": "Mine" }),
+        "setRating" => json!({ "assetIds": [asset], "rating": 1 }),
+        "changeKeywords" => json!({ "assetIds": [asset], "add": ["Mine"], "remove": ["Secret keyword"] }),
         "setDisplay" => json!({ "assetIds": [asset], "display": "raw" }),
         "trash" | "restore" | "deletePermanently" | "resetCaptureTime" | "removeLocation" | "resetLocation"
         | "resetPhotoEdit" => json!({ "assetIds": [asset] }),

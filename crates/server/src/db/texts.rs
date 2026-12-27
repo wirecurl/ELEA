@@ -127,6 +127,7 @@ pub struct Named {
     /// Of the original files a user knows it by.
     pub files: Vec<String>,
     pub cameras: Vec<String>,
+    pub keywords: Vec<String>,
 }
 
 /// What names each of `assets`.
@@ -141,13 +142,21 @@ pub fn named(conn: &Connection, assets: &[Uuid]) -> rusqlite::Result<HashMap<Uui
          ORDER BY r.id IS NOT a.primary_resource_id, r.id",
     )?;
     let mut named: HashMap<Uuid, Named> = HashMap::new();
-    let mut rows = statement.query([ids])?;
+    let mut rows = statement.query([&ids])?;
     while let Some(row) = rows.next()? {
         let entry = named.entry(uuid(row, 0)?).or_default();
         entry.caption = row.get(1)?;
         for (names, name) in [(&mut entry.files, row.get::<_, Option<String>>(2)?), (&mut entry.cameras, row.get(3)?)] {
             names.extend(name.filter(|name| !names.contains(name)));
         }
+    }
+    let mut statement = conn.prepare(
+        "SELECT k.asset_id, k.name FROM json_each(?1) j \
+         JOIN asset_keywords k ON k.asset_id = j.value AND k.belongs = 1 ORDER BY k.asset_id, k.key",
+    )?;
+    let mut rows = statement.query([&ids])?;
+    while let Some(row) = rows.next()? {
+        named.entry(uuid(row, 0)?).or_default().keywords.push(row.get(1)?);
     }
     Ok(named)
 }

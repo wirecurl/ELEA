@@ -14,6 +14,7 @@ use uuid::Uuid;
 use time::{OffsetDateTime, PrimitiveDateTime};
 
 use super::edits::{shown, shows_edit};
+use super::labels::{label_columns, labels};
 use super::traits::{taken_by_contributor, trait_column};
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
@@ -400,6 +401,7 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
     }
     super::edits::copy(conn, asset, copy)?;
     super::traits::copy(conn, asset, copy)?;
+    super::labels::copy(conn, asset, copy)?;
     Ok(copy)
 }
 
@@ -639,6 +641,8 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 shown!("thumbhash"),
                 ", a.guest_name, ",
                 trait_column!(),
+                ", ",
+                label_columns!(),
                 " FROM assets a JOIN users u ON u.id = a.contributor_id \
                  JOIN resources p ON p.id = a.primary_resource_id \
                  JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
@@ -649,6 +653,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 let (camera, in_file) = camera_and_location(row.get(20)?);
                 let location_fixed: bool = row.get(24)?;
                 let capture_fixed: bool = row.get(25)?;
+                let (rating, keywords) = labels(row, 42)?;
                 Ok(Asset {
                     id: asset,
                     library_id: uuid(row, 0)?,
@@ -684,6 +689,8 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     keys: Vec::new(),
                     faces: Vec::new(),
                     traits: super::traits::traits(row, 41)?,
+                    rating,
+                    keywords,
                 })
             },
         )
@@ -716,9 +723,11 @@ pub const SUMMARY: &str = concat!(
     taken_by_contributor!(),
     ", ",
     trait_column!(),
+    ", ",
+    label_columns!(),
 );
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
-pub const SUMMARY_COLUMNS: usize = 33;
+pub const SUMMARY_COLUMNS: usize = 35;
 
 fn thumbhash(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
     Ok(row.get::<_, Option<Vec<u8>>>(index)?.map(|bytes| Base64::encode_string(&bytes)))
@@ -746,6 +755,7 @@ pub(super) fn known_place(row: &Row<'_>, index: usize) -> rusqlite::Result<Place
 
 /// An asset from the columns of [`SUMMARY`], without its edit and resources; [`complete`] adds them.
 pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
+    let (rating, keywords) = labels(row, 33)?;
     Ok(AssetSummary {
         id: uuid(row, 0)?,
         library_id: uuid(row, 1)?,
@@ -763,6 +773,8 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         favourite: row.get(12)?,
         archived: row.get(13)?,
         caption: row.get(14)?,
+        rating,
+        keywords,
         trashed_at: optional_time(row, 15)?,
         trashed_by: optional_uuid(row, 16)?,
         display: display(row, 17)?,

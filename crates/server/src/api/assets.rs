@@ -891,7 +891,10 @@ pub(crate) mod tests {
         let response = app.send(get(&format!("/api/assets/{id}"), &ben)).await;
 
         assert_eq!(response.status, StatusCode::OK);
-        let asset = response.json();
+        let mut asset = response.json();
+        // Apart from the rest, for which `json!` has no more room.
+        let labels = asset.as_object_mut().map(|asset| (asset.remove("rating"), asset.remove("keywords")));
+        assert_eq!(labels, Some((Some(json!(null)), Some(json!([])))));
         let resource = &asset["resources"][0];
         assert_eq!(
             asset,

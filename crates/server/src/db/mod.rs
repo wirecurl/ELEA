@@ -35,6 +35,7 @@ pub mod imports;
 pub mod invitations;
 pub mod jobs;
 pub mod keys;
+pub mod labels;
 pub mod libraries;
 pub mod luts;
 pub mod memories;

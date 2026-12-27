@@ -1,0 +1,192 @@
+//! The stars and keywords of assets: what their files say, until a member of their library says otherwise.
+
+use elea_media::Labels;
+use elea_protocol::{Keyword, KeywordSummary, TimelineScope};
+use rusqlite::{Connection, Row};
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::assets::touch;
+use super::timeline::Libraries;
+use super::uuid;
+
+/// The columns of asset `a` that [`rating`] and [`keywords`] read.
+macro_rules! label_columns {
+    () => {
+        "(SELECT nullif(rating, 0) FROM asset_ratings WHERE asset_id = a.id), \
+         (SELECT json_group_array(name ORDER BY key) FROM asset_keywords WHERE asset_id = a.id AND belongs = 1)"
+    };
+}
+pub(crate) use label_columns;
+
+/// The stars and the keywords from the columns `label_columns!` starting at `index`.
+pub(crate) fn labels(row: &Row<'_>, index: usize) -> rusqlite::Result<(Option<u8>, Vec<String>)> {
+    let keywords: String = row.get(index + 1)?;
+    let keywords = serde_json::from_str(&keywords).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(index + 1, rusqlite::types::Type::Text, error.into())
+    })?;
+    Ok((row.get(index)?, keywords))
+}
+
+fn json(value: &impl Serialize) -> rusqlite::Result<String> {
+    serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+}
+
+/// Adds what a file of the asset says to what there is, and returns whether that was news. What somebody chose stays.
+pub(super) fn add(conn: &Connection, asset: Uuid, labels: &Labels) -> rusqlite::Result<bool> {
+    let asset = asset.to_string();
+    let mut added = 0;
+    if let Some(rating) = labels.rating {
+        added += conn.execute(
+            "INSERT INTO asset_ratings (asset_id, rating, chosen) SELECT id, ?2, 0 FROM assets WHERE id = ?1 \
+             ON CONFLICT DO NOTHING",
+            (&asset, rating),
+        )?;
+    }
+    for Keyword { key, name } in &labels.keywords {
+        added += conn.execute(
+            "INSERT INTO asset_keywords (asset_id, key, name, belongs) SELECT id, ?2, ?3, 1 FROM assets WHERE id = ?1 \
+             ON CONFLICT DO NOTHING",
+            (&asset, key, name),
+        )?;
+    }
+    Ok(added > 0)
+}
+
+/// Gives the assets so many stars, or none, whatever their files say.
+pub fn rate(conn: &Connection, assets: &[Uuid], rating: Option<u8>) -> rusqlite::Result<()> {
+    for &asset in assets {
+        let before = conn.query_row(
+            "SELECT (SELECT rating FROM asset_ratings WHERE asset_id = ?1)",
+            [asset.to_string()],
+            |row| row.get::<_, Option<u8>>(0),
+        )?;
+        conn.execute(
+            "INSERT INTO asset_ratings (asset_id, rating, chosen) VALUES (?1, ?2, 1) \
+             ON CONFLICT DO UPDATE SET rating = excluded.rating, chosen = 1",
+            (asset.to_string(), rating.unwrap_or(0)),
+        )?;
+        if before.unwrap_or(0) != rating.unwrap_or(0) {
+            touch(conn, asset)?;
+        }
+    }
+    Ok(())
+}
+
+/// Gives the assets the keywords of `add` and takes those of `remove` away, whatever their files say. One they have
+/// already stays as it is written.
+pub fn change_keywords(
+    conn: &Connection,
+    assets: &[Uuid],
+    add: &[Keyword],
+    remove: &[Keyword],
+) -> rusqlite::Result<()> {
+    let mut insert = conn.prepare(
+        "INSERT INTO asset_keywords (asset_id, key, name, belongs) VALUES (?1, ?2, ?3, 1) \
+         ON CONFLICT DO UPDATE SET name = excluded.name, belongs = 1 WHERE belongs = 0",
+    )?;
+    let mut hide =
+        conn.prepare("UPDATE asset_keywords SET belongs = 0 WHERE asset_id = ?1 AND key = ?2 AND belongs = 1")?;
+    for &asset in assets {
+        let id = asset.to_string();
+        let mut changed = 0;
+        for Keyword { key, .. } in remove {
+            changed += hide.execute((&id, key))?;
+        }
+        for Keyword { key, name } in add {
+            changed += insert.execute((&id, key, name))?;
+        }
+        if changed > 0 {
+            touch(conn, asset)?;
+        }
+    }
+    Ok(())
+}
+
+/// The keywords of the assets the library view shows, the one with the most first.
+pub fn keywords(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite::Result<Vec<KeywordSummary>> {
+    let libraries = Libraries::of(conn, user, scope)?;
+    // Beside a lone `min`, SQLite takes the other columns from the row that has it.
+    let mut statement = conn.prepare(
+        "SELECT name, assets FROM (SELECT k.key, k.name, count(*) AS assets, min(k.asset_id) \
+           FROM json_each(?1) l JOIN assets a ON a.library_id = l.value \
+           JOIN asset_keywords k ON k.asset_id = a.id AND k.belongs = 1 \
+           WHERE a.trashed_at IS NULL AND a.archived = 0 GROUP BY k.key) ORDER BY assets DESC, key",
+    )?;
+    statement
+        .query_map([json(&libraries.ids())?], |row| Ok(KeywordSummary { name: row.get(0)?, asset_count: row.get(1)? }))?
+        .collect()
+}
+
+/// Gives the `copy` of an asset what the asset has.
+pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> {
+    let ids = (asset.to_string(), copy.to_string());
+    for sql in [
+        "INSERT INTO asset_ratings (asset_id, rating, chosen) \
+           SELECT ?2, rating, chosen FROM asset_ratings WHERE asset_id = ?1",
+        "INSERT INTO asset_keywords (asset_id, key, name, belongs) \
+           SELECT ?2, key, name, belongs FROM asset_keywords WHERE asset_id = ?1",
+        "INSERT INTO asset_labels_pending (asset_id) SELECT ?2 FROM asset_labels_pending WHERE asset_id = ?1",
+    ] {
+        conn.execute(sql, (&ids.0, &ids.1))?;
+    }
+    Ok(())
+}
+
+/// Lets the kept one of several duplicates take over the keywords of the others that nobody took away from it, and the
+/// most stars one of them has while it has none and nobody took them away.
+pub(super) fn take_over(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<()> {
+    let (id, others) = (kept.to_string(), json(&others)?);
+    let mut taken = conn.execute(
+        "INSERT INTO asset_ratings (asset_id, rating, chosen) \
+         SELECT ?1, rating, chosen FROM asset_ratings WHERE rating > 0 \
+           AND asset_id IN (SELECT value FROM json_each(?2)) ORDER BY rating DESC LIMIT 1 \
+         ON CONFLICT DO NOTHING",
+        (&id, &others),
+    )?;
+    taken += conn.execute(
+        "INSERT INTO asset_keywords (asset_id, key, name, belongs) \
+         SELECT ?1, key, name, 1 FROM asset_keywords WHERE belongs = 1 \
+           AND asset_id IN (SELECT value FROM json_each(?2)) ORDER BY asset_id \
+         ON CONFLICT DO NOTHING",
+        (&id, &others),
+    )?;
+    if taken > 0 { touch(conn, kept) } else { Ok(()) }
+}
+
+/// An asset whose files nobody asked for stars and keywords yet, with what exiftool said of each of them.
+#[derive(Debug, Clone)]
+pub struct Pending {
+    pub asset: Uuid,
+    pub metadata: Vec<String>,
+}
+
+/// The next `limit` of them, the newest first.
+pub fn pending(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<Pending>> {
+    let mut files = conn.prepare(
+        "SELECT r.metadata FROM resources r JOIN assets a ON a.id = r.asset_id \
+         WHERE r.asset_id = ?1 AND r.metadata IS NOT NULL ORDER BY r.id IS NOT a.primary_resource_id, r.id",
+    )?;
+    let mut assets = conn.prepare("SELECT asset_id FROM asset_labels_pending ORDER BY asset_id DESC LIMIT ?1")?;
+    assets
+        .query_map([limit], |row| uuid(row, 0))?
+        .map(|asset| {
+            let asset = asset?;
+            let metadata = files.query_map([asset.to_string()], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            Ok(Pending { asset, metadata })
+        })
+        .collect()
+}
+
+/// Records what the files of a pending asset say, for clients to hear of only where that is news.
+pub fn record(conn: &Connection, asset: Uuid, files: &[Labels]) -> rusqlite::Result<()> {
+    let mut news = false;
+    for labels in files {
+        news |= add(conn, asset, labels)?;
+    }
+    if news {
+        touch(conn, asset)?;
+    }
+    conn.execute("DELETE FROM asset_labels_pending WHERE asset_id = ?1", [asset.to_string()])?;
+    Ok(())
+}

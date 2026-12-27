@@ -207,6 +207,9 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
             "-GPSLatitudeRef=N",
             "-GPSLongitude=11.5755",
             "-GPSLongitudeRef=E",
+            "-XMP:Rating=4",
+            "-XMP:Subject=See",
+            "-XMP:Subject=Ausflug",
         ],
     );
     let first = house.app.ingest(&house.anna.id, &file, ResourceRole::Photo, "IMG_0001.JPG").await;
@@ -257,6 +260,8 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
             "capture": { "local": "2024-06-10T08:15:30", "offset": "+02:00", "source": "offset" },
             "caption": "Am See",
             "favourite": true,
+            "rating": 4,
+            "keywords": ["Ausflug", "See"],
             "archived": false,
             "albums": ["Am See 2024", "Zoo"],
             "location": null,
@@ -281,6 +286,7 @@ async fn writes_months_with_original_names_and_a_sidecar_per_asset() {
     assert!(near(&location["latitude"], 46.2) && near(&location["longitude"], 6.15), "a location a merge took over");
     let undated = house.sidecar("undated/IMG_0003.JPG.json");
     assert_eq!(undated["albums"], json!([]));
+    assert_eq!((&undated["rating"], &undated["keywords"]), (&Value::Null, &json!([])));
     assert_eq!(
         (&undated["capture"], &undated["location"], &undated["camera"]),
         (&Value::Null, &Value::Null, &Value::Null)

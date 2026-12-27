@@ -83,6 +83,8 @@
   "error_upload_superseded": "A newer request continues this upload.",
   "error_video_not_found": "This photo has no video.",
   "error_invalid_caption": "Enter a caption of at most 2000 characters.",
+  "error_invalid_rating": "Choose 1 to 5 stars.",
+  "error_invalid_keyword": "Enter a keyword of at most 100 characters.",
   "error_invalid_capture_time": "Choose a time between 1800 and tomorrow.",
   "error_invalid_capture_offset": "A time zone is at most 14 hours from UTC.",
   "error_no_capture_time": "Some items have no capture time to change.",

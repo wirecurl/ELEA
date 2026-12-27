@@ -9,9 +9,9 @@ use elea_protocol::{
     ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, CaptureOffsetChange, CaptureTimeChange,
     CaptureTimeShift, Command, CommandRequest, CommandResult, ContentChange, CorrectionUndo, CropArea, DisplayChange,
     DuplicateMerge, EditStep, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection,
-    FacesOfPerson, FavouriteChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate,
-    PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn, PinMove, PinSelection,
-    SmartAlbum, StackKeyChange,
+    FacesOfPerson, FavouriteChange, Keyword, KeywordChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair,
+    PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn,
+    PinMove, PinSelection, RatingChange, SmartAlbum, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -36,6 +36,8 @@ const MAX_ASSETS: usize = 1000;
 const MAX_MERGED: usize = 100;
 /// The longest caption, in characters.
 const MAX_CAPTION: usize = 2000;
+/// The most keywords one command gives, and as many it takes away.
+const MAX_KEYWORDS: usize = 100;
 /// The most steps in an editor one command brings.
 const MAX_STEPS: usize = 200;
 /// The largest command: the steps of an edit are what may be long.
@@ -56,7 +58,7 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed", body = ErrorBody),
@@ -114,6 +116,8 @@ fn kind(command: &Command) -> &'static str {
         Command::SetFavourite(_) => "setFavourite",
         Command::SetArchived(_) => "setArchived",
         Command::SetCaption(_) => "setCaption",
+        Command::SetRating(_) => "setRating",
+        Command::ChangeKeywords(_) => "changeKeywords",
         Command::SetDisplay(_) => "setDisplay",
         Command::SetContent(_) => "setContent",
         Command::Trash(_) => "trash",
@@ -173,6 +177,24 @@ fn normalize(command: Command) -> Result<Command, Error> {
         }
         Command::SetCaption(CaptionChange { asset_id, caption }) => {
             Command::SetCaption(CaptionChange { asset_id, caption: caption_of(caption.as_deref())? })
+        }
+        Command::SetRating(RatingChange { asset_ids, rating }) => {
+            if rating.is_some_and(|stars| !(1..=5).contains(&stars)) {
+                return Err(Error::bad_request("invalid_rating", "a rating is 1 to 5 stars"));
+            }
+            Command::SetRating(RatingChange { asset_ids: asset_ids_of(asset_ids)?, rating })
+        }
+        Command::ChangeKeywords(KeywordChange { asset_ids, add, remove }) => {
+            let count = |keywords: &[String]| keywords.len() <= MAX_KEYWORDS;
+            if (add.is_empty() && remove.is_empty()) || !count(&add) || !count(&remove) {
+                return Err(Error::invalid_request(
+                    "add and remove hold at most 100 keywords each and one of them any",
+                ));
+            }
+            for keyword in add.iter().chain(&remove) {
+                keyword_of(keyword)?;
+            }
+            Command::ChangeKeywords(KeywordChange { asset_ids: asset_ids_of(asset_ids)?, add, remove })
         }
         Command::SetDisplay(DisplayChange { asset_ids, display }) => {
             Command::SetDisplay(DisplayChange { asset_ids: asset_ids_of(asset_ids)?, display })
@@ -421,6 +443,13 @@ fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
     Ok(Some(caption.to_owned()))
 }
 
+/// A keyword as it is stored and compared.
+pub(super) fn keyword_of(text: &str) -> Result<Keyword, Error> {
+    Keyword::new(text).ok_or_else(|| {
+        Error::bad_request("invalid_keyword", "a keyword has 1 to 100 characters and no control characters")
+    })
+}
+
 /// Applies a normalized command for `user`, sent under `id`; returns whether it queued jobs.
 #[expect(clippy::too_many_lines, reason = "one arm per command")]
 fn execute(
@@ -444,6 +473,15 @@ fn execute(
         Command::SetCaption(CaptionChange { asset_id, caption }) => {
             db::assets::check_editable(tx, user, &[*asset_id])?;
             db::assets::set_caption(tx, *asset_id, caption.as_deref())?;
+        }
+        Command::SetRating(RatingChange { asset_ids, rating }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            db::labels::rate(tx, asset_ids, *rating)?;
+        }
+        Command::ChangeKeywords(KeywordChange { asset_ids, add, remove }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            let keywords = |texts: &[String]| texts.iter().map(|text| keyword_of(text)).collect::<Result<Vec<_>, _>>();
+            db::labels::change_keywords(tx, asset_ids, &keywords(add)?, &keywords(remove)?)?;
         }
         Command::SetDisplay(DisplayChange { asset_ids, display }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
@@ -701,6 +739,9 @@ mod correction_tests;
 
 #[cfg(test)]
 pub(super) mod edit_tests;
+
+#[cfg(test)]
+mod label_tests;
 
 #[cfg(test)]
 mod mask_tests;

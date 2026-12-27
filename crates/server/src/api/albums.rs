@@ -31,6 +31,7 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(album_rules::criteria))
         .routes(routes!(album_rules::preview))
         .routes(routes!(album_rules::cameras))
+        .routes(routes!(album_rules::keywords))
         .routes(routes!(album_links::list, album_links::create))
         .routes(routes!(album_links::update, album_links::revoke))
 }

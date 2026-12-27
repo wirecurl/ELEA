@@ -5848,7 +5848,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -9488,6 +9488,67 @@
             }
           }
         }
+      }
+    },
+    "/api/keywords": {
+      "get": {
+        "tags": [
+          "albums"
+        ],
+        "operationId": "list_keywords",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The keywords of the assets in the libraries of the scope, outside the archive and the trash, the one with the most first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KeywordSummary"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
       }
     },
     "/api/libraries": {
@@ -17004,7 +17065,8 @@
           "resources",
           "keys",
           "faces",
-          "traits"
+          "traits",
+          "keywords"
         ],
         "properties": {
           "archived": {
@@ -17118,6 +17180,13 @@
             },
             "description": "Only the user's own keys."
           },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it is about, as its files and the members of its library say, in alphabetical order."
+          },
           "kind": {
             "$ref": "#/components/schemas/AssetKind"
           },
@@ -17166,6 +17235,15 @@
             "type": "string",
             "format": "uuid",
             "description": "The resource the asset is shown from when nothing else is chosen."
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 5 stars, as a member of its library chose or else as its files say.",
+            "minimum": 0
           },
           "resources": {
             "type": "array",
@@ -17517,6 +17595,7 @@
           "cameraPhoto",
           "favourite",
           "archived",
+          "keywords",
           "display",
           "primaryResourceId",
           "createdAt",
@@ -17591,6 +17670,12 @@
             "type": "string",
             "format": "uuid"
           },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "kind": {
             "$ref": "#/components/schemas/AssetKind"
           },
@@ -17624,6 +17709,15 @@
           "primaryResourceId": {
             "type": "string",
             "format": "uuid"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 5 stars.",
+            "minimum": 0
           },
           "resources": {
             "type": "array",
@@ -18335,6 +18429,52 @@
               }
             ],
             "description": "The caption of an asset in the shared library is the same for every member."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RatingChange",
+                "description": "The stars of an asset in the shared library are the same for every member. They stand above what its files say."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setRating"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The stars of an asset in the shared library are the same for every member. They stand above what its files say."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KeywordChange",
+                "description": "The keywords of an asset in the shared library are the same for every member. One that is taken away stays away,\nalso when a file that says it arrives later."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "changeKeywords"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "The keywords of an asset in the shared library are the same for every member. One that is taken away stays away,\nalso when a file that says it arrives later."
           },
           {
             "allOf": [
@@ -20993,6 +21133,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "keyword": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundPart"
+            },
+            "description": "The first of its keywords that was found. Not one of `rows`, as clients from before refuse a source they do not\nknow."
+          },
           "rows": {
             "type": "array",
             "items": {
@@ -22538,6 +22685,55 @@
           "largerFile",
           "arrivedFirst"
         ]
+      },
+      "KeywordChange": {
+        "type": "object",
+        "description": "Keywords are the same whatever their case and however Unicode composes their letters. Each has at most 100 characters,\neach list at most 100 of them and one of the lists at least one.",
+        "required": [
+          "assetIds"
+        ],
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those an asset has already stay as they are written."
+          },
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "KeywordSummary": {
+        "type": "object",
+        "description": "A keyword of assets the user sees.",
+        "required": [
+          "name",
+          "assetCount"
+        ],
+        "properties": {
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "As the first of them spells it."
+          }
+        }
       },
       "LeaveKeep": {
         "type": "string",
@@ -25070,6 +25266,31 @@
           }
         }
       },
+      "RatingChange": {
+        "type": "object",
+        "required": [
+          "assetIds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 5 stars; left out takes them away.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "ReadSoFar": {
         "type": "object",
         "required": [
@@ -25545,7 +25766,7 @@
       },
       "SearchResults": {
         "type": "object",
-        "description": "The assets that match a search, the best match first: those that have every word of it in their text, caption or\nfile names, then those that show it, then those that have it only with the name of their camera. A stack shows as\nits best match.",
+        "description": "The assets that match a search, the best match first: those that have every word of it in their text, caption, keywords\nor file names, then those that show it, then those that have it only with the name of their camera. A stack shows as\nits best match.",
         "required": [
           "assets",
           "total"

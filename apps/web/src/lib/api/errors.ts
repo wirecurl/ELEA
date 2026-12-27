@@ -87,6 +87,8 @@ const messages = new Map<string, () => string>([
   ['upload_superseded', m.error_upload_superseded],
   ['video_not_found', m.error_video_not_found],
   ['invalid_caption', m.error_invalid_caption],
+  ['invalid_rating', m.error_invalid_rating],
+  ['invalid_keyword', m.error_invalid_keyword],
   ['invalid_capture_time', m.error_invalid_capture_time],
   ['invalid_capture_offset', m.error_invalid_capture_offset],
   ['no_capture_time', m.error_no_capture_time],

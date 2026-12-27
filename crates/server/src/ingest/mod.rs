@@ -3,7 +3,7 @@
 //! [`ingest`] stores the bytes once, reads the metadata and then, in one write transaction, finds the asset the file
 //! belongs to or creates one (see [`place`] for the order of the checks).
 
-use elea_media::{CaptureTimeSource, MediaKind, Metadata};
+use elea_media::{CaptureTimeSource, Labels, MediaKind, Metadata};
 use elea_protocol::{LibraryKind, ResourceRole};
 use jiff::tz::Offset;
 use rusqlite::Connection;
@@ -336,6 +336,7 @@ async fn media_facts(
         mime_type: parsed.mime_type,
         clip,
         traits,
+        labels: Labels::of(&raw),
     })
 }
 

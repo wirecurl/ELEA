@@ -14,13 +14,18 @@ const BEFORE: usize = 3;
 
 /// The first rows of `lines`, which are from `source`, with something `query` looks for.
 pub fn excerpt(query: &Query, source: FoundIn, lines: &[Line]) -> Vec<FoundRow> {
+    parts(query, lines).into_iter().map(|parts| FoundRow { source, parts }).collect()
+}
+
+/// The first rows of `lines` with something `query` looks for.
+pub fn parts(query: &Query, lines: &[Line]) -> Vec<Vec<FoundPart>> {
     let found = query.found(lines);
     let numbered: Vec<(usize, &Line)> = lines.iter().enumerate().collect();
-    numbered.chunk_by(|_, (_, next)| next.goes_on).filter_map(|row| shortened(row, source, &found)).take(ROWS).collect()
+    numbered.chunk_by(|_, (_, next)| next.goes_on).filter_map(|row| shortened(row, &found)).take(ROWS).collect()
 }
 
 /// A row around the first word found in it, nothing when there is none.
-fn shortened(row: &[(usize, &Line)], source: FoundIn, found: &BTreeSet<(usize, usize)>) -> Option<FoundRow> {
+fn shortened(row: &[(usize, &Line)], found: &BTreeSet<(usize, usize)>) -> Option<Vec<FoundPart>> {
     let words: Vec<(&str, bool)> = row
         .iter()
         .flat_map(|&(at, line)| {
@@ -50,7 +55,7 @@ fn shortened(row: &[(usize, &Line)], source: FoundIn, found: &BTreeSet<(usize, u
     if start + shown.len() < words.len() {
         add(" …", false);
     }
-    Some(FoundRow { source, parts })
+    Some(parts)
 }
 
 #[cfg(test)]

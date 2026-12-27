@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 mod adjustments;
 mod edit;
+mod keyword;
 mod masks;
 mod perspective;
 mod presets;
@@ -25,6 +26,7 @@ pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
     EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
 };
+pub use keyword::{Keyword, MAX_KEYWORD};
 pub use masks::{
     BRUSH_RADII, BrightnessRange, BrushStroke, CIRCLE_RADII, MASK_REACH, MAX_MASKS, MAX_STROKE_POINTS, MAX_STROKES,
     MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle, MaskGradient,
@@ -1521,6 +1523,13 @@ pub struct Asset {
     #[serde(default)]
     #[schema(required)]
     pub traits: AssetTraits,
+    /// 1 to 5 stars, as a member of its library chose or else as its files say.
+    #[serde(default)]
+    pub rating: Option<u8>,
+    /// What it is about, as its files and the members of its library say, in alphabetical order.
+    #[serde(default)]
+    #[schema(required)]
+    pub keywords: Vec<String>,
 }
 
 /// A face in a photo. The box is in fractions of the photo's width and height as displayed. In an edited photo it is
@@ -2327,8 +2336,8 @@ pub struct SearchQuery {
     pub limit: Option<u32>,
 }
 
-/// The assets that match a search, the best match first: those that have every word of it in their text, caption or
-/// file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
+/// The assets that match a search, the best match first: those that have every word of it in their text, caption, keywords
+/// or file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
 /// its best match.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2415,6 +2424,10 @@ pub struct FoundText {
     pub asset_id: Uuid,
     /// The first few: of its caption, the name of its file, the text in it and the name of its camera.
     pub rows: Vec<FoundRow>,
+    /// The first of its keywords that was found. Not one of `rows`, as clients from before refuse a source they do not
+    /// know.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyword: Vec<FoundPart>,
 }
 
 /// A row of text, shortened around what was found in it.
@@ -2688,6 +2701,13 @@ pub struct AssetSummary {
     pub favourite: bool,
     pub archived: bool,
     pub caption: Option<String>,
+    /// 1 to 5 stars.
+    // An older server sends neither these nor keywords.
+    #[serde(default)]
+    pub rating: Option<u8>,
+    #[serde(default)]
+    #[schema(required)]
+    pub keywords: Vec<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub trashed_at: Option<OffsetDateTime>,
     /// Who moved it to the trash.
@@ -3085,6 +3105,11 @@ pub enum Command {
     SetArchived(ArchiveChange),
     /// The caption of an asset in the shared library is the same for every member.
     SetCaption(CaptionChange),
+    /// The stars of an asset in the shared library are the same for every member. They stand above what its files say.
+    SetRating(RatingChange),
+    /// The keywords of an asset in the shared library are the same for every member. One that is taken away stays away,
+    /// also when a file that says it arrives later.
+    ChangeKeywords(KeywordChange),
     /// Which file of a RAW pair the assets show.
     SetDisplay(DisplayChange),
     /// Say what photos show or do not, for every member of their library. The server never changes that.
@@ -3361,6 +3386,28 @@ pub struct CaptionChange {
     /// At most 2000 characters after trimming, line breaks allowed; empty or left out removes the caption.
     #[serde(default)]
     pub caption: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RatingChange {
+    pub asset_ids: Vec<Uuid>,
+    /// 1 to 5 stars; left out takes them away.
+    #[serde(default)]
+    pub rating: Option<u8>,
+}
+
+/// Keywords are the same whatever their case and however Unicode composes their letters. Each has at most 100 characters,
+/// each list at most 100 of them and one of the lists at least one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KeywordChange {
+    pub asset_ids: Vec<Uuid>,
+    /// Those an asset has already stay as they are written.
+    #[serde(default)]
+    pub add: Vec<String>,
+    #[serde(default)]
+    pub remove: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -3779,6 +3826,15 @@ pub struct RuleCamera {
 #[serde(rename_all = "camelCase")]
 pub struct CameraSummary {
     pub camera: RuleCamera,
+    pub asset_count: u32,
+}
+
+/// A keyword of assets the user sees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KeywordSummary {
+    /// As the first of them spells it.
+    pub name: String,
     pub asset_count: u32,
 }
 

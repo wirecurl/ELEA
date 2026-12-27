@@ -1620,6 +1620,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/keywords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_keywords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/libraries": {
         parameters: {
             query?: never;
@@ -3149,6 +3165,8 @@ export interface components {
             id: string;
             /** @description Only the user's own keys. */
             keys: components["schemas"]["AssetKey"][];
+            /** @description What it is about, as its files and the members of its library say, in alphabetical order. */
+            keywords: string[];
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
@@ -3165,6 +3183,11 @@ export interface components {
              * @description The resource the asset is shown from when nothing else is chosen.
              */
             primaryResourceId: string;
+            /**
+             * Format: int32
+             * @description 1 to 5 stars, as a member of its library chose or else as its files say.
+             */
+            rating?: number | null;
             /** @description Oldest first. */
             resources: components["schemas"]["AssetResource"][];
             /** Format: uuid */
@@ -3294,6 +3317,7 @@ export interface components {
             height?: number | null;
             /** Format: uuid */
             id: string;
+            keywords: string[];
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
@@ -3310,6 +3334,11 @@ export interface components {
             place?: components["schemas"]["Place"] | null;
             /** Format: uuid */
             primaryResourceId: string;
+            /**
+             * Format: int32
+             * @description 1 to 5 stars.
+             */
+            rating?: number | null;
             /** @description Oldest first. */
             resources: components["schemas"]["AssetResource"][];
             /** Format: uuid */
@@ -3634,6 +3663,12 @@ export interface components {
         }) | (components["schemas"]["CaptionChange"] & {
             /** @enum {string} */
             type: "setCaption";
+        }) | (components["schemas"]["RatingChange"] & {
+            /** @enum {string} */
+            type: "setRating";
+        }) | (components["schemas"]["KeywordChange"] & {
+            /** @enum {string} */
+            type: "changeKeywords";
         }) | (components["schemas"]["DisplayChange"] & {
             /** @enum {string} */
             type: "setDisplay";
@@ -4402,6 +4437,11 @@ export interface components {
         FoundText: {
             /** Format: uuid */
             assetId: string;
+            /**
+             * @description The first of its keywords that was found. Not one of `rows`, as clients from before refuse a source they do not
+             *     know.
+             */
+            keyword?: components["schemas"]["FoundPart"][];
             /** @description The first few: of its caption, the name of its file, the text in it and the name of its camera. */
             rows: components["schemas"]["FoundRow"][];
         };
@@ -5076,6 +5116,23 @@ export interface components {
          * @enum {string}
          */
         KeepReason: "sharedLibrary" | "morePixels" | "originalFormat" | "moreMetadata" | "largerFile" | "arrivedFirst";
+        /**
+         * @description Keywords are the same whatever their case and however Unicode composes their letters. Each has at most 100 characters,
+         *     each list at most 100 of them and one of the lists at least one.
+         */
+        KeywordChange: {
+            /** @description Those an asset has already stay as they are written. */
+            add?: string[];
+            assetIds: string[];
+            remove?: string[];
+        };
+        /** @description A keyword of assets the user sees. */
+        KeywordSummary: {
+            /** Format: int32 */
+            assetCount: number;
+            /** @description As the first of them spells it. */
+            name: string;
+        };
         /**
          * @description What a member who leaves the shared library keeps.
          * @enum {string}
@@ -6097,6 +6154,14 @@ export interface components {
             /** @description More follow after this page. */
             hasMore: boolean;
         };
+        RatingChange: {
+            assetIds: string[];
+            /**
+             * Format: int32
+             * @description 1 to 5 stars; left out takes them away.
+             */
+            rating?: number | null;
+        };
         ReadSoFar: {
             /** Format: int64 */
             read: number;
@@ -6258,8 +6323,8 @@ export interface components {
             to?: string | null;
         };
         /**
-         * @description The assets that match a search, the best match first: those that have every word of it in their text, caption or
-         *     file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
+         * @description The assets that match a search, the best match first: those that have every word of it in their text, caption, keywords
+         *     or file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
          *     its best match.
          */
         SearchResults: {
@@ -7206,6 +7271,8 @@ export type InvitationCreate = components['schemas']['InvitationCreate'];
 export type InvitationCreated = components['schemas']['InvitationCreated'];
 export type InvitationInfo = components['schemas']['InvitationInfo'];
 export type KeepReason = components['schemas']['KeepReason'];
+export type KeywordChange = components['schemas']['KeywordChange'];
+export type KeywordSummary = components['schemas']['KeywordSummary'];
 export type LeaveKeep = components['schemas']['LeaveKeep'];
 export type Library = components['schemas']['Library'];
 export type LibraryKind = components['schemas']['LibraryKind'];
@@ -7309,6 +7376,7 @@ export type PresetSelection = components['schemas']['PresetSelection'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
+export type RatingChange = components['schemas']['RatingChange'];
 export type ReadSoFar = components['schemas']['ReadSoFar'];
 export type Recognition = components['schemas']['Recognition'];
 export type RecognitionState = components['schemas']['RecognitionState'];
@@ -11811,7 +11879,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14516,6 +14584,46 @@ export interface operations {
             };
             /** @description `oidc_unreachable` */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_keywords: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keywords of the assets in the libraries of the scope, outside the archive and the trash, the one with the most first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeywordSummary"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

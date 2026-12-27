@@ -83,6 +83,8 @@
   "error_upload_superseded": "Eine neuere Anfrage setzt diesen Upload fort.",
   "error_video_not_found": "Dieses Foto hat kein Video.",
   "error_invalid_caption": "Gib eine Bildunterschrift mit höchstens 2000 Zeichen ein.",
+  "error_invalid_rating": "Wähle 1 bis 5 Sterne.",
+  "error_invalid_keyword": "Gib ein Schlagwort mit höchstens 100 Zeichen ein.",
   "error_invalid_capture_time": "Wähle eine Zeit zwischen 1800 und morgen.",
   "error_invalid_capture_offset": "Eine Zeitzone liegt höchstens 14 Stunden neben UTC.",
   "error_no_capture_time": "Einige Objekte haben keine Aufnahmezeit, die sich ändern ließe.",

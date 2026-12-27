@@ -31,6 +31,7 @@ use uuid::Uuid;
 
 use crate::db;
 use crate::db::edits::Rendering;
+use crate::db::labels::{label_columns, labels};
 use crate::derived::Derived;
 use crate::space::Space;
 use crate::storage::{Sha256, Storage, remove_leftover};
@@ -242,6 +243,8 @@ struct Asset {
     capture: Option<Capture>,
     caption: Option<String>,
     favourite: bool,
+    rating: Option<u8>,
+    keywords: Vec<String>,
     archived: bool,
     contributor_username: String,
     contributor_name: String,
@@ -310,13 +313,15 @@ fn assets(conn: &Connection, library: Uuid) -> rusqlite::Result<Vec<Uuid>> {
 /// Those of `assets` that are still in the library and not in the trash, with the albums they are in that `album_owner`
 /// made or that are shared with them.
 fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[Uuid]) -> rusqlite::Result<Vec<Asset>> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(concat!(
         "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.caption, \
            a.favourite, a.archived, u.username, u.name, p.metadata, p.id, a.latitude, a.longitude, a.altitude, \
-           a.location_fixed, a.capture_fixed \
+           a.location_fixed, a.capture_fixed, ",
+        label_columns!(),
+        " \
          FROM assets a JOIN users u ON u.id = a.contributor_id JOIN resources p ON p.id = a.primary_resource_id \
          WHERE a.library_id = ?1 AND a.trashed_at IS NULL AND a.id = ?2",
-    )?;
+    ))?;
     let mut read = |id: &Uuid| {
         let row = statement.query_row((library.to_string(), id.to_string()), |row| Ok((asset(row)?, row.get(12)?)));
         row.optional()
@@ -383,12 +388,15 @@ fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
         _ => None,
     };
     let (camera, in_file) = db::assets::camera_and_location(row.get(11)?);
+    let (rating, keywords) = labels(row, 18)?;
     Ok(Asset {
         id: db::uuid(row, 0)?,
         kind: row.get(1)?,
         capture,
         caption: row.get(6)?,
         favourite: row.get(7)?,
+        rating,
+        keywords,
         archived: row.get(8)?,
         contributor_username: row.get(9)?,
         contributor_name: row.get(10)?,
@@ -1000,6 +1008,9 @@ struct Sidecar<'a> {
     capture: Option<SidecarCapture<'a>>,
     caption: Option<&'a str>,
     favourite: bool,
+    /// 1 to 5 stars.
+    rating: Option<u8>,
+    keywords: &'a [String],
     archived: bool,
     albums: &'a [String],
     location: Option<&'a Coordinates>,
@@ -1092,6 +1103,8 @@ fn sidecar(asset: &Asset, placed: &Placed, picture: Option<&Picture>) -> io::Res
         }),
         caption: asset.caption.as_deref(),
         favourite: asset.favourite,
+        rating: asset.rating,
+        keywords: &asset.keywords,
         archived: asset.archived,
         albums: &asset.albums,
         location: asset.location.as_ref(),

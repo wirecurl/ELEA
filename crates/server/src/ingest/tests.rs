@@ -1,6 +1,6 @@
 //! The placement rules, driven with metadata as the media crate would parse it, and the whole ingest with real files.
 
-use elea_media::MediaKind;
+use elea_media::{Labels, MediaKind};
 use elea_protocol::{LibraryKind, ResourceRole};
 use uuid::Uuid;
 
@@ -34,6 +34,7 @@ fn image() -> MediaFacts {
         camera_raw: false,
         clip: None,
         traits: Vec::new(),
+        labels: Labels::default(),
     }
 }
 

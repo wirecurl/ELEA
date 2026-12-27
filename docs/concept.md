@@ -108,9 +108,9 @@ exports and sync know the libraries alone.
   albums a photo is in before moving it. Whoever has the photo in a library of their own sees it in the album in any
   case.
 - **What a member sees** of a photo they do not have is what a link shows: the picture, the capture time and who added
-  it. Not the place, as it often is somebody's home; not camera, caption, file name or favourite; and no people, whose
-  names are written for the members of a library. Of an edited photo they get the edited picture alone, neither the
-  history with who edited it nor the tables of its looks: what somebody tried and took back is theirs.
+  it. Not the place, as it often is somebody's home; not camera, caption, file name, favourite, stars or keywords; and
+  no people, whose names are written for the members of a library. Of an edited photo they get the edited picture alone,
+  neither the history with who edited it nor the tables of its looks: what somebody tried and took back is theirs.
 - **Downloads** of originals are off until the owner allows them, since an original carries its place. Switched on, it
   covers what the owner added and what others add from then on: somebody who added a photo while nobody could download
   it did not agree to more.
@@ -340,6 +340,25 @@ the user is offered to remove the personal copy: a suggestion of its own, which 
 and which always keeps the shared asset. The matching is tested against a generated corpus, false
 positives first: bursts, brackets, near-identical shots and edits must never be suggested.
 
+### Stars and keywords
+
+For who has sorted photos with another program, or likes to. Nobody has to: a photo without either shows nothing of it.
+
+- **One to five stars** beside the favourite, which stays what it is. A photo another program marked as sorted out
+  (`-1`) has none.
+- **Keywords** are plain words without levels. Two are the same whatever their case and however Unicode composes their
+  letters. A photo keeps the spelling it got first; a list of them shows that of the oldest photo.
+- **From the files:** stars from `xmp:Rating`, keywords from `dc:subject`, else the IPTC keywords. Programs with a
+  hierarchy usually write its levels there as well; only a file with nothing but `lr:hierarchicalSubject` or
+  `digiKam:TagsList` gives the last level of each. Names the same file gives as those of people in the picture are left
+  out. A file takes at most 100. `.xmp` files beside the photos are not read.
+- **What somebody chose stands above the files.** A keyword taken away does not come back with the RAW of the pair, and
+  neither do stars. The files themselves stay as they are.
+- **Like captions**, they are the same for every member of the shared library, any of whom may change them, and go with
+  the photo, its copies and its export. Links and people an album is shared with are not told of them.
+- **Merging duplicates:** the kept photo takes over the keywords of the others and the most stars where it has none,
+  except what somebody took away from it.
+
 ## Storage
 
 - **Originals** are content-addressed: `originals/<2 hex>/<2 hex>/<sha256>`. A file is written to a
@@ -421,12 +440,12 @@ Clients keep a full local store and read only from it; the server is the source 
   else wrote (BREACH).
 - A server may be newer than its clients: they skip fields and kinds of tombstones they do not know.
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7: favourite, archive,
-  caption, which file of a RAW pair to show, the key photo of a stack, trash, restore, delete for good, correct, reset
-  and undo a correction of capture times and locations, set, turn, adjust, reset and undo the edit of photos, create,
-  rename, delete, fill and empty an album, and undo filling and emptying it. A command over several assets applies to
-  all or none. Applied commands are kept for 30 days: the same id with the same content answers with the first result,
-  with other content `409 command_conflict`. A refused command changed nothing and may be sent again. This fits the
-  persistent change queue the desktop client already has.
+  caption, stars, keywords, which file of a RAW pair to show, the key photo of a stack, trash, restore, delete for good,
+  correct, reset and undo a correction of capture times and locations, set, turn, adjust, reset and undo the edit of
+  photos, create, rename, delete, fill and empty an album, and undo filling and emptying it. A command over several
+  assets applies to all or none. Applied commands are kept for 30 days: the same id with the same content answers with
+  the first result, with other content `409 command_conflict`. A refused command changed nothing and may be sent again.
+  This fits the persistent change queue the desktop client already has.
 - **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.
@@ -1510,26 +1529,26 @@ Choices made when building stage 1, with the reason for each.
   files is left are left out, and the devices that sent them are revoked, so that they ask again. Every sync cursor
   from before is answered with `410 resync_required`: clients read everything anew and never trust what they knew to
   be stored.
-- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page at
-  a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file keeps
-  its original name, made safe for every common file system (no path, control or reserved characters, no leading dot,
-  no device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and
-  an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json`
-  holds capture time with offset and source, caption, favourite, archive state, location, camera, contributor, the
-  settings of an edit with its history, whether time and place were corrected, the names of the people in the photo,
-  without where their faces are and without embeddings, and each file's role and SHA-256; the tables of imported looks
-  the edits use are in `looks/<sha256>.cube`; the export of a personal library also names the albums that hold the
-  asset, the owner's and those shared with them; the shared library belongs to several people, who do not know each
-  other's albums, so its export names none. The full-size picture of an edit, light and colour included, is copied
+- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page at a
+  time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file keeps its
+  original name, made safe for every common file system (no path, control or reserved characters, no leading dot, no
+  device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and an
+  asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json` holds
+  capture time with offset and source, caption, favourite, stars, keywords, archive state, location, camera,
+  contributor, the settings of an edit with its history, whether time and place were corrected, the names of the people
+  in the photo, without where their faces are and without embeddings, and each file's role and SHA-256; the tables of
+  imported looks the edits use are in `looks/<sha256>.cube`; the export of a personal library also names the albums that
+  hold the asset, the owner's and those shared with them; the shared library belongs to several people, who do not know
+  each other's albums, so its export names none. The full-size picture of an edit, light and colour included, is copied
   beside the original as `<stem>.edited.jpg` and named in the sidecar with its SHA-256; the sidecar says `pending` or
   `failed` instead when it is not drawn. The copy gets capture time with offset, position and camera as the library
-  shows them, corrected ones included, and nothing else of the original; the server's own picture has none of it,
-  since album links hand it out. Where they cannot be written the picture goes out without, and the sidecar says
+  shows them, corrected ones included, and nothing else of the original; the server's own picture has none of it, since
+  album links hand it out. Where they cannot be written the picture goes out without, and the sidecar says
   `metadataFailed`. A rerun replaces it when the edit or one of these changed and removes it with the edit, unless
   somebody changed the file. A manifest in the target makes reruns copy only what is new and move what changed month;
   the export never overwrites or deletes a file it did not write, and leaves the files of assets that left the library
-  or went to the trash. `--link` hard-links instead of copying when the target is on the same file system and makes
-  the originals read-only, since a linked file is the original.
+  or went to the trash. `--link` hard-links instead of copying when the target is on the same file system and makes the
+  originals read-only, since a linked file is the original.
 - **Export in parts:** `POST /api/exports` prepares one library of the user in parts of 100 MB to 100 GB. Preparing
   writes down below `exports/` in the derived directory which files and sidecars each part holds; the parts are never
   stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the
@@ -1852,29 +1871,29 @@ Choices made when building stage 1, with the reason for each.
   is in every snapshot; going back takes that of the snapshot, and what is missing is read again. The export leaves it
   out, since it can be made from the photo.
 - **Full-text index:** SQLite's FTS5 over the words of every photo and video, one column each for the text in it, its
-  caption, the names of its files and its cameras, folded by the server: case, accents and umlauts are gone, ß is ss,
-  and digits are split at commas and points. A second column holds what belongs together: the groups of an IBAN or a phone
-  number from each group on, words with signs in them and those broken at the end of a line. So `DE89370400440532013000`,
-  `3704 0044`, `12.99`, `Kaese` and `Krankenversicherung` find what is written another way, as `IMG_1234`, `img1234` and
-  `X-T5` do. Every word has to be there, wherever it is from; one of three letters or more also finds words that begin
-  with it, but none is found from its middle. Triggers keep the index with the tables, whoever writes to them. In
-  200,000 photos of which a fifth has 60 words in it, texts and index take 2 KB a photo. A word is found in 2 ms, a
-  camera that took all of them in 1 s, and `IMG`, with which all their names begin, in 2 s.
-- **Search API:** `POST /api/search` takes the text (1 to 300 characters), a scope and the timeline's filters
-  (photos or videos, favourites, archive, people, place, first and last day) and pages the results. Photos with every
-  word of it in their text, caption or file name come first, the newest before the others, then those that show it, then
+  caption and keywords, the names of its files and its cameras, folded by the server: case, accents and umlauts are
+  gone, ß is ss, and digits are split at commas and points. A second column holds what belongs together: the groups of
+  an IBAN or a phone number from each group on, words with signs in them and those broken at the end of a line. So
+  `DE89370400440532013000`, `3704 0044`, `12.99`, `Kaese` and `Krankenversicherung` find what is written another way, as
+  `IMG_1234`, `img1234` and `X-T5` do. Every word has to be there, wherever it is from; one of three letters or more
+  also finds words that begin with it, but none is found from its middle. Triggers keep the index with the tables,
+  whoever writes to them. In 200,000 photos of which a fifth has 60 words in it, texts and index take 2 KB a photo. A
+  word is found in 2 ms, a camera that took all of them in 1 s, and `IMG`, with which all their names begin, in 2 s.
+- **Search API:** `POST /api/search` takes the text (1 to 300 characters), a scope and the timeline's filters (photos or
+  videos, favourites, archive, people, place, first and last day) and pages the results. Photos with every word of it in
+  their text, caption, keywords or file name come first, the newest before the others, then those that show it, then
   those with words that only begin like it or that have some of the words only in the name of their camera, as for
   `canon wedding`; when no photo has the whole words, these lead. Those found by their camera alone are last, since it
   may have taken most of the library. For the photos found by words the answer holds up to three rows of text, each with
-  where it is from and split into what was found and what stands around it. When what photos show cannot be searched, the
-  answer says why beside these photos; without any it is the error `search_disabled` while an admin has turned smart
-  search off, which also stops downloads and indexing, `search_not_ready` until the model is in place or
-  `search_unavailable` when it cannot run. `GET /api/search/progress` tells how many photos and videos of a scope have
-  been looked at and in how many the text has been read, for as long as that goes on; a file that cannot be shown does not
-  count. The web app says so beside the results until all but one in a hundred are read. While nothing is found it always
-  does, and searches again as more is read. Album links never reach either. The web app searches from the header (`/` or
-  Ctrl+K) and shows the results in the grid and viewer, with each filter above them as a control of its own; the desktop
-  app sends its search to the server when signed in to one.
+  where it is from and split into what was found and what stands around it, and beside them the first keyword found.
+  When what photos show cannot be searched, the answer says why beside these photos; without any it is the error
+  `search_disabled` while an admin has turned smart search off, which also stops downloads and indexing,
+  `search_not_ready` until the model is in place or `search_unavailable` when it cannot run. `GET /api/search/progress`
+  tells how many photos and videos of a scope have been looked at and in how many the text has been read, for as long as
+  that goes on; a file that cannot be shown does not count. The web app says so beside the results until all but one in
+  a hundred are read. While nothing is found it always does, and searches again as more is read. Album links never reach
+  either. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer, with each
+  filter above them as a control of its own; the desktop app sends its search to the server when signed in to one.
 - **Text of a photo:** `GET /api/assets/{id}/text` answers with the lines and words at their place in the photo as edited,
   without the words the crop cut off, or in the untouched one with `original=true`, and marks the words `find` looks for as
   the search does. Only members of the library get it, `404` for everybody else. Album links and those an album is

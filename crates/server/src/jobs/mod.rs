@@ -29,6 +29,7 @@ mod duplicates;
 mod edit;
 mod expire_upload;
 pub mod faces;
+mod labels;
 mod places;
 mod preview;
 mod prune;
@@ -130,6 +131,8 @@ pub enum Job {
     FindClips,
     /// Find out what kind of photo the assets stored before the server did so on arrival are.
     FindTraits,
+    /// Read the stars and keywords of the assets stored before the server did so on arrival.
+    ReadLabels,
     /// Download the files of the search model that are missing or damaged.
     DownloadModels,
     /// Embed the thumbnails of the assets that have no embedding of the search model.
@@ -196,7 +199,7 @@ struct Empty {}
 const CATCHING_UP: [Job; 2] = [Job::SortContents, Job::ReadCodes];
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 12] = [
+const MAINTENANCE: [Job; 13] = [
     Job::Prune,
     Job::TidyImports,
     Job::PurgeTrash,
@@ -205,6 +208,7 @@ const MAINTENANCE: [Job; 12] = [
     Job::FindPlaces,
     Job::FindClips,
     Job::FindTraits,
+    Job::ReadLabels,
     Job::Embed,
     Job::FindFaces,
     Job::ReadTexts,
@@ -244,6 +248,7 @@ impl Job {
             Self::FindPlaces => "find_places",
             Self::FindClips => "find_clips",
             Self::FindTraits => "find_traits",
+            Self::ReadLabels => "read_labels",
             Self::DownloadModels => "download_models",
             Self::Embed => "embed",
             Self::SortContents => "sort_contents",
@@ -279,6 +284,7 @@ impl Job {
             | Self::FindPlaces
             | Self::FindClips
             | Self::FindTraits
+            | Self::ReadLabels
             | Self::DownloadModels
             | Self::Embed
             | Self::SortContents
@@ -315,6 +321,7 @@ impl Job {
             "find_places" => unit(Self::FindPlaces),
             "find_clips" => unit(Self::FindClips),
             "find_traits" => unit(Self::FindTraits),
+            "read_labels" => unit(Self::ReadLabels),
             "download_models" => unit(Self::DownloadModels),
             "embed" => unit(Self::Embed),
             "sort_contents" => unit(Self::SortContents),
@@ -458,6 +465,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::FindPlaces => places::run(&state).await,
         Job::FindClips => clips::run(&state).await,
         Job::FindTraits => traits::run(&state).await,
+        Job::ReadLabels => labels::run(&state).await,
         Job::DownloadModels => search::download(&state).await,
         Job::Embed => search::embed(&state).await,
         Job::SortContents => contents::sort(&state).await,
@@ -789,6 +797,7 @@ mod tests {
             | Job::FindPlaces
             | Job::FindClips
             | Job::FindTraits
+            | Job::ReadLabels
             | Job::DownloadModels
             | Job::Embed
             | Job::SortContents
@@ -820,6 +829,7 @@ mod tests {
             Job::FindPlaces,
             Job::FindClips,
             Job::FindTraits,
+            Job::ReadLabels,
             Job::DownloadModels,
             Job::Embed,
             Job::SortContents,

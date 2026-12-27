@@ -262,7 +262,9 @@ fn found_texts(
         rows.extend(lines.remove(&id).map(|lines| text::excerpt(words, FoundIn::Photo, &lines)).unwrap_or_default());
         rows.extend(first(FoundIn::Camera, &named.cameras));
         rows.truncate(ROWS);
-        (!rows.is_empty()).then_some(FoundText { asset_id: id, rows })
+        let keyword = named.keywords.iter().flat_map(|name| text::parts(words, &Line::rows(name))).next();
+        let keyword = keyword.unwrap_or_default();
+        (!rows.is_empty() || !keyword.is_empty()).then_some(FoundText { asset_id: id, rows, keyword })
     };
     Ok(assets.into_iter().filter_map(found).collect())
 }

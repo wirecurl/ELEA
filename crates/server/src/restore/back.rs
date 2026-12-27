@@ -198,11 +198,16 @@ fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
         photos_since: one("SELECT count(*) FROM back_since n JOIN main.assets a ON a.id = n.id \
              WHERE NOT n.deleted AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL")?,
         photos_changed: one("SELECT count(*) FROM snapshot.assets s JOIN main.assets a ON a.id = s.id \
-             WHERE s.trashed_at IS NULL AND a.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND \
+             WHERE s.trashed_at IS NULL AND a.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND (\
                (s.library_id, s.caption, s.favourite, s.archived, s.captured_local, s.captured_offset, s.latitude, \
                 s.longitude, s.display, (SELECT settings FROM snapshot.edits WHERE asset_id = s.id)) IS NOT \
                (a.library_id, a.caption, a.favourite, a.archived, a.captured_local, a.captured_offset, a.latitude, \
-                a.longitude, a.display, (SELECT settings FROM main.edits WHERE asset_id = a.id))")?,
+                a.longitude, a.display, (SELECT settings FROM main.edits WHERE asset_id = a.id)) \
+             OR (s.id NOT IN (SELECT asset_id FROM snapshot.asset_labels_pending) AND \
+               ((SELECT nullif(rating, 0) FROM snapshot.asset_ratings WHERE asset_id = s.id), \
+                (SELECT group_concat(key, char(10)) FROM snapshot.asset_keywords WHERE asset_id = s.id AND belongs = 1)) IS NOT \
+               ((SELECT nullif(rating, 0) FROM main.asset_ratings WHERE asset_id = a.id), \
+                (SELECT group_concat(key, char(10)) FROM main.asset_keywords WHERE asset_id = a.id AND belongs = 1))))")?,
         photos_trashed: one("SELECT (SELECT count(*) FROM snapshot.assets s JOIN main.assets a ON a.id = s.id \
                WHERE s.trashed_at IS NOT NULL AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL) \
              + (SELECT count(*) FROM back_since n JOIN main.assets a ON a.id = n.id \
@@ -303,6 +308,7 @@ pub(super) fn go(
         Job::RemoveFiles,
         Job::FindPlaces,
         Job::FindTraits,
+        Job::ReadLabels,
         Job::FindDuplicates,
         Job::Embed,
         Job::FindFaces,
@@ -504,7 +510,24 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
            AND asset_id NOT IN (SELECT asset_id FROM main.photo_texts)",
         [],
     )?;
+    labels(conn)?;
     traits(conn)
+}
+
+/// The stars and keywords. Files that came since say theirs anew, below what members say in the snapshot.
+fn labels(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "DELETE FROM main.asset_ratings WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.asset_keywords WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         INSERT INTO main.asset_labels_pending (asset_id) \
+           SELECT DISTINCT r.asset_id FROM main.resources r \
+             WHERE r.asset_id IN (SELECT id FROM snapshot.assets) \
+               AND r.id NOT IN (SELECT id FROM snapshot.resources) ON CONFLICT DO NOTHING;",
+    )?;
+    for table in ["asset_ratings", "asset_keywords", "asset_labels_pending"] {
+        copy(conn, table, "s.asset_id IN (SELECT id FROM main.assets)")?;
+    }
+    Ok(())
 }
 
 /// What the files of photos say they are, what members say they show, and what was found in them. What the present found

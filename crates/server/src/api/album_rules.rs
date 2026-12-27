@@ -6,7 +6,7 @@ use std::hash::Hash;
 use axum::extract::State;
 use elea_protocol::{
     ALBUM_RULE_VERSION, AlbumCriteria, AlbumPreview, AlbumPreviewRequest, AlbumRule, COLLECTION_RULE_VERSION,
-    CameraSummary, ErrorBody, RuleDates, RuleSpan, RuleTime, RuleYear, TimelineScope,
+    CameraSummary, ErrorBody, KeywordSummary, RuleDates, RuleSpan, RuleTime, RuleYear, TimelineScope,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -143,7 +143,7 @@ pub(super) async fn preview(
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
-pub(super) struct CamerasQuery {
+pub(super) struct ScopeQuery {
     scope: TimelineScope,
 }
 
@@ -153,7 +153,7 @@ pub(super) struct CamerasQuery {
     path = "/api/cameras",
     tag = "albums",
     security(("session" = []), ("device" = [])),
-    params(CamerasQuery),
+    params(ScopeQuery),
     responses(
         (status = OK, description = "The cameras of the assets in the libraries of the scope, outside the archive and the trash, the one with the most first", body = [CameraSummary]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
@@ -163,11 +163,34 @@ pub(super) struct CamerasQuery {
 pub(super) async fn cameras(
     State(state): State<AppState>,
     auth: Auth,
-    Query(query): Query<CamerasQuery>,
+    Query(query): Query<ScopeQuery>,
 ) -> Result<axum::Json<Vec<CameraSummary>>, Error> {
     let cameras =
         state.store().read(move |conn| Ok::<_, Error>(db::album_rules::cameras(conn, auth.user, query.scope)?)).await?;
     Ok(axum::Json(cameras))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "list_keywords",
+    path = "/api/keywords",
+    tag = "albums",
+    security(("session" = []), ("device" = [])),
+    params(ScopeQuery),
+    responses(
+        (status = OK, description = "The keywords of the assets in the libraries of the scope, outside the archive and the trash, the one with the most first", body = [KeywordSummary]),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn keywords(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<ScopeQuery>,
+) -> Result<axum::Json<Vec<KeywordSummary>>, Error> {
+    let keywords =
+        state.store().read(move |conn| Ok::<_, Error>(db::labels::keywords(conn, auth.user, query.scope)?)).await?;
+    Ok(axum::Json(keywords))
 }
 
 #[cfg(test)]

@@ -73,6 +73,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0042_collections"),
     migration!("0043_contents"),
     migration!("0044_pins"),
+    migration!("0045_labels"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -482,6 +483,75 @@ mod tests {
         assert_eq!((hits(&conn, "photo_words", "latte"), hits(&conn, "photo_words", "kase")), (1, 0));
         conn.execute("DELETE FROM photo_texts", []).expect("deleted");
         assert_eq!(hits(&conn, "photo_words", "latte"), 0);
+    }
+
+    #[test]
+    fn keywords_are_found_and_go_on_the_way_down_with_the_rules_that_name_them() {
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_labels")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            r#"INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq)
+                 VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1);
+               INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1);
+               INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq, caption)
+                 VALUES ('a', 'l', 'u', 'image', 1, 0, 2, 'Käse'), ('b', 'l', 'u', 'image', 1, 0, 3, NULL);
+               INSERT INTO albums (id, user_id, name, created_at, seq, rule) VALUES
+                 ('s', 'u', 'Before', 0, 4, '{"version":2,"scope":"all","albums":[],"collection":"selfies"}');"#,
+        )
+        .expect("a library");
+        // How the index splits its entries is up to its history.
+        let kept = |conn: &Connection| -> Vec<_> {
+            rows(conn, after - 1).into_iter().filter(|(table, _)| !table.starts_with("search_index_")).collect()
+        };
+        let before = kept(&conn);
+        let hits = |conn: &Connection, word: &str| -> i64 {
+            let sql = "SELECT count(*) FROM search_index WHERE search_index MATCH ?1";
+            conn.query_row(sql, [word], |row| row.get(0)).expect("hits")
+        };
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        let pending = "SELECT group_concat(asset_id ORDER BY asset_id) FROM asset_labels_pending";
+        assert_eq!(conn.query_row(pending, [], |row| row.get::<_, String>(0)).expect("the pending ones"), "a,b");
+        for sql in [
+            "INSERT INTO asset_ratings (asset_id, rating, chosen) VALUES ('a', 0, 0)",
+            "INSERT INTO asset_ratings (asset_id, rating, chosen) VALUES ('a', 6, 1)",
+        ] {
+            assert!(conn.execute(sql, []).is_err(), "{sql}");
+        }
+        conn.execute_batch(
+            r#"INSERT INTO asset_ratings (asset_id, rating, chosen) VALUES ('a', 5, 0);
+               INSERT INTO asset_keywords (asset_id, key, name, belongs)
+                 VALUES ('a', 'zoo', 'Zoo', 1), ('b', 'see', 'See', 1), ('b', 'zoo', 'Zoo', 0);
+               INSERT INTO albums (id, user_id, name, created_at, seq, rule) VALUES
+                 ('t', 'u', 'Stars', 0, 4, '{"version":3,"scope":"all","albums":[],"rating":4,"keywords":["Zoo"]}'),
+                 ('v', 'u', 'Both', 0, 4,
+                   '{"version":3,"scope":"all","albums":["x"],"collection":"selfies","keywords":["Zoo"]}');"#,
+        )
+        .expect("labels");
+        for (word, count) in [("kase", 1), ("zoo", 1), ("see", 1)] {
+            assert_eq!(hits(&conn, word), count, "{word}");
+        }
+        conn.execute("DELETE FROM asset_keywords WHERE asset_id = 'b'", []).expect("deleted");
+        assert_eq!(hits(&conn, "see"), 0);
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        for (word, count) in [("kase", 1), ("zoo", 0)] {
+            assert_eq!(hits(&conn, word), count, "{word}");
+        }
+        let rules = "SELECT group_concat(rule, ' ' ORDER BY id) FROM albums WHERE id IN ('t', 'v')";
+        let nobodys = r#""albums":["00000000-0000-0000-0000-000000000000"]"#;
+        assert_eq!(
+            conn.query_row(rules, [], |row| row.get::<_, String>(0)).expect("rules"),
+            format!(
+                r#"{{"version":1,"scope":"all",{nobodys}}} {{"version":2,"scope":"all",{nobodys},"collection":"selfies"}}"#
+            ),
+            "a server from before shows nothing in them rather than too much"
+        );
+        conn.execute("DELETE FROM albums WHERE id IN ('t', 'v')", []).expect("deleted");
+        assert_eq!(kept(&conn), before);
+        conn.execute_batch("INSERT INTO search_index (search_index, rank) VALUES ('integrity-check', 1)")
+            .expect("sound");
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
     }
 
     #[test]
