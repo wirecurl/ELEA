@@ -238,29 +238,31 @@ fn similar(conn: &Connection, own: &Candidate, library: Uuid, nearby: &[Uuid], n
     Ok(())
 }
 
+/// The pairs of a personal asset, with its library, and an asset of the shared library that holds its primary file which
+/// `?1` is one of. CROSS JOIN keeps SQLite to this order: file, its other uses, their assets. Left to choose, it goes
+/// through a whole library for each asset.
+const PERSONAL_COPIES: &str = concat!(
+    "SELECT u.id, u.library_id, s.id FROM assets u CROSS JOIN resources p ON p.id = u.primary_resource_id \
+     CROSS JOIN resources r ON r.blob_sha256 = p.blob_sha256 CROSS JOIN assets s ON s.id = r.asset_id \
+     JOIN libraries pl ON pl.id = u.library_id AND pl.kind = 'personal' \
+     JOIN libraries sl ON sl.id = s.library_id AND sl.kind = 'shared' ",
+    in_library_of!("sl.id", "pl.owner_id"),
+    " WHERE u.id = ?1 AND u.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND s.trashed_at IS NULL \
+     UNION \
+     SELECT u.id, u.library_id, s.id FROM assets s CROSS JOIN resources r ON r.asset_id = s.id \
+     CROSS JOIN resources p ON p.blob_sha256 = r.blob_sha256 \
+     CROSS JOIN assets u ON u.id = p.asset_id AND u.primary_resource_id = p.id \
+     JOIN libraries pl ON pl.id = u.library_id AND pl.kind = 'personal' \
+     JOIN libraries sl ON sl.id = s.library_id AND sl.kind = 'shared' ",
+    in_library_of!("sl.id", "pl.owner_id"),
+    " WHERE s.id = ?1 AND s.primary_resource_id IS NOT NULL AND s.trashed_at IS NULL AND u.trashed_at IS NULL \
+     ORDER BY 1, 3",
+);
+
 /// Suggests removing the personal copies the asset is part of: as a personal asset whose primary file the shared
 /// library holds, or as an asset of the shared library holding the primary file of a member's personal asset.
 fn personal_copies(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
-    let mut statement = conn.prepare(concat!(
-        "SELECT u.id, u.library_id, s.id FROM assets u \
-         JOIN resources p ON p.id = u.primary_resource_id \
-         JOIN libraries pl ON pl.id = u.library_id AND pl.kind = 'personal' \
-         JOIN libraries sl ON sl.kind = 'shared' ",
-        in_library_of!("sl.id", "pl.owner_id"),
-        " JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
-         JOIN assets s ON s.id = r.asset_id AND s.library_id = sl.id \
-         WHERE u.id = ?1 AND u.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND s.trashed_at IS NULL \
-         UNION \
-         SELECT u.id, u.library_id, s.id FROM assets s \
-         JOIN libraries sl ON sl.id = s.library_id AND sl.kind = 'shared' \
-         JOIN resources r ON r.asset_id = s.id \
-         JOIN resources p ON p.blob_sha256 = r.blob_sha256 \
-         JOIN assets u ON u.id = p.asset_id AND u.primary_resource_id = p.id \
-         JOIN libraries pl ON pl.id = u.library_id AND pl.kind = 'personal' ",
-        in_library_of!("sl.id", "pl.owner_id"),
-        " WHERE s.id = ?1 AND s.primary_resource_id IS NOT NULL AND s.trashed_at IS NULL AND u.trashed_at IS NULL \
-         ORDER BY 1, 3",
-    ))?;
+    let mut statement = conn.prepare(PERSONAL_COPIES)?;
     let pairs: Vec<(Uuid, Uuid, Uuid)> = statement
         .query_map([asset.to_string()], |row| Ok((uuid(row, 0)?, uuid(row, 1)?, uuid(row, 2)?)))?
         .collect::<Result<_, _>>()?;
@@ -779,4 +781,23 @@ fn resolve(conn: &Connection, user: Uuid, group: Uuid, status: &str, now: i64) -
         (status, user.to_string(), now, group.to_string()),
     )?;
     touch(conn, group)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PERSONAL_COPIES;
+    use crate::testing::TestApp;
+
+    #[tokio::test]
+    async fn looks_up_personal_copies_by_their_file_and_never_goes_through_a_library() {
+        let plan = TestApp::new().query_plan(PERSONAL_COPIES.to_owned()).await;
+
+        let of = |table: &str| plan.iter().filter(|step| step.starts_with(table)).collect::<Vec<_>>();
+        let by_id = |table: &str| format!("SEARCH {table} USING INDEX sqlite_autoindex_assets_1 (id=?)");
+        assert_eq!(of("SEARCH u "), [&by_id("u"), &by_id("u")], "{plan:#?}");
+        assert_eq!(of("SEARCH s "), [&by_id("s"), &by_id("s")], "{plan:#?}");
+        let by_file = |table: &str| format!("SEARCH {table} USING INDEX resources_blob (blob_sha256=?)");
+        assert!(plan.contains(&by_file("r")) && plan.contains(&by_file("p")), "{plan:#?}");
+        assert!(plan.iter().all(|step| !step.starts_with("SCAN")), "{plan:#?}");
+    }
 }
