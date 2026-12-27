@@ -30,8 +30,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -56,6 +54,7 @@ import elea.android.ui.photos.Pill
 import elea.android.ui.photos.Placeholders
 import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.viewer.BackCloses
+import elea.android.ui.photos.viewer.Follows
 import elea.android.ui.photos.viewer.Frame
 import elea.android.ui.photos.viewer.Note
 import elea.android.ui.photos.viewer.PhotoPager
@@ -98,18 +97,8 @@ internal fun GuestViewer(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val pager = rememberPagerState(index) { timeline.size }
-    val turned by rememberUpdatedState(onTurn)
     SideEffect { state.aspect = timeline.ratio(index) }
-    LaunchedEffect(pager, timeline) {
-        state.indexIn(timeline)?.let { if (it != pager.currentPage) pager.requestScrollToPage(it) }
-        snapshotFlow { pager.currentPage }.collect { page ->
-            if (page >= timeline.size) return@collect
-            val key = timeline.key(page)
-            if (key == state.entry) return@collect state.follow(timeline, key, key)
-            state.turnTo(timeline, page)
-            turned(page)
-        }
-    }
+    Follows(state, timeline, pager, onTurn)
     BackCloses(state)
 
     val stand = { page: Int -> desk.images.arrivals.let { _ -> desk.images[timeline.key(page)] } }

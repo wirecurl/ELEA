@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import elea.android.ui.photos.viewer.Frame
+import elea.android.ui.photos.viewer.LibraryVideo
 import elea.android.ui.photos.viewer.LivePhoto
 import elea.android.ui.photos.viewer.LiveSurface
 import elea.android.ui.photos.viewer.Playback
@@ -57,10 +58,10 @@ internal fun SlideLayer(
         if (isShown) show.covered()
     }
 
-    val video = if (timeline.isVideo(index)) rememberPlayback(library, slide.key) else null
+    val video = if (timeline.isVideo(index)) rememberPlayback(LibraryVideo(library, slide.key)) else null
     val live =
         if (timeline.isLive(index) && ValueAnimator.areAnimatorsEnabled()) retain(slide.key) { LivePhoto() } else null
-    val motion = live?.let { rememberPlayback(library, slide.key, it) }
+    val motion = live?.let { rememberPlayback(LibraryVideo(library, slide.key), it) }
     val isPlayable = video?.phase == Playback.Phase.READY
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     if (video != null) LaunchedEffect(video, show.isMuted) { video.mute(show.isMuted) }

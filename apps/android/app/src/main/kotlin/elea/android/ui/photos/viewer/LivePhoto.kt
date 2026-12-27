@@ -56,12 +56,11 @@ internal class LivePhoto : Holdable {
 /** The player of [live], which begins anew each time that is to play; null as long as it never was. */
 @Composable
 internal fun rememberPlayback(
-    library: Library,
-    key: Long,
+    source: VideoSource,
     live: LivePhoto,
 ): Playback? {
     if (!live.isAwake) return null
-    val playback = rememberPlayback(library, key, isMotion = true)
+    val playback = rememberPlayback(source, isMotion = true)
     LaunchedEffect(playback, live.plays) {
         if (!live.plays) return@LaunchedEffect playback.pause()
         playback.replay()

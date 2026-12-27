@@ -147,8 +147,8 @@ internal fun Viewer(
     SideEffect { state.compare(look?.original) }
     val playback =
         when {
-            live != null -> rememberPlayback(library, key, live)
-            plays -> rememberPlayback(library, key, original = state.playsOriginal(key))
+            live != null -> rememberPlayback(LibraryVideo(library, key), live)
+            plays -> rememberPlayback(LibraryVideo(library, key), original = state.playsOriginal(key))
             else -> null
         }
     if (live == null && playback != null) LaunchedEffect(playback, playback.phase) { playback.lookForOriginal() }

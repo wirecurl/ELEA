@@ -58,8 +58,7 @@ import kotlin.time.Duration
 @OptIn(UnstableApi::class)
 internal class Playback(
     context: Context,
-    private val library: Library,
-    private val key: Long,
+    private val source: VideoSource,
     isMotion: Boolean = false,
     original: Boolean = false,
 ) : RetainObserver {
@@ -116,7 +115,7 @@ internal class Playback(
     private var codecs = phoneCodecs()
 
     private val files = DefaultDataSource.Factory(context)
-    private val server = OkHttpDataSource.Factory(library.calls)
+    private val server = OkHttpDataSource.Factory(source.calls)
 
     private val player =
         ExoPlayer
@@ -192,7 +191,7 @@ internal class Playback(
     /** Finds out whether there is an original to choose, once the light version plays. */
     suspend fun lookForOriginal() {
         if (phase != Phase.READY || offersOriginal || originalFails) return
-        offersOriginal = video?.let { library.standsInForOriginal(it) } == true
+        offersOriginal = video?.let { source.standsInForOriginal(it) } == true
     }
 
     /** Goes on from the same place in the original or the light version. */
@@ -206,7 +205,7 @@ internal class Playback(
     suspend fun load() {
         // Another version of the video begins below the last picture of the one before.
         if (!isVisible) phase = Phase.LOADING
-        val own = if (ownFails) null else library.phone.video(key)
+        val own = if (ownFails) null else source.own()
         playsOwn = own != null
         val media =
             if (own != null) {
@@ -215,7 +214,7 @@ internal class Playback(
                     MediaItem.fromUri(MediaStoreIndex.uriOf(own.media, own.kind)),
                 )
             } else {
-                val served = library.video(key, codecs, playsOriginal)
+                val served = source.served(codecs, playsOriginal)
                 video = served
                 served?.let {
                     val source = DataSource.Factory { ServedVideo(server.createDataSource(), it) { prepares() } }
@@ -423,17 +422,16 @@ internal fun AndroidExternalSurfaceScope.playsOn(playback: Playback) =
         surface.onDestroyed { playback.hide(this) }
     }
 
-/** Plays the video of the asset [key] for as long as it is part of the interface, also while the phone is turned. */
+/** Plays the video of [source] for as long as it is part of the interface, also while the phone is turned. */
 @Composable
 internal fun rememberPlayback(
-    library: Library,
-    key: Long,
+    source: VideoSource,
     isMotion: Boolean = false,
     original: Boolean = false,
 ): Playback {
     val context = LocalContext.current.applicationContext
     val activity = LocalActivity.current
-    val playback = retain(library, key) { Playback(context, library, key, isMotion, original) }
+    val playback = retain(source) { Playback(context, source, isMotion, original) }
     LaunchedEffect(playback, playback.tries) { playback.load() }
     if (!isMotion) LaunchedEffect(playback) { playback.follow() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) playback.pause() }
