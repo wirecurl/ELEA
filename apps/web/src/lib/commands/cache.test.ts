@@ -15,6 +15,7 @@ const month = (view: string, place: number | null = null) => [
   null,
   null,
   null,
+  null,
   'month',
   '2024-06',
 ]
@@ -26,7 +27,10 @@ function seeded() {
   queryClient.setQueryData(month('favourites'), [entry('a', '2024-06', 3, { favourite: true })])
   queryClient.setQueryData(month('archive'), [entry('c', '2024-06', 1)])
   queryClient.setQueryData(month('library', 7), [entry('a', '2024-06', 3)])
-  queryClient.setQueryData(['timeline', 'library', 'all', null, null, null, null, 'buckets'], [bucket('2024-06', 2)])
+  queryClient.setQueryData(
+    ['timeline', 'library', 'all', null, null, null, null, null, 'buckets'],
+    [bucket('2024-06', 2)],
+  )
   queryClient.setQueryData(['assets', 'a'], detail(entry('a', '2024-06', 3, { favourite: true })))
   return queryClient
 }

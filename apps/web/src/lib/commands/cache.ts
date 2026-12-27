@@ -64,7 +64,7 @@ const queriesOf = (ids: ReadonlySet<unknown>): QueryFilters => ({
 
 type MonthKey = [...ReturnType<typeof timelineKey>, 'month', string, number]
 
-const isMonthKey = (key: QueryKey): key is MonthKey => key[0] === 'timeline' && key[7] === 'month'
+const isMonthKey = (key: QueryKey): key is MonthKey => key[0] === 'timeline' && key[8] === 'month'
 
 async function applyToPins(queryClient: QueryClient, command: PinCommand): Promise<Rollback> {
   const { queryKey } = pinsQuery

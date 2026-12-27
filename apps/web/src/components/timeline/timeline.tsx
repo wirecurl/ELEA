@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArchiveIcon, GalleryVerticalEndIcon, HeartIcon, ImagesIcon, MapPinIcon, UserIcon } from 'lucide-react'
+import {
+  ArchiveIcon,
+  GalleryVerticalEndIcon,
+  HeartIcon,
+  ImagesIcon,
+  LuggageIcon,
+  MapPinIcon,
+  UserIcon,
+} from 'lucide-react'
 
 import { useRecognition } from '@/components/collections/use-recognition'
 import { HeaderActions } from '@/components/header-actions'
@@ -39,7 +47,7 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
       <>
         {memories.data && memories.data.memories.length > 0 && <MemoriesStrip {...memories.data} scope={of.scope} />}
         <TimelineGrid
-          key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}:${of.collection ?? ''}:${of.order ?? ''}`}
+          key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}:${of.collection ?? ''}:${of.trip ?? ''}:${of.order ?? ''}`}
           of={of}
           buckets={buckets.data}
           sharedLibraryId={bothLibraries ? sharedLibraryId : undefined}
@@ -61,7 +69,7 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   )
 }
 
-function EmptyTimeline({ of: { view, scope, place, person, collection } }: { of: TimelineOf }) {
+function EmptyTimeline({ of: { view, scope, place, person, collection, trip } }: { of: TimelineOf }) {
   if (person !== undefined) {
     return <PagePlaceholder icon={UserIcon} title={m.person_empty_title()} description={m.person_empty_description()} />
   }
@@ -69,6 +77,9 @@ function EmptyTimeline({ of: { view, scope, place, person, collection } }: { of:
     return <PagePlaceholder icon={MapPinIcon} title={m.place_empty_title()} description={m.place_empty_description()} />
   }
   if (collection !== undefined) return <EmptyCollection collection={collection} scope={scope} />
+  if (trip !== undefined) {
+    return <PagePlaceholder icon={LuggageIcon} title={m.trip_empty_title()} description={m.trip_empty_description()} />
+  }
   if (view === 'favourites') {
     return (
       <PagePlaceholder

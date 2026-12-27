@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
-import { GalleryVerticalEndIcon } from 'lucide-react'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { ChevronRightIcon, GalleryVerticalEndIcon } from 'lucide-react'
 
 import { COVER_GRID, CoverCard } from '@/components/cover-card'
 import { HeaderActions } from '@/components/header-actions'
@@ -10,13 +10,14 @@ import { PagePlaceholder } from '@/components/page-placeholder'
 import { usePinEntries } from '@/components/pins/use-pin-entries'
 import { usePinned } from '@/components/pins/use-pinned'
 import { Thumbnail } from '@/components/timeline/thumbnail'
+import { TripCard } from '@/components/trips/trip-card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { collectionProgressQuery, collectionsQuery } from '@/lib/api/endpoints'
+import { collectionProgressQuery, collectionsQuery, tripsQuery } from '@/lib/api/endpoints'
 import { collectionName, inGroups } from '@/lib/collections'
 import { formatCount } from '@/lib/format'
 import { isUnfinished, recognitionNotes } from '@/lib/recognition'
 import { keepScope } from '@/lib/library-scope'
-import { validatePhotosSearch } from '@/lib/timeline/views'
+import { searchOf, validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/collections/')({
@@ -26,13 +27,18 @@ export const Route = createFileRoute('/_app/collections/')({
   component: Collections,
 })
 
+/** Two full rows or one, by how wide the page is. */
+const LATEST_TRIPS = 6
+
 function Collections() {
   const scope = Route.useSearch({ select: (search) => search.scope ?? 'all' })
   const collections = useQuery(collectionsQuery(scope))
+  const trips = useQuery(tripsQuery(scope))
   const recognition = useQuery(collectionProgressQuery(scope))
   const pinned = usePinned(scope)
   const pinEntries = usePinEntries()
   const progress = recognition.data
+  const latestTrips = trips.data?.filter((trip) => !trip.hidden).slice(0, LATEST_TRIPS) ?? []
   const groups = inGroups(collections.data ?? [], {
     unfinished: progress !== undefined && [progress.contents, progress.qrCodes].some(isUnfinished),
   })
@@ -40,7 +46,12 @@ function Collections() {
   let content
   if (collections.isError) {
     content = <LoadError error={collections.error} onRetry={() => void collections.refetch()} />
-  } else if (collections.isPending || pinned.pending || (collections.data.length === 0 && recognition.isPending)) {
+  } else if (
+    collections.isPending ||
+    pinned.pending ||
+    trips.isPending ||
+    (collections.data.length === 0 && recognition.isPending)
+  ) {
     content = (
       <div role="status" aria-label={m.ui_loading()} className={COVER_GRID}>
         {[0, 1, 2, 3].map((index) => (
@@ -100,6 +111,29 @@ function Collections() {
               <CoverCard key={key} {...card} />
             ))}
           </ul>
+        </section>
+      )}
+      {!pinned.pending && trips.data && trips.data.length > 0 && (
+        <section aria-label={m.trips()} className="flex flex-col gap-3">
+          <h2 className="text-headline">
+            <Link
+              to="/collections/trips"
+              search={searchOf(scope)}
+              className="inline-flex items-center gap-1 rounded-md outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+            >
+              {m.trips()}
+              <ChevronRightIcon aria-hidden className="size-5 text-muted-foreground" />
+            </Link>
+          </h2>
+          {latestTrips.length > 0 ? (
+            <ul className={COVER_GRID}>
+              {latestTrips.map((trip) => (
+                <TripCard key={trip.id} trip={trip} scope={scope} />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">{m.trips_all_hidden()}</p>
+          )}
         </section>
       )}
       {content}

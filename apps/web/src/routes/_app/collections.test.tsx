@@ -54,6 +54,7 @@ function collectionsApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     ...shellApi(),
     'GET /api/collections?scope=all': () =>
       json(200, [summary('recentlyAdded', 1), summary('takenByMe', 3), summary('selfies', 2, 'b')]),
+    'GET /api/trips': () => json(200, []),
     ...progressOf({}),
     'GET /api/collections/progress?scope=shared': () => json(200, recognised),
     'GET /api/collections/progress?scope=personal': () => json(200, recognised),

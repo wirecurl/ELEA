@@ -391,16 +391,17 @@ export const replaceContributionRules = (body: ContributionRules) =>
   request('put', '/api/me/contribution-rules', { body })
 
 /** The start of the query keys of a timeline. */
-export const timelineKey = ({ view, scope, place, person, order, collection }: TimelineOf) =>
-  ['timeline', view, scope, place ?? null, person ?? null, order ?? null, collection ?? null] as const
+export const timelineKey = ({ view, scope, place, person, order, collection, trip }: TimelineOf) =>
+  ['timeline', view, scope, place ?? null, person ?? null, order ?? null, collection ?? null, trip ?? null] as const
 
 /** The library view is the server's default and goes unnamed. */
-const timelineParams = ({ view, scope, place, person, collection }: TimelineOf) => ({
+const timelineParams = ({ view, scope, place, person, collection, trip }: TimelineOf) => ({
   scope,
   view: view === 'library' ? undefined : view,
   place,
   person,
   collection,
+  trip,
 })
 
 export const timelineBucketsQuery = (timeline: TimelineOf) =>
@@ -471,6 +472,13 @@ export const collectionsQuery = (scope: TimelineScope) =>
   queryOptions({
     queryKey: ['timeline', 'collections', scope],
     queryFn: ({ signal }) => request('get', '/api/collections', { query: { scope }, signal }),
+  })
+
+/** The user's trips with something in the library view of the scope, hidden ones too, the latest first. */
+export const tripsQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['timeline', 'trips', scope],
+    queryFn: ({ signal }) => request('get', '/api/trips', { query: { scope }, signal }),
   })
 
 /** What the user pinned to the top of their collections. */

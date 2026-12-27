@@ -23,6 +23,7 @@ import {
   placesQuery,
   timelineBucketsQuery,
   timelinePartQuery,
+  tripsQuery,
 } from '@/lib/api/endpoints'
 import type { Command, Pin, TimelineScope } from '@/lib/api/schema.gen'
 import { collectionName } from '@/lib/collections'
@@ -31,6 +32,7 @@ import type { ActionEntry, EntryGroups } from '@/lib/entries'
 import { formatCity, formatCount } from '@/lib/format'
 import { personName, photoCount } from '@/lib/people'
 import { pinKey } from '@/lib/pins'
+import { tripDays, tripName } from '@/lib/trips'
 import { m } from '@/paraglide/messages'
 
 import { tellUnpinned, unpinEntry } from './use-pin-entries'
@@ -71,6 +73,7 @@ export function usePinned(scope: TimelineScope): {
   const albums = useQuery({ ...albumsQuery, enabled: has('album') })
   const people = useQuery({ ...peopleQuery(scope), enabled: has('person') })
   const places = useQuery({ ...placesQuery(scope), enabled: has('place', 'places') })
+  const trips = useQuery({ ...tripsQuery(scope), enabled: has('trip') })
   const favourites = useQuery({ ...timelineBucketsQuery({ view: 'favourites', scope }), enabled: has('favourites') })
   const newestMonth = has('favourites') ? favourites.data?.[0]?.month : undefined
   const newestPart = timelinePartQuery({ view: 'favourites', scope }, { month: newestMonth ?? '', index: 0 })
@@ -129,8 +132,16 @@ export function usePinned(scope: TimelineScope): {
           detail: photoCount(person),
         }
       }
-      case 'trip':
-        return undefined
+      case 'trip': {
+        const trip = trips.data?.find(({ id }) => id === pin.tripId)
+        if (!trip || trip.hidden) return undefined
+        return {
+          link: { to: '/collections/trips/$tripId', params: { tripId: trip.id } },
+          picture: <Thumbnail id={trip.coverAssetId} version={trip.coverThumbhash} lazy />,
+          name: tripName(trip),
+          detail: tripDays(trip),
+        }
+      }
       case 'place': {
         const summary = places.data?.find(({ place }) => place.id === pin.placeId)
         return (
@@ -165,7 +176,8 @@ export function usePinned(scope: TimelineScope): {
     run: () => act(pin, { type: 'movePin', pin, before }),
   })
   return {
-    pending: pins.isPending || [collections, albums, people, places, favourites, newest].some((list) => list.isLoading),
+    pending:
+      pins.isPending || [collections, albums, people, places, trips, favourites, newest].some((list) => list.isLoading),
     list,
     cards: seen.map(({ pin, card }, index) => ({
       ...card,

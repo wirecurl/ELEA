@@ -462,13 +462,13 @@ export function TimelineGrid({
   )
   const selected = useMemo(() => actionAssets(picked), [actionAssets, picked])
 
-  const { view, scope, place: atPlace, person, collection } = of
+  const { view, scope, place: atPlace, person, collection, trip } = of
   const hrefOf = useMemo(() => {
     const placeholder = '__asset__'
-    const shown = { view, scope, place: atPlace, person, collection }
+    const shown = { view, scope, place: atPlace, person, collection, trip }
     const { href } = router.buildLocation(timelineAssetLink(shown, placeholder))
     return (id: string) => href.replace(placeholder, encodeURIComponent(id))
-  }, [router, view, scope, atPlace, person, collection])
+  }, [router, view, scope, atPlace, person, collection, trip])
   const place = { timeline: of }
   const open = (id: string) => void navigate(tileLink(place, id))
   const persons = usePersonPhotos(of)
