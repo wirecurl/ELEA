@@ -1757,9 +1757,10 @@ Choices made when building stage 1, with the reason for each.
   person who added an entry is a column of it, so leaving, disabling and moving need no bookkeeping.
 - **Smart albums:** `albums.rule` holds the criteria as JSON, and `db/album_rules.rs` turns them into a view of the
   timeline each time, with the owner's eyes; no list of matches is stored that could go stale. `person_successors`
-  records whom a merged person became. The counts and covers of the list of albums are kept in memory until the server's
-  sequence number or the day changes. Any change to the owner's photos wakes the members of a smart album, one to
-  people only when the rule names some: that tells them when, not what.
+  records whom a merged person became. `db/album_counts.rs` counts all albums of a list at once, the smart ones of an
+  owner in one pass through their libraries, and keeps counts and covers in memory until the server's sequence number or
+  the day changes. Any change to the owner's photos wakes the members of a smart album, one to people only when the rule
+  names some: that tells them when, not what.
 - **Purging** an asset, from the trash when its time is up or deleted for good, deletes its rows
   (resources, keys, album entries, what an import applied) and records its tombstone in one
   transaction, and queues its derived files and every original no resource needs any more. A job

@@ -12,16 +12,26 @@ use rusqlite::Connection;
 #[derive(Debug)]
 pub struct Counted<Question, Answer>(Mutex<Kept<Question, Answer>>);
 
+/// The sequence number of the latest change and the day something was counted at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct At(i64, Date);
+
+impl At {
+    /// Where the server stands on `today`, in the snapshot that is counted.
+    pub fn on(conn: &Connection, today: Date) -> rusqlite::Result<Self> {
+        Ok(Self(super::current_seq(conn)?, today))
+    }
+}
+
 #[derive(Debug)]
 struct Kept<Question, Answer> {
-    /// The sequence number of the latest change and the day it was counted at.
-    at: (i64, Date),
+    at: At,
     answers: HashMap<Question, Answer>,
 }
 
 impl<Question, Answer> Default for Counted<Question, Answer> {
     fn default() -> Self {
-        Self(Mutex::new(Kept { at: (0, Date::default()), answers: HashMap::new() }))
+        Self(Mutex::new(Kept { at: At(0, Date::default()), answers: HashMap::new() }))
     }
 }
 
@@ -34,20 +44,25 @@ impl<Question: Eq + Hash, Answer: Clone> Counted<Question, Answer> {
         question: Question,
         count: impl FnOnce() -> rusqlite::Result<Answer>,
     ) -> rusqlite::Result<Answer> {
-        let at = (super::current_seq(conn)?, today);
-        let known = {
-            let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            (kept.at == at).then(|| kept.answers.get(&question).cloned()).flatten()
-        };
-        if let Some(known) = known {
+        let at = At::on(conn, today)?;
+        if let Some(known) = self.known(at, &question) {
             return Ok(known);
         }
         let answer = count()?;
+        self.keep(at, [(question, answer.clone())]);
+        Ok(answer)
+    }
+
+    pub(super) fn known(&self, at: At, question: &Question) -> Option<Answer> {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        (kept.at == at).then(|| kept.answers.get(question).cloned()).flatten()
+    }
+
+    pub(super) fn keep(&self, at: At, answers: impl IntoIterator<Item = (Question, Answer)>) {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if kept.at != at {
             *kept = Kept { at, answers: HashMap::new() };
         }
-        kept.answers.insert(question, answer.clone());
-        Ok(answer)
+        kept.answers.extend(answers);
     }
 }

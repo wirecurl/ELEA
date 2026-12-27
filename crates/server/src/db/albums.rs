@@ -13,13 +13,14 @@ use uuid::Uuid;
 
 use super::album_access::{
     self, ALBUMS, BELONGS, DOWNLOADABLE, IN_LIBRARY, PICTURE_COLUMNS, Source, album_role, edited_thumbhash, picture,
-    picture_columns, selection, shown, source,
+    picture_columns, source,
 };
-use super::album_rules::{Counts, Summary};
+use super::album_counts::{self, Counts, Smart, Summary};
+use super::album_rules::{self, Selection};
 use super::assets::{SUMMARY, SUMMARY_COLUMNS, optional_uuid};
 use super::edits;
 use super::sight::in_library_of;
-use super::timeline::{PLACED, local};
+use super::timeline::local_time;
 use super::{next_seq, time, uuid};
 use crate::error::Error;
 
@@ -384,22 +385,27 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
             Ok((album, optional_uuid(row, 8)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut added_last =
-        tx.prepare(&format!("SELECT a.id FROM {} ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1", shown("?2")))?;
-    let mut summary = tx.prepare(&format!("SELECT count(*), max({PLACED}) FROM {}", shown("?2")))?;
+    let today = album_rules::today();
+    let mut smart = Vec::new();
+    for (album, _) in albums.iter_mut().filter(|(album, _)| album.smart) {
+        let Some(rule) = album_rules::rule(&tx, album.id)? else { continue };
+        let selection = Selection::of(&tx, album.owner.id, rule)?;
+        // That its criteria name something gone is the owner's to know.
+        album.criteria_gone = album.role == AlbumRole::Owner && selection.gone != RuleGone::default();
+        smart.push(Smart { album: album.id, owner: album.owner.id, selection });
+    }
+    let smart = album_counts::smart(&tx, user, &smart, today, counts)?;
+    let by_hand = album_counts::by_hand(&tx, user, today, counts)?;
     let mut cover = tx.prepare(&format!(
         "SELECT {IN_LIBRARY}, iif({IN_LIBRARY}, {own}, {shared}) FROM assets a WHERE a.id = ?2",
         own = edits::shown!("thumbhash"),
         shared = edited_thumbhash!(),
     ))?;
     for (album, chosen) in &mut albums {
-        let automatic = if album.smart {
-            fill(&tx, user, album, counts)?
-        } else {
-            (album.asset_count, album.newest_local) =
-                summary.query_row((&id, album.id.to_string()), |row| Ok((row.get(0)?, local(row, 1)?)))?;
-            added_last.query_row((&id, album.id.to_string()), |row| uuid(row, 0)).optional()?
-        };
+        let summaries = if album.smart { &smart } else { &*by_hand };
+        let Summary { count, newest, cover: automatic } = summaries.get(&album.id).copied().unwrap_or_default();
+        album.asset_count = count;
+        album.newest_local = newest.map(local_time).transpose()?;
         let chosen = match *chosen {
             Some(chosen) if album_access::shows(&tx, user, album.id, chosen)? => Some(chosen),
             _ => None,
@@ -414,19 +420,6 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
         }
     }
     Ok(albums.into_iter().map(|(album, _)| album).collect())
-}
-
-/// Counts what a smart album shows `user` and says whether its criteria name something gone, which is the owner's to
-/// know. Returns the asset to show for it.
-fn fill(conn: &Connection, user: Uuid, album: &mut Album, counts: &Counts) -> rusqlite::Result<Option<Uuid>> {
-    let Some(selection) = selection(conn, album.id)? else {
-        return Ok(None);
-    };
-    let Summary { count, newest, newest_local } = selection.summary(conn, album.id, user, counts)?;
-    album.asset_count = count;
-    album.newest_local = newest_local;
-    album.criteria_gone = album.role == AlbumRole::Owner && selection.gone != RuleGone::default();
-    Ok(newest)
 }
 
 /// The names of the user's albums and those shared with them that hold each of `assets`, which are in libraries of

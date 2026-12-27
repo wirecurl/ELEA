@@ -15,7 +15,7 @@ use crate::auth::throttle::Throttle;
 use crate::codes::CodeReader;
 use crate::config::Config;
 use crate::db;
-use crate::db::album_rules::Counts;
+use crate::db::album_counts::Counts;
 use crate::db::collections;
 use crate::db::trips;
 use crate::derived::{Derived, Probes};
@@ -285,7 +285,7 @@ impl AppState {
         &self.inner.downloads
     }
 
-    /// What the smart albums show as last counted.
+    /// What the albums show as last counted.
     pub(crate) fn album_counts(&self) -> &Counts {
         &self.inner.album_counts
     }

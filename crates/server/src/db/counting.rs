@@ -15,6 +15,9 @@ use super::sight::{Libraries, seen_in};
 /// Some of the lists, each a bit.
 pub(super) type Set = u64;
 
+/// How many lists there are in one pass.
+pub(super) const AT_ONCE: usize = 64;
+
 /// An asset outside the archive and the trash.
 pub(super) struct Entry {
     pub id: Uuid,

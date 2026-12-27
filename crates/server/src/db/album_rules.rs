@@ -17,12 +17,10 @@ use jiff::{Timestamp, ToSpan};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, named_params};
 use serde::Serialize;
-use time::PrimitiveDateTime;
 use uuid::Uuid;
 
 use super::album_access::BELONGS;
 use super::collections::Members;
-use super::counted::Counted;
 use super::sight::{Libraries, in_library_of, join_seen_by, seen_in};
 use super::timeline::{self, MONTH_ORDER, PLACED, View};
 use super::{next_seq, uuid};
@@ -262,8 +260,9 @@ pub(super) struct Selection {
     libraries: Libraries,
     /// Conditions on an asset, which they call `{x}`.
     conditions: Vec<String>,
+    /// What stands for some of the conditions, by their index, where all assets are gone through.
+    in_a_pass: Vec<(usize, &'static str)>,
     params: Params,
-    today: Date,
     pub gone: RuleGone,
 }
 
@@ -276,13 +275,13 @@ impl View for Selection {
 impl Selection {
     /// What the rule of an album of `owner` matches today.
     pub fn of(conn: &Connection, owner: Uuid, rule: AlbumRule) -> rusqlite::Result<Self> {
-        Self::on(conn, owner, rule, Timestamp::now().to_zoned_datetime(TimeZone::system()).date())
+        Self::on(conn, owner, rule, today())
     }
 
-    fn on(conn: &Connection, owner: Uuid, rule: AlbumRule, today: Date) -> rusqlite::Result<Self> {
+    pub fn on(conn: &Connection, owner: Uuid, rule: AlbumRule, today: Date) -> rusqlite::Result<Self> {
         let AlbumCriteria { rule, gone } = criteria(conn, owner, rule)?;
         let libraries = Libraries::of(conn, owner, rule.scope)?;
-        let mut selection = Self { libraries, conditions: Vec::new(), params: Vec::new(), today, gone };
+        let mut selection = Self { libraries, conditions: Vec::new(), in_a_pass: Vec::new(), params: Vec::new(), gone };
         selection.people(conn, owner, &rule)?;
         if let Some(time) = rule.time {
             let (from, before) = span(time, today)
@@ -326,6 +325,12 @@ impl Selection {
                 ":rule_cameras",
                 &rule.cameras,
             )?;
+            // To look up the file of each asset takes several times as long as to go through all files once.
+            selection.in_a_pass.push((
+                selection.conditions.len() - 1,
+                " AND {x}.primary_resource_id IN (SELECT c.id FROM json_each(:rule_cameras) j JOIN resources c \
+                   ON c.camera_model = j.value ->> 'model' AND c.camera_make IS j.value ->> 'make')",
+            ));
         }
         if !rule.contributors.is_empty() {
             selection.list(
@@ -427,6 +432,22 @@ impl Selection {
         params
     }
 
+    pub(super) fn libraries(&self) -> Libraries {
+        self.libraries
+    }
+
+    /// The condition that asset `a` of the owner, outside the archive, matches the rule, with the parameters it takes.
+    /// Their names are those of the `list`, of which one statement may ask for many.
+    pub(super) fn condition(&self, list: usize) -> (String, Vec<(String, Value)>) {
+        let name = |of: &str| of.replace(":rule_", &format!(":rule{list}_"));
+        let mut conditions: Vec<&str> = self.conditions.iter().map(String::as_str).collect();
+        for &(index, condition) in &self.in_a_pass {
+            conditions[index] = condition;
+        }
+        let condition = format!("1{}", conditions.concat()).replace("{x}", "a");
+        (name(&condition), self.params.iter().map(|(of, value)| (name(of), value.clone())).collect())
+    }
+
     /// Whether it shows the asset.
     pub fn shows(&self, conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
         let mut params = self.params();
@@ -435,38 +456,6 @@ impl Selection {
             &format!("SELECT EXISTS (SELECT 1 FROM assets a WHERE a.id = :asset AND {})", self.shown()),
             &*params,
             |row| row.get(0),
-        )
-    }
-
-    /// What it shows `user` in short, as the album `album`.
-    pub fn summary(&self, conn: &Connection, album: Uuid, user: Uuid, counts: &Counts) -> rusqlite::Result<Summary> {
-        // Only what they hid makes a difference between those it shows the same to.
-        let hiding = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM hidden_assets WHERE user_id = ?1)",
-            [user.to_string()],
-            |row| row.get(0),
-        )?;
-        let hiding = if hiding { Some(user) } else { None };
-        counts.get(conn, self.today, (album, hiding), || self.count(conn, user))
-    }
-
-    fn count(&self, conn: &Connection, user: Uuid) -> rusqlite::Result<Summary> {
-        let mut params = self.params();
-        params.push((":user", Value::Text(user.to_string())));
-        conn.query_row(
-            &format!(
-                "SELECT count(*), a.id, max({PLACED}) FROM assets a WHERE {} \
-                 AND a.id NOT IN (SELECT asset_id FROM hidden_assets WHERE user_id = :user)",
-                self.shown(),
-            ),
-            &*params,
-            |row| {
-                Ok(Summary {
-                    count: row.get(0)?,
-                    newest: super::assets::optional_uuid(row, 1)?,
-                    newest_local: timeline::local(row, 2)?,
-                })
-            },
         )
     }
 
@@ -489,19 +478,10 @@ impl Selection {
     }
 }
 
-/// What a smart album shows in short.
-#[derive(Debug, Clone, Copy)]
-pub struct Summary {
-    pub count: u32,
-    /// The asset placed last.
-    pub newest: Option<Uuid>,
-    /// The local time it is placed at.
-    pub newest_local: Option<PrimitiveDateTime>,
+/// The day a time up to today ends at.
+pub(super) fn today() -> Date {
+    Timestamp::now().to_zoned_datetime(TimeZone::system()).date()
 }
-
-/// What the smart albums show, to answer a list of them without a pass through the library for each. By album, and by
-/// user for those who hid something.
-pub type Counts = Counted<(Uuid, Option<Uuid>), Summary>;
 
 /// From when until before when `time` is, as the timeline places assets. The time up to today takes in tomorrow, where
 /// somebody may be already, but not what a wrong clock put into later years.
@@ -551,15 +531,13 @@ pub fn cameras(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite:
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use elea_protocol::{AlbumRule, RuleSpan, RuleTime, RuleYear, SpanUnit};
-    use jiff::civil::{Date, date};
-    use rusqlite::{Connection, Transaction};
+    use jiff::civil::date;
+    use rusqlite::Connection;
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{Counts, Selection, span};
+    use super::{Selection, span};
     use crate::error::Error;
     use crate::testing::TestApp;
 
@@ -589,48 +567,6 @@ mod tests {
         assert_eq!(year(2024), Some((Some(1_704_067_200), Some(1_735_689_600))));
         assert!(year(9998).is_some(), "the last the API takes");
         assert_eq!(year(9999), None);
-    }
-
-    /// What `counts` says of a smart album of the last ten days on `today`.
-    async fn counted(app: &TestApp, counts: &Arc<Counts>, owner: Uuid, today: Date) -> u32 {
-        let counts = Arc::clone(counts);
-        let rule: AlbumRule = serde_json::from_value(json!({
-            "version": 1, "scope": "all", "time": { "type": "last", "count": 10, "unit": "days" },
-        }))
-        .expect("a rule");
-        let count = move |conn: &Connection| {
-            let selection = Selection::on(conn, owner, rule, today)?;
-            Ok::<_, Error>(selection.summary(conn, Uuid::nil(), owner, &counts)?.count)
-        };
-        app.store().read(count).await.expect("a count")
-    }
-
-    #[tokio::test]
-    async fn a_count_holds_until_something_changes_or_the_day_does() {
-        let app = TestApp::new();
-        let anna = app.sign_up("anna", false).await;
-        let (owner, counts) = (anna.id.parse().expect("an id"), Arc::default());
-        let photo = |tx: &Transaction<'_>| {
-            Ok::<_, Error>(tx.execute_batch(
-                "INSERT INTO blobs (sha256, size, created_at) VALUES (hex(zeroblob(32)), 1, 0);
-                 INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq, \
-                   captured_local, captured_nanos, capture_source) \
-                   SELECT id, id, owner_id, 'image', 0, 0, 1, unixepoch('2024-05-01'), 0, 'local' FROM libraries;
-                 INSERT INTO resources (id, asset_id, role, blob_sha256, created_at) \
-                   SELECT 'r', id, 'photo', hex(zeroblob(32)), 0 FROM assets;
-                 UPDATE assets SET primary_resource_id = 'r';",
-            )?)
-        };
-        app.store().write(photo).await.expect("a photo");
-        let on = |day| counted(&app, &counts, owner, day);
-
-        assert_eq!(on(date(2024, 5, 5)).await, 1);
-        app.sql("UPDATE assets SET archived = 1", []).await;
-        assert_eq!(on(date(2024, 5, 5)).await, 1, "nothing said that anything changed, so nothing was counted");
-        assert_eq!(on(date(2024, 5, 6)).await, 0, "a new day");
-        app.sql("UPDATE assets SET archived = 0", []).await;
-        app.sql("UPDATE sequence SET value = value + 1", []).await;
-        assert_eq!(on(date(2024, 5, 6)).await, 1);
     }
 
     /// A stack or a copy is looked up for each asset, so going through what matches there takes seconds.

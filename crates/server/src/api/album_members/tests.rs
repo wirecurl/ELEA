@@ -72,6 +72,7 @@ async fn disable(app: &TestApp, user: &Session, disabled: bool) {
         "UPDATE users SET disabled_at = NULL WHERE id = ?1"
     };
     app.sql(sql, [user.id.clone()]).await;
+    app.sql("UPDATE sequence SET value = value + 1", []).await;
 }
 
 #[tokio::test]

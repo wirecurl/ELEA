@@ -15,6 +15,7 @@ use elea_protocol::{
     AssetKind, MonthPlaces, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelinePosition,
     TimelineStack, TimelineView,
 };
+use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use serde::Serialize;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
@@ -65,14 +66,11 @@ pub(super) fn json(value: &(impl Serialize + ?Sized)) -> rusqlite::Result<String
 /// `assets_timeline` is on this expression.
 pub(super) const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 
-/// The local time at `index`, in seconds as [`PLACED`] gives them.
-pub(super) fn local(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<PrimitiveDateTime>> {
-    let Some(seconds) = row.get::<_, Option<i64>>(index)? else {
-        return Ok(None);
-    };
+/// The local time of `seconds` as [`PLACED`] gives them.
+pub(super) fn local_time(seconds: i64) -> rusqlite::Result<PrimitiveDateTime> {
     let local = OffsetDateTime::from_unix_timestamp(seconds)
-        .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(index, seconds))?;
-    Ok(Some(PrimitiveDateTime::new(local.date(), local.time())))
+        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, Type::Integer, error.into()))?;
+    Ok(PrimitiveDateTime::new(local.date(), local.time()))
 }
 
 /// The assets that show all of `:people`.

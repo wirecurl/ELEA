@@ -220,6 +220,9 @@ async fn original(
 }
 
 #[cfg(test)]
+mod count_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use axum::http::{Method, StatusCode};
     use serde_json::{Value, json};
