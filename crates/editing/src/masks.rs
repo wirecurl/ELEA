@@ -173,7 +173,7 @@ pub fn new_circle(edit: &PhotoEdit, size: (u32, u32)) -> Mask {
 }
 
 /// The left, the top, the width and the height of the crop in the frame, and the way there.
-fn shown(edit: &PhotoEdit, (width, height): (u32, u32)) -> ([f64; 4], MaskMap) {
+pub(crate) fn shown(edit: &PhotoEdit, (width, height): (u32, u32)) -> ([f64; 4], MaskMap) {
     let frame = edit.turned(width, height);
     let (across, down) = (f64::from(frame.0), f64::from(frame.1));
     let CropArea { left, top, width: part_across, height: part_down } = edit.crop;

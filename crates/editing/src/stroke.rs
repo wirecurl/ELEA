@@ -2,6 +2,7 @@
 //! that tell where it went.
 
 use elea_protocol::{BRUSH_RADII, BrushStroke, MAX_STROKE_POINTS, MAX_STROKES, Mask};
+use elea_retouch::simplified;
 
 use crate::masks::within_reach;
 
@@ -43,20 +44,29 @@ impl Brush {
     /// [`Self::radius_on`]; `None` without any.
     #[must_use]
     pub fn stroke_along(&self, path: &[[f64; 2]], radius: f64, most: usize) -> Option<BrushStroke> {
-        if path.is_empty() || most == 0 {
+        let points = points_along(path, radius, most);
+        if points.is_empty() {
             return None;
         }
-        let path: Vec<_> = path.iter().copied().map(within_reach).collect();
-        let mut loose = (radius * LOOSE).max(FINE);
-        let mut points = simplified(&path, loose);
-        while points.len() > most.max(2) {
-            loose *= 1.5;
-            points = simplified(&path, loose);
-        }
-        points.truncate(most);
-        let points = points.into_iter().map(|point| point.map(|side| (side * DIGITS).round() / DIGITS)).collect();
         Some(BrushStroke { radius, softness: self.softness, erases: self.erases, points })
     }
+}
+
+/// The few points, no more than `most`, of a stroke with this radius that goes where the pointer went.
+#[must_use]
+pub fn points_along(path: &[[f64; 2]], radius: f64, most: usize) -> Vec<[f64; 2]> {
+    if path.is_empty() || most == 0 {
+        return Vec::new();
+    }
+    let path: Vec<_> = path.iter().copied().map(within_reach).collect();
+    let mut loose = (radius * LOOSE).max(FINE);
+    let mut points = simplified(&path, loose);
+    while points.len() > most.max(2) {
+        loose *= 1.5;
+        points = simplified(&path, loose);
+    }
+    points.truncate(most);
+    points.into_iter().map(|point| point.map(|side| (side * DIGITS).round() / DIGITS)).collect()
 }
 
 /// How many points a further stroke of the mask at `index` may have; one that is not there yet is a new one.
@@ -67,45 +77,6 @@ pub fn room_in(masks: &[Mask], index: usize) -> usize {
     }
     let points: usize = masks.iter().flat_map(|mask| &mask.strokes).map(|stroke| stroke.points.len()).sum();
     MAX_STROKE_POINTS.saturating_sub(points)
-}
-
-/// Without the points that lie so close to the line between those around them. There is at least one.
-fn simplified(path: &[[f64; 2]], loose: f64) -> Vec<[f64; 2]> {
-    let last = path.len() - 1;
-    let mut kept = vec![false; path.len()];
-    (kept[0], kept[last]) = (true, true);
-    let mut open = vec![(0, last)];
-    while let Some((first, last)) = open.pop() {
-        let mut furthest = None;
-        let mut distance = loose;
-        for index in first + 1..last {
-            let off = off_line(path[index], path[first], path[last]);
-            if off > distance {
-                (furthest, distance) = (Some(index), off);
-            }
-        }
-        if let Some(furthest) = furthest {
-            kept[furthest] = true;
-            open.extend([(first, furthest), (furthest, last)]);
-        }
-    }
-    let mut points: Vec<_> = path.iter().zip(kept).filter(|(_, kept)| *kept).map(|(point, _)| *point).collect();
-    // Of a dab, one is enough.
-    if let [[x, y], [to_x, to_y]] = points[..]
-        && (to_x - x).hypot(to_y - y) <= loose
-    {
-        points.truncate(1);
-    }
-    points
-}
-
-/// How far a point is from the stretch between two others.
-fn off_line([x, y]: [f64; 2], [from_x, from_y]: [f64; 2], [to_x, to_y]: [f64; 2]) -> f64 {
-    let (across, down) = (to_x - from_x, to_y - from_y);
-    let length = across * across + down * down;
-    let along = (x - from_x) * across + (y - from_y) * down;
-    let part = if length > 0.0 { (along / length).clamp(0.0, 1.0) } else { 0.0 };
-    (x - from_x - part * across).hypot(y - from_y - part * down)
 }
 
 #[cfg(test)]

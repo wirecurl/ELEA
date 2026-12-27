@@ -241,11 +241,13 @@ mod tests {
         assert!(!file.update_elea(me.clone(), &server), "nothing changed");
         assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
         assert_eq!(file.account().user_name, "Ada L.");
-        for (editing, tilts, masks) in [(1, false, false), (2, false, false), (3, true, false), (4, true, true)] {
+        let known = [[false; 3], [false; 3], [true, false, false], [true, true, false], [true; 3]];
+        for (editing, expected) in (1..).zip(known) {
             server.editing = editing;
             assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
             let account = file.account();
-            assert_eq!((account.editing, account.draws_perspective(), account.draws_masks()), (editing, tilts, masks));
+            let draws = [account.draws_perspective(), account.draws_masks(), account.draws_spots()];
+            assert_eq!((account.editing, draws), (editing, expected));
         }
     }
 }

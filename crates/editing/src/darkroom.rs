@@ -5,12 +5,13 @@ use std::sync::{Arc, OnceLock};
 
 use elea_color::{BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Space};
 use elea_protocol::{Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot};
+use elea_retouch::{Finder, Picture};
 use image::imageops;
 
 use crate::draw::{self, Recipe};
 use crate::raster::{Image, SizeMismatch, bounded, raster};
 use crate::recent::Recent;
-use crate::spots::retouch;
+use crate::spots::{retouch, retouch_again};
 
 /// Of the pictures the server makes.
 const SPACE: Space = Space::Srgb;
@@ -59,6 +60,7 @@ impl Coverages {
 /// The picture a photo is edited on, without its edit but for the spots.
 #[derive(Debug)]
 pub struct Darkroom {
+    known: Arc<Known>,
     /// Without those, too.
     file: Arc<Image>,
     spots: Vec<RetouchSpot>,
@@ -68,9 +70,15 @@ pub struct Darkroom {
     map: OnceLock<LightMap>,
     detail: OnceLock<DetailMap>,
     brightness: OnceLock<BrightnessMap>,
-    coverages: Arc<Coverages>,
+}
+
+/// What was found out about a photo, whatever its spots.
+#[derive(Debug)]
+struct Known {
+    coverages: Coverages,
     /// Quick ones and fine ones, which a slider leaves alone.
-    tables: Arc<[Recent<Adjustments, Lut>; 2]>,
+    tables: [Recent<Adjustments, Lut>; 2],
+    finder: OnceLock<Option<Finder>>,
 }
 
 /// Light and colour, ready to be drawn with: without masks on any photo, else on the one these are of.
@@ -87,10 +95,13 @@ pub struct Development {
 impl Darkroom {
     #[must_use]
     pub fn new(picture: Image) -> Self {
-        let coverages = Arc::new(Coverages::new((picture.width, picture.height)));
+        let known = Known {
+            coverages: Coverages::new((picture.width, picture.height)),
+            tables: [Recent::new(TABLES), Recent::new(TABLES)],
+            finder: OnceLock::new(),
+        };
         let picture = Arc::new(picture);
-        let tables = Arc::new([Recent::new(TABLES), Recent::new(TABLES)]);
-        Self::with(Arc::clone(&picture), Vec::new(), picture, coverages, tables)
+        Self::with(Arc::new(known), Arc::clone(&picture), Vec::new(), picture)
     }
 
     /// The same photo with `spots` in the place of those it has here.
@@ -98,20 +109,24 @@ impl Darkroom {
     pub fn retouched(&self, spots: &[RetouchSpot]) -> Self {
         let mut picture = Arc::clone(&self.file);
         if !spots.is_empty() {
-            retouch(Arc::make_mut(&mut picture), spots);
+            picture = Arc::clone(&self.picture);
+            retouch_again(&self.file, Arc::make_mut(&mut picture), &self.spots, spots);
         }
-        let (coverages, tables) = (Arc::clone(&self.coverages), Arc::clone(&self.tables));
-        Self::with(Arc::clone(&self.file), spots.to_vec(), picture, coverages, tables)
+        Self::with(self.known.clone(), Arc::clone(&self.file), spots.to_vec(), picture)
     }
 
-    fn with(
-        file: Arc<Image>,
-        spots: Vec<RetouchSpot>,
-        picture: Arc<Image>,
-        coverages: Arc<Coverages>,
-        tables: Arc<[Recent<Adjustments, Lut>; 2]>,
-    ) -> Self {
+    /// For finding what spots are to show. The first call takes a while. None of a picture without all its pixels.
+    #[must_use]
+    pub fn finder(&self) -> Option<&Finder> {
+        let Image { width, height, pixels } = &*self.file;
+        let size = (*width, *height);
+        let make = || Some(Finder::new(&Picture::of_bytes(size, 4, pixels)?, size));
+        self.known.finder.get_or_init(make).as_ref()
+    }
+
+    fn with(known: Arc<Known>, file: Arc<Image>, spots: Vec<RetouchSpot>, picture: Arc<Image>) -> Self {
         Self {
+            known,
             file,
             spots,
             picture,
@@ -120,8 +135,6 @@ impl Darkroom {
             map: OnceLock::new(),
             detail: OnceLock::new(),
             brightness: OnceLock::new(),
-            coverages,
-            tables,
         }
     }
 
@@ -161,11 +174,11 @@ impl Darkroom {
 
     #[must_use]
     pub fn coverages(&self) -> &Coverages {
-        &self.coverages
+        &self.known.coverages
     }
 
-    /// Light and colour with masks, coarsely unless `fine`. `make` makes a table of so many samples along each side, or
-    /// none when its look is not to be had. Only the tables of what changed are made.
+    /// Light and colour with masks, coarsely unless `fine` or known that way already. `make` makes a table of so many
+    /// samples along each side, or none when its look is not to be had. Only the tables of what changed are made.
     #[must_use]
     pub fn development(
         &self,
@@ -174,7 +187,11 @@ impl Darkroom {
         fine: bool,
         make: impl Fn(&Adjustments, usize) -> Option<Lut>,
     ) -> Development {
-        let (tables, steps) = (&self.tables[usize::from(fine)], if fine { Lut::SIZE } else { QUICK });
+        let is_known = |adjustments: &Adjustments| self.known.tables[1].has(adjustments);
+        // All tables have as many samples.
+        let mut masked = masks.iter().filter(|mask| !mask.adjustments.is_neutral());
+        let fine = fine || is_known(adjustments) && masked.all(|mask| is_known(&mask.adjustments.on(adjustments)));
+        let (tables, steps) = (&self.known.tables[usize::from(fine)], if fine { Lut::SIZE } else { QUICK });
         let lut = |adjustments: &Adjustments| {
             tables.get(adjustments.clone(), |adjustments| make(adjustments, steps).ok_or(())).ok()
         };
@@ -185,8 +202,8 @@ impl Darkroom {
     #[must_use]
     pub fn area(&self, mask: &Mask, stroke: Option<&BrushStroke>) -> Arc<Coverage> {
         let coverage = match stroke {
-            Some(stroke) => Arc::new(self.coverages.with_stroke(mask, stroke)),
-            None => self.coverages.of(mask),
+            Some(stroke) => Arc::new(self.known.coverages.with_stroke(mask, stroke)),
+            None => self.known.coverages.of(mask),
         };
         match mask.brightness {
             Some(range) => Arc::new(coverage.within(range, self.brightness())),
@@ -301,7 +318,7 @@ impl Development {
         let mut layers = Vec::new();
         for mask in masks.iter().filter(|mask| !mask.adjustments.is_neutral()) {
             match lut(&mask.adjustments.on(&self.adjustments)) {
-                Some(lut) => layers.push(MaskLayer::new(mask, &self.adjustments, lut, room.coverages.of(mask))),
+                Some(lut) => layers.push(MaskLayer::new(mask, &self.adjustments, lut, room.known.coverages.of(mask))),
                 // Its look was there a moment ago.
                 None => complete = false,
             }
@@ -565,6 +582,8 @@ mod tests {
         let (fine, tables) = develop(&plain, &masks, true);
         assert_eq!((tables, fine.masks().len()), (vec![Lut::SIZE; 3], 2));
         assert_eq!(develop(&plain, &masks, true).1, [0; 0]);
+        let known = develop(&plain, &masks, false);
+        assert_eq!((known.1, known.0.lut().size()), (vec![], Lut::SIZE), "no coarser than it was seen before");
         assert_eq!(room.drawn(&fine), room.drawn(&developed_with(&plain, &masks, &room)));
         assert_eq!(develop(&Adjustments { contrast: 5.0, ..plain }, &masks, false).1, [QUICK; 3], "all start from it");
     }

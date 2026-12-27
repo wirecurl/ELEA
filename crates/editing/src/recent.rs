@@ -17,6 +17,11 @@ impl<K: PartialEq, V> Recent<K, V> {
         Self { most, known: Mutex::default() }
     }
 
+    #[must_use]
+    pub fn has(&self, key: &K) -> bool {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|(known, _)| known == key)
+    }
+
     /// The answer to `key`, which `make` works out if it is not known.
     pub fn get<E>(&self, key: K, make: impl FnOnce(&K) -> Result<V, E>) -> Result<Arc<V>, E> {
         // Whoever else asks meanwhile most likely wants the same.
@@ -47,6 +52,7 @@ mod tests {
         recent.get(2, tenfold).expect("an answer");
         assert!(Arc::ptr_eq(&first, &recent.get(1, |_| Err("unknown")).expect("known")));
         recent.get(3, tenfold).expect("an answer");
+        assert!(recent.has(&1) && !recent.has(&2));
         assert_eq!(recent.get(2, |_| Err("unknown")), Err("unknown"), "it was asked for the longest ago");
         assert!(Arc::ptr_eq(&first, &recent.get(1, |_| Err("unknown")).expect("known")));
     }

@@ -37,6 +37,8 @@ enum Subject {
     Strength,
     /// Of the mask at that place.
     Mask(usize, MaskPart),
+    /// Of the spot at that place.
+    Spot(usize, SpotPart),
 }
 
 /// What of a mask changes while a slider or its shape is dragged.
@@ -46,6 +48,13 @@ pub enum MaskPart {
     Feather,
     Brightness,
     Amount(Setting),
+}
+
+/// What of a spot changes while its slider or its source is dragged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpotPart {
+    Size,
+    Source,
 }
 
 /// What is done to a photo.
@@ -446,6 +455,37 @@ impl Editor {
         &self.work().spots
     }
 
+    /// Adds a spot as the last one; whether the photo can have it.
+    pub fn add_spot(&mut self, spot: RetouchSpot) -> bool {
+        self.change_spots([self.spots(), &[spot]].concat(), None)
+    }
+
+    /// Puts another spot in the place of one; whether the photo can have it. Without a `part` it is a step of its own.
+    pub fn change_spot(&mut self, index: usize, part: Option<SpotPart>, spot: RetouchSpot) -> bool {
+        let mut spots = self.spots().to_vec();
+        let Some(place) = spots.get_mut(index) else { return false };
+        *place = spot;
+        self.change_spots(spots, part.map(|part| Subject::Spot(index, part)))
+    }
+
+    pub fn remove_spot(&mut self, index: usize) {
+        let mut spots = self.spots().to_vec();
+        if index < spots.len() {
+            spots.remove(index);
+            self.change_spots(spots, None);
+        }
+    }
+
+    /// Whether these are the spots now.
+    fn change_spots(&mut self, spots: Vec<RetouchSpot>, subject: Option<Subject>) -> bool {
+        let (width, height) = self.size();
+        let is_valid = RetouchSpot::are_valid(&spots, width, height);
+        if is_valid {
+            self.change_to(Work { spots, ..self.work().clone() }, subject);
+        }
+        is_valid
+    }
+
     /// Adds a mask as the last one; its place, or `None` when the photo has as many as it can or none can be so.
     pub fn add_mask(&mut self, mask: Mask) -> Option<usize> {
         let index = self.masks().len();
@@ -746,6 +786,37 @@ mod tests {
         let editor = Editor::new(SIZE, only.clone(), false);
         assert!(!editor.state().plain);
         assert_eq!(editor.result(only.as_ref()).0, only);
+    }
+
+    #[test]
+    fn a_spot_is_set_changed_and_removed_in_steps_of_their_own() {
+        let mut editor = Editor::new(SIZE, None, false);
+        let at = |x: f64, from: f64| {
+            serde_json::from_value::<RetouchSpot>(
+                json!({ "radius": 0.01, "pieces": [{ "points": [[x, 0.3]], "from": [from, 0.0] }] }),
+            )
+            .expect("a spot")
+        };
+        assert!(editor.add_spot(at(0.2, 0.1)) && editor.add_spot(at(0.5, 0.1)));
+        for from in [0.11, 0.12, 0.13] {
+            assert!(editor.change_spot(1, Some(SpotPart::Source), at(0.5, from)));
+        }
+        editor.settle();
+        assert!(editor.change_spot(0, None, at(0.2, 0.2)));
+        assert!(!editor.change_spot(0, None, at(0.2, 0.01)), "it shows itself");
+        assert!(!editor.change_spot(2, None, at(0.2, 0.2)) && !editor.add_spot(at(2.0, 0.1)));
+        editor.remove_spot(0);
+        editor.remove_spot(1);
+        assert_eq!(editor.spots(), [at(0.5, 0.13)]);
+        let told: Vec<_> = editor.stages().into_iter().skip(1).flat_map(|(words, _)| words.phrases).collect();
+        let changed = Phrase::SpotChanged;
+        let expected =
+            [Phrase::SpotsAdded(1), Phrase::SpotsAdded(1), changed.clone(), changed, Phrase::SpotsRemoved(1)];
+        assert_eq!(told, expected);
+        editor.undo();
+        editor.undo();
+        editor.undo();
+        assert_eq!(editor.spots(), [at(0.2, 0.1), at(0.5, 0.1)]);
     }
 
     #[test]
