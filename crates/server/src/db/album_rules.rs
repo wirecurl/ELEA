@@ -186,9 +186,14 @@ pub fn criteria(conn: &Connection, owner: Uuid, mut rule: AlbumRule) -> rusqlite
         }
         *people = living;
     }
-    let mut place = conn.prepare("SELECT EXISTS (SELECT 1 FROM places WHERE id = ?1)")?;
+    // A place somebody else alone has photos of is as little known to the owner as one nobody has.
+    let mut place = conn.prepare(
+        "SELECT EXISTS (SELECT 1 FROM assets a \
+           JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+           WHERE a.place_id = ?2 AND a.primary_resource_id IS NOT NULL)",
+    )?;
     for &id in rule.places.iter().chain(&rule.without_places) {
-        if !place.query_row([id], |row| row.get(0))? {
+        if !place.query_row((owner.to_string(), id), |row| row.get(0))? {
             gone.places.push(id);
         }
     }

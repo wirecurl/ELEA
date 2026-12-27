@@ -790,6 +790,11 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
         let annas = request(Method::POST, "/api/albums/preview").session(&house.anna).json(&body);
         assert_eq!(house.app.send(annas).await.json()["assetCount"], 1, "it does tell Anna: {criterion}");
     }
+    let gone = async |place: u32| {
+        let body = json!({ "rule": { "version": 1, "scope": "all", "places": [place] } });
+        house.ben(Method::POST, "/api/albums/preview", Some(&body)).await.json()["gone"]["places"].clone()
+    };
+    assert_eq!((gone(1).await, gone(2).await), (json!([1]), json!([2])), "nor that anybody was there");
     for id in [house.inside, house.outside] {
         for (uri, body) in [
             ("/api/downloads", &(|id: Uuid| json!({ "assetIds": [id] })) as &dyn Fn(Uuid) -> Value),
