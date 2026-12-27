@@ -6,7 +6,9 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
-use elea_protocol::{Asset, AssetMove, AssetResource, EditHistory, ErrorBody, LibraryKind};
+use elea_protocol::{
+    Asset, AssetLabels, AssetMove, AssetResource, AssetSelection, EditHistory, ErrorBody, LibraryKind,
+};
 use rusqlite::Connection;
 use serde::Deserialize;
 use tower::ServiceExt;
@@ -15,6 +17,7 @@ use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::clip::matches;
+use super::commands::asset_ids_of;
 use crate::auth::Auth;
 use crate::db;
 use crate::db::jobs::Status;
@@ -76,6 +79,31 @@ pub(super) async fn edits(
         })
         .await?;
     Ok(axum::Json(history))
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "list_asset_labels",
+    path = "/api/assets/labels",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    request_body = AssetSelection,
+    responses(
+        (status = OK, description = "The stars and keywords of the assets, in the order they were asked for and each once", body = [AssetLabels]),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see", body = ErrorBody),
+        (status = CONFLICT, description = "`asset_trashed` lists in `assetIds` the assets in the trash", body = ErrorBody),
+    )
+)]
+pub(super) async fn labels(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(AssetSelection { asset_ids }): Json<AssetSelection>,
+) -> Result<axum::Json<Vec<AssetLabels>>, Error> {
+    let assets = asset_ids_of(asset_ids)?;
+    state.store().read(move |conn| db::labels::of_assets(conn, auth.user, &assets)).await.map(axum::Json)
 }
 
 #[utoipa::path(

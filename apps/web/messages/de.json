@@ -3381,6 +3381,56 @@
   "info_labels": "Sterne und Schlagwörter",
   "labels_none": "Keine Sterne oder Schlagwörter",
   "labels_edit": "Sterne und Schlagwörter ändern",
+  "action_labels": "Sterne und Schlagwörter …",
+  "labels_description": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Was du nicht änderst, bleibt, wie es ist.",
+        "category=*": "Gilt für {shown} Objekte. Was du nicht änderst, bleibt bei jedem, wie es ist."
+      }
+    }
+  ],
+  "labels_some": "bei {shown} von {total}",
+  "labels_every": "bei allen {total}",
+  "labels_added": "bekommen alle {total}",
+  "labels_removed": "wird überall entfernt",
+  "labels_unrated": "keine Sterne",
+  "labels_rated": "Gilt dann für alle {total}.",
+  "labels_present": "Vorhandene Schlagwörter",
+  "labels_add": "Schlagwörter hinzufügen",
+  "labels_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Sterne und Schlagwörter von {shown} Objekt geändert.",
+        "category=*": "Sterne und Schlagwörter von {shown} Objekten geändert."
+      }
+    }
+  ],
+  "labels_same": "Das war schon überall so.",
+  "labels_undone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt ist wieder wie vorher.",
+        "category=*": "{shown} Objekte sind wieder wie vorher."
+      }
+    }
+  ],
+  "labels_kept": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt ließ sich nicht zurücksetzen: Es wurde seither geändert oder ist nicht mehr da.",
+        "category=*": "{shown} Objekte ließen sich nicht zurücksetzen: Sie wurden seither geändert oder sind nicht mehr da."
+      }
+    }
+  ],
   "rating": "Sterne",
   "keywords": "Schlagwörter",
   "keyword_remove": "„{name}“ entfernen",

@@ -1,7 +1,7 @@
 //! The stars and keywords of assets: what their files say, until a member of their library says otherwise.
 
 use elea_media::Labels;
-use elea_protocol::{Keyword, KeywordSummary, KeywordsMatch, TimelineScope};
+use elea_protocol::{AssetLabels, Keyword, KeywordSummary, KeywordsMatch, TimelineScope};
 use rusqlite::{Connection, Row, named_params};
 use serde::Serialize;
 use uuid::Uuid;
@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::assets::touch;
 use super::sight::{Libraries, seen_in};
 use super::uuid;
+use crate::error::Error;
 
 /// The columns of asset `a` that [`rating`] and [`keywords`] read.
 macro_rules! label_columns {
@@ -102,6 +103,17 @@ pub(super) fn add(conn: &Connection, asset: Uuid, labels: &Labels) -> rusqlite::
         )?;
     }
     Ok(added > 0)
+}
+
+/// The stars and keywords of assets, which `user` sees outside the trash.
+pub fn of_assets(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<Vec<AssetLabels>, Error> {
+    super::assets::check_editable(conn, user, assets)?;
+    let mut statement = conn.prepare(concat!("SELECT ", label_columns!(), " FROM assets a WHERE a.id = ?1"))?;
+    let labels = assets.iter().map(|&asset| {
+        let (rating, keywords) = statement.query_row([asset.to_string()], |row| labels(row, 0))?;
+        Ok(AssetLabels { asset_id: asset, rating, keywords })
+    });
+    labels.collect()
 }
 
 /// Gives the assets so many stars, or none, whatever their files say.

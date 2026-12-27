@@ -6,15 +6,15 @@ const MAX_LENGTH = 100
 export const MAX_KEYWORDS = 100
 
 /** What a keyword is compared by: neither its case nor how Unicode composes its letters tells two apart. */
-const keyOf = (name: string) => name.normalize('NFC').toLowerCase().normalize('NFC')
+export const keywordKey = (name: string) => name.normalize('NFC').toLowerCase().normalize('NFC')
 
 /** Two keywords that are the same to the server. */
-export const isSameKeyword = (one: string, other: string) => keyOf(one) === keyOf(other)
+export const isSameKeyword = (one: string, other: string) => keywordKey(one) === keywordKey(other)
 
 /** Keywords in the order the server gives them. */
 export const sortedKeywords = (names: readonly string[]) =>
   names
-    .map((name) => ({ name, key: keyOf(name) }))
+    .map((name) => ({ name, key: keywordKey(name) }))
     .sort((one, other) => (one.key < other.key ? -1 : one.key > other.key ? 1 : 0))
     .map(({ name }) => name)
 
@@ -26,7 +26,7 @@ export function keywordOf(typed: string): string | undefined {
 
 /** The keywords to choose from, the usual ones first. Those `chosen` are among them, spelled as they were chosen. */
 export function keywordOptions(used: readonly KeywordSummary[], chosen: readonly string[]): ChipOption<string>[] {
-  const spelled = new Map(chosen.map((name) => [keyOf(name), name]))
-  const names = [...used.map(({ name }) => spelled.get(keyOf(name)) ?? name), ...chosen]
+  const spelled = new Map(chosen.map((name) => [keywordKey(name), name]))
+  const names = [...used.map(({ name }) => spelled.get(keywordKey(name)) ?? name), ...chosen]
   return [...new Set(names)].map((name) => ({ value: name, label: name }))
 }

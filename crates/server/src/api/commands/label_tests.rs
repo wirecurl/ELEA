@@ -90,6 +90,39 @@ async fn every_member_sets_them_and_only_what_changes_something_is_told() {
 }
 
 #[tokio::test]
+async fn those_of_a_selection_are_told_at_once_to_who_may_change_them() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    let (first, second, third) = (asset(&app, &anna).await, asset(&app, &anna).await, asset(&app, &anna).await);
+    run(&app, &anna, &rating(&[first, second], Some(4))).await;
+    run(&app, &anna, &rating(&[second], None)).await;
+    run(&app, &anna, &keywords(&[second], &["Zoo", "am See", "Boot"], &[])).await;
+    run(&app, &anna, &keywords(&[second], &[], &["zoo"])).await;
+    let of = async |session: &Session, assets: &[Uuid]| {
+        let body = json!({ "assetIds": assets });
+        app.send(request(Method::POST, "/api/assets/labels").session(session).json(&body)).await
+    };
+
+    let told = of(&anna, &[third, second, first, second]).await;
+    let expected = json!([
+        { "assetId": third, "rating": null, "keywords": [] },
+        { "assetId": second, "rating": null, "keywords": ["am See", "Boot"] },
+        { "assetId": first, "rating": 4, "keywords": [] },
+    ]);
+    assert_eq!((told.status, told.json()), (StatusCode::OK, expected));
+
+    let refused = of(&ben, &[first]).await;
+    assert_eq!((refused.status, refused.error()), (StatusCode::NOT_FOUND, "assets_not_found".to_owned()));
+    run(&app, &anna, &json!({ "type": "trash", "assetIds": [first] })).await;
+    let refused = of(&anna, &[first, second]).await;
+    assert_eq!((refused.status, refused.error()), (StatusCode::CONFLICT, "asset_trashed".to_owned()));
+    assert_eq!(refused.json()["assetIds"], json!([first]));
+    for wrong in [vec![], (0..1001).map(|_| Uuid::now_v7()).collect()] {
+        assert_eq!(of(&anna, &wrong).await.status, StatusCode::BAD_REQUEST, "{} assets", wrong.len());
+    }
+}
+
+#[tokio::test]
 async fn a_command_sent_again_after_another_changes_nothing() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

@@ -352,7 +352,13 @@ async fn no_request_changes_a_hidden_photo_or_tells_that_there_is_one() {
             }
         }
     }
-    for path in ["/api/assets/move", "/api/downloads", "/api/hidden/preview", "/api/duplicates/{id}/dismiss"] {
+    for path in [
+        "/api/assets/labels",
+        "/api/assets/move",
+        "/api/downloads",
+        "/api/hidden/preview",
+        "/api/duplicates/{id}/dismiss",
+    ] {
         assert!(asked.iter().any(|one| one == path), "{path}: {asked:?}");
     }
 

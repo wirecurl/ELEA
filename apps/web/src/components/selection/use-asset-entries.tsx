@@ -23,6 +23,7 @@ import {
   SlidersHorizontalIcon,
   SquareLibraryIcon,
   SquarePlusIcon,
+  TagsIcon,
   Trash2Icon,
   Undo2Icon,
   UserIcon,
@@ -71,6 +72,7 @@ export function useAssetEntries({
   here = [],
   people = [],
   look = [],
+  labelsBeside = false,
   download: files,
 }: {
   assets: readonly ActionAsset[]
@@ -89,6 +91,8 @@ export function useAssetEntries({
   people?: readonly ActionEntry[]
   /** Other ways to look at the photo that is open. */
   look?: readonly MenuEntry[]
+  /** Whether the stars and keywords stand beside the photo with a button to change them, so the menu leaves them out. */
+  labelsBeside?: boolean
   /** The files of a single asset, instead of a ZIP archive. */
   download?: MenuEntry
 }) {
@@ -126,6 +130,7 @@ export function useAssetEntries({
       ],
     ],
   }
+  const labels: ActionEntry = { key: 'labels', label: m.action_labels(), icon: TagsIcon, run: actions.askLabels }
   const editor: ActionEntry | undefined = edit && {
     key: 'editor',
     label: m.menu_editor(),
@@ -233,7 +238,7 @@ export function useAssetEntries({
       ...(open ? [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: open }] : []),
       ...(slideshow ? [slideshowEntry(slideshow)] : []),
     ],
-    [favourite, album, ...here],
+    [favourite, album, ...only(!labelsBeside, labels), ...here],
     [...only(actions.turnable, editing), correct],
     look,
     [

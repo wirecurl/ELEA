@@ -166,6 +166,7 @@ export function ViewerFrame({
     onDone: (change) => leaveAfter.includes(change) && leave(change),
     here,
     people: faces.people,
+    labelsBeside: true,
     look: [
       ...(player ? [player.entry] : []),
       ...(original.exists

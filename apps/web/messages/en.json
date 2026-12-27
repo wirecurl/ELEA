@@ -3366,6 +3366,56 @@
   "info_labels": "Stars and keywords",
   "labels_none": "No stars or keywords",
   "labels_edit": "Change stars and keywords",
+  "action_labels": "Stars and keywords…",
+  "labels_description": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "What you do not change stays as it is.",
+        "category=*": "For {shown} items. What you do not change stays as it is on each."
+      }
+    }
+  ],
+  "labels_some": "on {shown} of {total}",
+  "labels_every": "on all {total}",
+  "labels_added": "all {total} get it",
+  "labels_removed": "taken off everywhere",
+  "labels_unrated": "no stars",
+  "labels_rated": "Then holds for all {total}.",
+  "labels_present": "Keywords they have",
+  "labels_add": "Add keywords",
+  "labels_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Changed the stars and keywords of {shown} item.",
+        "category=*": "Changed the stars and keywords of {shown} items."
+      }
+    }
+  ],
+  "labels_same": "It was like that everywhere already.",
+  "labels_undone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item is as it was before.",
+        "category=*": "{shown} items are as they were before."
+      }
+    }
+  ],
+  "labels_kept": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} item could not be put back: It was changed since or is no longer there.",
+        "category=*": "{shown} items could not be put back: They were changed since or are no longer there."
+      }
+    }
+  ],
   "rating": "Stars",
   "keywords": "Keywords",
   "keyword_remove": "Remove “{name}”",

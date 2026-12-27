@@ -7,6 +7,7 @@ import type {
   AlbumMemberUpdate,
   AlbumOrder,
   AlbumRule,
+  AssetLabels,
   AssetMove,
   BackupRestoreRequest,
   ConfirmationPurpose,
@@ -847,6 +848,10 @@ export const restoreHidden = (assetIds: string[]) =>
   request('post', '/api/hidden/assets/restore', { body: { assetIds } })
 
 export const deleteHidden = (assetIds: string[]) => request('post', '/api/hidden/assets/delete', { body: { assetIds } })
+
+/** The stars and keywords of assets, which are as many as a command takes. */
+export const assetLabels = (assetIds: string[]): Promise<AssetLabels[]> =>
+  request('post', '/api/assets/labels', { body: { assetIds } })
 
 /** What hiding the assets comes to, which are as many as a command takes. */
 export const previewHiding = (assetIds: string[]): Promise<HidingPreview> =>

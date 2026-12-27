@@ -228,6 +228,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::decline))
         .routes(routes!(libraries::leave))
         .routes(routes!(assets::move_assets))
+        .routes(routes!(assets::labels))
         .routes(routes!(assets::show))
         .routes(routes!(assets::edits))
         .routes(routes!(fitted::fit))

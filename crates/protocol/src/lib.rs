@@ -4131,6 +4131,17 @@ pub struct CameraSummary {
     pub asset_count: u32,
 }
 
+/// The stars and keywords of an asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetLabels {
+    pub asset_id: Uuid,
+    /// 1 to 5 stars; `null` without any.
+    pub rating: Option<u8>,
+    /// Sorted, each as the asset got it first.
+    pub keywords: Vec<String>,
+}
+
 /// A keyword of assets the user sees.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

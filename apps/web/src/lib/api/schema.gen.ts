@@ -596,6 +596,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["list_asset_labels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/move": {
         parameters: {
             query?: never;
@@ -3491,6 +3507,18 @@ export interface components {
          * @enum {string}
          */
         AssetKind: "image" | "video";
+        /** @description The stars and keywords of an asset. */
+        AssetLabels: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description Sorted, each as the asset got it first. */
+            keywords: string[];
+            /**
+             * Format: int32
+             * @description 1 to 5 stars; `null` without any.
+             */
+            rating?: number | null;
+        };
         /** @description Moving assets into one of the user's libraries. */
         AssetMove: {
             /** @description 1 to 1000 assets; repeated ids count once. */
@@ -7590,6 +7618,7 @@ export type AssetFace = components['schemas']['AssetFace'];
 export type AssetKey = components['schemas']['AssetKey'];
 export type AssetKeyKind = components['schemas']['AssetKeyKind'];
 export type AssetKind = components['schemas']['AssetKind'];
+export type AssetLabels = components['schemas']['AssetLabels'];
 export type AssetMove = components['schemas']['AssetMove'];
 export type AssetResource = components['schemas']['AssetResource'];
 export type AssetSelection = components['schemas']['AssetSelection'];
@@ -10921,6 +10950,75 @@ export interface operations {
             };
             /** @description `album_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_asset_labels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetSelection"];
+            };
+        };
+        responses: {
+            /** @description The stars and keywords of the assets, in the order they were asked for and each once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetLabels"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_trashed` lists in `assetIds` the assets in the trash */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
