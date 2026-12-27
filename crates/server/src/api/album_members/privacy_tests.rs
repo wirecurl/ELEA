@@ -1,6 +1,7 @@
 //! What a member of a shared album gets from every route that tells of assets or changes them: the album's own routes
 //! give the photos in it, and all others know those as little as a photo that does not exist. The routes and commands
-//! come from the OpenAPI document, so a new one fails here until somebody decided what it is to a member.
+//! come from the OpenAPI document, so a new one fails here until somebody decided what it is to a member. Without the
+//! album, no route tells of the photos at all: not that they exist, and not in a count either.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,10 +13,12 @@ use uuid::Uuid;
 use super::tests::share;
 use crate::api::album_links::tests::{album, link};
 use crate::api::albums::tests::{album_assets, albums, ids};
+use crate::api::assets::tests::move_to;
 use crate::api::commands::edit_tests::{applied, draw, photo, set, turned};
 use crate::api::commands::tests::command;
 use crate::api::duplicates::tests::group;
 use crate::api::guest_uploads::tests::picture;
+use crate::api::libraries::tests::create_shared;
 use crate::api::timeline::tests::stack;
 use crate::codes::READER;
 use crate::imports::tests::{ALL, brought, import, progress, scanned};
@@ -78,7 +81,16 @@ fn face_of(asset: Uuid) -> Uuid {
 }
 
 impl House {
+    /// The house with Anna's album shared with Ben in `role`.
     async fn new(role: &str) -> Self {
+        let mut house = Self::empty().await;
+        house.fill().await;
+        share(&house.app, &house.anna, house.album, &house.ben, role).await;
+        house
+    }
+
+    /// Before Anna has anything: Ben has a photo, and what the ids name does not exist yet.
+    async fn empty() -> Self {
         let app = TestApp::new();
         app.install_models();
         let dir = tempfile::tempdir().expect("temporary directory");
@@ -90,6 +102,16 @@ impl House {
             [],
         )
         .await;
+        app.sql("UPDATE settings SET guests_may_add = 1", []).await;
+        indexed(&app, &ben, dir.path(), "green").await;
+        let [album, inside, outside, stack, duplicates, sent] = std::array::from_fn(|_| Uuid::now_v7());
+        Self { app, anna, ben, album, inside, outside, stack, duplicates, import: Uuid::now_v7().to_string(), sent }
+    }
+
+    /// Gives Anna all she has. Nobody else sees any of it.
+    async fn fill(&mut self) {
+        let Self { app, anna, .. } = &*self;
+        let dir = tempfile::tempdir().expect("temporary directory");
         app.sql(
             "INSERT INTO people (id, library_id, name, created_at, seq) \
              SELECT ?1, id, 'Secret Name', 0, 1 FROM libraries WHERE owner_id = ?2",
@@ -98,25 +120,52 @@ impl House {
         .await;
         app.sql("INSERT INTO luts (sha256, content) VALUES (?1, x'00')", [LUT]).await;
         let (inside, outside) =
-            (secret(&app, &anna, dir.path(), "red").await, secret(&app, &anna, dir.path(), "blue").await);
-        indexed(&app, &ben, dir.path(), "green").await;
-        let stack = stack(&app, &[inside, outside], inside).await;
-        let duplicates = group(&app, "similar", &[inside, outside]).await;
-        let album = album(&app, &anna, &[inside]).await;
-        share(&app, &anna, album, &ben, role).await;
+            (secret(app, anna, dir.path(), "red").await, secret(app, anna, dir.path(), "blue").await);
+        let stack = stack(app, &[inside, outside], inside).await;
+        let duplicates = group(app, "similar", &[inside, outside]).await;
+        let album = album(app, anna, &[inside]).await;
         let allowed = app
             .send(
                 request(Method::PUT, &format!("/api/albums/{album}/sharing"))
-                    .session(&anna)
+                    .session(anna)
                     .json(&json!({ "allowDownloads": true })),
             )
             .await;
         assert_eq!(allowed.status, StatusCode::OK);
-        let import = import(&app, &anna).await;
-        app.sql("UPDATE settings SET guests_may_add = 1", []).await;
-        let (_, token) = link(&app, &anna, album, &json!({ "access": "viewAndAdd" })).await;
-        let sent = send(&app, &token, "Secret guest").await;
-        Self { app, anna, ben, album, inside, outside, stack, duplicates, import, sent }
+        let import = import(app, anna).await;
+        let (_, token) = link(app, anna, album, &json!({ "access": "viewAndAdd" })).await;
+        let sent = send(app, &token, "Secret guest").await;
+        (self.inside, self.outside, self.stack, self.duplicates) = (inside, outside, stack, duplicates);
+        (self.album, self.import, self.sent) = (album, import, sent);
+    }
+
+    /// Gives Anna what is left for every list to have something of hers: a photo in a shared library without Ben, others
+    /// in the trash and deleted, a face that may be somebody, a pin, a preset and an export.
+    async fn fill_the_rest(&self) {
+        let Self { app, anna, .. } = self;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        assert_eq!(create_shared(app, anna, "Secret family").await.status, StatusCode::CREATED);
+        let shared = secret(app, anna, dir.path(), "white").await;
+        assert_eq!(move_to(app, anna, &[shared], "shared").await.status, StatusCode::NO_CONTENT);
+        let trashed = secret(app, anna, dir.path(), "yellow").await;
+        let deleted = secret(app, anna, dir.path(), "purple").await;
+        app.sql(
+            "UPDATE faces SET person_id = NULL, suggested_person_id = ?1 WHERE asset_id = ?2",
+            [PERSON.to_owned(), self.outside.to_string()],
+        )
+        .await;
+        app.sql("UPDATE assets SET camera_photo = 1", []).await;
+        for change in [
+            json!({ "type": "trash", "assetIds": [trashed, deleted] }),
+            json!({ "type": "deletePermanently", "assetIds": [deleted] }),
+            json!({ "type": "pin", "pin": { "kind": "person", "personId": PERSON } }),
+        ] {
+            assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
+        }
+        let preset = json!({ "name": "Secret look", "adjustments": { "temperature": 20.0 } });
+        let preset = app.send(request(Method::POST, "/api/presets").session(anna).json(&preset)).await;
+        assert_eq!(preset.status, StatusCode::CREATED, "{:?}", preset.body);
+        named(self).await;
     }
 
     async fn ben(&self, method: Method, uri: &str, body: Option<&Value>) -> TestResponse {
@@ -141,6 +190,60 @@ impl House {
                  || (SELECT group_concat(asset_id || name || belongs, '|') FROM asset_keywords) || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs)",
             )
             .await
+    }
+
+    /// Fails when Ben gets another answer about one of `real` than about what does not exist.
+    async fn knows_none(&self, real: &[String], guessed: &str) {
+        let unknown = self.ben(Method::GET, guessed, None).await;
+        assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{guessed}: {:?}", unknown.body);
+        for uri in real {
+            let response = self.ben(Method::GET, uri, None).await;
+            assert_eq!((response.status, &response.body), (unknown.status, &unknown.body), "{uri}");
+        }
+    }
+
+    /// What `session` gets from everything that lists or counts, by the request.
+    async fn told(&self, session: &Session) -> Vec<(String, String)> {
+        let document = document();
+        let mut requests = vec![(Method::GET, "/api/albums".to_owned(), None)];
+        for (path, item) in document["paths"].as_object().expect("paths") {
+            if item.get("get").is_some()
+                && let Route::Lists(uris) = route(self, path)
+            {
+                requests.extend(uris.into_iter().map(|uri| (Method::GET, uri, None)));
+            }
+        }
+        for text in ["red", "secret letter", "Secret.jpg", "Nikon"] {
+            requests.push((Method::POST, "/api/search".to_owned(), Some(json!({ "text": text, "scope": "all" }))));
+        }
+        for criterion in [
+            json!({ "favourites": true }),
+            json!({ "places": [1] }),
+            json!({ "cameras": [{ "model": "Nikon" }] }),
+            json!({ "contributors": [self.anna.id] }),
+            json!({ "version": 2, "collection": "bursts" }),
+            json!({ "version": 2, "collection": "receipts" }),
+        ] {
+            let mut rule = json!({ "version": 1, "scope": "all" });
+            rule.as_object_mut().expect("an object").extend(criterion.as_object().expect("an object").clone());
+            requests.push((Method::POST, "/api/albums/preview".to_owned(), Some(json!({ "rule": rule }))));
+        }
+        let mut told = Vec::new();
+        for (method, uri, body) in requests {
+            let what = format!("{method} {uri} {}", body.as_ref().map(Value::to_string).unwrap_or_default());
+            let request = request(method, &uri).session(session);
+            let request = if let Some(body) = &body { request.json(body) } else { request.empty() };
+            let response = self.app.send(request).await;
+            assert_eq!(response.status, StatusCode::OK, "{what}: {:?}", response.body);
+            let mut answer = response.json();
+            if uri == "/api/sync" {
+                // The number of the last change on the whole server.
+                assert!(answer["cursor"].take().is_string());
+            }
+            told.push((what, answer.to_string()));
+        }
+        told.push(("the events".to_owned(), self.app.latest(session).await.to_string()));
+        told
     }
 
     /// Fails when the answer tells anything of Anna's photos.
@@ -358,14 +461,7 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
 
     for path in paths.iter().filter(|(_, item)| item.get("get").is_some()).map(|(path, _)| path) {
         match route(&house, path) {
-            Route::ById { real, guessed } => {
-                let unknown = house.ben(Method::GET, &guessed, None).await;
-                assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{guessed}: {:?}", unknown.body);
-                for uri in real {
-                    let response = house.ben(Method::GET, &uri, None).await;
-                    assert_eq!((response.status, &response.body), (unknown.status, &unknown.body), "{uri}");
-                }
-            }
+            Route::ById { real, guessed } => house.knows_none(&real, &guessed).await,
             Route::Lists(uris) => {
                 for uri in uris {
                     let response = house.ben(Method::GET, &uri, None).await;
@@ -391,6 +487,261 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
         let annas = house.app.send(request(Method::GET, &uri).session(&house.anna).empty()).await;
         assert!(String::from_utf8_lossy(&annas.body).contains(told), "{uri} does tell Anna: {:?}", annas.body);
     }
+}
+
+#[tokio::test]
+async fn photos_of_another_library_change_no_list_and_no_count() {
+    let mut house = House::empty().await;
+    // Ben's photo has what Anna's will have, so a count or a month that takes them in would change.
+    house
+        .app
+        .sql(
+            "UPDATE assets SET captured_local = 1000000000, captured_nanos = 0, captured_offset = 3600, \
+               capture_source = 'gps', caption = 'Secret letter', latitude = 47.5, longitude = 7.25, place_id = 1, \
+               place_checked = 1, favourite = 1, camera_photo = 1",
+            [],
+        )
+        .await;
+    house.app.sql("INSERT INTO asset_traits (trait, asset_id) SELECT 'receipt', id FROM assets", []).await;
+    let (bens, annas) = (house.told(&house.ben).await, house.told(&house.anna).await);
+
+    house.fill().await;
+    house.fill_the_rest().await;
+
+    for ((what, after), (_, before)) in house.told(&house.ben).await.into_iter().zip(bens) {
+        assert_eq!(after, before, "{what}");
+    }
+    let unmoved: Vec<String> = house
+        .told(&house.anna)
+        .await
+        .into_iter()
+        .zip(annas)
+        .filter_map(|((what, after), (_, before))| (after == before).then_some(what))
+        .collect();
+    assert_eq!(unmoved, ["GET /api/me "], "every other one does tell Anna of what she has");
+}
+
+/// More of Anna's that a request can name.
+struct Named {
+    library: Uuid,
+    export: Uuid,
+    upload: Uuid,
+    link: Uuid,
+    notice: Uuid,
+}
+
+/// What a request beside those that read is to somebody who does not see the photos.
+enum Written {
+    /// Names something by its id: the ids of Anna's, and the address and the body with an id.
+    Names(Vec<Uuid>, Box<dyn Fn(Uuid) -> (String, Option<Value>)>),
+    /// Has a test of its own.
+    TestedApart,
+    /// Names nothing that tells of a photo.
+    Elsewhere,
+}
+
+fn written(house: &House, named: &Named, method: &str, path: &str) -> Written {
+    let import = house.import.parse().expect("an id");
+    let (ben, link) = (house.ben.id.clone(), named.link);
+    let about = |ids: &[Uuid], body: fn(Uuid) -> Value| {
+        let (path, ben) = (path.to_owned(), ben.clone());
+        let of = move |id: Uuid| {
+            let uri = path
+                .replace("{id}", &id.to_string())
+                .replace("{userId}", &ben)
+                .replace("{linkId}", &link.to_string())
+                .replace("{file}", &Uuid::nil().to_string());
+            (uri, Some(body(id)).filter(|body| !body.is_null()))
+        };
+        Written::Names(ids.to_vec(), Box::new(of))
+    };
+    match path {
+        "/api/assets/move" => {
+            about(&[house.inside, house.outside], |id| json!({ "assetIds": [id], "target": "personal" }))
+        }
+        "/api/downloads" => about(&[house.inside, house.outside], |id| json!({ "assetIds": [id] })),
+        "/api/assets/{id}/fitted" => about(&[house.inside, house.outside], |_| {
+            json!({ "edit": { "mirrored": true, "quarterTurns": 0, "straighten": 0.0,
+                "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 } } })
+        }),
+        "/api/duplicates/{id}/dismiss" => about(&[house.duplicates], |_| Value::Null),
+        "/api/guest-files/accept"
+        | "/api/guest-files/delete"
+        | "/api/guest-files/refuse"
+        | "/api/guest-files/restore" => about(&[house.sent], |id| json!({ "fileIds": [id] })),
+        "/api/exports" => about(&[named.library], |id| json!({ "libraryId": id, "partBytes": 1_000_000_000 })),
+        "/api/exports/{id}" => about(&[named.export], |_| Value::Null),
+        "/api/uploads/{id}" => about(&[named.upload], |_| Value::Null),
+        "/api/imports/{id}/start" => about(&[import], |_| json!({ "albums": true, "archived": true, "others": true })),
+        _ if path.starts_with("/api/imports/{id}") => about(&[import], |_| Value::Null),
+        "/api/albums/{id}/links" => about(&[house.album], |_| json!({})),
+        "/api/albums/{id}/links/{linkId}" if method == "patch" => about(&[house.album], |_| json!({ "label": "Mine" })),
+        "/api/albums/{id}/members/{userId}" if method == "put" => {
+            about(&[house.album], |_| json!({ "role": "viewer" }))
+        }
+        "/api/albums/{id}/links/{linkId}" | "/api/albums/{id}/members/{userId}" => {
+            about(&[house.album], |_| Value::Null)
+        }
+        "/api/albums/{id}/sharing" => about(&[house.album], |_| json!({ "allowDownloads": true })),
+        "/api/me/notices/seen" => about(&[named.notice], |id| json!({ "noticeIds": [id] })),
+        // [`no_command_changes_the_photos_of_an_album_or_tells_that_they_exist`],
+        // [`photos_of_another_library_change_no_list_and_no_count`] and
+        // [`a_file_of_another_library_is_as_good_as_new`].
+        "/api/commands"
+        | "/api/search"
+        | "/api/albums/preview"
+        | "/api/uploads"
+        | "/api/uploads/check"
+        | "/api/uploads/confirm" => Written::TestedApart,
+        "/api/devices/current/backup"
+        | "/api/devices/{id}"
+        | "/api/devices/{id}/use"
+        | "/api/imports"
+        | "/api/libraries/shared"
+        | "/api/libraries/shared/invitations"
+        | "/api/libraries/shared/invitations/{id}/accept"
+        | "/api/libraries/shared/invitations/{id}/decline"
+        | "/api/libraries/shared/leave"
+        | "/api/me/contribution-rules"
+        | "/api/me/deleted-files"
+        | "/api/me/navigation"
+        | "/api/me/notice-settings"
+        | "/api/me/password"
+        | "/api/presets"
+        | "/api/presets/delete"
+        | "/api/presets/import"
+        | "/api/presets/move"
+        | "/api/presets/{id}" => Written::Elsewhere,
+        _ if [
+            "/api/admin/",
+            "/api/auth/",
+            "/api/invitations/",
+            "/api/me/confirmation",
+            "/api/me/oidc-identities/",
+            "/api/me/passkeys",
+            "/api/public/",
+        ]
+        .iter()
+        .any(|prefix| path.starts_with(prefix)) =>
+        {
+            Written::Elsewhere
+        }
+        _ => panic!("decide what {method} {path} is to somebody who does not see the photos"),
+    }
+}
+
+#[tokio::test]
+async fn nothing_of_another_library_can_be_named() {
+    let mut house = House::empty().await;
+    house.fill().await;
+    let named = named(&house).await;
+    let before = house.state().await;
+    let document = document();
+    let guess = Uuid::now_v7();
+    let ask = async |method: &Method, (uri, body): (String, Option<Value>)| {
+        let request = request(method.clone(), &uri).session(&house.ben);
+        house
+            .app
+            .send(if let Some(body) = body {
+                request.json(&body)
+            } else if method == Method::PATCH || uri.ends_with("/files") {
+                let request = request.header("Upload-Offset", "0").header("Upload-Complete", "?0");
+                let kind =
+                    if method == Method::PATCH { "application/partial-upload" } else { "application/octet-stream" };
+                request.header("Elea-Filename", "a.jpg").header("Content-Length", "1").body(kind, "x")
+            } else {
+                request.empty()
+            })
+            .await
+    };
+
+    for (path, item) in document["paths"].as_object().expect("paths") {
+        for name in item.as_object().expect("methods").keys() {
+            if name == "get" {
+                match route(&house, path) {
+                    Route::ById { real, guessed } => house.knows_none(&real, &guessed).await,
+                    Route::Album if path != "/api/albums" => {
+                        let codecs = if path.ends_with("/video") { "?codecs=h264" } else { "" };
+                        let of = |album: Uuid| {
+                            let uri = path.replace("{id}", &album.to_string());
+                            uri.replace("{assetId}", &house.inside.to_string()) + codecs
+                        };
+                        house.knows_none(&[of(house.album)], &of(guess)).await;
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            let Written::Names(ids, of) = written(&house, &named, name, path) else { continue };
+            let method = Method::from_bytes(name.to_uppercase().as_bytes()).expect("a method");
+            let unknown = ask(&method, of(guess)).await;
+            assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{method} {path}: {:?}", unknown.body);
+            for id in ids {
+                let response = ask(&method, of(id)).await;
+                assert_eq!(
+                    (response.status, without(&response, id)),
+                    (unknown.status, without(&unknown, guess)),
+                    "{method} {path}"
+                );
+            }
+        }
+    }
+    assert_eq!(house.state().await, before);
+}
+
+/// Something of Anna's of each kind that [`House`] has not.
+async fn named(house: &House) -> Named {
+    let House { app, anna, .. } = house;
+    let id = |answer: &TestResponse| answer.json()["id"].as_str().expect("an id").parse().expect("an id");
+    let library: Uuid = app.query_text("SELECT min(library_id) FROM people").await.parse().expect("an id");
+    let export = json!({ "libraryId": library, "partBytes": 1_000_000_000 });
+    let export = app.send(request(Method::POST, "/api/exports").session(anna).json(&export)).await;
+    assert_eq!(export.status, StatusCode::ACCEPTED, "{:?}", export.body);
+    let upload = request(Method::POST, "/api/uploads")
+        .session(anna)
+        .header("Elea-Resource-Role", "photo")
+        .header("Upload-Complete", "?0")
+        .header("Upload-Length", "2")
+        .header("Content-Length", "1")
+        .body("application/octet-stream", "x");
+    let upload = app.send(upload).await;
+    assert_eq!(upload.status, StatusCode::CREATED, "{:?}", upload.body);
+    let upload = upload.headers["location"].to_str().expect("ASCII").rsplit('/').next().expect("an id").to_owned();
+    let (link, _) = link(app, anna, house.album, &json!({})).await;
+    let notice = Uuid::now_v7();
+    app.sql(
+        "INSERT INTO trash_notices (id, library_id, user_id, updated_at) VALUES (?1, ?2, ?3, 0)",
+        [notice.to_string(), library.to_string(), anna.id.clone()],
+    )
+    .await;
+    Named { library, export: id(&export), upload: upload.parse().expect("an id"), link, notice }
+}
+
+#[tokio::test]
+async fn a_file_of_another_library_is_as_good_as_new() {
+    let mut house = House::empty().await;
+    house.fill().await;
+    let hash = house
+        .app
+        .query_text("SELECT max(r.blob_sha256) FROM resources r JOIN faces f ON f.asset_id = r.asset_id")
+        .await;
+    let annas =
+        house.app.query_text("SELECT concat_ws(' ', group_concat(id), group_concat(library_id)) FROM assets").await;
+    let bytes =
+        std::fs::read(house.app.state().storage().original_path(hash.parse().expect("a hash"))).expect("the original");
+
+    let items = json!({ "items": [{ "localId": "1", "role": "photo", "sha256": hash }] });
+    let checked = house.ben(Method::POST, "/api/uploads/check", Some(&items)).await;
+    assert_eq!(checked.json()["items"][0]["found"], Value::Null, "{:?}", checked.body);
+    let confirmed = house.ben(Method::POST, "/api/uploads/confirm", Some(&json!({ "sha256": [hash] }))).await;
+    assert_eq!(confirmed.json()["stored"], json!([]));
+    let upload = request(Method::POST, "/api/uploads").session(&house.ben).header("Elea-Resource-Role", "photo");
+    let upload = upload.header("Content-Length", bytes.len().to_string()).body("application/octet-stream", bytes);
+    let uploaded = house.app.send(upload).await;
+
+    assert_eq!(uploaded.status, StatusCode::CREATED, "{:?}", uploaded.body);
+    let asset = uploaded.json()["assetId"].as_str().expect("an id").to_owned();
+    assert!(!annas.contains(&asset));
 }
 
 #[tokio::test]
