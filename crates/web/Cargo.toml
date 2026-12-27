@@ -1,7 +1,7 @@
 [package]
 name = "elea-web"
 version = "0.1.0"
-description = "What the web app has Rust compute, as a WebAssembly module"
+description = "What the web app has Rust compute, as WebAssembly modules"
 license = "GPL-3.0-only"
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,14 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = ["level", "retouch"]
+level = ["dep:elea-level"]
+retouch = ["dep:elea-retouch"]
+
 [dependencies]
-elea-level.workspace = true
+elea-level = { workspace = true, optional = true }
+elea-retouch = { workspace = true, optional = true }
 
 [lints.rust]
 # Exporting a function is unsafe, for its name may be taken. There is no unsafe block.

@@ -5,10 +5,11 @@
 !apps/web/
 !apps/linux/fonts/
 !scripts/onnxruntime.sh
+!scripts/web-modules.sh
 **/node_modules
 apps/web/dist
 apps/web/src/paraglide
-apps/web/src/lib/level/elea_web.wasm
+apps/web/src/lib/*/elea_web.wasm
 apps/web/.tanstack
 apps/web/project.inlang/cache
 apps/web/*.local

@@ -6,9 +6,9 @@ RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY scripts/web-modules.sh scripts/
 RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    cargo build --locked --package elea-web --profile web --target wasm32-unknown-unknown \
-    && cp target/wasm32-unknown-unknown/web/elea_web.wasm /
+    scripts/web-modules.sh /modules
 
 FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS web
 WORKDIR /web
@@ -21,7 +21,7 @@ COPY crates/code-text/*.json /crates/code-text/
 COPY crates/protocol/*.json /crates/protocol/
 COPY crates/color/*.json /crates/color/
 COPY apps/web/ ./
-COPY --from=web-module /elea_web.wasm src/lib/level/
+COPY --from=web-module /modules/ src/lib/
 RUN pnpm build
 
 # Rust cross-compiles on the build platform; emulating the target under QEMU is many times slower.

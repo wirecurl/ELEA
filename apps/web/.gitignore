@@ -3,6 +3,6 @@ dist
 *.local
 src/paraglide
 # `mise run web:module` builds it.
-src/lib/level/elea_web.wasm
+src/lib/*/elea_web.wasm
 .tanstack
 project.inlang/cache

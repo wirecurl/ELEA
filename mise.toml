@@ -57,8 +57,7 @@ run = [
 [tasks."web:module"]
 description = "Build what the web app has Rust compute as WebAssembly"
 run = [
-  "cargo build --locked --package elea-web --profile web --target wasm32-unknown-unknown",
-  "cp target/wasm32-unknown-unknown/web/elea_web.wasm apps/web/src/lib/level/",
+  "scripts/web-modules.sh apps/web/src/lib",
 ]
 
 [tasks."web:check"]
