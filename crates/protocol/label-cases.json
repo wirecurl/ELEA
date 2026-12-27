@@ -1,0 +1,44 @@
+{
+  "assets": [
+    { "name": "five", "taken": "2024-05-20", "file": 1, "rating": 5, "keywords": ["Strand", "Käse"] },
+    { "name": "three", "taken": "2024-05-19", "file": 2, "rating": 3, "keywords": ["STRAND"] },
+    { "name": "one", "taken": "2024-05-18", "file": 3, "rating": 1, "keywords": ["KÄSE", "Boot"] },
+    { "name": "bare", "taken": "2024-05-17", "file": 4 },
+    { "name": "words alone", "taken": "2024-05-16", "file": 5, "keywords": ["Am Strand", "Straße"] },
+    { "name": "archived", "taken": "2024-05-15", "file": 6, "rating": 5, "keywords": ["Boot"], "archived": true },
+    { "name": "trashed", "taken": "2024-05-14", "file": 7, "rating": 5, "keywords": ["Boot"], "trashed": true },
+
+    { "name": "key of a stack", "taken": "2024-05-12", "file": 8, "stack": "burst" },
+    { "name": "best of it", "taken": "2024-05-11", "file": 9, "stack": "burst", "rating": 4, "keywords": ["Boot"] },
+    { "name": "good one of it", "taken": "2024-05-13", "file": 10, "stack": "burst", "rating": 3 },
+
+    { "name": "own copy", "taken": "2024-05-10", "file": 11, "rating": 2, "keywords": ["Strand"] },
+    { "name": "shared copy", "taken": "2024-05-10", "file": 11, "library": "shared", "keywords": ["Strand"] },
+    { "name": "of ben", "taken": "2024-05-09", "file": 12, "library": "shared", "by": "ben", "rating": 4 }
+  ],
+  "stacks": [{ "name": "burst", "key": "key of a stack" }],
+  "shown": [
+    { "rating": 1, "assets": ["five", "three", "one", "best of it", "own copy", "of ben"] },
+    { "rating": 3, "assets": ["five", "three", "best of it", "of ben"] },
+    { "rating": 4, "assets": ["five", "best of it", "of ben"] },
+    { "rating": 5, "assets": ["five"] },
+    { "rating": 5, "archived": true, "assets": ["archived"] },
+    { "rating": 1, "scope": "shared", "assets": ["of ben"] },
+    { "unrated": true, "assets": ["bare", "words alone", "key of a stack", "shared copy"] },
+    { "unrated": true, "scope": "personal", "assets": ["bare", "words alone", "key of a stack"] },
+    { "keywords": ["strand"], "assets": ["five", "three", "shared copy"] },
+    { "keywords": ["strand"], "scope": "personal", "assets": ["five", "three", "own copy"] },
+    { "keywords": ["käse"], "assets": ["five", "one"] },
+    { "keywords": ["strand", "KÄSE"], "assets": ["five"] },
+    { "keywords": ["strand", "KÄSE"], "keywordsMatch": "any", "assets": ["five", "three", "one", "shared copy"] },
+    { "keywords": ["strand", "Strand"], "assets": ["five", "three", "shared copy"] },
+    { "keywords": ["strasse"], "assets": [] },
+    { "keywords": ["straße"], "assets": ["words alone"] },
+    { "keywords": ["am"], "assets": [] },
+    { "keywords": ["strand", "nobody has it"], "assets": [] },
+    { "keywords": ["strand", "nobody has it"], "keywordsMatch": "any", "assets": ["five", "three", "shared copy"] },
+    { "keywords": ["boot"], "rating": 2, "assets": ["best of it"] },
+    { "keywords": ["strand"], "unrated": true, "assets": ["shared copy"] },
+    { "keywords": ["strand", "boot"], "keywordsMatch": "any", "rating": 3, "assets": ["five", "three", "best of it"] }
+  ]
+}

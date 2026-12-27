@@ -178,6 +178,29 @@ describe('creating a smart album', () => {
     )
   })
 
+  it('takes over that photos have all keywords of a search, which can be loosened to any', async () => {
+    const calls = smartApi({
+      'POST /api/search': () => json(200, { assets: [], total: 0 }),
+      'GET /api/search/progress': () => json(200, {}),
+    })
+    const { user } = renderApp('/search?keywords=%5B%22Zoo%22%2C%22Strand%22%5D&unrated=true')
+    await user.click(await screen.findByRole('button', { name: m.smart_save_search() }))
+
+    const dialog = await screen.findByRole('dialog')
+    const match = within(dialog).getByRole('group', { name: m.keywords_match() })
+    expect(within(match).getByRole('button', { name: m.keywords_all() }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(dialog).getByRole('button', { name: m.rating_none() }).getAttribute('aria-pressed')).toBe('true')
+    await user.type(within(dialog).getByLabelText(m.name()), 'Zoo')
+    await user.click(within(dialog).getByRole('button', { name: m.album_create() }))
+
+    await waitFor(() =>
+      expect(commandsIn(calls)[0]).toMatchObject({
+        type: 'createSmartAlbum',
+        rule: { version: 4, unrated: true, keywords: ['Zoo', 'Strand'], keywordsMatch: 'all' },
+      }),
+    )
+  })
+
   it('does not offer to save a search without filters', async () => {
     smartApi({
       'POST /api/search': () => json(200, { assets: [], total: 0 }),

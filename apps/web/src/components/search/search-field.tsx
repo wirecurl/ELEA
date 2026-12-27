@@ -4,7 +4,7 @@ import { SearchIcon } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
-import type { SearchOf } from '@/lib/search'
+import { isNarrowed, type SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 
 /** The header's search field, which `/` and Ctrl+K reach from anywhere. On the search page it holds that search. */
@@ -41,8 +41,8 @@ function Field({ search }: { search: SearchOf | undefined }) {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const q = text.trim()
-    if (!q) return
+    const q = text.trim() || undefined
+    if (q === undefined && !(search && isNarrowed(search))) return
     void navigate({ to: '/search', search: { ...search, q } })
   }
 

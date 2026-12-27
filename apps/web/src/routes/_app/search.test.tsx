@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
@@ -11,7 +11,7 @@ import type {
   SearchResults,
   TimelineAsset,
 } from '@/lib/api/schema.gen'
-import { formatDay, formatPlace } from '@/lib/format'
+import { formatChoice, formatDay, formatList, formatPlace } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -270,6 +270,84 @@ describe('search', () => {
     // The people of one library are not those of the other.
     await user.click(screen.getByRole('button', { name: m.scope_shared() }))
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', scope: 'shared' }))
+  })
+
+  it('needs no words beside a filter, but says what to do once the last one is gone', async () => {
+    const calls = searchApi()
+    const { router, user } = renderApp('/search?favourites=true')
+    await tile('a')
+    expect(searches(calls)).toEqual([
+      { text: '', scope: 'all', favourites: true, archived: false, offset: 0, limit: 100 },
+    ])
+
+    await user.click(screen.getByRole('button', { name: m.search_favourites() }))
+    expect(await screen.findByText(m.search_start_title())).toBeTruthy()
+    expect(router.state.location.search).toEqual({})
+    expect(searches(calls)).toHaveLength(1)
+  })
+
+  it('takes the words out of a search and keeps its filters', async () => {
+    const calls = searchApi()
+    const { router, user } = renderApp('/search?q=%22cake%22&rating=4')
+    await tile('a')
+    await user.clear(field())
+    await user.type(field(), '{Enter}')
+    await waitFor(() => expect(router.state.location.search).toEqual({ rating: 4 }))
+    await waitFor(() => expect(searches(calls).at(-1)).toMatchObject({ text: '', rating: 4 }))
+  })
+
+  it('narrows a search to stars, or to photos without any', async () => {
+    const calls = searchApi({ 'GET /api/keywords?scope=all': () => json(200, []) })
+    const { router, user } = renderApp('/search?q=%22cake%22')
+    await tile('a')
+
+    await user.click(screen.getByRole('button', { name: m.search_more_filters() }))
+    const stars = await screen.findByRole('group', { name: m.smart_rating() })
+    await user.click(within(stars).getByRole('button', { name: m.rating_stars({ count: 4 }) }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', rating: 4 }))
+    await waitFor(() => expect(searches(calls).at(-1)).toMatchObject({ rating: 4 }))
+
+    await user.click(screen.getByRole('button', { name: m.rating_none() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', unrated: true }))
+    await waitFor(() => expect(searches(calls).at(-1)).toMatchObject({ unrated: true }))
+    expect(searches(calls).at(-1)?.rating).toBeUndefined()
+    await user.keyboard('{Escape}')
+
+    await user.click(await screen.findByRole('button', { name: m.search_remove_filter({ filter: m.rating_none() }) }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake' }))
+  })
+
+  it('narrows a search to all of several keywords or to any, and says which', async () => {
+    const calls = searchApi({
+      'GET /api/keywords?scope=all': () =>
+        json(200, [
+          { name: 'Strand', assetCount: 9 },
+          { name: 'Zoo', assetCount: 2 },
+        ]),
+    })
+    const { router, user } = renderApp('/search?keywords=%5B%22Zoo%22%5D')
+    await tile('a')
+    await user.click(screen.getByRole('button', { name: m.search_more_filters() }))
+    const input = await screen.findByRole('combobox', { name: m.keywords() })
+    expect(screen.queryByRole('group', { name: m.keywords_match() })).toBeNull()
+    await user.click(input)
+    await user.click(await screen.findByRole('option', { name: 'Strand' }))
+
+    const both = m.search_remove_filter({ filter: formatList(['Zoo', 'Strand']) })
+    const either = m.search_remove_filter({ filter: formatChoice(['Zoo', 'Strand']) })
+    await waitFor(() => expect(searches(calls).at(-1)).toMatchObject({ keywords: ['Zoo', 'Strand'] }))
+    expect(searches(calls).at(-1)?.keywordsMatch).toBeUndefined()
+    await user.keyboard('{Escape}')
+    const match = await screen.findByRole('group', { name: m.keywords_match() })
+    const [all, any] = [m.keywords_all(), m.keywords_any()].map((name) => within(match).getByRole('button', { name }))
+    expect([all, any].map((choice) => choice?.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    if (any) await user.click(any)
+    await waitFor(() => expect(searches(calls).at(-1)).toMatchObject({ keywordsMatch: 'any' }))
+    expect(screen.queryByRole('button', { name: both, hidden: true })).toBeNull()
+
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: either }))
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
   })
 
   it('sets and removes when the assets were taken', async () => {

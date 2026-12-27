@@ -15280,7 +15280,7 @@
         },
         "responses": {
           "200": {
-            "description": "The assets of the scope that have the words of the text or show what it describes and pass the filters, the best match first. While what they show cannot be searched, those with the words",
+            "description": "The assets of the scope that have the words of the text or show what it describes and pass the filters, the best match first; without a text all that pass them, the newest first. While what they show cannot be searched, those with the words",
             "content": {
               "application/json": {
                 "schema": {
@@ -15290,7 +15290,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_search_text` or `invalid_date_range`",
+            "description": "`invalid_request`, `invalid_search_text`, `invalid_keyword` or `invalid_date_range`",
             "content": {
               "application/json": {
                 "schema": {
@@ -24205,7 +24205,7 @@
       },
       "KeywordsMatch": {
         "type": "string",
-        "description": "How many of several keywords an asset has.",
+        "description": "How many of several keywords an asset has.\n\n`label-cases.json` beside this crate's manifest holds the photos of a household with their stars and keywords and what\na search without a text shows Anna of them, to test a client's rules against.",
         "enum": [
           "all",
           "any"
@@ -27275,7 +27275,7 @@
       },
       "SearchQuery": {
         "type": "object",
-        "description": "A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and\nthe cameras that took them. The filters narrow it like the\ntimeline's.",
+        "description": "A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and\nthe cameras that took them. The filters narrow it like the timeline's. Without a text it has all that pass them.",
         "required": [
           "text",
           "scope"
@@ -27307,6 +27307,17 @@
             ],
             "format": "date",
             "description": "The first day, by local capture date."
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only the assets with these keywords; at most 10."
+          },
+          "keywordsMatch": {
+            "$ref": "#/components/schemas/KeywordsMatch",
+            "description": "Whether an asset has all of `keywords` or any of them."
           },
           "kind": {
             "oneOf": [
@@ -27354,12 +27365,21 @@
             "description": "Only the assets taken at the place with this id.",
             "minimum": 0
           },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only the assets with at least so many stars, 1 to 5.",
+            "minimum": 0
+          },
           "scope": {
             "$ref": "#/components/schemas/TimelineScope"
           },
           "text": {
             "type": "string",
-            "description": "What to look for, in English, German or another language; 1 to 300 characters."
+            "description": "What to look for, in English, German or another language; up to 300 characters. May be empty beside a filter."
           },
           "to": {
             "type": [
@@ -27368,13 +27388,17 @@
             ],
             "format": "date",
             "description": "The last day, by local capture date."
+          },
+          "unrated": {
+            "type": "boolean",
+            "description": "Only the assets without stars; not together with `rating`."
           }
         },
         "additionalProperties": false
       },
       "SearchResults": {
         "type": "object",
-        "description": "The assets that match a search, the best match first: those that have every word of it in their text, caption, keywords\nor file names, then those that show it, then those that have it only with the name of their camera. A stack shows as\nits best match.",
+        "description": "The assets that match a search, the best match first: those that have every word of it in their text, caption, keywords\nor file names, then those that show it, then those that have it only with the name of their camera. A stack shows as\nits best match. Without a text the newest come first, and a stack shows as in the timeline.",
         "required": [
           "assets",
           "total"
@@ -27388,7 +27412,7 @@
           },
           "pictures": {
             "$ref": "#/components/schemas/PictureSearch",
-            "description": "Whether what the photos show was searched, too."
+            "description": "Whether what the photos show was searched, too. Without a text there is nothing to search for in them."
           },
           "texts": {
             "type": "array",
@@ -27427,6 +27451,12 @@
           "passkeys": {
             "type": "boolean",
             "description": "Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address."
+          },
+          "searching": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and\nfilters without a text.",
+            "minimum": 0
           },
           "version": {
             "type": "string"

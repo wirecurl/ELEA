@@ -121,9 +121,14 @@ function affected(command: Command): QueryKey[] {
     case 'setArchived':
       return [['timeline'], ['albums'], ['people'], ...command.assetIds.map((id) => ['assets', id])]
     case 'setRating':
-      return [['albums'], ...command.assetIds.map((id) => ['assets', id])]
+      return [['timeline', 'search'], ['albums'], ...command.assetIds.map((id) => ['assets', id])]
     case 'changeKeywords':
-      return [['timeline', 'keywords'], ['albums'], ...command.assetIds.map((id) => ['assets', id])]
+      return [
+        ['timeline', 'keywords'],
+        ['timeline', 'search'],
+        ['albums'],
+        ...command.assetIds.map((id) => ['assets', id]),
+      ]
     case 'setCaption':
       return [['assets', command.assetId]]
     case 'setDisplay':

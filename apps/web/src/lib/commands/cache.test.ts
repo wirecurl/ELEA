@@ -165,12 +165,20 @@ describe('invalidateAfter', () => {
     const queryClient = seeded()
     queryClient.setQueryData(['albums'], [])
     queryClient.setQueryData(['timeline', 'keywords'], [])
+    const search = ['timeline', 'search', { keywords: ['Zoo'] }]
+    queryClient.setQueryData(search, [])
 
     await invalidateAfter(queryClient, { type: 'changeKeywords', assetIds: ['a'], add: ['Zoo'] })
 
     expect(
-      [['assets', 'a'], ['albums'], ['timeline', 'keywords'], month('library')].map((key) => stale(queryClient, key)),
-    ).toEqual([true, true, true, false])
+      [['assets', 'a'], ['albums'], ['timeline', 'keywords'], search, month('library')].map((key) =>
+        stale(queryClient, key),
+      ),
+    ).toEqual([true, true, true, true, false])
+
+    queryClient.setQueryData(search, [])
+    await invalidateAfter(queryClient, { type: 'setRating', assetIds: ['a'], rating: 3 })
+    expect(stale(queryClient, search)).toBe(true)
   })
 
   it('refetches the albums when people change, whom a smart one may look for', async () => {

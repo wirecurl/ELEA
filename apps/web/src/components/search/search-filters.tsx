@@ -9,6 +9,7 @@ import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { CollectionSelect } from '@/components/collection-select'
 import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
+import { LabelFilter } from '@/components/search/label-filter'
 import { LibraryToggle } from '@/components/search/library-toggle'
 import { PeopleFilter } from '@/components/search/people-filter'
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,7 @@ import { dateOfDay, localDay } from '@/lib/album-links'
 import { librariesQuery, peopleQuery, placesQuery } from '@/lib/api/endpoints'
 import { formatDay } from '@/lib/format'
 import { type PlaceOption, placeOptions } from '@/lib/places'
-import type { SearchOf } from '@/lib/search'
+import { isNarrowed, type SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
@@ -42,7 +43,7 @@ function datesLabel({ from, to }: SearchOf): string | undefined {
 }
 
 /** The filters of a search, each shown and set on its own: the kind, a collection, favourites, the archive, the people,
- *  a place, when the assets were taken and the library. */
+ *  a place, when the assets were taken, the library, and behind an icon stars and keywords. */
 export function SearchFilters({ search }: { search: SearchOf }) {
   const navigate = useNavigate()
   const [saving, setSaving] = useState(false)
@@ -64,15 +65,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
 
   const dates = datesLabel(search)
   const rule = ruleOfSearch(search)
-  const filtered =
-    search.kind !== undefined ||
-    search.favourites === true ||
-    search.archived === true ||
-    search.place !== undefined ||
-    search.collection !== undefined ||
-    search.people !== undefined ||
-    dates !== undefined ||
-    search.scope !== undefined
+  const filtered = isNarrowed(search) || search.archived === true || search.scope !== undefined
   const locale = getLocale() === 'de' ? de : enUS
 
   return (
@@ -189,6 +182,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
             onChange={(next) => set({ scope: next, place: undefined, people: undefined })}
           />
         )}
+        <LabelFilter search={search} onChange={set} />
         {filtered && (
           <IconButton size="icon-sm" label={m.search_clear_filters()} onClick={() => change({ q: search.q })}>
             <XIcon />

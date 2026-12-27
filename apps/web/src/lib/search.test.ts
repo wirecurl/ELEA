@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { personId } from '@/test/people'
 
-import { searchBody, timelineOfSearch, validateSearchOf } from './search'
+import { isNarrowed, searchBody, timelineOfSearch, validateSearchOf } from './search'
 
 describe('validateSearchOf', () => {
   it('keeps a search the app made', () => {
@@ -47,12 +47,31 @@ describe('validateSearchOf', () => {
       place: 1.5,
       collection: 'pets',
       people: ['Anna'],
+      rating: 6,
+      unrated: 'yes',
+      keywords: ['  ', 5],
+      keywordsMatch: 'any',
       from: '2024-13-01',
       to: '2024-02-30x',
       extra: 'kept by nobody',
     })
     expect(Object.keys(dropped).sort()).toEqual(
-      ['archived', 'collection', 'favourites', 'from', 'kind', 'people', 'place', 'q', 'scope', 'to'].sort(),
+      [
+        'archived',
+        'collection',
+        'favourites',
+        'from',
+        'keywords',
+        'keywordsMatch',
+        'kind',
+        'people',
+        'place',
+        'q',
+        'rating',
+        'scope',
+        'to',
+        'unrated',
+      ].sort(),
     )
     expect(Object.values(dropped).every((value) => value === undefined)).toBe(true)
   })
@@ -65,11 +84,37 @@ describe('validateSearchOf', () => {
     expect(validateSearchOf({ people: personId(1) }).people).toBeUndefined()
   })
 
+  it('takes stars or their absence, never both', () => {
+    expect(validateSearchOf({ rating: 5 })).toMatchObject({ rating: 5, unrated: undefined })
+    expect(validateSearchOf({ rating: 3, unrated: true })).toMatchObject({ rating: undefined, unrated: true })
+    for (const rating of [0, 2.5, '3']) expect(validateSearchOf({ rating }).rating).toBeUndefined()
+  })
+
+  it('takes each keyword once, however it is written, and any of them only where there are several', () => {
+    expect(validateSearchOf({ keywords: [' Zoo ', 'zoo', 'Strand'], keywordsMatch: 'any' })).toMatchObject({
+      keywords: ['Zoo', 'Strand'],
+      keywordsMatch: 'any',
+    })
+    expect(validateSearchOf({ keywords: ['Zoo', 'ZOO'], keywordsMatch: 'any' }).keywordsMatch).toBeUndefined()
+    expect(validateSearchOf({ keywords: ['Zoo', 'Strand'], keywordsMatch: 'all' }).keywordsMatch).toBeUndefined()
+    const many = Array.from({ length: 12 }, (_, index) => `word ${index}`)
+    expect(validateSearchOf({ keywords: many }).keywords).toEqual(many.slice(0, 10))
+  })
+
   it('takes only the place ids the server has', () => {
     expect(validateSearchOf({ place: -1 }).place).toBeUndefined()
     expect(validateSearchOf({ place: 2 ** 32 }).place).toBeUndefined()
     expect(validateSearchOf({ place: 2 ** 32 - 1 }).place).toBe(2 ** 32 - 1)
     expect(validateSearchOf({ place: 0 }).place).toBe(0)
+  })
+})
+
+describe('isNarrowed', () => {
+  it('counts every filter but the libraries and the archive', () => {
+    expect(isNarrowed(validateSearchOf({ q: 'beach', scope: 'shared', archived: true }))).toBe(false)
+    expect(isNarrowed(validateSearchOf({ unrated: true }))).toBe(true)
+    expect(isNarrowed(validateSearchOf({ keywords: ['Zoo'] }))).toBe(true)
+    expect(isNarrowed(validateSearchOf({ to: '2024-05-01' }))).toBe(true)
   })
 })
 

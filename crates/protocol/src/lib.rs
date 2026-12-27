@@ -74,7 +74,14 @@ pub struct ServerInfo {
     /// from 5 on spots of retouching.
     #[serde(default)]
     pub editing: u32,
+    /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
+    /// filters without a text.
+    #[serde(default)]
+    pub searching: u32,
 }
+
+/// What this version has for [`ServerInfo::searching`].
+pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
 pub const EDITING: u32 = 5;
@@ -2396,12 +2403,11 @@ pub struct MemoryAssets {
 }
 
 /// A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and
-/// the cameras that took them. The filters narrow it like the
-/// timeline's.
+/// the cameras that took them. The filters narrow it like the timeline's. Without a text it has all that pass them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchQuery {
-    /// What to look for, in English, German or another language; 1 to 300 characters.
+    /// What to look for, in English, German or another language; up to 300 characters. May be empty beside a filter.
     pub text: String,
     pub scope: TimelineScope,
     /// Only photos or only videos.
@@ -2429,6 +2435,18 @@ pub struct SearchQuery {
     // Left out where there is none, as a server from before refuses what it does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<Collection>,
+    /// Only the assets with at least so many stars, 1 to 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    /// Only the assets without stars; not together with `rating`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unrated: bool,
+    /// Only the assets with these keywords; at most 10.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+    /// Whether an asset has all of `keywords` or any of them.
+    #[serde(default, skip_serializing_if = "KeywordsMatch::is_all")]
+    pub keywords_match: KeywordsMatch,
     /// How many results to skip; none when left out.
     #[serde(default)]
     pub offset: Option<u32>,
@@ -2438,15 +2456,23 @@ pub struct SearchQuery {
 }
 
 /// How many of several keywords an asset has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+///
+/// `label-cases.json` beside this crate's manifest holds the photos of a household with their stars and keywords and what
+/// a search without a text shows Anna of them, to test a client's rules against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum KeywordsMatch {
+    #[default]
     All,
     Any,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde hands a reference")]
 impl KeywordsMatch {
+    fn is_all(&self) -> bool {
+        *self == Self::All
+    }
+
     fn any() -> Self {
         Self::Any
     }
@@ -2463,7 +2489,7 @@ fn is_false(value: &bool) -> bool {
 
 /// The assets that match a search, the best match first: those that have every word of it in their text, caption, keywords
 /// or file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
-/// its best match.
+/// its best match. Without a text the newest come first, and a stack shows as in the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
@@ -2473,7 +2499,7 @@ pub struct SearchResults {
     /// The words for which those among `assets` were found that have what was looked for.
     #[serde(default)]
     pub texts: Vec<FoundText>,
-    /// Whether what the photos show was searched, too.
+    /// Whether what the photos show was searched, too. Without a text there is nothing to search for in them.
     #[serde(default)]
     pub pictures: PictureSearch,
 }

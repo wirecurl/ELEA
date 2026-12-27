@@ -3373,9 +3373,20 @@
   "chip_create": "Add “{name}”",
   "smart_rating": "At least so many stars",
   "rating_none": "Without stars",
+  "rating_from": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "At least {count} star",
+        "category=*": "At least {count} stars"
+      }
+    }
+  ],
   "keywords_match": "How many of these keywords a photo has",
   "keywords_all": "All of them",
   "keywords_any": "Any of them",
+  "search_more_filters": "More filters",
   "smart_keywords_pick": "Any or none",
   "search_found_keyword": "Keyword: {text}",
   "rating_stars": [

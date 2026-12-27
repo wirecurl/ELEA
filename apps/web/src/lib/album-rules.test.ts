@@ -114,12 +114,23 @@ describe('the rule of a search', () => {
       favourites: false,
       people: ['anna'],
       places: [7],
+      keywords: [],
+      keywordsMatch: 'any',
       time: { type: 'dates', from: '2024-05-01', to: undefined },
     })
   })
 
   it('takes over a collection', () => {
     expect(ruleOfSearch({ collection: 'screenshots' })).toMatchObject({ version: 2, collection: 'screenshots' })
+  })
+
+  it('takes over stars and keywords, of which a search wants all unless it says otherwise', () => {
+    expect(ruleOfSearch({ rating: 4 })).toMatchObject({ version: 3, rating: 4 })
+    expect(ruleOfSearch({ unrated: true })).toMatchObject({ version: 4, unrated: true })
+    const keywords = ['Zoo', 'Strand']
+    expect(ruleOfSearch({ keywords })).toMatchObject({ version: 4, keywords, keywordsMatch: 'all' })
+    expect(ruleOfSearch({ keywords, keywordsMatch: 'any' })).toMatchObject({ version: 3, keywordsMatch: 'any' })
+    expect(ruleOfSearch({ keywords: ['Zoo'] })).toMatchObject({ version: 3, keywordsMatch: 'any' })
   })
 
   it('is none without a filter, or over the archive, which no album shows', () => {

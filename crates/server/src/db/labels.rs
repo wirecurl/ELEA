@@ -28,6 +28,41 @@ pub(crate) fn labels(row: &Row<'_>, index: usize) -> rusqlite::Result<(Option<u8
     Ok((row.get(index)?, keywords))
 }
 
+/// Which stars and keywords the assets of a list have.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Wanted {
+    pub stars: Option<Stars>,
+    /// Their keys, each once.
+    pub keywords: Vec<String>,
+    pub keywords_match: KeywordsMatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stars {
+    AtLeast(u8),
+    None,
+}
+
+impl Wanted {
+    /// The condition on asset `x`, empty when any will do. Takes `:keywords`, which [`Self::keywords`] gives.
+    pub(super) fn takes_in(&self, x: &str) -> String {
+        let stars = match self.stars {
+            Some(Stars::AtLeast(stars)) => format!(" AND {x}.id IN ({})", rated(stars)),
+            Some(Stars::None) => format!(" AND {x}.id NOT IN ({})", rated(1)),
+            None => String::new(),
+        };
+        if self.keywords.is_empty() {
+            stars
+        } else {
+            format!("{stars} AND {x}.id IN ({})", having(":keywords", self.keywords_match))
+        }
+    }
+
+    pub(super) fn keywords(&self) -> rusqlite::Result<Option<String>> {
+        if self.keywords.is_empty() { Ok(None) } else { json(&self.keywords).map(Some) }
+    }
+}
+
 /// The assets with at least `stars`.
 pub(super) fn rated(stars: u8) -> String {
     format!("SELECT asset_id FROM asset_ratings WHERE rating >= {stars}")

@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::State;
-use elea_protocol::{EDITING, ErrorBody, Health, ServerInfo};
+use elea_protocol::{EDITING, ErrorBody, Health, SEARCHING, ServerInfo};
 
 use crate::db;
 use crate::error::Error;
@@ -28,6 +28,7 @@ pub(super) async fn info(State(state): State<AppState>) -> Result<Json<ServerInf
         needs_setup: !any_user,
         passkeys: state.passkeys().enabled(),
         editing: EDITING,
+        searching: SEARCHING,
     }))
 }
 
@@ -55,7 +56,10 @@ mod tests {
 
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 5 }));
+        assert_eq!(
+            response.json(),
+            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 5, "searching": 1 })
+        );
 
         app.store()
             .write(|tx| {
@@ -71,7 +75,7 @@ mod tests {
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 5 })
+            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 5, "searching": 1 })
         );
     }
 }

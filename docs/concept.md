@@ -413,6 +413,8 @@ For who has sorted photos with another program, or likes to. Nobody has to: a ph
   neither do stars. The files themselves stay as they are.
 - **Like captions**, they are the same for every member of the shared library, any of whom may change them, and go with
   the photo, its copies and its export. Links and people an album is shared with are not told of them.
+- **In a search** they are filters: at least so many stars or none, and keywords, of which a photo has all unless any is
+  chosen. A smart album starts with any, as it gathers where a search narrows.
 - **Merging duplicates:** the kept photo takes over the keywords of the others and the most stars where it has none,
   except what somebody took away from it.
 
@@ -2033,10 +2035,13 @@ Choices made when building stage 1, with the reason for each.
   also finds words that begin with it, but none is found from its middle. Triggers keep the index with the tables,
   whoever writes to them. In 200,000 photos of which a fifth has 60 words in it, texts and index take 2 KB a photo. A
   word is found in 2 ms, a camera that took all of them in 1 s, and `IMG`, with which all their names begin, in 2 s.
-- **Search API:** `POST /api/search` takes the text (1 to 300 characters), a scope and the timeline's filters (photos or
-  videos, favourites, archive, people, place, first and last day) and pages the results. Photos with every word of it in
-  their text, caption, keywords or file name come first, the newest before the others, then those that show it, then
-  those with words that only begin like it or that have some of the words only in the name of their camera, as for
+- **Search API:** `POST /api/search` takes the text (up to 300 characters), a scope and filters (photos or videos,
+  favourites, archive, people, place, collection, stars, keywords, first and last day) and pages the results. Without a
+  text it needs a filter beside scope and archive and shows what passes, the newest first, whether smart search is on or
+  not; among 200,000 photos that takes half a second. `searching` in `GET /api/server` tells an app that the server knows
+  stars, keywords and a search without a text, which one from before refuses. Photos with every word of a text in their
+  text, caption, keywords or file name come first, the newest before the others, then those that show it, then those
+  with words that only begin like it or that have some of the words only in the name of their camera, as for
   `canon wedding`; when no photo has the whole words, these lead. Those found by their camera alone are last, since it
   may have taken most of the library. For the photos found by words the answer holds up to three rows of text, each with
   where it is from and split into what was found and what stands around it, and beside them the first keyword found.

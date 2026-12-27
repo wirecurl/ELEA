@@ -9,9 +9,10 @@ use elea_protocol::{
     AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection, AssetText,
     CameraSummary, Collection, CollectionProgress, CommandResult, ContributionRule, ContributionRules,
     DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview,
-    LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList,
-    PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo,
-    SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
+    KeywordsMatch, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen,
+    PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults,
+    ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
+    TimelineScope,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -415,6 +416,10 @@ impl Client {
             from: None,
             to: None,
             collection,
+            rating: None,
+            unrated: false,
+            keywords: Vec::new(),
+            keywords_match: KeywordsMatch::All,
             offset: None,
             limit: Some(limit),
         };

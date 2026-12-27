@@ -42,6 +42,7 @@ const exactMomentFormat = perLocale(
 )
 const countFormat = perLocale((locale) => new Intl.NumberFormat(locale))
 const listFormat = perLocale((locale) => new Intl.ListFormat(locale, { type: 'conjunction' }))
+const choiceFormat = perLocale((locale) => new Intl.ListFormat(locale, { type: 'disjunction' }))
 
 /** A wall-clock time from the API (`2024-05-01T12:34:56.500000000`) as it read where it was taken. */
 const wallClock = (local: string) => new Date(`${local.slice(0, 19)}Z`)
@@ -133,3 +134,6 @@ export const formatCount = (count: number) => countFormat().format(count)
 
 /** Names such as "Ben, Cleo and Dora" in the interface language. */
 export const formatList = (names: readonly string[]) => listFormat().format(names)
+
+/** The same as a choice, such as "Ben, Cleo or Dora". */
+export const formatChoice = (names: readonly string[]) => choiceFormat().format(names)

@@ -29,7 +29,7 @@ export function Labels({ asset: { rating, keywords } }: { asset: Asset }) {
               {index > 0 && ', '}
               <Link
                 to="/search"
-                search={{ q: name }}
+                search={{ keywords: [name] }}
                 className="rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
               >
                 {name}

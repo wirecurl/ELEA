@@ -3388,9 +3388,20 @@
   "chip_create": "„{name}“ hinzufügen",
   "smart_rating": "Mindestens so viele Sterne",
   "rating_none": "Ohne Sterne",
+  "rating_from": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Mindestens {count} Stern",
+        "category=*": "Mindestens {count} Sterne"
+      }
+    }
+  ],
   "keywords_match": "Wie viele dieser Schlagwörter ein Foto hat",
   "keywords_all": "Alle davon",
   "keywords_any": "Mindestens eins",
+  "search_more_filters": "Weitere Filter",
   "smart_keywords_pick": "Egal",
   "search_found_keyword": "Schlagwort: {text}",
   "rating_stars": [

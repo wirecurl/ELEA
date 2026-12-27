@@ -16,10 +16,13 @@ import { isApiError } from '@/lib/api/client'
 import { meQuery, searchProgressQuery, searchQuery } from '@/lib/api/endpoints'
 import type { PictureSearch } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
-import { type SearchOf, timelineOfSearch, validateSearchOf } from '@/lib/search'
+import { isNarrowed, type SearchOf, timelineOfSearch, validateSearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 
-/** The photos and videos that say or show what was searched for, the best match first. They stay in place under the viewer. */
+/**
+ * The photos and videos that say or show what was searched for, the best match first, or all that pass the filters. They
+ * stay in place under the viewer.
+ */
 export const Route = createFileRoute('/_app/search')({
   staticData: { title: m.nav_search },
   validateSearch: validateSearchOf,
@@ -33,7 +36,7 @@ function SearchPage() {
     <RevealContext value={setReveal}>
       <div className="flex flex-1 flex-col gap-3 pt-1">
         <SearchFilters search={search} />
-        {search.q === undefined ? (
+        {search.q === undefined && !isNarrowed(search) ? (
           <PagePlaceholder
             icon={SearchIcon}
             title={m.search_start_title()}
@@ -60,7 +63,8 @@ const WITHOUT_PICTURES: Record<Exclude<PictureSearch, 'searched'>, () => string>
 
 function Results({ search, reveal }: { search: SearchOf; reveal?: RevealRequest }) {
   const { data: me } = useSuspenseQuery(meQuery)
-  const progress = useQuery(searchProgressQuery(search.scope ?? 'all'))
+  // Filters alone find what has not been looked at as well.
+  const progress = useQuery({ ...searchProgressQuery(search.scope ?? 'all'), enabled: search.q !== undefined })
   const results = useInfiniteQuery({
     ...searchQuery(search),
     // While nothing is found, what was read since may be it; results on screen stay as they are.
@@ -73,7 +77,7 @@ function Results({ search, reveal }: { search: SearchOf; reveal?: RevealRequest 
     [pages],
   )
 
-  const { pictures: unseen, texts: unread } = progress.data ?? {}
+  const { pictures: unseen, texts: unread } = (search.q !== undefined && progress.data) || {}
   if (results.isError) {
     const textNote = unreadNote({ texts: unread })
     const alsoUnread = (description: string) => [description, textNote].filter(Boolean).join(' ')

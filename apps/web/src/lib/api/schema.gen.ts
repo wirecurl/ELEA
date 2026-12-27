@@ -5462,6 +5462,9 @@ export interface components {
         };
         /**
          * @description How many of several keywords an asset has.
+         *
+         *     `label-cases.json` beside this crate's manifest holds the photos of a household with their stars and keywords and what
+         *     a search without a text shows Anna of them, to test a client's rules against.
          * @enum {string}
          */
         KeywordsMatch: "all" | "any";
@@ -6675,8 +6678,7 @@ export interface components {
         };
         /**
          * @description A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and
-         *     the cameras that took them. The filters narrow it like the
-         *     timeline's.
+         *     the cameras that took them. The filters narrow it like the timeline's. Without a text it has all that pass them.
          */
         SearchQuery: {
             /** @description The archive instead of the library. */
@@ -6689,6 +6691,10 @@ export interface components {
              * @description The first day, by local capture date.
              */
             from?: string | null;
+            /** @description Only the assets with these keywords; at most 10. */
+            keywords?: string[];
+            /** @description Whether an asset has all of `keywords` or any of them. */
+            keywordsMatch?: components["schemas"]["KeywordsMatch"];
             kind?: components["schemas"]["AssetKind"] | null;
             /**
              * Format: int32
@@ -6707,23 +6713,30 @@ export interface components {
              * @description Only the assets taken at the place with this id.
              */
             place?: number | null;
+            /**
+             * Format: int32
+             * @description Only the assets with at least so many stars, 1 to 5.
+             */
+            rating?: number | null;
             scope: components["schemas"]["TimelineScope"];
-            /** @description What to look for, in English, German or another language; 1 to 300 characters. */
+            /** @description What to look for, in English, German or another language; up to 300 characters. May be empty beside a filter. */
             text: string;
             /**
              * Format: date
              * @description The last day, by local capture date.
              */
             to?: string | null;
+            /** @description Only the assets without stars; not together with `rating`. */
+            unrated?: boolean;
         };
         /**
          * @description The assets that match a search, the best match first: those that have every word of it in their text, caption, keywords
          *     or file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
-         *     its best match.
+         *     its best match. Without a text the newest come first, and a stack shows as in the timeline.
          */
         SearchResults: {
             assets: components["schemas"]["TimelineAsset"][];
-            /** @description Whether what the photos show was searched, too. */
+            /** @description Whether what the photos show was searched, too. Without a text there is nothing to search for in them. */
             pictures?: components["schemas"]["PictureSearch"];
             /** @description The words for which those among `assets` were found that have what was looked for. */
             texts?: components["schemas"]["FoundText"][];
@@ -6746,6 +6759,12 @@ export interface components {
             needsSetup: boolean;
             /** @description Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address. */
             passkeys: boolean;
+            /**
+             * Format: int32
+             * @description What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
+             *     filters without a text.
+             */
+            searching?: number;
             version: string;
         };
         /** @description Signing in to the web app with a password. */
@@ -19352,7 +19371,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The assets of the scope that have the words of the text or show what it describes and pass the filters, the best match first. While what they show cannot be searched, those with the words */
+            /** @description The assets of the scope that have the words of the text or show what it describes and pass the filters, the best match first; without a text all that pass them, the newest first. While what they show cannot be searched, those with the words */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -19361,7 +19380,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResults"];
                 };
             };
-            /** @description `invalid_request`, `invalid_search_text` or `invalid_date_range` */
+            /** @description `invalid_request`, `invalid_search_text`, `invalid_keyword` or `invalid_date_range` */
             400: {
                 headers: {
                     [name: string]: unknown;

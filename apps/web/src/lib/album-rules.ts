@@ -8,7 +8,7 @@ import type {
   RuleGone,
   TimelineScope,
 } from '@/lib/api/schema.gen'
-import type { SearchOf } from '@/lib/search'
+import { isNarrowed, type SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 
 /** The version of a rule, the first that has its criteria: apps from before read those of theirs. */
@@ -171,11 +171,9 @@ export function ruleOf({ time: entered, ...draft }: RuleDraft): AlbumRule | unde
  * and neither is the archive, which no album shows. Nothing when no filter is left.
  */
 export function ruleOfSearch(search: SearchOf): AlbumRule | undefined {
-  if (search.archived) return undefined
-  const { kind, favourites = false, place, collection, people = [], from, to } = search
+  if (search.archived || !isNarrowed(search)) return undefined
+  const { kind, favourites = false, place, collection, people = [], rating, unrated, keywords = [], from, to } = search
   const dated = from !== undefined || to !== undefined
-  const narrowed = [kind, place, collection].some((filter) => filter !== undefined)
-  if (!narrowed && !favourites && people.length === 0 && !dated) return undefined
   const rule: Omit<AlbumRule, 'version'> = {
     scope: search.scope ?? 'all',
     kind,
@@ -183,6 +181,10 @@ export function ruleOfSearch(search: SearchOf): AlbumRule | undefined {
     places: place === undefined ? [] : [place],
     collection,
     people,
+    rating,
+    unrated,
+    keywords,
+    keywordsMatch: matchOf(keywords, search.keywordsMatch ?? 'all'),
     time: dated ? { type: 'dates', from, to } : null,
   }
   return { version: versionOf(rule), ...rule }

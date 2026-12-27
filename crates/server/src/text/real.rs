@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::{Line, PP_OCR, Query};
 use crate::db;
+use crate::db::labels::Wanted;
 use crate::db::sight::Libraries;
 use crate::db::timeline::{Bounds, Filter};
 use crate::error::Error;
@@ -161,6 +162,7 @@ async fn finds_words_in_two_hundred_thousand_photos() {
                         people: Vec::new(),
                         collection: None,
                         trip: None,
+                        labels: Wanted::default(),
                     };
                     Ok::<_, Error>(db::timeline::saying(conn, libraries, &filter, Bounds::default(), expression, 1000)?)
                 })

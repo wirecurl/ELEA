@@ -15,13 +15,15 @@ use elea_protocol::{
     AssetKind, MonthPlaces, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelinePosition,
     TimelineStack, TimelineView,
 };
-use rusqlite::types::Type;
-use rusqlite::{Connection, OptionalExtension, Row, named_params};
+use rusqlite::types::{Type, Value};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 use serde::Serialize;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
+use super::album_rules::Params;
 use super::collections::{Members, Order};
+use super::labels::Wanted;
 use super::sight::{Libraries, not_hidden, seen_in};
 use super::trips::Span;
 use super::{edits, unsigned, uuid};
@@ -40,6 +42,7 @@ pub struct Filter {
     pub collection: Option<Members>,
     /// Only the assets of this trip.
     pub trip: Option<Span>,
+    pub labels: Wanted,
 }
 
 impl Filter {
@@ -49,7 +52,29 @@ impl Filter {
             TimelineView::Favourites => (false, true),
             TimelineView::Archive => (true, false),
         };
-        Self { archived, favourites, place, people: person.into_iter().collect(), collection, trip: None }
+        Self {
+            archived,
+            favourites,
+            place,
+            people: person.into_iter().collect(),
+            collection,
+            trip: None,
+            labels: Wanted::default(),
+        }
+    }
+
+    /// The parameters of its conditions and those of `libraries`.
+    fn params(&self, libraries: Libraries) -> rusqlite::Result<Params> {
+        let mut params = vec![
+            (":personal", libraries.personal().into()),
+            (":shared", libraries.shared().into()),
+            (":viewer", libraries.viewer().into()),
+            (":place", self.place.into()),
+            (":people", self.people()?.into()),
+        ];
+        // SQLite refuses a parameter that a statement does not name.
+        params.extend(self.labels.keywords()?.map(|keywords| (":keywords", keywords.into())));
+        Ok(params)
     }
 
     /// The value of `:people`: a JSON list, or NULL for everyone.
@@ -85,15 +110,16 @@ pub(super) trait View {
 }
 
 impl View for Filter {
-    /// Takes `:place` and `:people`.
+    /// Takes `:place`, `:people` and `:keywords`.
     fn takes_in(&self, x: &str) -> String {
         let archived = u8::from(self.archived);
         let favourite = if self.favourites { format!(" AND {x}.favourite = 1") } else { String::new() };
         let collection =
             self.collection.as_ref().map_or_else(String::new, |members| format!(" AND {}", members.takes_in(x)));
         let trip = self.trip.as_ref().map_or_else(String::new, |span| format!(" AND {}", span.takes_in(x)));
+        let labels = self.labels.takes_in(x);
         format!(
-            "{x}.archived = {archived}{favourite}{collection}{trip} AND (:place IS NULL OR {x}.place_id = :place) \
+            "{x}.archived = {archived}{favourite}{collection}{trip}{labels} AND (:place IS NULL OR {x}.place_id = :place) \
              AND (:people IS NULL OR {x}.id IN ({SHOWING}))"
         )
     }
@@ -472,21 +498,25 @@ pub fn stack(
     Ok((!assets.is_empty()).then_some(StackAssets { id: stack, key_asset_id: key, assets }))
 }
 
-/// The assets in any library that show all the people of `filter` and are in its collection; `None` when it asks for
-/// neither.
+/// The assets in any library that show all the people of `filter`, are in its collection and have its labels; `None`
+/// when it asks for none of it.
 pub fn candidates(conn: &Connection, filter: &Filter) -> rusqlite::Result<Option<HashSet<Uuid>>> {
     let showing = match filter.people()? {
         Some(people) => Some(ids(conn, SHOWING, named_params! { ":people": people })?),
         None => None,
     };
-    let Some(members) = &filter.collection else {
+    let collection = filter.collection.as_ref().map(|members| format!(" AND {}", members.takes_in("a")));
+    let narrower = collection.unwrap_or_default() + &filter.labels.takes_in("a");
+    if narrower.is_empty() {
         return Ok(showing);
-    };
-    let mut collected = ids(conn, &format!("SELECT a.id FROM assets a WHERE {}", members.takes_in("a")), [])?;
-    if let Some(showing) = showing {
-        collected.retain(|asset| showing.contains(asset));
     }
-    Ok(Some(collected))
+    let keywords = filter.labels.keywords()?;
+    let params: Vec<(&str, &dyn ToSql)> = keywords.iter().map(|keys| (":keywords", keys as &dyn ToSql)).collect();
+    let mut taken_in = ids(conn, &format!("SELECT a.id FROM assets a WHERE 1{narrower}"), &*params)?;
+    if let Some(showing) = showing {
+        taken_in.retain(|asset| showing.contains(asset));
+    }
+    Ok(Some(taken_in))
 }
 
 fn ids(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<HashSet<Uuid>> {
@@ -551,27 +581,74 @@ fn narrowed(
         source = source.sql,
         eligible = eligible("a", filter),
     );
-    let mut statement = conn.prepare(&sql)?;
-    statement
-        .query_map(
-            named_params! {
-                ":personal": libraries.personal(),
-                ":shared": libraries.shared(),
-                ":viewer": libraries.viewer(),
-                ":place": filter.place,
-                ":people": filter.people()?,
-                ":given": source.given,
-                ":kind": bounds.kind.map(|kind| match kind {
-                    MediaKind::Image => "image",
-                    MediaKind::Video => "video",
-                }),
-                ":from": bounds.from,
-                ":before": bounds.before,
-                ":limit": source.limit,
-            },
-            timeline_asset,
-        )?
-        .collect()
+    let kind = bounds.kind.map(kind_name);
+    let mut params = filter.params(libraries)?;
+    params.extend([
+        (":given", Value::from(source.given.clone())),
+        (":kind", kind.map(str::to_owned).into()),
+        (":from", bounds.from.into()),
+        (":before", bounds.before.into()),
+        (":limit", source.limit.into()),
+    ]);
+    conn.prepare(&sql)?.query_map(&*params, timeline_asset)?.collect()
+}
+
+fn kind_name(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Image => "image",
+        MediaKind::Video => "video",
+    }
+}
+
+/// What a filter takes in within bounds, which decide about stacks and copies as well.
+struct Within<'a> {
+    filter: &'a Filter,
+    bounds: Bounds,
+}
+
+impl View for Within<'_> {
+    fn takes_in(&self, x: &str) -> String {
+        let placed = PLACED.replace("a.", &format!("{x}."));
+        let kind = self.bounds.kind.map(|kind| format!("{x}.kind = '{}'", kind_name(kind)));
+        let from = self.bounds.from.map(|from| format!("{placed} >= {from}"));
+        let before = self.bounds.before.map(|before| format!("{placed} < {before}"));
+        [Some(self.filter.takes_in(x)), kind, from, before].into_iter().flatten().collect::<Vec<_>>().join(" AND ")
+    }
+}
+
+/// How many assets the timeline shows with `filter` within `bounds`, and up to `limit` of them, the newest first.
+pub fn newest(
+    conn: &Connection,
+    libraries: Libraries,
+    filter: &Filter,
+    bounds: Bounds,
+    offset: u32,
+    limit: u16,
+) -> rusqlite::Result<(u32, Vec<TimelineAsset>)> {
+    let view = Within { filter, bounds };
+    let shown = shown(&view);
+    let mut params = filter.params(libraries)?;
+    params.extend([(":limit", limit.into()), (":offset", offset.into())]);
+    // In one go, as each look costs a pass through all that is shown; the columns only for those on the page.
+    let mut statement = conn.prepare(&format!(
+        "SELECT {columns}, m.total FROM (SELECT a.id, count(*) OVER () AS total FROM assets a WHERE {shown} \
+           ORDER BY {MONTH_ORDER} LIMIT :limit OFFSET :offset) m CROSS JOIN assets a ON a.id = m.id \
+         ORDER BY {MONTH_ORDER}",
+        columns = columns(&view),
+    ))?;
+    let mut total = None;
+    let assets = statement
+        .query_map(&*params, |row| {
+            total = Some(row.get("total")?);
+            timeline_asset(row)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if total.is_none() && offset > 0 {
+        params.truncate(params.len() - 2);
+        let count = format!("SELECT count(*) FROM assets a WHERE {shown}");
+        total = Some(conn.query_row(&count, &*params, |row| row.get(0))?);
+    }
+    Ok((total.unwrap_or(0), assets))
 }
 
 /// The columns [`timeline_asset`] reads, for asset `a` in `view`.

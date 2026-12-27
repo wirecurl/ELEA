@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -15,9 +15,11 @@ use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::Window;
+use super::commands::keyword_of;
 use crate::auth::Auth;
 use crate::db;
 use crate::db::collections::Members;
+use crate::db::labels::{Stars, Wanted};
 use crate::db::sight::Libraries;
 use crate::db::timeline::{Bounds, Filter};
 use crate::error::Error;
@@ -39,6 +41,8 @@ const TEXTS: i64 = 1000;
 const ROWS: usize = 3;
 /// The most people a search asks for at once.
 const MAX_PEOPLE: usize = 10;
+/// The most keywords.
+const MAX_KEYWORDS: usize = 10;
 
 #[utoipa::path(
     post,
@@ -49,8 +53,8 @@ const MAX_PEOPLE: usize = 10;
     request_body = SearchQuery,
     responses(
         (status = OK, description = "The assets of the scope that have the words of the text or show what it describes and \
-          pass the filters, the best match first. While what they show cannot be searched, those with the words", body = SearchResults),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_search_text` or `invalid_date_range`", body = ErrorBody),
+          pass the filters, the best match first; without a text all that pass them, the newest first. While what they show cannot be searched, those with the words", body = SearchResults),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_search_text`, `invalid_keyword` or `invalid_date_range`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = CONFLICT, description = "No words were found, and `search_disabled`, or `search_not_ready` while the model is \
@@ -65,33 +69,22 @@ pub(super) async fn search(
     Json(query): Json<SearchQuery>,
 ) -> Result<axum::Json<SearchResults>, Error> {
     let text = query.text.trim();
-    if text.is_empty() || text.chars().count() > MAX_TEXT {
-        return Err(Error::bad_request("invalid_search_text", "the search text has 1 to 300 characters"));
+    if text.chars().count() > MAX_TEXT || (text.is_empty() && !narrows(&query)) {
+        return Err(Error::bad_request(
+            "invalid_search_text",
+            "the search text has up to 300 characters, and at least one without a filter",
+        ));
     }
-    if query.people.len() > MAX_PEOPLE {
-        return Err(Error::invalid_request("people holds at most 10 ids"));
-    }
-    let people: HashSet<Uuid> = query.people.iter().copied().collect();
     let window = Window::of(Paging { offset: query.offset, limit: query.limit })?;
-    if query.from.zip(query.to).is_some_and(|(from, to)| from > to) {
-        return Err(Error::bad_request("invalid_date_range", "the first day comes after the last"));
+    let (filter, bounds) = narrowing(&query, auth.user)?;
+    if text.is_empty() {
+        let newest = move |conn: &Connection| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            Ok::<_, Error>(db::timeline::newest(conn, libraries, &filter, bounds, window.offset, window.limit)?)
+        };
+        let (total, assets) = state.store().read(newest).await?;
+        return Ok(axum::Json(SearchResults { assets, total, texts: Vec::new(), pictures: PictureSearch::Searched }));
     }
-    let bounds = Bounds {
-        kind: query.kind.map(|kind| match kind {
-            AssetKind::Image => MediaKind::Image,
-            AssetKind::Video => MediaKind::Video,
-        }),
-        from: query.from.map(midnight),
-        before: query.to.and_then(Date::next_day).map(midnight),
-    };
-    let filter = Filter {
-        archived: query.archived,
-        favourites: query.favourites,
-        place: query.place,
-        people: people.into_iter().collect(),
-        collection: query.collection.map(|collection| Members::of(collection, auth.user)),
-        trip: None,
-    };
     let vector = match embedded(&state, text).await? {
         Ok(vector) => {
             refresh(&state).await?;
@@ -209,6 +202,64 @@ pub(super) async fn progress(
     Ok(axum::Json(progress))
 }
 
+/// What the filters of a search take in, once they are checked.
+fn narrowing(query: &SearchQuery, user: Uuid) -> Result<(Filter, Bounds), Error> {
+    if query.people.len() > MAX_PEOPLE {
+        return Err(Error::invalid_request("people holds at most 10 ids"));
+    }
+    let people: HashSet<Uuid> = query.people.iter().copied().collect();
+    if query.from.zip(query.to).is_some_and(|(from, to)| from > to) {
+        return Err(Error::bad_request("invalid_date_range", "the first day comes after the last"));
+    }
+    let bounds = Bounds {
+        kind: query.kind.map(|kind| match kind {
+            AssetKind::Image => MediaKind::Image,
+            AssetKind::Video => MediaKind::Video,
+        }),
+        from: query.from.map(midnight),
+        before: query.to.and_then(Date::next_day).map(midnight),
+    };
+    let filter = Filter {
+        archived: query.archived,
+        favourites: query.favourites,
+        place: query.place,
+        people: people.into_iter().collect(),
+        collection: query.collection.map(|collection| Members::of(collection, user)),
+        trip: None,
+        labels: labels(query)?,
+    };
+    Ok((filter, bounds))
+}
+
+/// Whether a filter other than the libraries and the archive is set.
+fn narrows(query: &SearchQuery) -> bool {
+    query.kind.is_some()
+        || query.favourites
+        || query.place.is_some()
+        || !query.people.is_empty()
+        || query.from.is_some()
+        || query.to.is_some()
+        || query.collection.is_some()
+        || query.rating.is_some()
+        || query.unrated
+        || !query.keywords.is_empty()
+}
+
+fn labels(query: &SearchQuery) -> Result<Wanted, Error> {
+    let stars = match (query.rating, query.unrated) {
+        (Some(_), true) => return Err(Error::invalid_request("rating and unrated exclude each other")),
+        (Some(stars @ 1..=5), false) => Some(Stars::AtLeast(stars)),
+        (Some(_), false) => return Err(Error::invalid_request("a rating is 1 to 5 stars")),
+        (None, unrated) => unrated.then_some(Stars::None),
+    };
+    if query.keywords.len() > MAX_KEYWORDS {
+        return Err(Error::invalid_request("keywords holds at most 10"));
+    }
+    let keywords = query.keywords.iter().map(|name| keyword_of(name).map(|keyword| keyword.key));
+    let keywords: BTreeSet<String> = keywords.collect::<Result<_, _>>()?;
+    Ok(Wanted { stars, keywords: keywords.into_iter().collect(), keywords_match: query.keywords_match })
+}
+
 /// The embedding of `text`, or why what photos show cannot be searched.
 async fn embedded(state: &AppState, text: &str) -> Result<Result<Arc<[f32]>, PictureSearch>, Error> {
     if !state.store().read(|conn| Ok::<_, Error>(db::settings::smart_search_enabled(conn)?)).await? {
@@ -307,11 +358,16 @@ fn rank(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use axum::http::{Method, StatusCode};
+    use jiff::civil::Date;
+    use serde::Deserialize;
     use serde_json::{Value, json};
     use uuid::Uuid;
 
     use super::{MAX_TEXT, arranged, rank};
+    use crate::api::timeline::tests::{DAY, MAY, add, set, stack};
     use crate::api::{command, move_to, shared_with};
     use crate::jobs::search::tests::indexed;
     use crate::jobs::texts::tests::{page, recognised};
@@ -415,6 +471,214 @@ mod tests {
         assert_eq!(found(&app, &anna, "red", &videos).await, NONE);
         let nobodys = json!({ "collection": "selfies", "people": [Uuid::now_v7()] });
         assert_eq!(found(&app, &anna, "red", &nobodys).await, NONE);
+    }
+
+    /// Searches for `text` with the filters in `more`, which the server refuses.
+    async fn refusal(app: &TestApp, session: &Session, text: &str, more: &Value) -> (StatusCode, String) {
+        let mut body = json!({ "text": text, "scope": "all" });
+        body.as_object_mut().expect("object").extend(more.as_object().expect("object").clone());
+        let response = search(app, session, &body).await;
+        (response.status, response.error())
+    }
+
+    #[tokio::test]
+    async fn stars_and_keywords_narrow_the_results_with_a_text_and_without() {
+        let app = TestApp::new();
+        app.install_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let mut photos = Vec::new();
+        for (day, colour) in ["red", "darkred", "crimson", "blue"].into_iter().enumerate() {
+            let photo = indexed(&app, &anna, dir.path(), colour).await;
+            let taken = 1_714_521_600 + i64::try_from(day).expect("small") * 86_400;
+            app.sql(
+                "UPDATE assets SET captured_local = ?1, captured_nanos = 0, capture_source = 'local' WHERE id = ?2",
+                (taken, photo.to_string()),
+            )
+            .await;
+            photos.push(photo);
+        }
+        let &[red, darkred, crimson, blue] = photos.as_slice() else { panic!("four photos") };
+        for change in [
+            json!({ "type": "setRating", "assetIds": [red], "rating": 3 }),
+            json!({ "type": "setRating", "assetIds": [darkred, blue], "rating": 5 }),
+            json!({ "type": "setRating", "assetIds": [crimson], "rating": 5 }),
+            json!({ "type": "setRating", "assetIds": [crimson], "rating": null }),
+            json!({ "type": "changeKeywords", "assetIds": [red, blue], "add": ["Käse", "See"], "remove": [] }),
+            json!({ "type": "changeKeywords", "assetIds": [darkred], "add": ["See", "Zoo"], "remove": [] }),
+            json!({ "type": "changeKeywords", "assetIds": [darkred], "add": [], "remove": ["Zoo"] }),
+        ] {
+            assert_eq!(command(&app, &anna, &change).await.status, StatusCode::OK, "{change}");
+        }
+
+        for (filters, expected) in [
+            (json!({ "rating": 1 }), vec![blue, darkred, red]),
+            (json!({ "rating": 4 }), vec![blue, darkred]),
+            (json!({ "unrated": true }), vec![crimson]),
+            (json!({ "keywords": ["see"] }), vec![blue, darkred, red]),
+            (json!({ "keywords": ["see", "KA\u{308}SE"] }), vec![blue, red]),
+            (json!({ "keywords": ["see", "SEE"] }), vec![blue, darkred, red]),
+            (json!({ "keywords": ["see", "zoo"] }), vec![]),
+            (json!({ "keywords": ["zoo", "käse"], "keywordsMatch": "any" }), vec![blue, red]),
+            (json!({ "keywords": ["käse"], "rating": 5 }), vec![blue]),
+            (json!({ "keywords": ["käse"], "unrated": true }), vec![]),
+            (json!({ "rating": 5, "to": "2024-05-02" }), vec![darkred]),
+            (json!({ "from": "2024-05-03" }), vec![blue, crimson]),
+        ] {
+            assert_eq!(found(&app, &anna, " ", &filters).await, expected, "{filters}: the newest first");
+            let mut of_red: Vec<Uuid> = expected.into_iter().filter(|photo| *photo != blue).collect();
+            let mut found = found(&app, &anna, "red", &filters).await;
+            of_red.sort();
+            found.sort();
+            assert_eq!(found, of_red, "{filters}: of what the text finds");
+        }
+        let page = json!({ "text": "", "scope": "all", "rating": 1, "offset": 1, "limit": 1 });
+        let page = search(&app, &anna, &page).await.json();
+        assert_eq!((&page["total"], &page["pictures"]), (&json!(3), &json!("searched")));
+        assert_eq!((page["assets"].as_array().map(Vec::len), &page["assets"][0]["id"]), (Some(1), &json!(darkred)));
+        let behind = json!({ "text": "", "scope": "all", "rating": 1, "offset": 3 });
+        let behind = search(&app, &anna, &behind).await.json();
+        assert_eq!((&behind["total"], &behind["assets"]), (&json!(3), &json!([])), "behind the last page");
+
+        let many: Vec<String> = (0..11).map(|number| format!("k{number}")).collect();
+        for (filters, error) in [
+            (json!({ "rating": 0 }), "invalid_request"),
+            (json!({ "rating": 6 }), "invalid_request"),
+            (json!({ "rating": 2, "unrated": true }), "invalid_request"),
+            (json!({ "keywords": [" "] }), "invalid_keyword"),
+            (json!({ "keywords": many }), "invalid_request"),
+        ] {
+            let refused = refusal(&app, &anna, "red", &filters).await;
+            assert_eq!(refused, (StatusCode::BAD_REQUEST, error.to_owned()), "{filters}");
+        }
+        for filters in [json!({}), json!({ "archived": true }), json!({ "scope": "personal" })] {
+            let refused = refusal(&app, &anna, "", &filters).await;
+            assert_eq!(refused, (StatusCode::BAD_REQUEST, "invalid_search_text".to_owned()), "{filters}");
+        }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Cases {
+        assets: Vec<CaseAsset>,
+        stacks: Vec<CaseStack>,
+        shown: Vec<Shown>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CaseAsset {
+        name: String,
+        taken: String,
+        file: u32,
+        library: Option<String>,
+        by: Option<String>,
+        rating: Option<u8>,
+        #[serde(default)]
+        keywords: Vec<String>,
+        #[serde(default)]
+        archived: bool,
+        #[serde(default)]
+        trashed: bool,
+        stack: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CaseStack {
+        name: String,
+        key: String,
+    }
+
+    #[derive(Deserialize)]
+    struct Shown {
+        assets: Vec<String>,
+        #[serde(flatten)]
+        filters: Value,
+    }
+
+    #[tokio::test]
+    async fn shows_what_the_cases_for_clients_say() {
+        let cases: Cases = serde_json::from_str(include_str!("../../../protocol/label-cases.json")).expect("cases");
+        let app = TestApp::new();
+        let users =
+            HashMap::from([("anna", app.sign_up("anna", false).await), ("ben", app.sign_up("ben", false).await)]);
+        shared_with(&app, &users["anna"], &[&users["ben"]]).await;
+        let mut ids = HashMap::new();
+        let mut stacks: HashMap<String, Vec<Uuid>> = HashMap::new();
+        for asset in cases.assets {
+            let by = &users[asset.by.as_deref().unwrap_or("anna")];
+            let taken: Date = asset.taken.parse().expect("a date");
+            let noon = taken.duration_since(Date::constant(1970, 1, 1)).as_secs() + DAY / 2;
+            let id = add(&app, by, asset.library.as_deref().unwrap_or("personal"), asset.file, Some(noon)).await;
+            for change in [
+                json!({ "type": "setRating", "assetIds": [id], "rating": asset.rating }),
+                json!({ "type": "changeKeywords", "assetIds": [id], "add": asset.keywords, "remove": ["nobody has it"] }),
+            ] {
+                assert_eq!(command(&app, by, &change).await.status, StatusCode::OK, "{change}");
+            }
+            app.sql(
+                "UPDATE assets SET archived = ?2, trashed_at = CASE WHEN ?3 THEN 1 END, \
+                   trashed_by = CASE WHEN ?3 THEN contributor_id END WHERE id = ?1",
+                (id.to_string(), asset.archived, asset.trashed),
+            )
+            .await;
+            if let Some(name) = asset.stack {
+                stacks.entry(name).or_default().push(id);
+            }
+            assert!(ids.insert(asset.name, id).is_none(), "each has a name of its own");
+        }
+        for CaseStack { name, key } in cases.stacks {
+            stack(&app, &stacks[&name], ids[&key]).await;
+        }
+
+        for Shown { assets, filters } in cases.shown {
+            let expected: Vec<Uuid> = assets.iter().map(|name| ids[name]).collect();
+            assert_eq!(found(&app, &users["anna"], "", &filters).await, expected, "{filters}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_text_it_shows_what_the_timeline_does_and_needs_no_model() {
+        let app = TestApp::new();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        shared_with(&app, &anna, &[&ben]).await;
+        let [key, member, own, trashed, archived, hidden] =
+            [1, 2, 3, 4, 5, 6].map(|blob| (blob, MAY + i64::from(blob)));
+        let key = add(&app, &anna, "personal", key.0, Some(key.1)).await;
+        let member = add(&app, &anna, "personal", member.0, Some(member.1)).await;
+        stack(&app, &[key, member], key).await;
+        let own = add(&app, &anna, "personal", own.0, Some(own.1)).await;
+        let shared = add(&app, &ben, "shared", 3, Some(MAY + 3)).await;
+        let trashed = add(&app, &anna, "personal", trashed.0, Some(trashed.1)).await;
+        let archived = add(&app, &anna, "personal", archived.0, Some(archived.1)).await;
+        let hidden = add(&app, &anna, "shared", hidden.0, Some(hidden.1)).await;
+        let bens = add(&app, &ben, "personal", 7, Some(MAY + 7)).await;
+        for asset in [key, member, own, shared, trashed, archived, hidden, bens] {
+            set(&app, "INSERT INTO asset_ratings (asset_id, rating, chosen) VALUES (?1, 4, 1)", asset).await;
+        }
+        set(&app, "UPDATE assets SET trashed_at = 1, trashed_by = contributor_id WHERE id = ?1", trashed).await;
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", archived).await;
+        app.sql(
+            "INSERT INTO hidden_assets (user_id, asset_id, command_id, hidden_at, seq) VALUES (?1, ?2, 'c', 0, 1)",
+            [anna.id.clone(), hidden.to_string()],
+        )
+        .await;
+        let rated = |more: Value| {
+            let mut filters = json!({ "rating": 4 });
+            filters.as_object_mut().expect("object").extend(more.as_object().expect("object").clone());
+            filters
+        };
+
+        assert_eq!(found(&app, &anna, "", &rated(json!({}))).await, [shared, key], "a copy and a stack once");
+        assert_eq!(found(&app, &anna, "", &rated(json!({ "scope": "personal" }))).await, [own, key]);
+        assert_eq!(found(&app, &anna, "", &rated(json!({ "archived": true }))).await, [archived]);
+        assert_eq!(found(&app, &ben, "", &rated(json!({}))).await, [bens, hidden, shared]);
+        set(&app, "DELETE FROM asset_ratings WHERE asset_id = ?1", key).await;
+        assert_eq!(found(&app, &anna, "", &rated(json!({}))).await, [shared, member], "what fits of the stack");
+        assert_eq!(found(&app, &anna, "", &json!({ "unrated": true })).await, [key]);
+        set(&app, "DELETE FROM asset_ratings WHERE asset_id = ?1", shared).await;
+        assert_eq!(found(&app, &anna, "", &rated(json!({}))).await, [own, member], "the copy that has the stars");
     }
 
     #[tokio::test]

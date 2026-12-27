@@ -231,8 +231,13 @@ mod tests {
         let read: AccountFile = serde_json::from_slice(&serde_json::to_vec(&file).expect("json")).expect("parsed");
         assert_eq!(read, file);
         assert_eq!(read.secret_name(), format!("{}@https://photos.example/", me.id));
-        let mut server =
-            ServerInfo { version: "1".to_owned(), needs_setup: false, passkeys: true, editing: file.editing };
+        let mut server = ServerInfo {
+            version: "1".to_owned(),
+            needs_setup: false,
+            passkeys: true,
+            editing: file.editing,
+            searching: 0,
+        };
         assert!(!file.update_elea(me.clone(), &server), "nothing changed");
         assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
         assert_eq!(file.account().user_name, "Ada L.");

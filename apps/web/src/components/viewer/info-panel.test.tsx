@@ -65,7 +65,7 @@ describe('the info', () => {
     expect(within(info).getByRole('img', { name: m.rating_stars({ count: 3 }) })).toBeTruthy()
     expect(within(info).queryByText(m.labels_none())).toBeNull()
     const link = within(info).getByRole('link', { name: 'Am See' })
-    expect(new URL(link.getAttribute('href') ?? '', location.href).searchParams.get('q')).toBe('Am See')
+    expect(new URL(link.getAttribute('href') ?? '', location.href).searchParams.get('keywords')).toBe('["Am See"]')
   })
 
   it('changes stars and keywords at once, new ones too, and stays with the photo meanwhile', async () => {
