@@ -499,6 +499,7 @@ internal fun PhotosPage(
     val corrections = rememberCorrectionEdits(library)
     val photoEdits = rememberPhotoEdits(library)
     val lookRun = rememberLookRun(library, photoEdits)
+    val hidings = rememberHidings(library)
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -633,6 +634,10 @@ internal fun PhotosPage(
                     deletion.asked = keys
                 }
 
+                action == Action.HIDE -> {
+                    hidings.ask(keys)
+                }
+
                 view is TimelineView.Album && (action == Action.USE_AS_COVER || action == Action.RESET_COVER) -> {
                     val chooses = action == Action.USE_AS_COVER
                     val done = if (chooses) R.string.album_cover_chosen else R.string.album_cover_reset
@@ -687,6 +692,7 @@ internal fun PhotosPage(
         LookPage(lookRun, library, labels)
         ShareDialog(sharing, labels, onShared = state.selection::clear)
         PhoneDeletionDialog(deletion, labels)
+        HideDialogs(hidings, labels)
         if (adds) {
             AddToAlbum(
                 library,
@@ -706,6 +712,7 @@ internal fun PhotosPage(
         PeopleOutcomes(edits, messages)
         CorrectionQuestions(library, corrections, labels)
         EditOutcomes(photoEdits, messages, labels, onStyled = state.selection::clear)
+        HideOutcomes(hidings, messages, labels)
         CorrectionOutcomes(corrections, messages, labels, onDone = state.selection::clear)
         val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
@@ -879,6 +886,7 @@ private val KeepsPicked =
         Action.SEND,
         Action.SLIDESHOW,
         Action.DELETE_FROM_PHONE,
+        Action.HIDE,
         Action.SOMEBODY_ELSE,
         Action.CORRECT_TIME,
         Action.CORRECT_LOCATION,

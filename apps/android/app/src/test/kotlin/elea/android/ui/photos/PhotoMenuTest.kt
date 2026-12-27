@@ -41,7 +41,7 @@ class PhotoMenuTest {
                     Action.PASTE_COLOUR,
                 ),
                 listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION),
-                listOf(Action.ARCHIVE, Action.SHARE, Action.SEND),
+                listOf(Action.ARCHIVE, Action.HIDE, Action.SHARE, Action.SEND),
                 listOf(Action.TRASH),
             ),
             menu().actions(),

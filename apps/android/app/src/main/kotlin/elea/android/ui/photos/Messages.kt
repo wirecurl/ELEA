@@ -114,6 +114,7 @@ private fun RefusedChange.text(
             "photo_edit_not_found" -> R.string.refused_edit_undo
             "unknown_edit" -> R.string.refused_edit_unknown
             "photos_not_ready" -> R.string.refused_not_ready
+            "hiding_not_found" -> R.string.refused_hide_undo
             "edit_not_found" -> R.string.refused_undo
             "shared_library_not_found", "not_a_member" -> R.string.refused_no_shared_library
             else -> R.string.refused_other

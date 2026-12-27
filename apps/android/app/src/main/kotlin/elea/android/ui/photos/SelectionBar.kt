@@ -163,6 +163,7 @@ internal enum class Action(
     CORRECT_CONTENT(R.drawable.lucide_scan_search, R.string.action_correct_content, onlyInMenu = true),
     ARCHIVE(R.drawable.lucide_archive, R.string.action_archive, Change.ARCHIVE),
     UNARCHIVE(R.drawable.lucide_archive_arrow_up, R.string.action_unarchive, Change.UNARCHIVE),
+    HIDE(R.drawable.lucide_eye_off, R.string.action_hide, onlyInMenu = true),
     TRASH(R.drawable.lucide_trash, R.string.action_trash, Change.TRASH),
     RESTORE(R.drawable.lucide_rotate_ccw, R.string.action_restore, Change.RESTORE),
     DELETE_FROM_PHONE(R.drawable.lucide_trash, R.string.action_delete_from_phone),
@@ -181,6 +182,9 @@ internal val Action.takesStacks: Boolean
 
             // Of a stack, too, the page shows only the photos the person is in.
             Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE -> true
+
+            // It takes all there is of a stack, also what the page does not show, and says so before.
+            Action.HIDE -> false
 
             // As a collection shows only what belongs there.
             else -> denies != null
@@ -243,6 +247,7 @@ internal fun actionsFor(
             Offer(Action.PASTE_COLOUR, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_TIME, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_LOCATION, R.string.correct_not_backed_up).takeIf { !alone },
+            Offer(Action.HIDE, R.string.hide_not_backed_up),
             Offer(Action.SHARE, R.string.move_not_backed_up).takeIf { isMember && !picked.allShared },
         )
     }
@@ -270,6 +275,7 @@ internal fun actionsFor(
         Offer(Action.CORRECT_TIME).takeIf { !alone },
         Offer(Action.CORRECT_LOCATION).takeIf { !alone },
         Offer(Action.CORRECT_CONTENT).takeIf { recognises && !alone && !onlyVideos && picked.count == 1 },
+        Offer(Action.HIDE),
         Offer(Action.SHARE).takeIf { isMember && !picked.allShared },
         Offer(Action.UNSHARE, R.string.move_not_contributor.takeIf { picked.anyForeign })
             .takeIf { isMember && picked.anyShared },

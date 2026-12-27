@@ -165,7 +165,7 @@ private fun AndroidQuestion(
 
 /** Null when Android will not ask, as when the memory card was just taken out. */
 @RequiresApi(Build.VERSION_CODES.R)
-private fun ContentResolver.questionAbout(files: List<PhoneMedia>): PendingIntent? =
+internal fun ContentResolver.questionAbout(files: List<PhoneMedia>): PendingIntent? =
     try {
         MediaStore.createDeleteRequest(this, files.map { MediaStoreIndex.uriOf(it.key, it.kind) })
     } catch (_: IllegalArgumentException) {

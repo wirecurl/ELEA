@@ -1,5 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="action_hide">Ausblenden</string>
+    <string name="hide_not_backed_up">Nur was gesichert ist, lässt sich ausblenden.</string>
+    <plurals name="hide_title">
+        <item quantity="one">%1$s Objekt ausblenden?</item>
+        <item quantity="other">%1$s Objekte ausblenden?</item>
+    </plurals>
+    <string name="hide_text">Das siehst du dann nur noch unter „Ausgeblendet“, wenn du bestätigst, dass du es bist. Es schützt dich vor Leuten, die dein offenes Gerät in der Hand haben; verschlüsselt wird nichts.</string>
+    <string name="hide_checking">Es wird geprüft, wer das noch sieht …</string>
+    <plurals name="hide_along">
+        <item quantity="one">Mit dem Rest des Stapels kommt %1$s weiteres Objekt mit.</item>
+        <item quantity="other">Mit dem Rest der Stapel kommen %1$s weitere Objekte mit.</item>
+    </plurals>
+    <plurals name="hide_shared">
+        <item quantity="one">%1$s Objekt liegt in der geteilten Mediathek. Die anderen sehen es weiterhin.</item>
+        <item quantity="other">%1$s Objekte liegen in der geteilten Mediathek. Die anderen sehen sie weiterhin.</item>
+    </plurals>
+    <plurals name="hide_leaving">
+        <item quantity="one">%1$s Objekt verschwindet auch für andere, die es durch dich in einem Album oder über einen Link sehen.</item>
+        <item quantity="other">%1$s Objekte verschwinden auch für andere, die sie durch dich in einem Album oder über einen Link sehen.</item>
+    </plurals>
+    <string name="hide_offline">Dein Server ist nicht erreichbar. Was andere durch dich in einem Album oder über einen Link sehen, verschwindet auch für sie; wie viel das ist, lässt sich gerade nicht sagen.</string>
+    <string name="hide_move">In meine Mediathek verschieben und ausblenden</string>
+    <plurals name="hide_done">
+        <item quantity="one">%1$s Objekt ausgeblendet.</item>
+        <item quantity="other">%1$s Objekte ausgeblendet.</item>
+    </plurals>
+    <string name="hide_done_copies">In der Galerie des Telefons ist noch etwas davon zu sehen.</string>
+    <string name="hide_copies_title">Auch vom Telefon löschen?</string>
+    <plurals name="hide_copies_text">
+        <item quantity="one">Die Galerie des Telefons zeigt noch %1$s Datei davon. Dein Server hat sie sicher. Auf dem Telefon wird sie endgültig gelöscht; vorher fragt dich Android.</item>
+        <item quantity="other">Die Galerie des Telefons zeigt noch %1$s Dateien davon. Dein Server hat sie sicher. Auf dem Telefon werden sie endgültig gelöscht; vorher fragt dich Android.</item>
+    </plurals>
+    <string name="hide_copies_kept">Behältst du sie, ist das weiterhin in der Galerie zu sehen. Installierst du %1$s neu und lässt die Sicherung aus, kann es auch dort wieder auftauchen.</string>
+    <string name="hide_copies_keep">Behalten</string>
+    <string name="hide_copies_delete">Löschen</string>
+    <string name="hide_copies_checking">Wird geprüft …</string>
+    <string name="refused_hide_undo">Das lässt sich nicht mehr rückgängig machen. Du findest es unter „Ausgeblendet“.</string>
     <string name="hidden">Ausgeblendet</string>
     <string name="hidden_locked_text">Was du ausblendest, liegt nur hier. Entsperre die Seite, um es zu sehen. Das schützt dich vor Leuten, die dein offenes Gerät in der Hand haben; verschlüsselt sind die Dateien nicht.</string>
     <string name="hidden_unlock">Entsperren</string>

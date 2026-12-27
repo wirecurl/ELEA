@@ -129,7 +129,7 @@ class SelectionTest {
     private val ofEdits = setOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT)
 
     /** What has tests of its own. */
-    private val others = ofEdits + setOf(Action.SLIDESHOW, Action.COPY_COLOUR, Action.PASTE_COLOUR)
+    private val others = ofEdits + setOf(Action.SLIDESHOW, Action.COPY_COLOUR, Action.PASTE_COLOUR, Action.HIDE)
 
     private fun offered(
         view: TimelineView,
@@ -305,6 +305,7 @@ class SelectionTest {
                 Action.PASTE_COLOUR,
                 Action.CORRECT_TIME,
                 Action.CORRECT_LOCATION,
+                Action.HIDE,
             ),
             offers.map { it.action },
         )
@@ -485,6 +486,31 @@ class SelectionTest {
             listOf(Offer(Action.SEND), Offer(Action.SHARE, R.string.move_not_backed_up)),
             offered(onlyOnPhone = 1, isMember = true),
         )
+    }
+
+    @Test
+    fun `hiding is in the menu wherever a photo is the user's to see, once it is backed up`() {
+        fun offered(
+            view: TimelineView,
+            picked: Picked = picked(3),
+            alone: Boolean = false,
+        ) = arranged(actionsFor(view, picked, isMember = false, alone = alone), 9).menu.filter {
+            it.action == Action.HIDE
+        }
+
+        val views = listOf(TimelineView.LIBRARY, TimelineView.FAVOURITES, TimelineView.ARCHIVE, TimelineView.Album("a"))
+        for (view in views) {
+            assertEquals(listOf(Offer(Action.HIDE)), offered(view))
+            assertEquals("the viewer", listOf(Offer(Action.HIDE)), offered(view, alone = true))
+        }
+        assertEquals(emptyList<Offer>(), offered(TimelineView.TRASH))
+        assertEquals(
+            "one of them",
+            listOf(Offer(Action.HIDE, R.string.hide_not_backed_up)),
+            offered(TimelineView.LIBRARY, picked(3, onlyOnPhone = 1)),
+        )
+        val ofOthers = picked(3).copy(onlyInAlbum = 1)
+        assertEquals("what others show", emptyList<Offer>(), offered(TimelineView.Album("a"), ofOthers))
     }
 
     @Test

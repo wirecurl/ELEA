@@ -1,5 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="action_hide">Hide</string>
+    <string name="hide_not_backed_up">Only what is backed up can be hidden.</string>
+    <plurals name="hide_title">
+        <item quantity="one">Hide %1$s item?</item>
+        <item quantity="other">Hide %1$s items?</item>
+    </plurals>
+    <string name="hide_text">You then see this only under “Hidden”, once you confirm it’s you. It protects you from people who hold your open device; nothing is encrypted.</string>
+    <string name="hide_checking">Checking who else sees this…</string>
+    <plurals name="hide_along">
+        <item quantity="one">The rest of the stack adds %1$s more item.</item>
+        <item quantity="other">The rest of the stacks adds %1$s more items.</item>
+    </plurals>
+    <plurals name="hide_shared">
+        <item quantity="one">%1$s item is in the shared library. The others go on seeing it.</item>
+        <item quantity="other">%1$s items are in the shared library. The others go on seeing them.</item>
+    </plurals>
+    <plurals name="hide_leaving">
+        <item quantity="one">%1$s item disappears for others too, who see it through you in an album or by a link.</item>
+        <item quantity="other">%1$s items disappear for others too, who see them through you in an album or by a link.</item>
+    </plurals>
+    <string name="hide_offline">Your server can’t be reached. What others see through you in an album or by a link disappears for them too; how much that is can’t be told right now.</string>
+    <string name="hide_move">Move to my library and hide</string>
+    <plurals name="hide_done">
+        <item quantity="one">%1$s item hidden.</item>
+        <item quantity="other">%1$s items hidden.</item>
+    </plurals>
+    <string name="hide_done_copies">The phone’s gallery still shows some of this.</string>
+    <string name="hide_copies_title">Delete from the phone too?</string>
+    <plurals name="hide_copies_text">
+        <item quantity="one">The phone’s gallery still shows %1$s file of this. Your server has it safely. On the phone it is deleted for good; Android asks you before.</item>
+        <item quantity="other">The phone’s gallery still shows %1$s files of this. Your server has them safely. On the phone they are deleted for good; Android asks you before.</item>
+    </plurals>
+    <string name="hide_copies_kept">If you keep it, the gallery goes on showing it. If you install %1$s again and leave the backup off, it can show up there too.</string>
+    <string name="hide_copies_keep">Keep</string>
+    <string name="hide_copies_delete">Delete</string>
+    <string name="hide_copies_checking">Checking…</string>
+    <string name="refused_hide_undo">This can no longer be undone. You find it under “Hidden”.</string>
     <string name="hidden">Hidden</string>
     <string name="hidden_locked_text">What you hide is only here. Unlock the page to see it. This protects you from people who hold your open device; the files are not encrypted.</string>
     <string name="hidden_unlock">Unlock</string>
