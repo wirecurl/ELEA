@@ -1,6 +1,8 @@
 //! What the server tells of albums beyond the sync: those shared with the user and those that fill themselves, and what
 //! others put into the user's own. An asset the user sees through an album alone never becomes one of the library's.
 
+use std::sync::atomic::Ordering;
+
 use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, AssetKind};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -41,6 +43,30 @@ pub(crate) struct Kept {
     pub changed: bool,
     /// Assets of others may be out of the user's sight now, and with them the right to keep their pictures.
     pub removed: bool,
+}
+
+/// One reading of what is in an album. A change of the user's that the server gets after it began ends it: what the
+/// server answered may be from before.
+#[derive(Debug)]
+pub(crate) struct Reading {
+    album: String,
+    epoch: i64,
+}
+
+impl Reading {
+    pub fn album(&self) -> &str {
+        &self.album
+    }
+
+    /// Whether the album is still there and holds what it did when the reading began, but for what others did.
+    fn counts(&self, transaction: &Transaction<'_>) -> rusqlite::Result<bool> {
+        transaction
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM online_albums WHERE id = ?1)
+                    AND NOT EXISTS (SELECT 1 FROM sent_to_albums WHERE album_id = ?1 AND epoch > ?2)",
+            )?
+            .query_row(params![self.album, self.epoch], |row| row.get(0))
+    }
 }
 
 /// What an entry `o` seen through its album is as a row of the timeline, in place of [`super::COLUMNS`].
@@ -92,11 +118,18 @@ impl Store {
         Ok(Kept { changed: changed || removed, removed })
     }
 
-    /// Keeps a page of what is in `album`, adding the ids to `seen`; `None` when the album is no longer among those of
-    /// the user. `taken_at` is the time of the asset before, which one without a time follows.
+    /// To be called before the server is asked what is in the album. `None` when the sync brings all of it or the user
+    /// has no such album.
+    pub fn begin_reading(&self, album: &str) -> Result<Option<Reading>> {
+        let reading = Reading { album: album.to_owned(), epoch: self.epoch.fetch_add(1, Ordering::SeqCst) };
+        Ok(self.is_beyond_sync(album)?.then_some(reading))
+    }
+
+    /// Keeps a page of what is in the album, adding the ids to `seen`; `None` when the reading no longer counts.
+    /// `taken_at` is the time of the asset before, which one without a time follows.
     pub fn keep_entries(
         &self,
-        album: &str,
+        reading: &Reading,
         items: &[AlbumItem],
         user: &str,
         seen: &mut Vec<String>,
@@ -104,10 +137,12 @@ impl Store {
     ) -> Result<Option<Kept>> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        let made: Option<i64> = transaction
-            .query_row("SELECT created_at FROM online_albums WHERE id = ?1", [album], |row| row.get(0))
-            .optional()?;
-        let Some(made) = made else { return Ok(None) };
+        if !reading.counts(&transaction)? {
+            return Ok(None);
+        }
+        let album = &reading.album;
+        let made: i64 =
+            transaction.query_row("SELECT created_at FROM online_albums WHERE id = ?1", [album], |row| row.get(0))?;
         let mut changed = false;
         for item in items {
             let own = match &item.asset {
@@ -125,18 +160,22 @@ impl Store {
         Ok(Some(Kept { changed, removed: false }))
     }
 
-    /// After the last page of an album: what none of them brought is gone.
-    pub fn keep_read(&self, album: &str, seen: &[String], now: i64) -> Result<Kept> {
+    /// After the last page of an album: what none of them brought is gone. `None` when the reading no longer counts.
+    pub fn keep_read(&self, reading: &Reading, seen: &[String], now: i64) -> Result<Option<Kept>> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
+        if !reading.counts(&transaction)? {
+            return Ok(None);
+        }
+        let album = &reading.album;
         let removed = transaction.execute(
             "DELETE FROM online_entries
              WHERE album_id = ?1 AND is_listed = 1 AND asset_id NOT IN (SELECT value FROM json_each(?2))",
             params![album, json_list(seen)],
         )? > 0;
-        let was_read: Option<bool> = transaction
-            .query_row("SELECT read_at IS NOT NULL FROM online_albums WHERE id = ?1", [album], |row| row.get(0))
-            .optional()?;
+        let was_read: bool =
+            transaction
+                .query_row("SELECT read_at IS NOT NULL FROM online_albums WHERE id = ?1", [album], |row| row.get(0))?;
         transaction
             .execute("UPDATE online_albums SET read_at = ?2, is_stale = 0 WHERE id = ?1", params![album, now])?;
         if removed {
@@ -145,16 +184,24 @@ impl Store {
         }
         replay(&transaction)?;
         transaction.commit()?;
-        Ok(Kept { changed: removed || was_read == Some(false), removed })
+        Ok(Some(Kept { changed: removed || !was_read, removed }))
     }
 
-    /// Keeps in which order the assets with these `ids` came into the album, the last one first. Whether that is news.
-    pub fn keep_added(&self, album: &str, ids: &[String]) -> Result<bool> {
-        Ok(lock(&self.writer).execute(
+    /// Keeps in which order the assets with these `ids` came into the album, the last one first. `None` when the reading
+    /// no longer counts.
+    pub fn keep_added(&self, reading: &Reading, ids: &[String]) -> Result<Option<Kept>> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        if !reading.counts(&transaction)? {
+            return Ok(None);
+        }
+        let changed = transaction.execute(
             "UPDATE online_entries SET added_place = told.key FROM json_each(?2) told
              WHERE album_id = ?1 AND asset_id = told.value AND added_place IS NOT told.key",
-            params![album, json_list(ids)],
-        )? > 0)
+            params![reading.album, json_list(ids)],
+        )? > 0;
+        transaction.commit()?;
+        Ok(Some(Kept { changed, removed: false }))
     }
 
     /// Forgets an album the server says is not there for the user.
@@ -164,7 +211,7 @@ impl Store {
     }
 
     /// Whether the server has to be asked for what is in the album, since the sync does not bring all of it.
-    pub fn is_beyond_sync(&self, album: &str) -> Result<bool> {
+    fn is_beyond_sync(&self, album: &str) -> Result<bool> {
         let connection = lock(&self.reader);
         let sql = format!("SELECT EXISTS (SELECT 1 FROM online_albums l WHERE l.id = ?1 AND {BEYOND_SYNC})");
         Ok(connection.prepare_cached(&sql)?.query_row([album], |row| row.get(0))?)
@@ -437,6 +484,10 @@ mod tests {
             keep(&self.home, &[&self.told])
         }
 
+        fn begin(&self) -> Reading {
+            self.home.store.begin_reading(&self.id.to_string()).expect("begin").expect("beyond the sync")
+        }
+
         /// The album is read, and holds these.
         fn read(&self, items: &[Value]) -> Kept {
             read(&self.home, self.id, items)
@@ -514,11 +565,12 @@ mod tests {
 
     fn read(home: &Household, album: Uuid, items: &[Value]) -> Kept {
         let items: Vec<AlbumItem> = serde_json::from_value(json!(items)).expect("items");
-        let (album, mut seen, mut taken_at) = (album.to_string(), Vec::new(), None);
-        let user = home.anna.to_string();
-        let page = home.store.keep_entries(&album, &items, &user, &mut seen, &mut taken_at).expect("keep");
-        let whole = home.store.keep_read(&album, &seen, 1).expect("read");
-        Kept { changed: page.is_some_and(|page| page.changed) || whole.changed, removed: whole.removed }
+        let reading = home.store.begin_reading(&album.to_string()).expect("begin").expect("beyond the sync");
+        let (user, mut seen) = (home.anna.to_string(), Vec::new());
+        let page =
+            home.store.keep_entries(&reading, &items, &user, &mut seen, &mut None).expect("keep").expect("counts");
+        let whole = home.store.keep_read(&reading, &seen, 1).expect("read").expect("counts");
+        Kept { changed: page.changed || whole.changed, removed: whole.removed }
     }
 
     fn rows(home: &Household, album: Uuid) -> Vec<AssetRow> {
@@ -703,9 +755,13 @@ mod tests {
 
     #[test]
     fn nothing_is_kept_of_an_album_that_ended_while_it_was_read() {
-        let album = Shared::new();
-        assert_eq!(album.read(&[album.seen(Uuid::now_v7(), Some(1))]), NOT_CHANGED);
+        let mut album = Shared::new();
+        album.list(&json!({}));
+        let reading = album.begin();
+        keep(&album.home, &[]);
+        assert!(!keeps(&album, &reading, &[album.seen(Uuid::now_v7(), Some(1))]));
         assert_eq!(album.keys(), [0; 0]);
+        assert!(album.home.store.begin_reading(&album.id.to_string()).expect("begin").is_none());
     }
 
     #[test]
@@ -728,7 +784,7 @@ mod tests {
 
         assert_eq!(album.keys(), [own_key]);
         assert!(!album.home.store.is_seen(&seen.to_string()).expect("seen"));
-        assert!(!album.home.store.is_beyond_sync(&album.id.to_string()).expect("beyond"));
+        assert!(album.home.store.begin_reading(&album.id.to_string()).expect("begin").is_none());
     }
 
     #[test]
@@ -921,6 +977,81 @@ mod tests {
         assert_eq!(cover(&album), (Some(seen_key), true));
     }
 
+    /// Keeps what a reading brought, after which the album is read; false when it no longer counts.
+    fn keeps(album: &Shared, reading: &Reading, items: &[Value]) -> bool {
+        let items: Vec<AlbumItem> = serde_json::from_value(json!(items)).expect("items");
+        let (store, user, mut seen) = (&album.home.store, album.home.anna.to_string(), Vec::new());
+        let page = store.keep_entries(reading, &items, &user, &mut seen, &mut None).expect("page").is_some();
+        assert_eq!(store.keep_read(reading, &seen, 1).expect("read").is_some(), page);
+        assert_eq!(store.keep_added(reading, &seen).expect("added").is_some(), page);
+        page
+    }
+
+    #[test]
+    fn a_reading_from_before_a_change_of_the_user_does_not_take_it_back() {
+        type Turn = fn(&Shared, i64, i64);
+        let turns: [(&str, Turn); 3] = [
+            ("removed", |album, theirs, _| {
+                album.change(false, &[theirs]);
+                album.home.send();
+            }),
+            ("added", |album, _, own| {
+                album.change(true, &[own]);
+                album.home.send();
+            }),
+            ("brought back", |album, theirs, _| {
+                album.undo(album.change(false, &[theirs]));
+                album.home.send();
+                album.home.send();
+            }),
+        ];
+        for (name, turn) in turns {
+            // The refresh that lets go of the change ends before the reading does, or after it.
+            for is_let_go in [false, true] {
+                let mut album = Shared::new();
+                let ((_, own), theirs) = (album.add(1), Uuid::now_v7());
+                album.list(&json!({ "role": "contributor", "assetCount": 1 }));
+                let old = [album.seen(theirs, Some(2))];
+                album.read(&old);
+                let key = album.keys()[0];
+
+                let reading = album.begin();
+                turn(&album, key, own);
+                let shown = album.keys();
+                if is_let_go {
+                    album.list(&json!({ "name": "Sea" }));
+                    album.home.sync(&json!({}));
+                    assert_eq!(album.keys(), shown, "{name}");
+                }
+                // The undo was asked for once the server had the removal.
+                let answer: &[Value] = if name == "brought back" { &[] } else { &old };
+                assert!(!keeps(&album, &reading, answer), "{name}");
+                assert_eq!(album.keys(), shown, "{name}, let go of: {is_let_go}");
+                if is_let_go {
+                    let outdated = album.home.store.outdated_albums(1).expect("outdated");
+                    assert_eq!(outdated, [album.id.to_string()], "{name}: it still has to be read");
+                }
+
+                assert!(keeps(&album, &album.begin(), &[]), "{name}: one that begins later counts");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reading_goes_on_whatever_becomes_of_other_albums() {
+        let mut album = Shared::new();
+        let (own, key) = album.add(1);
+        album.list(&json!({ "role": "contributor" }));
+        let reading = album.begin();
+        let (other, ids) = (Uuid::now_v7().to_string(), vec![own.to_string()]);
+        album.home.store.enqueue(&[Change::AddToAlbum { album: other, ids }]).expect("queued");
+        album.home.send();
+        // One that waits is put on top of what was read.
+        album.change(true, &[key]);
+        assert!(keeps(&album, &reading, &[]));
+        assert_eq!(album.keys(), [key]);
+    }
+
     #[test]
     fn a_refused_removal_shows_the_asset_again() {
         let mut album = Shared::new();
@@ -945,8 +1076,10 @@ mod tests {
         let keys = album.keys();
         store.set_album_order(&id, AlbumOrder::Added).expect("order");
         let told = [first, own, second].map(|id| id.to_string());
-        assert!(store.keep_added(&id, &told).expect("added"));
-        assert!(!store.keep_added(&id, &told).expect("added"), "nothing new");
+        let reading = album.begin();
+        let added = || store.keep_added(&reading, &told).expect("added").expect("counts").changed;
+        assert!(added());
+        assert!(!added(), "nothing new");
         assert_eq!(album.keys(), [keys[1], own_key, keys[2]]);
 
         album.queue(true, &[new]);

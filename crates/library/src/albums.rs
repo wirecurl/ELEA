@@ -21,7 +21,7 @@ use crate::export;
 use crate::media::{self, MediaKind};
 use crate::model::{AlbumChanged, AlbumEntry, AlbumOrder, ImageSize, Rendition};
 use crate::stay::Stay;
-use crate::store::{Kept, SeenAsset, rendition_version};
+use crate::store::{Kept, Reading, SeenAsset, rendition_version};
 use crate::{Event, Inner, Library, MAX_COMMAND_ASSETS, Scope, ServerKind, Session, lock};
 
 /// Assets per request, the most the server gives.
@@ -279,38 +279,39 @@ impl Inner {
     /// the album shows by that.
     async fn read_album(&self, session: &Session, album: &str) -> Result<()> {
         let Some(reader) = session.album_reader() else { return Ok(()) };
-        let reading = Arc::clone(lock(&self.albums.reading).entry(album.to_owned()).or_default());
-        let _reading = reading.lock().await;
+        let turn = Arc::clone(lock(&self.albums.reading).entry(album.to_owned()).or_default());
+        let _turn = turn.lock().await;
         // Not known here is not known to the server either, once the list was fetched.
-        if !self.store.is_beyond_sync(album)? {
-            return Ok(());
-        }
-        let read = self.read_entries(&reader, album).await;
-        let read = match read {
-            Ok(()) if self.store.album_order(album)? == AlbumOrder::Added => self.read_added(&reader, album).await,
-            read => read,
-        };
-        match self.noting(reader.client, read) {
-            Err(Error::Elea(error)) if error.code() == Some(code::ALBUM_NOT_FOUND) => {
-                self.settle(reader.stay, || self.store.forget_album(album))
+        while let Some(reading) = self.store.begin_reading(album)? {
+            let read = self.read_entries(&reader, &reading).await;
+            let read = match read {
+                Ok(true) if self.store.album_order(album)? == AlbumOrder::Added => {
+                    self.read_added(&reader, &reading).await
+                }
+                read => read,
+            };
+            match self.noting(reader.client, read) {
+                Ok(true) => break,
+                // The user changed the album meanwhile, or it ended.
+                Ok(false) => {}
+                Err(Error::Elea(error)) if error.code() == Some(code::ALBUM_NOT_FOUND) => {
+                    return self.settle(reader.stay, || self.store.forget_album(album));
+                }
+                Err(error) => return Err(error),
             }
-            read => read,
         }
+        Ok(())
     }
 
-    async fn read_entries(&self, Reader { client, stay, user }: &Reader<'_>, album: &str) -> Result<()> {
-        let id = elea_id(album)?;
+    /// False when the reading no longer counts.
+    async fn read_entries(&self, Reader { client, stay, user }: &Reader<'_>, reading: &Reading) -> Result<bool> {
+        let id = elea_id(reading.album())?;
         let (mut seen, mut taken_at, mut offset) = (Vec::new(), None, 0);
         loop {
             let page = client.album_items(id, elea_protocol::AlbumOrder::Oldest, offset, PAGE).await?;
-            let mut is_there = true;
-            self.settle(stay, || {
-                let kept = self.store.keep_entries(album, &page.items, user, &mut seen, &mut taken_at)?;
-                is_there = kept.is_some();
-                Ok(kept.unwrap_or_default())
-            })?;
-            if !is_there {
-                return Ok(());
+            let keep = || self.store.keep_entries(reading, &page.items, user, &mut seen, &mut taken_at);
+            if !self.settle_reading(stay, keep)? {
+                return Ok(false);
             }
             // A page with nothing on it ends the album even if the server says more follows.
             if !page.has_more || page.items.is_empty() {
@@ -318,11 +319,12 @@ impl Inner {
             }
             offset = offset.saturating_add(u32::try_from(page.items.len()).unwrap_or(u32::MAX));
         }
-        self.settle(stay, || self.store.keep_read(album, &seen, jiff::Timestamp::now().as_second()))
+        self.settle_reading(stay, || self.store.keep_read(reading, &seen, jiff::Timestamp::now().as_second()))
     }
 
-    async fn read_added(&self, Reader { client, stay, .. }: &Reader<'_>, album: &str) -> Result<()> {
-        let id = elea_id(album)?;
+    /// False when the reading no longer counts.
+    async fn read_added(&self, Reader { client, stay, .. }: &Reader<'_>, reading: &Reading) -> Result<bool> {
+        let id = elea_id(reading.album())?;
         let mut ids: Vec<String> = Vec::new();
         loop {
             let offset = u32::try_from(ids.len()).unwrap_or(u32::MAX);
@@ -332,7 +334,18 @@ impl Inner {
                 break;
             }
         }
-        self.settle(stay, || Ok(Kept { changed: self.store.keep_added(album, &ids)?, removed: false }))
+        self.settle_reading(stay, || self.store.keep_added(reading, &ids))
+    }
+
+    /// Settles what a reading brought. False when it no longer counts.
+    fn settle_reading(&self, stay: &Stay, keep: impl FnOnce() -> Result<Option<Kept>>) -> Result<bool> {
+        let mut counts = true;
+        self.settle(stay, || {
+            let kept = keep()?;
+            counts = kept.is_some();
+            Ok(kept.unwrap_or_default())
+        })?;
+        Ok(counts)
     }
 
     /// Keeps something through the stay of the account and does what follows from it.

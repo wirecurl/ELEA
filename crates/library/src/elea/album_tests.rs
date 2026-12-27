@@ -1,7 +1,8 @@
 //! Albums shared with the user, against a real server.
 
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use elea_protocol::{AlbumAssets, AlbumMemberRole, AlbumSelection, Command};
@@ -10,8 +11,9 @@ use uuid::Uuid;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::server_tests::{DEVICE, holding_back, quit, set, shown, signed_in, walk};
+use super::server_tests::{DEVICE, holding_back, one_user, quit, set, settle, shown, signed_in, walk};
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, wait_for, wait_until};
+use crate::changes::Change;
 use crate::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ImageSize, Library, Scope, flags};
 
 fn listed(library: &Library, album: Uuid) -> Option<AlbumSummary> {
@@ -459,6 +461,61 @@ fn a_picture_that_arrives_after_sharing_ended_is_not_kept() {
     });
 
     assert_eq!(seen_files(&directory), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn an_album_the_user_changes_while_it_is_read_is_read_once_more() {
+    let (album, photo) = (Uuid::now_v7(), Uuid::now_v7());
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(one_user());
+    let (list, items) = answers(album, photo);
+    let told = Arc::new(Mutex::new(items.clone()));
+    // Once there is one, the next answer waits for its sender to be dropped.
+    let gate: Arc<Mutex<Option<Receiver<()>>>> = Arc::default();
+    let (ask, asked) = channel();
+    let respond = {
+        let (told, gate) = (Arc::clone(&told), Arc::clone(&gate));
+        move |_: &wiremock::Request| {
+            let answer = told.lock().expect("told").clone();
+            if let Some(gone) = gate.lock().expect("gate").take() {
+                let _ = ask.send(());
+                let _ = gone.recv();
+            }
+            ResponseTemplate::new(200).set_body_json(answer)
+        }
+    };
+    runtime.block_on(async {
+        answer(&server, "/api/albums", list).await;
+        Mock::given(path(format!("/api/albums/{album}/assets"))).respond_with(respond).mount(&server).await;
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_until(&events, || listed(&library, album).is_some());
+    let id = album.to_string();
+    library.open_album(&id);
+    wait_until(&events, || rows(&library, album).len() == 1);
+    library.close_album(&id);
+    settle(&events);
+    let before = rows(&library, album);
+
+    // The server answers while the photo is out of the album, and the answer arrives once it is back.
+    let (go, gone) = channel();
+    *told.lock().expect("told") = json!({ "items": [], "hasMore": false });
+    *gate.lock().expect("gate") = Some(gone);
+    library.read_album(&id);
+    asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
+    let store = &library.inner.store;
+    let undo = store.enqueue_in_album(&id, &[before[0].key], false, 1).expect("queued").remove(0);
+    store.enqueue(&[Change::UndoInAlbum(undo)]).expect("queued");
+    while let Some((change, _)) = store.next_change().expect("next") {
+        store.complete(change).expect("complete");
+    }
+    *told.lock().expect("told") = items;
+    drop(go);
+    wait_for(&events, |event| matches!(event, Event::AlbumRead(_, None)));
+
+    assert_eq!(rows(&library, album), before);
 }
 
 #[test]

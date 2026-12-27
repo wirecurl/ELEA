@@ -550,7 +550,7 @@ fn wait_until_placed(server: &TestServer, user: &User, assets: &[Uuid]) {
 }
 
 /// Waits until no event came for a second, and returns the events until then.
-fn settle(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Event> {
+pub(super) fn settle(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Event> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let mut seen = Vec::new();
     while let Ok(event) = events.recv_timeout(std::time::Duration::from_secs(1)) {

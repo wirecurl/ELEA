@@ -35,7 +35,7 @@ mod trips;
 pub(crate) use contents::{Said, show_content};
 pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
-pub(crate) use entries::{Kept, NOT_SYNCED, SeenAsset};
+pub(crate) use entries::{Kept, NOT_SYNCED, Reading, SeenAsset};
 pub(crate) use labels::show_keyword;
 pub(crate) use people::FacePicture;
 pub(crate) use trips::ToldTrip;
@@ -587,7 +587,7 @@ pub(crate) struct Store {
     reader: Mutex<Connection>,
     /// For what takes long in a large library, so that nothing else waits for it.
     slow_reader: Mutex<Connection>,
-    /// Counts refreshes, so a refresh knows which sent changes it already reflects.
+    /// Counts refreshes and readings of albums, so each knows which sent changes it already reflects.
     epoch: AtomicI64,
 }
 
@@ -598,7 +598,12 @@ impl Store {
         migrate(&mut writer)?;
         // Epochs restart with the process; the next refresh reflects whatever was sent before.
         writer.execute("UPDATE changes SET sent_epoch = 0 WHERE sent_epoch IS NOT NULL", [])?;
-        writer.execute_batch("CREATE TEMP TABLE first_key AS SELECT 1 AS key")?;
+        writer.execute_batch(
+            "CREATE TEMP TABLE first_key AS SELECT 1 AS key;
+             -- The epoch in which the server got the last change to an album. The queue forgets that with the next refresh,
+             -- which may end before a reading of the album does that began earlier.
+             CREATE TEMP TABLE sent_to_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL)",
+        )?;
         let reader = || {
             let reader = Connection::open(path)?;
             configure(&reader)?;
@@ -724,15 +729,20 @@ impl Store {
     pub fn complete(&self, id: i64) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
+        let epoch = self.epoch.load(Ordering::SeqCst);
         let change: Option<Change> = transaction
-            .query_row(
-                "UPDATE changes SET sent_epoch = ?2 WHERE id = ?1 RETURNING change",
-                params![id, self.epoch.load(Ordering::SeqCst)],
-                |row| row.get(0),
-            )
+            .query_row("UPDATE changes SET sent_epoch = ?2 WHERE id = ?1 RETURNING change", params![id, epoch], |row| {
+                row.get(0)
+            })
             .optional()?;
         if let Some(change) = change {
             change.settle(&transaction)?;
+            if let Some(album) = change.album() {
+                transaction.execute(
+                    "INSERT OR REPLACE INTO sent_to_albums (album_id, epoch) VALUES (?1, ?2)",
+                    params![album, epoch],
+                )?;
+            }
         }
         transaction.commit()?;
         Ok(())
