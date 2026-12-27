@@ -111,3 +111,41 @@ impl Libraries {
 pub(super) fn seen_in(x: &str) -> String {
     format!("{x}.library_id IN (:personal, :shared)")
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    /// What reads the memberships for their own sake: to change, list or restore them.
+    const KEEPERS: [&str; 4] = ["db/libraries.rs", "db/sight.rs", "db/users.rs", "restore/back.rs"];
+
+    fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).expect("a directory") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn no_statement_decides_by_itself_what_a_user_sees() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        let mut naming = Vec::new();
+        for file in files {
+            let name = file.strip_prefix(&root).expect("below the root").to_string_lossy().replace('\\', "/");
+            let text = fs::read_to_string(&file).expect("a source file");
+            let (code, _) = text.split_once("mod tests {").unwrap_or((&text, ""));
+            if !name.ends_with("tests.rs") && code.contains("library_members") {
+                naming.push(name);
+            }
+        }
+        naming.sort();
+        assert_eq!(naming, KEEPERS, "take the condition from `db::sight`");
+    }
+}

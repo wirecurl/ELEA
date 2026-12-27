@@ -1385,6 +1385,10 @@ Choices made when building stage 1, with the reason for each.
   Times are stored as Unix seconds and sent as RFC 3339 in UTC.
 - **Library access:** every library lists its members, and a personal library has its owner as its
   only member, so the libraries a user may see are one lookup for every query.
+  What a user sees is decided in one place, `db/sight.rs`: every statement that shows an asset, counts it or tells of it
+  takes the condition from there, and a test fails when another names the memberships itself. Outside of it are what
+  works for the server and not for a user (backup, command line, background jobs, the numbers for admins) and whether
+  the server holds a file already, which goes by the library alone.
 - **Media tools as subprocesses:** `vips` for images, `ffmpeg` and `ffprobe` for video, `exiftool`
   (kept running with `-stay_open`) for metadata. A crashing decoder cannot take the server down, its
   memory is returned when it exits, and no C library is linked into the server. `exiftool` is the
@@ -2123,8 +2127,8 @@ Choices made when building stage 1, with the reason for each.
   as the other way in; `androidx.biometric` would add a fragment for versions we do not support. On Android 10 that
   question reports a cancellation as soon as the user goes on to the PIN and nothing afterwards, so there the app asks
   with Android's older page for the screen lock, which takes the finger as well. It lies over the app, so leaving for up
-  to five seconds while a question is up is not being away, nor is a turn of the screen. The pages leave the composition while it is locked and keep their state the
-  way they do when the phone turns.
+  to five seconds while a question is up is not being away, nor is a turn of the screen. The pages leave the composition
+  while it is locked and keep their state the way they do when the phone turns.
 - **Android notification of memories:** off until the user turns it on. The phone finds the memories of the day in its
   store at the chosen time and asks nobody but, for five seconds, its own server for changes and the picture. It is an
   inexact alarm, which needs no permission, works in Doze and comes within the hour. The day counts as told before
