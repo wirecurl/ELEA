@@ -178,25 +178,3 @@ internal fun undo(
     insert(connection, Field.HIDDEN, value = false, name = it.command, assetIds = it.assets)
     apply(connection, it.assets)
 }
-
-/** Tells which pictures the phone may keep: those under the id of an asset the user does not hide, or of a file of one. */
-internal class ShownIds(
-    connection: SQLiteConnection,
-) : AutoCloseable {
-    private val find =
-        connection.prepare(
-            """
-            SELECT 1 FROM assets WHERE id = ?1 AND trashed <> $AS_HIDDEN
-            UNION ALL SELECT 1 FROM resources r JOIN assets a ON a.key = r.asset_key
-                WHERE r.id = ?1 AND a.trashed <> $AS_HIDDEN
-            """,
-        )
-
-    fun has(id: String): Boolean {
-        find.reset()
-        find.bind(id)
-        return find.step()
-    }
-
-    override fun close() = find.close()
-}

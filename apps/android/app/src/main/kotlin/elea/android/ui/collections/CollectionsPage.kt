@@ -221,8 +221,8 @@ private fun lackOf(collections: Collections): Int =
 private const val LATEST_TRIPS = 6
 
 /**
- * What is [pinned], then the latest [trips], then the collections in their [groups], with [notes] on how far that of the contents is, or what they
- * [lack].
+ * What is [pinned], then the latest [trips], then the collections in their [groups], with [notes] on how far that of the
+ * contents is, or what they [lack].
  */
 @Composable
 private fun CollectionGrid(

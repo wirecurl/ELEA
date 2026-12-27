@@ -1144,8 +1144,8 @@ app too.
 ### Hidden photos on Android
 
 - **Hiding** is in the menus and takes effect at once, offline too: what goes along by the rules of the server and is
-  known to the app goes with it, and the pictures the app keeps of it are deleted. A photo the server does not have yet
-  cannot be hidden.
+  known to the app goes with it, and the pictures the app keeps of it are deleted, or with the next start when it ended
+  before that. A photo the server does not have yet cannot be hidden.
 - **The gallery of the phone** still shows the file, which the app says. Once the server confirms that it keeps the file,
   the app offers to delete it there, as when [freeing up space](#freeing-up-space): the file is read again, the server is
   asked again, and Android asks the user. Android 10 offers no such deletion.

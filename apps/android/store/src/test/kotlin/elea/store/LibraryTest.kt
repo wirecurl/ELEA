@@ -539,6 +539,49 @@ class LibraryTest {
         }
 
     @Test
+    fun `what earlier versions left of photos that went goes with the next start`() {
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            media = { path -> image(path) }
+            library.refresh()
+            library.image(library.timeline(TimelineView.LIBRARY).first().key(0), Rendition.THUMBNAIL)
+        }
+        val kept = cache.walk().single { it.isFile }
+        val root = checkNotNull(kept.parentFile?.parentFile?.parentFile)
+        listOf("thumbnail", "preview", "original", "faces", "shared/thumbnail", "shared/preview").forEach { kind ->
+            val directory = root.resolve(kind).resolve("99").apply { mkdirs() }
+            listOf("00000001", "00000002").forEach { directory.resolve("${id(0x99)}.$it").writeText("of what went") }
+            directory.resolve("partial1.tmp").writeText("half of it")
+        }
+        assertEquals(19, pictures().size)
+
+        test { library ->
+            // Not what is in them, as they go meanwhile.
+            while (cache.walk().count { it.isFile } > 1) delay(10)
+            val key = library.timeline(TimelineView.LIBRARY).first().key(0)
+            assertEquals(kept, library.image(key, Rendition.THUMBNAIL, fetch = false))
+        }
+    }
+
+    @Test
+    fun `a picture that could not be deleted is with the next sync`() =
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            media = { path -> if (path == "/api/commands") refusal(503, "unavailable") else image(path) }
+            library.refresh()
+            val key = library.timeline(TimelineView.LIBRARY).first().key(0)
+            val directory = checkNotNull(library.image(key, Rendition.THUMBNAIL)?.parentFile)
+            directory.setWritable(false)
+            library.hide(longArrayOf(key))
+            assertEquals(1, pictures().size)
+
+            directory.setWritable(true)
+            sync = { answer(page()) }
+            library.refresh()
+            assertEquals(emptyList<String>(), pictures())
+        }
+
+    @Test
     fun `asks the server by content alone which files of the phone belong to something hidden`() =
         test { library ->
             val phone = FakePhone(Clock())

@@ -81,13 +81,41 @@ class MediaCacheTest {
         cache.write(1, 5)
         assertNull(cache.find(Rendition.PREVIEW, id(1), 1))
 
-        cache.keepShared { it == id(2) }
+        cache.keep(Pictured.SHARED) { it == id(2) }
 
         for (rendition in renditions) {
             assertNull(cache.findShared(rendition, id(1), 1))
             assertEquals("stays", cache.findShared(rendition, id(2), 1)?.readText())
         }
         assertTrue("the user's own", cache.has(1))
+    }
+
+    @Test
+    fun `what an earlier process began to write goes, but nothing that is being written`() {
+        val cache = cache()
+        cache.write(1, 5)
+        val directory = checkNotNull(checkNotNull(cache.find(Rendition.THUMBNAIL, id(1), 1)).parentFile)
+        val left = directory.resolve("partial1.tmp").apply { writeText("half of a picture") }
+        var goesOn = false
+        val slow =
+            object : Source by Buffer().writeUtf8("whole") {
+                override fun read(
+                    sink: Buffer,
+                    byteCount: Long,
+                ): Long {
+                    if (goesOn) return -1
+                    cache.keep(Pictured.OWN) { it == id(1) }
+                    goesOn = true
+                    sink.writeUtf8("whole")
+                    return 5
+                }
+            }
+
+        cache.write(Rendition.THUMBNAIL, id(2), 1, slow.buffer())
+
+        assertFalse(left.exists())
+        assertTrue(cache.has(1))
+        assertEquals("whole", cache.find(Rendition.THUMBNAIL, id(2), 1)?.readText())
     }
 
     @Test

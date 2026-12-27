@@ -34,6 +34,9 @@ internal class MediaCache(
     private val limit: Long = LIMIT,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    /** What files are called until they are whole, unlike those an earlier process left. */
+    private val partials = "$PARTIAL-${UUID.randomUUID()}-"
+
     /** What the files take, known once one was written. */
     private var used: Long? = null
     private var closed = false
@@ -72,11 +75,15 @@ internal class MediaCache(
         content: BufferedSource,
     ): File = write(file(FACES, id, version), content)
 
-    /** Deletes the pictures of all faces but those that [stay]. */
-    fun keepFaces(stay: (String) -> Boolean) = keep(FACES, stay)
-
-    /** Deletes the pictures and files of the user's own assets but those that [stay]. */
-    fun keepOwn(stay: (String) -> Boolean) = Rendition.entries.forEach { keep(it.path, stay) }
+    /** Deletes the pictures [of] all but what [stays], and what an earlier process began to write. */
+    fun keep(
+        of: Pictured,
+        stays: (String) -> Boolean,
+    ) = when (of) {
+        Pictured.FACES -> keep(FACES, stays)
+        Pictured.OWN -> Rendition.entries.forEach { keep(it.path, stays) }
+        Pictured.SHARED -> keep(SHARED, stays)
+    }
 
     /** A rendition of the asset with this [id], which the user sees through an album alone, if it is there. */
     fun findShared(
@@ -92,18 +99,16 @@ internal class MediaCache(
         content: BufferedSource,
     ): File = write(file("$SHARED/${rendition.path}", id, version), content)
 
-    /** Deletes the pictures of all assets that were seen through an album but those that [stay]. */
-    fun keepShared(stay: (String) -> Boolean) = keep(SHARED, stay)
-
     private fun keep(
         directory: String,
-        stay: (String) -> Boolean,
+        stays: (String) -> Boolean,
     ) = root
         .resolve(directory)
         .walk()
-        .filter { it.isFile && !it.name.startsWith(PARTIAL) && !stay(it.name.substringBefore('.')) }
+        .filter { it.isFile }
         .toList()
-        .forEach { it.delete() }
+        .filterNot { it.name.startsWith(partials) || (!it.isPartial && stays(it.name.substringBefore('.'))) }
+        .forEach { if (!it.delete() && it.exists()) throw IOException("cannot delete $it") }
 
     /** The file of a map tile, however old it is. Reading it does not count as a use: its time says when it came. */
     fun find(
@@ -130,7 +135,7 @@ internal class MediaCache(
         val directory = checkNotNull(file.parentFile)
         directory.mkdirs()
         // Under a name of its own until it is whole, so nobody reads half a file and two writes do not mix.
-        val partial = File.createTempFile(PARTIAL, null, directory)
+        val partial = File.createTempFile(partials, null, directory)
         try {
             partial.sink().buffer().use { it.writeAll(content) }
             partial.setLastModified(now())
@@ -170,12 +175,14 @@ internal class MediaCache(
         for ((file, modified) in files) {
             if (left <= limit / 10 * 9) break
             // Another write is still filling it, unless that was given up long ago.
-            if (file.name.startsWith(PARTIAL) && now() - modified < TOUCH_AFTER) continue
+            if (file.isPartial && now() - modified < TOUCH_AFTER) continue
             val size = file.length()
             if (file.delete()) left -= size
         }
         return left
     }
+
+    private val File.isPartial get() = name.startsWith(PARTIAL)
 
     private fun files() = root.walk().filter { it.isFile }.toList()
 

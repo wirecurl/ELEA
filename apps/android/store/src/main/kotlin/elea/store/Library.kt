@@ -126,6 +126,8 @@ public class Library private constructor(
 
     public val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
 
+    private val pictures = KeptPictures(database, media)
+
     private val outbox = Channel<Unit>(Channel.CONFLATED)
 
     /** Asks for albums that were read before to be read again if they are outdated. */
@@ -202,10 +204,7 @@ public class Library private constructor(
 
     init {
         scope.launch { send() }
-        scope.launch {
-            dropFacePictures()
-            dropSharedPictures()
-        }
+        scope.launch { pictures.dropGone() }
         scope.launch { for (wanted in outdated) readOutdated() }
     }
 
@@ -478,7 +477,7 @@ public class Library private constructor(
             try {
                 val file =
                     answered { download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) } }
-                return whileShown(wanted.id, file)
+                return pictures.whileThere(Pictured.OWN, wanted.id, file)
             } catch (e: ApiException.Refused) {
                 if (e.status != 404) throw e
                 if (e.code != "not_ready") return null
@@ -526,7 +525,8 @@ public class Library private constructor(
                 ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, light, side) }
                 ?: return null
         return try {
-            whileShown(drawing.id, media.write(rendition, drawing.id, drawing.version, Buffer().write(picture)))
+            val file = media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
+            pictures.whileThere(Pictured.OWN, drawing.id, file)
         } catch (_: IOException) {
             // The phone is full, which the sync tells.
             null
@@ -543,7 +543,7 @@ public class Library private constructor(
     ): File? =
         withContext(Dispatchers.IO) {
             val (id, version) = database.look { readFace(it, key) } ?: return@withContext null
-            media.findFace(id, version) ?: if (fetch) fetchFace(key, id, version) else null
+            media.findFace(id, version) ?: if (fetch) fetchFace(id, version) else null
         }
 
     /** Where to cut out the face with this [key], while the server does not know of its place; null once it does. */
@@ -551,53 +551,23 @@ public class Library private constructor(
         withContext(Dispatchers.IO) { database.look { readCutOut(it, key) } }
 
     private suspend fun fetchFace(
-        key: Long,
         id: String,
         version: Int,
     ): File? {
         val request = Request.Builder().url(api.url("api/faces/$id/thumbnail")).build()
         val file = unlessMissing { download(request) { media.writeFace(id, version, it) } } ?: return null
-        // Its picture must not outlive a face that was deleted meanwhile.
-        if (database.look { readFace(it, key) } != null) return file
-        file.delete()
-        return null
+        return pictures.whileThere(Pictured.FACES, id, file)
     }
-
-    /** Deletes the pictures of faces that are gone. */
-    private fun dropFacePictures() =
-        database.look { connection ->
-            val sql =
-                "SELECT 1 FROM faces WHERE id = ? AND asset_id NOT IN (SELECT id FROM assets WHERE trashed = $AS_HIDDEN)"
-            connection.prepare(sql).use { face ->
-                media.keepFaces { id ->
-                    face.reset()
-                    face.bind(id).step()
-                }
-            }
-        }
-
-    /** Deletes the pictures of assets that are gone or hidden. */
-    private fun dropPictures() =
-        database.look { connection -> ShownIds(connection).use { shown -> media.keepOwn(shown::has) } }
 
     private fun requestOf(wanted: WantedFile) = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
 
     /** One of the user's own libraries; fails when it is not there. */
     private suspend fun fetchExisting(wanted: WantedFile): File? =
-        whileShown(
+        pictures.whileThere(
+            Pictured.OWN,
             wanted.id,
             download(requestOf(wanted)) { media.write(wanted.rendition, wanted.id, wanted.version, it) },
         )
-
-    /** The [file] just written for what has this [id], which must not outlive that the user hid it meanwhile. */
-    private fun whileShown(
-        id: String,
-        file: File,
-    ): File? {
-        if (database.look { connection -> ShownIds(connection).use { it.has(id) } }) return file
-        file.delete()
-        return null
-    }
 
     private suspend fun fetch(wanted: WantedFile): File? {
         if (wanted.shared == null) {
@@ -607,22 +577,8 @@ public class Library private constructor(
             unlessMissing {
                 download(requestOf(wanted)) { media.writeShared(wanted.rendition, wanted.id, wanted.version, it) }
             } ?: return null
-        // What somebody else shows must not outlive that they stopped meanwhile.
-        if (database.look { albumPicture(it, wanted.shared) } != null) return file
-        file.delete()
-        return null
+        return pictures.whileThere(Pictured.SHARED, wanted.id, file)
     }
-
-    /** Deletes the pictures of others that no album shows the user any more. */
-    private fun dropSharedPictures() =
-        database.look { connection ->
-            connection.prepare("SELECT 1 FROM online_entries WHERE asset_id = ? AND in_library = 0").use { entry ->
-                media.keepShared { id ->
-                    entry.reset()
-                    entry.bind(id).step()
-                }
-            }
-        }
 
     private suspend fun download(
         request: Request,
@@ -997,8 +953,8 @@ public class Library private constructor(
             scope
                 .async {
                     withContext(Dispatchers.IO) {
-                        dropFacePictures()
-                        dropPictures()
+                        pictures.note(Pictured.FACES, Pictured.OWN)
+                        pictures.dropGone()
                     }
                 }.await()
         }
@@ -1543,8 +1499,9 @@ public class Library private constructor(
             // Most syncs bring nothing, and a large timeline is not read again for that.
             withContext(Dispatchers.IO) {
                 val changed = mirror.apply(page, sync)
-                if (changed.removedFaces) dropFacePictures()
-                if (changed.removedAssets) dropPictures()
+                if (changed.removedFaces) pictures.note(Pictured.FACES)
+                if (changed.removedAssets) pictures.note(Pictured.OWN)
+                pictures.dropGone()
                 if (changed.people) peopleRevision.update { it + 1 }
                 if (changed.library) revision.update { it + 1 }
             }
@@ -1600,7 +1557,10 @@ public class Library private constructor(
     }
 
     private fun settle(kept: Kept) {
-        if (kept.removed) dropSharedPictures()
+        if (kept.removed) {
+            pictures.note(Pictured.SHARED)
+            pictures.dropGone()
+        }
         if (kept.changed) revision.update { it + 1 }
     }
 

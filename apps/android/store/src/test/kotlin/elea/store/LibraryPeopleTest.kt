@@ -146,6 +146,24 @@ class LibraryPeopleTest {
         }
 
     @Test
+    fun `a face whose photo is hidden while its picture arrives leaves none`() =
+        test { library ->
+            library.sync(withFaces)
+            val face = library.faceIn(1)
+            val photo = library.timeline(TimelineView.LIBRARY).first().key(1)
+            answers = { request ->
+                if (request.url.encodedPath.startsWith("/api/faces")) {
+                    runBlocking { library.hide(longArrayOf(photo)) }
+                    image("face")
+                } else {
+                    refusal(503, "unavailable")
+                }
+            }
+            assertNull(library.faceImage(face.key))
+            assertEquals(emptySet<String>(), pictures())
+        }
+
+    @Test
     fun `pictures that an earlier process left behind go when the library opens`() {
         test { library ->
             library.sync(withFaces)
