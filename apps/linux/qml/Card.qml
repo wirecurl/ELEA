@@ -77,7 +77,7 @@ AbstractButton {
             width: parent.width
             height: name.height
 
-            Label {
+            AppLabel {
                 id: name
                 width: Math.min(root.round ? parent.width : implicitWidth, parent.width - (root.mark !== "" ? mark.width + 6 : 0))
                 horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
@@ -99,7 +99,7 @@ AbstractButton {
             }
         }
 
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
             text: root.detail
@@ -112,7 +112,7 @@ AbstractButton {
         Repeater {
             model: root.notes
 
-            Label {
+            AppLabel {
                 required property string modelData
                 width: parent.width
                 // As one paragraph with the detail.

@@ -52,7 +52,7 @@ LibraryPage {
         width: Math.min(420, parent.width - 2 * Theme.margin)
         spacing: 16
 
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap

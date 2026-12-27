@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // The links that show an album of the user's to people without an account: lists, makes and revokes them. What changes
@@ -112,7 +111,7 @@ AppDialog {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
-            Label {
+            AppLabel {
                 width: parent.width
                 text: row.name
                 wrapMode: Text.Wrap
@@ -122,7 +121,7 @@ AppDialog {
                 font.pixelSize: 15
                 font.weight: Font.Medium
             }
-            Label {
+            AppLabel {
                 width: parent.width
                 text: {
                     const link = row.link

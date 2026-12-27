@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Something to know, set apart from what it is about.
@@ -20,7 +19,7 @@ Rectangle {
         width: parent.width - 32
         spacing: 4
 
-        Label {
+        AppLabel {
             width: parent.width
             text: root.title
             wrapMode: Text.Wrap
@@ -28,7 +27,7 @@ Rectangle {
             font.pixelSize: 14
             font.weight: Font.DemiBold
         }
-        Label {
+        AppLabel {
             width: parent.width
             text: root.text
             wrapMode: Text.Wrap

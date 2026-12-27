@@ -541,7 +541,7 @@ Item {
                     source: Theme.icon("live")
                     sourceSize: Qt.size(16, 16)
                 }
-                Label {
+                AppLabel {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("LIVE")
                     color: Theme.text
@@ -572,7 +572,7 @@ Item {
             }
         }
 
-        Label {
+        AppLabel {
             anchors.centerIn: parent
             width: Math.min(parent.width - 40, 360)
             visible: root.video && mediaPlayer.error !== MediaPlayer.NoError

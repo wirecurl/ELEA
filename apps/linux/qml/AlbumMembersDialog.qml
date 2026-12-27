@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Whom an album is shared with: its owner decides, everybody in it sees. What changes here holds at once.
@@ -53,7 +52,7 @@ AppDialog {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
-            Label {
+            AppLabel {
                 width: parent.width
                 text: person.name
                 wrapMode: Text.Wrap
@@ -63,7 +62,7 @@ AppDialog {
                 font.pixelSize: 15
                 font.weight: Font.Medium
             }
-            Label {
+            AppLabel {
                 width: parent.width
                 visible: text !== ""
                 text: person.detail

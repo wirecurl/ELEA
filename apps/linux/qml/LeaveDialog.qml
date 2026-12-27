@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Asks what to keep before the user leaves the shared library; its last member takes everything and has no choice.
@@ -18,13 +17,13 @@ AppDialog {
             leftPadding: choice.indicator.width + choice.spacing
             spacing: 2
 
-            Label {
+            AppLabel {
                 text: choice.text
                 color: Theme.text
                 font.pixelSize: 14
                 font.weight: Font.Medium
             }
-            Label {
+            AppLabel {
                 width: choice.availableWidth - parent.leftPadding
                 text: choice.description
                 wrapMode: Text.Wrap
@@ -43,7 +42,7 @@ AppDialog {
     contentItem: Column {
         spacing: 16
 
-        Label {
+        AppLabel {
             width: 420
             text: root.last
                   ? qsTr("You are its last member. Everything in it, the trash included, moves into your personal library, and the shared library is gone.")
@@ -57,7 +56,7 @@ AppDialog {
             visible: !root.last
             spacing: 10
 
-            Label {
+            AppLabel {
                 text: qsTr("Keep a copy of")
                 color: Theme.text
                 font.pixelSize: 14

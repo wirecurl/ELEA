@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Shapes
 import Elea
@@ -221,7 +220,7 @@ EditSection {
         Layout.fillWidth: true
         spacing: 4
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             text: qsTr("Click the curve to add a point. Arrow keys move one, Delete removes it.")
             wrapMode: Text.Wrap

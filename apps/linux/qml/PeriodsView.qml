@@ -101,7 +101,7 @@ GridView {
                 anchors.margins: 16
                 spacing: 2
 
-                Label {
+                AppLabel {
                     id: title
                     width: parent.width
                     text: root.assets.dateText(card.first, root.span)
@@ -113,7 +113,7 @@ GridView {
                     font.weight: Font.ExtraBold
                     font.letterSpacing: -0.5
                 }
-                Label {
+                AppLabel {
                     width: parent.width
                     text: [root.assets.placesText(card.first, root.span), qsTr("%Ln item(s)", "", card.modelData.count)].filter(part => part !== "").join("  ·  ")
                     elide: Text.ElideRight

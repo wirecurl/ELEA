@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
@@ -50,7 +49,7 @@ Rectangle {
         width: Math.min(420, parent.width - 2 * Theme.margin)
         spacing: 14
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             text: Library.expired ? qsTr("Sign In Again") : qsTr("Sign In")
             color: Theme.text
@@ -59,7 +58,7 @@ Rectangle {
             font.letterSpacing: -0.6
         }
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             Layout.bottomMargin: 10
             text: qsTr("Your photos stay on your server. %1 keeps a copy of the library on this computer, so it opens instantly and works offline.").arg(Application.displayName)
@@ -87,7 +86,7 @@ Rectangle {
                 }
             }
 
-            Label {
+            AppLabel {
                 text: qsTr("Server address")
                 color: Theme.secondaryText
                 font.pixelSize: 12
@@ -105,7 +104,7 @@ Rectangle {
                 onAccepted: (root.elea ? username : key).forceActiveFocus()
             }
 
-            Label {
+            AppLabel {
                 Layout.topMargin: 4
                 visible: root.elea
                 text: qsTr("Username")
@@ -124,7 +123,7 @@ Rectangle {
                 onAccepted: password.forceActiveFocus()
             }
 
-            Label {
+            AppLabel {
                 Layout.topMargin: 4
                 visible: root.elea
                 text: qsTr("Password")
@@ -153,7 +152,7 @@ Rectangle {
                 onClicked: root.connectWithBrowser()
             }
 
-            Label {
+            AppLabel {
                 Layout.fillWidth: true
                 visible: root.elea
                 text: qsTr("For a passkey or a sign-in provider, or to sign in without typing the password here.")
@@ -162,7 +161,7 @@ Rectangle {
                 font.pixelSize: 12
             }
 
-            Label {
+            AppLabel {
                 Layout.topMargin: 4
                 visible: !root.elea
                 text: qsTr("API key")
@@ -190,7 +189,7 @@ Rectangle {
                 enabled: !root.busy
             }
 
-            Label {
+            AppLabel {
                 Layout.fillWidth: true
                 visible: !root.elea
                 text: allowChanges.checked
@@ -208,7 +207,7 @@ Rectangle {
             visible: root.waiting
             spacing: 14
 
-            Label {
+            AppLabel {
                 Layout.fillWidth: true
                 text: qsTr("Continue in Your Browser")
                 color: Theme.text
@@ -216,7 +215,7 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
 
-            Label {
+            AppLabel {
                 Layout.fillWidth: true
                 text: qsTr("Sign in there and allow %1 on this computer. This window continues by itself.").arg(Application.displayName)
                 wrapMode: Text.Wrap
@@ -225,7 +224,7 @@ Rectangle {
                 lineHeight: 1.15
             }
 
-            Label {
+            AppLabel {
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 text: qsTr("If no browser opened, open this address in one:")
@@ -244,7 +243,7 @@ Rectangle {
             }
         }
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             visible: root.problem !== ""
             text: root.problem

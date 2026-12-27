@@ -46,7 +46,7 @@ Dialog {
         implicitWidth: titleLabel.implicitWidth + (tools.width > 0 ? tools.width + 14 : 0) + 48
         implicitHeight: 22 + titleLabel.implicitHeight
 
-        Label {
+        AppLabel {
             id: titleLabel
             anchors.left: parent.left
             anchors.leftMargin: 24

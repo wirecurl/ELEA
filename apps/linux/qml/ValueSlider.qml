@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
@@ -46,7 +45,7 @@ RowLayout {
         Layout.fillWidth: false
         spacing: 0
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             text: root.label
             elide: Text.ElideRight

@@ -19,7 +19,7 @@ LibraryPage {
         return date.toLocaleDateString(Qt.locale(), Locale.LongFormat)
     }
 
-    component Heading: Label {
+    component Heading: AppLabel {
         width: parent ? parent.width : 0
         wrapMode: Text.Wrap
         color: Theme.text
@@ -47,7 +47,7 @@ LibraryPage {
         }
     }
 
-    component Detail: Label {
+    component Detail: AppLabel {
         width: parent ? parent.width : 0
         wrapMode: Text.Wrap
         color: Theme.secondaryText
@@ -97,7 +97,7 @@ LibraryPage {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
-            Label {
+            AppLabel {
                 width: parent.width
                 text: person.name
                 elide: Text.ElideRight
@@ -105,7 +105,7 @@ LibraryPage {
                 font.pixelSize: 15
                 font.weight: Font.Medium
             }
-            Label {
+            AppLabel {
                 width: parent.width
                 visible: text !== ""
                 text: person.detail
@@ -114,7 +114,7 @@ LibraryPage {
                 font.pixelSize: 13
             }
         }
-        Label {
+        AppLabel {
             id: badge
             anchors.right: parent.right
             anchors.rightMargin: 16
@@ -213,7 +213,7 @@ LibraryPage {
                     width: parent.width
                     height: name.implicitHeight
 
-                    Label {
+                    AppLabel {
                         id: name
                         anchors.left: parent.left
                         anchors.right: rename.left
@@ -342,7 +342,7 @@ LibraryPage {
 
                                 Item { Layout.fillHeight: true }
 
-                                Label {
+                                AppLabel {
                                     Layout.fillWidth: true
                                     text: rule.scope
                                     elide: Text.ElideRight
@@ -350,7 +350,7 @@ LibraryPage {
                                     font.pixelSize: 15
                                     font.weight: Font.Medium
                                 }
-                                Label {
+                                AppLabel {
                                     Layout.fillWidth: true
                                     text: rule.since
                                     elide: Text.ElideRight

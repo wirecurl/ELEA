@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Words in an AppMenu that are not a choice, such as why a row above cannot be. Hidden, or without any, it takes
@@ -15,7 +14,7 @@ Item {
     // Of the label as it stands: asking a wrapped text for its implicit height lays it out, which changes that again.
     height: visible ? label.height : 0
 
-    Label {
+    AppLabel {
         id: label
         width: root.width
         leftPadding: 12

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // The title of a page on one line, with a detail beside it in grey. Where there is less room than both take, the title is
@@ -17,7 +16,7 @@ Row {
 
     spacing: 12
 
-    Label {
+    AppLabel {
         id: titleLabel
         // Of a short title some letters would not say much.
         width: Math.max(0, Math.min(implicitWidth, Math.max(root.room - root.detailSpace, Math.min(root.room, 120))))
@@ -29,7 +28,7 @@ Row {
         font.letterSpacing: -0.5
     }
 
-    Label {
+    AppLabel {
         id: detailLabel
         anchors.baseline: titleLabel.baseline
         width: Math.max(0, Math.min(implicitWidth, root.room - titleLabel.width - root.spacing))

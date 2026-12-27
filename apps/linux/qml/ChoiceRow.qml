@@ -14,9 +14,10 @@ ItemDelegate {
     rightPadding: 12
     font.pixelSize: 14
     font.weight: Font.Medium
+    Accessible.name: text
 
     contentItem: Item {
-        Label {
+        AppLabel {
             anchors.left: parent.left
             anchors.right: root.chosen ? mark.left : parent.right
             anchors.rightMargin: root.chosen ? 12 : 0
@@ -26,7 +27,7 @@ ItemDelegate {
             color: root.enabled ? Theme.text : Theme.tertiaryText
             elide: Text.ElideRight
         }
-        Label {
+        AppLabel {
             id: mark
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

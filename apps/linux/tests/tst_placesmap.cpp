@@ -1,3 +1,4 @@
+#include "foreigntext.h"
 #include "tileserver.h"
 
 #include <QAccessible>
@@ -543,6 +544,8 @@ private:
     void show(const QString &tiles, bool kept, const QVariantList &shown = places, QSize size = {800, 600}, const QVariantMap &more = {})
     {
         m_engine = std::make_unique<QQmlEngine>();
+        // Tiles come all the same.
+        guardAgainstForeignText(*m_engine);
         m_engine->addImageProvider(u"asset"_s, new Blank);
         m_window = std::make_unique<QQuickWindow>();
         m_window->resize(size);
@@ -561,6 +564,8 @@ private:
     QQuickItem *showPin(const QString &tiles)
     {
         m_engine = std::make_unique<QQmlEngine>();
+        // Tiles come all the same.
+        guardAgainstForeignText(*m_engine);
         m_window = std::make_unique<QQuickWindow>();
         m_window->resize(800, 600);
         QQmlComponent component(m_engine.get());

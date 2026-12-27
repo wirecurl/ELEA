@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Draws a frame around a face or adjusts one: a click puts one down, a drag draws one, dragging the frame or its corners
@@ -232,7 +231,7 @@ FocusScope {
             x: 18
             spacing: 8
 
-            Label {
+            AppLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 // Gives way to the buttons.
                 width: Math.min(implicitWidth, root.width - root.rightInset - 60 - cancelButton.width - acceptButton.width - 2 * row.spacing)

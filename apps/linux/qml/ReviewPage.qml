@@ -67,7 +67,7 @@ LibraryPage {
         }
     }
 
-    component Heading: Label {
+    component Heading: AppLabel {
         wrapMode: Text.Wrap
         color: Theme.text
         font.pixelSize: 18
@@ -75,7 +75,7 @@ LibraryPage {
         font.letterSpacing: -0.3
     }
 
-    component Detail: Label {
+    component Detail: AppLabel {
         wrapMode: Text.Wrap
         color: Theme.secondaryText
         font.pixelSize: 14
@@ -276,7 +276,7 @@ LibraryPage {
             visible: running
             running: actions.people.status === People.Status.Asking
         }
-        Label {
+        AppLabel {
             width: parent.width
             visible: actions.people.status === People.Status.Ready
             horizontalAlignment: Text.AlignHCenter

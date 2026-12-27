@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Says that a photo is edited, or why it does not show its edit. It switches to the original, or shows it while held.
@@ -66,7 +65,7 @@ Item {
                 source: Theme.icon("warning")
                 sourceSize: Qt.size(16, 16)
             }
-            Label {
+            AppLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.failed ? qsTr("Edit could not be drawn") : qsTr("Edit is being drawn")
                 color: Theme.text

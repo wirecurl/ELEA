@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Asks before something that cannot be taken back.
@@ -11,7 +10,7 @@ AppDialog {
     // On its own the dialog would take the width of the text on one line.
     contentWidth: 380
 
-    contentItem: Label {
+    contentItem: AppLabel {
         wrapMode: Text.Wrap
         text: root.text
         color: Theme.secondaryText

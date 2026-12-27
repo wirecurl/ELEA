@@ -44,7 +44,7 @@ ToolButton {
         radius: height / 2
         color: Theme.accent
 
-        Label {
+        AppLabel {
             anchors.centerIn: parent
             text: Qt.locale().toString(root.invitations)
             color: Theme.text
@@ -78,7 +78,7 @@ ToolButton {
                 width: parent.width - 24 - 42 - parent.spacing
                 spacing: 2
 
-                Label {
+                AppLabel {
                     width: parent.width
                     text: Library.userName
                     elide: Text.ElideRight
@@ -86,14 +86,14 @@ ToolButton {
                     font.pixelSize: 15
                     font.weight: Font.Bold
                 }
-                Label {
+                AppLabel {
                     width: parent.width
                     text: Library.login
                     elide: Text.ElideRight
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
-                Label {
+                AppLabel {
                     visible: Library.readOnly
                     topPadding: 6
                     text: qsTr("Read-only")
@@ -101,7 +101,7 @@ ToolButton {
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }
-                Label {
+                AppLabel {
                     width: parent.width
                     visible: Library.pendingChanges > 0
                     topPadding: 6

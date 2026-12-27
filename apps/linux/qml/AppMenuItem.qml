@@ -14,6 +14,7 @@ MenuItem {
     property bool ticked: false
     readonly property string trailing: tickable ? (ticked ? "✓" : "") : hint
 
+    Accessible.name: text
     Accessible.checkable: tickable
     Accessible.checked: ticked
 
@@ -38,7 +39,7 @@ MenuItem {
             sourceSize: Qt.size(18, 18)
             opacity: root.enabled ? 1 : 0.35
         }
-        Label {
+        AppLabel {
             id: label
             anchors.left: parent.left
             anchors.leftMargin: picture.visible ? 30 : 0
@@ -51,7 +52,7 @@ MenuItem {
             elide: Text.ElideRight
         }
 
-        Label {
+        AppLabel {
             id: hintLabel
             anchors.right: root.subMenu !== null ? pointer.left : parent.right
             anchors.rightMargin: root.subMenu !== null ? 10 : 0
@@ -61,7 +62,7 @@ MenuItem {
             color: root.tickable ? Theme.accent : Theme.tertiaryText
         }
 
-        Label {
+        AppLabel {
             id: pointer
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter

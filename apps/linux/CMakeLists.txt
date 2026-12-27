@@ -60,6 +60,7 @@ qt_add_qml_module(eleaui
         src/editlooks.cpp src/editlooks.h
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
+        src/foreigntext.cpp src/foreigntext.h
         src/foundnotes.cpp src/foundnotes.h
         src/grainlayer.cpp src/grainlayer.h
         src/household.cpp src/household.h
@@ -234,6 +235,7 @@ qt_add_qml_module(eleaui
         qml/DayPicker.qml
         qml/Initials.qml
         qml/AppDialog.qml
+        qml/AppLabel.qml
         qml/AccountButton.qml
         qml/ConfirmDialog.qml
         qml/SegmentedControl.qml

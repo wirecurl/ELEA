@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Says over a photo which picture of it shows; nothing without a text.
@@ -49,7 +48,7 @@ Rectangle {
             running: root.busy
             visible: running
         }
-        Label {
+        AppLabel {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, root.maximumWidth - 32 - (spinner.visible ? spinner.width + row.spacing : 0))
             text: root.text

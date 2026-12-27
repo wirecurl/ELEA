@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Asks whether somebody is one of the people with their name, so nobody becomes one with another by accident.
@@ -23,7 +22,7 @@ AppDialog {
     contentItem: Column {
         spacing: 14
 
-        Label {
+        AppLabel {
             width: 440
             text: qsTr("If it is, their photos are shown together from now on. You can undo this.")
             wrapMode: Text.Wrap

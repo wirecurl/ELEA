@@ -666,7 +666,7 @@ LibraryPage {
     }
 
     // On top of what was found or recognised, and scrolling with it.
-    Label {
+    AppLabel {
         id: pageNote
         objectName: "pageNote"
         x: Theme.margin
@@ -719,7 +719,7 @@ LibraryPage {
         spacing: 4
         visible: !viewer.active && libraryAssets.count > 0 && root.scope === Assets.Library && y < root.height
 
-        Label {
+        AppLabel {
             anchors.horizontalCenter: parent.horizontalCenter
             readonly property int videos: libraryAssets.videoCount
             readonly property int photos: libraryAssets.count - videos
@@ -728,7 +728,7 @@ LibraryPage {
             font.pixelSize: 15
             font.weight: Font.Bold
         }
-        Label {
+        AppLabel {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Synced with %1").arg(Library.server.replace(/^https?:\/\//, "").replace(/\/api\/?$/, "").replace(/\/$/, ""))
             color: Theme.secondaryText
@@ -750,7 +750,7 @@ LibraryPage {
                                   : Library.refreshing || parent.emptiness === Recognition.Asking
             visible: running
         }
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             visible: text !== ""
@@ -770,7 +770,7 @@ LibraryPage {
             font.pixelSize: 20
             font.weight: Font.Bold
         }
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -828,7 +828,7 @@ LibraryPage {
             running: contentSearch.status === ContentSearch.Status.Searching
             visible: running
         }
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             visible: parent.answered
@@ -837,7 +837,7 @@ LibraryPage {
             font.pixelSize: 20
             font.weight: Font.Bold
         }
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -870,7 +870,7 @@ LibraryPage {
             width: day.entry ? day.entry.width - 24 - day.entry.taken : 0
             spacing: 1
 
-            Label {
+            AppLabel {
                 width: parent.width
                 text: day.entry ? libraryAssets.dayText(day.entry.index) : ""
                 elide: Text.ElideRight
@@ -880,7 +880,7 @@ LibraryPage {
                 font.pixelSize: 17
                 font.weight: Font.Bold
             }
-            Label {
+            AppLabel {
                 width: parent.width
                 text: day.entry ? [libraryAssets.weekdayText(day.entry.index), libraryAssets.placesText(day.entry.index, Assets.Day)].filter(part => part !== "").join("  ·  ") : ""
                 elide: Text.ElideRight
@@ -1042,7 +1042,7 @@ LibraryPage {
                 readonly property real unfolded: Math.max(viewedDay.implicitWidth, viewedMoment.implicitWidth)
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, Math.min(unfolded, viewerTitle.room - viewerBack.width - viewerTitle.spacing))
-                Label {
+                AppLabel {
                     id: viewedDay
                     width: parent.width
                     elide: Text.ElideRight
@@ -1051,7 +1051,7 @@ LibraryPage {
                     font.pixelSize: 15
                     font.weight: Font.Bold
                 }
-                Label {
+                AppLabel {
                     id: viewedMoment
                     width: parent.width
                     elide: Text.ElideRight
@@ -1073,7 +1073,7 @@ LibraryPage {
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
-            Label {
+            AppLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: Library.readOnly
                 rightPadding: 8
@@ -1291,7 +1291,7 @@ LibraryPage {
                                                                                          || (root.ofAlbum && root.album !== null))
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
-            Label {
+            AppLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.inTrash && Library.readOnly && !picked.active
                 text: qsTr("Read-only")
@@ -1545,7 +1545,7 @@ LibraryPage {
                 running: exporter.status === Exporter.Status.Exporting
                 visible: running
             }
-            Label {
+            AppLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 text: {
                     switch (exporter.status) {
@@ -1599,7 +1599,7 @@ LibraryPage {
             anchors.centerIn: parent
             spacing: 4
 
-            Label {
+            AppLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: Library.readOnly
                 leftPadding: 12

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 
 // Stands in for the picture of a person: a disc with their initials.
 Rectangle {
@@ -11,7 +10,7 @@ Rectangle {
     implicitHeight: 40
     radius: width / 2
 
-    Label {
+    AppLabel {
         anchors.centerIn: parent
         text: root.name.split(/\s+/).filter(part => part !== "").slice(0, 2).map(part => part[0]).join("").toUpperCase()
         color: "#ffffff"

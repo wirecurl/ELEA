@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
@@ -39,7 +38,7 @@ AppDialog {
         root.chosen(name.text.trim(), root.group, whole.checked)
     }
 
-    component Caption: Label {
+    component Caption: AppLabel {
         color: Theme.secondaryText
         font.pixelSize: 13
     }
@@ -54,7 +53,7 @@ AppDialog {
     contentItem: ColumnLayout {
         spacing: 6
 
-        Label {
+        AppLabel {
             Layout.preferredWidth: 380
             Layout.bottomMargin: 8
             text: qsTr("Keeps the light and colour of this photo, to use them on others. Crop and rotation are not part of it.")
@@ -105,7 +104,7 @@ AppDialog {
             text: qsTr("With exposure and white balance")
             Accessible.description: hint.text
         }
-        Label {
+        AppLabel {
             id: hint
             Layout.preferredWidth: 380
             text: qsTr("They usually fit only the photo they were made for.")
@@ -113,7 +112,7 @@ AppDialog {
             color: Theme.secondaryText
             font.pixelSize: 13
         }
-        Label {
+        AppLabel {
             objectName: "presetProblem"
             Layout.preferredWidth: 380
             Layout.topMargin: 8

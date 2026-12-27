@@ -80,6 +80,8 @@ These rules hold for every interface.
   Take it in the look of the app (`AppMenu`, `AppDialog`, `AppTextField`, `AppSwitch`, `AppComboBox` and the rest);
   a test finds those that look as Qt draws them.
 - Options carry a value and a label, as on the web; a control never shows the raw value.
+- Words are drawn with `AppLabel`, which shows them as they are written. Qt takes a name for markup, fetches what it
+  links to and drops an `&`; a test finds the texts and controls that would.
 - Rendering stays within the frame budget of a 240 Hz display. `elea --bench` measures the timeline; a change
   that makes it slower says so in its commit message.
 

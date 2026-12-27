@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // A titled row of cards that wraps, below notes on them; hidden without any of either.
@@ -15,7 +14,7 @@ Column {
     visible: repeater.count > 0 || root.notes.length > 0
     spacing: 4
 
-    Label {
+    AppLabel {
         x: 8
         width: parent.width - 16
         text: root.title
@@ -28,7 +27,7 @@ Column {
     Repeater {
         model: root.notes
 
-        Label {
+        AppLabel {
             required property string modelData
             x: 8
             width: root.width - 16

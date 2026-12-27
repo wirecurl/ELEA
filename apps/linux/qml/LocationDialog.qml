@@ -62,7 +62,7 @@ AppDialog {
         library: Library
     }
 
-    component Note: Label {
+    component Note: AppLabel {
         Layout.fillWidth: true
         visible: text !== ""
         wrapMode: Text.Wrap
@@ -73,7 +73,7 @@ AppDialog {
     contentItem: ColumnLayout {
         spacing: 12
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             Layout.preferredWidth: 540
             text: root.single ? qsTr("Search for a place or put a pin on the map. The file itself stays as it is.")
@@ -149,7 +149,7 @@ AppDialog {
                             onClicked: root.choose(modelData)
                         }
                     }
-                    Label {
+                    AppLabel {
                         Layout.fillWidth: true
                         Layout.margins: 8
                         visible: list.count === 0

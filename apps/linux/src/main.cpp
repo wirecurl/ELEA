@@ -1,3 +1,4 @@
+#include "foreigntext.h"
 #include "imageprovider.h"
 #include "photolibrary.h"
 #include "typeface.h"
@@ -186,6 +187,7 @@ int main(int argc, char *argv[])
     useTypeface(u":/qt/qml/Elea/fonts"_s);
     QQuickStyle::setStyle(u"Basic"_s);
     QQmlApplicationEngine engine;
+    guardAgainstForeignText(engine);
     engine.addImageProvider(u"asset"_s, new AssetImageProvider(*library));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

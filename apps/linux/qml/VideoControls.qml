@@ -45,7 +45,7 @@ Frost {
             onClicked: root.playing ? root.player.pause() : root.player.play()
         }
 
-        Label {
+        AppLabel {
             id: elapsed
             anchors.verticalCenter: parent.verticalCenter
             width: 44
@@ -70,7 +70,7 @@ Frost {
             Accessible.name: qsTr("Position")
         }
 
-        Label {
+        AppLabel {
             id: remaining
             anchors.verticalCenter: parent.verticalCenter
             width: 50

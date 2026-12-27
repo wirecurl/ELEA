@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
@@ -31,20 +30,20 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 2
 
-                Label {
+                AppLabel {
                     text: outcome.modelData.term
                     color: Theme.secondaryText
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                 }
-                Label {
+                AppLabel {
                     Layout.fillWidth: true
                     text: outcome.modelData.before
                     wrapMode: Text.Wrap
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
-                Label {
+                AppLabel {
                     Layout.fillWidth: true
                     opacity: outcome.modelData.after !== "" ? 1 : 0
                     text: "→ " + outcome.modelData.after

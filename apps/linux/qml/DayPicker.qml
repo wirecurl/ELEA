@@ -86,7 +86,7 @@ Column {
         width: days.width
         padding: 0
         spacing: 0
-        delegate: Label {
+        delegate: AppLabel {
             required property string shortName
             horizontalAlignment: Text.AlignHCenter
             text: shortName
@@ -121,7 +121,7 @@ Column {
             Accessible.name: model.day
             onClicked: root.choose(model.year, model.month, model.day)
 
-            contentItem: Label {
+            contentItem: AppLabel {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 text: Qt.locale().toString(cell.model.day)

@@ -25,6 +25,7 @@ ListView {
         required property var modelData
         width: root.width
         text: person.modelData.label
+        Accessible.name: text
         checked: person.modelData.value === root.chosen
         onClicked: root.chosen = person.modelData.value
 
@@ -42,7 +43,7 @@ ListView {
                 name: person.text
                 color: Theme.accent
             }
-            Label {
+            AppLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 width: person.availableWidth - person.indicator.width - 32 - 2 * parent.spacing
                 text: person.text

@@ -431,7 +431,7 @@ FocusScope {
                 width: message.width - messageRow.actionRoom - 48
                 spacing: 2
 
-                Label {
+                AppLabel {
                     id: messageText
                     width: parent.width
                     text: message.text
@@ -441,7 +441,7 @@ FocusScope {
                     font.pixelSize: 14
                     font.weight: Font.Medium
                 }
-                Label {
+                AppLabel {
                     id: messageDetails
                     width: parent.width
                     visible: text !== ""

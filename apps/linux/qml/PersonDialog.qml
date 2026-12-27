@@ -67,7 +67,7 @@ AppDialog {
     contentItem: Column {
         spacing: 14
 
-        Label {
+        AppLabel {
             width: 400
             visible: text !== ""
             text: root.description
@@ -123,7 +123,7 @@ AppDialog {
             }
         }
 
-        Label {
+        AppLabel {
             width: 400
             visible: !root.takesNames && list.count === 0
             text: qsTr("Nobody with this name")

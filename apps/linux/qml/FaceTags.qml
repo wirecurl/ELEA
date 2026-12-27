@@ -181,7 +181,7 @@ Item {
                 Keys.onReturnPressed: tag.click()
                 Keys.onEnterPressed: tag.click()
 
-                contentItem: Label {
+                contentItem: AppLabel {
                     leftPadding: 10
                     rightPadding: 10
                     text: tag.text

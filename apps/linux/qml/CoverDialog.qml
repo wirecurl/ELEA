@@ -24,7 +24,7 @@ AppDialog {
     contentItem: Column {
         spacing: 14
 
-        Label {
+        AppLabel {
             width: 480
             text: qsTr("The face %1 is shown by.").arg(root.name)
             wrapMode: Text.Wrap

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Chooses whom to invite into the shared library.
@@ -19,7 +18,7 @@ AppDialog {
     contentItem: Column {
         spacing: 14
 
-        Label {
+        AppLabel {
             width: 380
             text: qsTr("They join once they accept the invitation.")
             wrapMode: Text.Wrap
@@ -33,7 +32,7 @@ AppDialog {
             running: root.household.peopleLoading === Household.Loading.Running
         }
 
-        Label {
+        AppLabel {
             width: 380
             visible: text !== ""
             text: {

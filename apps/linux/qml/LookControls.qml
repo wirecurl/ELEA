@@ -44,7 +44,7 @@ ColumnLayout {
         }
     }
 
-    component Note: Label {
+    component Note: AppLabel {
         Layout.fillWidth: true
         visible: text !== ""
         wrapMode: Text.Wrap
@@ -72,7 +72,7 @@ ColumnLayout {
                 currentIndex = Qt.binding(() => looks.collections.findIndex(choice => choice.value === looks.collection))
             }
         }
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             visible: !collection.visible
             text: looks.collections[0]?.label ?? ""
@@ -224,7 +224,7 @@ ColumnLayout {
                                           : tile.hovered ? Theme.controlHover : "transparent"
                         }
                     }
-                    Label {
+                    AppLabel {
                         id: label
                         Layout.fillWidth: true
                         text: tile.name
@@ -257,7 +257,7 @@ ColumnLayout {
             contentItem: ColumnLayout {
                 spacing: 8
 
-                Label {
+                AppLabel {
                     Layout.fillWidth: true
                     text: looks.styleName
                     elide: Text.ElideRight

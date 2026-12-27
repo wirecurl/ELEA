@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // What the criteria of a smart album match now: how much, and the newest of it.
@@ -12,13 +11,13 @@ Column {
 
     spacing: 12
 
-    Label {
+    AppLabel {
         text: qsTr("What it shows now")
         color: Theme.secondaryText
         font.pixelSize: 13
         font.weight: Font.DemiBold
     }
-    Label {
+    AppLabel {
         width: parent.width
         visible: text !== ""
         text: {

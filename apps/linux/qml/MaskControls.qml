@@ -64,7 +64,7 @@ ColumnLayout {
         Accessible.checkable: true
         Accessible.checked: on
     }
-    component Note: Label {
+    component Note: AppLabel {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         color: Theme.secondaryText
@@ -74,7 +74,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             text: qsTr("Masks")
             color: Theme.text
@@ -272,7 +272,7 @@ ColumnLayout {
         visible: root.has
         spacing: 10
 
-        Label {
+        AppLabel {
             Layout.preferredWidth: root.labelWidth
             text: qsTr("Brightness range")
             elide: Text.ElideRight
@@ -324,7 +324,7 @@ ColumnLayout {
                 function onLeapt() { range.letGo() }
             }
         }
-        Label {
+        AppLabel {
             objectName: "rangeText"
             Layout.preferredWidth: 54
             text: Math.round(range.low) + "–" + Math.round(range.high)

@@ -10,6 +10,7 @@
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
 
+#include <algorithm>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
@@ -37,33 +38,52 @@ private slots:
                 looks.insert(QLatin1StringView(type), u"contentItem"_s);
             return looks;
         }();
-        static const QRegularExpression control(
-            QString::fromLatin1(R"(^( *)(?:component \w+: |[\w.]+: )?(\w+) \{(.*))"));
-
         int seen = 0;
-        QDirIterator files(QStringLiteral(ELEA_QML_DIR), {u"*.qml"_s});
-        while (files.hasNext()) {
-            QFile file(files.next());
-            QVERIFY(file.open(QIODevice::ReadOnly));
-            const QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n');
-            for (qsizetype line = 0; line < lines.size(); ++line) {
-                const QRegularExpressionMatch match = control.match(lines[line]);
-                const QString look = looks.value(match.captured(2));
-                if (look.isEmpty())
-                    continue;
-                ++seen;
-                const QString indent = match.captured(1);
-                const QString own = indent + u"    "_s + look + u':';
-                bool found = false;
-                if (match.captured(3).isEmpty()) {
-                    for (qsizetype inner = line + 1; inner < lines.size() && lines[inner] != indent + u'}'; ++inner)
-                        found = found || lines[inner].startsWith(own);
-                }
-                QVERIFY2(found, qPrintable(u"%1:%2: a %3 without a look of the app"_s
-                                               .arg(file.fileName(), QString::number(line + 1), match.captured(2))));
-            }
+        for (const Block &block : blocks()) {
+            const QString look = looks.value(block.type);
+            if (look.isEmpty())
+                continue;
+            ++seen;
+            QVERIFY2(block.has(look), qPrintable(u"%1: a %2 without a look of the app"_s.arg(block.where, block.type)));
         }
         QVERIFY(seen > 20);
+    }
+
+    // Qt takes a text for markup that looks like it, fetches what that names, and an & in a control for a shortcut.
+    void everyTextIsPlain()
+    {
+        static const QStringList buttons{u"Button"_s,      u"CheckBox"_s,    u"CheckDelegate"_s,  u"DelayButton"_s, u"ItemDelegate"_s,
+                                         u"MenuBarItem"_s, u"MenuItem"_s,    u"RadioButton"_s,    u"RadioDelegate"_s,
+                                         u"RoundButton"_s, u"Switch"_s,      u"SwitchDelegate"_s, u"TabButton"_s,   u"ToolButton"_s};
+        // By what a control draws its text, or its rows, where Qt would do it.
+        static const QHash<QString, QString> drawn = [] {
+            QHash<QString, QString> drawn;
+            for (const QString &type : buttons)
+                drawn.insert(type, u"contentItem"_s);
+            drawn.insert(u"ComboBox"_s, u"delegate"_s);
+            drawn.insert(u"Dialog"_s, u"header"_s);
+            drawn.insert(u"GroupBox"_s, u"label"_s);
+            drawn.insert(u"Menu"_s, u"delegate"_s);
+            return drawn;
+        }();
+        int seen = 0;
+        for (const Block &block : blocks()) {
+            if (block.type == u"Label" || block.type == u"Text") {
+                ++seen;
+                QVERIFY2(block.own.contains(u"textFormat: Text.PlainText"_s),
+                         qPrintable(u"%1: use AppLabel, as a %2 takes a name for markup"_s.arg(block.where, block.type)));
+            }
+            QVERIFY2(!QStringList({u"ToolTip"_s, u"IconLabel"_s, u"MnemonicLabel"_s}).contains(block.type),
+                     qPrintable(u"%1: a %2 takes a name for markup"_s.arg(block.where, block.type)));
+            const QString part = drawn.value(block.type);
+            QVERIFY2(part.isEmpty() || block.has(part),
+                     qPrintable(u"%1: a %2 without its own %3 takes a name for markup"_s.arg(block.where, block.type, part)));
+            QVERIFY2(!(buttons.contains(block.type) || block.type == u"AbstractButton") || block.has(u"Accessible.name"_s),
+                     qPrintable(u"%1: a %2 without its own name drops an & for screen readers"_s.arg(block.where, block.type)));
+            for (const QString &line : block.own)
+                QVERIFY2(!line.startsWith(u"textFormat:") || line.endsWith(u".PlainText"), qPrintable(block.where));
+        }
+        QVERIFY(seen > 0);
     }
 
     void aCardSaysAllOfItsNotesAtItsUsualSize()
@@ -348,6 +368,51 @@ private slots:
     }
 
 private:
+    // An object of a QML file, with the lines at its own level.
+    struct Block
+    {
+        QString where;
+        QString type;
+        QStringList own;
+
+        bool has(const QString &property) const
+        {
+            return std::ranges::any_of(own, [&](const QString &line) { return line.startsWith(property + u':'); });
+        }
+    };
+
+    static QList<Block> blocks()
+    {
+        static const QRegularExpression opening(uR"(^( *)(?:component \w+: |[\w.]+: )?([A-Z]\w*) \{(.*))"_s);
+        QList<Block> blocks;
+        QDirIterator files(QStringLiteral(ELEA_QML_DIR), {u"*.qml"_s});
+        while (files.hasNext()) {
+            QFile file(files.next());
+            if (!file.open(QIODevice::ReadOnly))
+                qFatal("%s cannot be read", qPrintable(file.fileName()));
+            const QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n');
+            for (qsizetype line = 0; line < lines.size(); ++line) {
+                const QRegularExpressionMatch match = opening.match(lines[line]);
+                if (!match.hasMatch())
+                    continue;
+                Block block{u"%1:%2"_s.arg(file.fileName(), QString::number(line + 1)), match.captured(2), {}};
+                const QString indent = match.captured(1);
+                if (match.captured(3).isEmpty()) {
+                    for (qsizetype inner = line + 1; inner < lines.size() && lines[inner] != indent + u'}'; ++inner) {
+                        const QString text = lines[inner].mid(indent.size() + 4);
+                        if (lines[inner].startsWith(indent + u"    "_s) && !text.startsWith(u' '))
+                            block.own.append(text);
+                    }
+                } else {
+                    for (const QString &part : match.captured(3).chopped(match.captured(3).endsWith(u'}') ? 1 : 0).split(u';'))
+                        block.own.append(part.trimmed());
+                }
+                blocks.append(block);
+            }
+        }
+        return blocks;
+    }
+
     static QQuickItem *item(QObject *object) { return qobject_cast<QQuickItem *>(object); }
     static QString shownText(QObject *control)
     {

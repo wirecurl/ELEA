@@ -6,11 +6,13 @@ import Elea
 AbstractButton {
     id: root
 
+    text: qsTr("Place names: GeoNames, CC BY 4.0")
+    Accessible.name: text
     padding: 0
     hoverEnabled: true
     onClicked: Qt.openUrlExternally("https://www.geonames.org/")
-    contentItem: Label {
-        text: qsTr("Place names: GeoNames, CC BY 4.0")
+    contentItem: AppLabel {
+        text: root.text
         color: Theme.tertiaryText
         font.pixelSize: 12
         font.underline: root.hovered

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Shows the address of a new link, the only time anybody can see it.
@@ -32,14 +31,13 @@ AppDialog {
             color: Theme.control
 
             // Not to be selected: copied by hand it would stay in what a clipboard manager keeps.
-            Label {
+            AppLabel {
                 id: address
                 objectName: "address"
                 x: 14
                 anchors.verticalCenter: parent.verticalCenter
                 width: copy.x - 22
                 text: root.links.address
-                textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
                 color: Theme.text
                 font.pixelSize: 14

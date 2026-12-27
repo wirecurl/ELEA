@@ -33,7 +33,6 @@ AppDialog {
         Paragraph {
             width: 440
             wrapMode: Text.Wrap
-            textFormat: Text.PlainText
             text: reading.leads ? qsTr("Leads to %1").arg(reading.host) : qsTr("It holds this text:")
         }
         Rectangle {

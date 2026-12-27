@@ -9,6 +9,7 @@ Switch {
     leftPadding: 0
     spacing: 10
     font.pixelSize: 14
+    Accessible.name: text
 
     indicator: Rectangle {
         x: root.leftPadding
@@ -44,7 +45,7 @@ Switch {
             border.color: Theme.accent
         }
     }
-    contentItem: Label {
+    contentItem: AppLabel {
         leftPadding: root.text !== "" ? root.indicator.width + root.spacing : 0
         verticalAlignment: Text.AlignVCenter
         text: root.text

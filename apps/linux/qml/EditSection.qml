@@ -46,7 +46,7 @@ ColumnLayout {
             contentItem: RowLayout {
                 spacing: 8
 
-                Label {
+                AppLabel {
                     text: opener.text
                     color: Theme.text
                     font.pixelSize: 14

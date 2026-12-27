@@ -55,7 +55,7 @@ IconButton {
             NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic }
         }
 
-        Label {
+        AppLabel {
             id: label
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: 4

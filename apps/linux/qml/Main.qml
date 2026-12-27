@@ -29,14 +29,17 @@ ApplicationWindow {
     palette.toolTipBase: "#2a2a30"
     palette.toolTipText: Theme.text
 
-    // The ground of the one tip that all attached ones share, which takes it only once it is there.
+    // The ground of the one tip that all attached ones share, which takes it only once it is there. Its text is Qt's own.
     Rectangle {
         id: tipGround
         radius: 8
         color: window.palette.toolTipBase
         border.width: 1
         border.color: Theme.surfaceBorder
-        Component.onCompleted: ToolTip.toolTip.background = tipGround
+        Component.onCompleted: {
+            ToolTip.toolTip.background = tipGround;
+            (ToolTip.toolTip.contentItem as Text).textFormat = Text.PlainText
+        }
     }
     Loader {
         anchors.fill: parent

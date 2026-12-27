@@ -258,7 +258,7 @@ LibraryPage {
             running: root.known === Library.Collections.Incomplete && !parent.failed
             visible: running
         }
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -269,7 +269,7 @@ LibraryPage {
             font.pixelSize: 20
             font.weight: Font.Bold
         }
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap

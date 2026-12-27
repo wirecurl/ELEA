@@ -328,7 +328,7 @@ FocusScope {
         spacing: 10
         visible: slides.empty || slides.stuck
 
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -337,7 +337,7 @@ FocusScope {
             font.pixelSize: 20
             font.weight: Font.Bold
         }
-        Label {
+        AppLabel {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
@@ -393,7 +393,7 @@ FocusScope {
         Bar {
             visible: caption.text !== "" && (root.controlsShown || opacity > 0)
             width: caption.implicitWidth + 40
-            Label {
+            AppLabel {
                 id: caption
                 objectName: "caption"
                 anchors.centerIn: parent

@@ -19,6 +19,7 @@ AbstractButton {
     focusPolicy: Qt.TabFocus
     font.pixelSize: 13
     font.weight: Font.Medium
+    Accessible.name: text
 
     contentItem: Row {
         spacing: root.spacing
@@ -30,7 +31,7 @@ AbstractButton {
             sourceSize: Qt.size(16, 16)
             opacity: root.color.a
         }
-        Label {
+        AppLabel {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             color: root.color

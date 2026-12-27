@@ -58,7 +58,7 @@ LibraryPage {
             width: results.width - 2 * x
             spacing: 28
 
-            Label {
+            AppLabel {
                 x: 8
                 width: Math.min(520, parent.width - 16)
                 visible: root.query === ""
@@ -77,15 +77,34 @@ LibraryPage {
                 topPadding: 12
                 bottomPadding: 12
                 hoverEnabled: true
-                icon.source: Theme.icon("photos")
-                icon.color: Theme.text
+                Accessible.name: text
                 text: root.within === "" ? qsTr("Photos matching “%1”").arg(root.query)
                                          : qsTr("Photos matching “%2” in %1").arg(root.withinName).arg(root.query)
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
-                palette.text: Theme.text
-                palette.buttonText: Theme.text
                 onClicked: root.searchPhotos()
+
+                contentItem: Item {
+                    implicitHeight: Math.max(picture.height, words.implicitHeight)
+
+                    Image {
+                        id: picture
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: Theme.icon("photos")
+                        sourceSize: Qt.size(24, 24)
+                    }
+                    AppLabel {
+                        id: words
+                        anchors.left: picture.right
+                        anchors.leftMargin: photos.spacing
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: photos.text
+                        font: photos.font
+                        color: Theme.text
+                        elide: Text.ElideRight
+                    }
+                }
 
                 background: Rectangle {
                     radius: 12
@@ -167,7 +186,7 @@ LibraryPage {
             ground: root.ground
         }
 
-        Label {
+        AppLabel {
             x: Theme.margin
             height: Theme.headerHeight
             verticalAlignment: Text.AlignVCenter

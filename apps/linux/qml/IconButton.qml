@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Controls.impl
+import Elea
 
 // A round tool button with an icon and an optional label.
 ToolButton {
@@ -29,12 +31,46 @@ ToolButton {
     spacing: 8
     font.pixelSize: 14
     font.weight: Font.Medium
-    palette.buttonText: shownColor
     Accessible.name: tip !== "" ? tip : text
 
     ToolTip.text: tip
     ToolTip.visible: tip !== "" && hovered
     ToolTip.delay: 700
+
+    // The one of Qt takes a name for markup, drops an & in it, and crashes on an address.
+    contentItem: Item {
+        id: content
+
+        readonly property bool pictured: control.iconName !== ""
+        readonly property bool worded: control.text !== "" && control.display !== AbstractButton.IconOnly
+
+        implicitWidth: (pictured ? picture.implicitWidth : 0) + (pictured && worded ? control.spacing : 0) + (worded ? Math.ceil(words.implicitWidth) : 0)
+        implicitHeight: Math.max(pictured ? picture.implicitHeight : 0, worded ? words.implicitHeight : 0)
+
+        Row {
+            anchors.centerIn: parent
+            spacing: control.spacing
+
+            IconImage {
+                id: picture
+                anchors.verticalCenter: parent.verticalCenter
+                visible: content.pictured
+                source: control.icon.source
+                sourceSize: Qt.size(control.icon.width, control.icon.height)
+                color: control.icon.color
+            }
+            AppLabel {
+                id: words
+                anchors.verticalCenter: parent.verticalCenter
+                visible: content.worded
+                width: Math.min(Math.ceil(implicitWidth), content.width - x)
+                text: control.text
+                font: control.font
+                color: control.shownColor
+                elide: Text.ElideRight
+            }
+        }
+    }
 
     background: Rectangle {
         implicitWidth: control.implicitHeight

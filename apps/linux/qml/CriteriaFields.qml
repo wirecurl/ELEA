@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // The criteria of a smart album, the usual ones first and the rest on demand unless one of them is set.
@@ -27,13 +26,13 @@ Column {
 
     spacing: 18
 
-    component Caption: Label {
+    component Caption: AppLabel {
         color: Theme.secondaryText
         font.pixelSize: 13
         font.weight: Font.DemiBold
     }
 
-    component Hint: Label {
+    component Hint: AppLabel {
         width: parent ? parent.width : 0
         visible: text !== ""
         wrapMode: Text.Wrap
@@ -98,7 +97,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
 
-                Label {
+                AppLabel {
                     width: parent.width
                     text: row.title
                     elide: Text.ElideRight
@@ -106,7 +105,7 @@ Column {
                     font.pixelSize: 14
                     font.weight: Font.Medium
                 }
-                Label {
+                AppLabel {
                     width: parent.width
                     text: row.summary
                     wrapMode: Text.Wrap

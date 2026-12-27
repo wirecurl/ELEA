@@ -11,6 +11,7 @@ RadioDelegate {
     property bool choice: true
 
     text: root.person.name
+    Accessible.name: text
     enabled: root.choice
     padding: 8
 
@@ -32,7 +33,7 @@ RadioDelegate {
             anchors.verticalCenter: parent.verticalCenter
             width: root.availableWidth - (root.choice ? root.indicator.width : 0) - 36 - 2 * parent.spacing
 
-            Label {
+            AppLabel {
                 width: parent.width
                 text: root.text
                 elide: Text.ElideRight
@@ -40,7 +41,7 @@ RadioDelegate {
                 font.pixelSize: 14
                 font.weight: Font.Medium
             }
-            Label {
+            AppLabel {
                 width: parent.width
                 text: qsTr("%Ln photo(s)", "", root.person.count)
                 elide: Text.ElideRight

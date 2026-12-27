@@ -14,7 +14,7 @@ ComboBox {
     bottomPadding: 0
     font.pixelSize: 14
 
-    contentItem: Label {
+    contentItem: AppLabel {
         verticalAlignment: Text.AlignVCenter
         text: root.displayText
         font: root.font

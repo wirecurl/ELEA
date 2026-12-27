@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
@@ -27,7 +26,7 @@ ColumnLayout {
     Shortcut { id: turnRightKey; enabled: false; sequence: "R" }
     Shortcut { id: mirrorKey; enabled: false; sequence: "M" }
 
-    component Heading: Label {
+    component Heading: AppLabel {
         color: Theme.secondaryText
         font.pixelSize: 12
         font.weight: Font.DemiBold

@@ -50,7 +50,7 @@ IconButton {
         radius: height / 2
         color: Theme.accent
 
-        Label {
+        AppLabel {
             id: badgeText
             anchors.centerIn: parent
             text: Qt.locale().toString(root.unseen)
@@ -92,7 +92,7 @@ IconButton {
         contentItem: Column {
             spacing: 6
 
-            Label {
+            AppLabel {
                 leftPadding: 10
                 text: qsTr("Notifications")
                 color: Theme.text
@@ -109,7 +109,7 @@ IconButton {
                 rightPadding: 16
                 spacing: 4
 
-                Label {
+                AppLabel {
                     width: parent.width - 32
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("No notifications")
@@ -117,7 +117,7 @@ IconButton {
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                 }
-                Label {
+                AppLabel {
                     width: parent.width - 32
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
@@ -178,7 +178,7 @@ IconButton {
                         width: entry.width - x - 12
                         spacing: 6
 
-                        Label {
+                        AppLabel {
                             width: parent.width - (seen.visible ? seen.width : 0)
                             wrapMode: Text.Wrap
                             text: entry.worded ? entry.modelData.title
@@ -191,7 +191,7 @@ IconButton {
                             Accessible.description: entry.attention ? qsTr("New") : ""
                         }
 
-                        Label {
+                        AppLabel {
                             width: parent.width
                             wrapMode: Text.Wrap
                             text: {
@@ -207,7 +207,7 @@ IconButton {
                             font.pixelSize: 12
                         }
 
-                        Label {
+                        AppLabel {
                             width: parent.width
                             visible: entry.worded
                             wrapMode: Text.Wrap
@@ -222,6 +222,7 @@ IconButton {
                             hoverEnabled: true
                             focusPolicy: Qt.TabFocus
                             text: qsTr("Show in Trash")
+                            Accessible.name: text
                             ToolTip.text: text
                             ToolTip.visible: hovered
                             ToolTip.delay: 700
@@ -253,7 +254,7 @@ IconButton {
                                     color: Theme.control
                                     Accessible.name: qsTr("%Ln more", "", entry.more)
 
-                                    Label {
+                                    AppLabel {
                                         anchors.centerIn: parent
                                         text: qsTr("+%L1").arg(entry.more)
                                         color: Theme.secondaryText

@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
@@ -79,7 +78,7 @@ AppDialog {
         }
     }
 
-    component Note: Label {
+    component Note: AppLabel {
         Layout.fillWidth: true
         visible: text !== ""
         wrapMode: Text.Wrap
@@ -119,7 +118,7 @@ AppDialog {
             Repeater {
                 model: root.run.named
 
-                Label {
+                AppLabel {
                     id: name
 
                     required property var modelData
@@ -179,7 +178,7 @@ AppDialog {
                 maximumWidth: canvas.width - 32
                 text: note.said
             }
-            Label {
+            AppLabel {
                 anchors.centerIn: parent
                 width: parent.width - 48
                 visible: root.failed
@@ -228,7 +227,7 @@ AppDialog {
                 value: root.run.done
                 Accessible.name: qsTr("Progress")
             }
-            Label {
+            AppLabel {
                 text: qsTr("%1 of %2").arg(Number(root.run.done).toLocaleString(Qt.locale(), "f", 0))
                                       .arg(Number(parent.to).toLocaleString(Qt.locale(), "f", 0))
                 color: Theme.secondaryText

@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
@@ -37,13 +36,13 @@ AppDialog {
         library: Library
     }
 
-    component Caption: Label {
+    component Caption: AppLabel {
         color: Theme.secondaryText
         font.pixelSize: 12
         font.weight: Font.DemiBold
     }
 
-    component Note: Label {
+    component Note: AppLabel {
         Layout.fillWidth: true
         visible: text !== ""
         wrapMode: Text.Wrap
@@ -83,7 +82,7 @@ AppDialog {
     contentItem: ColumnLayout {
         spacing: 14
 
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             Layout.preferredWidth: 460
             text: root.single ? qsTr("Set when this was taken, as the clock read there. The file itself stays as it is.")

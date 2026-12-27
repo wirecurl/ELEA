@@ -203,7 +203,7 @@ FocusScope {
             tip: qsTr("Cancel")
             onClicked: root.leave()
         }
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             text: qsTr("Edit photo")
             horizontalAlignment: Text.AlignHCenter
@@ -367,7 +367,7 @@ FocusScope {
                      || (draft.status === PhotoEditor.Status.Ready && !picture.ready)
         }
 
-        Label {
+        AppLabel {
             anchors.centerIn: parent
             width: Math.min(420, parent.width - 48)
             visible: draft.status === PhotoEditor.Status.Failed
@@ -389,7 +389,7 @@ FocusScope {
         }
     }
 
-    Label {
+    AppLabel {
         id: foot
         anchors.left: parent.left
         anchors.right: panel.left
@@ -446,6 +446,7 @@ FocusScope {
                 implicitWidth: 52
                 implicitHeight: 36
                 hoverEnabled: true
+                Accessible.name: tab.text
                 ToolTip.text: tab.text
                 ToolTip.visible: tab.hovered
                 ToolTip.delay: 700

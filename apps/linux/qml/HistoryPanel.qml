@@ -24,7 +24,7 @@ FocusScope {
             Layout.rightMargin: 12
             Layout.preferredHeight: 40
 
-            Label {
+            AppLabel {
                 Layout.fillWidth: true
                 text: qsTr("History")
                 elide: Text.ElideRight
@@ -40,7 +40,7 @@ FocusScope {
                 onClicked: root.closed()
             }
         }
-        Label {
+        AppLabel {
             Layout.fillWidth: true
             Layout.leftMargin: 20
             Layout.rightMargin: 20
@@ -78,7 +78,7 @@ FocusScope {
             }
 
             section.property: "saved"
-            section.delegate: Label {
+            section.delegate: AppLabel {
                 required property string section
 
                 width: ListView.view.width
@@ -163,7 +163,7 @@ FocusScope {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label {
+                        AppLabel {
                             Layout.fillWidth: true
                             text: entry.title
                             wrapMode: Text.Wrap
@@ -173,7 +173,7 @@ FocusScope {
                             font.pixelSize: 13
                             font.weight: Font.Medium
                         }
-                        Label {
+                        AppLabel {
                             Layout.fillWidth: true
                             visible: text !== ""
                             text: entry.detail
@@ -212,7 +212,7 @@ FocusScope {
                     visible: history.loading
                     running: visible
                 }
-                Label {
+                AppLabel {
                     objectName: "historyProblem"
                     Layout.fillWidth: true
                     Layout.topMargin: 16

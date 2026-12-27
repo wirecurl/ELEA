@@ -36,7 +36,7 @@ AppDialog {
     contentItem: Column {
         spacing: 14
 
-        Label {
+        AppLabel {
             width: 420
             visible: text !== ""
             text: root.about
@@ -70,6 +70,7 @@ AppDialog {
                 text: choice.modelData.label
                 enabled: checked || root.picked.length < root.most
                 checked: root.picked.includes(choice.modelData.value)
+                Accessible.name: text
                 Accessible.description: choice.modelData.detail
                 nextCheckState: () => {
                     root.toggle(choice.modelData.value)
@@ -109,7 +110,7 @@ AppDialog {
                         width: choice.availableWidth - choice.indicator.width - parent.spacing
                                - (face.visible ? face.width + parent.spacing : 0)
 
-                        Label {
+                        AppLabel {
                             width: parent.width
                             text: choice.text
                             elide: Text.ElideRight
@@ -117,7 +118,7 @@ AppDialog {
                             font.pixelSize: 14
                             font.weight: Font.Medium
                         }
-                        Label {
+                        AppLabel {
                             width: parent.width
                             visible: text !== ""
                             text: choice.modelData.detail
@@ -133,7 +134,7 @@ AppDialog {
                 }
             }
         }
-        Label {
+        AppLabel {
             width: 420
             visible: text !== ""
             text: root.offered.length === 0 ? (search.text !== "" ? root.noneFoundText : root.noneText)

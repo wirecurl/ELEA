@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Chooses whom to share an album with, of those who do not see it yet, and what they may do.
@@ -31,7 +30,7 @@ AppDialog {
             visible: running
             running: root.members.candidatesStatus === AlbumMembers.Status.Asking
         }
-        Label {
+        AppLabel {
             width: 380
             visible: text !== ""
             text: {
@@ -52,7 +51,7 @@ AppDialog {
             visible: people.count > 0 && !root.smart
             spacing: 6
 
-            Label {
+            AppLabel {
                 text: qsTr("What they can do")
                 color: Theme.text
                 font.pixelSize: 14

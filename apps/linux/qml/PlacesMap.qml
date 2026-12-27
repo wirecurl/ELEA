@@ -121,7 +121,7 @@ Item {
                         radius: height / 2
                         color: Theme.accent
 
-                        Label {
+                        AppLabel {
                             id: count
                             anchors.centerIn: parent
                             text: pin.modelData.count.toLocaleString(Qt.locale(), "f", 0)

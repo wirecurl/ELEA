@@ -59,7 +59,7 @@ Frost {
         root.actions.askFace(face, Library.whereabouts([root.info.key]).shared)
     }
 
-    component Heading: Label {
+    component Heading: AppLabel {
         color: Theme.secondaryText
         font.pixelSize: 12
         font.weight: Font.DemiBold
@@ -67,7 +67,7 @@ Frost {
         font.letterSpacing: 0.6
     }
 
-    component Value: Label {
+    component Value: AppLabel {
         visible: text !== ""
         Layout.fillWidth: true
         color: Theme.text
@@ -118,7 +118,7 @@ Frost {
                     Layout.fillWidth: true
                     spacing: 4
 
-                    Label {
+                    AppLabel {
                         Layout.fillWidth: true
                         text: root.date
                         color: Theme.text
@@ -220,7 +220,7 @@ Frost {
                 running: root.info.status === AssetInfo.Loading
             }
 
-            Label {
+            AppLabel {
                 Layout.fillWidth: true
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
@@ -252,7 +252,7 @@ Frost {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    Label {
+                    AppLabel {
                         Layout.fillWidth: true
                         text: root.info.camera !== "" ? root.info.camera : qsTr("Unknown camera")
                         color: Theme.text
@@ -260,7 +260,7 @@ Frost {
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
                     }
-                    Label {
+                    AppLabel {
                         visible: root.info.format !== ""
                         text: root.info.format
                         color: Theme.secondaryText
@@ -305,7 +305,7 @@ Frost {
                     Repeater {
                         model: [root.info.iso, root.info.focalLength, root.info.aperture, root.info.exposure]
 
-                        Label {
+                        AppLabel {
                             required property string modelData
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
@@ -376,7 +376,7 @@ Frost {
                                         root.askFace(row.modelData)
                                 }
                             }
-                            Label {
+                            AppLabel {
                                 id: away
                                 anchors.top: name.bottom
                                 visible: row.modelData.cutAway
@@ -386,7 +386,7 @@ Frost {
                                 font.pixelSize: 13
                             }
                         }
-                        Label {
+                        AppLabel {
                             Layout.fillWidth: true
                             visible: row.suggested
                             leftPadding: 8
@@ -443,6 +443,7 @@ Frost {
                             id: person
                             required property var modelData
                             text: person.modelData.name
+                            Accessible.name: text
                             hoverEnabled: true
                             leftPadding: 4
                             rightPadding: 12
@@ -460,7 +461,7 @@ Frost {
                                     // Immich has a face of the person instead of each in the photo.
                                     face: person.modelData.id
                                 }
-                                Label {
+                                AppLabel {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: person.text
                                     color: Theme.text
@@ -562,7 +563,6 @@ Frost {
                 }
                 Value {
                     text: labels.keywords.join(", ")
-                    textFormat: Text.PlainText
                 }
             }
 

@@ -47,6 +47,7 @@ Item {
             anchors.rightMargin: 24
             y: year.modelData.y + 12 - height / 2
             text: year.modelData.year
+            textFormat: Text.PlainText
             color: root.mutedColor
             font.pixelSize: 11
             font.weight: Font.Medium
@@ -80,6 +81,7 @@ Item {
             id: label
             anchors.centerIn: parent
             text: root.timeline.assets ? root.timeline.assets.monthText(root.timeline.topIndex) : ""
+            textFormat: Text.PlainText
             color: root.thumbTextColor
             font.pixelSize: 12
             font.weight: Font.DemiBold
@@ -117,6 +119,7 @@ Item {
             readonly property int index: root.aiming ? root.timeline.topIndexAtFraction(aim.fraction) : -1
             anchors.centerIn: parent
             text: aimLabel.index >= 0 && root.timeline.assets ? root.timeline.assets.monthText(aimLabel.index) : ""
+            textFormat: Text.PlainText
             color: root.textColor
             font.pixelSize: 12
             font.weight: Font.DemiBold

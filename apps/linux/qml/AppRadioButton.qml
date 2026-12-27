@@ -9,13 +9,14 @@ RadioButton {
     leftPadding: 0
     spacing: 10
     font.pixelSize: 14
+    Accessible.name: text
 
     indicator: RadioMark {
         x: root.leftPadding
         y: root.topPadding + (root.availableHeight - height) / 2
         button: root
     }
-    contentItem: Label {
+    contentItem: AppLabel {
         leftPadding: root.indicator.width + root.spacing
         verticalAlignment: Text.AlignVCenter
         text: root.text
