@@ -425,13 +425,15 @@ class AlbumsTest {
     }
 
     @Test
-    fun `a change of which all photos are refused is undone`() {
+    fun `a change of which all photos are refused is undone, and told unless they are gone`() {
         trip()
-        change(AlbumChange.Add(id(9), keys(3)))
-        val refused = checkNotNull(changes.refused(next(), "assets_not_found", listOf(id(3))))
-        assertNull(refused.leftOut)
-        assertEquals(listOf("Trip" to 2), shown())
-        assertNull(changes.next())
+        for ((code, told) in listOf("asset_trashed" to true, "assets_not_found" to false)) {
+            change(AlbumChange.Add(id(9), keys(3)))
+            val refused = changes.refused(next(), code, listOf(id(3)))
+            assertEquals(RefusedChange(code).takeIf { told }, refused)
+            assertEquals(listOf("Trip" to 2), shown())
+            assertNull(changes.next())
+        }
     }
 
     @Test

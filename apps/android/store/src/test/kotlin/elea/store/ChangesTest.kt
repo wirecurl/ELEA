@@ -265,12 +265,27 @@ class ChangesTest {
     }
 
     @Test
-    fun `a change of nothing but what is gone is undone and told`() {
+    fun `a change of nothing but what is gone is undone without a word`() {
+        sync(asset(1), asset(2), asset(3))
+        changes.enqueue(Change.FAVOURITE, keys(1, 2))
+        changes.enqueue(Change.ARCHIVE, keys(3))
+        assertNull(changes.refused(next(), "assets_not_found", listOf(id(1), id(2))))
+        assertEquals(emptyList<Int>(), shown("favourite"))
+        assertEquals("the next one goes on", listOf(id(3)), next().assetIds)
+        assertEquals(
+            "what is in the trash is still there",
+            "asset_trashed",
+            changes.refused(next(), "asset_trashed", listOf(id(3)))?.code,
+        )
+        assertNull(changes.next())
+    }
+
+    @Test
+    fun `when what is left of a change is gone as well, that is not told again`() {
         sync(asset(1), asset(2))
         changes.enqueue(Change.FAVOURITE, keys(1, 2))
-        val refused = checkNotNull(changes.refused(next(), "assets_not_found", listOf(id(1), id(2))))
-        assertEquals("assets_not_found" to null, refused.code to refused.leftOut)
-        assertEquals(emptyList<Int>(), shown("favourite"))
+        assertEquals(LeftOut(null, 1), changes.refused(next(), "assets_not_found", listOf(id(1)))?.leftOut)
+        assertNull(changes.refused(next(), "assets_not_found", listOf(id(2))))
         assertNull(changes.next())
     }
 
@@ -312,6 +327,7 @@ class ChangesTest {
         assertEquals(LeftOut(null, 1), changes.refused(next(), "assets_not_found", listOf(id(1)))?.leftOut)
         assertEquals(listOf(1), shown("trashed"))
         assertEquals(listOf(id(2)), next().assetIds)
+        assertEquals("assets_not_found", changes.refused(next(), "assets_not_found", listOf(id(2)))?.code)
     }
 
     @Test

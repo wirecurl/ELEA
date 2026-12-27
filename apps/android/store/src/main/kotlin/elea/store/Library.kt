@@ -1142,7 +1142,7 @@ public class Library private constructor(
                     failure = e
                 }
                 if (done.isEmpty()) {
-                    failure = failure ?: leftOut.lastOrNull()
+                    failure = failure ?: leftOut.lastOrNull { it.code != ASSETS_NOT_FOUND }
                 } else {
                     leftOut.forEach { refusals.add(RefusedChange(it.code, LeftOut(null, it.assetIds.size))) }
                 }

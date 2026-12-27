@@ -671,8 +671,14 @@ internal class Changes(
             val leavesOut =
                 (change.field == Field.ALBUM_ENTRY || saysGone(code) || code == PHOTOS_NOT_READY) &&
                     left.isNotEmpty() && left.size < change.assetIds.size
+            // With all of them gone nothing is left to do. Only of those wanted back it matters that they do not come.
+            val isSettled =
+                code == ASSETS_NOT_FOUND && change.assetIds.isNotEmpty() && left.isEmpty() &&
+                    change.field != Field.TRASHED
             // What became of an album the user deleted since, or of what they have taken back, no longer matters.
-            val told = !isDeletedAfter(connection, change) && undosOf(connection, listOf(change.id)).isEmpty()
+            val told =
+                !isSettled && !isDeletedAfter(connection, change) &&
+                    undosOf(connection, listOf(change.id)).isEmpty()
             val name = change.album?.let { readAlbumName(connection, it) }
             when {
                 change.album != null && change.takesAllWith(code) -> {

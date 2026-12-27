@@ -612,15 +612,19 @@ class LibraryCorrectionsTest {
         }
 
     @Test
-    fun `says why when all that should go back to the files is gone`() =
+    fun `says why nothing goes back to the files, unless all of it is gone`() =
         test { library ->
             library.sync(asset(1))
+            takes = { refusal(409, "asset_trashed", 1) }
+            val trashed = library.resetLocations(longArrayOf(library.key(0)))
+            assertNull(trashed.undo)
+            assertEquals("asset_trashed", (trashed.failure as ApiException.Refused).code)
+
             takes = { refusal(404, "assets_not_found", 1) }
-            val outcome = library.resetLocations(longArrayOf(library.key(0)))
-            assertNull(outcome.undo)
-            assertEquals("assets_not_found", (outcome.failure as ApiException.Refused).code)
+            val gone = library.resetLocations(longArrayOf(library.key(0)))
+            assertEquals(null to null, gone.undo to gone.failure)
             assertNull(withTimeoutOrNull(100.milliseconds) { library.refused.first() })
-            assertEquals(1, commands.size)
+            assertEquals(2, commands.size)
         }
 
     @Test
