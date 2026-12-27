@@ -18,19 +18,19 @@ use uuid::Uuid;
 use super::album_rules::{self, Params, Selection};
 use super::assets::{LIVE_PHOTO, asset_kind, capture, optional_unsigned};
 use super::edits::shown;
+use super::sight::{seen_by, seen_by_enabled};
 use super::{albums, unknown, uuid};
 use crate::error::Error;
 
 /// Whether user `?1` sees asset `a` in one of their own libraries.
-pub(super) const IN_LIBRARY: &str =
-    "EXISTS (SELECT 1 FROM library_members m WHERE m.library_id = a.library_id AND m.user_id = ?1)";
+pub(super) const IN_LIBRARY: &str = seen_by!("a", "?1");
 
-/// Whether the one who added entry `e` of album `s` vouches for its asset `a`. The members of all libraries are few and
-/// read once, not for every entry.
-const VOUCHED: &str = "(e.added_by, a.library_id) IN (SELECT v.id, m.library_id FROM users v \
-     JOIN library_members m ON m.user_id = v.id WHERE v.disabled_at IS NULL) \
-   AND (e.added_by = s.user_id \
-     OR EXISTS (SELECT 1 FROM album_members p WHERE p.album_id = s.id AND p.user_id = e.added_by))";
+/// Whether the one who added entry `e` of album `s` vouches for its asset `a`.
+const VOUCHED: &str = concat!(
+    seen_by_enabled!("a", "e.added_by"),
+    " AND (e.added_by = s.user_id \
+       OR EXISTS (SELECT 1 FROM album_members p WHERE p.album_id = s.id AND p.user_id = e.added_by))"
+);
 
 /// Whether user `?1` owns album `s`, or is one of its members while the owner is enabled.
 pub(super) const BELONGS: &str = "(s.user_id = ?1 OR EXISTS (SELECT 1 FROM album_members p JOIN users o ON o.id = s.user_id \

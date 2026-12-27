@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::album_access::{Source, picture, picture_columns, selection, source};
 use super::albums::BY_CAPTURE;
+use super::sight::join_seen_by;
 use super::{next_seq, time, unknown, uuid};
 use crate::auth::token::TokenHash;
 
@@ -263,9 +264,11 @@ fn shown(conn: &Connection, link: &Live) -> rusqlite::Result<Source> {
     if selection(conn, link.album)?.is_some() {
         return source(conn, link.owner, link.album);
     }
-    let from = "album_assets e JOIN assets a ON a.id = e.asset_id \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         WHERE e.album_id = ?2 AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL";
+    let from = concat!(
+        "album_assets e JOIN assets a ON a.id = e.asset_id ",
+        join_seen_by!("a", "?1"),
+        " WHERE e.album_id = ?2 AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL",
+    );
     let params = vec![("?1", Value::Text(link.owner.to_string())), ("?2", Value::Text(link.album.to_string()))];
     Ok(Source { from: from.to_owned(), params })
 }

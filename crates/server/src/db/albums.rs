@@ -18,6 +18,7 @@ use super::album_access::{
 use super::album_rules::{Counts, Summary};
 use super::assets::{SUMMARY, SUMMARY_COLUMNS, optional_uuid};
 use super::edits;
+use super::sight::join_seen_by;
 use super::timeline::{PLACED, local};
 use super::{next_seq, time, uuid};
 use crate::error::Error;
@@ -185,11 +186,11 @@ pub fn add(
 /// Gives the albums that hold one of `others` or are shown by it the asset `kept` in its place, as added by who added
 /// the other, where they see it.
 pub fn follow(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<()> {
-    let mut statement = conn.prepare(
-        "SELECT e.album_id, e.added_at, e.added_by, e.downloads FROM album_assets e JOIN assets k ON k.id = ?1 \
-         JOIN library_members m ON m.library_id = k.library_id AND m.user_id = e.added_by \
-         WHERE e.asset_id = ?2 ORDER BY e.album_id",
-    )?;
+    let mut statement = conn.prepare(concat!(
+        "SELECT e.album_id, e.added_at, e.added_by, e.downloads FROM album_assets e JOIN assets k ON k.id = ?1 ",
+        join_seen_by!("k", "e.added_by"),
+        " WHERE e.asset_id = ?2 ORDER BY e.album_id",
+    ))?;
     for other in others {
         conn.execute("UPDATE albums SET cover_id = ?1 WHERE cover_id = ?2", (kept.to_string(), other.to_string()))?;
         let entries = statement

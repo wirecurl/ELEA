@@ -23,6 +23,7 @@ use uuid::Uuid;
 use super::album_access::BELONGS;
 use super::collections::Members;
 use super::counted::Counted;
+use super::sight::{in_library_of, join_seen_by};
 use super::timeline::{self, Libraries, MONTH_ORDER, PLACED, View};
 use super::{next_seq, uuid};
 use crate::error::Error;
@@ -187,11 +188,11 @@ pub fn criteria(conn: &Connection, owner: Uuid, mut rule: AlbumRule) -> rusqlite
         *people = living;
     }
     // A place somebody else alone has photos of is as little known to the owner as one nobody has.
-    let mut place = conn.prepare(
-        "SELECT EXISTS (SELECT 1 FROM assets a \
-           JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-           WHERE a.place_id = ?2 AND a.primary_resource_id IS NOT NULL)",
-    )?;
+    let mut place = conn.prepare(concat!(
+        "SELECT EXISTS (SELECT 1 FROM assets a ",
+        join_seen_by!("a", "?1"),
+        " WHERE a.place_id = ?2 AND a.primary_resource_id IS NOT NULL)",
+    ))?;
     for &id in rule.places.iter().chain(&rule.without_places) {
         if !place.query_row((owner.to_string(), id), |row| row.get(0))? {
             gone.places.push(id);
@@ -210,10 +211,12 @@ pub fn criteria(conn: &Connection, owner: Uuid, mut rule: AlbumRule) -> rusqlite
 /// Who `person` is now, whom `owner` sees: the person, or who took over from them.
 pub(super) fn successor(conn: &Connection, owner: Uuid, person: Uuid) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row(
-        "WITH RECURSIVE led (id) AS (SELECT ?1 UNION \
-           SELECT s.successor_id FROM person_successors s JOIN led ON s.person_id = led.id) \
-         SELECT p.id FROM led JOIN people p ON p.id = led.id \
-         JOIN library_members m ON m.library_id = p.library_id AND m.user_id = ?2",
+        concat!(
+            "WITH RECURSIVE led (id) AS (SELECT ?1 UNION \
+               SELECT s.successor_id FROM person_successors s JOIN led ON s.person_id = led.id) \
+             SELECT p.id FROM led JOIN people p ON p.id = led.id ",
+            in_library_of!("p.library_id", "?2"),
+        ),
         (person.to_string(), owner.to_string()),
         |row| uuid(row, 0),
     )
@@ -222,10 +225,11 @@ pub(super) fn successor(conn: &Connection, owner: Uuid, person: Uuid) -> rusqlit
 
 /// The person and those of the same name in the owner's other library, whose photos show the same human being.
 fn namesakes(conn: &Connection, owner: Uuid, person: Uuid) -> rusqlite::Result<Vec<Uuid>> {
-    let mut statement = conn.prepare(
-        "SELECT o.id FROM people p JOIN people o ON o.name = p.name AND o.library_id <> p.library_id \
-         JOIN library_members m ON m.library_id = o.library_id AND m.user_id = ?2 WHERE p.id = ?1",
-    )?;
+    let mut statement = conn.prepare(concat!(
+        "SELECT o.id FROM people p JOIN people o ON o.name = p.name AND o.library_id <> p.library_id ",
+        in_library_of!("o.library_id", "?2"),
+        " WHERE p.id = ?1",
+    ))?;
     let mut people = vec![person];
     for namesake in statement.query_map((person.to_string(), owner.to_string()), |row| uuid(row, 0))? {
         people.push(namesake?);
