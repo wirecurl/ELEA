@@ -2879,8 +2879,8 @@ export interface components {
         AdjustmentMode: "replace" | "style";
         /**
          * @description Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,
-         *     `dehaze`, `vignette` and `grain`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100
-         *     unless they say otherwise.
+         *     `dehaze`, `sharpness`, `noise`, `color_noise`, `vignette` and `grain`. Everything is neutral at 0 and left out then,
+         *     and all amounts go from -100 to 100 unless they say otherwise.
          */
         Adjustments: {
             /**
@@ -2894,6 +2894,12 @@ export interface components {
              * @default 0
              */
             clarity?: number;
+            /**
+             * Format: double
+             * @description The same for the colour.
+             * @default 0
+             */
+            colorNoise?: number;
             /**
              * Format: double
              * @default 0
@@ -2930,6 +2936,12 @@ export interface components {
             highlights?: number;
             /** @default null */
             look?: components["schemas"]["Look"];
+            /**
+             * Format: double
+             * @description How much noise is taken out of the light, 0 to 100.
+             * @default 0
+             */
+            noise?: number;
             /** @default {} */
             ranges?: components["schemas"]["ColorRanges"];
             /**
@@ -2942,6 +2954,8 @@ export interface components {
              * @default 0
              */
             shadows?: number;
+            /** @default {} */
+            sharpness?: components["schemas"]["Sharpness"];
             /**
              * Format: double
              * @description From blue to yellow.
@@ -6780,7 +6794,7 @@ export interface components {
              * Format: int32
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
-             *     from 5 on spots of retouching.
+             *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour.
              */
             editing?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
@@ -6851,6 +6865,27 @@ export interface components {
         SharedLibraryName: {
             /** @description 1 to 100 characters after trimming. */
             name: string;
+        };
+        /** @description Sharper edges, after noise was taken out and before light and colour. */
+        Sharpness: {
+            /**
+             * Format: double
+             * @description 0 to 100.
+             * @default 0
+             */
+            amount?: number;
+            /**
+             * Format: double
+             * @description How much contrast an area needs to get sharper, 0 to 100; 30 when it is left out.
+             * @default 30
+             */
+            protection?: number;
+            /**
+             * Format: double
+             * @description How wide the edges are, in pixels of the file, 0.5 to 3; 1 when it is left out.
+             * @default 1
+             */
+            radius?: number;
         };
         /** @description The file an asset shows: its RAW when chosen, else its newest edit, else its newest processed original. */
         ShownFile: {
@@ -7901,6 +7936,7 @@ export type SharedLibraryInvitation = components['schemas']['SharedLibraryInvita
 export type SharedLibraryInvitationCreate = components['schemas']['SharedLibraryInvitationCreate'];
 export type SharedLibraryLeave = components['schemas']['SharedLibraryLeave'];
 export type SharedLibraryName = components['schemas']['SharedLibraryName'];
+export type Sharpness = components['schemas']['Sharpness'];
 export type ShownFile = components['schemas']['ShownFile'];
 export type SignInMethods = components['schemas']['SignInMethods'];
 export type SmartAlbum = components['schemas']['SmartAlbum'];

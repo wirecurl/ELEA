@@ -8,6 +8,7 @@
 
 mod capture_time;
 mod confine;
+mod detail;
 mod edit;
 mod error;
 mod exiftool;

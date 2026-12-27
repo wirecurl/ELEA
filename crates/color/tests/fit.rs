@@ -523,7 +523,7 @@ fn what_the_user_set_stays_exactly() {
 fn a_style_of_more_than_a_look_replaces_all_but_exposure_and_white_balance() {
     let good = people(|light| light);
     let own = adjustments(json!({
-        "exposure": 0.5, "temperature": -10, "whites": 80, "evenLight": 30, "curves": {"red": [{"x": 0, "y": 90}, {"x": 255, "y": 255}]},
+        "exposure": 0.5, "temperature": -10, "whites": 80, "evenLight": 30, "noise": 20, "sharpness": {"amount": 40, "radius": 2}, "curves": {"red": [{"x": 0, "y": 90}, {"x": 255, "y": 255}]},
         "look": {"name": "ember", "strength": 40},
     }));
     let settings = fitted(&picture(&good), &own, &film(), None).expect("a known look");
@@ -532,7 +532,11 @@ fn a_style_of_more_than_a_look_replaces_all_but_exposure_and_white_balance() {
     assert!(settings.temperature > -10.0 && settings.temperature <= 2.0, "{settings:?}");
     assert!(settings.whites < 40.0, "{settings:?}");
     assert_eq!(settings.curves.red, film().curves.red);
-    assert_eq!((settings.look, settings.even_light), (None, 30.0));
+    assert_eq!((settings.look, settings.even_light, settings.noise), (None, 30.0, 20.0));
+    assert_eq!(settings.sharpness, own.sharpness);
+    let sharp = adjustments(json!({"contrast": 5, "sharpness": {"amount": 10}}));
+    let sharp = fitted(&picture(&good), &own, &sharp, None).expect("no look");
+    assert_eq!((sharp.sharpness.amount, sharp.sharpness.radius, sharp.noise), (10.0, 1.0, 20.0));
     let even = fitted(&picture(&good), &own, &adjustments(json!({"contrast": 5, "evenLight": 10})), None);
     assert!((even.expect("no look").even_light - 10.0).abs() < 1e-9);
 }

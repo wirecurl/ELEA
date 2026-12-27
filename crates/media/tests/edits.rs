@@ -607,6 +607,105 @@ async fn detail_is_that_of_the_whole_photo_and_corners_are_those_of_what_is_left
     }
 }
 
+/// Grey as a camera would see it in the dark, with a bright field in the middle.
+fn noisy(dir: &Path) -> PathBuf {
+    let mut ppm = b"P6\n600 400\n255\n".to_vec();
+    for index in 0..600 * 400_u32 {
+        let (column, row) = (index % 600, index / 600);
+        let level = if (200..400).contains(&column) && (100..300).contains(&row) { 170 } else { 70 };
+        for channel in 0..3 {
+            let more = (index * 3 + channel).wrapping_mul(0x9E37_79B1);
+            let more = (more ^ (more >> 15)).wrapping_mul(0x2C1B_3C6D);
+            ppm.push(level - 12 + u8::try_from((more ^ (more >> 13)) % 25).expect("a byte"));
+        }
+    }
+    let (source, png) = (dir.join("noisy.ppm"), dir.join("noisy.png"));
+    std::fs::write(&source, ppm).expect("writable");
+    tool("vips", [OsStr::new("copy"), source.as_os_str(), png.as_os_str()]);
+    png
+}
+
+/// How far the greens of 80 x 80 pixels around a place are from their mean.
+fn spread(pixels: &Pixels, (x, y): (u32, u32)) -> f64 {
+    let greens = (y - 40..y + 40).flat_map(|row| (x - 40..x + 40).map(move |column| (column, row)));
+    let greens: Vec<_> = greens.map(|place| f64::from(pixels.at(place)[1])).collect();
+    let mean = greens.iter().sum::<f64>() / 6400.0;
+    (greens.iter().map(|green| (green - mean).powi(2)).sum::<f64>() / 6400.0).sqrt()
+}
+
+#[tokio::test]
+async fn noise_goes_and_edges_get_sharper_in_every_kind_of_file() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let png = noisy(dir.path());
+    let vips = |operation: &str, input: &Path, output: &str, rest: &[&str]| {
+        let output = dir.path().join(output);
+        let files = [OsStr::new(operation), input.as_os_str(), output.as_os_str()];
+        tool("vips", files.into_iter().chain(rest.iter().map(OsStr::new)));
+        output
+    };
+    let wide = vips("icc_transform", &png, "wide.png", &["p3", "--input-profile=srgb"]);
+    let grey = vips("colourspace", &png, "grey.png", &["b-w"]);
+    let print = vips("icc_transform", &png, "print.tif", &["cmyk", "--input-profile=srgb"]);
+    let deep = vips("cast", &vips("linear", &png, "deep.v", &["257", "0"]), "deep.tif", &["ushort"]);
+    let soft = vips("gaussblur", &png, "soft.png", &["2"]);
+    let (media, out) = (media(), Out::new());
+    let edit = |settings: serde_json::Value| PhotoEdit {
+        adjustments: serde_json::from_value(settings).expect("adjustments"),
+        ..PhotoEdit::none()
+    };
+    let calm = edit(serde_json::json!({"noise": 70, "colorNoise": 70}));
+    for photo in [&png, &wide, &grey, &print, &deep] {
+        out.draw(&media, photo, &PhotoEdit::none()).await.expect("drawn");
+        let plain = Pixels::read(&out.full);
+        out.draw(&media, photo, &calm).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        for place in [(100, 200), (300, 200)] {
+            let (before, after) = (spread(&plain, place), spread(&drawn, place));
+            assert!(after < 0.35 * before, "{after:.1} of {before:.1} is left in {}", photo.display());
+        }
+        let edge = i32::from(drawn.at((210, 200))[1]) - i32::from(drawn.at((190, 200))[1]);
+        assert!(edge > 85, "{edge} in {}", photo.display());
+    }
+
+    let steep = |pixels: &Pixels| i32::from(pixels.at((203, 200))[1]) - i32::from(pixels.at((197, 200))[1]);
+    out.draw(&media, &soft, &PhotoEdit::none()).await.expect("drawn");
+    let plain = steep(&Pixels::read(&out.full));
+    out.draw(&media, &soft, &edit(serde_json::json!({"sharpness": {"amount": 100, "radius": 2}})))
+        .await
+        .expect("drawn");
+    let sharp = steep(&Pixels::read(&out.full));
+    assert!(sharp > plain + 5, "{sharp} and {plain}");
+}
+
+#[tokio::test]
+async fn sharpness_and_noise_go_by_the_whole_photo_and_change_no_colour() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (media, out) = (media(), Out::new());
+    let settings = serde_json::json!({"noise": 60, "colorNoise": 60, "sharpness": {"amount": 60}});
+    let detail = PhotoEdit { adjustments: serde_json::from_value(settings).expect("adjustments"), ..PhotoEdit::none() };
+    let photo = noisy(dir.path());
+    out.draw(&media, &photo, &detail).await.expect("drawn");
+    let whole = Pixels::read(&out.full);
+    let crop = CropArea { left: 0.34, top: 0.26, width: 0.4, height: 0.4 };
+    out.draw(&media, &photo, &PhotoEdit { crop, ..detail.clone() }).await.expect("drawn");
+    let cropped = Pixels::read(&out.full);
+    for place in [(0, 0), (239, 0), (0, 159), (120, 80), (196, 100)] {
+        let (is, shown) = (cropped.at(place), whole.at((place.0 + 204, place.1 + 104)));
+        assert!(is.iter().zip(shown).all(|(a, b)| a.abs_diff(b) <= 4), "{is:?} instead of {shown:?} at {place:?}");
+    }
+
+    // Even fields hold nothing for it to change.
+    let (even, colors) = fields(dir.path());
+    out.draw(&media, &even, &PhotoEdit::none()).await.expect("drawn");
+    let plain = Pixels::read(&out.full);
+    out.draw(&media, &even, &detail).await.expect("drawn");
+    let drawn = Pixels::read(&out.full);
+    for (field, color) in (0..).zip(&colors) {
+        let middle = (field * 32 + 16, 16);
+        assert_eq!(drawn.at(middle), plain.at(middle), "{color:?}");
+    }
+}
+
 #[tokio::test]
 async fn grain_is_that_of_what_is_left_of_the_photo_in_every_picture_of_it() {
     let dir = tempfile::tempdir().expect("a temporary directory");

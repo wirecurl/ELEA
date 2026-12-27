@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Space};
+use elea_detail::{Amounts, Detail};
 use elea_protocol::{PhotoEdit, PixelArea, Projection, RetouchSpot};
 use elea_retouch::Spot;
 
@@ -55,7 +56,8 @@ impl Media {
         out: EditedFiles<'_>,
     ) -> Result<EditedPicture, Error> {
         let needs = Needs::of(&edit.adjustments, edit.masks());
-        let develop = (needs.masks || !edit.adjustments.is_neutral())
+        let detail = Detail::new(&Amounts::from(&edit.adjustments), 1.0);
+        let develop = (needs.masks || !edit.adjustments.without_detail().is_neutral())
             .then(|| Develop::new(&edit.adjustments, imported.clone()))
             .transpose()?;
         let source = regular_file(source).await?;
@@ -68,6 +70,10 @@ impl Media {
         if !edit.retouch().is_empty() {
             steps.bring_into_known_space().await?;
             steps.heal(edit.retouch()).await?;
+        }
+        if let Some(detail) = detail {
+            steps.bring_into_known_space().await?;
+            steps.refine(detail).await?;
         }
         let mut develop = match develop {
             Some(develop) => Some((develop, steps.bring_into_known_space().await?)),
@@ -164,7 +170,7 @@ struct Steps<'a> {
 
 impl Steps<'_> {
     async fn run(&mut self, operation: &str, args: &[&str]) -> Result<(), Error> {
-        let output = self.dir.join(format!("step-{}.v", self.count));
+        let output = self.next();
         self.apply(operation, &strings(args), output.clone().into()).await?;
         self.take(output).await
     }
@@ -209,11 +215,16 @@ impl Steps<'_> {
         }
         let source = Projection::shift(f64::from(crop.left), f64::from(crop.top))
             .then(&edit.source(f64::from(width), f64::from(height)));
-        let output = self.dir.join(format!("step-{}.v", self.count));
+        let output = self.next();
         let (picture, target) = (self.picture.clone(), output.clone());
         let threads = self.media.limits.threads_awaited.get();
         blocking(move || raster.draw(&picture, &source, (crop.width, crop.height), &target, threads)).await?;
         self.take(output).await
+    }
+
+    /// Where the next step leaves its picture.
+    fn next(&self) -> PathBuf {
+        self.dir.join(format!("step-{}.v", self.count))
     }
 
     /// Goes on with the picture a step left in `output`.
@@ -264,6 +275,15 @@ impl Steps<'_> {
         let spots: Vec<_> = spots.iter().map(Spot::from).collect();
         let threads = self.media.limits.threads_awaited.get();
         blocking(move || Raster::read(&picture)?.heal(&picture, &spots, &dir, threads)).await
+    }
+
+    /// Takes noise out of the picture, which has three channels, and sharpens it.
+    async fn refine(&mut self, detail: Detail) -> Result<(), Error> {
+        let output = self.next();
+        let (picture, target) = (self.picture.clone(), output.clone());
+        let threads = self.media.limits.threads_awaited.get();
+        blocking(move || Raster::read(&picture)?.refine(&picture, &detail, &target, threads)).await?;
+        self.take(output).await
     }
 
     /// Changes light and colour of the picture, which is a file of the steps' own, as `edit` says. `develop` was

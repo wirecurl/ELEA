@@ -24,6 +24,11 @@ impl Pixels {
         Ok(Self { raster, depth: raster.colored()?, file: File::options().read(true).write(true).open(picture)? })
     }
 
+    /// Those of a new file in the format of these, which are yet to come.
+    pub fn begin(&self, picture: &Path, target: &Path) -> io::Result<Self> {
+        Ok(Self { file: self.raster.begin(picture, self.size(), target)?, ..*self })
+    }
+
     /// Where a pixel is in the file.
     fn place(&self, column: u32, row: u32) -> u64 {
         HEADER + u64::from(row) * self.raster.row() + u64::from(column) * self.raster.pixel_size()

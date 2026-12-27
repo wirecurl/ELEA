@@ -664,9 +664,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **Settings:** exposure, contrast, highlights, shadows, whites, blacks, even light, temperature, tint, vibrance,
   saturation, a curve for all channels and one for each, hue, saturation and luminance of eight colour ranges, grading
   of shadows, midtones, highlights and everything, a look with a strength, texture, clarity, dehazing, a vignette with
-  its midpoint, feather and roundness, and grain with its size and roughness. What is neutral is left out, so an edit
-  made before these existed means what it did.
-- **One definition:** all but even light, the last five and [masks](#masks) say what happens to a pixel by its colour
+  its midpoint, feather and roundness, and grain with its size and roughness. [Sharpness and noise](#sharpness-and-noise)
+  belong to them too. What is neutral is left out, so an edit made before these existed means what it did.
+- **One definition:** all but even light, the last five, sharpness, noise and [masks](#masks) say what happens to a pixel by its colour
   alone. `crates/color` defines that function and samples it into one table, 65 steps a side with a curve in front that
   puts the steps where the function bends. The server, and every client on its graphics card, only look pixels up in
   such a table, so they need no colour mathematics while they draw, and a look costs no more than a slider.
@@ -718,6 +718,24 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   slowly.
 - **Looks:** fifteen, eleven in colour and four in black and white. They are settings as anyone could make them, with
   names of their own in both languages.
+
+### Sharpness and noise
+
+- **Three amounts:** sharpness, noise and noise in colour, from 0 to 100. Sharpness has a radius in pixels of the file
+  and a protection of smooth areas beside it. The server draws them; the editors have no sliders for them yet.
+- **One definition:** `crates/detail` has it, without dependencies, for every client and the server. `cases.json` in it
+  holds a picture and what becomes of it.
+- **Before light and colour, after retouching:** the noise is that of the file there, and lifting shadows does not
+  lift it. Grain comes last and stays.
+- **Noise is told from structure** in blocks of 8 x 8 pixels that overlap: grain is weak in all of their frequencies, a
+  hair or an edge strong in few. More of it is taken in the dark, where cameras have more, so that no tone of skin
+  keeps more noise than another. Amounts mean the same in every photo and do not go by what is in it.
+- **Sharpening** goes by the light alone, so edges get no coloured rim, stops shortly beyond the brightest and the
+  darkest neighbour, so they get no halo, and spares areas with little contrast, such as skin and sky.
+- **In parts:** the server draws tiles from what is around each, the same bits as the whole. 50 megapixels take 2.7 s
+  with four threads and 170 MB, 6.5 s and 50 MB with one, and those without these settings nothing.
+- **Strong amounts cost fine structure:** hairs and pores go once they are weaker than the noise, and at the highest
+  sensitivities edges get small steps.
 
 ### Masks
 

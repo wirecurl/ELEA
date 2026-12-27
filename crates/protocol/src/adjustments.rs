@@ -1,5 +1,7 @@
-//! Light and colour of a photo. What the numbers do to a pixel is defined in the crate `elea-color`.
+//! Light, colour and detail of a photo. What the numbers do to a pixel is defined in the crates `elea-color` and, for
+//! sharpness and noise, `elea-detail`.
 
+use elea_detail::{Amounts, RADII};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -18,10 +20,12 @@ const DEFAULT_MIDPOINT: f64 = 50.0;
 const DEFAULT_FEATHER: f64 = 50.0;
 const DEFAULT_GRAIN_SIZE: f64 = 25.0;
 const DEFAULT_ROUGHNESS: f64 = 50.0;
+const DEFAULT_RADIUS: f64 = 1.0;
+const DEFAULT_PROTECTION: f64 = 30.0;
 
 /// Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,
-/// `dehaze`, `vignette` and `grain`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100
-/// unless they say otherwise.
+/// `dehaze`, `sharpness`, `noise`, `color_noise`, `vignette` and `grain`. Everything is neutral at 0 and left out then,
+/// and all amounts go from -100 to 100 unless they say otherwise.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Adjustments {
@@ -61,6 +65,14 @@ pub struct Adjustments {
     #[serde(skip_serializing_if = "is_zero")]
     pub dehaze: f64,
     #[serde(skip_serializing_if = "is_neutral")]
+    pub sharpness: Sharpness,
+    /// How much noise is taken out of the light, 0 to 100.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub noise: f64,
+    /// The same for the colour.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub color_noise: f64,
+    #[serde(skip_serializing_if = "is_neutral")]
     pub vignette: Vignette,
     #[serde(skip_serializing_if = "is_neutral")]
     pub grain: Grain,
@@ -73,6 +85,21 @@ pub struct Adjustments {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub look: Option<Look>,
+}
+
+/// Sharper edges, after noise was taken out and before light and colour.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Sharpness {
+    /// 0 to 100.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub amount: f64,
+    /// How wide the edges are, in pixels of the file, 0.5 to 3; 1 when it is left out.
+    #[serde(skip_serializing_if = "is_default_radius")]
+    pub radius: f64,
+    /// How much contrast an area needs to get sharper, 0 to 100; 30 when it is left out.
+    #[serde(skip_serializing_if = "is_default_protection")]
+    pub protection: f64,
 }
 
 /// Darker or brighter corners of what the crop leaves of a photo.
@@ -247,6 +274,16 @@ fn is_default_roughness(value: &f64) -> bool {
     *value == DEFAULT_ROUGHNESS
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_default_radius(value: &f64) -> bool {
+    *value == DEFAULT_RADIUS
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_default_protection(value: &f64) -> bool {
+    *value == DEFAULT_PROTECTION
+}
+
 fn is_neutral<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -264,6 +301,12 @@ impl Default for Grading {
     fn default() -> Self {
         let tone = Tone::default();
         Self { shadows: tone, midtones: tone, highlights: tone, global: tone, balance: 0.0, blending: DEFAULT_BLENDING }
+    }
+}
+
+impl Default for Sharpness {
+    fn default() -> Self {
+        Self { amount: 0.0, radius: DEFAULT_RADIUS, protection: DEFAULT_PROTECTION }
     }
 }
 
@@ -339,7 +382,7 @@ impl Look {
 
 impl Adjustments {
     /// The sliders with ends at 100.
-    fn amounts_mut(&mut self) -> [&mut f64; 15] {
+    fn amounts_mut(&mut self) -> [&mut f64; 18] {
         [
             &mut self.contrast,
             &mut self.highlights,
@@ -354,6 +397,9 @@ impl Adjustments {
             &mut self.texture,
             &mut self.clarity,
             &mut self.dehaze,
+            &mut self.sharpness.amount,
+            &mut self.noise,
+            &mut self.color_noise,
             &mut self.vignette.amount,
             &mut self.grain.amount,
         ]
@@ -378,10 +424,11 @@ impl Adjustments {
 
     /// Everything that is a number, those of curves and a look last.
     fn numbers(&self) -> Vec<f64> {
+        let Sharpness { radius, protection, .. } = self.sharpness;
         let Vignette { midpoint, feather, roundness, .. } = self.vignette;
         let Grain { size, roughness, .. } = self.grain;
         let mut numbers = vec![self.exposure, self.grading.balance, self.grading.blending];
-        numbers.extend([midpoint, feather, roundness, size, roughness]);
+        numbers.extend([radius, protection, midpoint, feather, roundness, size, roughness]);
         numbers.extend(self.clone().amounts_mut().map(|amount| *amount));
         numbers.extend(self.ranges.all().iter().flat_map(|range| [range.hue, range.saturation, range.luminance]));
         numbers.extend(self.grading.all().iter().flat_map(|tone| [tone.hue, tone.saturation, tone.luminance]));
@@ -427,6 +474,11 @@ impl Adjustments {
             && self.grading.all().into_iter().all(tone)
             && is_part(self.grading.blending)
             && is_part(self.even_light)
+            && is_part(self.sharpness.amount)
+            && (RADII[0]..=RADII[1]).contains(&self.sharpness.radius)
+            && is_part(self.sharpness.protection)
+            && is_part(self.noise)
+            && is_part(self.color_noise)
             && is_part(self.vignette.midpoint)
             && is_part(self.vignette.feather)
             && is_part(self.grain.amount)
@@ -465,8 +517,8 @@ impl Adjustments {
     }
 
     /// These settings as a style for a photo that has `current`. They replace its light and colour, except that exposure,
-    /// even light, white balance and dehazing, which are right for that one photo, stay where the style has none of its
-    /// own. A style that is nothing but a look replaces only the look.
+    /// even light, white balance, dehazing, sharpness and noise reduction, which are right for that one photo, stay where
+    /// the style has none of its own. A style that is nothing but a look replaces only the look.
     ///
     /// `style-cases.json` beside this crate's manifest holds examples.
     #[must_use]
@@ -482,7 +534,25 @@ impl Adjustments {
         } else {
             (self.temperature, self.tint)
         };
-        Self { exposure, even_light, temperature, tint, dehaze, ..self }
+        let Self { sharpness, noise, color_noise, .. } = self.or_detail_of(current);
+        Self { exposure, even_light, temperature, tint, dehaze, sharpness, noise, color_noise, ..self }
+    }
+
+    /// Only what is done to a photo after it was sharpened and its noise taken away.
+    #[must_use]
+    pub fn without_detail(&self) -> Self {
+        Self { sharpness: Sharpness::default(), noise: 0.0, color_noise: 0.0, ..self.clone() }
+    }
+
+    /// These settings with the sharpness and the noise reduction of `other` where they have none.
+    #[must_use]
+    pub fn or_detail_of(&self, other: &Self) -> Self {
+        Self {
+            sharpness: if self.sharpness.amount == 0.0 { other.sharpness } else { self.sharpness },
+            noise: if self.noise == 0.0 { other.noise } else { self.noise },
+            color_noise: if self.color_noise == 0.0 { other.color_noise } else { self.color_noise },
+            ..self.clone()
+        }
     }
 
     /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
@@ -508,6 +578,9 @@ impl Adjustments {
                 saturation: mix(from.saturation, range.saturation),
                 luminance: mix(from.luminance, range.luminance),
             };
+        }
+        if fitted.sharpness.amount == 0.0 && result.sharpness.amount != 0.0 {
+            result.sharpness = Sharpness { amount: result.sharpness.amount, ..self.sharpness };
         }
         if fitted.vignette.amount == 0.0 && result.vignette.amount != 0.0 {
             result.vignette = Vignette { amount: result.vignette.amount, ..self.vignette };
@@ -550,6 +623,8 @@ impl Adjustments {
         for ((value, old), new) in result.amounts_mut().into_iter().zip(old.amounts_mut()).zip(new.amounts_mut()) {
             take(value, old, new);
         }
+        take(&mut result.sharpness.radius, &before.sharpness.radius, &after.sharpness.radius);
+        take(&mut result.sharpness.protection, &before.sharpness.protection, &after.sharpness.protection);
         take(&mut result.vignette.midpoint, &before.vignette.midpoint, &after.vignette.midpoint);
         take(&mut result.vignette.feather, &before.vignette.feather, &after.vignette.feather);
         take(&mut result.vignette.roundness, &before.vignette.roundness, &after.vignette.roundness);
@@ -572,13 +647,21 @@ impl Adjustments {
     }
 }
 
+impl From<&Adjustments> for Amounts {
+    fn from(Adjustments { sharpness, noise, color_noise, .. }: &Adjustments) -> Self {
+        let Sharpness { amount, radius, protection } = *sharpness;
+        Self { sharpness: amount, radius, protection, noise: *noise, color_noise: *color_noise }
+    }
+}
+
 /// The same types refusing fields they do not know, which responses may have.
 pub(crate) mod strict {
     use serde::{Deserialize, Deserializer};
 
     use super::{
         Adjustments, ColorRange, ColorRanges, CurvePoint, Curves, DEFAULT_BLENDING, DEFAULT_FEATHER,
-        DEFAULT_GRAIN_SIZE, DEFAULT_MIDPOINT, DEFAULT_ROUGHNESS, Grading, Grain, Look, Tone, Vignette,
+        DEFAULT_GRAIN_SIZE, DEFAULT_MIDPOINT, DEFAULT_PROTECTION, DEFAULT_RADIUS, DEFAULT_ROUGHNESS, Grading, Grain,
+        Look, Sharpness, Tone, Vignette,
     };
 
     pub fn adjustments<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Adjustments, D::Error> {
@@ -620,6 +703,12 @@ pub(crate) mod strict {
         clarity: f64,
         #[serde(default)]
         dehaze: f64,
+        #[serde(default, with = "StrictSharpness")]
+        sharpness: Sharpness,
+        #[serde(default)]
+        noise: f64,
+        #[serde(default)]
+        color_noise: f64,
         #[serde(default, with = "StrictVignette")]
         vignette: Vignette,
         #[serde(default, with = "StrictGrain")]
@@ -632,6 +721,25 @@ pub(crate) mod strict {
         grading: Grading,
         #[serde(default, deserialize_with = "look")]
         look: Option<Look>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Sharpness", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictSharpness {
+        #[serde(default)]
+        amount: f64,
+        #[serde(default = "default_radius")]
+        radius: f64,
+        #[serde(default = "default_protection")]
+        protection: f64,
+    }
+
+    fn default_radius() -> f64 {
+        DEFAULT_RADIUS
+    }
+
+    fn default_protection() -> f64 {
+        DEFAULT_PROTECTION
     }
 
     #[derive(Deserialize)]
@@ -776,6 +884,7 @@ mod tests {
             "exposure": 0.5, "contrast": 1.0, "highlights": 2.0, "shadows": 3.0, "whites": 4.0, "blacks": 5.0,
             "evenLight": 12.0, "temperature": 6.0, "tint": 7.0, "vibrance": 8.0, "saturation": 9.0,
             "texture": 11.0, "clarity": -12.0, "dehaze": 13.0,
+            "sharpness": {"amount": 40.0, "radius": 1.5, "protection": 20.0}, "noise": 25.0, "colorNoise": 35.0,
             "vignette": {"amount": -20.0, "midpoint": 40.0, "feather": 60.0, "roundness": 15.0},
             "grain": {"amount": 30.0, "size": 45.0, "roughness": 65.0},
             "curves": {"master": curve, "red": curve, "green": curve, "blue": curve},
@@ -803,7 +912,8 @@ mod tests {
         assert_eq!(strict::adjustments(everything()).expect("known fields only"), all);
         assert_eq!(serde_json::to_string(&Adjustments::default()).expect("JSON"), "{}");
         let zeros = json!({"exposure": 0.0, "contrast": -0.0, "curves": {"red": []}, "grading": {"blending": 50},
-            "vignette": {"midpoint": 50, "feather": 50}, "grain": {"size": 25, "roughness": 50}});
+            "vignette": {"midpoint": 50, "feather": 50}, "grain": {"size": 25, "roughness": 50}, "noise": 0,
+            "sharpness": {"radius": 1, "protection": 30}});
         assert!(adjustments(zeros).is_neutral());
     }
 
@@ -811,6 +921,7 @@ mod tests {
     fn unknown_fields_are_refused_only_where_that_is_asked() {
         for path in [
             "",
+            "/sharpness",
             "/vignette",
             "/grain",
             "/curves",
@@ -841,6 +952,15 @@ mod tests {
             ("/texture", json!(101)),
             ("/clarity", json!(-101)),
             ("/dehaze", json!(1e300)),
+            ("/sharpness/amount", json!(-1)),
+            ("/sharpness/amount", json!(100.5)),
+            ("/sharpness/radius", json!(0.49)),
+            ("/sharpness/radius", json!(3.01)),
+            ("/sharpness/protection", json!(101)),
+            ("/noise", json!(-0.5)),
+            ("/noise", json!(101)),
+            ("/colorNoise", json!(-0.5)),
+            ("/colorNoise", json!(1e300)),
             ("/vignette/amount", json!(-100.5)),
             ("/vignette/midpoint", json!(-1)),
             ("/vignette/feather", json!(101)),
@@ -871,6 +991,7 @@ mod tests {
         }
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let none = Adjustments::default;
+            let sharpness = |sharpness| Adjustments { sharpness, ..none() };
             let vignette = |vignette| Adjustments { vignette, ..none() };
             let grain = |grain| Adjustments { grain, ..none() };
             for settings in [
@@ -878,6 +999,11 @@ mod tests {
                 Adjustments { texture: bad, ..none() },
                 Adjustments { clarity: bad, ..none() },
                 Adjustments { dehaze: bad, ..none() },
+                Adjustments { noise: bad, ..none() },
+                Adjustments { color_noise: bad, ..none() },
+                sharpness(Sharpness { amount: bad, ..Sharpness::default() }),
+                sharpness(Sharpness { radius: bad, ..Sharpness::default() }),
+                sharpness(Sharpness { protection: bad, ..Sharpness::default() }),
                 vignette(Vignette { amount: bad, ..Vignette::default() }),
                 vignette(Vignette { midpoint: bad, ..Vignette::default() }),
                 vignette(Vignette { feather: bad, ..Vignette::default() }),
@@ -904,6 +1030,8 @@ mod tests {
             (210.0, 10.0, 70.0)
         );
         assert_eq!((half.texture, half.clarity, half.dehaze), (5.5, -6.0, 6.5));
+        assert_eq!(half.sharpness, Sharpness { amount: 20.0, radius: 1.5, protection: 20.0 });
+        assert_eq!((half.noise, half.color_noise), (12.5, 17.5));
         assert_eq!(half.vignette, Vignette { amount: -10.0, midpoint: 40.0, feather: 60.0, roundness: 15.0 });
         assert_eq!(half.grain, Grain { amount: 15.0, size: 45.0, roughness: 65.0 });
         assert_eq!(half.curves.red, [CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 247.5)]);
@@ -923,6 +1051,25 @@ mod tests {
         assert_eq!(own.clone().styled(&current), own);
         let look = adjustments(json!({"look": {"name": "ember", "strength": 60.0}}));
         assert_eq!(look.clone().styled(&current), Adjustments { look: look.look, ..current });
+    }
+
+    /// Every photo has noise and sharpness of its own.
+    #[test]
+    fn a_style_takes_the_place_of_sharpness_and_noise_only_with_its_own() {
+        let current = adjustments(json!({"sharpness": {"amount": 40, "radius": 2}, "noise": 30, "colorNoise": 20}));
+        let plain = adjustments(json!({"contrast": 10}));
+        assert_eq!(plain.clone().styled(&current), Adjustments { contrast: 10.0, ..current.clone() });
+        let own = adjustments(json!({"sharpness": {"amount": 10}, "colorNoise": 50}));
+        assert_eq!(own.clone().styled(&current), Adjustments { noise: 30.0, ..own });
+    }
+
+    #[test]
+    fn sharpness_that_fades_keeps_its_radius() {
+        let own = adjustments(json!({"sharpness": {"amount": 40, "radius": 2, "protection": 10}, "noise": 30}));
+        let half = own.towards(&Adjustments { color_noise: 8.0, ..Adjustments::default() }, 50.0);
+        let expected =
+            json!({"sharpness": {"amount": 20, "radius": 2, "protection": 10}, "noise": 15, "colorNoise": 4});
+        assert_eq!(half, adjustments(expected));
     }
 
     #[test]
@@ -972,12 +1119,15 @@ mod tests {
         after.grading.shadows = Tone { hue: 200.0, saturation: 10.0, luminance: 0.0 };
         after.grading.blending = 20.0;
         after.clarity = 30.0;
+        after.noise = 15.0;
+        after.sharpness = Sharpness { radius: 2.0, ..Sharpness::default() };
         after.vignette = Vignette { midpoint: 20.0, ..Vignette::default() };
         after.grain = Grain { size: 60.0, ..Grain::default() };
 
         let mut own = Adjustments { exposure: -2.0, contrast: 8.0, ..Adjustments::default() };
         own.ranges.red = ColorRange { hue: 1.0, saturation: 2.0, luminance: 3.0 };
         own.curves.master = vec![CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 255.0)];
+        own.sharpness = Sharpness { amount: 50.0, protection: 60.0, ..Sharpness::default() };
         own.vignette = Vignette { amount: -40.0, feather: 80.0, ..Vignette::default() };
         own.grain = Grain { amount: 20.0, size: 10.0, roughness: 70.0 };
         let changed = own.with_changes(&before, &after);
@@ -986,6 +1136,7 @@ mod tests {
         assert_eq!((&changed.curves.master, &changed.curves.blue), (&own.curves.master, &after.curves.blue));
         assert_eq!((changed.grading, changed.look), (after.grading.clone(), look(80.0)));
         assert_eq!((changed.clarity, changed.vignette), (30.0, Vignette { midpoint: 20.0, ..own.vignette }));
+        assert_eq!((changed.noise, changed.sharpness), (15.0, Sharpness { radius: 2.0, ..own.sharpness }));
         assert_eq!(changed.grain, Grain { size: 60.0, ..own.grain });
         assert_eq!(own.with_changes(&before, &before), own);
         assert_eq!(before.with_changes(&before, &after), after);
@@ -1034,6 +1185,8 @@ mod tests {
             "/tint",
             "/evenLight",
             "/clarity",
+            "/sharpness/radius",
+            "/colorNoise",
             "/vignette/amount",
             "/vignette/feather",
             "/grain/amount",

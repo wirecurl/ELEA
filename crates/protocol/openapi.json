@@ -17095,7 +17095,7 @@
       },
       "Adjustments": {
         "type": "object",
-        "description": "Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,\n`dehaze`, `vignette` and `grain`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100\nunless they say otherwise.",
+        "description": "Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,\n`dehaze`, `sharpness`, `noise`, `color_noise`, `vignette` and `grain`. Everything is neutral at 0 and left out then,\nand all amounts go from -100 to 100 unless they say otherwise.",
         "properties": {
           "blacks": {
             "type": "number",
@@ -17106,6 +17106,12 @@
             "type": "number",
             "format": "double",
             "description": "How strong the differences within an area are.",
+            "default": 0.0
+          },
+          "colorNoise": {
+            "type": "number",
+            "format": "double",
+            "description": "The same for the colour.",
             "default": 0.0
           },
           "contrast": {
@@ -17152,6 +17158,12 @@
             "$ref": "#/components/schemas/Look",
             "default": null
           },
+          "noise": {
+            "type": "number",
+            "format": "double",
+            "description": "How much noise is taken out of the light, 0 to 100.",
+            "default": 0.0
+          },
           "ranges": {
             "$ref": "#/components/schemas/ColorRanges",
             "default": {}
@@ -17165,6 +17177,10 @@
             "type": "number",
             "format": "double",
             "default": 0.0
+          },
+          "sharpness": {
+            "$ref": "#/components/schemas/Sharpness",
+            "default": {}
           },
           "temperature": {
             "type": "number",
@@ -27562,7 +27578,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour.",
             "minimum": 0
           },
           "needsSetup": {
@@ -27727,6 +27743,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "Sharpness": {
+        "type": "object",
+        "description": "Sharper edges, after noise was taken out and before light and colour.",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "0 to 100.",
+            "default": 0.0
+          },
+          "protection": {
+            "type": "number",
+            "format": "double",
+            "description": "How much contrast an area needs to get sharper, 0 to 100; 30 when it is left out.",
+            "default": 30.0
+          },
+          "radius": {
+            "type": "number",
+            "format": "double",
+            "description": "How wide the edges are, in pixels of the file, 0.5 to 3; 1 when it is left out.",
+            "default": 1.0
+          }
+        }
       },
       "ShownFile": {
         "type": "object",

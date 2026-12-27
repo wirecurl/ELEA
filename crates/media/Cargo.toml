@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 base64ct.workspace = true
 elea-color.workspace = true
+elea-detail.workspace = true
 elea-protocol.workspace = true
 elea-retouch.workspace = true
 jiff.workspace = true

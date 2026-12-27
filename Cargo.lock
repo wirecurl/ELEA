@@ -1263,6 +1263,7 @@ version = "0.1.0"
 dependencies = [
  "base64ct",
  "elea-color",
+ "elea-detail",
  "elea-protocol",
  "elea-retouch",
  "jiff 1.1.1",
@@ -1304,6 +1305,7 @@ dependencies = [
 name = "elea-protocol"
 version = "0.1.0"
 dependencies = [
+ "elea-detail",
  "elea-retouch",
  "icu_normalizer",
  "serde",
