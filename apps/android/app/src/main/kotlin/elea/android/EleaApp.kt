@@ -108,6 +108,7 @@ class EleaApp :
         }
         scope.launch { libraries.follow(session.state) }
         scope.launch { reminders.follow(session.state) }
+        scope.launch { memoryNotice.follow() }
         scope.launch { widgets.follow() }
         // It follows the session from the start: what it stores goes when the person signs out.
         scope.launch(Dispatchers.IO) { backup }
