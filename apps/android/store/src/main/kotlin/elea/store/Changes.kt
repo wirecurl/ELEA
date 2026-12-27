@@ -104,6 +104,10 @@ internal enum class Field(
     /** Whether something is pinned, and that it has another place among the pins. The change's name says what and where. */
     PIN("pin"),
     PIN_MOVE("pin_move"),
+
+    /** What a trip is called, if anything, and whether it is hidden. The change's name says which and what. */
+    TRIP_NAME("trip_name"),
+    TRIP_HIDDEN("trip_hidden"),
     ;
 
     val isOfPeople: Boolean
@@ -119,6 +123,8 @@ internal enum class Field(
     val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_STYLE, PHOTO_UNDO)
 
     val isOfPins: Boolean get() = this == PIN || this == PIN_MOVE
+
+    val isOfTrips: Boolean get() = this == TRIP_NAME || this == TRIP_HIDDEN
 }
 
 /**
@@ -271,6 +277,7 @@ internal class QueuedChange(
             field.isOfCorrections -> correctionCommand()
             field.isOfEdits -> editCommand()
             field.isOfPins -> pinCommand()
+            field.isOfTrips -> tripCommand()
             else -> assetCommand()
         }
 
@@ -474,6 +481,9 @@ internal class Changes(
 
     /** Shows a [change] of the pins and queues it for the server; says whether it changes anything. */
     fun enqueue(change: PinChange): Boolean = database.write { enqueue(it, change) }
+
+    /** Shows a [change] of a trip and queues it for the server; says whether it changes anything. */
+    fun enqueue(change: TripChange): Boolean = database.write { enqueue(it, change) }
 
     /** Keeps in which [order] this phone shows the [album], about which the server hears nothing. */
     fun setOrder(

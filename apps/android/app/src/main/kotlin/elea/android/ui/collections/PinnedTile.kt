@@ -22,6 +22,7 @@ import elea.android.ui.CollectionRoute
 import elea.android.ui.FavouritesRoute
 import elea.android.ui.Nav
 import elea.android.ui.PlacesRoute
+import elea.android.ui.TripRoute
 import elea.android.ui.albums.MenuItem
 import elea.android.ui.people.FaceImage
 import elea.android.ui.people.count
@@ -46,6 +47,7 @@ internal fun Pinned.cover(collections: Map<PhotoCollection, CollectionSummary>):
     when (this) {
         is Pinned.OfCollection -> collections[collection]?.cover
         is Pinned.OfAlbum -> album.cover
+        is Pinned.OfTrip -> trip.cover
         is Pinned.OfPlace -> summary.cover
         is Pinned.Favourites -> cover
         is Pinned.OfPerson, is Pinned.Places -> null
@@ -102,6 +104,7 @@ internal fun PinnedTile(
             is Pinned.OfCollection -> stringResource(pinned.collection.label)
             is Pinned.OfAlbum -> pinned.album.name
             is Pinned.OfPerson -> pinned.summary.person.label()
+            is Pinned.OfTrip -> labels.name(pinned.trip)
             is Pinned.OfPlace -> labels.city(pinned.summary.place)
         }
     val open = {
@@ -111,6 +114,7 @@ internal fun PinnedTile(
             is Pinned.OfCollection -> nav.open(CollectionRoute(pinned.collection.key))
             is Pinned.OfAlbum -> nav.open(AlbumRoute(pinned.album.id))
             is Pinned.OfPerson -> nav.openPerson(pinned.summary.person.id)
+            is Pinned.OfTrip -> nav.open(TripRoute(pinned.trip.id))
             is Pinned.OfPlace -> nav.open(pinned.summary.route)
         }
     }
@@ -149,6 +153,10 @@ internal fun PinnedTile(
                     pinned.summary.count(labels)
                 }
 
+                is Pinned.OfTrip -> {
+                    labels.days(pinned.trip.firstDay, pinned.trip.lastDay)
+                }
+
                 is Pinned.OfPlace -> {
                     labels.count(R.plurals.timeline_count, pinned.summary.count)
                 }
@@ -170,5 +178,6 @@ private val Pinned.icon: Int
             is Pinned.Places, is Pinned.OfPlace -> R.drawable.lucide_map_pin
             is Pinned.OfCollection -> R.drawable.lucide_gallery_vertical_end
             is Pinned.OfAlbum -> R.drawable.lucide_square_library
+            is Pinned.OfTrip -> R.drawable.lucide_luggage
             is Pinned.OfPerson -> R.drawable.lucide_user
         }

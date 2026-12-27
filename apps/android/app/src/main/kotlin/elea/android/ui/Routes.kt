@@ -55,6 +55,15 @@ data class CollectionRoute(
 ) : Route
 
 @Serializable
+data object TripsRoute : Route
+
+/** The photos of the trip with this [id]. */
+@Serializable
+data class TripRoute(
+    val id: String,
+) : Route
+
+@Serializable
 data object PeopleRoute : Route
 
 /** A person, by their [id]. */

@@ -23,6 +23,7 @@ import elea.android.ui.people.plain
 import elea.engine.Adjustable
 import elea.store.Album
 import elea.store.CityName
+import elea.store.Destination
 import elea.store.Expiry
 import elea.store.FoundIn
 import elea.store.FoundRow
@@ -32,6 +33,7 @@ import elea.store.Place
 import elea.store.PlaceNames
 import elea.store.PlacedBy
 import elea.store.Timeline
+import elea.store.Trip
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -48,6 +50,17 @@ internal fun Place.namesIn(locale: Locale): PlaceNames =
 
 internal fun CityName.nameIn(locale: Locale): String =
     german?.takeIf { locale.language == Locale.GERMAN.language } ?: city
+
+/** What the city or region is called where the interface has this [locale]; null for countries. */
+internal fun Destination.nameIn(locale: Locale): String? {
+    val (name, german) =
+        when (this) {
+            is Destination.City -> name to german
+            is Destination.Region -> name to german
+            is Destination.Countries -> return null
+        }
+    return german?.takeIf { locale.language == Locale.GERMAN.language } ?: name
+}
 
 private fun countryIn(
     locale: Locale,
@@ -146,6 +159,14 @@ internal class Labels(
     }
 
     fun country(code: String): String = countryIn(locale, code)
+
+    /** What the user called a [trip], else where it went, such as "Nice" or "Austria and Italy". */
+    fun name(trip: Trip): String =
+        trip.name ?: when (val destination = trip.destination) {
+            null -> resources.getString(R.string.trip)
+            is Destination.Countries -> list(destination.countryCodes.map(::country))
+            else -> destination.nameIn(locale).orEmpty()
+        }
 
     /** Up to three names, and how many more there are. */
     fun names(all: List<String>): String {

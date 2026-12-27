@@ -49,6 +49,9 @@ package elea.store
  * made an edit that still counts. `tells_collections` says whether the server was found to know the traits, null before it
  * was asked, and `tells_contents` whether it has told what a photo shows.
  *
+ * `trips` has one row at most, the list of the trips as the server told it last, and `trip_parts` who was on them from when
+ * to when, both included.
+ *
  * `german_places` has what places are called in German, by their id, as far as either name differs from that beside
  * `place_id`. It says nothing of any photo, so it keeps places no photo is from any more.
  */
@@ -479,5 +482,15 @@ internal val MIGRATIONS =
         ALTER TABLE assets ADD COLUMN server_keywords TEXT NOT NULL DEFAULT '[]';
         ALTER TABLE sync_state ADD COLUMN tells_labels INTEGER NOT NULL DEFAULT 0;
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
+        """,
+        """
+        CREATE TABLE trips (list TEXT NOT NULL) STRICT;
+        CREATE TABLE trip_parts (
+            trip_id TEXT NOT NULL,
+            contributor_id TEXT NOT NULL,
+            first INTEGER NOT NULL,
+            last INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX trip_parts_by_trip ON trip_parts (trip_id)
         """,
     )

@@ -1,6 +1,7 @@
 package elea.android.ui.photos
 
 import elea.store.CityName
+import elea.store.Destination
 import elea.store.Place
 import elea.store.PlaceNames
 import org.junit.Assert.assertEquals
@@ -24,6 +25,16 @@ class LabelsTest {
         assertEquals("München", CityName("Munich", "München").nameIn(Locale.GERMAN))
         assertEquals("Munich", CityName("Munich", "München").nameIn(Locale.ENGLISH))
         assertEquals("Lyon", CityName("Lyon").nameIn(Locale.GERMAN))
+    }
+
+    @Test
+    fun `where a trip went goes by the names of the language, or the only one there is`() {
+        val nice = Destination.City("Nice", "Nizza")
+        assertEquals("Nizza", nice.nameIn(Locale.forLanguageTag("de-CH")))
+        assertEquals("Nice", nice.nameIn(Locale.FRENCH))
+        assertEquals("Toskana", Destination.Region("Tuscany", "Toskana").nameIn(Locale.GERMAN))
+        assertEquals("Lazio", Destination.Region("Lazio").nameIn(Locale.GERMAN))
+        assertEquals(null, Destination.Countries(listOf("AT")).nameIn(Locale.GERMAN))
     }
 
     @Test

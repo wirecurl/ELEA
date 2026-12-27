@@ -92,6 +92,7 @@ class LibraryTest {
                         "/api/me/notices",
                         "/api/me/notice-settings",
                         "/api/pins",
+                        "/api/trips",
                         -> {
                             refusal(404, "not_found")
                         }

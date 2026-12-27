@@ -1,8 +1,10 @@
 package elea.android.ui.photos
 
 import android.content.res.Resources
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -14,6 +16,15 @@ import elea.android.R
 import elea.store.Library
 import elea.store.RefusedChange
 import kotlinx.coroutines.flow.Flow
+
+/** Says [text] in place of what it says now, with a button for [action]. Returns whether the user wants that. */
+internal suspend fun SnackbarHostState.offer(
+    text: String,
+    action: String,
+): Boolean {
+    currentSnackbarData?.dismiss()
+    return showSnackbar(text, action, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
+}
 
 /** Where a page shows short messages, and with them when the server refused a change, which was undone. */
 @Composable
@@ -86,6 +97,7 @@ private fun RefusedChange.text(
             "move_forbidden" -> R.string.refused_move
             "person_not_found" -> R.string.refused_person_gone
             "place_not_found" -> R.string.refused_place_gone
+            "trip_not_found" -> R.string.refused_trip_gone
             "too_many_pins" -> R.string.refused_too_many_pins
             "face_not_found", "faces_not_found" -> R.string.refused_face_gone
             "picture_changed" -> if (isEdit) R.string.refused_edit_elsewhere else R.string.refused_picture_changed

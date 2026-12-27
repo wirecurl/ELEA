@@ -238,6 +238,9 @@ public class Library private constructor(
     public fun pinned(scope: Scope): Flow<List<Pinned>?> =
         following(ofPeople = true) { readPinned(it, scope) }.distinctUntilChanged()
 
+    /** The trips of which [scope] shows something, the latest first, hidden ones too, and again when they changed. */
+    public fun trips(scope: Scope): Flow<List<Trip>> = following { readTrips(it, scope) }.distinctUntilChanged()
+
     /** The memories of [day] in what the library shows of [scope], the latest year first, and again when they changed. */
     public fun memories(
         day: LocalDate,
@@ -941,6 +944,9 @@ public class Library private constructor(
     /** Changes the pins, as [change] does assets. */
     public suspend fun change(change: PinChange): Boolean = enqueue { changes.enqueue(change) }
 
+    /** Changes a trip, as [change] does assets. */
+    public suspend fun change(change: TripChange): Boolean = enqueue { changes.enqueue(change) }
+
     /**
      * Changes people, as [change] does assets. Says what takes it back; null when it changed nothing, or was not
      * possible, about which [refused] tells.
@@ -1373,6 +1379,7 @@ public class Library private constructor(
                         household.inbox.fetch()
                     }
                 fetchAlbums()
+                fetchTrips()
                 fetchPins()
                 pull(sync)
                 told?.let(household.inbox::keep)
@@ -1460,6 +1467,14 @@ public class Library private constructor(
         beside {
             val told = unlessMissing { api.get<JsonArray>("api/pins") }
             val isNews = withContext(Dispatchers.IO) { database.write { keepPins(it, told) } }
+            if (isNews) revision.update { it + 1 }
+        }
+
+    /** Fetches the trips, as [fetchPins] does the pins. */
+    private suspend fun fetchTrips() =
+        beside {
+            val told = unlessMissing { api.get<List<ToldTrip>>("api/trips", mapOf("scope" to Scope.ALL.key)) }
+            val isNews = withContext(Dispatchers.IO) { database.write { keepTrips(it, told.orEmpty()) } }
             if (isNews) revision.update { it + 1 }
         }
 

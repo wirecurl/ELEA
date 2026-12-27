@@ -39,7 +39,10 @@ public sealed class TimelineView(
     }
 }
 
-/** What photos have in common that are shown apart from the others: the place, the people, a collection or all of it. */
+/**
+ * What photos have in common that are shown apart from the others: the place, the people, a trip, a
+ * collection or all of it.
+ */
 public data class Subject(
     /** The id of the place where they were taken; null for any. */
     val place: Long? = null,
@@ -47,8 +50,10 @@ public data class Subject(
     val people: List<String> = emptyList(),
     /** What belongs there is told by the server, so the store has to know all about it: see [Collections.all]. */
     val collection: PhotoCollection? = null,
+    /** The id of a trip, which holds what each person took in their part of it. */
+    val trip: String? = null,
 ) {
-    /** The condition for an asset, by its [alias] in SQL; `?3` is the place and `?5` lists the people. */
+    /** The condition for an asset, by its [alias] in SQL; `?3` is the place, `?5` lists the people and `?6` is the trip. */
     internal fun shown(alias: String): String =
         listOfNotNull(
             "$alias.place_id = ?3".takeIf { place != null },
@@ -59,6 +64,7 @@ public data class Subject(
             """.takeIf {
                 people.isNotEmpty()
             },
+            ofTrip(alias).takeIf { trip != null },
             collection?.shown(alias),
         ).joinToString("") { " AND $it" }
 
@@ -68,6 +74,7 @@ public data class Subject(
             when {
                 people.isNotEmpty() -> "SELECT count(*) FROM faces WHERE person_id IN (SELECT value FROM json_each(?5))"
                 place != null -> "SELECT count(*) FROM assets WHERE place_id = ?3"
+                trip != null -> "SELECT count(*) FROM assets WHERE taken_at BETWEEN $TRIP_SPAN"
                 else -> "SELECT count(*) FROM assets"
             }
 
@@ -75,6 +82,7 @@ public data class Subject(
     internal fun bindTo(statement: SQLiteStatement) {
         place?.let { statement.bindLong(3, it) }
         if (people.isNotEmpty()) statement.bindText(5, jsonOf(people))
+        trip?.let { statement.bindText(6, it) }
     }
 
     public companion object {

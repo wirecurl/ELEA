@@ -56,6 +56,8 @@ import elea.android.ui.collections.CollectionsPage
 import elea.android.ui.collections.LocalPins
 import elea.android.ui.collections.PhotoCollectionPage
 import elea.android.ui.collections.PinAction
+import elea.android.ui.collections.TripPage
+import elea.android.ui.collections.TripsPage
 import elea.android.ui.collections.rememberPins
 import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
@@ -297,6 +299,8 @@ private fun SignedInApp(
                     composable<CollectionRoute> {
                         PhotoCollectionPage(library, shown, it.toRoute<CollectionRoute>(), nav::back)
                     }
+                    composable<TripsRoute> { TripsPage(library, shown, nav) }
+                    composable<TripRoute> { TripPage(library, shown, it.toRoute<TripRoute>(), nav::back) }
                     composable<PeopleRoute> { PeoplePage(library, shown, nav) }
                     composable<PersonRoute> { PersonPage(library, it.toRoute<PersonRoute>().id, nav::back) }
                     composable<PeopleReviewRoute> { ReviewPage(library, shown, nav) }

@@ -32,6 +32,7 @@ private val Videos = Pin.OfCollection(PhotoCollection.VIDEOS)
 private val Raw = Pin.OfCollection(PhotoCollection.RAW)
 private val Trip = Pin.OfAlbum(id(0x20))
 private val Mia = Pin.OfPerson(id(0x30))
+private val Holiday = Pin.OfTrip(id(0x50))
 private val Bern = Pin.OfPlace(placeOf("Bern"))
 
 /** The pins on their own, as the server last told them and with the queue on top. */
@@ -67,10 +68,11 @@ class PinsTest {
 
     @Test
     fun `every pin is read as it is written`() {
-        val all = listOf(Pin.Favourites, Pin.Places, Videos, Trip, Mia, Bern)
+        val all = listOf(Pin.Favourites, Pin.Places, Videos, Trip, Mia, Holiday, Bern)
         told(*all.toTypedArray())
         assertEquals(all, shown())
         assertEquals(json("""{"kind":"album","albumId":"${Trip.id}"}"""), Trip.json)
+        assertEquals(json("""{"kind":"trip","tripId":"${Holiday.id}"}"""), Holiday.json)
         assertEquals(json("""{"kind":"place","placeId":${Bern.id}}"""), Bern.json)
     }
 
@@ -134,7 +136,7 @@ class PinsTest {
 
     @Test
     fun `what only a later app knows stays where it is`() {
-        val later = """{"kind":"trip","tripId":"t"}"""
+        val later = """{"kind":"later","tripId":"t"}"""
         told("""[$later,${Videos.json},{"kind":"collection","collection":"later"},${Raw.json},7]""")
         assertEquals(listOf(Videos, Raw), shown())
 
@@ -218,21 +220,26 @@ class LibraryPinsTest {
             Mia,
             Pin.Favourites,
             Trip,
+            Holiday,
             Bern,
             Raw,
             Pin.Places,
+            Pin.OfTrip(id(0x51)),
             Pin.OfAlbum(id(9)),
             Pin.OfPerson(id(0x31)),
             Pin.OfPlace(1),
         )
+        val part = """{"contributorId":"$ME","from":"2024-05-01T00:00:00","to":"2024-05-02T00:00:00"}"""
+        answers["/api/trips"] = """[{"id":"${Holiday.id}","name":"By the sea","hidden":false,"parts":[$part]}]"""
         test { library ->
             library.refresh()
             val pinned = checkNotNull(library.pinned(Scope.ALL).first())
-            assertEquals(listOf(Mia, Pin.Favourites, Trip, Bern, Raw, Pin.Places), pinned.map { it.pin })
+            assertEquals(listOf(Mia, Pin.Favourites, Trip, Holiday, Bern, Raw, Pin.Places), pinned.map { it.pin })
             assertEquals(1, (pinned[1] as Pinned.Favourites).count)
             assertEquals("Trip" to 1, (pinned[2] as Pinned.OfAlbum).album.let { it.name to it.count })
-            assertEquals(1, (pinned[3] as Pinned.OfPlace).summary.count)
-            assertEquals(Pinned.Places(1), pinned[5])
+            assertEquals("By the sea" to 3, (pinned[3] as Pinned.OfTrip).trip.let { it.name to it.count })
+            assertEquals(1, (pinned[4] as Pinned.OfPlace).summary.count)
+            assertEquals(Pinned.Places(1), pinned[6])
 
             val shared = checkNotNull(library.pinned(Scope.SHARED).first())
             assertEquals(listOf(Pin.Favourites, Trip, Raw, Pin.Places), shared.map { it.pin })

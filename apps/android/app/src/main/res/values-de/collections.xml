@@ -49,4 +49,26 @@
     </plurals>
     <string name="refused_place_gone">Nicht angeheftet: Von diesem Ort gibt es kein Foto mehr.</string>
     <string name="refused_too_many_pins">Nicht angeheftet: Es sind schon 100 Dinge. Löse zuerst einige.</string>
+    <string name="trips">Reisen</string>
+    <string name="trips_all_hidden">Alle Reisen sind ausgeblendet.</string>
+    <string name="trips_hidden">Ausgeblendet</string>
+    <string name="trips_show_hidden">Ausgeblendete Reisen zeigen</string>
+    <string name="trips_empty_title">Noch keine Reisen</string>
+    <string name="trips_empty_text">Was du mit mindestens einer Übernachtung weit weg von zu Hause aufgenommen hast, wird von selbst zu einer Reise, sobald genug über dein Zuhause bekannt ist.</string>
+    <string name="trip">Reise</string>
+    <string name="trip_actions">Reiseaktionen</string>
+    <string name="trip_add_name">Namen hinzufügen</string>
+    <string name="trip_rename">Umbenennen</string>
+    <string name="trip_name_title">Wie heißt die Reise?</string>
+    <string name="trip_remove_name">Eigenen Namen entfernen</string>
+    <string name="trip_name_removed">Name entfernt</string>
+    <string name="trip_hide">Reise ausblenden</string>
+    <string name="trip_show">Reise einblenden</string>
+    <string name="trip_hidden">Reise ausgeblendet. Ihre Fotos bleiben, wo sie sind.</string>
+    <string name="trip_shown">Reise wieder eingeblendet</string>
+    <string name="trip_empty_title">Nichts von dieser Reise</string>
+    <string name="trip_empty_text">In dieser Mediathek gibt es davon keine Fotos oder Videos.</string>
+    <string name="trip_not_found_title">Reise nicht gefunden</string>
+    <string name="trip_not_found_text">Es gibt davon keine Fotos oder Videos mehr.</string>
+    <string name="refused_trip_gone">Diese Reise gibt es nicht mehr.</string>
 </resources>

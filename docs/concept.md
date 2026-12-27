@@ -1316,6 +1316,9 @@ store, so they are there offline, and an edit that still waits counts as one.
   of what can be pinned have a button, the menus of albums and people an item. All of it works offline: each step waits
   in the queue on its own and is laid over the list the server last told, so a pin from another device stays. The
   favourites and places have an icon there, everything else its picture. An older server offers no pinning.
+- **Trips** stand between what is pinned and the groups: the latest six, and all of them behind the title. The server
+  tells only who was on which when; what a trip holds the app finds in its own store, so trips open offline and count
+  what the shown library has. Naming and hiding wait in the queue like pins.
 
 ### Corrections on Android
 

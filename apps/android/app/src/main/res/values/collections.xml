@@ -49,4 +49,26 @@
     </plurals>
     <string name="refused_place_gone">Not pinned: there is no photo from this place any more.</string>
     <string name="refused_too_many_pins">Not pinned: 100 things are already. Unpin some first.</string>
+    <string name="trips">Trips</string>
+    <string name="trips_all_hidden">All trips are hidden.</string>
+    <string name="trips_hidden">Hidden</string>
+    <string name="trips_show_hidden">Show hidden trips</string>
+    <string name="trips_empty_title">No trips yet</string>
+    <string name="trips_empty_text">What you took far from home, with at least one night away, becomes a trip by itself once enough is known of where home is.</string>
+    <string name="trip">Trip</string>
+    <string name="trip_actions">Trip actions</string>
+    <string name="trip_add_name">Add name</string>
+    <string name="trip_rename">Rename</string>
+    <string name="trip_name_title">What is the trip called?</string>
+    <string name="trip_remove_name">Remove own name</string>
+    <string name="trip_name_removed">Name removed</string>
+    <string name="trip_hide">Hide trip</string>
+    <string name="trip_show">Show trip</string>
+    <string name="trip_hidden">Trip hidden. Its photos stay where they are.</string>
+    <string name="trip_shown">Trip shown again</string>
+    <string name="trip_empty_title">Nothing from this trip</string>
+    <string name="trip_empty_text">There are no photos or videos of it in this library.</string>
+    <string name="trip_not_found_title">Trip not found</string>
+    <string name="trip_not_found_text">There are no photos or videos of it any more.</string>
+    <string name="refused_trip_gone">This trip no longer exists.</string>
 </resources>

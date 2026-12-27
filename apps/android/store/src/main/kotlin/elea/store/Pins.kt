@@ -50,6 +50,13 @@ public sealed class Pin {
         override val target: Pair<String, JsonPrimitive> get() = "personId" to JsonPrimitive(id)
     }
 
+    public data class OfTrip(
+        val id: String,
+    ) : Pin() {
+        override val kind: String get() = "trip"
+        override val target: Pair<String, JsonPrimitive> get() = "tripId" to JsonPrimitive(id)
+    }
+
     public data class OfPlace(
         val id: Long,
     ) : Pin() {
@@ -89,6 +96,10 @@ public sealed class Pin {
 
                 "person" -> {
                     text("personId")?.let(::OfPerson)
+                }
+
+                "trip" -> {
+                    text("tripId")?.let(::OfTrip)
                 }
 
                 "place" -> {
@@ -161,6 +172,12 @@ public sealed class Pinned {
         override val pin: Pin get() = Pin.OfPerson(summary.person.id)
     }
 
+    public data class OfTrip(
+        val trip: Trip,
+    ) : Pinned() {
+        override val pin: Pin get() = Pin.OfTrip(trip.id)
+    }
+
     public data class OfPlace(
         val summary: PlaceSummary,
     ) : Pinned() {
@@ -223,6 +240,7 @@ internal fun readPinned(
     val albums by lazy(LazyThreadSafetyMode.NONE) { readAlbums(connection).associateBy { it.id } }
     val places by lazy(LazyThreadSafetyMode.NONE) { readPlaces(connection, scope).associateBy { it.id } }
     val people by lazy(LazyThreadSafetyMode.NONE) { readPeople(connection, scope).all.associateBy { it.person.id } }
+    val trips by lazy(LazyThreadSafetyMode.NONE) { readTrips(connection, scope).associateBy { it.id } }
     return pins.mapNotNull { pin ->
         when (pin) {
             Pin.Favourites -> {
@@ -244,6 +262,10 @@ internal fun readPinned(
 
             is Pin.OfPerson -> {
                 people[pin.id]?.takeUnless { it.person.isHidden }?.let(Pinned::OfPerson)
+            }
+
+            is Pin.OfTrip -> {
+                trips[pin.id]?.takeUnless { it.isHidden }?.let(Pinned::OfTrip)
             }
 
             is Pin.OfPlace -> {
@@ -291,4 +313,5 @@ internal fun QueuedChange.pinCommand(): JsonObject =
         bodyOf(checkNotNull(name)).forEach { (name, value) -> put(name, value) }
     }
 
-private fun bodyOf(text: String) = Json.parseToJsonElement(text).jsonObject
+/** The body of a change that names what it is about in JSON. */
+internal fun bodyOf(text: String) = Json.parseToJsonElement(text).jsonObject

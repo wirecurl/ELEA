@@ -253,7 +253,17 @@ internal object InstantText : ParsedText<Long>("Instant", { Instant.parse(it).to
 
 /** A time without offset, in milliseconds as if it were UTC. */
 internal object WallClockText :
-    ParsedText<Long>("WallClock", { LocalDateTime.parse(it).toInstant(ZoneOffset.UTC).toEpochMilli() })
+    ParsedText<Long>(
+        "WallClock",
+        { LocalDateTime.parse(it).toInstant(ZoneOffset.UTC).toEpochMilli() },
+        {
+            Instant
+                .ofEpochMilli(it)
+                .atOffset(ZoneOffset.UTC)
+                .toLocalDateTime()
+                .toString()
+        },
+    )
 
 internal object LocalTimeText : ParsedText<LocalDateTime>("LocalTime", LocalDateTime::parse)
 

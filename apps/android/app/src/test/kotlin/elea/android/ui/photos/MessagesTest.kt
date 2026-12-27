@@ -1,10 +1,13 @@
 package elea.android.ui.photos
 
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -18,6 +21,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -88,6 +93,23 @@ class MessagesTest {
             advanceTimeBy(3 * SHOWN)
             assertEquals(listOf("a", "b"), seen)
             assertEquals(listOf("a", "a", "b"), begun)
+        }
+
+    @Test
+    fun `offers one thing at a time, and not for ever`() =
+        test.runTest {
+            val host = SnackbarHostState()
+            val first = async { host.offer("hidden", "undo") }
+            runCurrent()
+            assertEquals("hidden", host.currentSnackbarData?.visuals?.message)
+            assertEquals(SnackbarDuration.Long, host.currentSnackbarData?.visuals?.duration)
+
+            val second = async { host.offer("shown", "undo") }
+            runCurrent()
+            assertFalse(first.await())
+            assertEquals("shown", host.currentSnackbarData?.visuals?.message)
+            host.currentSnackbarData?.performAction()
+            assertTrue(second.await())
         }
 
     private companion object {

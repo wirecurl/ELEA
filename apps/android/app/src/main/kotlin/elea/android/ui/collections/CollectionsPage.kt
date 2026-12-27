@@ -3,15 +3,18 @@ package elea.android.ui.collections
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -38,9 +42,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -48,6 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.CollectionRoute
 import elea.android.ui.Nav
+import elea.android.ui.TripsRoute
+import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageScroll
@@ -80,6 +88,7 @@ import elea.store.PinChange
 import elea.store.Pinned
 import elea.store.Subject
 import elea.store.TimelineView
+import elea.store.Trip
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -98,11 +107,13 @@ internal fun CollectionsPage(
     val status by library.status.collectAsStateWithLifecycle()
     val pinned by remember(library, scope) { library.pinned(scope).map { it.orEmpty() } }
         .collectAsStateWithLifecycle(null)
+    val trips by remember(library, scope) { library.trips(scope) }.collectAsStateWithLifecycle(null)
     val progress = rememberProgress(library, scope, online = status.problem == null)
     val covers = rememberCovers(library)
     val messages = remember { SnackbarHostState() }
     val grid = rememberLazyGridState()
     val empty = rememberScrollState()
+    val edits = rememberTripEdits(library, trips.orEmpty(), messages)
     val labels = rememberLabels()
     val work = rememberCoroutineScope()
     LaunchedEffect(covers, status.problem) { if (status.problem == null) covers.retry() }
@@ -111,7 +122,8 @@ internal fun CollectionsPage(
     val shown = read?.all
     val groups = shown?.let { inGroups(it, mayGrow = progress is Progress.Told && progress.isUnfinished) }
     val pins = pinned
-    val isEmpty = read != null && groups.isNullOrEmpty() && pins?.isEmpty() == true
+    val been = trips
+    val isEmpty = read != null && groups.isNullOrEmpty() && pins?.isEmpty() == true && been?.isEmpty() == true
     Page(
         stringResource(R.string.collections),
         remember(isEmpty) { if (isEmpty) PageScroll { empty.value } else grid.pageScroll() },
@@ -121,14 +133,16 @@ internal fun CollectionsPage(
         Box(Modifier.fillMaxSize()) {
             Refreshing(library::refresh, covered) {
                 when {
-                    read == null || pins == null -> {
+                    read == null || pins == null || been == null -> {
                         if (isLate(true)) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                     }
 
-                    pins.isNotEmpty() -> {
+                    pins.isNotEmpty() || been.isNotEmpty() -> {
                         val note = if (groups.isNullOrEmpty()) lackOf(read) else null
                         CollectionGrid(
                             pins,
+                            been,
+                            edits,
                             groups.orEmpty(),
                             progress.notes(labels),
                             note,
@@ -162,7 +176,19 @@ internal fun CollectionsPage(
                     }
 
                     else -> {
-                        CollectionGrid(pins, groups, progress.notes(labels), null, covers, grid, labels, covered, nav)
+                        CollectionGrid(
+                            pins,
+                            been,
+                            edits,
+                            groups,
+                            progress.notes(labels),
+                            null,
+                            covers,
+                            grid,
+                            labels,
+                            covered,
+                            nav,
+                        )
                     }
                 }
             }
@@ -182,7 +208,7 @@ private fun GettingThere(
     contentPadding: PaddingValues,
 ) = Statement(null, R.string.collections_loading_title, R.string.collections_loading_text, scroll, contentPadding)
 
-/** Why there are no collections below what is pinned. */
+/** Why there are no collections below what is pinned and the trips. */
 @StringRes
 private fun lackOf(collections: Collections): Int =
     when {
@@ -191,13 +217,18 @@ private fun lackOf(collections: Collections): Int =
         else -> R.string.collections_loading_text
     }
 
+/** How many trips the page of the collections shows; the others are a step away. */
+private const val LATEST_TRIPS = 6
+
 /**
- * What is [pinned], then the collections in their [groups], with [notes] on how far that of the contents is, or what they
+ * What is [pinned], then the latest [trips], then the collections in their [groups], with [notes] on how far that of the contents is, or what they
  * [lack].
  */
 @Composable
 private fun CollectionGrid(
     pinned: List<Pinned>,
+    trips: List<Trip>,
+    edits: TripEdits,
     groups: List<Pair<CollectionGroup, List<CollectionSummary>>>,
     notes: List<String>,
     @StringRes lack: Int?,
@@ -208,38 +239,19 @@ private fun CollectionGrid(
     nav: Nav,
 ) {
     val summaries = groups.flatMap { it.second }.associateBy { it.collection }
-    LaunchedEffect(covers, grid, pinned, groups) {
-        val byKey: Map<Any, Cover?> =
-            summaries.mapValues { it.value.cover } + pinned.associate { it.key to it.cover(summaries) }
-        snapshotFlow {
-            val tiles = grid.layoutInfo.visibleItemsInfo.filter { it.key in byKey }
-            tiles.map { it.key } to tiles.minOfOrNull { it.size.width }
-        }.collect { (visible, pixels) ->
-            if (pixels != null) covers.wantCovers(visible.mapNotNull { byKey[it] }, pixels)
+    val latest = trips.filterNot { it.isHidden }.take(LATEST_TRIPS)
+    val shown: Map<Any, Cover?> =
+        remember(pinned, trips, groups) {
+            summaries.mapValues { it.value.cover } + latest.associate { it.key to it.cover } +
+                pinned.associate { it.key to it.cover(summaries) }
         }
-    }
-    // The grid holds on to what is first: at the top, what is pinned before it would stay out of sight.
+    // The grid holds on to what is first: at the top, what comes before it would stay out of sight.
     // Between composition and layout, so that no frame shows it otherwise.
-    DisposableEffect(grid, pinned) {
+    DisposableEffect(grid, pinned, latest) {
         if (grid.firstVisibleItemIndex == 0) grid.requestScrollToItem(0, grid.firstVisibleItemScrollOffset)
         onDispose {}
     }
-    val direction = LocalLayoutDirection.current
-    // Letters larger than this need fewer tiles in a line, or they cut the names off.
-    val tile = 150.dp * (LocalDensity.current.fontScale / 1.5f).coerceAtLeast(1f)
-    LazyVerticalGrid(
-        GridCells.Adaptive(tile),
-        Modifier.fillMaxSize(),
-        grid,
-        PaddingValues(
-            start = contentPadding.calculateStartPadding(direction) + 20.dp,
-            top = contentPadding.calculateTopPadding(),
-            end = contentPadding.calculateEndPadding(direction) + 20.dp,
-            bottom = contentPadding.calculateBottomPadding(),
-        ),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    TileGrid(shown, covers, grid, contentPadding) {
         if (pinned.isNotEmpty()) {
             item("pinned", WholeLine) { GroupTitle(R.string.collections_pinned) }
             itemsIndexed(pinned, key = { _, one -> one.key }) { index, one ->
@@ -258,6 +270,14 @@ private fun CollectionGrid(
                     Modifier.animateItem(),
                 )
             }
+        }
+        if (trips.isNotEmpty()) {
+            item("trips", WholeLine) {
+                GroupTitle(R.string.trips, onOpen = { nav.open(TripsRoute) }) {
+                    if (latest.isEmpty()) AboutCollections(stringResource(R.string.trips_all_hidden))
+                }
+            }
+            items(latest, key = { it.key }) { TripTile(it, edits, covers, labels, nav, Modifier.animateItem()) }
         }
         for ((group, collections) in groups) {
             item(group, WholeLine) {
@@ -281,19 +301,82 @@ private fun CollectionGrid(
     }
 }
 
-private val WholeLine: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+/** Tells its tile from the others, also after Android has closed the app. */
+internal val Trip.key: String get() = "trip $id"
 
+/** Tiles in as many columns as fit; [shown] has their covers by the keys of the tiles. */
 @Composable
-private fun GroupTitle(
+internal fun TileGrid(
+    shown: Map<Any, Cover?>,
+    covers: ImageLoader<Bitmap>,
+    grid: LazyGridState,
+    contentPadding: PaddingValues,
+    tiles: LazyGridScope.() -> Unit,
+) {
+    LaunchedEffect(covers, grid, shown) {
+        snapshotFlow {
+            val visible = grid.layoutInfo.visibleItemsInfo.filter { it.key in shown }
+            visible.map { it.key } to visible.minOfOrNull { it.size.width }
+        }.collect { (visible, pixels) ->
+            if (pixels != null) covers.wantCovers(visible.mapNotNull { shown[it] }, pixels)
+        }
+    }
+    val direction = LocalLayoutDirection.current
+    // Letters larger than this need fewer tiles in a line, or they cut the names off.
+    val tile = 150.dp * (LocalDensity.current.fontScale / 1.5f).coerceAtLeast(1f)
+    LazyVerticalGrid(
+        GridCells.Adaptive(tile),
+        Modifier.fillMaxSize(),
+        grid,
+        PaddingValues(
+            start = contentPadding.calculateStartPadding(direction) + 20.dp,
+            top = contentPadding.calculateTopPadding(),
+            end = contentPadding.calculateEndPadding(direction) + 20.dp,
+            bottom = contentPadding.calculateBottomPadding(),
+        ),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        content = tiles,
+    )
+}
+
+internal val WholeLine: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+
+/** The [title] of tiles, which leads to all of them where it [opens][onOpen] something. */
+@Composable
+internal fun GroupTitle(
     @StringRes title: Int,
+    onOpen: (() -> Unit)? = null,
     about: @Composable () -> Unit = {},
 ) = Column(Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), Arrangement.spacedBy(4.dp)) {
-    Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    val text: @Composable () -> Unit = {
+        Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    }
+    if (onOpen == null) {
+        text()
+    } else {
+        Row(
+            Modifier
+                .clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .heightIn(min = 48.dp),
+            Arrangement.spacedBy(4.dp),
+            Alignment.CenterVertically,
+        ) {
+            text()
+            EleaIcon(
+                R.drawable.lucide_chevron_right,
+                null,
+                size = 20.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
     about()
 }
 
 @Composable
-private fun AboutCollections(text: String) =
+internal fun AboutCollections(text: String) =
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 
 /** The photos and videos of one collection. */

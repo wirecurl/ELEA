@@ -109,7 +109,7 @@ internal object Trait {
     const val QR_CODE = 256
 }
 
-private fun has(
+internal fun has(
     alias: String,
     trait: Int,
 ) = "$alias.traits & $trait <> 0"
