@@ -1,5 +1,6 @@
 package elea.store
 
+import elea.core.ApiClient
 import okhttp3.HttpUrl
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -62,4 +63,17 @@ public class VideoFile internal constructor(
         const val ACCEPTED = 202
         val LONGEST_TRANSCODE = 10.minutes
     }
+}
+
+/** The video at [path] below the server's address, unless the [original] is wanted its light version. */
+internal fun ApiClient.videoOf(
+    path: String,
+    codecs: Set<VideoCodec>,
+    original: Boolean,
+): VideoFile {
+    val query = mapOf("codecs" to codecs.joinToString(",") { it.text })
+    return VideoFile(
+        light = if (original) null else url("$path/video", query + ("quality" to "light")),
+        best = url("$path/video", query),
+    )
 }

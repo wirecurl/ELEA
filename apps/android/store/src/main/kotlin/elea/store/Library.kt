@@ -870,11 +870,7 @@ public class Library private constructor(
     ): VideoFile? {
         val shared = withContext(Dispatchers.IO) { database.look { albumPicture(it, key) } }
         val path = shared?.path ?: idOf(key)?.let { "api/assets/$it" } ?: return null
-        val query = mapOf("codecs" to codecs.joinToString(",") { it.text })
-        return VideoFile(
-            light = if (original) null else api.url("$path/video", query + ("quality" to "light")),
-            best = api.url("$path/video", query),
-        )
+        return api.videoOf(path, codecs, original)
     }
 
     /** Whether the player that plays [video] has its light version and could play the original as well. */
@@ -1555,6 +1551,14 @@ public class Library private constructor(
             if (!page.hasMore) return
         }
     }
+
+    /** What the user hides. */
+    public val hidden: HiddenArea =
+        HiddenArea(api, requests, userId) {
+            withContext(Dispatchers.IO) {
+                database.look { it.query("SELECT id FROM libraries WHERE kind = 'personal'") { row -> row.getText(0) } }
+            }.firstOrNull()
+        }
 
     /** What guests sent to the user's albums. */
     public val guests: Guests = Guests(api, requests, refreshed)

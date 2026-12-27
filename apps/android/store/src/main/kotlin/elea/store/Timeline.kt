@@ -152,8 +152,8 @@ public class Timeline(
     public val oldestFirst: Boolean = false,
     /** The place of each among the results of a search. */
     private val ranks: IntArray? = null,
-    /** Of what is in the trash. */
-    private val expiries: List<Expiry>? = null,
+    /** Of what is in the trash, null for anything else among it. */
+    private val expiries: List<Expiry?>? = null,
     /** Of what is in an album that others see or that fills itself. */
     private val entries: List<AlbumEntry>? = null,
     /** What the [months] go by. */
@@ -534,7 +534,7 @@ internal class TimelineRows(
         )
     }
 
-    private fun add(
+    fun add(
         key: Long,
         takenAt: Long,
         placedAt: Long,
@@ -576,7 +576,7 @@ internal class TimelineRows(
     fun timeline(
         cities: Map<Long, CityName>,
         oldestFirst: Boolean,
-        expiries: List<Expiry>? = null,
+        expiries: List<Expiry?>? = null,
         entries: List<AlbumEntry>? = null,
     ) = packed(
         months.mapIndexed { index, month -> finished(month, months.getOrNull(index + 1)?.first ?: size, cities) },
@@ -594,7 +594,7 @@ internal class TimelineRows(
         months: List<Month>,
         oldestFirst: Boolean = false,
         ranks: IntArray? = null,
-        expiries: List<Expiry>? = null,
+        expiries: List<Expiry?>? = null,
         entries: List<AlbumEntry>? = null,
     ) = Timeline(
         keys.copyOf(size),
