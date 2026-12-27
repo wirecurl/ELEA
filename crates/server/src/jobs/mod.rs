@@ -39,6 +39,7 @@ pub mod texts;
 mod traits;
 mod transcode;
 mod trash;
+pub mod trips;
 
 #[cfg(test)]
 pub(crate) use places::run as find_places;
@@ -127,6 +128,8 @@ pub enum Job {
     FindDuplicates,
     /// Look up the place of the assets whose position may have changed since it was looked up.
     FindPlaces,
+    /// Look for trips in what each user sees.
+    FindTrips,
     /// Look for the video inside the photos stored before the server did so on arrival.
     FindClips,
     /// Find out what kind of photo the assets stored before the server did so on arrival are.
@@ -199,13 +202,14 @@ struct Empty {}
 const CATCHING_UP: [Job; 2] = [Job::SortContents, Job::ReadCodes];
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 13] = [
+const MAINTENANCE: [Job; 14] = [
     Job::Prune,
     Job::TidyImports,
     Job::PurgeTrash,
     Job::RemoveFiles,
     Job::FindDuplicates,
     Job::FindPlaces,
+    Job::FindTrips,
     Job::FindClips,
     Job::FindTraits,
     Job::ReadLabels,
@@ -246,6 +250,7 @@ impl Job {
             Self::Scrub => "scrub",
             Self::FindDuplicates => "find_duplicates",
             Self::FindPlaces => "find_places",
+            Self::FindTrips => "find_trips",
             Self::FindClips => "find_clips",
             Self::FindTraits => "find_traits",
             Self::ReadLabels => "read_labels",
@@ -282,6 +287,7 @@ impl Job {
             | Self::Scrub
             | Self::FindDuplicates
             | Self::FindPlaces
+            | Self::FindTrips
             | Self::FindClips
             | Self::FindTraits
             | Self::ReadLabels
@@ -319,6 +325,7 @@ impl Job {
             "scrub" => unit(Self::Scrub),
             "find_duplicates" => unit(Self::FindDuplicates),
             "find_places" => unit(Self::FindPlaces),
+            "find_trips" => unit(Self::FindTrips),
             "find_clips" => unit(Self::FindClips),
             "find_traits" => unit(Self::FindTraits),
             "read_labels" => unit(Self::ReadLabels),
@@ -463,6 +470,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Scrub => Ok(scrub::run(&state).await?),
         Job::FindDuplicates => duplicates::run(&state).await,
         Job::FindPlaces => places::run(&state).await,
+        Job::FindTrips => trips::run(&state).await,
         Job::FindClips => clips::run(&state).await,
         Job::FindTraits => traits::run(&state).await,
         Job::ReadLabels => labels::run(&state).await,
@@ -795,6 +803,7 @@ mod tests {
             | Job::Scrub
             | Job::FindDuplicates
             | Job::FindPlaces
+            | Job::FindTrips
             | Job::FindClips
             | Job::FindTraits
             | Job::ReadLabels

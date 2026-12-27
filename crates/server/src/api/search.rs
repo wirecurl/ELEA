@@ -90,6 +90,7 @@ pub(super) async fn search(
         place: query.place,
         people: people.into_iter().collect(),
         collection: query.collection.map(|collection| Members::of(collection, auth.user)),
+        trip: None,
     };
     let vector = match embedded(&state, text).await? {
         Ok(vector) => {

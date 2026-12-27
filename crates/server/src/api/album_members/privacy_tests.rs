@@ -104,6 +104,15 @@ impl House {
         .await;
         app.sql("UPDATE settings SET guests_may_add = 1", []).await;
         indexed(&app, &ben, dir.path(), "green").await;
+        // As found while each saw what the other took.
+        for session in [&anna, &ben] {
+            app.sql(
+                "INSERT INTO trips (id, user_id, parts) \
+                 SELECT ?1, ?2, json_group_array(json_object('from', 0, 'to', 2000000000, 'person', id)) FROM users",
+                [Uuid::now_v7().to_string(), session.id.clone()],
+            )
+            .await;
+        }
         let [album, inside, outside, stack, duplicates, sent] = std::array::from_fn(|_| Uuid::now_v7());
         Self { app, anna, ben, album, inside, outside, stack, duplicates, import: Uuid::now_v7().to_string(), sent }
     }
@@ -402,6 +411,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/collections/progress" => lists(&["/api/collections/progress?scope=all"]),
         "/api/cameras" => lists(&["/api/cameras?scope=all"]),
         "/api/keywords" => lists(&["/api/keywords?scope=all"]),
+        "/api/trips" => lists(&["/api/trips?scope=all"]),
         "/api/duplicates"
         | "/api/exports"
         | "/api/guest-files"
@@ -896,9 +906,10 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
         // Adding what Ben only sees through the album would pass it on.
         "addToAlbum" => json!({ "albumId": house.album, "assetIds": [asset] }),
         "setAlbumCover" => json!({ "albumId": house.album, "assetId": asset }),
-        // These name the user's own albums, commands or pins; the album's rules are tested on their own.
+        // These name the user's own albums, commands, pins or trips; the album's rules are tested on their own.
         "createAlbum" | "renameAlbum" | "deleteAlbum" | "removeFromAlbum" | "setAlbumRule" | "undoAlbumChange"
-        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" | "unpin" | "movePin" => return None,
+        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" | "unpin" | "movePin" | "renameTrip"
+        | "setTripHidden" => return None,
         _ => panic!("decide what the command {kind} is to a member of a shared album"),
     };
     command["type"] = json!(kind);

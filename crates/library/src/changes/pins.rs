@@ -72,8 +72,7 @@ mod tests {
 
     /// The list after the change and whether it changed anything, with something a later version pinned in its midst.
     fn after(change: &PinChange) -> (Vec<Value>, bool) {
-        let told =
-            json!([{ "kind": "favourites" }, { "kind": "trip", "tripId": 7 }, { "kind": "place", "placeId": 1 }]);
+        let told = json!([{ "kind": "favourites" }, { "kind": "later", "id": 7 }, { "kind": "place", "placeId": 1 }]);
         let mut pins: Vec<ListedPin> = serde_json::from_value(told).expect("pins");
         let changed = change.apply(&mut pins);
         let Value::Array(pins) = serde_json::to_value(pins).expect("JSON") else { unreachable!("a list") };
@@ -82,27 +81,30 @@ mod tests {
 
     #[test]
     fn follows_the_rules_of_the_server_and_keeps_what_only_a_later_version_knows() {
-        let (favourites, trip, place) = (
+        let (favourites, later, place) = (
             json!({ "kind": "favourites" }),
-            json!({ "kind": "trip", "tripId": 7 }),
+            json!({ "kind": "later", "id": 7 }),
             json!({ "kind": "place", "placeId": 1 }),
         );
         let basel = Pin::Place { place_id: 1 };
         for (change, expected) in [
-            (PinChange::Add { pin: Pin::Places }, Some(vec![&favourites, &trip, &place, &json!({ "kind": "places" })])),
+            (
+                PinChange::Add { pin: Pin::Places },
+                Some(vec![&favourites, &later, &place, &json!({ "kind": "places" })]),
+            ),
             (PinChange::Add { pin: basel }, None),
-            (PinChange::Remove { pin: Pin::Favourites }, Some(vec![&trip, &place])),
+            (PinChange::Remove { pin: Pin::Favourites }, Some(vec![&later, &place])),
             (PinChange::Remove { pin: RAW }, None),
-            (PinChange::Move { pin: basel, before: Some(Pin::Favourites) }, Some(vec![&place, &favourites, &trip])),
-            (PinChange::Move { pin: Pin::Favourites, before: None }, Some(vec![&trip, &place, &favourites])),
-            (PinChange::Move { pin: Pin::Favourites, before: Some(basel) }, Some(vec![&trip, &favourites, &place])),
-            (PinChange::Move { pin: Pin::Favourites, before: Some(RAW) }, Some(vec![&trip, &place, &favourites])),
+            (PinChange::Move { pin: basel, before: Some(Pin::Favourites) }, Some(vec![&place, &favourites, &later])),
+            (PinChange::Move { pin: Pin::Favourites, before: None }, Some(vec![&later, &place, &favourites])),
+            (PinChange::Move { pin: Pin::Favourites, before: Some(basel) }, Some(vec![&later, &favourites, &place])),
+            (PinChange::Move { pin: Pin::Favourites, before: Some(RAW) }, Some(vec![&later, &place, &favourites])),
             (PinChange::Move { pin: basel, before: Some(basel) }, None),
             (PinChange::Move { pin: basel, before: None }, None),
             (PinChange::Move { pin: RAW, before: Some(basel) }, None),
         ] {
             let changes = expected.is_some();
-            let expected = expected.unwrap_or_else(|| vec![&favourites, &trip, &place]);
+            let expected = expected.unwrap_or_else(|| vec![&favourites, &later, &place]);
             assert_eq!(after(&change), (expected.into_iter().cloned().collect(), changes), "{change:?}");
         }
     }

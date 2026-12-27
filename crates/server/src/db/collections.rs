@@ -66,7 +66,7 @@ impl Members {
     /// The condition on asset `x`, which may come with a leading `+`. It needs no parameters: what is written into it is
     /// an id and a time.
     pub(super) fn takes_in(&self, x: &str) -> String {
-        let is = |kind: &str| format!("{x}.id IN (SELECT asset_id FROM asset_traits WHERE trait = '{kind}')");
+        let is = |kind| has_trait(x, kind);
         match self.collection {
             Collection::RecentlyAdded => format!("{x}.created_at >= {}", self.since),
             Collection::RecentlyEdited => format!(
@@ -75,11 +75,7 @@ impl Members {
                 own_edits(self.user),
                 self.since,
             ),
-            Collection::TakenByMe => format!(
-                "{x}.contributor_id = '{}' AND {x}.camera_photo = 1 AND {x}.guest_name IS NULL AND NOT {}",
-                self.user,
-                is("taken_over"),
-            ),
+            Collection::TakenByMe => format!("{x}.contributor_id = '{}' AND {}", self.user, own_photo(x)),
             Collection::Videos => format!("{x}.kind = 'video'"),
             Collection::LivePhotos => {
                 format!("{} AND {x}.id NOT IN (SELECT asset_id FROM edits WHERE rendering_id IS NOT NULL)", is("live"))
@@ -105,6 +101,15 @@ impl Members {
             _ => None,
         }
     }
+}
+
+fn has_trait(x: &str, kind: &str) -> String {
+    format!("{x}.id IN (SELECT asset_id FROM asset_traits WHERE trait = '{kind}')")
+}
+
+/// Whether the contributor of asset `x` took it with a camera.
+pub(super) fn own_photo(x: &str) -> String {
+    format!("{x}.camera_photo = 1 AND {x}.guest_name IS NULL AND NOT {}", has_trait(x, "taken_over"))
 }
 
 /// The order of what was added or edited last.
@@ -158,9 +163,27 @@ fn today() -> Date {
 
 fn summary(conn: &Connection, libraries: Libraries, members: Members) -> rusqlite::Result<Option<CollectionSummary>> {
     let collection = members.collection;
-    let filter = Filter::view(TimelineView::Library, None, None, Some(members));
+    let shown = shown_of(conn, libraries, &Filter::view(TimelineView::Library, None, None, Some(members)))?;
+    Ok(shown.map(|shown| CollectionSummary {
+        collection,
+        asset_count: shown.count,
+        cover_asset_id: shown.cover,
+        cover_thumbhash: shown.thumbhash,
+    }))
+}
+
+/// What a view of the libraries shows in short.
+pub(super) struct Shown {
+    pub count: u32,
+    /// The asset placed last.
+    pub cover: Uuid,
+    pub thumbhash: Option<String>,
+}
+
+/// What the view shows in short, if anything.
+pub(super) fn shown_of(conn: &Connection, libraries: Libraries, filter: &Filter) -> rusqlite::Result<Option<Shown>> {
     conn.query_row(
-        &summary_sql(&filter),
+        &summary_sql(filter),
         named_params! {
             ":personal": libraries.personal(),
             ":shared": libraries.shared(),
@@ -168,18 +191,17 @@ fn summary(conn: &Connection, libraries: Libraries, members: Members) -> rusqlit
             ":people": filter.people()?,
         },
         |row| {
-            Ok(CollectionSummary {
-                collection,
-                asset_count: row.get(0)?,
-                cover_asset_id: uuid(row, 1)?,
-                cover_thumbhash: row.get::<_, Option<Vec<u8>>>(2)?.map(|bytes| Base64::encode_string(&bytes)),
+            Ok(Shown {
+                count: row.get(0)?,
+                cover: uuid(row, 1)?,
+                thumbhash: row.get::<_, Option<Vec<u8>>>(2)?.map(|bytes| Base64::encode_string(&bytes)),
             })
         },
     )
     .optional()
 }
 
-fn summary_sql(filter: &Filter) -> String {
+pub(super) fn summary_sql(filter: &Filter) -> String {
     let Placing { time: placed, newest_first, index } = placing(filter, TimelineOrder::Captured);
     // What max() finds beside the time is any of those of that time.
     format!(

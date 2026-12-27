@@ -2564,6 +2564,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_trips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/uploads": {
         parameters: {
             query?: never;
@@ -3808,6 +3824,12 @@ export interface components {
         }) | (components["schemas"]["PinMove"] & {
             /** @enum {string} */
             type: "movePin";
+        }) | (components["schemas"]["TripName"] & {
+            /** @enum {string} */
+            type: "renameTrip";
+        }) | (components["schemas"]["TripHiding"] & {
+            /** @enum {string} */
+            type: "setTripHidden";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -3902,6 +3924,25 @@ export interface components {
         DeletedFiles: {
             /** Format: int32 */
             count: number;
+        };
+        /** @description Where most of a trip was. */
+        Destination: {
+            /** @description What it is called in German, if that is something else. */
+            de?: string | null;
+            /** @enum {string} */
+            kind: "city";
+            name: string;
+        } | {
+            /** @description What it is called in German, if that is something else. */
+            de?: string | null;
+            /** @enum {string} */
+            kind: "region";
+            name: string;
+        } | {
+            /** @description One to three ISO 3166-1 alpha-2 codes, the country with the most first. */
+            countryCodes: string[];
+            /** @enum {string} */
+            kind: "countries";
         };
         /** @description A signed-in app install. */
         Device: {
@@ -5992,6 +6033,11 @@ export interface components {
             personId: string;
         } | {
             /** @enum {string} */
+            kind: "trip";
+            /** Format: uuid */
+            tripId: string;
+        } | {
+            /** @enum {string} */
             kind: "place";
             /**
              * Format: int32
@@ -6966,6 +7012,54 @@ export interface components {
             /** @description Who moved it to the trash; the contributor is told when it was someone else. */
             trashedBy: components["schemas"]["LibraryMember"];
         };
+        /**
+         * @description A trip the server found in what the user sees: an unbroken run of photos and videos away from where they were taken
+         *     otherwise. It holds what each person took with a camera in their part of it, outside the archive.
+         */
+        Trip: {
+            /**
+             * Format: int32
+             * @description What the scope shows of it. A stack counts once.
+             */
+            assetCount: number;
+            /**
+             * Format: uuid
+             * @description The newest of them, to show for the trip.
+             */
+            coverAssetId: string;
+            /** @description The thumbhash of the cover, which is new whenever its thumbnail is. */
+            coverThumbhash?: string | null;
+            destination?: components["schemas"]["Destination"] | null;
+            /** @description Whether the user does not want it listed among the others. */
+            hidden: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description What the user called it. */
+            name?: string | null;
+            /** @description Who was on it when, in the order they set out. */
+            parts: components["schemas"]["TripPart"][];
+        };
+        TripHiding: {
+            hidden: boolean;
+            /** Format: uuid */
+            tripId: string;
+        };
+        TripName: {
+            /** @description 1 to 100 characters after trimming; left out takes the name away. */
+            name?: string | null;
+            /** Format: uuid */
+            tripId: string;
+        };
+        /**
+         * @description From when to when somebody was on a trip, as the local times of the first and the last of what they took. To the second:
+         *     what they took within the last one belongs to it.
+         */
+        TripPart: {
+            /** Format: uuid */
+            contributorId: string;
+            from: string;
+            to: string;
+        };
         /** @description Asking which files the server holds already. */
         UploadCheck: {
             /** @description 1 to 200 files. */
@@ -7181,6 +7275,7 @@ export type CropArea = components['schemas']['CropArea'];
 export type CurvePoint = components['schemas']['CurvePoint'];
 export type Curves = components['schemas']['Curves'];
 export type DeletedFiles = components['schemas']['DeletedFiles'];
+export type Destination = components['schemas']['Destination'];
 export type Device = components['schemas']['Device'];
 export type DeviceBackup = components['schemas']['DeviceBackup'];
 export type DeviceCodeExchange = components['schemas']['DeviceCodeExchange'];
@@ -7446,6 +7541,10 @@ export type Tone = components['schemas']['Tone'];
 export type TrashNotice = components['schemas']['TrashNotice'];
 export type TrashPage = components['schemas']['TrashPage'];
 export type TrashedAsset = components['schemas']['TrashedAsset'];
+export type Trip = components['schemas']['Trip'];
+export type TripHiding = components['schemas']['TripHiding'];
+export type TripName = components['schemas']['TripName'];
+export type TripPart = components['schemas']['TripPart'];
 export type UploadCheck = components['schemas']['UploadCheck'];
 export type UploadCheckItem = components['schemas']['UploadCheckItem'];
 export type UploadCheckResult = components['schemas']['UploadCheckResult'];
@@ -18266,6 +18365,8 @@ export interface operations {
                 person?: string;
                 /** @description Only the assets of this collection. */
                 collection?: components["schemas"]["Collection"];
+                /** @description Only the assets of the user's trip with this id. */
+                trip?: string;
                 /** @description `captured` when left out. */
                 order?: components["schemas"]["TimelineOrder"];
                 /** @description `YYYY-MM`. */
@@ -18322,6 +18423,8 @@ export interface operations {
                 person?: string;
                 /** @description Only the assets of this collection. */
                 collection?: components["schemas"]["Collection"];
+                /** @description Only the assets of the user's trip with this id. */
+                trip?: string;
                 /** @description `captured` when left out. */
                 order?: components["schemas"]["TimelineOrder"];
             };
@@ -18372,6 +18475,8 @@ export interface operations {
                 person?: string;
                 /** @description Only the assets of this collection. */
                 collection?: components["schemas"]["Collection"];
+                /** @description Only the assets of the user's trip with this id. */
+                trip?: string;
                 /** @description `captured` when left out. */
                 order?: components["schemas"]["TimelineOrder"];
             };
@@ -18434,6 +18539,8 @@ export interface operations {
                 person?: string;
                 /** @description Only the assets of this collection. */
                 collection?: components["schemas"]["Collection"];
+                /** @description Only the assets of the user's trip with this id. */
+                trip?: string;
             };
             header?: never;
             path: {
@@ -18527,6 +18634,46 @@ export interface operations {
             };
             /** @description `notice_not_found` when the notice is not the user's */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_trips: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's trips with something in the scope, hidden ones too, the latest first. The server looks for trips once an hour. The commands `renameTrip` and `setTripHidden` change what the user says of one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trip"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

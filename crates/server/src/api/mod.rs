@@ -63,6 +63,7 @@ mod sync;
 mod texts;
 mod timeline;
 mod trash;
+mod trips;
 mod uploads;
 mod users;
 mod video;
@@ -246,6 +247,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(collections::list))
         .routes(routes!(collections::progress))
         .routes(routes!(pins::list))
+        .routes(routes!(trips::list))
         .routes(routes!(places::list))
         .routes(routes!(places::search))
         .merge(people::routes())

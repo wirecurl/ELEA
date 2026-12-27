@@ -14,6 +14,8 @@ export function pinKey(pin: Pin): string {
       return `album ${pin.albumId}`
     case 'person':
       return `person ${pin.personId}`
+    case 'trip':
+      return `trip ${pin.tripId}`
     case 'place':
       return `place ${pin.placeId}`
   }

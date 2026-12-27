@@ -276,6 +276,7 @@ pub(super) fn go(
     imports(conn)?;
     people(conn)?;
     copy(conn, "pins", "1")?;
+    copy(conn, "trips", "1")?;
     said_about_photos(conn)?;
     sent_again(conn, now)?;
     let mut bursts = bursts(conn)?;

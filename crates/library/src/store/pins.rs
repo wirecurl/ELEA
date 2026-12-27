@@ -101,6 +101,8 @@ fn shown(connection: &Connection, pin: ServerPin) -> rusqlite::Result<Option<Pin
         ServerPin::Collection { collection } => Pin::Collection(collection),
         ServerPin::Album { album_id } => Pin::Album(album_id.to_string()),
         ServerPin::Person { person_id } => Pin::Person(person_id.to_string()),
+        // Trips are not told apart here yet.
+        ServerPin::Trip { .. } => return Ok(None),
         ServerPin::Place { place_id } => {
             let city = connection
                 .prepare_cached("SELECT city FROM assets WHERE place_id = ?1 AND city IS NOT NULL LIMIT 1")?

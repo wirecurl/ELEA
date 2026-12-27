@@ -160,6 +160,7 @@ async fn finds_words_in_two_hundred_thousand_photos() {
                         place: None,
                         people: Vec::new(),
                         collection: None,
+                        trip: None,
                     };
                     Ok::<_, Error>(db::timeline::saying(conn, libraries, &filter, Bounds::default(), expression, 1000)?)
                 })

@@ -16,11 +16,13 @@ use elea_protocol::{
     TimelineStack, TimelineView,
 };
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
+use serde::Serialize;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
 use super::collections::{Members, Order};
 use super::sight::{Libraries, seen_in};
+use super::trips::Span;
 use super::{edits, unsigned, uuid};
 
 /// What a timeline shows of the assets in its libraries.
@@ -35,6 +37,8 @@ pub struct Filter {
     pub people: Vec<Uuid>,
     /// Only the assets of this collection.
     pub collection: Option<Members>,
+    /// Only the assets of this trip.
+    pub trip: Option<Span>,
 }
 
 impl Filter {
@@ -44,7 +48,7 @@ impl Filter {
             TimelineView::Favourites => (false, true),
             TimelineView::Archive => (true, false),
         };
-        Self { archived, favourites, place, people: person.into_iter().collect(), collection }
+        Self { archived, favourites, place, people: person.into_iter().collect(), collection, trip: None }
     }
 
     /// The value of `:people`: a JSON list, or NULL for everyone.
@@ -53,8 +57,8 @@ impl Filter {
     }
 }
 
-pub(super) fn json(ids: &[Uuid]) -> rusqlite::Result<String> {
-    serde_json::to_string(ids).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+pub(super) fn json(value: &(impl Serialize + ?Sized)) -> rusqlite::Result<String> {
+    serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
 /// When an asset is placed in the timeline: its local capture time, else when it arrived. The index
@@ -89,8 +93,9 @@ impl View for Filter {
         let favourite = if self.favourites { format!(" AND {x}.favourite = 1") } else { String::new() };
         let collection =
             self.collection.as_ref().map_or_else(String::new, |members| format!(" AND {}", members.takes_in(x)));
+        let trip = self.trip.as_ref().map_or_else(String::new, |span| format!(" AND {}", span.takes_in(x)));
         format!(
-            "{x}.archived = {archived}{favourite}{collection} AND (:place IS NULL OR {x}.place_id = :place) \
+            "{x}.archived = {archived}{favourite}{collection}{trip} AND (:place IS NULL OR {x}.place_id = :place) \
              AND (:people IS NULL OR {x}.id IN ({SHOWING}))"
         )
     }
@@ -354,7 +359,7 @@ pub fn month(
 }
 
 /// Lists `columns` of the assets a month shows, from `:from` to before `:to`, newest first.
-fn month_sql(columns: &str, filter: &Filter, order: TimelineOrder) -> String {
+pub(super) fn month_sql(columns: &str, filter: &Filter, order: TimelineOrder) -> String {
     let Placing { time: placed, newest_first, index } = placing(filter, order);
     format!(
         "SELECT {columns} FROM assets a {index} WHERE {placed} >= :from AND {placed} < :to AND {shown} \

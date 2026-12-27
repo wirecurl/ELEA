@@ -179,6 +179,9 @@ function affected(command: Command): QueryKey[] {
       return [['albums']]
     case 'deleteAlbum':
       return [['albums'], ['pins']]
+    case 'renameTrip':
+    case 'setTripHidden':
+      return [['timeline', 'trips']]
     case 'pin':
     case 'unpin':
     case 'movePin':

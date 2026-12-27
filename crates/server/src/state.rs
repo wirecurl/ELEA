@@ -17,6 +17,7 @@ use crate::config::Config;
 use crate::db;
 use crate::db::album_rules::Counts;
 use crate::db::collections;
+use crate::db::trips;
 use crate::derived::{Derived, Probes};
 use crate::downloads::Downloads;
 use crate::error::Error;
@@ -73,6 +74,7 @@ struct Inner {
     tiles: Tiles,
     album_counts: Counts,
     collections: collections::Lists,
+    trips: trips::Lists,
     probes: Probes,
     imports: Turn,
     jobs_queued: Notify,
@@ -134,6 +136,7 @@ impl AppState {
                 tiles,
                 album_counts: Counts::default(),
                 collections: collections::Lists::default(),
+                trips: trips::Lists::default(),
                 probes: Probes::default(),
                 imports: Turn::default(),
                 jobs_queued: Notify::new(),
@@ -289,6 +292,10 @@ impl AppState {
 
     pub(crate) fn collections(&self) -> &collections::Lists {
         &self.inner.collections
+    }
+
+    pub(crate) fn trips(&self) -> &trips::Lists {
+        &self.inner.trips
     }
 
     /// The map's tiles, cached in the derived directory.

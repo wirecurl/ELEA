@@ -15,6 +15,7 @@ use crate::db;
 use crate::db::collections::Members;
 use crate::db::sight::Libraries;
 use crate::db::timeline::{Filter, Part};
+use crate::db::trips::Span;
 use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::state::AppState;
@@ -37,6 +38,9 @@ pub(super) struct BucketsQuery {
     /// Only the assets of this collection.
     #[serde(default)]
     collection: Option<Collection>,
+    /// Only the assets of the user's trip with this id.
+    #[serde(default)]
+    trip: Option<Uuid>,
     /// `captured` when left out.
     #[serde(default)]
     #[param(required = false)]
@@ -61,6 +65,9 @@ pub(super) struct StackQuery {
     /// Only the assets of this collection.
     #[serde(default)]
     collection: Option<Collection>,
+    /// Only the assets of the user's trip with this id.
+    #[serde(default)]
+    trip: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -81,6 +88,9 @@ pub(super) struct MonthQuery {
     /// Only the assets of this collection.
     #[serde(default)]
     collection: Option<Collection>,
+    /// Only the assets of the user's trip with this id.
+    #[serde(default)]
+    trip: Option<Uuid>,
     /// `captured` when left out.
     #[serde(default)]
     #[param(required = false)]
@@ -119,7 +129,8 @@ pub(super) async fn buckets(
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
             let collection = query.collection.map(|collection| Members::of(collection, auth.user));
-            let filter = Filter::view(query.view, query.place, query.person, collection);
+            let trip = query.trip.map(|trip| Span::of(conn, auth.user, trip)).transpose()?;
+            let filter = Filter { trip, ..Filter::view(query.view, query.place, query.person, collection) };
             Ok::<_, Error>(db::timeline::buckets(conn, libraries, &filter, query.order)?)
         })
         .await?;
@@ -151,7 +162,8 @@ pub(super) async fn month(
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
             let collection = query.collection.map(|collection| Members::of(collection, auth.user));
-            let filter = Filter::view(query.view, query.place, query.person, collection);
+            let trip = query.trip.map(|trip| Span::of(conn, auth.user, trip)).transpose()?;
+            let filter = Filter { trip, ..Filter::view(query.view, query.place, query.person, collection) };
             Ok::<_, Error>(db::timeline::month(conn, libraries, &filter, query.order, month, part)?)
         })
         .await?;
@@ -183,7 +195,8 @@ pub(super) async fn position(
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
             let collection = query.collection.map(|collection| Members::of(collection, auth.user));
-            let filter = Filter::view(query.view, query.place, query.person, collection);
+            let trip = query.trip.map(|trip| Span::of(conn, auth.user, trip)).transpose()?;
+            let filter = Filter { trip, ..Filter::view(query.view, query.place, query.person, collection) };
             Ok::<_, Error>(db::timeline::position(conn, libraries, &filter, query.order, id)?)
         })
         .await?;
@@ -215,7 +228,8 @@ pub(super) async fn stack(
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
             let collection = query.collection.map(|collection| Members::of(collection, auth.user));
-            let filter = Filter::view(query.view, query.place, query.person, collection);
+            let trip = query.trip.map(|trip| Span::of(conn, auth.user, trip)).transpose()?;
+            let filter = Filter { trip, ..Filter::view(query.view, query.place, query.person, collection) };
             Ok::<_, Error>(db::timeline::stack(conn, libraries, &filter, id)?)
         })
         .await?;

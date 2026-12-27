@@ -1636,6 +1636,8 @@
   "error_invalid_face_place": "Der Rahmen muss im Foto liegen und darf nicht kleiner sein als ein Gesicht.",
   "error_face_exists": "Dieses Gesicht gibt es schon.",
   "error_place_not_found": "Von diesem Ort gibt es kein Foto mehr.",
+  "error_trip_not_found": "Diese Reise gibt es nicht mehr.",
+  "error_invalid_trip_name": "Ein Name hat 1 bis 100 Zeichen.",
   "error_too_many_pins": "Du hast schon 100 Dinge angeheftet. Löse zuerst einige.",
   "error_place_taken": "An dieser Stelle ist schon ein Gesicht.",
   "error_too_many_faces": "Dieses Foto hat schon 100 Rahmen.",

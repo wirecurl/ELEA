@@ -167,13 +167,35 @@ a page of their own beside the albums, in three groups.
 - **What they hold** is what the timeline of the chosen library shows: nothing from the trash or the archive, a stack
   once, a photo in both libraries once. A collection without anything is not listed, nor is a group without any.
 - **Pinned** stands at the top of the page: what somebody put there themselves, in their order. Favourites, the places,
-  a collection, an album, a person and a place can be pinned, from their menu or page. Whoever pins nothing sees no
-  difference, and what is pinned stays where it was as well. Pins are each user's own.
+  a collection, a trip, an album, a person and a place can be pinned, from their menu or page. Whoever pins nothing
+  sees no difference, and what is pinned stays where it was as well. Pins are each user's own.
 - **A pin says only what it is of.** Name and picture come from where the user sees that anyway. What they no longer see
   is not among the pins and is there again once they see it. An album that is deleted takes its pins with it, and a pin
   goes on with who takes over from a person: after a merge, or as their copy after leaving the shared library.
 - **Search and smart albums** take a collection as a criterion. Taken by me and recently edited are then the owner's,
   also for those an album is shared with.
+
+### Trips
+
+A trip is an unbroken run of photos and videos taken away from home. The server finds them by itself, from places and
+times alone; nobody has to begin or end one.
+
+- **Home** is around where somebody takes photos in the most weeks of the year about a quarter. It moves along when they
+  do, and a long journey with photos every day does not become it. Other places with photos in at least 6 months of
+  that year are usual ones, such as grandparents or a second home, and count as home. With photos on fewer than 20
+  days of the year, home is not known and nothing is a trip: rather none than a wrong one.
+- **Away** is more than 50 km from all of these. A photo from home ends the trip, and so do more than 4 days without one
+  that has a place. It has at least one night and 10 photos or videos. A day ends at five in the morning, so a late way
+  home is no night away. Photos without a place belong to it when they were taken between its first and its last.
+- **Together:** each person is looked at on their own. Trips at the same time and within 50 km of each other are one, so
+  the photos of those who stayed at home are not among them. Of the others a user sees only what is in the shared
+  library, and only that tells them where the others live. So everybody has trips of their own.
+- **What it holds** is what each of them took with a camera in that time: nothing from the trash or the archive, no
+  screenshots, nothing from guests or taken over when leaving the shared library.
+- **Its name** is where at least half of it was, a city or else a region, or else its countries. The user can name it,
+  for themselves alone, and hide it. When photos are added it stays the same trip. One with a name stays even when the
+  rule finds none there any more, and one that was hidden stays hidden.
+- **Where:** the latest stand among the collections, which lead to a page of all. A trip can be pinned.
 
 ### What photos show
 
@@ -471,6 +493,9 @@ Clients keep a full local store and read only from it; the server is the source 
   the user, so an app asks again after each sync. A server without it answers 404. An app leaves out a kind it does not
   know. The commands are `pin`, `unpin` and `movePin`, each for one pin, so changes made offline on two devices both
   count. To move or take away what is gone, or put something before it, is no error.
+- **Trips** are not synced either: `GET /api/trips` tells them, `renameTrip` and `setTripHidden` change them, and the
+  highest sequence number of the user moves with them. A server without it answers 404. A trip names who was on it from
+  when to when, so an app tells its photos from the local store, by who took them and when, to the second.
 - **What photos show** is part of `traits` too. A server that recognises it answers `GET /api/collections/progress`, one
   without it 404. A photo recognised or corrected changes like any other, so the sync brings it. `setContent` corrects,
   and `GET /api/assets/{id}/codes` tells the QR codes of a photo with the trait `qrCode`. An app never opens what a code
@@ -1747,6 +1772,11 @@ Choices made when building stage 1, with the reason for each.
   - **Screenshots:** Apple's comment says so. Elsewhere it is the name a system gives them, unless a camera is named.
   - **Photos from before** wait in `asset_traits_pending`. A job looks at 200 at a time, the newest first, goes on after
     a restart and lets other jobs go first. It reads the metadata stored with them and opens only files of Samsung.
+- **Trips:** a job looks for them once an hour, for each user in whose libraries something changed, with the rule in
+  `trips.rs`. It goes through 200,000 photos in a quarter of a second. The table `trips` keeps only who was away when, the
+  name and whether the user hid it. What a trip holds is one more condition of the timeline, and its days are told only as
+  far as the user sees something from them, so it never tells of photos they do not see any more. A trip found again is
+  the one it has the most time in common with, first among those with a name or hidden.
 - **What photos show:** a linear rule for each kind on the embedding that smart search has of a photo anyway, so no photo
   is looked at again and nothing more is downloaded. `scripts/contents/train.py` learns the rules from 11,725 photos
   that are free to use; its lists say where each is from and what it shows, and hold no photo. A threshold is as low as

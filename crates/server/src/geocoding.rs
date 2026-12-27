@@ -363,7 +363,7 @@ fn column(longitude: f64) -> usize {
 }
 
 /// The great-circle distance in metres, by the haversine formula.
-fn distance(latitude: f64, longitude: f64, other_latitude: f64, other_longitude: f64) -> f64 {
+pub fn distance(latitude: f64, longitude: f64, other_latitude: f64, other_longitude: f64) -> f64 {
     let (from, to) = (latitude.to_radians(), other_latitude.to_radians());
     let half_north = (to - from) / 2.0;
     let half_east = (other_longitude - longitude).to_radians() / 2.0;

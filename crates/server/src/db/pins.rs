@@ -33,6 +33,7 @@ pub fn add(conn: &Connection, user: Uuid, pin: Pin) -> Result<(), Error> {
         Error::not_found(match pin {
             Pin::Album { .. } => "album_not_found",
             Pin::Person { .. } => "person_not_found",
+            Pin::Trip { .. } => "trip_not_found",
             _ => "place_not_found",
         })
     })?;
@@ -85,6 +86,12 @@ pub(super) fn forget_album(conn: &Connection, album: Uuid) -> rusqlite::Result<(
     Ok(())
 }
 
+/// Forgets the pins of a trip that is no more.
+pub(super) fn forget_trip(conn: &Connection, trip: Uuid) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM pins WHERE pin = ?1", [json(Pin::Trip { trip_id: trip })?])?;
+    Ok(())
+}
+
 /// Has the pins of `user` go on with `copies` of the people they are of, whom the user sees no more. Called while they
 /// still do.
 pub(super) fn follow_people(conn: &Connection, user: Uuid, copies: &BTreeMap<Uuid, Uuid>) -> rusqlite::Result<()> {
@@ -110,6 +117,7 @@ fn seen(conn: &Connection, user: Uuid, pin: Pin) -> rusqlite::Result<Option<Pin>
         Pin::Person { person_id } => {
             return Ok(successor(conn, user, person_id)?.map(|person_id| Pin::Person { person_id }));
         }
+        Pin::Trip { trip_id } => super::trips::is_seen(conn, user, trip_id)?,
         Pin::Place { place_id } => exists(
             &format!("assets a WHERE a.place_id = CAST(?2 AS INTEGER) AND a.trashed_at IS NULL AND {IN_LIBRARY}"),
             place_id.to_string(),

@@ -44,6 +44,7 @@ mod store;
 mod testing;
 mod text;
 mod tiles;
+mod trips;
 mod uploads;
 mod usage;
 mod validate;

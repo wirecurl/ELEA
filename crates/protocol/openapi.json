@@ -14550,6 +14550,16 @@
             }
           },
           {
+            "name": "trip",
+            "in": "query",
+            "description": "Only the assets of the user's trip with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "order",
             "in": "query",
             "description": "`captured` when left out.",
@@ -14690,6 +14700,16 @@
             }
           },
           {
+            "name": "trip",
+            "in": "query",
+            "description": "Only the assets of the user's trip with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "order",
             "in": "query",
             "description": "`captured` when left out.",
@@ -14806,6 +14826,16 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "trip",
+            "in": "query",
+            "description": "Only the assets of the user's trip with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -14932,6 +14962,16 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "trip",
+            "in": "query",
+            "description": "Only the assets of the user's trip with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -15060,6 +15100,67 @@
           },
           "404": {
             "description": "`notice_not_found` when the notice is not the user's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/trips": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "operationId": "list_trips",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user's trips with something in the scope, hidden ones too, the latest first. The server looks for trips once an hour. The commands `renameTrip` and `setTripHidden` change what the user says of one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Trip"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
             "content": {
               "application/json": {
                 "schema": {
@@ -19501,6 +19602,52 @@
               }
             ],
             "description": "Move a pin among the others. One that was taken away in the meantime stays away."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TripName",
+                "description": "Name one of the user's trips, or take the name away. A trip with a name stays one as it is, whatever the server\nfinds later."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "renameTrip"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Name one of the user's trips, or take the name away. A trip with a name stays one as it is, whatever the server\nfinds later."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TripHiding",
+                "description": "Leave a trip out where the user's trips are listed, or show it again."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setTripHidden"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Leave a trip out where the user's trips are listed, or show it again."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
@@ -19743,6 +19890,85 @@
             "minimum": 0
           }
         }
+      },
+      "Destination": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The city, town or village with at least half of it.",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "de": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it is called in German, if that is something else."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "city"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The first-level division of a country with at least half of it.",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "de": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What it is called in German, if that is something else."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "region"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "countryCodes",
+              "kind"
+            ],
+            "properties": {
+              "countryCodes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "One to three ISO 3166-1 alpha-2 codes, the country with the most first."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "countries"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Where most of a trip was."
       },
       "Device": {
         "type": "object",
@@ -24755,6 +24981,25 @@
           {
             "type": "object",
             "required": [
+              "tripId",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "trip"
+                ]
+              },
+              "tripId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "placeId",
               "kind"
             ],
@@ -27329,6 +27574,128 @@
           "trashedBy": {
             "$ref": "#/components/schemas/LibraryMember",
             "description": "Who moved it to the trash; the contributor is told when it was someone else."
+          }
+        }
+      },
+      "Trip": {
+        "type": "object",
+        "description": "A trip the server found in what the user sees: an unbroken run of photos and videos away from where they were taken\notherwise. It holds what each person took with a camera in their part of it, outside the archive.",
+        "required": [
+          "id",
+          "hidden",
+          "parts",
+          "assetCount",
+          "coverAssetId"
+        ],
+        "properties": {
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What the scope shows of it. A stack counts once.",
+            "minimum": 0
+          },
+          "coverAssetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The newest of them, to show for the trip."
+          },
+          "coverThumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thumbhash of the cover, which is new whenever its thumbnail is."
+          },
+          "destination": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Destination",
+                "description": "What to call it without a name; missing when nothing of it has a place any more."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Whether the user does not want it listed among the others."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the user called it."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripPart"
+            },
+            "description": "Who was on it when, in the order they set out."
+          }
+        }
+      },
+      "TripHiding": {
+        "type": "object",
+        "required": [
+          "tripId",
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TripName": {
+        "type": "object",
+        "required": [
+          "tripId"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 100 characters after trimming; left out takes the name away."
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TripPart": {
+        "type": "object",
+        "description": "From when to when somebody was on a trip, as the local times of the first and the last of what they took. To the second:\nwhat they took within the last one belongs to it.",
+        "required": [
+          "contributorId",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "contributorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
           }
         }
       },

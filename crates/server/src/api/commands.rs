@@ -11,7 +11,7 @@ use elea_protocol::{
     DuplicateMerge, EditStep, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection,
     FacesOfPerson, FavouriteChange, Keyword, KeywordChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair,
     PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn,
-    PinMove, PinSelection, RatingChange, SmartAlbum, StackKeyChange,
+    PinMove, PinSelection, RatingChange, SmartAlbum, StackKeyChange, TripHiding, TripName,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -162,6 +162,8 @@ fn kind(command: &Command) -> &'static str {
         Command::Pin(_) => "pin",
         Command::Unpin(_) => "unpin",
         Command::MovePin(_) => "movePin",
+        Command::RenameTrip(_) => "renameTrip",
+        Command::SetTripHidden(_) => "setTripHidden",
     }
 }
 
@@ -314,6 +316,10 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::RenamePerson(PersonName { person_id, name }) => {
             Command::RenamePerson(PersonName { person_id, name: person_name_of(name.as_deref())? })
         }
+        Command::RenameTrip(TripName { trip_id, name }) => {
+            let name = name.map(|name| validate::display_name(&name, "invalid_trip_name")).transpose()?;
+            Command::RenameTrip(TripName { trip_id, name })
+        }
         Command::MergePeople(PeopleMerge { person_id, other_ids }) => {
             let other_ids = each_once(other_ids);
             if other_ids.is_empty() || other_ids.len() > MAX_MERGED || other_ids.contains(&person_id) {
@@ -358,7 +364,8 @@ fn normalize(command: Command) -> Result<Command, Error> {
         | Command::UndoPhotoEdit(_)
         | Command::Pin(_)
         | Command::Unpin(_)
-        | Command::MovePin(_)) => unchecked,
+        | Command::MovePin(_)
+        | Command::SetTripHidden(_)) => unchecked,
     })
 }
 
@@ -666,6 +673,8 @@ fn execute(
         Command::Pin(PinSelection { pin }) => db::pins::add(tx, user, *pin)?,
         Command::Unpin(PinSelection { pin }) => db::pins::remove(tx, user, *pin)?,
         Command::MovePin(PinMove { pin, before }) => db::pins::reorder(tx, user, *pin, *before)?,
+        Command::RenameTrip(TripName { trip_id, name }) => db::trips::rename(tx, user, *trip_id, name.as_deref())?,
+        Command::SetTripHidden(TripHiding { trip_id, hidden }) => db::trips::set_hidden(tx, user, *trip_id, *hidden)?,
     }
     Ok(false)
 }

@@ -129,6 +129,8 @@ export function usePinned(scope: TimelineScope): {
           detail: photoCount(person),
         }
       }
+      case 'trip':
+        return undefined
       case 'place': {
         const summary = places.data?.find(({ place }) => place.id === pin.placeId)
         return (

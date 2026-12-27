@@ -1606,6 +1606,7 @@ async fn every_table_is_decided_about() {
         "stacks",
         "trash_notice_assets",
         "trash_notices",
+        "trips",
     ];
     /// Rows stay as they are, except those that lead nowhere afterwards.
     const FROM_THE_PRESENT: &[&str] = &[

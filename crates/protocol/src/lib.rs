@@ -1456,9 +1456,74 @@ pub enum Pin {
         person_id: Uuid,
     },
     #[serde(rename_all = "camelCase")]
+    Trip {
+        trip_id: Uuid,
+    },
+    #[serde(rename_all = "camelCase")]
     Place {
         /// The GeoNames id.
         place_id: u32,
+    },
+}
+
+/// A trip the server found in what the user sees: an unbroken run of photos and videos away from where they were taken
+/// otherwise. It holds what each person took with a camera in their part of it, outside the archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Trip {
+    pub id: Uuid,
+    /// What the user called it.
+    pub name: Option<String>,
+    /// Whether the user does not want it listed among the others.
+    pub hidden: bool,
+    /// What to call it without a name; missing when nothing of it has a place any more.
+    pub destination: Option<Destination>,
+    /// Who was on it when, in the order they set out.
+    pub parts: Vec<TripPart>,
+    /// What the scope shows of it. A stack counts once.
+    pub asset_count: u32,
+    /// The newest of them, to show for the trip.
+    pub cover_asset_id: Uuid,
+    /// The thumbhash of the cover, which is new whenever its thumbnail is.
+    pub cover_thumbhash: Option<String>,
+}
+
+/// From when to when somebody was on a trip, as the local times of the first and the last of what they took. To the second:
+/// what they took within the last one belongs to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TripPart {
+    pub contributor_id: Uuid,
+    #[serde(with = "local_date_time")]
+    #[schema(value_type = String)]
+    pub from: PrimitiveDateTime,
+    #[serde(with = "local_date_time")]
+    #[schema(value_type = String)]
+    pub to: PrimitiveDateTime,
+}
+
+/// Where most of a trip was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Destination {
+    /// The city, town or village with at least half of it.
+    City {
+        name: String,
+        /// What it is called in German, if that is something else.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        de: Option<String>,
+    },
+    /// The first-level division of a country with at least half of it.
+    Region {
+        name: String,
+        /// What it is called in German, if that is something else.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        de: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Countries {
+        /// One to three ISO 3166-1 alpha-2 codes, the country with the most first.
+        country_codes: Vec<String>,
     },
 }
 
@@ -3219,6 +3284,27 @@ pub enum Command {
     Unpin(PinSelection),
     /// Move a pin among the others. One that was taken away in the meantime stays away.
     MovePin(PinMove),
+    /// Name one of the user's trips, or take the name away. A trip with a name stays one as it is, whatever the server
+    /// finds later.
+    RenameTrip(TripName),
+    /// Leave a trip out where the user's trips are listed, or show it again.
+    SetTripHidden(TripHiding),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TripName {
+    pub trip_id: Uuid,
+    /// 1 to 100 characters after trimming; left out takes the name away.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TripHiding {
+    pub trip_id: Uuid,
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
