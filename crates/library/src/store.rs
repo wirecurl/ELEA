@@ -593,10 +593,12 @@ pub(crate) struct Store {
     /// Something went whose pictures may still be on the disk. Set at the start, as the app may have ended, or been one
     /// that left them, before they were deleted.
     has_loss: Arc<AtomicBool>,
+    /// Set while the queued changes are taken off what the server says and put on again.
+    is_replaying: Arc<AtomicBool>,
 }
 
-/// The tables with pictures of what is in them: those of assets, and of people on Immich.
-const PICTURED: [&str; 2] = ["assets", "people"];
+/// The tables with pictures of what is in them: those of assets and of faces, and of people on Immich.
+const PICTURED: [&str; 3] = ["assets", "faces", "people"];
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -614,9 +616,10 @@ impl Store {
              CREATE TEMP TABLE told_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL)",
         )?;
         let has_loss = Arc::new(AtomicBool::new(true));
-        let lost = Arc::clone(&has_loss);
+        let is_replaying = Arc::new(AtomicBool::new(false));
+        let (lost, replaying) = (Arc::clone(&has_loss), Arc::clone(&is_replaying));
         writer.update_hook(Some(move |action, _: &str, table: &str, _| {
-            if action == Action::SQLITE_DELETE && PICTURED.contains(&table) {
+            if action == Action::SQLITE_DELETE && PICTURED.contains(&table) && !replaying.load(Ordering::SeqCst) {
                 lost.store(true, Ordering::SeqCst);
             }
         }))?;
@@ -631,7 +634,17 @@ impl Store {
             slow_reader: reader()?,
             epoch: AtomicI64::new(0),
             has_loss,
+            is_replaying,
         })
+    }
+
+    /// Runs a part of a sync that takes queued changes off or puts them on again. What it deletes was gone before or is
+    /// back in the end, so no picture is lost to it. Needs the writer.
+    fn replaying<T>(&self, part: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.is_replaying.store(true, Ordering::SeqCst);
+        let done = part();
+        self.is_replaying.store(false, Ordering::SeqCst);
+        done
     }
 
     pub fn has_loss(&self) -> bool {
@@ -665,8 +678,10 @@ impl Store {
         apply_albums(&transaction, &snapshot.albums)?;
         apply_people(&transaction, &snapshot.people)?;
         apply_memories(&transaction, &snapshot.memories)?;
-        drop_changes(&transaction, "sent_epoch <= ?1", epoch)?;
-        replay(&transaction)?;
+        self.replaying(|| {
+            drop_changes(&transaction, "sent_epoch <= ?1", epoch)?;
+            replay(&transaction)
+        })?;
         transaction.commit()?;
         Ok(())
     }

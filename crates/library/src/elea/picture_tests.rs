@@ -143,6 +143,46 @@ fn a_sync_that_breaks_off_takes_the_pictures_of_what_it_buried() {
 }
 
 #[test]
+fn a_face_the_server_deleted_leaves_no_picture_and_its_photo_keeps_its_own() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let (server, library, events, directory, _secrets) = with_a_picture(&runtime);
+    let kept = pictures(&directory);
+    // The mocked server gives the user and their library one id.
+    let personal = library.session().expect("signed in").file.user_id;
+    let mut cursor = 1;
+    let mut says = |rows: Value| {
+        let mut page = json!({
+            "users": [], "libraries": [], "stacks": [], "assets": [], "albums": [], "albumAssets": [],
+            "tombstones": [], "cursor": (cursor + 1).to_string(), "hasMore": false, "trashDays": 30,
+        });
+        page.as_object_mut().expect("a page").extend(rows.as_object().expect("rows").clone());
+        let given = Mock::given(path("/api/sync")).and(query_param("after", cursor.to_string()));
+        runtime.block_on(
+            given.respond_with(ResponseTemplate::new(200).set_body_json(page)).with_priority(1).mount(&server),
+        );
+        cursor += 1;
+        library.refresh();
+        wait_for(&events, |event| *event == Event::RefreshFinished);
+    };
+
+    for kind in ["face", "libraryFaces"] {
+        let face = Uuid::now_v7();
+        runtime.block_on(answer(&server, &format!("/api/faces/{face}/thumbnail"), picture()));
+        let place = json!({
+            "id": face, "assetId": ASSET, "personId": null, "left": 0.1, "top": 0.1, "width": 0.2, "height": 0.2,
+        });
+        says(json!({ "faces": [place] }));
+        library.face(&face.to_string()).expect("a face");
+        assert_eq!(pictures(&directory).len(), 2);
+
+        let gone = if kind == "face" { face.to_string() } else { personal.clone() };
+        says(json!({ "tombstones": [{ "kind": kind, "id": gone }] }));
+
+        assert_eq!(pictures(&directory), kept, "{kind}");
+    }
+}
+
+#[test]
 fn what_earlier_versions_left_goes_with_the_next_start() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let (server, library, events, directory, secrets) = with_a_picture(&runtime);

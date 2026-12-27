@@ -86,7 +86,7 @@ impl Store {
         // An asset that moved left one library and comes in the other, sometimes a page later; it keeps its key.
         transaction.execute_batch("CREATE TEMP TABLE IF NOT EXISTS departed (id TEXT PRIMARY KEY, key INTEGER)")?;
         // Under the queued changes, which come on top again below.
-        people::show_faces_as_on_the_server(&transaction)?;
+        self.replaying(|| Ok(people::show_faces_as_on_the_server(&transaction)?))?;
         for tombstone in &page.tombstones {
             bury(&transaction, tombstone)?;
         }
@@ -170,10 +170,15 @@ impl Store {
                 [],
             )?;
             transaction.execute("DELETE FROM departed", [])?;
-            let [albums, pins, trips] = [List::Albums, List::Pins, List::Trips].map(List::condition);
-            drop_changes(&transaction, &format!("sent_epoch <= ?1 AND NOT ({albums} OR {pins} OR {trips})"), epoch)?;
         }
-        replay(&transaction)?;
+        self.replaying(|| {
+            if !page.has_more {
+                let [albums, pins, trips] = [List::Albums, List::Pins, List::Trips].map(List::condition);
+                let brought = format!("sent_epoch <= ?1 AND NOT ({albums} OR {pins} OR {trips})");
+                drop_changes(&transaction, &brought, epoch)?;
+            }
+            replay(&transaction)
+        })?;
         transaction.commit()?;
         Ok(())
     }

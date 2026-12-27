@@ -302,3 +302,32 @@ fn a_page_of_the_sync_does_not_read_all_faces() {
         assert!(plan.contains("INDEX faces_"), "{plan}");
     }
 }
+
+#[test]
+fn a_face_that_goes_is_a_loss_and_one_that_only_comes_and_goes_with_the_queue_is_none() {
+    let photo = Photo::new();
+    let store = &photo.home.store;
+    let lost = |of: &str| {
+        let lost = store.take_loss();
+        assert!(!store.take_loss(), "{of}, once");
+        lost
+    };
+    assert!(lost("whatever an earlier run left"));
+
+    let another = Uuid::now_v7();
+    photo.home.sync(&json!({ "faces": [face(another, photo.id, None, 0.5, 0.1)] }));
+    photo.draw("Ben");
+    assert!(!lost("one that came"));
+    photo.decide(vec![PeopleChange::DismissFace { face: photo.face.to_string() }]);
+    assert!(lost("a dismissed one"));
+    for _ in 0..2 {
+        photo.home.sync(&json!({}));
+        assert!(!lost("those of the queue in a sync that brings nothing"));
+    }
+    photo.home.sync(&json!({ "tombstones": [{ "kind": "face", "id": another }] }));
+    assert!(lost("one the server deleted"));
+    photo.home.sync(&json!({ "faces": [face(another, photo.id, None, 0.5, 0.1)] }));
+    assert!(!lost("one that came again"));
+    photo.home.sync(&json!({ "tombstones": [{ "kind": "libraryFaces", "id": photo.home.personal }] }));
+    assert!(lost("all of a library"));
+}
