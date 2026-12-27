@@ -18,7 +18,8 @@ library="$dir/libonnxruntime.so.$version"
 name="onnxruntime-linux-$arch-$version"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-curl --fail --silent --show-error --location --output "$work/$name.tgz" \
+# GitHub refuses a download now and then with a 403, which only --retry-all-errors takes for passing.
+curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$work/$name.tgz" \
   "https://github.com/microsoft/onnxruntime/releases/download/v$version/$name.tgz"
 echo "$sha256  $work/$name.tgz" | sha256sum --check --status || { echo "$name.tgz: wrong SHA-256" >&2; exit 1; }
 tar -xzf "$work/$name.tgz" -C "$work"
