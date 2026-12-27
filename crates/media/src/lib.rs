@@ -19,6 +19,7 @@ mod metadata;
 mod motion;
 mod netpbm;
 mod phash;
+mod pixels;
 mod process;
 mod raster;
 mod render;

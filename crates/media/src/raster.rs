@@ -14,7 +14,7 @@ pub(crate) const HEADER: u64 = 64;
 /// The first bytes of a header, whose numbers are as the machine that writes them has them.
 const MAGIC: [[u8; 4]; 2] = [[0x08, 0xf2, 0xa6, 0xb6], [0xb6, 0xa6, 0xf2, 0x08]];
 /// Far more than the metadata of a photo; what is beyond is not read.
-pub(crate) const MAX_METADATA: u64 = 64 * 1024 * 1024;
+const MAX_METADATA: u64 = 64 * 1024 * 1024;
 /// How much of a picture each thread holds in memory. A multiple of both sizes a pixel can have.
 const CHUNK: usize = 6 * 256 * 1024;
 
@@ -98,6 +98,21 @@ impl Raster {
 
     pub fn row(self) -> u64 {
         u64::from(self.width) * self.pixel_size()
+    }
+
+    /// A new file in the same format and with the same metadata for a picture of `size` pixels, which are yet to come.
+    pub fn begin(self, picture: &Path, size: (u32, u32), target: &Path) -> io::Result<File> {
+        let mut file = File::open(picture)?;
+        let mut header = [0; 64];
+        file.read_exact_at(&mut header, 0)?;
+        header[4..8].copy_from_slice(&size.0.to_ne_bytes());
+        header[8..12].copy_from_slice(&size.1.to_ne_bytes());
+        let mut out = File::create_new(target)?;
+        out.write_all_at(&header, 0)?;
+        out.seek(SeekFrom::Start(HEADER + u64::from(size.0) * self.pixel_size() * u64::from(size.1)))?;
+        file.seek(SeekFrom::Start(HEADER + self.row() * u64::from(self.height)))?;
+        io::copy(&mut file.take(MAX_METADATA), &mut out)?;
+        Ok(out)
     }
 
     /// The colour profile of the picture, if it has one.
@@ -248,8 +263,25 @@ pub(crate) fn unexpected(message: &str) -> Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A picture of three channels, with metadata after its pixels.
+    pub fn stored(picture: &Path, (width, height): (u32, u32), depth: Depth, bytes: &[u8]) -> Raster {
+        let mut file = 0xb6a6_f208_u32.to_be_bytes().to_vec();
+        let format = if depth == Depth::Eight { 0 } else { 2 };
+        file.extend([width, height, 3, 0, format, 0, 22].iter().flat_map(|number| number.to_ne_bytes()));
+        file.resize(64, 0);
+        file.extend(bytes);
+        file.extend(b"<root/>");
+        std::fs::write(picture, file).expect("writable");
+        Raster::read(picture).expect("a picture")
+    }
+
+    pub fn kept(picture: &Path) -> Vec<u8> {
+        let file = std::fs::read(picture).expect("readable");
+        file[64..].strip_suffix(b"<root/>").expect("its metadata").to_vec()
+    }
 
     /// A profile with nothing but a `desc` tag that holds `text`.
     fn profile(text: &[u8]) -> Vec<u8> {

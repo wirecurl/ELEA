@@ -1,15 +1,16 @@
 //! Drawing a picture as a projective map shows it: turned, mirrored and in perspective, sampled once.
 
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use elea_protocol::Projection;
+use elea_retouch::Area;
 
 use crate::error::Error;
-use crate::raster::{Depth, HEADER, MAX_METADATA, Raster, unexpected};
+use crate::pixels::in_tiles;
+use crate::raster::{Depth, HEADER, Raster, unexpected};
 
 /// The sides of the parts that are drawn one at a time. Each thread holds what one of them shows.
 const TILE: u32 = 256;
@@ -32,9 +33,9 @@ impl Raster {
         threads: usize,
     ) -> Result<(), Error> {
         let depth = self.depth.ok_or_else(|| unexpected("not a picture of whole numbers"))?;
-        let mut file = File::open(picture)?;
+        let file = File::open(picture)?;
         let drawing = Drawing { raster: self, depth, source, size };
-        let out = drawing.begin(&mut file, target)?;
+        let out = self.begin(picture, size, target)?;
         match self.channels {
             1 => drawing.draw::<1>(&file, &out, threads)?,
             3 => drawing.draw::<3>(&file, &out, threads)?,
@@ -70,61 +71,32 @@ struct Taps {
 }
 
 impl Drawing<'_> {
-    /// The file for the picture, with all but the pixels.
-    fn begin(&self, file: &mut File, target: &Path) -> io::Result<File> {
-        let mut header = [0; 64];
-        file.read_exact_at(&mut header, 0)?;
-        header[4..8].copy_from_slice(&self.size.0.to_ne_bytes());
-        header[8..12].copy_from_slice(&self.size.1.to_ne_bytes());
-        let mut out = File::create_new(target)?;
-        out.write_all_at(&header, 0)?;
-        out.seek(SeekFrom::Start(HEADER + self.row() * u64::from(self.size.1)))?;
-        file.seek(SeekFrom::Start(HEADER + self.raster.row() * u64::from(self.raster.height)))?;
-        io::copy(&mut file.take(MAX_METADATA), &mut out)?;
-        Ok(out)
-    }
-
     /// The bytes of a row that is drawn.
     fn row(&self) -> u64 {
         u64::from(self.size.0) * self.raster.pixel_size()
     }
 
     fn draw<const CHANNELS: usize>(&self, file: &File, out: &File, threads: usize) -> io::Result<()> {
-        let (across, down) = (self.size.0.div_ceil(TILE), self.size.1.div_ceil(TILE));
-        let next = AtomicU64::new(0);
-        let work = || -> io::Result<()> {
+        in_tiles(self.size, (TILE, TILE), threads, || {
             let mut part = Part { left: 0, top: 0, width: 0, height: 0, samples: Vec::new() };
             let (mut bytes, mut line) = (Vec::new(), Vec::new());
-            loop {
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= u64::from(across) * u64::from(down) {
-                    return Ok(());
-                }
-                let place = |index: u64| u32::try_from(index).map(|index| index * TILE).map_err(io::Error::other);
-                let (left, top) = (place(index % u64::from(across))?, place(index / u64::from(across))?);
-                let (right, bottom) =
-                    (left.saturating_add(TILE).min(self.size.0), top.saturating_add(TILE).min(self.size.1));
-                let widest = self.read((left, top, right, bottom), file, &mut part, &mut bytes)?;
-                for y in top..bottom {
+            move |area| {
+                let widest = self.read(area, file, &mut part, &mut bytes)?;
+                for y in area.top..area.bottom {
                     line.clear();
-                    for x in left..right {
+                    for x in area.left..area.right {
                         let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
                         self.write(&mut line, part.sample::<CHANNELS>(&self.raster, self.source, (x, y), widest));
                     }
-                    let start = u64::from(y) * self.row() + u64::from(left) * self.raster.pixel_size();
+                    let start = u64::from(y) * self.row() + u64::from(area.left) * self.raster.pixel_size();
                     out.write_all_at(&line, HEADER + start)?;
                 }
+                Ok(())
             }
-        };
-        std::thread::scope(|scope| {
-            let running: Vec<_> = (0..threads.max(1)).map(|_| scope.spawn(work)).collect();
-            running.into_iter().try_for_each(|thread| {
-                thread.join().unwrap_or_else(|_| Err(io::Error::other("a thread that draws a picture panicked")))
-            })
         })
     }
 
-    /// Reads what the pixels from `left`, `top` to before `right`, `bottom` show and says how far each of them may reach
+    /// Reads what the pixels of an area show and says how far each of them may reach
     /// for that to be enough.
     #[expect(
         clippy::cast_possible_truncation,
@@ -133,7 +105,7 @@ impl Drawing<'_> {
     )]
     fn read(
         &self,
-        (left, top, right, bottom): (u32, u32, u32, u32),
+        Area { left, top, right, bottom }: Area,
         file: &File,
         part: &mut Part,
         bytes: &mut Vec<u8>,

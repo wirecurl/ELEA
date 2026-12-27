@@ -1,24 +1,20 @@
 //! Drawing the spots of a photo into its picture.
 
-use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::Mutex;
 
-use elea_retouch::{Area, Photo, Rgb, Spot, heal};
+use elea_retouch::{Area, Photo, Spot, heal};
 
 use crate::error::Error;
-use crate::raster::{Depth, HEADER, Raster};
+use crate::pixels::Pixels;
+use crate::raster::Raster;
 
 impl Raster {
     /// Draws spots into the picture, which has three channels. `dir` has room for all that they cover.
     pub fn heal(self, picture: &Path, spots: &[Spot], dir: &Path, threads: usize) -> Result<(), Error> {
-        let photo = Pixels {
-            raster: self,
-            depth: self.colored()?,
-            file: File::options().read(true).write(true).open(picture)?,
-        };
+        let photo = Pixels::of(self, picture)?;
         // Spots show what the file had where others are drawn, so all of them wait here until nothing reads it any
         // more.
         let drafts = tempfile::tempfile_in(dir)?;
@@ -40,66 +36,11 @@ impl Raster {
             let mut bytes = vec![0; photo.length(area.width())?];
             for row in area.top..area.bottom {
                 drafts.read_exact_at(&mut bytes, start)?;
-                photo.file.write_all_at(&bytes, photo.place(area.left, row))?;
+                photo.write(&bytes, area.left, row)?;
                 start += bytes.len() as u64;
             }
         }
         Ok(())
-    }
-}
-
-struct Pixels {
-    raster: Raster,
-    depth: Depth,
-    file: File,
-}
-
-impl Pixels {
-    /// Where a pixel is in the file.
-    fn place(&self, column: u32, row: u32) -> u64 {
-        HEADER + u64::from(row) * self.raster.row() + u64::from(column) * self.raster.pixel_size()
-    }
-
-    /// The bytes of so many pixels.
-    fn length(&self, pixels: u32) -> io::Result<usize> {
-        usize::try_from(u64::from(pixels) * self.raster.pixel_size()).map_err(io::Error::other)
-    }
-
-    fn encoded(&self, pixels: &[Rgb]) -> Vec<u8> {
-        let values = pixels.iter().flatten();
-        match self.depth {
-            #[expect(clippy::cast_possible_truncation, reason = "at most 255")]
-            Depth::Eight => values.map(|value| ((u32::from(*value) + 128) / 257) as u8).collect(),
-            Depth::Sixteen => values.flat_map(|value| value.to_ne_bytes()).collect(),
-        }
-    }
-}
-
-impl Photo for Pixels {
-    type Error = io::Error;
-
-    fn size(&self) -> (u32, u32) {
-        (self.raster.width, self.raster.height)
-    }
-
-    fn read(&self, area: Area) -> io::Result<Vec<Rgb>> {
-        let mut pixels = Vec::with_capacity(area.width() as usize * area.height() as usize);
-        let mut bytes = vec![0; self.length(area.width())?];
-        for row in area.top..area.bottom {
-            self.file.read_exact_at(&mut bytes, self.place(area.left, row))?;
-            match self.depth {
-                Depth::Eight => pixels
-                    .extend(bytes.as_chunks::<3>().0.iter().map(|pixel| pixel.map(|value| u16::from(value) * 257))),
-                Depth::Sixteen => pixels.extend(
-                    bytes
-                        .as_chunks::<6>()
-                        .0
-                        .iter()
-                        .map(|[a, b, c, d, e, f]| [[*a, *b], [*c, *d], [*e, *f]].map(u16::from_ne_bytes)),
-                ),
-            }
-        }
-        Ok(pixels)
     }
 }
 
@@ -110,6 +51,8 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
+    use crate::raster::Depth;
+    use crate::raster::tests::{kept, stored};
 
     #[derive(Deserialize)]
     struct Cases {
@@ -156,23 +99,6 @@ mod tests {
         }
     }
 
-    /// A picture of three channels, with metadata after its pixels.
-    fn stored(picture: &Path, (width, height): (u32, u32), depth: Depth, bytes: &[u8]) -> Raster {
-        let mut file = 0xb6a6_f208_u32.to_be_bytes().to_vec();
-        let format = if depth == Depth::Eight { 0 } else { 2 };
-        file.extend([width, height, 3, 0, format, 0, 22].iter().flat_map(|number| number.to_ne_bytes()));
-        file.resize(64, 0);
-        file.extend(bytes);
-        file.extend(b"<root/>");
-        std::fs::write(picture, file).expect("writable");
-        Raster::read(picture).expect("a picture")
-    }
-
-    fn kept(picture: &Path) -> Vec<u8> {
-        let file = std::fs::read(picture).expect("readable");
-        file[64..].strip_suffix(b"<root/>").expect("its metadata").to_vec()
-    }
-
     fn spots(retouch: &[RetouchSpot]) -> Vec<Spot> {
         retouch.iter().map(Spot::from).collect()
     }
@@ -216,7 +142,7 @@ mod tests {
         let spot =
             Spot { radius: 0.05, copies: false, pieces: vec![Piece { points: vec![[0.5, 0.5]], from: [0.2, 0.0] }] };
         let raster = stored(&picture, (100, 100), Depth::Eight, &vec![90; 30_000]);
-        File::options().write(true).open(&picture).expect("there").set_len(15_000).expect("shorter");
+        std::fs::File::options().write(true).open(&picture).expect("there").set_len(15_000).expect("shorter");
         assert!(raster.heal(&picture, &[spot], dir.path(), 2).is_err());
         assert!(Raster { channels: 1, ..raster }.heal(&picture, &[], dir.path(), 1).is_err());
     }
