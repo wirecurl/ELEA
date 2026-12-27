@@ -5,7 +5,7 @@ use std::iter;
 use std::path::PathBuf;
 
 use elea_library::masks::MaskName;
-use elea_library::{AlbumCriteria, Lut, MAX_TILT, Mask, MaskLayer, Projection, Tilt};
+use elea_library::{AlbumCriteria, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, Tilt};
 
 use criteria::{criteria_are_set, new_criteria};
 use masks::{MaskArea, Stroke, brush_radius, most_masks, number};
@@ -1894,7 +1894,7 @@ mod ffi {
         fn draw(self: &Finish, pixels: &[u8], width: u32, height: u32, grain: &Grain) -> Image;
         /// Whether a photo is developed the same with either: grain is laid over it later.
         fn develops_as(self: &Light, other: &Light) -> bool;
-        /// Whether it changes nothing, apart from its masks.
+        /// Whether it changes nothing, apart from its masks and spots.
         fn is_neutral(self: &Light) -> bool;
         /// Coarsely unless `fine`, which takes several times as long. `room` is that of the photo. Blocks on the network
         /// for an imported look.
@@ -1928,6 +1928,10 @@ mod ffi {
         fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>) -> Box<Darkroom>;
         fn width(self: &Darkroom) -> u32;
         fn height(self: &Darkroom) -> u32;
+        /// Whether it shows the spots that go with this light and colour.
+        fn has_spots_of(self: &Darkroom, light: &Light) -> bool;
+        /// The same photo with those, which takes a moment.
+        fn retouched(self: &Darkroom, light: &Light) -> Box<Darkroom>;
         /// RGBA with 8 bits per channel and no padding between rows.
         fn pixels(self: &Darkroom) -> &[u8];
         /// What is where in the photo, for evening out its light. The first call takes a while.
@@ -2179,6 +2183,7 @@ pub struct Light {
     adjustments: elea_library::Adjustments,
     /// Those that change something.
     masks: Vec<Mask>,
+    spots: Vec<RetouchSpot>,
 }
 
 pub struct Finish(elea_library::Finish);
@@ -3545,7 +3550,7 @@ impl Editor {
 
     fn light(&self) -> Box<Light> {
         let masks = self.0.masks().iter().filter(|mask| !mask.adjustments.is_neutral()).cloned().collect();
-        Box::new(Light { adjustments: self.0.adjustments().clone(), masks })
+        Box::new(Light { adjustments: self.0.adjustments().clone(), masks, spots: self.0.spots().to_vec() })
     }
 
     fn finish(&self) -> Box<Finish> {
@@ -3684,6 +3689,14 @@ impl Darkroom {
 
     fn height(&self) -> u32 {
         self.0.picture().height
+    }
+
+    fn has_spots_of(&self, light: &Light) -> bool {
+        self.0.spots() == light.spots
+    }
+
+    fn retouched(&self, light: &Light) -> Box<Darkroom> {
+        Box::new(Darkroom(self.0.retouched(&light.spots)))
     }
 
     fn pixels(&self) -> &[u8] {
@@ -3971,6 +3984,7 @@ impl Light {
     fn develops_as(&self, other: &Self) -> bool {
         let grain = self.adjustments.grain;
         self.masks == other.masks
+            && self.spots == other.spots
             && self.adjustments == elea_library::Adjustments { grain, ..other.adjustments.clone() }
     }
 }

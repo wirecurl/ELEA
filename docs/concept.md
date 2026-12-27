@@ -770,7 +770,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The web app** draws them in its editor, from the preview or, close up, from the file. The photo shows at once and its
   spots as soon as they are drawn, a third of a second later for a hundred. A module of its own does that in a worker,
   loaded only for a photo that has spots. It is told which parts of the photo it needs and gets just those.
-- **No app can make spots yet,** and the desktop and Android app show the server's picture of a photo that has some.
+- **The desktop app** has them drawn when its editor opens, and draws them itself in what it shows of an edit that the
+  server has yet to draw. Its editor looks at a preview, so nothing is drawn anew close up.
+- **No app can make spots yet,** and the Android app shows the server's picture of a photo that has some.
 
 ### Styles fitted to the photo
 

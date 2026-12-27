@@ -16,7 +16,7 @@
 // What light and colour make of a photo, for a PhotoPreview. The images share their pixels with whoever has them.
 struct DevelopedPhoto
 {
-    // The photo without its edit.
+    // The photo without its edit but for the spots.
     QImage photo;
     // Four numbers a texel: the tables of the photo and its masks, as Development::tables has them.
     QImage tables;
@@ -65,13 +65,16 @@ public:
     void expectDetail();
     // Whether photos are drawn here instead of on the graphics card.
     void setDrawing(bool drawing);
-    // The photo without its edit; null while none is open.
+    // The photo without its edit but for the spots, which follow those of the light in a moment; null while none is
+    // open.
     std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> room() const;
     // Null until the photo was developed once.
     std::shared_ptr<const DevelopedPhoto> photo() const;
 
 signals:
     void developed();
+    // The room has other spots now.
+    void retouched();
 
 private:
     void surveyDetail();

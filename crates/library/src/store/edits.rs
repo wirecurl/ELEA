@@ -401,6 +401,7 @@ mod tests {
                         steps: vec![EditorStep { edit, preset: None }],
                         knows_perspective: true,
                         knows_masks: true,
+                        knows_spots: true,
                     },
                 )
             };

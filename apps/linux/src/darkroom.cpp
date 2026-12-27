@@ -153,22 +153,25 @@ void Darkroom::develop(bool fine)
     QPointer<Darkroom> self(this);
     library->workers().start([bridge, library, self, room = m_room, light = m_light, fine, drawing = m_drawing,
                               known = m_photo, generation = m_generation] {
+        auto shown = room;
+        if (!(*room)->has_spots_of(**light))
+            shown = std::make_shared<const rust::Box<elea::bridge::Darkroom>>((*room)->retouched(**light));
         auto photo = std::make_shared<DevelopedPhoto>();
         photo->development =
-            std::make_shared<const rust::Box<elea::bridge::Development>>(bridge->develop(**room, **light, fine));
+            std::make_shared<const rust::Box<elea::bridge::Development>>(bridge->develop(**shown, **light, fine));
         const auto &development = *photo->development;
         photo->complete = development->is_complete();
-        photo->histogram = areas((*room)->histogram(*development));
+        photo->histogram = areas((*shown)->histogram(*development));
         if (drawing) {
-            photo->drawn = toQImage((*room)->drawn(*development));
+            photo->drawn = toQImage((*shown)->drawn(*development));
         } else {
-            photo->photo = picture(room);
+            photo->photo = picture(shown);
             photo->tables = toImage(development->tables());
             photo->tableSize = int(development->table_size());
             photo->evenLight = development->even_light();
             photo->exposure = development->exposure();
-            // The maps are the same for as long as the photo is open.
-            if (known) {
+            // The maps are the same for as long as the spots are.
+            if (known && shown == room) {
                 photo->lightMap = known->lightMap;
                 photo->areas = known->areas;
                 photo->fine = known->fine;
@@ -176,16 +179,16 @@ void Darkroom::develop(bool fine)
                 photo->brightness = known->brightness;
             }
             if (photo->evenLight > 0 && photo->lightMap.isNull())
-                photo->lightMap = toImage((*room)->light_map());
+                photo->lightMap = toImage((*shown)->light_map());
             photo->detail = development->detail();
             if (development->needs_detail() && photo->areas.isNull()) {
-                elea::bridge::DetailMap map = (*room)->detail_map();
+                elea::bridge::DetailMap map = (*shown)->detail_map();
                 photo->areas = toImage(std::move(map.areas));
                 photo->fine = toQImage(map.fine);
                 photo->haze = map.haze;
             }
             if (development->needs_brightness() && photo->brightness.isNull())
-                photo->brightness = toImage((*room)->brightness_map());
+                photo->brightness = toImage((*shown)->brightness_map());
             // Of a slider only the numbers change.
             if (known && !known->coverage.isNull() && development->covers_as(**known->development)) {
                 photo->coverage = known->coverage;
@@ -201,12 +204,15 @@ void Darkroom::develop(bool fine)
         }
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
-            library, [self, photo, generation] {
+            library, [self, shown, photo, generation] {
                 if (!self || self->m_generation != generation)
                     return;
                 self->m_busy = false;
                 self->m_photo = photo;
+                const bool retouched = std::exchange(self->m_room, shown) != shown;
                 emit self->developed();
+                if (retouched)
+                    emit self->retouched();
                 if (self->m_stale)
                     self->develop(false);
             },

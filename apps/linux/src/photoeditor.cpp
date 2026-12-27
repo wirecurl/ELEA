@@ -69,6 +69,7 @@ PhotoEditor::PhotoEditor(QObject *parent)
     , m_state(m_editor->state())
 {
     connect(&m_darkroom, &Darkroom::developed, this, &PhotoEditor::developed);
+    connect(&m_darkroom, &Darkroom::retouched, this, &PhotoEditor::changed);
 }
 
 PhotoLibrary *PhotoEditor::library() const

@@ -12,7 +12,7 @@ use elea_color::{Coverage, Cube, Lut, MaskLayer, Needs, Space};
 use elea_editing::draw::Recipe;
 use elea_editing::{
     CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded,
-    draw, versions,
+    draw, retouch, versions,
 };
 use elea_immich::MediaSize;
 use elea_protocol::{Adjustments, CropArea, Mask, Projection};
@@ -82,7 +82,7 @@ impl Library {
         }
         self.edit(&[key], |edit| {
             let (edit, steps) = editor.result(edit);
-            (edit, EditRequest::Edit { steps, knows_perspective: true, knows_masks: true })
+            (edit, EditRequest::Edit { steps, knows_perspective: true, knows_masks: true, knows_spots: true })
         })
     }
 
@@ -153,7 +153,10 @@ impl Library {
 
     /// The picture to edit a photo on. Blocks; call it from a worker thread.
     pub fn darkroom(&self, key: i64) -> Result<Darkroom> {
-        Ok(Darkroom::new(self.original(key)?))
+        let photo = self.photo_source(key)?;
+        let room = Darkroom::new(self.file_picture(Source::Anywhere, &photo, ImageSize::Full)?);
+        let spots = photo.edits.shown.as_ref().map(Settings::spots).unwrap_or_default();
+        Ok(if spots.is_empty() { room } else { room.retouched(&spots) })
     }
 
     /// The first of some photos that can be edited without the server, as far as pictures go.
@@ -311,6 +314,7 @@ impl Library {
             Picture::File => self.file_picture(source, photo, of)?,
             Picture::Made(settings) => {
                 let mut file = self.file_picture(source, photo, of)?;
+                retouch(&mut file, &settings.spots());
                 let adjustments = settings.adjustments();
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
                 let is_local = !Needs::of(&adjustments, &settings.masks()).nothing();

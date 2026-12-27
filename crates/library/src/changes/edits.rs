@@ -4,7 +4,7 @@
 use elea_editing::{EditorStep, Settings};
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, MASKS_SINCE, MAX_AMOUNT, PERSPECTIVE_SINCE,
-    PhotoEdit, PhotoEditUndo, PhotoTurn, PhotosAdjustment,
+    PhotoEdit, PhotoEditUndo, PhotoTurn, PhotosAdjustment, RETOUCH_SINCE,
 };
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,9 @@ pub(crate) enum EditRequest {
         /// The same for masks.
         #[serde(default)]
         knows_masks: bool,
+        /// The same for spots.
+        #[serde(default)]
+        knows_spots: bool,
     },
     /// Queued by an earlier version, whose editor only turned and cropped.
     Save {
@@ -96,12 +99,14 @@ impl EditChange {
             EditRequest::Paste => return self.pasting(id, &ids()?),
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
-            EditRequest::Edit { steps, knows_perspective, knows_masks } => {
+            EditRequest::Edit { steps, knows_perspective, knows_masks, knows_spots } => {
                 let says_perspective = *knows_perspective && editing >= PERSPECTIVE_SINCE;
                 let says_masks = *knows_masks && editing >= MASKS_SINCE;
+                let says_spots = *knows_spots && editing >= RETOUCH_SINCE;
                 return self.saving(id, steps, |edit| {
                     let edit = if says_perspective { Settings::with_perspective(edit) } else { edit };
-                    if says_masks { Settings::telling_masks(edit) } else { edit }
+                    let edit = if says_masks { Settings::telling_masks(edit) } else { edit };
+                    if says_spots { Settings::telling_spots(edit) } else { edit }
                 });
             }
             EditRequest::Save { steps } => {
@@ -163,12 +168,17 @@ mod tests {
     }
 
     fn saved(steps: Vec<EditorStep>) -> EditRequest {
-        EditRequest::Edit { steps, knows_perspective: true, knows_masks: true }
+        EditRequest::Edit { steps, knows_perspective: true, knows_masks: true, knows_spots: true }
     }
 
-    /// Without a perspective and masks, which it says.
+    /// Without a perspective, masks and spots, which it says.
     fn untilted() -> PhotoEdit {
-        PhotoEdit { perspective: Some(Perspective::default()), masks: Some(Vec::new()), ..PhotoEdit::none() }
+        PhotoEdit {
+            perspective: Some(Perspective::default()),
+            masks: Some(Vec::new()),
+            retouch: Some(Vec::new()),
+            ..PhotoEdit::none()
+        }
     }
 
     fn edit(adjustments: Value, style: Value) -> Option<Settings> {
@@ -211,24 +221,29 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_queued_before_there_were_perspectives_and_masks_does_not_claim_that_there_are_none() {
+    fn an_edit_queued_before_there_were_perspectives_masks_and_spots_does_not_claim_that_there_are_none() {
         let photo = json!({ "id": Uuid::now_v7(), "edit": null });
         let queued =
             json!({ "request": { "edit": "edit", "steps": [{ "edit": null, "preset": null }] }, "photos": [photo] });
         let change = read(&serde_json::from_value(queued).expect("what it queued"));
         assert_eq!((change.edit.perspective, change.steps[0].edit.perspective), (None, None), "the server decides");
         assert_eq!((change.edit.masks, change.steps[0].edit.masks.clone()), (None, None));
+        assert_eq!((change.edit.retouch, change.steps[0].edit.retouch.clone()), (None, None));
     }
 
     #[test]
-    fn only_a_server_that_draws_masks_is_told_of_none() {
+    fn only_a_server_that_draws_masks_and_spots_is_told_of_none() {
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
         let steps = vec![EditorStep { edit: None, preset: None }];
         let change = EditChange { request: saved(steps), photos: vec![photo] };
-        for (editing, told) in [(MASKS_SINCE - 1, Value::Null), (MASKS_SINCE, json!([]))] {
-            let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), editing) else { panic!("an edit as JSON") };
-            let command = &sent["command"];
-            assert_eq!((&command["edit"]["masks"], &command["steps"][0]["edit"]["masks"]), (&told, &told));
+        for (field, since) in [("masks", MASKS_SINCE), ("retouch", RETOUCH_SINCE)] {
+            for (editing, told) in [(since - 1, Value::Null), (since, json!([]))] {
+                let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), editing) else {
+                    panic!("an edit as JSON")
+                };
+                let command = &sent["command"];
+                assert_eq!((&command["edit"][field], &command["steps"][0]["edit"][field]), (&told, &told));
+            }
         }
     }
 

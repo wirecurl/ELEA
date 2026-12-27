@@ -2129,6 +2129,53 @@ fn masks_made_offline_show_as_the_server_draws_them() {
     assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
 }
 
+#[test]
+fn spots_show_offline_as_the_server_draws_them() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    // The upper left quarter shows some of the upper right one in its middle.
+    let spots = serde_json::json!([
+        { "radius": 0.05, "copies": true, "pieces": [{ "points": [[0.25, 0.1875]], "from": [0.5, 0.0] }] }
+    ]);
+    let spots: Vec<crate::RetouchSpot> = serde_json::from_value(spots).expect("spots");
+    let edit = PhotoEdit { retouch: Some(spots.clone()), ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(&server, &anna, asset);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let is_near = |one: [u8; 3], other: [u8; 3]| one.iter().zip(other).all(|(one, other)| one.abs_diff(other) < 8);
+    let (there, _) = quarters(&library, key);
+    assert!(is_near(there[0], there[1]), "{there:?}");
+    let room = library.darkroom(key).expect("the picture to edit");
+    assert_eq!((room.spots(), room.file()), (&spots[..], &library.original(key).expect("the original")));
+    assert_ne!(room.picture(), room.file());
+    server.stop();
+
+    let mut editor = library.editor(key).expect("offline as well");
+    editor.set_amount(Setting::Exposure, 0.5);
+    editor.turn(1);
+    library.save_edit(key, &editor).expect("save");
+    let (here, _) = quarters(&library, key);
+    assert!(is_near(here[1], here[3]) && !is_near(here[1], there[1]), "{here:?}");
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let (again, _) = quarters(&library, key);
+    assert!(here.iter().zip(&again).all(|(one, other)| is_near(*one, *other)), "{here:?} {again:?}");
+    assert_eq!(drawn(&server, &anna, asset).retouch, Some(spots));
+
+    let mut editor = library.editor(key).expect("the editor");
+    editor.reset();
+    editor.turn(1);
+    library.save_edit(key, &editor).expect("save");
+    sent(&library, &events);
+    let none = |edit: PhotoEdit| edit.retouch.is_none_or(|spots| spots.is_empty());
+    assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
+}
+
 /// A look that swaps red and blue.
 const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
 
