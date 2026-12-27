@@ -501,6 +501,65 @@ mod tests {
         assert_eq!(get(&app, &anna, uri).await[1]["stack"]["size"], 2, "of the three");
     }
 
+    /// The list counts all collections at once and has rules of its own for copies and stacks.
+    #[tokio::test]
+    async fn agrees_with_the_timelines_however_copies_and_stacks_meet() {
+        for seed in 1..=3_u64 {
+            let mut state = seed;
+            // Knuth's MMIX generator; its low bits repeat soon.
+            let mut below = move |limit: u64| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (state >> 33) % limit
+            };
+            let app = TestApp::new();
+            let anna = app.sign_up("anna", false).await;
+            let ben = app.sign_up("ben", false).await;
+            shared_with(&app, &anna, &[&ben]).await;
+            let mut personal = Vec::new();
+            let mut shared = Vec::new();
+            for _ in 0..40 {
+                let (by, library, group) = match below(5) {
+                    0 | 1 => (&anna, "personal", &mut personal),
+                    2 => (&ben, "personal", &mut Vec::new()),
+                    3 => (&anna, "shared", &mut shared),
+                    _ => (&ben, "shared", &mut shared),
+                };
+                let file = u32::try_from(below(12)).expect("small");
+                let taken = MAY + i64::try_from(below(6)).expect("small") * DAY;
+                let asset = add(&app, by, library, file, (below(8) > 0).then_some(taken)).await;
+                if below(3) == 0 {
+                    let other = (u64::from(file) + 1 + below(11)) % 12;
+                    add_resource(&app, asset, Uuid::now_v7(), &format!("{other:064x}"), "alternate_photo", true).await;
+                }
+                for kind in ["selfie", "panorama", "screenshot"] {
+                    if below(2) == 0 {
+                        is(&app, asset, kind).await;
+                    }
+                }
+                match below(9) {
+                    0 => set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", asset).await,
+                    1 => {
+                        let trash = "UPDATE assets SET trashed_at = 1, trashed_by = contributor_id WHERE id = ?1";
+                        set(&app, trash, asset).await;
+                    }
+                    2 => set(&app, "UPDATE assets SET kind = 'video' WHERE id = ?1", asset).await,
+                    _ => {}
+                }
+                group.push(asset);
+            }
+            for members in [&personal, &shared].into_iter().flat_map(|group| group.chunks(3).step_by(2)) {
+                stack(&app, members, members[usize::try_from(below(3)).expect("small") % members.len()]).await;
+                app.sql("UPDATE stacks SET burst_id = id", []).await;
+            }
+
+            for session in [&anna, &ben] {
+                for scope in ["all", "personal", "shared"] {
+                    agrees(&app, session, scope).await;
+                }
+            }
+        }
+    }
+
     #[tokio::test]
     async fn taken_by_me_is_neither_from_a_guest_nor_taken_over() {
         let app = TestApp::new();

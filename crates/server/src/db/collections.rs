@@ -2,21 +2,19 @@
 //!
 //! Each is one condition on an asset, so the timeline, the search and smart albums mean the same by it.
 
-use base64ct::{Base64, Encoding};
-use elea_protocol::{Collection, CollectionSummary, TimelineOrder, TimelineScope, TimelineView};
+use elea_protocol::{Collection, CollectionSummary, TimelineScope};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use rusqlite::{Connection, OptionalExtension, named_params};
+use rusqlite::Connection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::assets::optional_time;
 use super::counted::Counted;
-use super::edits;
 use super::sight::Libraries;
-use super::timeline::{Filter, Placing, placing, shown};
-use super::uuid;
+
+mod counting;
 
 const DAY: i64 = 86_400;
 /// How far back what was added or edited last goes.
@@ -148,68 +146,11 @@ pub fn list(
 ) -> rusqlite::Result<Vec<CollectionSummary>> {
     let today = today();
     lists.get(conn, today, (user, scope), || {
-        let libraries = Libraries::of(conn, user, scope)?;
-        let mut summaries = Vec::new();
-        for collection in ALL {
-            summaries.extend(summary(conn, libraries, Members::on(collection, user, today))?);
-        }
-        Ok(summaries)
+        let members = ALL.map(|collection| Members::on(collection, user, today));
+        counting::count(conn, Libraries::of(conn, user, scope)?, &members)
     })
 }
 
 fn today() -> Date {
     Timestamp::now().to_zoned_datetime(TimeZone::UTC).date()
-}
-
-fn summary(conn: &Connection, libraries: Libraries, members: Members) -> rusqlite::Result<Option<CollectionSummary>> {
-    let collection = members.collection;
-    let shown = shown_of(conn, libraries, &Filter::view(TimelineView::Library, None, None, Some(members)))?;
-    Ok(shown.map(|shown| CollectionSummary {
-        collection,
-        asset_count: shown.count,
-        cover_asset_id: shown.cover,
-        cover_thumbhash: shown.thumbhash,
-    }))
-}
-
-/// What a view of the libraries shows in short.
-pub(super) struct Shown {
-    pub count: u32,
-    /// The asset placed last.
-    pub cover: Uuid,
-    pub thumbhash: Option<String>,
-}
-
-/// What the view shows in short, if anything.
-pub(super) fn shown_of(conn: &Connection, libraries: Libraries, filter: &Filter) -> rusqlite::Result<Option<Shown>> {
-    conn.query_row(
-        &summary_sql(filter),
-        named_params! {
-            ":personal": libraries.personal(),
-            ":shared": libraries.shared(),
-            ":place": filter.place,
-            ":people": filter.people()?,
-        },
-        |row| {
-            Ok(Shown {
-                count: row.get(0)?,
-                cover: uuid(row, 1)?,
-                thumbhash: row.get::<_, Option<Vec<u8>>>(2)?.map(|bytes| Base64::encode_string(&bytes)),
-            })
-        },
-    )
-    .optional()
-}
-
-pub(super) fn summary_sql(filter: &Filter) -> String {
-    let Placing { time: placed, newest_first, index } = placing(filter, TimelineOrder::Captured);
-    // What max() finds beside the time is any of those of that time.
-    format!(
-        "SELECT s.count, a.id, {thumbhash} FROM ( \
-           SELECT count(*) AS count, max({placed}) AS newest FROM assets a {index} WHERE {shown}) AS s \
-         JOIN assets a {index} ON {placed} = s.newest WHERE {shown} \
-         ORDER BY {newest_first} LIMIT 1",
-        shown = shown(filter),
-        thumbhash = edits::shown!("thumbhash"),
-    )
 }
