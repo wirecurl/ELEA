@@ -45,7 +45,7 @@ fn so_far(
                    AND j.state != 'failed'))",
             seen = seen_in("a"),
         ),
-        named_params! { ":model": model, ":personal": libraries.personal(), ":shared": libraries.shared() },
+        named_params! { ":model": model, ":personal": libraries.personal(), ":shared": libraries.shared(), ":viewer": libraries.viewer() },
         |row| Ok(ReadSoFar { read: unsigned(0, row.get(0)?)?, total: unsigned(1, row.get(1)?)? }),
     )
 }

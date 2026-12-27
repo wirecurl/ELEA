@@ -423,6 +423,7 @@ fn duplicate(
 ) -> rusqlite::Result<Option<GuestDuplicate>> {
     if let Some(sha256) = sha256
         && let Some(asset) = super::resources::asset_with_blob(conn, user, sha256)?
+        && super::assets::is_visible(conn, user, asset)?
     {
         return Ok(Some(GuestDuplicate { asset_id: asset, exact: true, trashed: is_trashed(conn, asset)? }));
     }

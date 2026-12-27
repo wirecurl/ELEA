@@ -471,6 +471,45 @@ async fn the_shared_library_and_its_members_are_as_they_were() {
 }
 
 #[tokio::test]
+async fn what_somebody_hid_then_or_hides_now_is_hidden() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let mut camera = Camera::new();
+    let picture = camera.shoot();
+    let hidden_then = app.upload(&ben, "photo", &camera.shoot()).await;
+    let hidden_since = app.upload(&ben, "photo", &camera.shoot()).await;
+    let deleted = app.upload(&ben, "photo", &picture).await;
+    let shared = app.upload(&anna, "photo", &camera.shoot()).await;
+    move_to(&app, &anna, &[shared], "shared").await;
+    let hide = async |assets: &[Uuid]| {
+        let id = Uuid::now_v7();
+        let hiding = json!({ "type": "hide", "assetIds": assets });
+        assert_eq!(command_with(&app, &ben, id, &hiding).await.status, StatusCode::OK);
+        id
+    };
+    let hiding = hide(&[hidden_then]).await;
+    let before = snapshot(&app).await;
+    let undo = json!({ "type": "undoHide", "commandId": hiding });
+    assert_eq!(command(&app, &ben, &undo).await.status, StatusCode::OK);
+    // Going back leaves out what was sent again, as the photo deleted since is back.
+    delete_for_good(&app, &ben, &[deleted]).await;
+    let sent_again = app.upload(&ben, "photo", &picture).await;
+    let arrived = app.upload(&ben, "photo", &camera.shoot()).await;
+    let seen = app.upload(&ben, "photo", &camera.shoot()).await;
+    hide(&[hidden_since, sent_again, arrived, shared]).await;
+
+    go_back(&app, &anna, &before).await;
+
+    for asset in [hidden_then, hidden_since, deleted, arrived, shared] {
+        assert!(!sees(&app, &ben, asset).await);
+    }
+    assert_eq!(app.query_i64("SELECT count(*) FROM hidden_assets", []).await, 5);
+    assert!(sees(&app, &ben, seen).await && sees(&app, &anna, shared).await);
+}
+
+#[tokio::test]
 async fn a_shared_library_founded_since_is_gone_and_its_members_are_named_as_they_are_called_now() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1586,6 +1625,7 @@ async fn every_table_is_decided_about() {
         "face_rejections",
         "face_scans",
         "faces",
+        "hidden_assets",
         "immich_album_assets",
         "immich_albums",
         "immich_applied",
@@ -1629,6 +1669,7 @@ async fn every_table_is_decided_about() {
         "guest_batches",
         "guest_files",
         "guest_notices",
+        "hidden_keys",
         "immich_sources",
         "import_albums",
         "import_entries",
@@ -1669,6 +1710,7 @@ async fn every_table_is_decided_about() {
         "person_departures",
         "replaced_album_entries",
         "stack_deletions",
+        "unhidden_assets",
     ];
     let app = TestApp::new();
     let tables: Vec<String> = app

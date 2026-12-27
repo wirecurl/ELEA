@@ -114,7 +114,7 @@ pub fn keywords(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite
         seen = seen_in("a"),
     ))?;
     statement
-        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, |row| {
+        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":viewer": libraries.viewer() }, |row| {
             Ok(KeywordSummary { name: row.get(0)?, asset_count: row.get(1)? })
         })?
         .collect()

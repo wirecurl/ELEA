@@ -86,6 +86,7 @@ pub fn add_member(conn: &Connection, library: Uuid, user: Uuid, now: i64) -> rus
         "INSERT INTO library_members (library_id, user_id, created_at, seq) VALUES (?1, ?2, ?3, ?4)",
         (library.to_string(), user.to_string(), now, next_seq(conn)?),
     )?;
+    super::hidden::settle_user(conn, user)?;
     touch(conn, library)
 }
 

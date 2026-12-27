@@ -109,6 +109,7 @@ const messages = new Map<string, () => string>([
   ['too_many_presets', m.error_too_many_presets],
   ['lut_not_found', m.error_lut_not_found],
   ['photo_edit_not_found', m.error_photo_edit_not_found],
+  ['hiding_not_found', m.error_hiding_not_found],
   ['delete_forbidden', m.error_delete_forbidden],
   ['asset_not_trashed', m.error_asset_not_trashed],
   ['invalid_album_name', m.error_invalid_album_name],

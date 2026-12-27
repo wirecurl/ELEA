@@ -450,6 +450,16 @@ mod tests {
         }
     }
 
+    /// Has `session` hide one asset alone. The command would take its copies and the rest of its stack along.
+    async fn mark_hidden(app: &TestApp, session: &Session, asset: Uuid) {
+        app.sql(
+            "INSERT INTO hidden_assets (user_id, asset_id, command_id, hidden_at, seq) VALUES (?1, ?2, 'c', 0, 1)",
+            [session.id.clone(), asset.to_string()],
+        )
+        .await;
+        app.sql("UPDATE sequence SET value = value + 1", []).await;
+    }
+
     #[tokio::test]
     async fn the_archive_and_the_trash_stay_out() {
         let app = TestApp::new();
@@ -557,6 +567,41 @@ mod tests {
                     agrees(&app, session, scope).await;
                 }
             }
+            for asset in personal.into_iter().chain(shared) {
+                for session in [&anna, &ben] {
+                    if below(4) == 0 {
+                        mark_hidden(&app, session, asset).await;
+                    }
+                }
+            }
+            for session in [&anna, &ben] {
+                for scope in ["all", "personal", "shared"] {
+                    agrees(&app, session, scope).await;
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_shared_photo_somebody_hides_leaves_their_own_copy_in_the_collections() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let own = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let shared = add(&app, &ben, "shared", 1, Some(MAY)).await;
+        for asset in [own, shared] {
+            is(&app, asset, "selfie").await;
+        }
+        assert_eq!(holds(&app, &anna, "all", "selfies").await, [shared]);
+
+        mark_hidden(&app, &anna, shared).await;
+
+        assert_eq!(holds(&app, &anna, "all", "selfies").await, [own]);
+        assert_eq!(holds(&app, &anna, "shared", "selfies").await, Vec::<Uuid>::new());
+        assert_eq!(holds(&app, &ben, "all", "selfies").await, [shared]);
+        for session in [&anna, &ben] {
+            agrees(&app, session, "all").await;
         }
     }
 

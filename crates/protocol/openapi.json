@@ -5878,7 +5878,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -18711,6 +18711,52 @@
           {
             "allOf": [
               {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Hide assets from the user, in the shared library too, where the others go on seeing them. The rest of a stack\nand what has the same file is hidden with them, and what joins them later. For the user they are as if they did\nnot exist. Albums the user added them to show them only to those who see them in a library of their own."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "hide"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Hide assets from the user, in the shared library too, where the others go on seeing them. The rest of a stack\nand what has the same file is hidden with them, and what joins them later. For the user they are as if they did\nnot exist. Albums the user added them to show them only to those who see them in a library of their own."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/HidingUndo",
+                "description": "Take back a `hide` of the user's within five minutes."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "undoHide"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Take back a `hide` of the user's within five minutes."
+          },
+          {
+            "allOf": [
+              {
                 "$ref": "#/components/schemas/AlbumName",
                 "description": "Create an album of the user's under an id the client made (a UUIDv7)."
               },
@@ -21921,6 +21967,20 @@
             "type": "string"
           }
         }
+      },
+      "HidingUndo": {
+        "type": "object",
+        "required": [
+          "commandId"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The `hide` to take back."
+          }
+        },
+        "additionalProperties": false
       },
       "ImmichImport": {
         "type": "object",

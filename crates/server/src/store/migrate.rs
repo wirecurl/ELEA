@@ -76,6 +76,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0045_labels"),
     migration!("0046_trips"),
     migration!("0047_assets_taken"),
+    migration!("0048_hidden"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -681,6 +682,39 @@ mod tests {
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("downgraded once every account has a password");
         let kept: String = conn.query_row("SELECT username FROM users", [], |row| row.get(0)).expect("the account");
         assert_eq!(kept, "anna");
+    }
+
+    #[test]
+    fn a_downgrade_refuses_while_photos_are_hidden_and_says_why() {
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_hidden")).expect("listed") + 1;
+        let mut conn = database_at(after);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2); \
+             INSERT INTO library_members (library_id, user_id, created_at, seq) VALUES ('l', 'u', 0, 1); \
+             INSERT INTO libraries (id, kind, name, created_at, seq) VALUES ('left', 'shared', 'Home', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('b', 'left', 'u', 'image', 1, 0, 2); \
+             INSERT INTO hidden_assets (user_id, asset_id, command_id, hidden_at, seq) \
+               VALUES ('u', 'a', 'c', 0, 3), ('u', 'b', 'c', 0, 3);",
+        )
+        .expect("a hidden photo");
+
+        let refused = migrate_to(&mut conn, MIGRATIONS, after - 1).expect_err("refused");
+
+        assert!(refused.to_string().contains("some users have hidden photos; each must unhide theirs"), "{refused}");
+        assert_eq!(version(&conn).expect("version"), after);
+        conn.execute("DELETE FROM hidden_assets WHERE asset_id = 'a'", []).expect("shown again");
+        migrate_to(&mut conn, MIGRATIONS, after - 1)
+            .expect("downgraded, for what is in a library they left cannot be shown");
+        assert_eq!(
+            conn.query_row("SELECT archived FROM assets", [], |row| row.get(0)),
+            Ok(0),
+            "the photo is as before"
+        );
     }
 
     #[test]

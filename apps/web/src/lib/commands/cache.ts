@@ -139,6 +139,9 @@ function affected(command: Command): QueryKey[] {
         ['notices'],
         ...command.assetIds.map((id) => ['assets', id]),
       ]
+    case 'hide':
+    case 'undoHide':
+      return [...PICTURES, ['people'], ['trash'], ['notices'], ['assets']]
     case 'mergeDuplicates':
       return [
         ['timeline'],

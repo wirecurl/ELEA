@@ -36,12 +36,16 @@ pub fn set_hidden(conn: &Connection, person: Uuid, hidden: bool) -> rusqlite::Re
     suggestions_changed(conn, person)
 }
 
-/// Shows the person by `face`, which must be one of theirs, else `face_not_found`.
-pub fn set_cover(conn: &Connection, person: Uuid, face: Uuid, now: i64) -> Result<(), Error> {
+/// `user` shows the person by `face`, which must be one of theirs in a photo the user sees, else `face_not_found`.
+pub fn set_cover(conn: &Connection, user: Uuid, person: Uuid, face: Uuid, now: i64) -> Result<(), Error> {
     let changed = conn.execute(
-        "UPDATE people SET chosen_cover_face_id = ?2 \
-         WHERE id = ?1 AND EXISTS (SELECT 1 FROM faces WHERE id = ?2 AND person_id = ?1)",
-        (person.to_string(), face.to_string()),
+        concat!(
+            "UPDATE people SET chosen_cover_face_id = ?2 \
+             WHERE id = ?1 AND EXISTS (SELECT 1 FROM faces f JOIN assets a ON a.id = f.asset_id ",
+            join_seen_by!("a", "?3"),
+            " WHERE f.id = ?2 AND f.person_id = ?1)",
+        ),
+        (person.to_string(), face.to_string(), user.to_string()),
     )?;
     if changed == 0 {
         return Err(Error::not_found("face_not_found"));
@@ -78,7 +82,7 @@ fn find(conn: &Connection, user: Uuid, faces: &FaceSelection) -> Result<(Vec<Uui
         FaceSelection::Ids(FaceIds { face_ids }) => find_ids(conn, user, face_ids),
         FaceSelection::Photos(PersonPhotos { person_id, asset_ids }) => {
             let library = library_of(conn, user, *person_id)?;
-            Ok((in_photos(conn, *person_id, asset_ids)?, library))
+            Ok((in_photos(conn, user, *person_id, asset_ids)?, library))
         }
     }
 }
@@ -102,15 +106,19 @@ pub(super) fn find_ids(conn: &Connection, user: Uuid, faces: &[Uuid]) -> Result<
     Ok((faces.to_vec(), library.ok_or_else(no_faces)?))
 }
 
-/// The faces of `person` in `assets` and in the rest of their stacks.
-fn in_photos(conn: &Connection, person: Uuid, assets: &[Uuid]) -> Result<Vec<Uuid>, Error> {
-    let mut statement = conn.prepare(
-        "SELECT f.id FROM assets a JOIN faces f ON f.asset_id = a.id AND f.person_id = ?2 \
+/// The faces of `person` in those of `assets` that `user` sees and in the rest of their stacks.
+fn in_photos(conn: &Connection, user: Uuid, person: Uuid, assets: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+    let mut statement = conn.prepare(concat!(
+        "SELECT f.id FROM assets a ",
+        join_seen_by!("a", "?3"),
+        " JOIN faces f ON f.asset_id = a.id AND f.person_id = ?2 \
          WHERE a.id = ?1 OR a.stack_id = (SELECT stack_id FROM assets WHERE id = ?1)",
-    )?;
+    ))?;
     let mut faces = BTreeSet::new();
     for asset in assets {
-        for face in statement.query_map((asset.to_string(), person.to_string()), |row| uuid(row, 0))? {
+        for face in
+            statement.query_map((asset.to_string(), person.to_string(), user.to_string()), |row| uuid(row, 0))?
+        {
             faces.insert(face?);
         }
     }

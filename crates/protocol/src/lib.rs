@@ -3188,6 +3188,12 @@ pub enum Command {
     /// Delete assets in the trash for good, with their files unless another asset shares them. In the shared
     /// library only the contributor may.
     DeletePermanently(AssetSelection),
+    /// Hide assets from the user, in the shared library too, where the others go on seeing them. The rest of a stack
+    /// and what has the same file is hidden with them, and what joins them later. For the user they are as if they did
+    /// not exist. Albums the user added them to show them only to those who see them in a library of their own.
+    Hide(AssetSelection),
+    /// Take back a `hide` of the user's within five minutes.
+    UndoHide(HidingUndo),
     /// Create an album of the user's under an id the client made (a UUIDv7).
     CreateAlbum(AlbumName),
     /// Create a smart album of the user's under an id the client made (a UUIDv7).
@@ -3441,6 +3447,13 @@ pub struct PeopleEdit {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AssetSelection {
     pub asset_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HidingUndo {
+    /// The `hide` to take back.
+    pub command_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

@@ -162,6 +162,7 @@ pub fn refresh(conn: &Connection, asset: Uuid) -> rusqlite::Result<Refreshed> {
         )?;
     }
     measure(conn, asset)?;
+    super::hidden::settle(conn, asset)?;
     let new_burst = conn.query_row("SELECT burst_id FROM assets WHERE id = ?1", [&id], |row| row.get(0))?;
     Ok(Refreshed { library, old_burst, new_burst, visible: primary.is_some() })
 }
@@ -354,6 +355,7 @@ pub fn move_into(conn: &Connection, assets: &[Uuid], library: Uuid, now: i64) ->
             (asset.to_string(), from.to_string(), seq, now),
         )?;
         super::faces::moved(conn, *asset, library, now)?;
+        super::hidden::settle(conn, *asset)?;
         if let Some(burst) = burst {
             bursts.insert((from, burst.clone()));
             bursts.insert((library, burst));
@@ -408,6 +410,7 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
     super::edits::copy(conn, asset, copy)?;
     super::traits::copy(conn, asset, copy)?;
     super::labels::copy(conn, asset, copy)?;
+    super::hidden::settle(conn, copy)?;
     Ok(copy)
 }
 

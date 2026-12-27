@@ -106,6 +106,7 @@ fn taken(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":viewer": libraries.viewer(),
                 ":place": filter.place,
                 ":people": filter.people()?,
                 ":from": from,

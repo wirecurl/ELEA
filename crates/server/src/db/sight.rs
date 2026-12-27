@@ -1,7 +1,7 @@
-//! What a user sees: the assets of the libraries they belong to. A statement that shows an asset to somebody, counts it or
-//! tells anything of it takes the condition from here, and only the code that changes memberships names them itself. The
-//! other way to an asset, a shared album, is decided in [`super::album_access`], which asks here what the one who added
-//! it sees.
+//! What a user sees: the assets of the libraries they belong to, without those they hid from themselves. A statement
+//! that shows an asset to somebody, counts it or tells anything of it takes the condition from here, and only the code
+//! that changes memberships names them itself. The other way to an asset, a shared album, is decided in
+//! [`super::album_access`], which asks here what the one who added it sees.
 //!
 //! [`in_library_of!`] is for the rest: what belongs to a library as a person or a tombstone does, and whether the server
 //! holds a file for somebody already.
@@ -12,11 +12,26 @@ use uuid::Uuid;
 
 use super::uuid;
 
+/// Whether `$user` hid the asset with the id `$id`.
+macro_rules! hidden_by {
+    ($id:expr, $user:expr) => {
+        concat!("EXISTS (SELECT 1 FROM hidden_assets h WHERE h.user_id = ", $user, " AND h.asset_id = ", $id, ")")
+    };
+}
+pub(super) use hidden_by;
+
 /// Joins to a statement's asset `$asset` the membership `m` through which `$user` sees it, and so leaves out what they do
 /// not see.
 macro_rules! join_seen_by {
     ($asset:literal, $user:literal) => {
-        concat!("JOIN library_members m ON m.library_id = ", $asset, ".library_id AND m.user_id = ", $user)
+        concat!(
+            "JOIN library_members m ON m.library_id = ",
+            $asset,
+            ".library_id AND m.user_id = ",
+            $user,
+            " AND NOT ",
+            $crate::db::sight::hidden_by!(concat!($asset, ".id"), $user)
+        )
     };
 }
 pub(super) use join_seen_by;
@@ -25,10 +40,12 @@ pub(super) use join_seen_by;
 macro_rules! seen_by {
     ($asset:literal, $user:literal) => {
         concat!(
-            "EXISTS (SELECT 1 FROM library_members m WHERE m.library_id = ",
+            "(EXISTS (SELECT 1 FROM library_members m WHERE m.library_id = ",
             $asset,
             ".library_id AND m.user_id = ",
             $user,
+            ") AND NOT ",
+            $crate::db::sight::hidden_by!(concat!($asset, ".id"), $user),
             ")"
         )
     };
@@ -40,12 +57,14 @@ pub(super) use seen_by;
 macro_rules! seen_by_enabled {
     ($asset:literal, $user:literal) => {
         concat!(
-            "(",
+            "((",
             $user,
             ", ",
             $asset,
             ".library_id) IN (SELECT v.id, m.library_id FROM users v \
-               JOIN library_members m ON m.user_id = v.id WHERE v.disabled_at IS NULL)"
+               JOIN library_members m ON m.user_id = v.id WHERE v.disabled_at IS NULL) AND NOT ",
+            $crate::db::sight::hidden_by!(concat!($asset, ".id"), $user),
+            ")"
         )
     };
 }
@@ -66,9 +85,11 @@ pub(super) fn memberships(conn: &Connection, user: &str) -> rusqlite::Result<Vec
     statement.query_map([user], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
 }
 
-/// The libraries of a user in a scope; `None` where the scope leaves one out or the user has none.
+/// The libraries of a user in a scope, with whose eyes they are looked at; `None` where the scope leaves one out or the
+/// user has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Libraries {
+    viewer: Uuid,
     personal: Option<Uuid>,
     shared: Option<Uuid>,
 }
@@ -84,14 +105,19 @@ impl Libraries {
             )
             .optional()?;
         Ok(match scope {
-            TimelineScope::All => Self { personal: Some(personal), shared },
-            TimelineScope::Personal => Self { personal: Some(personal), shared: None },
-            TimelineScope::Shared => Self { personal: None, shared },
+            TimelineScope::All => Self { viewer: user, personal: Some(personal), shared },
+            TimelineScope::Personal => Self { viewer: user, personal: Some(personal), shared: None },
+            TimelineScope::Shared => Self { viewer: user, personal: None, shared },
         })
     }
 
     pub fn ids(self) -> Vec<Uuid> {
         self.personal.into_iter().chain(self.shared).collect()
+    }
+
+    /// `:viewer` of [`seen_in`].
+    pub(super) fn viewer(self) -> String {
+        self.viewer.to_string()
     }
 
     /// `:personal` of [`seen_in`].
@@ -105,11 +131,18 @@ impl Libraries {
     }
 }
 
-/// Whether the user of some [`Libraries`] sees asset `x` in them. Takes `:personal` and `:shared`. Give an asset that
-/// is looked up from another row as `+x`: a column behind a plus chooses no index, or SQLite would go through the whole
-/// libraries instead.
+/// Whether the user of some [`Libraries`] sees asset `x` in them. Takes `:personal`, `:shared` and `:viewer`. Give an
+/// asset that is looked up from another row as `+x`: a column behind a plus chooses no index, or SQLite would go
+/// through the whole libraries instead.
 pub(super) fn seen_in(x: &str) -> String {
-    format!("{x}.library_id IN (:personal, :shared)")
+    // A statement run without `:viewer` has NULL there, and shows nothing rather than everything.
+    format!("{x}.library_id IN (:personal, :shared) AND :viewer IS NOT NULL AND {}", not_hidden(x))
+}
+
+/// Whether the user of some [`Libraries`] does not hide asset `x`. Takes `:viewer`. It says nothing of the library, as
+/// is right only where that is asked for beside it.
+pub(super) fn not_hidden(x: &str) -> String {
+    format!("{x}.id NOT IN (SELECT asset_id FROM hidden_assets WHERE user_id = :viewer)")
 }
 
 #[cfg(test)]

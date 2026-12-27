@@ -1,7 +1,8 @@
-//! Notices that tell a contributor when other members put assets they contributed to the shared library in the
-//! trash. Such assets join the contributor's notice that is not seen yet, or start one, so the user is told once
-//! however many arrive. Restoring an asset takes it out of its notice, and a notice left empty goes; purging one keeps
-//! its entry without the asset. A change to a user's notices stores its sequence number on the user.
+//! Notices that tell a contributor when other members put assets they contributed to the shared library in the trash.
+//! Such assets join the contributor's notice that is not seen yet, or start one, so the user is told once however many
+//! arrive. Restoring an asset takes it out of its notice, and a notice left empty goes; purging one keeps its entry
+//! without the asset. What the user hid from themselves counts nowhere: a notice about nothing else is as if it were
+//! not there. A change to a user's notices stores its sequence number on the user.
 
 use std::collections::BTreeMap;
 
@@ -10,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, ToSql};
 use uuid::Uuid;
 
 use super::assets::{SUMMARY, complete, optional_time, summary};
-use super::sight::{in_library_of, join_seen_by};
+use super::sight::{hidden_by, in_library_of, join_seen_by};
 use super::{next_seq, time, uuid};
 use crate::error::Error;
 
@@ -96,8 +97,17 @@ pub fn restored(conn: &Connection, assets: &[Uuid], seq: i64) -> rusqlite::Resul
     Ok(())
 }
 
-/// Keeps `asset`'s entry in its notice without the asset, which is purged.
+/// Keeps `asset`'s entry in its notice without the asset, which is purged, unless the user hid it.
 pub fn purged(conn: &Connection, asset: Uuid, seq: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        concat!(
+            "DELETE FROM trash_notice_assets AS t WHERE asset_id = ?1 \
+               AND EXISTS (SELECT 1 FROM trash_notices n WHERE n.id = t.notice_id AND ",
+            hidden_by!("t.asset_id", "n.user_id"),
+            ")",
+        ),
+        [asset.to_string()],
+    )?;
     conn.execute(
         "UPDATE users SET notices_seq = ?1 WHERE id IN (SELECT n.user_id FROM trash_notices n \
            JOIN trash_notice_assets t ON t.notice_id = n.id WHERE t.asset_id = ?2)",
@@ -132,8 +142,17 @@ fn delete_where(conn: &Connection, condition: &str, params: &[&dyn ToSql]) -> ru
     Ok(())
 }
 
-/// Notices whose user is a member of their library.
-const OWN: &str = concat!("trash_notices n ", in_library_of!("n.library_id", "n.user_id"));
+/// Whether the user of notice `n` is told of its entry `t`: not of an asset they hid.
+const TOLD: &str = concat!("(t.asset_id IS NULL OR NOT ", hidden_by!("t.asset_id", "n.user_id"), ")");
+
+/// Notices about something they tell their users, who are members of the library.
+const OWN: &str = concat!(
+    "trash_notices n ",
+    in_library_of!("n.library_id", "n.user_id"),
+    " AND EXISTS (SELECT 1 FROM trash_notice_assets t WHERE t.notice_id = n.id AND (t.asset_id IS NULL OR NOT ",
+    hidden_by!("t.asset_id", "n.user_id"),
+    "))"
+);
 
 /// Up to `limit` of `user`'s notices after skipping `offset`, the latest first, with how many are not seen.
 pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite::Result<NoticePage> {
@@ -147,7 +166,7 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
     )?;
     let mut statement = tx.prepare(&format!(
         "SELECT n.id, n.updated_at, n.seen_at, \
-           (SELECT count(*) FROM trash_notice_assets t WHERE t.notice_id = n.id), \
+           (SELECT count(*) FROM trash_notice_assets t WHERE t.notice_id = n.id AND {TOLD}), \
            (SELECT count(*) FROM trash_notice_assets t WHERE t.notice_id = n.id AND t.asset_id IS NULL) \
          FROM {OWN} WHERE n.user_id = ?1 ORDER BY n.updated_at DESC, n.id DESC LIMIT ?2 OFFSET ?3"
     ))?;
@@ -167,10 +186,11 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let has_more = notices.len() > usize::from(limit);
     notices.truncate(usize::from(limit));
-    let mut trashers = tx.prepare(
-        "SELECT u.id, u.name FROM trash_notice_assets t JOIN users u ON u.id = t.trashed_by WHERE t.notice_id = ?1 \
+    let mut trashers = tx.prepare(&format!(
+        "SELECT u.id, u.name FROM trash_notices n JOIN trash_notice_assets t ON t.notice_id = n.id \
+         JOIN users u ON u.id = t.trashed_by WHERE n.id = ?1 AND {TOLD} \
          GROUP BY u.id ORDER BY max(t.trashed_at) DESC, u.name",
-    )?;
+    ))?;
     // Assets the user no longer sees stay out, as everywhere.
     let visible = concat!(
         "trash_notice_assets t JOIN assets a ON a.id = t.asset_id AND a.primary_resource_id IS NOT NULL ",

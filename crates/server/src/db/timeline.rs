@@ -21,7 +21,7 @@ use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
 use super::collections::{Members, Order};
-use super::sight::{Libraries, seen_in};
+use super::sight::{Libraries, not_hidden, seen_in};
 use super::trips::Span;
 use super::{edits, unsigned, uuid};
 
@@ -114,8 +114,9 @@ fn eligible(x: &str, view: &impl View) -> String {
            SELECT 1 FROM resources p CROSS JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
            CROSS JOIN assets s ON s.id = r.asset_id \
            WHERE p.id = {x}.primary_resource_id AND s.library_id IS :shared AND s.primary_resource_id IS NOT NULL \
-             AND s.trashed_at IS NULL AND {s_view}))",
+             AND s.trashed_at IS NULL AND {not_hidden} AND {s_view}))",
         seen = seen_in(x),
+        not_hidden = not_hidden("s"),
         x_view = view.takes_in(x),
         s_view = view.takes_in("+s"),
     )
@@ -183,6 +184,7 @@ pub fn buckets(
     let mut rows = statement.query(named_params! {
         ":personal": libraries.personal(),
         ":shared": libraries.shared(),
+        ":viewer": libraries.viewer(),
         ":place": filter.place,
         ":people": filter.people()?,
     })?;
@@ -294,6 +296,7 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":viewer": libraries.viewer(),
                 ":people": everywhere.people()?,
             },
             |row| {
@@ -345,6 +348,7 @@ pub fn month(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":viewer": libraries.viewer(),
                 ":place": filter.place,
                 ":people": filter.people()?,
                 ":from": from,
@@ -398,6 +402,7 @@ pub fn position(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":viewer": libraries.viewer(),
                 ":place": filter.place,
                 ":people": filter.people()?,
                 ":asset": asset.to_string(),
@@ -416,6 +421,7 @@ pub fn position(
     let mut rows = statement.query(named_params! {
         ":personal": libraries.personal(),
         ":shared": libraries.shared(),
+        ":viewer": libraries.viewer(),
         ":place": filter.place,
         ":people": filter.people()?,
         ":from": from,
@@ -457,6 +463,7 @@ pub fn stack(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":viewer": libraries.viewer(),
                 ":place": filter.place,
                 ":people": filter.people()?,
                 ":stack": stack.to_string(),
@@ -552,6 +559,7 @@ fn narrowed(
             named_params! {
                 ":personal": libraries.personal(),
                 ":shared": libraries.shared(),
+                ":viewer": libraries.viewer(),
                 ":place": filter.place,
                 ":people": filter.people()?,
                 ":given": source.given,

@@ -628,25 +628,35 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
     Ok((groups, has_more))
 }
 
-/// `user` dismisses an open group they see, so its assets are not suggested together again; a dismissed one stays.
+/// Whether a group with these members is one to show: with at least two, for a personal copy with the personal asset
+/// and one of the shared library.
+fn is_shown(kind: GroupKind, members: &[Member]) -> bool {
+    match kind {
+        GroupKind::Similar => members.len() >= 2,
+        GroupKind::PersonalCopy => members.iter().any(|m| m.shared) && members.iter().any(|m| !m.shared),
+    }
+}
+
+/// `user` dismisses an open group they are shown, so its assets are not suggested together again; a dismissed one
+/// stays.
 pub fn dismiss(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), Error> {
     let found = conn
         .query_row(
             concat!(
-                "SELECT g.status FROM duplicate_groups g ",
+                "SELECT g.status, g.kind FROM duplicate_groups g ",
                 in_library_of!("g.library_id", "?1"),
                 " WHERE g.id = ?2",
             ),
             (user.to_string(), id.to_string()),
-            |row| row.get::<_, String>(0),
+            |row| Ok((row.get::<_, String>(0)?, GroupKind::of(row, 1)?)),
         )
         .optional()?;
-    match found.as_deref() {
-        Some("open") => {
+    match found {
+        Some((status, kind)) if status == "open" && is_shown(kind, &members(conn, user, id)?.0) => {
             resolve(conn, user, id, "dismissed", now)?;
             Ok(())
         }
-        Some("dismissed") => Ok(()),
+        Some((status, _)) if status == "dismissed" => Ok(()),
         _ => Err(Error::not_found("duplicate_group_not_found")),
     }
 }
@@ -669,11 +679,7 @@ pub fn merge(conn: &Connection, by: &Author, merge: &DuplicateMerge) -> Result<O
         .optional()?
         .ok_or_else(not_found)?;
     let (members, _) = members(conn, user, merge.group_id)?;
-    let shown = match kind {
-        GroupKind::Similar => members.len() >= 2,
-        GroupKind::PersonalCopy => members.iter().any(|m| m.shared) && members.iter().any(|m| !m.shared),
-    };
-    if !shown {
+    if !is_shown(kind, &members) {
         return Err(not_found());
     }
     let reviewed: BTreeSet<Uuid> = merge.asset_ids.iter().copied().collect();

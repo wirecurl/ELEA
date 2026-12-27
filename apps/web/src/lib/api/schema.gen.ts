@@ -3707,6 +3707,12 @@ export interface components {
         }) | (components["schemas"]["AssetSelection"] & {
             /** @enum {string} */
             type: "deletePermanently";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "hide";
+        }) | (components["schemas"]["HidingUndo"] & {
+            /** @enum {string} */
+            type: "undoHide";
         }) | (components["schemas"]["AlbumName"] & {
             /** @enum {string} */
             type: "createAlbum";
@@ -4716,6 +4722,13 @@ export interface components {
         Health: {
             status: string;
             version: string;
+        };
+        HidingUndo: {
+            /**
+             * Format: uuid
+             * @description The `hide` to take back.
+             */
+            commandId: string;
         };
         /** @description Where the import of a source stands, and how its last run went. */
         ImmichImport: {
@@ -7378,6 +7391,7 @@ export type GuestFileState = components['schemas']['GuestFileState'];
 export type GuestFilesTaken = components['schemas']['GuestFilesTaken'];
 export type GuestNotice = components['schemas']['GuestNotice'];
 export type Health = components['schemas']['Health'];
+export type HidingUndo = components['schemas']['HidingUndo'];
 export type ImmichImport = components['schemas']['ImmichImport'];
 export type ImmichImportState = components['schemas']['ImmichImportState'];
 export type ImmichSource = components['schemas']['ImmichSource'];
@@ -12050,7 +12064,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;

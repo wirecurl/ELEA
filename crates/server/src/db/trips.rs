@@ -257,6 +257,7 @@ fn cover(conn: &Connection, libraries: Libraries, span: &Span) -> rusqlite::Resu
                     ":time": time,
                     ":personal": libraries.personal(),
                     ":shared": libraries.shared(),
+                    ":viewer": libraries.viewer(),
                     ":place": None::<u32>,
                     ":people": None::<String>,
                 },
@@ -300,8 +301,11 @@ fn part_seen(
     places: &mut Vec<(u32, Place)>,
 ) -> rusqlite::Result<Option<Part>> {
     let mut statement = conn.prepare(&part_sql(part))?;
-    let mut rows =
-        statement.query(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() })?;
+    let mut rows = statement.query(named_params! {
+        ":personal": libraries.personal(),
+        ":shared": libraries.shared(),
+        ":viewer": libraries.viewer(),
+    })?;
     let mut seen: Option<Part> = None;
     while let Some(row) = rows.next()? {
         let (from, to) = (row.get(1)?, row.get(2)?);

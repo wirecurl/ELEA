@@ -3,7 +3,8 @@
 //! here alone: nothing else in the server takes an album for a reason to show an asset to a user.
 //!
 //! An entry shows while whoever added it still belongs to the album, is enabled and sees the asset in one of their own
-//! libraries, and to a user who sees the asset in theirs in any case. Assets in the trash never show.
+//! libraries, and to a user who sees the asset in theirs in any case. Assets in the trash never show, nor do those the
+//! user hid from themselves, whoever vouches for them.
 //!
 //! A smart album has no entries: it shows everybody what its criteria match with the eyes of its owner, who alone
 //! vouches for it.
@@ -18,12 +19,15 @@ use uuid::Uuid;
 use super::album_rules::{self, Params, Selection};
 use super::assets::{LIVE_PHOTO, asset_kind, capture, optional_unsigned};
 use super::edits::shown;
-use super::sight::{seen_by, seen_by_enabled};
+use super::sight::{hidden_by, seen_by, seen_by_enabled};
 use super::{albums, unknown, uuid};
 use crate::error::Error;
 
 /// Whether user `?1` sees asset `a` in one of their own libraries.
 pub(super) const IN_LIBRARY: &str = seen_by!("a", "?1");
+
+/// Whether user `?1` hid asset `a`.
+const HIDDEN: &str = hidden_by!("a.id", "?1");
 
 /// Whether the one who added entry `e` of album `s` vouches for its asset `a`.
 const VOUCHED: &str = concat!(
@@ -42,7 +46,7 @@ pub(super) fn shown(album: &str) -> String {
     format!(
         "album_assets e JOIN albums s ON s.id = e.album_id JOIN assets a ON a.id = e.asset_id \
          WHERE e.album_id = {album} AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL \
-           AND {BELONGS} AND ({IN_LIBRARY} OR ({VOUCHED}))"
+           AND {BELONGS} AND NOT {HIDDEN} AND ({IN_LIBRARY} OR ({VOUCHED}))"
     )
 }
 
@@ -60,7 +64,10 @@ pub(super) fn source(conn: &Connection, user: Uuid, album: Uuid) -> rusqlite::Re
         return Ok(Source { from: shown("?2"), params });
     };
     params.extend(selection.params());
-    let from = format!("albums s CROSS JOIN assets a WHERE s.id = ?2 AND {BELONGS} AND {}", selection.shown());
+    let from = format!(
+        "albums s CROSS JOIN assets a WHERE s.id = ?2 AND {BELONGS} AND NOT {HIDDEN} AND {}",
+        selection.shown()
+    );
     Ok(Source { from, params })
 }
 

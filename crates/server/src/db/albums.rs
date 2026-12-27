@@ -18,7 +18,7 @@ use super::album_access::{
 use super::album_rules::{Counts, Summary};
 use super::assets::{SUMMARY, SUMMARY_COLUMNS, optional_uuid};
 use super::edits;
-use super::sight::join_seen_by;
+use super::sight::in_library_of;
 use super::timeline::{PLACED, local};
 use super::{next_seq, time, uuid};
 use crate::error::Error;
@@ -184,11 +184,11 @@ pub fn add(
 }
 
 /// Gives the albums that hold one of `others` or are shown by it the asset `kept` in its place, as added by who added
-/// the other, where they see it.
+/// the other, where it is in a library of theirs.
 pub fn follow(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<()> {
     let mut statement = conn.prepare(concat!(
         "SELECT e.album_id, e.added_at, e.added_by, e.downloads FROM album_assets e JOIN assets k ON k.id = ?1 ",
-        join_seen_by!("k", "e.added_by"),
+        in_library_of!("k.library_id", "e.added_by"),
         " WHERE e.asset_id = ?2 ORDER BY e.album_id",
     ))?;
     for other in others {
@@ -210,7 +210,8 @@ pub fn follow(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Resul
 }
 
 /// `user` takes the assets out of the album: the owner any, a member those they added. Refuses with
-/// `album_entry_forbidden` when a member names others the album shows them; those it does not show are ignored.
+/// `album_entry_forbidden` when a member names others the album shows them; those it does not show are ignored, also
+/// when the user hid them.
 pub fn remove(
     conn: &Connection,
     user: Uuid,
@@ -222,6 +223,9 @@ pub fn remove(
     let owns = album_access::role(conn, user, album)? == AlbumRole::Owner;
     let (mut own, mut forbidden) = (Vec::new(), Vec::new());
     for &asset in assets {
+        if super::hidden::is_hidden(conn, user, asset)? {
+            continue;
+        }
         match entry(conn, album, asset)? {
             Some((entry, _)) if owns || entry.added_by == user => own.push((asset, entry)),
             Some(_) if album_access::shows(conn, user, album, asset)? => forbidden.push(asset),
@@ -390,7 +394,7 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
     ))?;
     for (album, chosen) in &mut albums {
         let automatic = if album.smart {
-            fill(&tx, album, counts)?
+            fill(&tx, user, album, counts)?
         } else {
             (album.asset_count, album.newest_local) =
                 summary.query_row((&id, album.id.to_string()), |row| Ok((row.get(0)?, local(row, 1)?)))?;
@@ -412,13 +416,13 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
     Ok(albums.into_iter().map(|(album, _)| album).collect())
 }
 
-/// Counts what a smart album shows and says whether its criteria name something gone, which is the owner's to know.
-/// Returns the asset to show for it.
-fn fill(conn: &Connection, album: &mut Album, counts: &Counts) -> rusqlite::Result<Option<Uuid>> {
+/// Counts what a smart album shows `user` and says whether its criteria name something gone, which is the owner's to
+/// know. Returns the asset to show for it.
+fn fill(conn: &Connection, user: Uuid, album: &mut Album, counts: &Counts) -> rusqlite::Result<Option<Uuid>> {
     let Some(selection) = selection(conn, album.id)? else {
         return Ok(None);
     };
-    let Summary { count, newest, newest_local } = selection.summary(conn, album.id, counts)?;
+    let Summary { count, newest, newest_local } = selection.summary(conn, album.id, user, counts)?;
     album.asset_count = count;
     album.newest_local = newest_local;
     album.criteria_gone = album.role == AlbumRole::Owner && selection.gone != RuleGone::default();

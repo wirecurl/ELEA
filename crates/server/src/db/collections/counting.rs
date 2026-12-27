@@ -104,9 +104,12 @@ fn entries(conn: &Connection, libraries: Libraries, members: &[Members]) -> rusq
             of: row.get(6)?,
         })
     };
-    let mut entries = statement
-        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, entry)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let seen = named_params! {
+        ":personal": libraries.personal(),
+        ":shared": libraries.shared(),
+        ":viewer": libraries.viewer(),
+    };
+    let mut entries = statement.query_map(seen, entry)?.collect::<rusqlite::Result<Vec<_>>>()?;
     entries.sort_unstable_by_key(|entry| entry.id);
     Ok(entries)
 }

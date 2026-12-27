@@ -521,8 +521,8 @@ fn changed(tx: &Connection, user: Uuid, kinds: impl Fn(u8) -> bool) -> rusqlite:
     Ok(latest)
 }
 
-/// The tables of tombstones.
-const TOMBSTONES: [&str; 7] = [
+/// The tables of tombstones, and of what a user hides no more, which a client that missed it lacks just the same.
+const TOMBSTONES: [&str; 8] = [
     "member_departures",
     "asset_departures",
     "stack_deletions",
@@ -530,6 +530,7 @@ const TOMBSTONES: [&str; 7] = [
     "album_departures",
     "person_departures",
     "face_departures",
+    "unhidden_assets",
 ];
 
 /// Has every client sync from the start, as after the library went back to an earlier state. Every sequence number from

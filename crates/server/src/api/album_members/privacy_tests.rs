@@ -878,7 +878,7 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
         "changeKeywords" => json!({ "assetIds": [asset], "add": ["Mine"], "remove": ["Secret keyword"] }),
         "setDisplay" => json!({ "assetIds": [asset], "display": "raw" }),
         "trash" | "restore" | "deletePermanently" | "resetCaptureTime" | "removeLocation" | "resetLocation"
-        | "resetPhotoEdit" => json!({ "assetIds": [asset] }),
+        | "resetPhotoEdit" | "hide" => json!({ "assetIds": [asset] }),
         "mergeDuplicates" => json!({ "groupId": duplicates, "assetIds": [asset, stack_mate] }),
         "setStackKey" => json!({ "assetId": asset }),
         "renamePerson" => json!({ "personId": person, "name": "Mine" }),
@@ -908,7 +908,7 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
         "setAlbumCover" => json!({ "albumId": house.album, "assetId": asset }),
         // These name the user's own albums, commands, pins or trips; the album's rules are tested on their own.
         "createAlbum" | "renameAlbum" | "deleteAlbum" | "removeFromAlbum" | "setAlbumRule" | "undoAlbumChange"
-        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" | "unpin" | "movePin" | "renameTrip"
+        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" | "undoHide" | "unpin" | "movePin" | "renameTrip"
         | "setTripHidden" => return None,
         _ => panic!("decide what the command {kind} is to a member of a shared album"),
     };

@@ -54,7 +54,7 @@ pub fn restack_burst(conn: &Connection, library: Uuid, burst_id: &str, now: i64)
             (next_seq(conn)?, asset.to_string()),
         )?;
     }
-    Ok(())
+    super::hidden::settle(conn, first)
 }
 
 /// Makes the asset the key photo of its stack; `false` when it is in none.

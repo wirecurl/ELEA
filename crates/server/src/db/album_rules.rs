@@ -404,18 +404,32 @@ impl Selection {
         let mut params = self.params.clone();
         params.push((":personal", library(self.libraries.personal())));
         params.push((":shared", library(self.libraries.shared())));
+        params.push((":viewer", Value::Text(self.libraries.viewer())));
         params
     }
 
-    /// What it shows in short, which is that of `album`.
-    pub fn summary(&self, conn: &Connection, album: Uuid, counts: &Counts) -> rusqlite::Result<Summary> {
-        counts.get(conn, self.today, album, || self.count(conn))
+    /// What it shows `user` in short, as the album `album`.
+    pub fn summary(&self, conn: &Connection, album: Uuid, user: Uuid, counts: &Counts) -> rusqlite::Result<Summary> {
+        // Only what they hid makes a difference between those it shows the same to.
+        let hiding = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM hidden_assets WHERE user_id = ?1)",
+            [user.to_string()],
+            |row| row.get(0),
+        )?;
+        let hiding = if hiding { Some(user) } else { None };
+        counts.get(conn, self.today, (album, hiding), || self.count(conn, user))
     }
 
-    fn count(&self, conn: &Connection) -> rusqlite::Result<Summary> {
+    fn count(&self, conn: &Connection, user: Uuid) -> rusqlite::Result<Summary> {
+        let mut params = self.params();
+        params.push((":user", Value::Text(user.to_string())));
         conn.query_row(
-            &format!("SELECT count(*), a.id, max({PLACED}) FROM assets a WHERE {}", self.shown()),
-            &*self.params(),
+            &format!(
+                "SELECT count(*), a.id, max({PLACED}) FROM assets a WHERE {} \
+                 AND a.id NOT IN (SELECT asset_id FROM hidden_assets WHERE user_id = :user)",
+                self.shown(),
+            ),
+            &*params,
             |row| {
                 Ok(Summary {
                     count: row.get(0)?,
@@ -455,8 +469,9 @@ pub struct Summary {
     pub newest_local: Option<PrimitiveDateTime>,
 }
 
-/// What the smart albums show, to answer a list of them without a pass through the library for each.
-pub type Counts = Counted<Uuid, Summary>;
+/// What the smart albums show, to answer a list of them without a pass through the library for each. By album, and by
+/// user for those who hid something.
+pub type Counts = Counted<(Uuid, Option<Uuid>), Summary>;
 
 /// From when until before when `time` is, as the timeline places assets. The time up to today takes in tomorrow, where
 /// somebody may be already, but not what a wrong clock put into later years.
@@ -498,7 +513,7 @@ pub fn cameras(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite:
         seen = seen_in("a"),
     ))?;
     statement
-        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, |row| {
+        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared(), ":viewer": libraries.viewer() }, |row| {
             Ok(CameraSummary { camera: RuleCamera { make: row.get(0)?, model: row.get(1)? }, asset_count: row.get(2)? })
         })?
         .collect()
@@ -555,7 +570,7 @@ mod tests {
         .expect("a rule");
         let count = move |conn: &Connection| {
             let selection = Selection::on(conn, owner, rule, today)?;
-            Ok::<_, Error>(selection.summary(conn, Uuid::nil(), &counts)?.count)
+            Ok::<_, Error>(selection.summary(conn, Uuid::nil(), owner, &counts)?.count)
         };
         app.store().read(count).await.expect("a count")
     }

@@ -11,6 +11,8 @@
 //! where the album would show them a photo it does not show them now, as a link does. What a smart album shows depends on
 //! everything that goes back, so sharing one and its links end in any case.
 //!
+//! What somebody hid from themselves then or hides now is hidden, so going back shows nobody what they put away.
+//!
 //! No original is deleted. Assets that arrived after the snapshot stay; those the snapshot lists whose files were
 //! deleted for good since are left out, and their owners' devices sign in again and send them if they still can.
 
@@ -269,6 +271,7 @@ pub(super) fn go(
     )?;
     forget_replaced(conn)?;
     libraries(conn)?;
+    let hidden_now = hidden_files(conn)?;
     assets(conn, now)?;
     let to_draw = edits(conn)?;
     edit_history(conn)?;
@@ -288,6 +291,7 @@ pub(super) fn go(
     for (library, burst) in bursts {
         db::stacks::restack_burst(conn, library, &burst, now)?;
     }
+    hide(conn, &hidden_now)?;
     if faces_deleted {
         db::faces::delete_derived(conn, now)?;
     }
@@ -705,6 +709,44 @@ fn said_about_photos(conn: &Connection) -> rusqlite::Result<()> {
     copy(conn, "trash_notice_assets", "s.asset_id IS NULL OR s.asset_id IN (SELECT id FROM main.assets)")?;
     let undoable = format!("{asset} AND s.command_id IN (SELECT id FROM main.commands)");
     copy(conn, "replaced_corrections", &undoable)
+}
+
+/// A mark of the present, with the file it hides.
+struct HiddenFile {
+    user: String,
+    command: String,
+    hidden_at: i64,
+    file: String,
+}
+
+/// The files behind what users hide now, whose assets may give way to others with the same ones.
+fn hidden_files(conn: &Connection) -> rusqlite::Result<Vec<HiddenFile>> {
+    conn.prepare(
+        "SELECT h.user_id, h.command_id, h.hidden_at, p.blob_sha256 FROM main.hidden_assets h \
+           JOIN main.assets a ON a.id = h.asset_id JOIN main.resources p ON p.id = a.primary_resource_id",
+    )?
+    .query_map([], |row| {
+        Ok(HiddenFile { user: row.get(0)?, command: row.get(1)?, hidden_at: row.get(2)?, file: row.get(3)? })
+    })?
+    .collect()
+}
+
+/// Hides what was hidden in the snapshot, beside what is hidden now, and what goes with any of it.
+fn hide(conn: &Connection, now: &[HiddenFile]) -> rusqlite::Result<()> {
+    copy(conn, "hidden_assets", "s.asset_id IN (SELECT id FROM main.assets)")?;
+    let mut statement = conn.prepare(
+        "INSERT INTO main.hidden_assets (user_id, asset_id, command_id, hidden_at, seq) \
+           SELECT DISTINCT ?1, r.asset_id, ?2, ?3, 0 FROM main.resources r JOIN main.assets a ON a.id = r.asset_id \
+             JOIN main.library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+           WHERE r.blob_sha256 = ?4 ON CONFLICT DO NOTHING",
+    )?;
+    for HiddenFile { user, command, hidden_at, file } in now {
+        statement.execute(params![user, command, hidden_at, file])?;
+    }
+    for user in ids(conn, "SELECT DISTINCT user_id FROM main.hidden_assets")? {
+        db::hidden::settle_user(conn, user)?;
+    }
+    Ok(())
 }
 
 /// Lets what is lost come back from where it once came: its records as deleted for good go, and the devices that sent
