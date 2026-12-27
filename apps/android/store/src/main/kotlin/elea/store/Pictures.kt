@@ -73,6 +73,9 @@ internal fun wantedOfFile(
             ) { it.getText(0) to if (it.isNull(1)) null else Untouched(it.getText(1), it.getBlob(2)) }
             .firstOrNull() ?: return wantedOfShown(connection, key, rendition)
     val file = readAsset(connection, key)?.file?.id ?: return null
+    if (rendition == Rendition.ORIGINAL) {
+        return WantedFile("api/assets/$id/resources/$file/${rendition.path}", rendition, file, version = 0)
+    }
     // Under the name it had without the edit, so that what the phone loaded then is found.
     val (name, version) = if (before?.file == file) id to versionOf(before.thumbhash) else file to 0
     return WantedFile("api/assets/$id/${rendition.path}", rendition, name, version, UNEDITED)

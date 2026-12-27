@@ -66,6 +66,8 @@ class PicturesTest {
                                         ?.let { "?$it" }
                                         .orEmpty()
                             asked += what
+                            // Files are had by their own id alone.
+                            if (what == "original" && "/resources/" !in path) return refusal("not_found")
                             refuses?.let { return refusal(it) }
                             if (making > 0) {
                                 making -= 1
@@ -207,6 +209,14 @@ class PicturesTest {
             library.edit(EditChange.Reset, longArrayOf(key))
             assertNull("it shows as that now", library.original(key))
             assertEquals("once", listOf("preview?unedited=true"), asked.toList())
+        }
+    }
+
+    @Test
+    fun `the file of an edited photo is had as it arrived`() {
+        assets = listOf(photo(edit(rendering = 0x900)))
+        test { library, key ->
+            assertEquals("original", library.unedited(key, Rendition.ORIGINAL).text())
         }
     }
 
