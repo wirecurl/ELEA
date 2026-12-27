@@ -264,16 +264,10 @@ fn summary(connection: &Connection, id: String, name: String, is_mirrored: bool)
         connection.prepare_cached(&sql)?.query_row([&id], known)?
     } else {
         // As many as the server says it has beside those known here.
-        let synced: u32 = connection
-            .prepare_cached(
-                "SELECT COUNT(*) FROM assets a WHERE a.server_is_trashed = 0 AND a.id IN (
-                    SELECT asset_id FROM members WHERE collection = 'album:' || ?1 AND on_server = 1
-                    UNION SELECT asset_id FROM online_entries WHERE album_id = ?1 AND is_listed = 1)",
-            )?
-            .query_row([&id], |row| row.get(0))?;
+        let counted = counted(connection, &id)?;
         let told = told.as_ref();
         Known {
-            count: told.map_or(0, |told| told.count.saturating_sub(synced)),
+            count: told.map_or(0, |told| told.count.saturating_sub(counted)),
             start: None,
             end: told.and_then(|told| told.newest_at),
         }
@@ -297,6 +291,17 @@ fn summary(connection: &Connection, id: String, name: String, is_mirrored: bool)
         owner: told.filter(|_| role != AlbumRole::Owner).map(|told| told.owner),
         is_read,
     })
+}
+
+/// How many of the user's own assets the server counts in the album, as far as is known here.
+pub(super) fn counted(connection: &Connection, album: &str) -> rusqlite::Result<u32> {
+    connection
+        .prepare_cached(
+            "SELECT COUNT(*) FROM assets a WHERE a.server_is_trashed = 0 AND a.id IN (
+                SELECT asset_id FROM members WHERE collection = 'album:' || ?1 AND on_server = 1
+                UNION SELECT asset_id FROM online_entries WHERE album_id = ?1 AND is_listed = 1)",
+        )?
+        .query_row([album], |row| row.get(0))
 }
 
 fn known(row: &rusqlite::Row<'_>) -> rusqlite::Result<Known> {

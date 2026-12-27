@@ -96,7 +96,7 @@ impl Store {
         let mut changed = removed;
         let now = self.epoch.load(Ordering::SeqCst);
         for album in told {
-            if put_album(&transaction, album, user)? {
+            if put_album(&transaction, album, user, epoch)? {
                 changed = true;
                 transaction.execute(
                     "INSERT OR REPLACE INTO told_albums (album_id, epoch) VALUES (?1, ?2)",
@@ -321,8 +321,8 @@ impl Store {
     }
 }
 
-/// Whether the album is new or other than before.
-fn put_album(transaction: &Transaction<'_>, album: &Album, user: &str) -> rusqlite::Result<bool> {
+/// Whether the album is new or other than before. The list was asked for by the refresh of `epoch`.
+fn put_album(transaction: &Transaction<'_>, album: &Album, user: &str, epoch: i64) -> rusqlite::Result<bool> {
     const TOLD: [&str; 13] = [
         "name",
         "created_at",
@@ -338,8 +338,13 @@ fn put_album(transaction: &Transaction<'_>, album: &Album, user: &str) -> rusqli
         "is_cover_in_library",
         "is_cover_chosen",
     ];
+    // While the album is not read, `Store::complete` counts what the user sends, of which an older list may not know.
+    const COUNT: &str = "IIF(read_at IS NULL
+        AND EXISTS (SELECT 1 FROM sent_to_albums s WHERE s.album_id = excluded.id AND s.epoch > ?15),
+        count, excluded.count)";
     let columns = TOLD.join(", ");
-    let sent = TOLD.map(|column| format!("excluded.{column}")).join(", ");
+    let sent = TOLD.map(|column| if column == "count" { COUNT.to_owned() } else { format!("excluded.{column}") });
+    let sent = sent.join(", ");
     let role = match album.role {
         _ if album.owner.id.to_string() == user => "owner",
         AlbumRole::Owner => "owner",
@@ -367,6 +372,7 @@ fn put_album(transaction: &Transaction<'_>, album: &Album, user: &str) -> rusqli
             album.cover_thumbhash,
             album.cover_in_library,
             album.cover_chosen,
+            epoch,
         ])?;
     Ok(put > 0)
 }
@@ -855,6 +861,55 @@ mod tests {
         album.home.refuse();
         assert_eq!(album.keys().len(), 1);
         assert_ne!(album.keys()[0], own_key);
+    }
+
+    #[test]
+    fn an_album_nobody_opened_counts_what_was_sent_before_the_list_does() {
+        // The sync brings what is in the second one, except for what others added.
+        for role in ["contributor", "owner"] {
+            let mut album = Shared::new();
+            let ((had, _), (new, _)) = (album.add(1), album.add(2));
+            if role == "owner" {
+                let entry = json!({ "albumId": album.id, "assetId": had, "addedAt": "2026-12-01T10:00:00Z" });
+                album.home.sync(&json!({
+                    "albums": [{ "id": album.id, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z" }],
+                    "albumAssets": [entry],
+                }));
+                album.told["owner"] = json!({ "id": album.home.anna, "name": "Anna" });
+            }
+            album.list(&json!({ "role": role, "assetCount": 5 }));
+            assert_eq!(album.summary().count, 5, "{role}");
+
+            for (holds, count) in [(true, 6), (false, 5), (true, 6)] {
+                album.queue(holds, &[new]);
+                assert_eq!(album.summary().count, count, "{role}, queued: {holds}");
+                album.home.send();
+                assert_eq!(album.summary().count, count, "{role}, sent: {holds}");
+            }
+            album.home.sync(&json!({}));
+            assert_eq!(album.summary().count, 6, "{role}: a sync without the list");
+            album.list(&json!({ "assetCount": 6 }));
+            assert_eq!(album.summary().count, 6, "{role}: the list knows of it");
+        }
+    }
+
+    #[test]
+    fn an_older_list_does_not_take_back_the_count_of_what_was_sent_since() {
+        for knows in [false, true] {
+            let mut album = Shared::new();
+            let (own, _) = album.add(1);
+            album.list(&json!({ "role": "contributor", "assetCount": 5 }));
+            let older = album.home.store.begin_refresh();
+            album.queue(true, &[own]);
+            album.home.send();
+
+            album.told["assetCount"] = json!(if knows { 6 } else { 5 });
+            keep_since(&album.home, older, &[&album.told]);
+            assert_eq!(album.summary().count, 6, "asked for before, answered after: {knows}");
+
+            album.list(&json!({ "assetCount": 9 }));
+            assert_eq!(album.summary().count, 9, "the next one counts");
+        }
     }
 
     #[test]

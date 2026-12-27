@@ -774,8 +774,17 @@ impl Store {
             })
             .optional()?;
         if let Some(change) = change {
+            let album = change.album();
+            let counted = |album| albums::counted(&transaction, album);
+            let before = album.map(counted).transpose()?;
             change.settle(&transaction)?;
-            if let Some(album) = change.album() {
+            if let Some((album, before)) = album.zip(before) {
+                // The list told the count from before. Of an album that was read it is not shown, and that the next list
+                // tells another has it read again.
+                transaction.execute(
+                    "UPDATE online_albums SET count = MAX(count + ?2 - ?3, 0) WHERE id = ?1 AND read_at IS NULL",
+                    params![album, counted(album)?, before],
+                )?;
                 transaction.execute(
                     "INSERT OR REPLACE INTO sent_to_albums (album_id, epoch) VALUES (?1, ?2)",
                     params![album, epoch],
