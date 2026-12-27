@@ -69,7 +69,8 @@ class AlbumCriteriaTest {
     @Test
     fun `every key of a rule belongs to a criterion, and the other way round`() {
         assertEquals(
-            AlbumCriteria.NONE.json.keys - "version" + setOf("collection", "rating", "keywords"),
+            AlbumCriteria.NONE.json.keys - "version" +
+                setOf("collection", "rating", "keywords", "unrated", "keywordsMatch"),
             Criterion.entries.flatMap { it.keys.toList() }.toSet(),
         )
     }
@@ -201,6 +202,34 @@ class AlbumCriteriaTest {
     }
 
     @Test
+    fun `a rule without stars or with all of several keywords is of the fourth version`() {
+        val told = rule("""{"version":4,"unrated":true,"keywords":["Zoo","Am See"],"keywordsMatch":"all"}""")
+        val criteria = AlbumCriteria.of(told)
+        assertFalse(criteria.isNewer || criteria.hasUnknown)
+        assertEquals(true to KeywordsMatch.ALL, criteria.rule.let { it.unrated to it.keywordsMatch })
+        assertEquals("nothing changed", told, criteria.with(criteria.rule).json)
+
+        val withAny = criteria.with(criteria.rule.copy(unrated = false, keywordsMatch = KeywordsMatch.ANY))
+        assertEquals(rule("""{"version":3,"keywords":["Zoo","Am See"]}"""), withAny.json)
+        assertEquals(
+            "said by a server, though it need not be",
+            KeywordsMatch.ANY,
+            AlbumCriteria.of(rule("""{"version":4,"unrated":true,"keywordsMatch":"any"}""")).rule.keywordsMatch,
+        )
+
+        val none = AlbumCriteria.NONE
+        assertFalse(
+            "how keywords match says nothing without any",
+            none.with(AlbumRule(keywordsMatch = KeywordsMatch.ALL)).isSet,
+        )
+        val unrated = none.with(AlbumRule(unrated = true))
+        assertTrue(unrated.isSet)
+        assertEquals(JsonObject(none.json + json("""{"version":4,"unrated":true}""")), unrated.json)
+        assertEquals(none, unrated.with(AlbumRule()))
+        assertEquals(setOf(Criterion.KEYWORDS), AlbumCriteria.of(rule("""{"keywordsMatch":"most"}""")).unreadable)
+    }
+
+    @Test
     fun `a collection it does not know stays as it is`() {
         val told = rule("""{"version":2,"collection":"pets"}""")
         val criteria = AlbumCriteria.of(told)
@@ -212,7 +241,7 @@ class AlbumCriteriaTest {
 
     @Test
     fun `a rule of another version is not for this app`() {
-        assertTrue(AlbumCriteria.of(rule("""{"version":4}""")).isNewer)
+        assertTrue(AlbumCriteria.of(rule("""{"version":5}""")).isNewer)
         assertTrue(AlbumCriteria.of(rule("""{"version":0}""")).isNewer)
         assertTrue(AlbumCriteria.of(JsonObject(json(FULL) - "version")).isNewer)
     }

@@ -225,6 +225,12 @@ class Nav(
         }
     }
 
+    /** Opens the tab for the search as if nobody had been there, also from within it. */
+    fun openSearch() =
+        controller.navigate(SearchRoute) {
+            popUpTo(controller.graph.findStartDestination().id) { saveState = true }
+        }
+
     fun back() {
         controller.popBackStack()
     }

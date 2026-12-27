@@ -6,6 +6,7 @@ import elea.core.ApiClient
 import elea.core.ApiException
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.ServerInfo
 import elea.media.BUFFER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -203,7 +204,10 @@ public class Library private constructor(
     public val hiddenCopies: HiddenCopies = HiddenCopies { hashes -> answered { api.kept(hashes) } }
 
     /** What the server draws of an edit. */
-    public val serverEditing: ServerEditing = ServerEditing(api, directory.resolve("editing"))
+    public val serverEditing: ServerLevel = ServerLevel(api, directory.resolve("editing"), ServerInfo::editing)
+
+    /** By what the server narrows a search. */
+    public val serverSearching: ServerLevel = ServerLevel(api, directory.resolve("searching"), ServerInfo::searching)
 
     init {
         scope.launch { send() }

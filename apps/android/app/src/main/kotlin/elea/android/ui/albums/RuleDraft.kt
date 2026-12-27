@@ -1,6 +1,7 @@
 package elea.android.ui.albums
 
 import elea.store.AlbumRule
+import elea.store.KeywordsMatch
 import elea.store.PersonSummary
 import elea.store.RuleTime
 import elea.store.SearchQuery
@@ -86,6 +87,11 @@ internal fun SearchQuery.rule(): AlbumRule? {
         kind = kind,
         favourites = favourites,
         collection = subject.collection,
+        rating = subject.labels.stars,
+        unrated = subject.labels.unrated,
+        keywords = subject.labels.keywords,
+        // One alone matches either way, and apps from before know only "any".
+        keywordsMatch = subject.labels.match.takeIf { subject.labels.keywords.size > 1 } ?: KeywordsMatch.ANY,
     )
 }
 

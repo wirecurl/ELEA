@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
-/** From which [ServerEditing.level] on a server draws a perspective. */
+/** From which level of [Library.serverEditing] on a server draws a perspective. */
 public const val PERSPECTIVE_SINCE: Int = 3
 
 /** From which on it draws masks. */
@@ -20,19 +20,26 @@ public const val MASKS_SINCE: Int = 4
 /** From which on it draws spots. */
 public const val RETOUCH_SINCE: Int = 5
 
-/** What the server draws of an edit. What it last said is kept in a [file], and so there without it, too. */
-public class ServerEditing internal constructor(
+/**
+ * From which level of [Library.serverSearching] on a server narrows a search by stars and keywords, and knows a smart
+ * album of what has no stars or all of several keywords.
+ */
+public const val LABEL_FILTERS_SINCE: Int = 1
+
+/** How much of something the server can do. What it last said is kept in a [file], and so there without it, too. */
+public class ServerLevel internal constructor(
     private val api: ApiClient,
     private val file: File,
+    private val of: (ServerInfo) -> Int,
 ) {
     private val mutableLevel = MutableStateFlow(read())
 
-    /** As [ServerInfo.editing]; 0 before the server was ever asked. */
+    /** 0 before the server was ever asked. */
     public val level: StateFlow<Int> = mutableLevel.asStateFlow()
 
     /** Asks the server. Fails with an [ApiException] when it cannot be asked. */
     public suspend fun refresh() {
-        val now = api.get<ServerInfo>("api/server").editing
+        val now = of(api.get<ServerInfo>("api/server"))
         if (now == mutableLevel.value) return
         mutableLevel.value = now
         withContext(Dispatchers.IO) {

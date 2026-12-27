@@ -2,6 +2,7 @@ package elea.store
 
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.ServerInfo
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -14,7 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class ServerEditingTest {
+class ServerLevelTest {
     @get:Rule
     val folder = TemporaryFolder()
 
@@ -27,7 +28,7 @@ class ServerEditingTest {
     @After
     fun stop() = server.close()
 
-    private fun editing() = ServerEditing(ApiClient(OkHttpClient(), server.url("/"), "secret"), file)
+    private fun editing() = ServerLevel(ApiClient(OkHttpClient(), server.url("/"), "secret"), file, ServerInfo::editing)
 
     private fun answer(more: String) {
         val info = """{"version":"1.0.0","needsSetup":false,"passkeys":true$more}"""

@@ -1,6 +1,8 @@
 package elea.store
 
 import androidx.sqlite.SQLiteConnection
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,6 +17,58 @@ public data class PhotoLabels(
 ) {
     public companion object {
         public val STARS: IntRange = 1..5
+    }
+}
+
+/** How many of several keywords a photo has. */
+@Serializable
+public enum class KeywordsMatch {
+    @SerialName("all")
+    ALL,
+
+    @SerialName("any")
+    ANY,
+}
+
+/** Which stars and keywords photos have. Files that are only on the phone have neither and so are never among them. */
+public data class LabelFilter(
+    /** At least so many, one of [PhotoLabels.STARS]; null for any. */
+    val stars: Int? = null,
+    /** No stars at all, which leaves [stars] null. */
+    val unrated: Boolean = false,
+    val keywords: List<String> = emptyList(),
+    val match: KeywordsMatch = KeywordsMatch.ALL,
+) {
+    /** The condition for an asset, by its [alias] in SQL; `?7` is what [spellings] gives. Null for any. */
+    internal fun matches(alias: String): String? =
+        listOfNotNull(
+            stars?.let { "$alias.rating >= $it" },
+            "$alias.rating IS NULL".takeIf { unrated },
+            "$alias.keywords <> '[]'".takeIf { keywords.isNotEmpty() },
+            when (match) {
+                KeywordsMatch.ALL -> "NOT EXISTS (SELECT 1 FROM json_each(?7) w WHERE NOT ${has(alias)})"
+                KeywordsMatch.ANY -> "EXISTS (SELECT 1 FROM json_each(?7) w WHERE ${has(alias)})"
+            }.takeIf { keywords.isNotEmpty() },
+        ).ifEmpty { null }?.joinToString(" AND ")
+
+    private fun has(alias: String) =
+        "EXISTS (SELECT 1 FROM json_each($alias.keywords) k JOIN json_each(w.value) s ON s.value = k.value)"
+
+    /**
+     * For each of the [keywords] how the photos in the store spell it, as a list for SQLite's `json_each`: its own
+     * functions tell `Ä` and `ä` apart.
+     */
+    internal fun spellings(connection: SQLiteConnection): String {
+        val used =
+            connection
+                .query("SELECT DISTINCT k.value FROM assets a, json_each(a.keywords) k WHERE a.keywords <> '[]'") {
+                    it.getText(0)
+                }.groupBy(::keyOf)
+        return JsonArray(keywords.map { JsonArray(used[keyOf(it)].orEmpty().map(::JsonPrimitive)) }).toString()
+    }
+
+    public companion object {
+        public val ANY: LabelFilter = LabelFilter()
     }
 }
 
@@ -36,7 +90,8 @@ public fun isSameKeyword(
     other: String,
 ): Boolean = keyOf(one) == keyOf(other)
 
-private fun keyOf(name: String) = composed(composed(name).lowercase())
+/** By what keywords are compared. */
+internal fun keyOf(name: String) = composed(composed(name).lowercase())
 
 private fun composed(text: String) = Normalizer.normalize(text, Normalizer.Form.NFC)
 

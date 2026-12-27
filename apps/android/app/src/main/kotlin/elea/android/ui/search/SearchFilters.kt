@@ -44,7 +44,9 @@ import elea.android.ui.people.label
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.isCalled
 import elea.android.ui.photos.rememberLabels
+import elea.store.KeywordsMatch
 import elea.store.Kind
+import elea.store.LabelFilter
 import elea.store.Library
 import elea.store.Scope
 import elea.store.SearchQuery
@@ -53,7 +55,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** What a filter asks for in a place of its own. */
-private enum class Asks { COLLECTION, PEOPLE, PLACE, DATES }
+private enum class Asks { COLLECTION, PEOPLE, PLACE, DATES, LABELS }
 
 /** The filters of a search in a row to swipe through; a tap on one that is set takes it back or asks anew. */
 @Composable
@@ -67,7 +69,7 @@ internal fun SearchFilters(
     // Somebody who left the shared library could not take back what they chose of it.
     LaunchedEffect(shared, query) {
         if (shared == false && query.scope != Scope.ALL) {
-            onChange(query.copy(scope = Scope.ALL, subject = Subject(collection = query.subject.collection)))
+            onChange(query.copy(scope = Scope.ALL, subject = query.subject.inAnyLibrary))
         }
     }
     val summaries by remember(library, query.scope) { library.places(query.scope) }.collectAsStateWithLifecycle(null)
@@ -77,6 +79,14 @@ internal fun SearchFilters(
     val knowsCollections by library.knowsCollections.collectAsStateWithLifecycle(false)
     val recognises by library.recognises.collectAsStateWithLifecycle(false)
     val collection = query.subject.collection
+    val tellsLabels by library.tellsLabels.collectAsStateWithLifecycle(false)
+    val filtersLabels = canFilterLabels(library)
+    val asked = query.subject.labels
+    val filter = { next: LabelFilter ->
+        // How several match says nothing of one.
+        val match = if (next.keywords.size > 1) next.match else KeywordsMatch.ALL
+        onChange(query.copy(subject = query.subject.copy(labels = next.copy(match = match))))
+    }
     val place = query.subject.place?.let { id -> summaries?.firstOrNull { it.id == id } }
 
     Row(
@@ -126,14 +136,24 @@ internal fun SearchFilters(
             asks = Asks.DATES
         }
         if (shared == true) {
-            // Places and people differ between the libraries, so chosen ones do not carry over. Collections do.
             Toggles(
                 listOf(
                     Choice(Scope.PERSONAL, stringResource(R.string.scope_personal)) to R.drawable.lucide_user,
                     Choice(Scope.SHARED, stringResource(R.string.scope_shared)) to R.drawable.lucide_users,
                 ),
                 query.scope,
-            ) { onChange(query.copy(scope = it ?: Scope.ALL, subject = Subject(collection = collection))) }
+            ) { onChange(query.copy(scope = it ?: Scope.ALL, subject = query.subject.inAnyLibrary)) }
+        }
+        asked.starsText(labels)?.let {
+            Filter(it, R.drawable.lucide_star, isSet = true) { filter(asked.copy(stars = null, unrated = false)) }
+        }
+        asked.keywordsText(labels)?.let {
+            Filter(it, R.drawable.lucide_tags, isSet = true) { filter(asked.copy(keywords = emptyList())) }
+        }
+        if (tellsLabels && filtersLabels) {
+            IconAction(R.drawable.lucide_list_filter_plus, stringResource(R.string.search_more_filters)) {
+                asks = Asks.LABELS
+            }
         }
         if (query != SearchQuery(query.text)) {
             IconAction(R.drawable.lucide_x, stringResource(R.string.search_clear_filters)) {
@@ -190,9 +210,16 @@ internal fun SearchFilters(
             )
         }
 
+        Asks.LABELS -> {
+            LabelsSheet(asked, library, labels, filter, onDismiss = { asks = null })
+        }
+
         null -> {}
     }
 }
+
+/** What still holds in another library: places and people differ between them, collections and labels do not. */
+private val Subject.inAnyLibrary: Subject get() = Subject(collection = collection, labels = labels)
 
 /** Filters of which one at most is set; a tap on that one leaves none. */
 @Composable

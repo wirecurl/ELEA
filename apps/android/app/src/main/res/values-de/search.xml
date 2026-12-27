@@ -21,6 +21,8 @@
     <string name="search_not_ready_text">Kein Foto mit diesen Wörtern gefunden, und der Server richtet das Modell noch ein, das nach dem sucht, was Fotos zeigen. Versuch es in ein paar Minuten noch einmal.</string>
     <string name="search_unavailable_title">Die intelligente Suche ist gerade nicht verfügbar</string>
     <string name="search_unavailable_text">Der Teil des Servers, der die Fotos ansieht, antwortet nicht. Versuch es später noch einmal.</string>
+    <string name="search_too_old_title">Der Server ist zu alt für diese Filter</string>
+    <string name="search_too_old_text">Nach Sternen und Schlagwörtern kann er noch nicht filtern. Nimm diese Filter weg oder aktualisiere ihn.</string>
     <plurals name="search_unknown">
         <item quantity="one">%1$s noch nicht auf diesem Telefon</item>
         <item quantity="other">%1$s noch nicht auf diesem Telefon</item>
@@ -52,4 +54,15 @@
     <string name="search_dates_any">Jederzeit</string>
     <string name="search_dates_apply">Übernehmen</string>
     <string name="search_clear_filters">Filter zurücksetzen</string>
+    <string name="search_more_filters">Weitere Filter</string>
+    <string name="rating_none">Ohne Sterne</string>
+    <plurals name="rating_from">
+        <item quantity="one">Mindestens %1$s Stern</item>
+        <item quantity="other">Mindestens %1$s Sterne</item>
+    </plurals>
+    <string name="keywords_match">Wie viele dieser Schlagwörter ein Foto hat</string>
+    <string name="keywords_all">Alle davon</string>
+    <string name="keywords_any">Mindestens eins</string>
+    <string name="keywords_choose_text">Schlagwörter, die auf Fotos in deiner Mediathek stehen.</string>
+    <string name="keywords_or">%1$s oder %2$s</string>
 </resources>

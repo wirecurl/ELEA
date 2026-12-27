@@ -331,7 +331,7 @@ private fun FollowBack(
 internal enum class EditorTab(
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
-    /** From which level of [elea.store.ServerEditing] on. */
+    /** From which level of [elea.store.Library.serverEditing] on. */
     val since: Int = 0,
 ) {
     CROP(R.string.edit_crop, R.drawable.lucide_crop),

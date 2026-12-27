@@ -47,8 +47,11 @@ public data class AlbumRule(
     @Serializable(CollectionText::class) val collection: PhotoCollection? = null,
     /** They have at least so many stars. */
     val rating: Int? = null,
-    /** They have one of these keywords. */
+    /** They have no stars, which leaves [rating] null. */
+    val unrated: Boolean = false,
+    /** They have these keywords. */
     val keywords: List<String> = emptyList(),
+    val keywordsMatch: KeywordsMatch = KeywordsMatch.ANY,
 ) {
     public companion object {
         public const val MAX_ENTRIES: Int = 10
@@ -131,8 +134,8 @@ public enum class Criterion(
     CONTRIBUTORS("contributors"),
     ALBUMS("albums"),
     COLLECTION("collection"),
-    RATING("rating"),
-    KEYWORDS("keywords"),
+    RATING("rating", "unrated"),
+    KEYWORDS("keywords", "keywordsMatch"),
 }
 
 /** The criteria of a smart album as the server has them, also those this app does not know, which stay as they are. */
@@ -156,7 +159,9 @@ public class AlbumCriteria private constructor(
 
     /** Whether there is any; an album without one cannot be. */
     public val isSet: Boolean
-        get() = rule.copy(peopleMatch = PeopleMatch.ALL) != AlbumRule() || unreadable.isNotEmpty() || hasUnknown
+        get() =
+            rule.copy(peopleMatch = PeopleMatch.ALL, keywordsMatch = KeywordsMatch.ANY) != AlbumRule() ||
+                unreadable.isNotEmpty() || hasUnknown
 
     /** The same with another [rule]. */
     public fun with(rule: AlbumRule): AlbumCriteria {
@@ -178,7 +183,11 @@ public class AlbumCriteria private constructor(
         private const val FIRST = 1
 
         /** The versions that the later criteria came with. */
-        private val SINCE = mapOf("collection" to 2, "rating" to 3, "keywords" to 3)
+        private val SINCE =
+            mapOf("collection" to 2, "rating" to 3, "keywords" to 3, "unrated" to 4, "keywordsMatch" to 4)
+
+        /** How keywords matched before there was a choice, which a rule need not say. */
+        private val ANY_KEYWORD = "keywordsMatch" to JsonPrimitive("any")
 
         private val LATEST = SINCE.values.max()
 
@@ -211,7 +220,10 @@ public class AlbumCriteria private constructor(
 
         /** The [criteria] in the version they need, without the later ones that say nothing, which it may not know. */
         private fun versioned(criteria: Map<String, JsonElement>): Map<String, JsonElement> {
-            val said = criteria.filter { (key, value) -> key !in SINCE || value.saysSomething }
+            val said =
+                criteria.filter { (key, value) ->
+                    key !in SINCE || (value.saysSomething && key to value != ANY_KEYWORD)
+                }
             return said + (VERSION to JsonPrimitive(said.keys.maxOf { SINCE[it] ?: FIRST }))
         }
 

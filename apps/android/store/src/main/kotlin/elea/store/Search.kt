@@ -30,7 +30,10 @@ public data class SearchQuery(
     val favourites: Boolean = false,
     /** The archive instead of the library. */
     val archived: Boolean = false,
-    /** Only what was taken at a place, shows people, of whom the server takes [MAX_PEOPLE], or is in a collection. */
+    /**
+     * Only what was taken at a place, shows people, is in a collection or has stars or keywords. The server takes
+     * [MAX_PEOPLE] and [MAX_KEYWORDS].
+     */
     val subject: Subject = Subject.ANY,
     /** The first and the last day. */
     val from: LocalDate? = null,
@@ -68,6 +71,12 @@ public data class SearchQuery(
             subject.place?.let { put("place", it) }
             // Only when it is set, as a server from before refuses what it does not know.
             subject.collection?.let { put("collection", it.key) }
+            with(subject.labels) {
+                stars?.let { put("rating", it) }
+                if (unrated) put("unrated", true)
+                if (keywords.isNotEmpty()) putJsonArray("keywords") { keywords.forEach { add(it) } }
+                if (keywords.isNotEmpty() && match == KeywordsMatch.ANY) put("keywordsMatch", "any")
+            }
             if (subject.people.isNotEmpty()) putJsonArray("people") { subject.people.forEach { add(it) } }
             from?.let { put("from", it.toString()) }
             to?.let { put("to", it.toString()) }
@@ -81,6 +90,9 @@ public data class SearchQuery(
 
         /** The most people a search takes. */
         public const val MAX_PEOPLE: Int = 10
+
+        /** The most keywords. */
+        public const val MAX_KEYWORDS: Int = 10
     }
 }
 
@@ -212,7 +224,7 @@ internal fun readFound(
         """
     connection.prepare(sql).use { row ->
         row.bind(sharedLibrary(connection), jsonOf(ids))
-        query.subject.bindTo(row)
+        query.subject.bindTo(row, connection)
         while (row.step()) {
             if (row.getLong(TIMELINE_COLUMNS) == 1L) {
                 unknown += 1

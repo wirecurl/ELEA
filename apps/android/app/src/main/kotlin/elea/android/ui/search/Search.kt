@@ -15,9 +15,7 @@ import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.thumbnails
 import elea.store.FoundRow
-import elea.store.Kind
 import elea.store.Library
-import elea.store.PhotoCollection
 import elea.store.Scope
 import elea.store.SearchQuery
 import elea.store.Subject
@@ -31,7 +29,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 private class LibrarySource(
     private val library: Library,
@@ -81,40 +78,15 @@ internal class Search(
         if (next.asksNothing) results.clear() else results.search(next)
     }
 
-    /** What to keep for when the process ends, in types a bundle takes. */
-    fun save(): List<Any?> =
-        with(query) {
-            val filters =
-                listOf(scope.key, kind?.key, favourites, archived, subject.place, from?.toString(), to?.toString()) +
-                    subject.collection?.key
-            // The people last, as many as there are.
-            listOf(library.userId, text, results.wanted) + filters + subject.people
-        }
+    /** What to keep for when the process ends. */
+    fun save(): String = KeptSearch(library.userId, results.wanted, query).save()
 
     /** Searches again for what [save] kept, unless this is still the same search or another user's. */
-    fun restore(saved: List<Any?>) {
-        if (query != SearchQuery(text = "") || saved[0] != library.userId) return
-        val scope = saved[3]
-        val kind = saved[4]
-        val collection = saved[10]
-        val restored =
-            SearchQuery(
-                text = saved[1] as String,
-                scope = Scope.entries.first { it.key == scope },
-                kind = Kind.entries.firstOrNull { it.key == kind },
-                favourites = saved[5] as Boolean,
-                archived = saved[6] as Boolean,
-                subject =
-                    Subject(
-                        place = saved[7] as Long?,
-                        people = saved.drop(11).map { it as String },
-                        collection = PhotoCollection.entries.firstOrNull { it.key == collection },
-                    ),
-                from = (saved[8] as String?)?.let(LocalDate::parse),
-                to = (saved[9] as String?)?.let(LocalDate::parse),
-            )
-        query = restored
-        if (!restored.asksNothing) results.search(restored, wanted = saved[2] as Int)
+    fun restore(saved: Any) {
+        val kept = KeptSearch.of(saved) ?: return
+        if (query != SearchQuery(text = "") || kept.user != library.userId) return
+        query = kept.query
+        if (!query.asksNothing) results.search(query, kept.wanted)
     }
 
     override fun onEnteredComposition() = Unit
@@ -131,7 +103,7 @@ private val SearchQuery.asksNothing: Boolean get() = text.isBlank() && this == S
 @Composable
 internal fun rememberSearch(library: Library): Search {
     val search = retain(library) { Search(library) }
-    val saver = Saver<Search, List<Any?>>(save = { it.save() }, restore = { search.apply { restore(it) } })
+    val saver = Saver<Search, Any>(save = { it.save() }, restore = { search.apply { restore(it) } })
     return rememberSaveable(search, saver = saver) { search }
 }
 

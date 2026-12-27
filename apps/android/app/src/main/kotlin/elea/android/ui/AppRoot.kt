@@ -87,7 +87,9 @@ import elea.android.ui.photos.rememberPhotos
 import elea.android.ui.photos.rememberShownLibraries
 import elea.android.ui.places.PlacePage
 import elea.android.ui.places.PlacesPage
+import elea.android.ui.search.LocalFindKeyword
 import elea.android.ui.search.SearchTab
+import elea.android.ui.search.canFilterLabels
 import elea.android.ui.search.rememberSearch
 import elea.android.ui.settings.LicencePage
 import elea.android.ui.settings.LicencesPage
@@ -99,8 +101,11 @@ import elea.android.ui.theme.Motion
 import elea.core.SessionState
 import elea.media.MediaStoreIndex
 import elea.media.mediaChanges
+import elea.store.LabelFilter
 import elea.store.Library
 import elea.store.Pin
+import elea.store.SearchQuery
+import elea.store.Subject
 import elea.store.TimelineView
 import elea.store.networks
 import kotlinx.coroutines.delay
@@ -262,6 +267,11 @@ private fun SignedInApp(
                 LocalFaces provides faces,
                 LocalPins provides pins,
                 LocalOpenPerson provides nav::openPerson,
+                LocalFindKeyword provides
+                    { keyword: String ->
+                        search.ask(SearchQuery("", subject = Subject(labels = LabelFilter(keywords = listOf(keyword)))))
+                        nav.openSearch()
+                    }.takeIf { canFilterLabels(library) },
                 LocalReminders provides app.reminders,
             ) {
                 PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {

@@ -46,7 +46,6 @@ import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.IconAction
-import elea.android.ui.components.StarPicker
 import elea.android.ui.components.announced
 import elea.android.ui.components.isLabelled
 import elea.android.ui.household.Asked
@@ -56,9 +55,15 @@ import elea.android.ui.photos.Labels
 import elea.android.ui.photos.isCalled
 import elea.android.ui.photos.rememberLabels
 import elea.android.ui.photos.viewer.cameraName
+import elea.android.ui.search.KeywordsMatchSection
+import elea.android.ui.search.StarsFilter
+import elea.android.ui.search.canFilterLabels
+import elea.android.ui.search.keywordsText
 import elea.store.AlbumRule
 import elea.store.Criterion
+import elea.store.KeywordsMatch
 import elea.store.Kind
+import elea.store.LabelFilter
 import elea.store.Library
 import elea.store.PeopleMatch
 import elea.store.PersonSummary
@@ -86,6 +91,7 @@ internal fun ColumnScope.CriteriaFields(
     val knowsCollections by library.knowsCollections.collectAsStateWithLifecycle(false)
     val recognises by library.recognises.collectAsStateWithLifecycle(false)
     val tellsLabels by library.tellsLabels.collectAsStateWithLifecycle(false)
+    val filtersLabels = canFilterLabels(library)
     val everyone = people?.all.orEmpty()
 
     Rows {
@@ -140,15 +146,25 @@ internal fun ColumnScope.CriteriaFields(
     }
     if (tellsLabels || rule.rating != null || Criterion.RATING in unreadable) {
         Section(R.string.smart_rating, isReadable = Criterion.RATING !in unreadable) {
-            StarPicker(rule.rating, labels) { model.rule = rule.copy(rating = it) }
+            StarsFilter(rule.rating, rule.unrated, filtersLabels, labels) { stars, unrated ->
+                model.rule = rule.copy(rating = stars, unrated = unrated)
+            }
+        }
+    }
+    if (tellsLabels || rule.keywords.isNotEmpty() || Criterion.KEYWORDS in unreadable) {
+        Rows {
+            KeywordsRow(unreadable, library, rule.keywords, rule.keywordsMatch, AlbumRule.MAX_ENTRIES, labels) {
+                model.rule = rule.copy(keywords = it)
+            }
+        }
+        val canMatchAll = filtersLabels || rule.keywordsMatch == KeywordsMatch.ALL
+        if (rule.keywords.size > 1 && canMatchAll && Criterion.KEYWORDS !in unreadable) {
+            KeywordsMatchSection(rule.keywordsMatch) { model.rule = rule.copy(keywordsMatch = it) }
         }
     }
     Rows {
         if (knowsCollections || rule.collection != null || Criterion.COLLECTION in unreadable) {
             CollectionRow(unreadable, rule.collection, recognises) { model.rule = rule.copy(collection = it) }
-        }
-        if (tellsLabels || rule.keywords.isNotEmpty() || Criterion.KEYWORDS in unreadable) {
-            KeywordsRow(unreadable, library, rule.keywords, labels) { model.rule = rule.copy(keywords = it) }
         }
         CamerasRow(unreadable, names, rule.cameras, labels) { model.rule = rule.copy(cameras = it) }
         ChoicesRow(
@@ -192,7 +208,7 @@ private val MORE =
     )
 
 private fun setsMore(rule: AlbumRule): Boolean =
-    rule.collection != null || rule.rating != null ||
+    rule.collection != null || rule.rating != null || rule.unrated ||
         listOf(
             rule.keywords,
             rule.cameras,
@@ -208,7 +224,7 @@ private fun Rows(content: @Composable ColumnScope.() -> Unit) =
 
 /** A criterion that is chosen in place, or what stands for one this app cannot read. */
 @Composable
-private fun Section(
+internal fun Section(
     title: Int,
     isReadable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -230,7 +246,7 @@ private fun Section(
 
 /** One of [choices], all in sight. */
 @Composable
-private fun <T> Chips(
+internal fun <T> Chips(
     choices: List<Choice<T>>,
     current: T,
     onChoose: (T) -> Unit,
@@ -487,11 +503,14 @@ private fun CollectionRow(
     if (choosing) CollectionSheet(recognises, chosen, onChoose, onDismiss = { choosing = false })
 }
 
+/** Asks for up to [most] of the keywords photos have, and tells with [match] how many of them count. */
 @Composable
-private fun KeywordsRow(
+internal fun KeywordsRow(
     unreadable: Set<Criterion>,
     library: Library,
     chosen: List<String>,
+    match: KeywordsMatch,
+    most: Int,
     labels: Labels,
     onChoose: (List<String>) -> Unit,
 ) {
@@ -512,6 +531,9 @@ private fun KeywordsRow(
             },
         chosen,
         labels,
+        about = stringResource(R.string.keywords_choose_text),
+        most = most,
+        summary = LabelFilter(keywords = chosen, match = match).keywordsText(labels),
         onChoose = onChoose,
     )
 }
@@ -575,7 +597,7 @@ private fun AlbumsRow(
     )
 }
 
-/** Tells what is [chosen] of a criterion, or [any] when that is nothing, and asks for others on a tap. */
+/** Tells what is [chosen] of a criterion, as a [summary] if there is one, or [any], and asks for others on a tap. */
 @Composable
 private fun <T : Any> ChoicesRow(
     criterion: Criterion,
@@ -589,8 +611,10 @@ private fun <T : Any> ChoicesRow(
     chosen: List<T>,
     labels: Labels,
     about: String = stringResource(R.string.smart_choose_text),
+    most: Int = AlbumRule.MAX_ENTRIES,
     matches: (Choice<T>, String) -> Boolean = Choice<T>::isLabelled,
     leading: (@Composable (T) -> Unit)? = null,
+    summary: String? = null,
     onChoose: (List<T>) -> Unit,
 ) {
     if (criterion in unreadable) return GroupRow(title, summary = stringResource(R.string.smart_unreadable))
@@ -604,7 +628,7 @@ private fun <T : Any> ChoicesRow(
         }
     val names = chosen.map { value -> all.first { it.value == value }.label }
     val focus = LocalFocusManager.current
-    GroupRow(title, summary = if (names.isEmpty()) any else labels.list(names)) {
+    GroupRow(title, summary = summary ?: if (names.isEmpty()) any else labels.list(names)) {
         // Or the keyboard is back once the sheet has gone.
         focus.clearFocus()
         choosing = true
@@ -614,7 +638,7 @@ private fun <T : Any> ChoicesRow(
             ChoicesTexts(
                 title = title,
                 about = about,
-                full = stringResource(R.string.smart_choose_most, labels.number(AlbumRule.MAX_ENTRIES)),
+                full = stringResource(R.string.smart_choose_most, labels.number(most)),
                 none = none,
                 field = find,
                 empty = empty,
@@ -622,7 +646,7 @@ private fun <T : Any> ChoicesRow(
             ),
             remember(all) { { _ -> all } },
             chosen,
-            AlbumRule.MAX_ENTRIES,
+            most,
             onChoose,
             onDismiss = { choosing = false },
             matches,

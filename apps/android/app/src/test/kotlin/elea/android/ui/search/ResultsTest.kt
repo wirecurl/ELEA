@@ -7,9 +7,11 @@ import elea.store.FoundIn
 import elea.store.FoundPart
 import elea.store.FoundRow
 import elea.store.Kind
+import elea.store.LabelFilter
 import elea.store.PictureSearch
 import elea.store.SearchPage
 import elea.store.SearchQuery
+import elea.store.Subject
 import elea.store.Timeline
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -282,6 +284,30 @@ class ResultsTest {
                 assertNull(results.failure)
                 assertEquals(listOf(0L), results.keys())
             }
+        }
+
+    @Test
+    fun `says that the server is too old where it refuses stars or keywords, and only there`() =
+        runTest {
+            val stars = Subject(labels = LabelFilter(stars = 3))
+            val keywords = Subject(labels = LabelFilter(keywords = listOf("Alps")))
+            val expected =
+                mapOf(
+                    dog().copy(subject = stars) to SearchFailure.TOO_OLD,
+                    dog().copy(subject = keywords) to SearchFailure.TOO_OLD,
+                    dog() to SearchFailure.SERVER,
+                )
+            expected.forEach { (query, failure) ->
+                val results = results(Source(1).apply { this.failure = refused("invalid_request") })
+                results.search(query)
+                runCurrent()
+                assertEquals(failure, results.failure)
+            }
+
+            val results = results(Source(1).apply { failure = refused("search_disabled") })
+            results.search(dog().copy(subject = stars))
+            runCurrent()
+            assertEquals(SearchFailure.DISABLED, results.failure)
         }
 
     @Test

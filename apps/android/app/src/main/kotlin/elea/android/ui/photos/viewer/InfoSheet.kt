@@ -30,6 +30,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.backup.LocalBackup
@@ -50,6 +57,7 @@ import elea.android.ui.people.PeopleEdits
 import elea.android.ui.people.PeopleInPhoto
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.formatDuration
+import elea.android.ui.search.LocalFindKeyword
 import elea.media.MediaKind
 import elea.media.MediaStoreIndex
 import elea.media.PhotoDetails
@@ -333,10 +341,27 @@ private fun PhotoLabelsEntry(
     Correctable(R.string.labels_edit, { edits = true }.takeIf { canChange }) {
         Entry(R.string.info_labels) {
             shown.stars?.let { Stars(it, labels) }
-            if (shown.keywords.isNotEmpty()) Text(shown.keywords.joinToString())
+            if (shown.keywords.isNotEmpty()) Text(keywordsText(shown.keywords))
         }
     }
     if (edits) PhotoLabelsDialog(key, shown, library, labels, onDismiss = { edits = false })
+}
+
+/** The [keywords], each of which leads to the photos that have it. */
+@Composable
+private fun keywordsText(keywords: List<String>): AnnotatedString {
+    val find = LocalFindKeyword.current
+    val styles = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+    return buildAnnotatedString {
+        keywords.forEachIndexed { index, keyword ->
+            if (index > 0) append(", ")
+            if (find == null) {
+                append(keyword)
+            } else {
+                withLink(LinkAnnotation.Clickable(keyword, styles) { find(keyword) }) { append(keyword) }
+            }
+        }
+    }
 }
 
 @Composable

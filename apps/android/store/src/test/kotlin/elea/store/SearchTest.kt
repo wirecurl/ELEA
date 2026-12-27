@@ -1,6 +1,7 @@
 package elea.store
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -267,6 +268,31 @@ class SearchTest {
                 """"place":7,"collection":"livePhotos","people":["${id(8)}","${id(9)}"],"from":"2024-01-05","to":"2024-12-31","offset":99,"limit":500}""",
             query.body(99, 500).toString(),
         )
+    }
+
+    @Test
+    fun `asks the server for stars and keywords, and how they match only when that is not all`() {
+        fun asked(labels: LabelFilter) =
+            SearchQuery("", subject = Subject(labels = labels)).body(0, 1).filterKeys {
+                it in setOf("rating", "unrated", "keywords", "keywordsMatch")
+            }
+
+        fun json(text: String) = Json.parseToJsonElement(text).jsonObject.toMap()
+        assertEquals(json("{}"), asked(LabelFilter(match = KeywordsMatch.ANY)))
+        assertEquals(json("""{"rating":3}"""), asked(LabelFilter(stars = 3)))
+        val zoo = LabelFilter(unrated = true, keywords = listOf("Zoo", "Käse"))
+        assertEquals(json("""{"unrated":true,"keywords":["Zoo","Käse"]}"""), asked(zoo))
+        assertEquals(
+            json("""{"unrated":true,"keywords":["Zoo","Käse"],"keywordsMatch":"any"}"""),
+            asked(zoo.copy(match = KeywordsMatch.ANY)),
+        )
+    }
+
+    @Test
+    fun `leaves out what lost the keyword it searched for`() {
+        apply(asset(1, keywords = listOf("Zoo")), asset(2, keywords = listOf("ZOO", "Boot")), asset(3))
+        val zoo = SearchQuery("x", subject = Subject(labels = LabelFilter(keywords = listOf("zoo"))))
+        assertEquals(listOf(id(2), id(1)), found(3, 2, 1, query = zoo).ids())
     }
 
     private fun page(more: String) =

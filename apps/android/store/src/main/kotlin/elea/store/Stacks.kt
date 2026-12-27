@@ -82,7 +82,7 @@ internal fun readStack(
         """
     val members =
         connection.prepare(sql).use { member ->
-            subject.bindTo(member.bind(shared, null, null, key))
+            subject.bindTo(member.bind(shared, null, null, key), connection)
             member.rows { Member(it.getLong(0), it.getText(1), it.getLong(2) == 1L, it.getLong(3) == 1L) }
         }
     val at = members.indexOfFirst { it.key == key }
@@ -123,7 +123,7 @@ internal fun readWithStacks(
         """
     return connection.prepare(sql).use { row ->
         row.bind(sharedLibrary(connection), (view as? TimelineView.Album)?.id, null, jsonOf(all))
-        subject.bindTo(row)
+        subject.bindTo(row, connection)
         val rows = TimelineRows(all.size)
         while (row.step()) rows.add(row)
         rows.timeline(emptyMap(), oldestFirst = false)

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import elea.core.ApiException
 import elea.store.Found
 import elea.store.FoundRow
+import elea.store.LabelFilter
 import elea.store.PictureSearch
 import elea.store.SearchPage
 import elea.store.SearchQuery
@@ -32,30 +33,39 @@ internal enum class SearchFailure {
     /** The part of the server that searches is out of order. */
     UNAVAILABLE,
 
+    /** The server is from before searches by stars and keywords. */
+    TOO_OLD,
+
     /** The server, or something in its place, answers but not as it should. */
     SERVER,
 }
 
-private val ApiException.failure: SearchFailure
-    get() =
-        when (this) {
-            is ApiException.Unreachable -> {
-                SearchFailure.OFFLINE
-            }
+/** Why a search for [query] failed. */
+private fun ApiException.failure(query: SearchQuery): SearchFailure =
+    when (this) {
+        is ApiException.Unreachable -> {
+            SearchFailure.OFFLINE
+        }
 
-            is ApiException.Refused -> {
-                when (code) {
-                    "search_disabled" -> SearchFailure.DISABLED
-                    "search_not_ready" -> SearchFailure.NOT_READY
-                    "search_unavailable" -> SearchFailure.UNAVAILABLE
-                    else -> SearchFailure.SERVER
-                }
-            }
+        is ApiException.Refused -> {
+            when (code) {
+                "search_disabled" -> SearchFailure.DISABLED
 
-            is ApiException.Unexpected -> {
-                SearchFailure.SERVER
+                "search_not_ready" -> SearchFailure.NOT_READY
+
+                "search_unavailable" -> SearchFailure.UNAVAILABLE
+
+                // The filters are not offered then, but may still be set from when the server was newer.
+                "invalid_request" if query.subject.labels != LabelFilter() -> SearchFailure.TOO_OLD
+
+                else -> SearchFailure.SERVER
             }
         }
+
+        is ApiException.Unexpected -> {
+            SearchFailure.SERVER
+        }
+    }
 
 /** Where a search gets its results: what the server finds, and what the store has of it. */
 internal interface SearchSource {
@@ -205,7 +215,7 @@ internal class Results(
                 } catch (e: ApiException) {
                     // What it asked for may no longer be wanted.
                     ensureActive()
-                    failure = e.failure
+                    failure = e.failure(query)
                 }
                 loading = false
             }.also { asking = it }

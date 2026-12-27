@@ -89,7 +89,7 @@ internal val LIGHT_SECTIONS = listOf(Section.CURVES)
 internal val COLOUR = listOf(Setting.TEMPERATURE, Setting.TINT, Setting.VIBRANCE, Setting.SATURATION)
 internal val COLOUR_SECTIONS = listOf(Section.RANGES, Section.GRADING)
 
-/** From which level of [elea.store.ServerEditing] on a server draws each. */
+/** From which level of [elea.store.Library.serverEditing] on a server draws each. */
 private val DETAIL =
     listOf(
         Setting.TEXTURE to 1,

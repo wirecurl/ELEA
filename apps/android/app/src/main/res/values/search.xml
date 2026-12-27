@@ -21,6 +21,8 @@
     <string name="search_not_ready_text">No photo with these words was found, and the server is still setting up the model that searches by what photos show. Try again in a few minutes.</string>
     <string name="search_unavailable_title">Smart search is not available right now</string>
     <string name="search_unavailable_text">The part of the server that looks at photos does not answer. Try again later.</string>
+    <string name="search_too_old_title">The server is too old for these filters</string>
+    <string name="search_too_old_text">It can’t filter by stars and keywords yet. Remove these filters or update it.</string>
     <plurals name="search_unknown">
         <item quantity="one">%1$s not on this phone yet</item>
         <item quantity="other">%1$s not on this phone yet</item>
@@ -52,4 +54,15 @@
     <string name="search_dates_any">Any time</string>
     <string name="search_dates_apply">Apply</string>
     <string name="search_clear_filters">Clear filters</string>
+    <string name="search_more_filters">More filters</string>
+    <string name="rating_none">Without stars</string>
+    <plurals name="rating_from">
+        <item quantity="one">At least %1$s star</item>
+        <item quantity="other">At least %1$s stars</item>
+    </plurals>
+    <string name="keywords_match">How many of these keywords a photo has</string>
+    <string name="keywords_all">All of them</string>
+    <string name="keywords_any">Any of them</string>
+    <string name="keywords_choose_text">Keywords of photos in your library.</string>
+    <string name="keywords_or">%1$s or %2$s</string>
 </resources>

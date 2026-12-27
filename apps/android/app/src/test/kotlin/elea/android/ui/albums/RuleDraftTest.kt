@@ -2,7 +2,9 @@ package elea.android.ui.albums
 
 import elea.android.ui.people.person
 import elea.store.AlbumRule
+import elea.store.KeywordsMatch
 import elea.store.Kind
+import elea.store.LabelFilter
 import elea.store.PhotoCollection
 import elea.store.RuleTime
 import elea.store.Scope
@@ -130,8 +132,23 @@ class RuleDraftTest {
             SearchQuery("", subject = Subject(people = listOf("anna"))) to AlbumRule(people = listOf("anna")),
             SearchQuery("", subject = Subject(collection = PhotoCollection.RAW)) to
                 AlbumRule(collection = PhotoCollection.RAW),
+            SearchQuery("", subject = Subject(labels = LabelFilter(stars = 3))) to AlbumRule(rating = 3),
+            SearchQuery("", subject = Subject(labels = LabelFilter(unrated = true))) to AlbumRule(unrated = true),
+            SearchQuery("", subject = Subject(labels = LabelFilter(keywords = listOf("Zoo")))) to
+                AlbumRule(keywords = listOf("Zoo")),
             SearchQuery("", to = day) to AlbumRule(time = RuleTime.Dates(null, day)),
         ).forEach { (search, rule) -> assertEquals(rule, search.rule()) }
+    }
+
+    @Test
+    fun `an album has all of several keywords or any of them, as the search did`() {
+        KeywordsMatch.entries.forEach { match ->
+            val labels = LabelFilter(keywords = listOf("Zoo", "Käse"), match = match)
+            assertEquals(
+                AlbumRule(keywords = labels.keywords, keywordsMatch = match),
+                SearchQuery("", subject = Subject(labels = labels)).rule(),
+            )
+        }
     }
 
     @Test

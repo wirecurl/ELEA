@@ -195,6 +195,7 @@ class PhoneTest {
             SearchQuery("", favourites = true),
             SearchQuery("", archived = true),
             SearchQuery("", subject = Subject(place = 7)),
+            SearchQuery("", subject = Subject(labels = LabelFilter(unrated = true))),
         )) {
             assertEquals(emptyList<String>(), found(none))
         }

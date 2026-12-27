@@ -283,6 +283,7 @@ private val SearchFailure?.title: Int
             SearchFailure.DISABLED -> R.string.search_disabled_title
             SearchFailure.NOT_READY -> R.string.search_not_ready_title
             SearchFailure.UNAVAILABLE -> R.string.search_unavailable_title
+            SearchFailure.TOO_OLD -> R.string.search_too_old_title
             SearchFailure.SERVER, null -> R.string.sync_server
         }
 
@@ -293,6 +294,7 @@ private val SearchFailure?.text: Int
             SearchFailure.DISABLED -> R.string.search_disabled_text
             SearchFailure.NOT_READY -> R.string.search_not_ready_text
             SearchFailure.UNAVAILABLE -> R.string.search_unavailable_text
+            SearchFailure.TOO_OLD -> R.string.search_too_old_text
             SearchFailure.SERVER, null -> R.string.sync_server_text
         }
 

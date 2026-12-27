@@ -41,7 +41,7 @@ public sealed class TimelineView(
 
 /**
  * What photos have in common that are shown apart from the others: the place, the people, a trip, a
- * collection or all of it.
+ * collection, stars, keywords or all of it.
  */
 public data class Subject(
     /** The id of the place where they were taken; null for any. */
@@ -52,8 +52,12 @@ public data class Subject(
     val collection: PhotoCollection? = null,
     /** The id of a trip, which holds what each person took in their part of it. */
     val trip: String? = null,
+    val labels: LabelFilter = LabelFilter.ANY,
 ) {
-    /** The condition for an asset, by its [alias] in SQL; `?3` is the place, `?5` lists the people and `?6` is the trip. */
+    /**
+     * The condition for an asset, by its [alias] in SQL; `?3` is the place, `?5` lists the people, `?6` is the trip and
+     * `?7` lists the keywords.
+     */
     internal fun shown(alias: String): String =
         listOfNotNull(
             "$alias.place_id = ?3".takeIf { place != null },
@@ -66,6 +70,7 @@ public data class Subject(
             },
             ofTrip(alias).takeIf { trip != null },
             collection?.shown(alias),
+            labels.matches(alias),
         ).joinToString("") { " AND $it" }
 
     /** Counts no less than the assets it leaves, in SQL. */
@@ -78,8 +83,17 @@ public data class Subject(
                 else -> "SELECT count(*) FROM assets"
             }
 
-    /** Binds what [shown] and [atMost] refer to in the [statement]. */
-    internal fun bindTo(statement: SQLiteStatement) {
+    /** Binds what [shown] refers to in the [statement] of the [connection]. */
+    internal fun bindTo(
+        statement: SQLiteStatement,
+        connection: SQLiteConnection,
+    ) {
+        bindMost(statement)
+        if (labels.keywords.isNotEmpty()) statement.bindText(7, labels.spellings(connection))
+    }
+
+    /** Binds what [atMost] refers to in the [statement]. */
+    internal fun bindMost(statement: SQLiteStatement) {
         place?.let { statement.bindLong(3, it) }
         if (people.isNotEmpty()) statement.bindText(5, jsonOf(people))
         trip?.let { statement.bindText(6, it) }
@@ -377,7 +391,7 @@ internal fun readTimeline(
                     + (SELECT count(*) FROM online_entries WHERE album_id = ?2)
                 """,
             ).use {
-                subject.bindTo(it.bind(withPhone, album?.id))
+                subject.bindMost(it.bind(withPhone, album?.id))
                 it.step()
                 it.getLong(0).toInt()
             }
@@ -387,7 +401,7 @@ internal fun readTimeline(
     val kept = if (isTrash) trashDays(connection)?.times(DAY) else null
     connection.prepare(sql).use { asset ->
         asset.bind(sharedLibrary(connection), album?.id, null, among?.let(::jsonOf))
-        subject.bindTo(asset)
+        subject.bindTo(asset, connection)
         if (withPhone) {
             connection.prepare(phoneTimeline(matches("f"))).use { rows.addByTime(asset, it) }
         } else if (entries != null) {
