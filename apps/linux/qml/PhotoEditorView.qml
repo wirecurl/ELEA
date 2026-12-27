@@ -116,6 +116,8 @@ FocusScope {
             draft.turn(shift ? 3 : 1)
         else if (plain && !shift && event.key === Qt.Key_M)
             draft.mirror()
+        else if (plain && !shift && event.key === Qt.Key_A)
+            cropControls.level()
         else if (plain && !shift && event.key === Qt.Key_H)
             root.toggleHistory()
         else if (letter && event.key === Qt.Key_C)
@@ -506,12 +508,14 @@ FocusScope {
                 id: cropPage
 
                 CropControls {
+                    id: cropControls
                     objectName: "cropControls"
                     x: cropPage.slack
                     y: x
                     width: cropPage.availableWidth - 2 * x
                     editor: draft
                     tilting: root.tilting
+                    onSaid: text => note.say(text)
                 }
             }
             Page {

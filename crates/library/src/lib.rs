@@ -54,8 +54,8 @@ pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
 pub use elea_color::{Coverage, GrainPattern, Lut, MaskLayer};
 pub use elea_editing::{
     Channel, ColorPart, Darkroom, Development, Editor, EditorState, Finish, Fitting, FittingProblem, Grip, Ground,
-    Image, MaskPart, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Tilt, Version,
-    Words, history_of, masks, stroke,
+    Image, Levelling, MaskPart, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Tilt,
+    Version, Words, history_of, masks, stroke,
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{

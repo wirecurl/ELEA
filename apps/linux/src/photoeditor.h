@@ -66,6 +66,10 @@ public:
     enum class Ratio { Free, Original, Square, FourToThree, ThreeToTwo, SixteenToNine };
     Q_ENUM(Ratio)
 
+    // What came of levelling a photo: it shows, it was so already, or nothing in it tells.
+    enum class Levelling { Changed, Level, Unclear };
+    Q_ENUM(Levelling)
+
     // What is reset together.
     enum class Section { Curves, Ranges, Grading };
     Q_ENUM(Section)
@@ -101,6 +105,8 @@ public:
     Q_INVOKABLE void mirror();
     // By degrees, or as far towards it as the photo is large enough for.
     Q_INVOKABLE void straighten(qreal degrees);
+    // Straightens and, if it tilts, tilts the photo in one step as the lines in it tell.
+    Q_INVOKABLE PhotoEditor::Levelling level(bool tilts);
     // Whether the photo is large enough to be cut to a ratio.
     Q_INVOKABLE bool takesRatio(PhotoEditor::Ratio ratio) const;
     Q_INVOKABLE void setRatio(PhotoEditor::Ratio ratio);

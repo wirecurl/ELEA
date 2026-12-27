@@ -601,7 +601,14 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   perspective a photo has, and the app says that the photo looks different by now. Setting everything back is no
   accident and works from every app. One that knows it always mentions it, as an empty one where there is none, but
   not to a server too old to know it, which would refuse the edit.
-- Finding the leaning lines by itself may come later.
+- **"Straighten automatically"** sets the angle and both numbers in one step by the lines in the photo, and all of them
+  can be taken further by hand. What is upright runs to one point, which tells how the camera was tilted. A wall that
+  nearly faced it is turned to do so. Where nothing is upright, a horizon tells the angle: a line across nearly all of
+  the photo with the brighter side above. `crates/level` finds this on the device, without a model.
+- **It rather does nothing than something wrong,** and says so. Enough separate lines have to agree by more than chance,
+  within half a degree. A photo that needs more than 10 degrees, or half of what the sliders reach, was meant to be so.
+  It knows nothing but lines: many slanted ones that happen to agree deceive it, as trunks may. A server without the
+  perspective gets the angle alone.
 
 ### Light and colour
 

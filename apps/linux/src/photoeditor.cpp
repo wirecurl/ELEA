@@ -268,6 +268,21 @@ void PhotoEditor::straighten(qreal degrees)
     setState();
 }
 
+PhotoEditor::Levelling PhotoEditor::level(bool tilts)
+{
+    const auto room = m_darkroom.room();
+    if (!room)
+        return Levelling::Unclear;
+    switch (change([&](elea::bridge::Editor &editor) { return editor.level(**room, tilts); })) {
+    case elea::bridge::Levelling::Changed:
+        return Levelling::Changed;
+    case elea::bridge::Levelling::Level:
+        return Levelling::Level;
+    default:
+        return Levelling::Unclear;
+    }
+}
+
 bool PhotoEditor::takesRatio(Ratio ratio) const
 {
     return m_editor->takes_ratio(toBridge(ratio));

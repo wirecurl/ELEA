@@ -684,6 +684,15 @@ mod ffi {
         SixteenToNine,
     }
 
+    /// What came of levelling a photo by its lines.
+    enum Levelling {
+        Changed,
+        /// It was so already.
+        Level,
+        /// Nothing in it tells.
+        Unclear,
+    }
+
     /// A number of an edit, most of them of light and colour. Those of a range and of a tone go with an index: the
     /// ranges in the order of their hues from red, the tones as dark, middle, light and all.
     enum LightSetting {
@@ -1736,6 +1745,8 @@ mod ffi {
         fn mirror(self: &mut Editor);
         /// By degrees, as far as the photo is large enough for.
         fn straighten(self: &mut Editor, degrees: f64);
+        /// Straightens and, if it `tilts`, tilts the photo as the lines in it tell, whose picture is in `room`.
+        fn level(self: &mut Editor, room: &Darkroom, tilts: bool) -> Levelling;
         /// Whether the photo is large enough to be cut to a ratio.
         fn takes_ratio(self: &Editor, ratio: CropRatio) -> bool;
         fn set_ratio(self: &mut Editor, ratio: CropRatio);
@@ -3247,6 +3258,14 @@ impl Editor {
 
     fn straighten(&mut self, degrees: f64) {
         self.0.straighten(degrees);
+    }
+
+    fn level(&mut self, room: &Darkroom, tilts: bool) -> ffi::Levelling {
+        match self.0.level(&room.0, tilts) {
+            elea_library::Levelling::Changed => ffi::Levelling::Changed,
+            elea_library::Levelling::Level => ffi::Levelling::Level,
+            elea_library::Levelling::Unclear => ffi::Levelling::Unclear,
+        }
     }
 
     fn takes_ratio(&self, ratio: ffi::CropRatio) -> bool {

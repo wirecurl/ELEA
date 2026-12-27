@@ -1558,6 +1558,14 @@
         <translation>Quadrat</translation>
     </message>
     <message>
+        <source>Already straight</source>
+        <translation>Schon gerade</translation>
+    </message>
+    <message>
+        <source>Found nothing to straighten</source>
+        <translation>Nichts zum Ausrichten gefunden</translation>
+    </message>
+    <message>
         <source>Turn left (%1)</source>
         <translation>Nach links drehen (%1)</translation>
     </message>
@@ -1568,6 +1576,10 @@
     <message>
         <source>Mirror (%1)</source>
         <translation>Spiegeln (%1)</translation>
+    </message>
+    <message>
+        <source>Straighten automatically (%1)</source>
+        <translation>Automatisch ausrichten (%1)</translation>
     </message>
     <message>
         <source>Straighten</source>

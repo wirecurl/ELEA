@@ -10,6 +10,9 @@ ColumnLayout {
     required property PhotoEditor editor
     // Whether the perspective can be changed.
     required property bool tilting
+    // Says something that shows on the photo only now and then.
+    signal said(string text)
+
     readonly property var ratios: [
         { value: PhotoEditor.Ratio.Free, label: qsTr("Free") },
         { value: PhotoEditor.Ratio.Original, label: qsTr("Original") },
@@ -21,10 +24,20 @@ ColumnLayout {
 
     spacing: 22
 
+    // Straightens and tilts the photo by the lines in it.
+    function level(): void {
+        const levelling = root.editor.level(root.tilting)
+        if (levelling === PhotoEditor.Levelling.Level)
+            root.said(qsTr("Already straight"))
+        else if (levelling === PhotoEditor.Levelling.Unclear)
+            root.said(qsTr("Found nothing to straighten"))
+    }
+
     // Only tell how the keys of the editor are called.
     Shortcut { id: turnLeftKey; enabled: false; sequence: "Shift+R" }
     Shortcut { id: turnRightKey; enabled: false; sequence: "R" }
     Shortcut { id: mirrorKey; enabled: false; sequence: "M" }
+    Shortcut { id: levelKey; enabled: false; sequence: "A" }
 
     component Heading: AppLabel {
         color: Theme.secondaryText
@@ -55,6 +68,12 @@ ColumnLayout {
             iconName: "mirror"
             tip: qsTr("Mirror (%1)").arg(mirrorKey.nativeText)
             onClicked: root.editor.mirror()
+        }
+        IconButton {
+            objectName: "level"
+            iconName: "wand"
+            tip: qsTr("Straighten automatically (%1)").arg(levelKey.nativeText)
+            onClicked: root.level()
         }
     }
 

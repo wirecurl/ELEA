@@ -49,6 +49,28 @@ elea::bridge::OpenedHistory twoEdits()
             elea::bridge::history_of({entries.constData(), size_t(entries.size())}, 300, 200)};
 }
 
+// Upright bars as a camera sees them that looks up and is turned a little.
+elea::bridge::OpenedEditor bars()
+{
+    constexpr quint32 width = 800;
+    constexpr quint32 height = 600;
+    const double half = std::hypot(width / 2.0, height / 2.0);
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(width) * height * 4);
+    for (quint32 y = 0; y < height; ++y) {
+        for (quint32 x = 0; x < width; ++x) {
+            const double across = (x - width / 2.0) / half;
+            const double down = (y - height / 2.0) / half;
+            const double bar = (across + 0.03 * down) / (1 + 0.15 * down) * 8;
+            const std::uint8_t bright = bar - std::floor(bar) < 0.5 ? 200 : 60;
+            for (const std::uint8_t channel : {bright, bright, bright, std::uint8_t(255)})
+                pixels.push_back(channel);
+        }
+    }
+    return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(3200, 2400),
+            elea::bridge::new_darkroom(width, height, std::move(pixels))};
+}
+
 elea::bridge::OpenedEditor refusal(elea::bridge::ErrorKind error)
 {
     return {error, {}, elea::bridge::new_editor(1, 1), elea::bridge::new_darkroom(1, 1, {})};
@@ -1198,6 +1220,39 @@ private slots:
         QVERIFY(m_view->setProperty("tilting", false));
         settleLayout();
         QVERIFY(!part("perspective")->isVisible() && !amount(Setting::TiltVertical)->isVisible());
+    }
+
+    void aPhotoIsLevelledByItsLines()
+    {
+        const auto note = [this] { return part("originalNote")->property("text").toString(); };
+        show(bars());
+        QVERIFY(m_view->setProperty("tilting", true));
+        open(Part::Crop);
+        click("level");
+        const double straightened = editor()->straightened();
+        const double tilted = value(LightSetting::TiltVertical);
+        QVERIFY2(std::abs(straightened) > 0.5 && std::abs(tilted) > 5, qPrintable(QString::number(tilted)));
+        QVERIFY(note().isEmpty());
+        QTest::keyClick(m_window.get(), Qt::Key_A);
+        QCOMPARE(note(), u"Already straight"_s);
+        QCOMPARE(editor()->straightened(), straightened);
+        editor()->undo();
+        QVERIFY(editor()->isPlain() && !editor()->canUndo());
+
+        QVERIFY(m_view->setProperty("tilting", false));
+        QTest::keyClick(m_window.get(), Qt::Key_A);
+        QVERIFY(std::abs(editor()->straightened()) > 0.5);
+        QCOMPARE(value(LightSetting::TiltVertical), 0.0);
+    }
+
+    void aPhotoWithoutLinesStaysAsItIs()
+    {
+        show(photo(3000, 2000));
+        editor()->straighten(5);
+        open(Part::Crop);
+        click("level");
+        QCOMPARE(part("originalNote")->property("text").toString(), u"Found nothing to straighten"_s);
+        QCOMPARE(editor()->straightened(), 5.0);
     }
 
     void grainIsThereForAServerThatDrawsIt()
