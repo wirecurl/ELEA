@@ -10,6 +10,7 @@ import elea.core.PhotoSize
 import elea.core.RetouchSpot
 import elea.engine.Colour
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.util.zip.DeflaterOutputStream
@@ -63,10 +64,11 @@ internal object KeptTrail {
         return Trail(steps).to(steps.lastIndex)
     }
 
-    fun restore(kept: Any): Trail {
+    /** The [kept] trail; null for that of another version of the app, which Android keeps through an update. */
+    fun restore(kept: Any): Trail? {
         val (at, before, ahead, numbers, bytes) = kept as List<*>
         val drafts = (numbers as DoubleArray).toList().chunked(NUMBERS).map(::draftOf)
-        val drawn = unpacked(bytes as ByteArray)
+        val drawn = unpacked(bytes as ByteArray) ?: return null
         val steps =
             drafts.mapIndexed { step, draft ->
                 val masks = drawn.masks[step].map { it.shape.copy(strokes = it.strokes.map(drawn.strokes::get)) }
@@ -91,8 +93,12 @@ internal object KeptTrail {
             }.toByteArray()
     }
 
-    private fun unpacked(bytes: ByteArray): Drawn =
-        Json.decodeFromString(InflaterInputStream(bytes.inputStream()).bufferedReader().use { it.readText() })
+    private fun unpacked(bytes: ByteArray): Drawn? =
+        try {
+            Json.decodeFromString(InflaterInputStream(bytes.inputStream()).bufferedReader().use { it.readText() })
+        } catch (_: SerializationException) {
+            null
+        }
 
     private fun PhotoDraft.numbers(): List<Double> =
         listOf(size.width, size.height, if (mirrored) 1 else 0, quarterTurns, ratio.ordinal, if (upright) 1 else 0)

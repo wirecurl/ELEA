@@ -207,7 +207,10 @@ internal class EditorState(
 
     companion object {
         val Saver: Saver<EditorState, Any> =
-            Saver(save = { KeptTrail.save(it.trail) }, restore = { EditorState(KeptTrail.restore(it)) })
+            Saver(
+                save = { KeptTrail.save(it.trail) },
+                restore = { kept -> KeptTrail.restore(kept)?.let(::EditorState) },
+            )
     }
 }
 

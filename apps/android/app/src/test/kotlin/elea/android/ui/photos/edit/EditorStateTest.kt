@@ -26,6 +26,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.DeflaterOutputStream
 
 class EditorStateTest {
     private val start = PhotoDraft(PhotoSize(4000, 3000))
@@ -192,6 +194,16 @@ class EditorStateTest {
         assertTrue("they are no light", state.isPlain && !state.isOriginal)
         state.reset()
         assertTrue(state.isOriginal)
+    }
+
+    @Test
+    fun `what another version of the app kept is left alone`() {
+        state.change(brighter)
+        val saved = with(EditorState.Saver) { SaverScope { true }.save(state) } as List<*>
+        val before = """{"colours":["{}","{}"],"strokes":[],"masks":[[],[]]}"""
+        val bytes = ByteArrayOutputStream()
+        DeflaterOutputStream(bytes).use { it.write(before.toByteArray()) }
+        assertNull(EditorState.Saver.restore(saved.dropLast(1) + bytes.toByteArray()))
     }
 
     @Test
