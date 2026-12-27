@@ -67,6 +67,8 @@ class TestCollectionsPage : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase() { QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom)); }
+
     void init()
     {
         QVERIFY(m_directory.isValid());
