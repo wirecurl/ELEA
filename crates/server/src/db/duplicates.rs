@@ -6,7 +6,8 @@
 
 use base64ct::{Base64, Encoding};
 use elea_media::{MediaKind, PerceptualHash};
-use std::collections::BTreeSet;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use elea_protocol::{
     Camera, Coordinates, DuplicateAsset, DuplicateGroup, DuplicateKind, DuplicateMerge, Exposure, KeepReason,
@@ -59,7 +60,6 @@ impl GroupKind {
 pub struct Unchecked {
     pub asset: Uuid,
     pub library: Uuid,
-    pub kind: MediaKind,
     pub phash: PerceptualHash,
 }
 
@@ -87,19 +87,14 @@ fn stored(phash: PerceptualHash) -> i64 {
 /// Up to `limit` visible assets outside the trash with a perceptual hash that are unchecked, oldest first.
 pub fn unchecked(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<Unchecked>> {
     let mut statement = conn.prepare(
-        "SELECT a.id, a.library_id, a.kind, a.phash FROM assets a LEFT JOIN duplicate_checks c ON c.asset_id = a.id \
+        "SELECT a.id, a.library_id, a.phash FROM assets a LEFT JOIN duplicate_checks c ON c.asset_id = a.id \
          WHERE a.phash IS NOT NULL AND a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL \
            AND (c.asset_id IS NULL OR c.phash <> a.phash OR c.library_id <> a.library_id) \
          ORDER BY a.id LIMIT ?1",
     )?;
     statement
         .query_map([limit], |row| {
-            Ok(Unchecked {
-                asset: uuid(row, 0)?,
-                library: uuid(row, 1)?,
-                kind: super::assets::kind(row, 2)?,
-                phash: phash(row, 3)?,
-            })
+            Ok(Unchecked { asset: uuid(row, 0)?, library: uuid(row, 1)?, phash: phash(row, 2)? })
         })?
         .collect()
 }
@@ -115,9 +110,28 @@ pub fn hashes(conn: &Connection, library: Uuid) -> rusqlite::Result<Vec<(Uuid, M
         .collect()
 }
 
+/// The assets of `library` in open groups that take no more.
+pub fn in_full_groups(conn: &Connection, library: Uuid) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT d.asset_id FROM duplicate_groups g CROSS JOIN duplicate_members d ON d.group_id = g.id \
+         WHERE g.library_id = ?1 AND g.status = 'open' AND g.kind = 'similar' AND ( \
+           SELECT count(*) FROM duplicate_members o CROSS JOIN assets a ON a.id = o.asset_id \
+           WHERE o.group_id = g.id AND a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL \
+             AND a.library_id = g.library_id) >= {MAX_GROUP}",
+    ))?;
+    statement.query_map([library.to_string()], |row| uuid(row, 0))?.collect()
+}
+
+/// What the open group of similar assets that the asset is in shows, itself included, and whether it takes no more.
+pub fn group_of(conn: &Connection, asset: Uuid) -> rusqlite::Result<(Vec<Uuid>, bool)> {
+    let members = open_group(conn, asset, GroupKind::Similar)?.map(|(_, members)| members).unwrap_or_default();
+    let is_full = members.len() >= MAX_GROUP;
+    Ok((members, is_full))
+}
+
 /// The asset as the finder compares it, with its library, while it is visible, outside the trash and hashed. The time
 /// is the one in its file: a corrected one says nothing about whether two files show the same moment.
-fn candidate(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<(Uuid, Candidate)>> {
+pub fn candidate(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<(Uuid, Candidate)>> {
     conn.query_row(
         "SELECT a.library_id, a.kind, a.phash, a.width, a.height, a.duration_ms, p.captured_local, p.captured_nanos, \
            p.captured_offset, p.capture_source, a.burst_id, a.stack_id, a.thumbhash, p.blob_sha256, \
@@ -167,40 +181,140 @@ pub fn closest(conn: &Connection, own: &Candidate, nearby: &[Uuid]) -> rusqlite:
     Ok(found.map(|(_, id)| id))
 }
 
-/// Looks at an asset the finder read as `unchecked`, comparing it with the assets of its library whose hash was close
-/// (`nearby`), and records the check. An asset whose hash or library changed since is left for the next run.
-pub fn check(conn: &Connection, unchecked: &Unchecked, nearby: &[Uuid], now: i64) -> rusqlite::Result<()> {
+/// What was read of assets, each with its library, to look at them more than once.
+pub type Known = HashMap<Uuid, Option<(Uuid, Candidate)>>;
+
+/// Those of the assets `nearby`, which come nearest first, that `own` of `library` is to be suggested with, as
+/// [`similar`] groups them. It leaves the group it is in. A proposal for [`check`], as others can write until then.
+pub fn partners(
+    conn: &Connection,
+    own: &Candidate,
+    library: Uuid,
+    nearby: impl Iterator<Item = Uuid>,
+    known: &mut Known,
+) -> rusqlite::Result<Vec<Uuid>> {
+    let mut partners: Vec<Uuid> = Vec::new();
+    // The members of groups it cannot join.
+    let mut closed: HashSet<Uuid> = HashSet::new();
+    for id in nearby {
+        if partners.len() + 1 >= MAX_GROUP {
+            break;
+        }
+        if closed.contains(&id) {
+            continue;
+        }
+        if partners.is_empty() {
+            if !fits(conn, own, library, id, &[], known)? {
+                continue;
+            }
+            let members = group_without(conn, id, own.id)?.unwrap_or_else(|| vec![id]);
+            let mut joins = members.len() < MAX_GROUP;
+            for &member in &members {
+                joins = joins && fits(conn, own, library, member, &[], known)?;
+            }
+            if joins {
+                partners = members;
+            } else {
+                closed.extend(members);
+            }
+        } else if !partners.contains(&id)
+            && fits(conn, own, library, id, &partners, known)?
+            && group_without(conn, id, own.id)?.is_none()
+            && !resolved_with_any(conn, id, &partners)?
+        {
+            partners.push(id);
+        }
+    }
+    Ok(partners)
+}
+
+/// Whether the asset `id` may be suggested with `own` of `library` and matches all of `members`.
+fn fits(
+    conn: &Connection,
+    own: &Candidate,
+    library: Uuid,
+    id: Uuid,
+    members: &[Uuid],
+    known: &mut Known,
+) -> rusqlite::Result<bool> {
+    if let Entry::Vacant(unknown) = known.entry(id) {
+        unknown.insert(candidate(conn, id)?);
+    }
+    let read = |id: &Uuid| known.get(id).and_then(Option::as_ref);
+    let Some((their_library, other)) = read(&id) else {
+        return Ok(false);
+    };
+    Ok(members.iter().all(|member| read(member).is_some_and(|(_, member)| matches(other, member)))
+        && may_go_together(conn, own, library, other, *their_library)?)
+}
+
+/// The members the open group of similar assets shows that `asset` is in, once `leaving` left it.
+fn group_without(conn: &Connection, asset: Uuid, leaving: Uuid) -> rusqlite::Result<Option<Vec<Uuid>>> {
+    let Some((group, mut members)) = open_group(conn, asset, GroupKind::Similar)? else {
+        return Ok(None);
+    };
+    if let Some(place) = members.iter().position(|member| *member == leaving) {
+        members.remove(place);
+        // It counts those it does not show, too.
+        let left: i64 = conn.query_row(
+            "SELECT count(*) FROM duplicate_members WHERE group_id = ?1 AND asset_id <> ?2",
+            (group.to_string(), leaving.to_string()),
+            |row| row.get(0),
+        )?;
+        if left < 2 {
+            return Ok(None);
+        }
+    }
+    Ok(Some(members))
+}
+
+/// Whether `own` and `other` match, are in one library, and nobody decided about them or is asked to in another way.
+fn may_go_together(
+    conn: &Connection,
+    own: &Candidate,
+    library: Uuid,
+    other: &Candidate,
+    their_library: Uuid,
+) -> rusqlite::Result<bool> {
+    Ok(their_library == library
+        && other.id != own.id
+        && matches(own, other)
+        && !in_personal_copy(conn, other.id)?
+        && !resolved_together(conn, own.id, other.id)?)
+}
+
+/// Looks at an asset the finder read as `unchecked`, groups it with the `partners` it found and records the check.
+/// Returns whether it did: an asset is left for the next run when its hash or library changed since, or when it no
+/// longer goes with just those.
+pub fn check(conn: &Connection, unchecked: &Unchecked, partners: &[Uuid], now: i64) -> rusqlite::Result<bool> {
     let Some((library, own)) = candidate(conn, unchecked.asset)? else {
-        return Ok(());
+        return Ok(false);
     };
     if library != unchecked.library || own.phash != unchecked.phash {
-        return Ok(());
+        return Ok(false);
     }
     leave_open_groups(conn, own.id)?;
     personal_copies(conn, own.id, now)?;
-    if !in_personal_copy(conn, own.id)? {
-        similar(conn, &own, library, nearby, now)?;
+    if !in_personal_copy(conn, own.id)? && !similar(conn, &own, library, partners, now)? {
+        return Ok(false);
     }
     conn.execute(
         "INSERT INTO duplicate_checks (asset_id, phash, library_id, checked_at) VALUES (?1, ?2, ?3, ?4) \
          ON CONFLICT (asset_id) DO UPDATE SET phash = excluded.phash, library_id = excluded.library_id, \
-           checked_at = excluded.checked_at",
+         checked_at = excluded.checked_at",
         (own.id.to_string(), stored(own.phash), library.to_string(), now),
     )?;
-    Ok(())
+    Ok(true)
 }
 
-/// Groups `own` with the assets of `nearby` it matches, closest first: it joins the group of the first one when it
-/// matches all of that group, or starts a group that takes in the others matching every member.
-fn similar(conn: &Connection, own: &Candidate, library: Uuid, nearby: &[Uuid], now: i64) -> rusqlite::Result<()> {
+/// Groups `own` with those of the `partners` it matches, closest first: it joins the group of the first one when it
+/// matches all of that group, or starts a group that takes in the others matching every member. Returns whether that
+/// made a group of `own` and just the `partners`.
+fn similar(conn: &Connection, own: &Candidate, library: Uuid, partners: &[Uuid], now: i64) -> rusqlite::Result<bool> {
     let mut others = Vec::new();
-    for &id in nearby {
+    for &id in partners {
         if let Some((their_library, other)) = candidate(conn, id)?
-            && their_library == library
-            && other.id != own.id
-            && matches(own, &other)
-            && !in_personal_copy(conn, id)?
-            && !resolved_together(conn, own.id, id)?
+            && may_go_together(conn, own, library, &other, their_library)?
         {
             others.push(other);
         }
@@ -235,7 +349,9 @@ fn similar(conn: &Connection, own: &Candidate, library: Uuid, nearby: &[Uuid], n
             (Some(_), Some(_)) => {}
         }
     }
-    Ok(())
+    let members = group.map(|(_, members)| members).unwrap_or_default();
+    Ok(members.iter().filter(|member| **member != own.id).count() == partners.len()
+        && partners.iter().all(|partner| members.contains(partner)))
 }
 
 /// The pairs of a personal asset, with its library, and an asset of the shared library that holds its primary file which
@@ -259,14 +375,17 @@ const PERSONAL_COPIES: &str = concat!(
      ORDER BY 1, 3",
 );
 
-/// Suggests removing the personal copies the asset is part of: as a personal asset whose primary file the shared
-/// library holds, or as an asset of the shared library holding the primary file of a member's personal asset.
-fn personal_copies(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
+/// The personal copies the asset is part of, by personal asset, its library and the one of the shared library: as a
+/// personal asset whose primary file the shared library holds, or as an asset of the shared library holding the
+/// primary file of a member's personal asset.
+fn personal_copies_of(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<(Uuid, Uuid, Uuid)>> {
     let mut statement = conn.prepare(PERSONAL_COPIES)?;
-    let pairs: Vec<(Uuid, Uuid, Uuid)> = statement
-        .query_map([asset.to_string()], |row| Ok((uuid(row, 0)?, uuid(row, 1)?, uuid(row, 2)?)))?
-        .collect::<Result<_, _>>()?;
-    for (personal, library, shared) in pairs {
+    statement.query_map([asset.to_string()], |row| Ok((uuid(row, 0)?, uuid(row, 1)?, uuid(row, 2)?)))?.collect()
+}
+
+/// Suggests removing the personal copies the asset is part of.
+fn personal_copies(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
+    for (personal, library, shared) in personal_copies_of(conn, asset)? {
         if resolved_together(conn, personal, shared)? {
             continue;
         }
@@ -280,6 +399,21 @@ fn personal_copies(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result
         }
     }
     Ok(())
+}
+
+/// The assets whose groups may be others once `asset` is checked: those it is in a group with, and with it its personal
+/// copies and theirs. Empty when it is in none.
+pub fn affected(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<Uuid>> {
+    let mut assets = Vec::new();
+    for (personal, ..) in personal_copies_of(conn, asset)? {
+        assets.push(personal);
+        assets.extend(group_of(conn, personal)?.0);
+    }
+    if in_personal_copy(conn, asset)? {
+        assets.push(asset);
+    }
+    assets.extend(group_of(conn, asset)?.0);
+    Ok(assets)
 }
 
 /// Whether the asset is the personal side of an open personal copy.

@@ -1814,16 +1814,18 @@ Choices made when building stage 1, with the reason for each.
   as long as the account does, since a phone may keep a copy for years; leaving or dissolving the shared library
   changes nothing, as the decision was the user's own.
 - **Duplicate finder:** a job after each derive, and hourly for the backlog, checks assets whose
-  hash or library changed since their last check, 200 at a time. Two photos match within 4 of 64
+  hash or library changed since their last check, 1,000 at a time. Two photos match within 4 of 64
   hash bits when both capture times from metadata agree (UTC when both know their offset, else the
   wall clock; to the millisecond when both have it), within 3 bits when either lacks one, never
   when the times differ. The times are those of the files, so a correction neither hides nor makes a
   match. Aspect ratios must agree within 2 %, the thumbhash colours on an 8 x 8 grid within 6 of 255
   on average, which keeps exposure brackets and colour edits apart; videos also by duration within
   200 ms. A group takes only assets that match every member, closest first, at most 12; an asset is
-  in one open group. Groups are kept after a merge or dismissal, so those assets are not suggested
-  together again. A merge that changes the capture time marks it fixed, so reading
-  the files again does not undo it; a location it takes over is fixed the same way.
+  in one open group. The groups are found while others write; the short transaction that writes
+  them compares their members once more, and an asset that no longer goes with just those found is
+  left for the next run. Groups are kept after a merge or dismissal, so those assets are not
+  suggested together again. A merge that changes the capture time marks it fixed, so reading the
+  files again does not undo it; a location it takes over is fixed the same way.
 - **Corrections** are the columns of the asset with a flag each, `capture_fixed` and `location_fixed`; a fixed location
   that is empty is a removed one. Resources keep what the files say. Each correction is a command that remembers what
   it replaced per asset, so `undoCorrection` restores exactly that for as long as the command is kept. An asset
