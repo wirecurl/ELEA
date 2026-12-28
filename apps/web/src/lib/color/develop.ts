@@ -111,6 +111,21 @@ function gainOf({ exposure = 0, temperature = 0, tint = 0 }: Adjustments): Matri
   return [row(balance[0]), row(balance[1]), row(balance[2])]
 }
 
+/** The temperature and tint that turn a colour of linear light into a grey, however far that is. */
+export function balancing(color: Rgb): readonly [temperature: number, tint: number] {
+  const [long, middle, short] = apply(WORKING_TO_CONES, color).map((cone) => Math.log(Math.max(cone, Number.MIN_VALUE)))
+  // For grey all cones are alike, and `gainOf` adds to the logarithm of each something in proportion to both.
+  const warmth = (short - long) / (1 / CONES[2] - 1 / CONES[0])
+  const green = middle - long - warmth * (1 / CONES[1] - 1 / CONES[0])
+  return [(warmth / (TEMPERATURE * RADIATION)) * 100, (green / TINT) * 100]
+}
+
+/** A colour of linear light with a temperature and a tint. */
+export function balanced(color: Rgb, temperature: number, tint: number): Rgb {
+  const gain = gainOf({ temperature, tint })
+  return gain ? apply(gain, color) : color
+}
+
 /** Bends the largest and the smallest channel, and keeps the middle one at its place between them. */
 function keepingHue([red, green, blue]: Rgb, bend: (value: number) => number): Rgb {
   const [high, low] = [Math.max(red, green, blue), Math.min(red, green, blue)]

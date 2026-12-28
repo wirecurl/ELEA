@@ -1,5 +1,7 @@
+import { PipetteIcon } from 'lucide-react'
 import { useState } from 'react'
 
+import { IconButton } from '@/components/icon-button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { COLOUR, withAmount, withGrading, withRange, withTone } from '@/lib/adjustments'
 import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName, wheelColor } from '@/lib/color/color'
@@ -7,8 +9,10 @@ import { m } from '@/paraglide/messages'
 
 import { AmountSlider } from './amount-slider'
 import { EditSection } from './edit-section'
+import { EDITOR_KEYS } from './editor-shortcuts'
 import type { AdjustProps } from './light-controls'
 import { css, gradient, TRACKS } from './slider-ranges'
+import type { WhitePicker } from './use-white-picker'
 import { AMOUNT_NAMES, RANGE_NAMES, TONE_NAMES } from '@/lib/setting-names'
 
 /** Where the ranges lie on the colour wheel. */
@@ -34,7 +38,13 @@ function beside(name: RangeName): [number, number] {
   return [at(index - 1), at(index + 1)]
 }
 
-export function ColourControls({ adjustments, disabled, onAdjust, onSettle }: AdjustProps) {
+export function ColourControls({
+  adjustments,
+  disabled,
+  white,
+  onAdjust,
+  onSettle,
+}: AdjustProps & { white: Pick<WhitePicker, 'isOn' | 'toggle'> }) {
   const [range, setRange] = useState<RangeName>('red')
   const [tone, setTone] = useState<ToneName>('shadows')
   const { ranges, grading } = adjustments
@@ -55,6 +65,22 @@ export function ColourControls({ adjustments, disabled, onAdjust, onSettle }: Ad
         <AmountSlider
           key={name}
           label={AMOUNT_NAMES[name]()}
+          labelEnd={
+            name === 'temperature' && (
+              <IconButton
+                size="icon-sm"
+                label={m.edit_white_pick()}
+                shortcut={EDITOR_KEYS.white}
+                aria-pressed={white.isOn}
+                disabled={disabled}
+                className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+                onClick={white.toggle}
+                onDoubleClick={(event) => event.stopPropagation()}
+              >
+                <PipetteIcon />
+              </IconButton>
+            )
+          }
           value={adjustments[name] ?? 0}
           track={TRACKS[name]}
           onChange={(value) => onAdjust(withAmount(adjustments, name, value), name)}

@@ -51,14 +51,13 @@ const isWriting = ({ target }: KeyboardEvent) => target instanceof HTMLInputElem
  * screen, or back. What no tool takes moves it as well, and while the space bar is held over the photo all does.
  *
  * `frame` is the room for the photo, `margin` pixels inside of the stage; without one nothing zooms. `actual` is the scale
- * at which every pixel shows. `onTap` gets where in the stage a pointer that no tool takes went down and up again.
+ * at which every pixel shows.
  */
 export function useStageZoom(
   stage: RefObject<HTMLElement | null>,
   frame: Frame | undefined,
   margin: number,
   actual: number,
-  onTap?: (point: { x: number; y: number }) => void,
 ) {
   const [wanted, setWanted] = useState(FIT)
   const [holds, setHolds] = useState(false)
@@ -188,6 +187,13 @@ export function useStageZoom(
     onFocus: ({ target, currentTarget }: FocusEvent) => {
       if (target !== currentTarget && !stage.current?.contains(target)) isOver.current = false
     },
+    /** Where in the stage a pointer that no tool took went down and now comes up again, unless it moved the photo. */
+    tapped: (event: PointerEvent) => {
+      const { pointer, from } = drag.current ?? {}
+      const { x, y } = at(event)
+      if (!from || pointer !== event.pointerId || Math.hypot(x - from.x, y - from.y) >= TAP) return undefined
+      return { x: x + margin, y: y + margin }
+    },
     stage: {
       onPointerEnter: () => {
         isOver.current = true
@@ -233,13 +239,7 @@ export function useStageZoom(
           change((current, room) => pan(current, room, point.x - x, point.y - y))
         }
       },
-      onPointerUp: (event: PointerEvent) => {
-        const { pointer, from } = drag.current ?? {}
-        const { x, y } = at(event)
-        if (from && pointer === event.pointerId && Math.hypot(x - from.x, y - from.y) < TAP)
-          onTap?.({ x: x + margin, y: y + margin })
-        letGo(event)
-      },
+      onPointerUp: letGo,
       onPointerCancel: letGo,
       onDoubleClick: (event: MouseEvent) => {
         const point = at(event)

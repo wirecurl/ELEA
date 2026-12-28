@@ -47,7 +47,7 @@ function smooth(value: number): number {
 const mod = (value: number, by: number) => ((value % by) + by) % by
 
 /** Lightness and the two axes of colour, 0 and 0 for grey. */
-function oklab(working: Rgb): Rgb {
+export function oklab(working: Rgb): Rgb {
   const [l, m, s] = apply(WORKING_TO_LMS, working)
   return apply(LMS_TO_LAB, [Math.cbrt(l), Math.cbrt(m), Math.cbrt(s)])
 }

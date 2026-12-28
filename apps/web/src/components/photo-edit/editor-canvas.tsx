@@ -19,7 +19,8 @@ import type { BrushStroke, Mask } from '@/lib/api/schema.gen'
 import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
 import { inSrgb, type Piece, sizeOf, type Source } from '@/lib/color/painter'
-import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
+import { maskMap } from '@/lib/mask-shape'
+import { cropOf, type Draft, photoTransform, type Rect, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
 import type { Point } from '@/lib/projection'
 import type { PhotoFile } from '@/lib/readable'
 import type { Brush } from '@/lib/stroke'
@@ -48,6 +49,9 @@ const NARROW_MARGIN = 12
 
 /** By how much a photo may be smaller than its pixels before that shows. */
 const NEARLY = 1.05
+
+const isIn = ({ left, top, width, height }: Rect, { x, y }: Point) =>
+  x >= left && y >= top && x < left + width && y < top + height
 
 export interface MaskOnPhoto {
   mask: Mask
@@ -85,6 +89,7 @@ export function EditorCanvas({
   mask,
   spots,
   image,
+  onPick,
   magnifier,
   caption,
   onLoad,
@@ -114,6 +119,8 @@ export function EditorCanvas({
   spots: Spots | undefined
   /** The preview of its file. */
   image: HTMLImageElement | undefined
+  /** Gets the place in the photo that is tapped, in parts of its longer side, while something is to be picked there. */
+  onPick: ((place: readonly number[]) => void) | undefined
   /** What shows a part of the photo in its own pixels, where that can be. */
   magnifier: MagnifierTool | undefined
   /** Below the photo. */
@@ -136,13 +143,20 @@ export function EditorCanvas({
   }
   const actual = room && view ? actualScale(room, view.width, window.devicePixelRatio) : 1
   const pickPlace = useRef<(point: Point) => void>(null)
-  const zoom = useStageZoom(pane, cropping ? undefined : room, margin, actual, (point) => pickPlace.current?.(point))
+  const zoom = useStageZoom(pane, cropping ? undefined : room, margin, actual)
   useImperativeHandle(ref, () => ({ onKey: zoom.onKey, onHoldKey: zoom.onHoldKey, onFocus: zoom.onFocus }))
   const shows = room && placement(zoom.view, room)
   const scale = shows && view ? shows.width / view.width : 0
   // On whole pixels of the screen, or the photo would lose its sharpness where each of its pixels is one of them.
   const whole = (length: number) => Math.round(length * window.devicePixelRatio) / window.devicePixelRatio
   const corner = shows && { left: whole(margin + shows.left), top: whole(margin + shows.top) }
+  const tap = (point: Point) => {
+    if (!onPick) pickPlace.current?.(point)
+    else if (draft && size && view && corner && scale > 0) {
+      const at = { x: view.left + (point.x - corner.left) / scale, y: view.top + (point.y - corner.top) / scale }
+      if (isIn(view, at)) onPick(maskMap(draft, size).toPhoto(at))
+    }
+  }
   const place = shown &&
     size && {
       width: size.width * scale,
@@ -180,7 +194,16 @@ export function EditorCanvas({
       <div
         ref={pane}
         {...zoom.stage}
-        className={cn('relative min-h-0 flex-1 overflow-hidden bg-viewer select-none', !cropping && 'touch-none')}
+        onPointerUp={(event) => {
+          const point = zoom.tapped(event)
+          zoom.stage.onPointerUp(event)
+          if (point) tap(point)
+        }}
+        className={cn(
+          'relative min-h-0 flex-1 overflow-hidden bg-viewer select-none',
+          !cropping && 'touch-none',
+          onPick && 'cursor-crosshair',
+        )}
       >
         <div
           className={cn('absolute', !cropping && 'overflow-hidden')}

@@ -44,6 +44,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { tidy } from '@/lib/adjustments'
 import { assetQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import type { Adjustments, BrushStroke, EditStyle, Mask } from '@/lib/api/schema.gen'
 import { findMap, smallPicture } from '@/lib/color/painter'
@@ -108,6 +109,7 @@ import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSpots } from './use-spots'
 import { useWidePreview } from './use-wide-preview'
+import { useWhitePicker } from './use-white-picker'
 import { useWithSpots } from './use-with-spots'
 
 /** How many pixels of the photo the histogram counts. */
@@ -298,6 +300,14 @@ function Editor({
       subject,
     )
   const setMasks = (masks: readonly Mask[], subject?: string) => change((held) => ({ ...held, masks }), subject)
+  const white = useWhitePicker(healed, (found) => {
+    adjust(tidy({ ...adjustments, ...found }), 'white')
+    settle()
+  })
+  const show = (next: Part) => {
+    white.stop()
+    setPart(next)
+  }
   const level = useLevel(image, draft, (found) => {
     const next = found && draft && size && levelled(draft, size, found)
     const tell = (text: string) => toast.info(text, { id: 'level' })
@@ -396,7 +406,10 @@ function Editor({
   const isOwn = ({ target, currentTarget }: SyntheticEvent<HTMLElement>) =>
     target instanceof Node && currentTarget.contains(target)
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
-    if (!isOwn(event) || !canvas.current?.onHoldKey(event)) return
+    if (!isOwn(event)) return
+    // Not the whole editor.
+    if (white.isOn && event.key === 'Escape') white.stop()
+    else if (!canvas.current?.onHoldKey(event)) return
     event.preventDefault()
     event.stopPropagation()
   }
@@ -438,7 +451,10 @@ function Editor({
     else if (isShortcut(event, EDITOR_KEYS.turnLeft)) change((held) => turn(held, 3))
     else if (isShortcut(event, EDITOR_KEYS.mirror)) change(mirror)
     else if (isShortcut(event, EDITOR_KEYS.level)) level()
-    else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
+    else if (isShortcut(event, EDITOR_KEYS.white)) {
+      if (part !== 'colour') show('colour')
+      if (draft) white.toggle()
+    } else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
     else if (!onPartKey(event)) return
     event.preventDefault()
   }
@@ -570,7 +586,9 @@ function Editor({
           </Sheet>
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
-              <PictureNote>{comparing && (COMPARED[part]?.note() ?? m.edit_without_colour())}</PictureNote>
+              <PictureNote>
+                {comparing ? (COMPARED[part]?.note() ?? m.edit_without_colour()) : white.isOn && m.edit_white_about()}
+              </PictureNote>
             </div>
             <EditorCanvas
               ref={canvas}
@@ -598,6 +616,7 @@ function Editor({
               }
               spots={part === 'retouch' && !comparing ? spots : undefined}
               image={image}
+              onPick={white.isOn ? white.pick : undefined}
               magnifier={part === 'detail' && !comparing ? magnifier : undefined}
               caption={
                 <p role="status" className="min-h-5 text-center text-xs text-muted-foreground tabular-nums">
@@ -617,7 +636,7 @@ function Editor({
           <Tabs
             value={part}
             onValueChange={(next) => {
-              setPart(PARTS.find(({ value }) => value === next)?.value ?? 'crop')
+              show(PARTS.find(({ value }) => value === next)?.value ?? 'crop')
               // It takes a moment, which the first slider would have to wait for.
               if (next === 'detail' && photo) void findMap(photo, 'detail')
             }}
@@ -649,7 +668,13 @@ function Editor({
             </TabsContent>
             <TabsContent value="colour" className={PANEL}>
               {counted}
-              <ColourControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
+              <ColourControls
+                adjustments={adjustments}
+                disabled={disabled}
+                white={white}
+                onAdjust={adjust}
+                onSettle={settle}
+              />
             </TabsContent>
             <TabsContent value="detail" className={PANEL}>
               {counted}
