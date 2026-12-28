@@ -11,11 +11,13 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [features]
-default = ["level", "retouch"]
+default = ["detail", "level", "retouch"]
+detail = ["dep:elea-detail"]
 level = ["dep:elea-level"]
 retouch = ["dep:elea-retouch"]
 
 [dependencies]
+elea-detail = { workspace = true, optional = true }
 elea-level = { workspace = true, optional = true }
 elea-retouch = { workspace = true, optional = true }
 

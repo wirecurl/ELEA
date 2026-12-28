@@ -1383,6 +1383,7 @@ dependencies = [
 name = "elea-web"
 version = "0.1.0"
 dependencies = [
+ "elea-detail",
  "elea-level",
  "elea-retouch",
 ]

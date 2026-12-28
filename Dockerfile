@@ -20,6 +20,7 @@ RUN --mount=type=cache,id=elea-pnpm,target=/pnpm-store,sharing=locked \
 COPY crates/code-text/*.json /crates/code-text/
 COPY crates/protocol/*.json /crates/protocol/
 COPY crates/color/*.json /crates/color/
+COPY crates/detail/*.json /crates/detail/
 COPY apps/web/ ./
 COPY --from=web-module /modules/ src/lib/
 RUN pnpm build

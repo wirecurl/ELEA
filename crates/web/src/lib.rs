@@ -1,8 +1,10 @@
 //! What the web app has Rust compute, so that it finds the numbers of the other apps. Each feature makes a module of its
-//! own, as few photos need either.
+//! own, as few photos need any.
 //!
 //! JavaScript writes something where [`reserve`] says and then calls what is to look at it.
 
+#[cfg(feature = "detail")]
+mod detail;
 #[cfg(feature = "level")]
 mod level;
 #[cfg(feature = "retouch")]
