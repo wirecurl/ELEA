@@ -253,8 +253,8 @@ public class Colour private constructor(
     public fun withoutLook(): Colour = Colour(Native.withoutLook(text))
 
     /**
-     * What of it a [Development] draws: neither sharpness and noise, which come before, nor the [Vignette] and the
-     * [Grain], which come last.
+     * What of it a [Development] draws: neither what a [Refining] does before nor the [Vignette] and the [Grain], which
+     * come last.
      */
     public fun developing(): Colour = Colour(Native.developing(text))
 

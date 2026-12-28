@@ -170,6 +170,17 @@ public class Development private constructor(
         rows: Rows,
     ): Unit = Native.develop(number, pixels, rows.first, rows.count, rows.width, rows.height)
 
+    /** As the other one, for this [part] of a photo that is [width] by [height] pixels. */
+    public fun draw(
+        pixels: ByteArray,
+        part: Part,
+        width: Int,
+        height: Int,
+    ) {
+        val (left, top, right, bottom) = part
+        Native.developPart(number, pixels, width, height, left, top, right, bottom)
+    }
+
     /**
      * The table, for drawing on a graphics card: 257 places along a side, then the colours, red first and blue last. That
      * of the photo comes first, and then those of the masks that change something.
@@ -319,6 +330,18 @@ internal object Native {
         rows: Int,
         width: Int,
         height: Int,
+    )
+
+    @JvmStatic
+    external fun developPart(
+        development: Long,
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
     )
 
     @JvmStatic
@@ -779,6 +802,38 @@ internal object Native {
 
     @JvmStatic
     external fun closeRetouching(retouching: Long)
+
+    @JvmStatic
+    external fun refining(
+        adjustments: String,
+        scale: Double,
+    ): Long
+
+    @JvmStatic
+    external fun refiningNeeds(
+        refining: Long,
+        width: Int,
+        height: Int,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ): IntArray
+
+    @JvmStatic
+    external fun refine(
+        refining: Long,
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ): ByteArray
+
+    @JvmStatic
+    external fun closeRefining(refining: Long)
 
     @JvmStatic
     external fun spotRadius(size: Double): Double

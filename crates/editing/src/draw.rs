@@ -191,25 +191,40 @@ pub fn veil(vignette: &Vignette, size: (u32, u32)) -> Option<Image> {
 
 /// As [`develop`], for some rows of a photo that is `full` pixels across and down, of which `row` is the first.
 pub fn develop_rows(pixels: &mut [u8], row: usize, full: (u32, u32), recipe: Recipe) {
-    let Recipe { adjustments, space, lut, masks, maps } = recipe;
-    let is_local = maps.light.is_some() || maps.detail.is_some() || !masks.is_empty();
-    let local = is_local.then(|| LocalLight::new(adjustments, space, lut, masks, maps, full));
+    let width = full.0 as usize;
     let is_small = pixels.len() < SMALL;
-    let draw = |(index, part): (usize, &mut [u8])| {
-        let mut colors = colors(part);
-        match &local {
-            Some(local) => local.apply_8(&mut colors, (row + index * ROWS) * full.0 as usize),
-            None => lut.apply_8(&mut colors),
-        }
-        for (pixel, color) in part.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
-            pixel[..3].copy_from_slice(color);
-        }
-    };
-    let parts = pixels.chunks_mut((full.0 as usize * 4 * ROWS).max(1)).enumerate();
+    let run = run_of(recipe, full);
+    let draw = |(index, part): (usize, &mut [u8])| run(part, (row + index * ROWS) * width);
+    let parts = pixels.chunks_mut((width * 4 * ROWS).max(1)).enumerate();
     if is_small {
         parts.for_each(draw);
     } else {
         shared(parts, draw);
+    }
+}
+
+/// As [`develop_rows`], for a part of the photo that is `width` pixels wide and begins at the column `left` and the row
+/// `top`.
+pub fn develop_part(pixels: &mut [u8], width: usize, [left, top]: [usize; 2], full: (u32, u32), recipe: Recipe) {
+    let run = run_of(recipe, full);
+    let lines = pixels.chunks_mut((width * 4).max(1)).enumerate();
+    shared(lines, |(index, line)| run(line, (top + index) * full.0 as usize + left));
+}
+
+/// Changes pixels that follow each other in a photo of this size, from a place on that is counted row by row.
+fn run_of(recipe: Recipe<'_>, full: (u32, u32)) -> impl Fn(&mut [u8], usize) + Sync + '_ {
+    let Recipe { adjustments, space, lut, masks, maps } = recipe;
+    let is_local = maps.light.is_some() || maps.detail.is_some() || !masks.is_empty();
+    let local = is_local.then(|| LocalLight::new(adjustments, space, lut, masks, maps, full));
+    move |pixels, first| {
+        let mut colors = colors(pixels);
+        match &local {
+            Some(local) => local.apply_8(&mut colors, first),
+            None => lut.apply_8(&mut colors),
+        }
+        for (pixel, color) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
+            pixel[..3].copy_from_slice(color);
+        }
     }
 }
 
@@ -479,6 +494,13 @@ mod tests {
                 develop_rows(part, index * 37, (width, height), recipe);
             }
             assert!(whole.pixels == parts, "{settings:?}");
+            let cut = |pixels: &[u8]| {
+                let rows = pixels.as_chunks::<{ 400 * 4 }>().0[120..210].iter();
+                rows.flat_map(|row| row[33 * 4..190 * 4].to_vec()).collect::<Vec<_>>()
+            };
+            let mut part = cut(&photo.pixels);
+            develop_part(&mut part, 190 - 33, [33, 120], (width, height), recipe);
+            assert!(part == cut(&parts), "{settings:?}");
             let mut colors = colors(&photo.pixels);
             if needs.nothing() {
                 lut.apply_8(&mut colors);

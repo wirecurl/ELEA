@@ -1133,6 +1133,7 @@ dependencies = [
  "bytemuck",
  "elea-code-text",
  "elea-color",
+ "elea-detail",
  "elea-editing",
  "elea-protocol",
  "elea-retouch",

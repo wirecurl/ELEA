@@ -38,14 +38,17 @@ fn read(env: &Env, spots: &JString) -> Result<Vec<Spot>, Error> {
     Ok(spots.iter().map(Spot::from).collect())
 }
 
-fn area([left, top, right, bottom]: [jint; 4]) -> Result<Area, Error> {
+pub(crate) fn area([left, top, right, bottom]: [jint; 4]) -> Result<Area, Error> {
     let side = |number| u32::try_from(number).map_err(|_| Error::Rows);
     let area = Area { left: side(left)?, top: side(top)?, right: side(right)?, bottom: side(bottom)? };
     if area.is_empty() { Err(Error::Rows) } else { Ok(area) }
 }
 
 /// Four numbers for each of them.
-fn numbers<'local>(env: &mut Env<'local>, areas: impl Iterator<Item = Area>) -> Result<JIntArray<'local>, Error> {
+pub(crate) fn numbers<'local>(
+    env: &mut Env<'local>,
+    areas: impl Iterator<Item = Area>,
+) -> Result<JIntArray<'local>, Error> {
     let numbers = areas.flat_map(|Area { left, top, right, bottom }| [left, top, right, bottom]);
     let numbers: Vec<jint> =
         numbers.map(|number| jint::try_from(number).map_err(|_| Error::Rows)).collect::<Result<_, _>>()?;

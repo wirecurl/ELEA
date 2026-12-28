@@ -101,6 +101,12 @@ class EngineTest {
             val whole = development(settings, light = light, detail = detail).use { drawn(it::draw) }
             val without = development(settings).use { drawn(it::draw) }
             assertFalse(settings, whole.contentEquals(without))
+
+            fun cut(pixels: ByteArray) =
+                (9 until 21).flatMap { pixels.slice(it * ROW + 5 * 4 until it * ROW + 31 * 4) }.toByteArray()
+            val inside = cut(pixelsOf(large))
+            development(settings, light = light, detail = detail).use { it.draw(inside, Part(5, 9, 31, 21), 40, 30) }
+            assertArrayEquals(settings, cut(whole), inside)
         }
         // One that is not needed changes nothing.
         val plain = """{"exposure": 0.5}"""

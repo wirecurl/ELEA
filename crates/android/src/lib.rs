@@ -11,6 +11,7 @@ mod history;
 mod level;
 mod looks;
 mod masks;
+mod refine;
 mod retouch;
 mod spots;
 
@@ -33,6 +34,7 @@ use jni::sys::{jboolean, jdouble, jint, jlong};
 use export::exported;
 use held::Held;
 use masks::PLACES;
+use retouch::area;
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -426,6 +428,33 @@ exported! { "elea.engine.Native"
         let Development { adjustments, space, lut, masks, .. } = &*development;
         let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()? };
         draw::develop_rows(&mut bytes, rows.first, rows.full, recipe);
+        pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
+        Ok(())
+    }
+
+    /// As `develop`, for a part of a photo of this size.
+    fn develop_part<'local>(
+        env,
+        development: jlong,
+        pixels: JByteArray<'local>,
+        width: jint,
+        height: jint,
+        left: jint,
+        top: jint,
+        right: jint,
+        bottom: jint,
+    ) -> () {
+        let Rows { full, .. } = Rows::new(top..bottom, width, height)?;
+        let part = area([left, top, right, bottom])?;
+        if part.right > full.0 {
+            return Err(Error::Rows);
+        }
+        let mut bytes = Rows::new(0..bottom - top, right - left, bottom - top)?.read(env, &pixels)?;
+        let development = DEVELOPMENTS.get(development)?;
+        let Development { adjustments, space, lut, masks, .. } = &*development;
+        let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()? };
+        let corner = [part.left as usize, part.top as usize];
+        draw::develop_part(&mut bytes, part.width() as usize, corner, full, recipe);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
         Ok(())
     }
