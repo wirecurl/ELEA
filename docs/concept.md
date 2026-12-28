@@ -323,7 +323,7 @@ At a wedding or on a school trip somebody without an account opens a link, says 
 ### Pairs and stacks
 
 One exposure is shown once, however many files it came as. This is matched on the server, so it
-holds for every way in: phone, folder import on the desktop, the imports from Immich, a Takeout or a folder.
+holds for every way in: phone, upload in the browser, the imports from Immich, a Takeout or a folder.
 
 - **Pairs** are files of the same exposure: RAW and JPEG or HEIC from a camera, a photo and its
   Live Photo video, an original and its edited rendition. They become one asset with several
@@ -410,9 +410,15 @@ empty entry for them in its details.
 - **From the files:** stars from `xmp:Rating`, keywords from `dc:subject`, else the IPTC keywords. Programs with a
   hierarchy usually write its levels there as well; only a file with nothing but `lr:hierarchicalSubject` or
   `digiKam:TagsList` gives the last level of each. Names the same file gives as those of people in the picture are left
-  out. A file takes at most 100. `.xmp` files beside the photos are not read.
-- **What somebody chose stands above the files.** A keyword taken away does not come back with the RAW of the pair, and
-  neither do stars. The files themselves stay as they are.
+  out. A file takes at most 100.
+- **`.xmp` files** beside the photos, as Lightroom, darktable or digiKam write them, come in with an
+  [import](#import-from-google-photos-and-folders). The newest of a photo counts, by the `xmp:MetadataDate` in it, else
+  the time of the file: its stars instead of those in the photo, its keywords besides them, and its `dc:description`,
+  else its `dc:title`, as the caption. A keyword or caption that only came from an older one goes when the newest does
+  not have it. Each stays with the photo as a file of it, unchanged. Times, places and the settings of a RAW developer
+  in them are not used.
+- **What somebody chose stands above the files.** A keyword taken away does not come back with the RAW of the pair or an
+  `.xmp` file, and neither do stars or a caption. The files themselves stay as they are.
 - **Like captions**, they are the same for every member of the shared library, any of whom may change them, and go with
   the photo, its copies and its export. Links and people an album is shared with are not told of them.
 - **In a search** they are filters: at least so many stars or none, and keywords, of which a photo has all unless any is
@@ -984,6 +990,11 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   its album and takes a caption, a favourite, a time or a place only where it has none. What an import filled once it
   does not fill again, so what the user cleared or took out of an album stays that way, however often it runs. A file
   the user deleted for good stays out, as with Immich, and the report names it.
+- **An `.xmp` file goes with one photo or none**, always of its own folder. `IMG_1.CR2.xmp` names its photo. `IMG_1.xmp`
+  is that of the file whose extension it states, else of the only RAW, photo or video of the name, in this order. Where
+  several could be meant it stays out, and the report says so. It only changes the photo in the library that new photos
+  go to; when the contribution rules choose and the photo is not there, the one in the other library. The report counts
+  the photos from before that changed.
 - **Albums:** a Takeout's albums have the title from their metadata; two of the same title stay two. The folders of
   other sources become albums only on request. A photo in a year's folder and in albums is one asset. A folder that an
   earlier import made an album of goes into that album again. When others see it by now, as members or through a link,
@@ -1764,23 +1775,23 @@ Choices made when building stage 1, with the reason for each.
 - **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page at a
   time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file keeps its
   original name, made safe for every common file system (no path, control or reserved characters, no leading dot, no
-  device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and an
-  asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json` holds
-  capture time with offset and source, caption, favourite, stars, keywords, archive state, location, camera,
-  contributor, the settings of an edit with its history, whether time and place were corrected, the names of the people
-  in the photo, without where their faces are and without embeddings, and each file's role and SHA-256; the tables of
-  imported looks the edits use are in `looks/<sha256>.cube`; the export of a personal library also names the albums that
-  hold the asset, the owner's and those shared with them; the shared library belongs to several people, who do not know
-  each other's albums, so its export names none. The full-size picture of an edit, light and colour included, is copied
-  beside the original as `<stem>.edited.jpg` and named in the sidecar with its SHA-256; the sidecar says `pending` or
-  `failed` instead when it is not drawn. The copy gets capture time with offset, position and camera as the library
-  shows them, corrected ones included, and nothing else of the original; the server's own picture has none of it, since
-  album links hand it out. Where they cannot be written the picture goes out without, and the sidecar says
-  `metadataFailed`. A rerun replaces it when the edit or one of these changed and removes it with the edit, unless
-  somebody changed the file. A manifest in the target makes reruns copy only what is new and move what changed month;
-  the export never overwrites or deletes a file it did not write, and leaves the files of assets that left the library
-  or went to the trash. `--link` hard-links instead of copying when the target is on the same file system and makes the
-  originals read-only, since a linked file is the original.
+  device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, the
+  newest `.xmp` file going first, and an asset whose names are taken gets ` (n)` on all of them, so its files stay
+  together. The sidecar `<file>.json` holds capture time with offset and source, caption, favourite, stars, keywords,
+  archive state, location, camera, contributor, the settings of an edit with its history, whether time and place were
+  corrected, the names of the people in the photo, without where their faces are and without embeddings, and each file's
+  role and SHA-256; the tables of imported looks the edits use are in `looks/<sha256>.cube`; the export of a personal
+  library also names the albums that hold the asset, the owner's and those shared with them; the shared library belongs
+  to several people, who do not know each other's albums, so its export names none. The full-size picture of an edit,
+  light and colour included, is copied beside the original as `<stem>.edited.jpg` and named in the sidecar with its
+  SHA-256; the sidecar says `pending` or `failed` instead when it is not drawn. The copy gets capture time with offset,
+  position and camera as the library shows them, corrected ones included, and nothing else of the original; the server's
+  own picture has none of it, since album links hand it out. Where they cannot be written the picture goes out without,
+  and the sidecar says `metadataFailed`. A rerun replaces it when the edit or one of these changed and removes it with
+  the edit, unless somebody changed the file. A manifest in the target makes reruns copy only what is new and move what
+  changed month; the export never overwrites or deletes a file it did not write, and leaves the files of assets that
+  left the library or went to the trash. `--link` hard-links instead of copying when the target is on the same file
+  system and makes the originals read-only, since a linked file is the original.
 - **Export in parts:** `POST /api/exports` prepares one library of the user in parts of 100 MB to 100 GB. Preparing
   writes down below `exports/` in the derived directory which files and sidecars each part holds; the parts are never
   stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the
