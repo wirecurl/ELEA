@@ -712,6 +712,46 @@ async fn a_raw_is_rendered_from_its_preview_the_right_way_up() {
 }
 
 #[tokio::test]
+async fn photos_that_browsers_cannot_read_become_jpegs_in_full_size() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    // Larger than any preview.
+    let source = picture(dir.path(), "source.jpg", 3000, 2000);
+    let wide = dir.path().join("wide.tif");
+    let input = [OsStr::new("icc_transform"), source.as_os_str(), wide.as_os_str(), OsStr::new("p3")];
+    tool("vips", input.into_iter().chain([OsStr::new("--input-profile"), OsStr::new("srgb")]));
+    let raw = dir.path().join("raw");
+    std::fs::write(&raw, dng(3000, 2000, 6, false, &std::fs::read(&source).expect("readable"))).expect("written");
+    let heic = dir.path().join("photo.heic");
+    tool("vips", [OsStr::new("copy"), wide.as_os_str(), heic.as_os_str()]);
+    let place = ["-GPSLatitude=47", "-GPSLatitudeRef=N", "-Make=Elea"];
+    write_tags(&wide, &[&place[..], &["-Orientation#=6"]].concat());
+    write_tags(&heic, &place);
+
+    for (path, expected, has_profile) in [
+        (&wide, (Some(2000), Some(3000)), true),
+        (&heic, (Some(3000), Some(2000)), true),
+        (&raw, (Some(2000), Some(3000)), false),
+    ] {
+        let out = Out::new();
+        let metadata = media.read(path).await.expect("readable");
+        media.render_unedited(path, &metadata, &out.preview).await.expect("made");
+
+        let made = media.read(&out.preview).await.expect("readable");
+        assert_eq!(
+            (made.parsed.mime_type.as_str(), made.parsed.width, made.parsed.height),
+            ("image/jpeg", expected.0, expected.1),
+            "{path:?}"
+        );
+        let has = |group: &str| made.raw.keys().any(|key| key.starts_with(group));
+        assert_eq!(has("ICC_Profile:"), has_profile, "{path:?}");
+        let told = ["IFD0:", "ExifIFD:", "GPS:", "XMP", "IPTC", "MakerNotes", "Composite:GPS"].map(has);
+        assert!(!told.contains(&true), "{:?}", made.raw.keys());
+        assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+    }
+}
+
+#[tokio::test]
 async fn files_behind_links_and_on_other_disks_are_read() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let memory = tempfile::tempdir_in("/dev/shm").expect("a file system of its own");

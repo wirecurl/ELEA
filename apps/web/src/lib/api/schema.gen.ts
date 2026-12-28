@@ -772,6 +772,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/unedited": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["asset_unedited"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/video": {
         parameters: {
             query?: never;
@@ -7088,7 +7104,7 @@ export interface components {
             snapshots: number;
             /**
              * Format: int64
-             * @description Thumbnails and previews.
+             * @description Thumbnails, previews and photos in full size made for clients that cannot read their files.
              */
             thumbnails: number;
             /**
@@ -11625,6 +11641,56 @@ export interface operations {
                 };
             };
             /** @description `asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    asset_unedited: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The photo without its edit as an upright JPEG in full size, for clients that cannot read the file it shows: with the colour profile of that file and no other metadata. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made */
             404: {
                 headers: {
                     [name: string]: unknown;

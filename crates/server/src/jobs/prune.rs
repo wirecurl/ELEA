@@ -1,6 +1,8 @@
 //! Forgetting what is kept only for a while: applied commands after 30 days, and with them how to undo corrections and
 //! what was said about people, tombstones of sync after 90, notices once the trash period passed after they were seen,
-//! exports after 30, and the tables of looks that nothing uses any more.
+//! exports after 30, photos made in full size after 7, and the tables of looks that nothing uses any more.
+
+use std::time::{Duration, SystemTime};
 
 use super::JobError;
 use crate::db;
@@ -13,6 +15,8 @@ const COMMAND_DAYS: i64 = 30;
 /// How long a client may stay away and still sync on from its cursor.
 const TOMBSTONE_DAYS: i64 = 90;
 const DAY: i64 = 24 * 60 * 60;
+/// How long a photo made in full size for a client that cannot read its file is kept.
+const UNEDITED_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
     let now = db::now();
@@ -27,18 +31,59 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
         })
         .await?;
     parts::clean(state).await?;
+    let derived = state.derived().clone();
+    // One made in the future, before the clock was set back, is not old.
+    let old = |made: SystemTime| made.elapsed().is_ok_and(|age| age > UNEDITED_FOR);
+    tokio::task::spawn_blocking(move || derived.remove_unedited(|_, made| old(made))).await??;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::time::{Duration, SystemTime};
+
     use axum::http::StatusCode;
     use serde_json::json;
+    use uuid::Uuid;
 
-    use super::{COMMAND_DAYS, DAY, TOMBSTONE_DAYS, run};
+    use super::{COMMAND_DAYS, DAY, TOMBSTONE_DAYS, UNEDITED_FOR, run};
     use crate::api::{command, notices, shared_assets, shared_with};
     use crate::db;
+    use crate::derived::Rendition;
     use crate::testing::TestApp;
+
+    #[tokio::test]
+    async fn removes_photos_made_in_full_size_after_seven_days_and_nothing_else() {
+        let app = TestApp::new();
+        let derived = app.state().derived();
+        let photo = || derived.unedited_path(Uuid::now_v7(), Uuid::now_v7());
+        let (old, recent, ahead) = (photo(), photo(), photo());
+        let asset = Uuid::now_v7();
+        let others = [
+            derived.unedited_dir().join("notes.jpg"),
+            derived.unedited_dir().join(format!("{asset}.jpg")),
+            derived.unedited_dir().join(format!("{asset}_{asset}.png")),
+            derived.unedited_dir().join(format!("{asset}_{asset}.jpg/inside.jpg")),
+            derived.path(asset, Rendition::Preview),
+            derived.edited_path(asset, asset, None),
+        ];
+        let now = SystemTime::now();
+        let minute = Duration::from_secs(60);
+        let long_ago = now - UNEDITED_FOR - minute;
+        for (path, made) in [(&old, long_ago), (&recent, now - UNEDITED_FOR + minute), (&ahead, now + 60 * minute)]
+            .into_iter()
+            .chain(others.iter().map(|path| (path, long_ago)))
+        {
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("directory");
+            File::create(path).expect("file").set_modified(made).expect("a time");
+        }
+
+        run(app.state()).await.expect("prune");
+
+        assert_eq!([&old, &recent, &ahead].map(|path| path.exists()), [false, true, true]);
+        assert!(others.iter().all(|path| path.exists()));
+    }
 
     #[tokio::test]
     async fn forgets_commands_older_than_thirty_days() {

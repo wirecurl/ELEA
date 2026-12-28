@@ -95,6 +95,7 @@ mod tests {
         for (path, size) in [
             (asset.join("thumbnail.jpg"), 10),
             (asset.join("preview.jpg"), 20),
+            (derived.unedited_dir().join("full.jpg"), 5),
             (asset.join("transcode-ab.mp4"), 40),
             (derived.all_faces_dir().join("ab/face.jpg"), 80),
             (derived.map_tiles_dir().join("1/1/1.png"), 160),
@@ -113,7 +114,7 @@ mod tests {
         let of = |part: &str| usage[part].as_u64().expect("a size");
         assert_eq!(of("originals"), std::fs::metadata(&photo).expect("photo").len());
         let parts = ["thumbnails", "transcodes", "faces", "mapTiles", "models", "uploads", "snapshots"];
-        assert_eq!(parts.map(of), [30, 40, 80, 160, 320, 640, 1280]);
+        assert_eq!(parts.map(of), [35, 40, 80, 160, 320, 640, 1280]);
         assert!(of("database") > 0);
         assert!(usage["measuredAt"].is_string());
     }

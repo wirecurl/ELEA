@@ -40,6 +40,7 @@ mod traits;
 mod transcode;
 mod trash;
 pub mod trips;
+mod unedited;
 
 #[cfg(test)]
 pub(crate) use places::run as find_places;
@@ -74,9 +75,10 @@ const POSTPONED: i64 = 10 * 60;
 /// The kind that may take long, so it never takes every place.
 const TRANSCODE: &str = "transcode";
 /// Jobs that write derived files or what is made from them, which can wait for space.
-const DERIVED_KINDS: [&str; 12] = [
+const DERIVED_KINDS: [&str; 13] = [
     "derive",
     "preview_resource",
+    "draw_unedited",
     "draw_edit",
     TRANSCODE,
     "download_models",
@@ -100,6 +102,8 @@ pub enum Job {
     Derive(Derive),
     /// Render the preview of a photo among an asset's resources that the asset does not show.
     PreviewResource(PreviewResource),
+    /// Make a photo of an asset a JPEG in full size, for clients that cannot read its file.
+    DrawUnedited(DrawUnedited),
     /// Draw the edit of a photo, or remove what was drawn once it has none.
     DrawEdit(DrawEdit),
     /// Import what is new or changed in the Immich account of a source.
@@ -177,6 +181,13 @@ pub struct PreviewResource {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DrawUnedited {
+    pub asset: Uuid,
+    pub resource: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DrawEdit {
     pub asset: Uuid,
 }
@@ -236,6 +247,7 @@ impl Job {
         match self {
             Self::Derive(_) => "derive",
             Self::PreviewResource(_) => "preview_resource",
+            Self::DrawUnedited(_) => "draw_unedited",
             Self::DrawEdit(_) => "draw_edit",
             Self::ImmichImport(_) => "immich_import",
             Self::Import(_) => "import",
@@ -273,6 +285,7 @@ impl Job {
         match self {
             Self::Derive(payload) => serde_json::to_string(payload),
             Self::PreviewResource(payload) => serde_json::to_string(payload),
+            Self::DrawUnedited(payload) => serde_json::to_string(payload),
             Self::DrawEdit(payload) => serde_json::to_string(payload),
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::Import(payload) => serde_json::to_string(payload),
@@ -311,6 +324,7 @@ impl Job {
         match kind {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
             "preview_resource" => Ok(Self::PreviewResource(serde_json::from_str(payload)?)),
+            "draw_unedited" => Ok(Self::DrawUnedited(serde_json::from_str(payload)?)),
             "draw_edit" => Ok(Self::DrawEdit(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "import" => Ok(Self::Import(serde_json::from_str(payload)?)),
@@ -456,6 +470,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
     match job {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
         Job::PreviewResource(PreviewResource { asset, resource }) => preview::run(&state, asset, resource).await,
+        Job::DrawUnedited(DrawUnedited { asset, resource }) => unedited::run(&state, asset, resource).await,
         Job::DrawEdit(DrawEdit { asset }) => edit::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::Import(Import { import }) => crate::imports::work(&state, import).await,
@@ -719,8 +734,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Derive, DrawEdit, Import, Job, JobError, PreviewResource, Priority, Room, Runner, TRANSCODE, Transcode,
-        enqueue, handle,
+        Derive, DrawEdit, DrawUnedited, Import, Job, JobError, PreviewResource, Priority, Room, Runner, TRANSCODE,
+        Transcode, enqueue, handle,
     };
     use crate::db::jobs::Claimed;
     use crate::error::Error;
@@ -789,6 +804,7 @@ mod tests {
         match job {
             Job::Derive(Derive { asset })
             | Job::PreviewResource(PreviewResource { asset, .. })
+            | Job::DrawUnedited(DrawUnedited { asset, .. })
             | Job::DrawEdit(DrawEdit { asset }) => *asset,
             Job::ImmichImport(_)
             | Job::Import(_)
@@ -1330,7 +1346,8 @@ mod tests {
     #[test]
     fn payloads_round_trip_and_unknown_fields_are_refused() {
         let preview = Job::PreviewResource(PreviewResource { asset: Uuid::now_v7(), resource: Uuid::now_v7() });
-        for job in [derive(Uuid::now_v7()), preview, Job::Snapshot, Job::Scrub] {
+        let unedited = Job::DrawUnedited(DrawUnedited { asset: Uuid::now_v7(), resource: Uuid::now_v7() });
+        for job in [derive(Uuid::now_v7()), preview, unedited, Job::Snapshot, Job::Scrub] {
             let payload = job.payload().expect("JSON");
             assert_eq!(Job::parse(job.kind(), &payload).expect("parsed"), job);
         }

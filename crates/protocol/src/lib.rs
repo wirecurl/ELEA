@@ -1012,7 +1012,7 @@ pub struct StorageUsage {
     pub uploads: u64,
     pub database: u64,
     pub snapshots: u64,
-    /// Thumbnails and previews.
+    /// Thumbnails, previews and photos in full size made for clients that cannot read their files.
     pub thumbnails: u64,
     /// Videos in a format every client plays.
     pub transcodes: u64,

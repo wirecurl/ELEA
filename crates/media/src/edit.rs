@@ -60,11 +60,8 @@ impl Media {
         let develop = (needs.masks || !edit.adjustments.without_detail().is_neutral())
             .then(|| Develop::new(&edit.adjustments, imported.clone()))
             .transpose()?;
-        let source = regular_file(source).await?;
         let work = self.work_dir()?;
-        let input =
-            if metadata.parsed.camera_raw { self.raw_input(&source, metadata, work.path()).await? } else { source };
-        let mut steps = Steps { media: self, dir: work.path(), picture: input, count: 0 };
+        let mut steps = Steps::of(self, source, metadata, work.path()).await?;
         steps.run("autorot", &[]).await?;
         let Raster { width: source_width, height: source_height, .. } = raster_of(&steps.picture).await?;
         if !edit.retouch().is_empty() {
@@ -119,6 +116,15 @@ impl Media {
             thumbhash: rendered.thumbhash,
         })
     }
+
+    /// Makes an image a JPEG in full size, upright, for clients that cannot read its file. `out` is as
+    /// [`EditedFiles::full`] is.
+    pub async fn render_unedited(&self, source: &Path, metadata: &Metadata, out: &Path) -> Result<(), Error> {
+        let work = self.work_dir()?;
+        let full = work.path().join("full.jpg");
+        Steps::of(self, source, metadata, work.path()).await?.save("autorot", &[], &full).await?;
+        persist(&full, out, private()).await
+    }
 }
 
 /// How many pixels a straightened crop reaches over the edge of a picture, which vips would leave black.
@@ -168,7 +174,14 @@ struct Steps<'a> {
     count: u8,
 }
 
-impl Steps<'_> {
+impl<'a> Steps<'a> {
+    /// No step yet on the picture of `source`.
+    async fn of(media: &'a Media, source: &Path, metadata: &Metadata, dir: &'a Path) -> Result<Self, Error> {
+        let source = regular_file(source).await?;
+        let picture = if metadata.parsed.camera_raw { media.raw_input(&source, metadata, dir).await? } else { source };
+        Ok(Self { media, dir, picture, count: 0 })
+    }
+
     async fn run(&mut self, operation: &str, args: &[&str]) -> Result<(), Error> {
         let output = self.next();
         self.apply(operation, &strings(args), output.clone().into()).await?;

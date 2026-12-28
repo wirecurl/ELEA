@@ -17,8 +17,8 @@ is a copy of that directory, taken after the nightly database snapshot.
 | `elea.sqlite`, `elea.sqlite-wal`, `elea.sqlite-shm` | no | The live database. A copy taken while the server writes may be inconsistent; restores use the snapshots. |
 | `elea.lock`, `tmp/`, `uploads/`, `imports/` | no | The running server's lock, uploads in progress and the archives of imports that are not over; a client resumes or repeats an upload whose part is lost. |
 
-The derived directory (`ELEA_DERIVED_DIR`) holds thumbnails, previews and transcodes. They are rebuilt from the
-originals, so they need no backup.
+The derived directory (`ELEA_DERIVED_DIR`) holds thumbnails, previews, transcodes and other pictures made of the
+originals. They are made again from these, so they need no backup.
 
 What users said about people in the photos, such as their names, is in the database and so in every snapshot, together
 with the faces the models found. After an admin deleted those, snapshots and backups made before still hold them.

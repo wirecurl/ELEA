@@ -458,6 +458,22 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
     .optional()
 }
 
+/// The photo a visible asset shows, before any edit; `None` when that is a video.
+pub fn shown_photo(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Uuid>> {
+    let shown = conn
+        .query_row(
+            &format!(
+                "SELECT r.id, r.kind FROM assets a JOIN resources r ON r.asset_id = a.id \
+                 WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
+                 ORDER BY {SHOWN_FIRST} LIMIT 1"
+            ),
+            [asset.to_string()],
+            |row| Ok((uuid(row, 0)?, kind(row, 1)?)),
+        )
+        .optional()?;
+    Ok(shown.and_then(|(id, kind)| (kind == MediaKind::Image).then_some(id)))
+}
+
 pub(super) const SHOWN_FIRST: &str = shown_first!();
 pub(super) const LIVE_PHOTO: &str = live_photo!();
 pub(super) const SHOWN_LIVE_PHOTO: &str = shown_live_photo!();

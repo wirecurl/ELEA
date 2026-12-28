@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use elea_media::{Clip, Media, Probe};
 use uuid::Uuid;
@@ -135,6 +136,42 @@ impl Derived {
         .await
     }
 
+    /// Photos as their files are, in full size, made for clients that cannot read these. They are large and wanted for a
+    /// moment, so they go again after a while and lie apart: finding the old ones reads this directory alone.
+    #[must_use]
+    pub fn unedited_dir(&self) -> PathBuf {
+        self.root.join("unedited")
+    }
+
+    /// The one of `resource`, a photo of the asset.
+    #[must_use]
+    pub fn unedited_path(&self, asset: Uuid, resource: Uuid) -> PathBuf {
+        self.unedited_dir().join(format!("{asset}_{resource}.jpg"))
+    }
+
+    /// Removes the full-size photos that `which` picks by their asset and the time they were made. Blocks.
+    pub fn remove_unedited(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
+        let entries = match std::fs::read_dir(self.unedited_dir()) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            entries => entries?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            let Some(asset) = entry.file_name().to_str().and_then(unedited_asset) else { continue };
+            let metadata = match entry.metadata() {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                metadata => metadata?,
+            };
+            if metadata.is_file() && which(asset, metadata.modified()?) {
+                match std::fs::remove_file(entry.path()) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The cut-outs of the faces of every asset, made as clients ask for them.
     #[must_use]
     pub fn all_faces_dir(&self) -> PathBuf {
@@ -223,6 +260,13 @@ impl Derived {
         let other = |name: &str| name.starts_with(TRANSCODE_PREFIX) && keep.file_name() != Some(name.as_ref());
         remove(&self.asset_dir(asset), other).await
     }
+}
+
+/// The asset of a file named as [`Derived::unedited_path`] does.
+fn unedited_asset(name: &str) -> Option<Uuid> {
+    let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
+    resource.parse::<Uuid>().ok()?;
+    asset.parse().ok()
 }
 
 /// Removes the files in `dir` whose names `which` picks.

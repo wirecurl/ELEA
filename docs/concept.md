@@ -590,6 +590,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   and the thumbhash is new with every drawing, so nothing stays in a cache. In the sync the picture also stands among
   the resources in the place of the file it is made from, so that apps that know nothing of edits show and save it. A
   thumbnail or preview with `?unedited=true` is that of the file.
+- **What a client cannot read**, such as HEIC or RAW in most browsers, the server makes a JPEG in full size and without
+  the edit: `GET /api/assets/{id}/unedited`, for those who get the original. It is made once however many ask, turned
+  upright, with the colour profile of the file and no other metadata, and lies in `unedited/` of the derived directory
+  for a week, or until its photo is deleted for good. The storage page counts it among thumbnails and previews.
 - **What goes by the photo as taken:** faces and their boxes and recognised text, which only move along for display,
   search vectors, the finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
   face or has one detected anew; one cut away altogether has an empty box at the rim. When duplicates are merged, the

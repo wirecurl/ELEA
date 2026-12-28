@@ -24,7 +24,7 @@ use crate::db::jobs::Status;
 use crate::derived::{Derived, Rendition};
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
-use crate::jobs::{self, Derive, DrawEdit, Job, PreviewResource, Priority};
+use crate::jobs::{self, Derive, DrawEdit, DrawUnedited, Job, PreviewResource, Priority};
 use crate::state::AppState;
 
 #[utoipa::path(
@@ -395,6 +395,42 @@ pub(super) async fn resource_preview(
     }
 }
 
+#[utoipa::path(
+    get,
+    operation_id = "asset_unedited",
+    path = "/api/assets/{id}/unedited",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The asset")),
+    responses(
+        (status = OK, description = "The photo without its edit as an upright JPEG in full size, for clients that cannot read the file it shows: with the colour profile of that file and no other metadata. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored", content_type = "image/jpeg"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+    )
+)]
+pub(super) async fn unedited(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(asset): Path<Uuid>,
+    request: Request,
+) -> Result<Response, Error> {
+    let resource = state
+        .store()
+        .read(move |conn| {
+            if !db::assets::is_visible(conn, auth.user, asset)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            db::assets::shown_photo(conn, asset)?.ok_or_else(|| Error::not_found("resource_not_found"))
+        })
+        .await?;
+    let path = state.derived().unedited_path(asset, resource);
+    match serve_derived(&path, request).await {
+        Some(response) => Ok(response),
+        None => Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource })).await?),
+    }
+}
+
 /// What a file id of an asset names.
 enum Full {
     Original(db::resources::Original),
@@ -497,6 +533,9 @@ pub(super) async fn move_assets(
     state.jobs_queued();
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[cfg(test)]
+mod unedited_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

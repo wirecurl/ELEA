@@ -1,6 +1,7 @@
 //! Drawing edited photos, always from the file as it arrived.
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use elea_color::Cube;
@@ -14,7 +15,7 @@ use crate::db::edits::{Order, Rendering};
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::state::AppState;
-use crate::storage::Storage;
+use crate::storage::{Sha256, Storage};
 
 /// Draws the edit of `asset` unless what it shows is that already. Until then, and when that fails, the asset shows
 /// what it did before.
@@ -55,12 +56,7 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         derived.edited_path(asset, id, Some(Rendition::Preview)),
     );
     let files = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
-    let original = state.storage().original_path(source.sha256);
-    // Decoders read something into nearly any bytes, which would take the place of a good picture.
-    let (stored, expected) = (original.clone(), source.sha256);
-    if tokio::task::spawn_blocking(move || Storage::hash_file(&stored)).await?? != expected {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "the stored original is damaged").into());
-    }
+    let original = intact(state, source.sha256).await?;
     let imported = look(state, settings).await?;
     let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, imported, files).await?;
     let size = tokio::fs::metadata(&full).await?.len();
@@ -78,6 +74,17 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         height: drawn.height,
         thumbhash: versioned(drawn.thumbhash, id),
     })
+}
+
+/// The path of an original that is what arrived. Decoders read something into nearly any bytes, which would take the
+/// place of a good picture.
+pub(super) async fn intact(state: &AppState, sha256: Sha256) -> Result<PathBuf, JobError> {
+    let original = state.storage().original_path(sha256);
+    let stored = original.clone();
+    if tokio::task::spawn_blocking(move || Storage::hash_file(&stored)).await?? != sha256 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "the stored original is damaged").into());
+    }
+    Ok(original)
 }
 
 /// The table of an imported look.
