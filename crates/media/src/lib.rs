@@ -25,6 +25,7 @@ mod process;
 mod raster;
 mod render;
 mod retouch;
+mod sidecar;
 mod traits;
 mod video;
 mod warp;
@@ -44,10 +45,10 @@ pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, Vide
 pub use motion::{Clip, speaks_of_clip};
 pub use phash::PerceptualHash;
 pub use render::{Rendered, Renditions};
+pub use sidecar::Sidecar;
 pub use traits::Trait;
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
 
-use serde_json::Value;
 use tempfile::TempDir;
 
 use crate::exiftool::ExifTool;
@@ -153,12 +154,12 @@ impl Media {
         Ok(Metadata { raw, parsed })
     }
 
-    /// Fails with [`Error::NotXmp`] for a file that is none, whatever it is called, and with [`Error::Unreadable`] for
-    /// files exiftool cannot read at all.
-    pub async fn check_sidecar(&self, path: &Path) -> Result<(), Error> {
+    /// Reads what an `.xmp` file says about a photo. Fails with [`Error::NotXmp`] for a file that is none, whatever it is
+    /// called, and with [`Error::Unreadable`] for files exiftool cannot read at all.
+    pub async fn read_sidecar(&self, path: &Path) -> Result<Sidecar, Error> {
         let path = files::regular_file(path).await?;
         let raw = self.exiftool.read(&path).await?;
-        if raw.get("File:FileType").and_then(Value::as_str) == Some("XMP") { Ok(()) } else { Err(Error::NotXmp) }
+        Sidecar::of(&raw).ok_or(Error::NotXmp)
     }
 
     /// Probes the streams of a video, or of the clip inside a motion photo, with ffprobe.

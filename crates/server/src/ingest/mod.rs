@@ -123,7 +123,7 @@ where
         Some(media)
     } else {
         if facts.role == ResourceRole::Sidecar {
-            state.media().check_sidecar(staged.path()).await.map_err(unsupported)?;
+            state.media().read_sidecar(staged.path()).await.map_err(unsupported)?;
         }
         None
     };

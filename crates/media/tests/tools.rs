@@ -843,13 +843,40 @@ async fn a_sidecar_is_xmp_by_its_content_whatever_it_is_called() {
     ] {
         let path = dir.path().join("staged");
         std::fs::write(&path, &content).expect("writable");
-        let result = media.check_sidecar(&path).await;
-        assert!(if accepted { result.is_ok() } else { matches!(result, Err(Error::NotXmp)) }, "{result:?}: {content}");
+        let result = media.read_sidecar(&path).await;
+        let expected = if accepted {
+            matches!(&result, Ok(said) if said.rating == Some(4))
+        } else {
+            matches!(result, Err(Error::NotXmp))
+        };
+        assert!(expected, "{result:?}: {content}");
     }
     let still = picture(dir.path(), "still.jpg", 64, 64);
     let renamed = dir.path().join("still.xmp");
     std::fs::rename(still, &renamed).expect("renamed");
-    assert!(matches!(media.check_sidecar(&renamed).await, Err(Error::NotXmp)));
+    assert!(matches!(media.read_sidecar(&renamed).await, Err(Error::NotXmp)));
+}
+
+#[tokio::test]
+async fn a_sidecar_says_stars_keywords_and_a_caption() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("staged");
+    // The entity names a file, which nobody may read into the caption.
+    let content = r#"<?xml version="1.0"?><!DOCTYPE x [<!ENTITY secret SYSTEM "file:///proc/version">]>
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+            xmp:Rating="-1" xmp:MetadataDate="2026-12-20T10:00:00.12+01:00">
+        <dc:subject><rdf:Bag><rdf:li>Strand</rdf:li><rdf:li>Sonne &amp; Meer</rdf:li></rdf:Bag></dc:subject>
+        <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Titel</rdf:li></rdf:Alt></dc:title>
+        <dc:description><rdf:Alt><rdf:li xml:lang="de-DE">Zwei Zeilen&#10;&secret;</rdf:li></rdf:Alt></dc:description>
+        </rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    std::fs::write(&path, content).expect("writable");
+
+    let said = media().read_sidecar(&path).await.expect("a sidecar");
+
+    let keywords: Vec<&str> = said.keywords.iter().map(|keyword| keyword.name.as_str()).collect();
+    assert_eq!((said.rating, keywords), (Some(0), vec!["Strand", "Sonne & Meer"]));
+    assert_eq!((said.caption.as_deref(), said.written_at), (Some("Zwei Zeilen\n&secret;"), Some(1_797_757_200)));
 }
 
 #[tokio::test]

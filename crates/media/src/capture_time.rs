@@ -122,6 +122,12 @@ fn time_zone_at(gps: &Gps) -> Option<TimeZone> {
     if name.is_empty() { None } else { jiff::tz::db().get(name).ok() }
 }
 
+/// The seconds since 1970 of a time that is no capture time. One without an offset is taken for UTC.
+pub(crate) fn moment(text: &str) -> Option<i64> {
+    let stamp = parse_datetime(text)?;
+    Some(stamp.offset.unwrap_or(Offset::UTC).to_timestamp(stamp.local).ok()?.as_second())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Stamp {
     local: DateTime,

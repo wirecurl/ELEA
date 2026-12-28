@@ -23,14 +23,14 @@ impl Labels {
     #[must_use]
     pub fn of(raw: &Map<String, Value>) -> Self {
         let tags = Tags::new(raw);
-        Self { rating: rating(&tags), keywords: keywords(&tags) }
+        Self { rating: stars(&tags).filter(|&stars| stars > 0), keywords: keywords(&tags) }
     }
 }
 
-/// 1 to 5 stars. 0 stands for none and -1 for a photo that was sorted out, which are no stars either.
-fn rating(tags: &Tags) -> Option<u8> {
+/// 1 to 5 stars, or 0 for none. A photo that was sorted out has -1, which are no stars either.
+pub(crate) fn stars(tags: &Tags) -> Option<u8> {
     let rating = tags.number(&["XMP-xmp:Rating"]).or_else(|| tags.number(&["IFD0:Rating"]))?;
-    (1..=5).rev().find(|stars| (f64::from(*stars) - rating).abs() <= 0.5)
+    (0..=5).rev().find(|stars| (f64::from(*stars) - rating.max(0.0)).abs() <= 0.5)
 }
 
 /// What the file is about, each keyword once as it is written first. Names it gives as those of people in the picture
@@ -92,6 +92,7 @@ mod tests {
 
     #[test]
     fn only_one_to_five_stars_are_a_rating() {
+        let rating = |tags: &Value| Labels::of(tags.as_object().expect("an object")).rating;
         for (tags, expected) in [
             (json!({}), None),
             (json!({ "XMP-xmp:Rating": 4 }), Some(4)),
@@ -106,7 +107,7 @@ mod tests {
             (json!({ "IFD0:Rating": 3, "XMP-xmp:Rating": 0 }), None),
             (json!({ "ItemList:Rating": 1, "Microsoft:RatingPercent": 99 }), None),
         ] {
-            assert_eq!(read(&tags, rating), expected, "{tags}");
+            assert_eq!(rating(&tags), expected, "{tags}");
         }
     }
 
