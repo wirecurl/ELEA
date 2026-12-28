@@ -78,11 +78,13 @@ function PastImport({
       ? [
           [progress.undone, m.import_past_undone],
           [progress.created, m.import_past_kept],
+          [progress.updated, m.import_past_updated],
         ]
       : [
           [progress.created, m.import_past_created],
           [progress.extended, m.import_past_extended],
           [progress.present, m.import_past_present],
+          [progress.updated, m.import_past_updated],
           [progress.repeated, m.import_past_repeated],
         ]
   counted.push([left, m.import_past_left])

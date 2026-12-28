@@ -8,7 +8,7 @@ const at = (path: string, type = '') => ({
 })
 
 describe('importable', () => {
-  it('takes photos, videos, archives and the descriptions Google adds', () => {
+  it('takes photos, videos, archives and the files that describe them', () => {
     const found = [
       at('takeout-001.zip'),
       at('takeout-002.TGZ'),
@@ -17,6 +17,8 @@ describe('importable', () => {
       at('Takeout/Google Fotos/Fotos von 2019/a.jpg.supplemental-metadata.json'),
       at('Takeout/Google Fotos/Fotos von 2019/b.MP4'),
       at('disk/old.zip'),
+      at('disk/IMG_1.CR2.xmp'),
+      at('disk/IMG_2.XMP'),
     ]
     expect(importable(found)).toEqual({ files: found, skipped: 0 })
   })

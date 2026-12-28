@@ -352,7 +352,7 @@ describe('files that are not all there', () => {
 describe('the preview', () => {
   it('shows what the files hold and starts nothing by itself', async () => {
     const { calls } = await openImports([
-      ready({ alreadyThere: 1, withoutDate: 2, trashed: 3, locked: 4, unreadable: 5, otherFiles: 6 }),
+      ready({ alreadyThere: 1, sidecars: 7, withoutDate: 2, trashed: 3, locked: 4, unreadable: 5, otherFiles: 6 }),
     ])
     expect(await screen.findByText(m.import_preview_description())).toBeTruthy()
     const figure = (label: string) =>
@@ -363,6 +363,7 @@ describe('the preview', () => {
     expect(figure(m.import_new_bytes())).toBe(formatBytes(preview.newBytes))
     for (const line of [
       m.import_detail_already_there({ count: 1, shown: '1' }),
+      m.import_detail_sidecars({ count: 7, shown: '7' }),
       m.import_detail_without_date_google({ count: 2, shown: '2' }),
       m.import_detail_trashed({ count: 3, shown: '3' }),
       m.import_detail_locked({ count: 4, shown: '4' }),
@@ -546,7 +547,7 @@ describe('earlier imports', () => {
 
   it('says what came in and leaves out what does not apply', async () => {
     await openImports([
-      done({ total: 12, created: 1, extended: 2, repeated: 9 }),
+      done({ total: 13, created: 1, extended: 2, present: 1, updated: 1, repeated: 9 }),
       done({ total: 4, created: 1, undone: 3 }, { id: 'undone', state: 'undone' }),
     ])
     const [first, second] = await screen.findAllByRole('listitem', { name: m.import_past_of({ date }) })
@@ -555,6 +556,8 @@ describe('earlier imports', () => {
     expect(lines(first)).toEqual([
       m.import_past_created({ count: 1, shown: '1' }),
       m.import_past_extended({ count: 2, shown: '2' }),
+      m.import_past_present({ count: 1, shown: '1' }),
+      m.import_past_updated({ count: 1, shown: '1' }),
       m.import_past_repeated({ count: 9, shown: '9' }),
     ])
     expect(lines(second)).toEqual([

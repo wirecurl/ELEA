@@ -2837,7 +2837,7 @@
   "import_guide_download": "Lade alle Teile herunter und entpacke sie nicht. Wähle sie dann hier alle aus.",
   "import_guide_notes": "Die Sprache deines Google-Kontos spielt keine Rolle. Google gibt Fotos in der Qualität heraus, in der es sie gespeichert hat. Namen von Personen und Kommentare kommen nicht mit.",
   "import_guide_others": "iCloud, Festplatten und andere Ordner",
-  "import_guide_others_text": "Wähle den Ordner mit deinen Fotos oder ZIP-Archive solcher Ordner. Datum und Ort kommen aus den Fotos selbst. Wenn du möchtest, wird aus jedem Ordner ein Album. Fotos, die schon in Elea sind, werden erkannt und nicht noch einmal hinzugefügt.",
+  "import_guide_others_text": "Wähle den Ordner mit deinen Fotos oder ZIP-Archive solcher Ordner. Datum und Ort kommen aus den Fotos selbst, Sterne, Stichwörter und Bildunterschriften auch aus .xmp-Dateien daneben. Wenn du möchtest, wird aus jedem Ordner ein Album. Fotos, die schon in Elea sind, werden erkannt und nicht noch einmal hinzugefügt.",
   "import_server_title": "Ordner auf dem Server",
   "import_server_description": "Wähle den Ordner, der durchgesehen werden soll, mit allen Ordnern darin. Die Dateien darin werden nur gelesen.",
   "import_server_root": "Ganzer Importordner",
@@ -2922,6 +2922,16 @@
       "match": {
         "category=one": "{shown} davon ist schon in Elea. Ergänzt wird nur, was fehlt, etwa das Album oder die Bildunterschrift.",
         "category=*": "{shown} davon sind schon in Elea. Ergänzt wird nur, was fehlt, etwa das Album oder die Bildunterschrift."
+      }
+    }
+  ],
+  "import_detail_sidecars": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} .xmp-Datei aus einem anderen Fotoprogramm kommt mit ihrem Foto mit.",
+        "category=*": "{shown} .xmp-Dateien aus anderen Fotoprogrammen kommen mit ihren Fotos mit."
       }
     }
   ],
@@ -3077,6 +3087,16 @@
       "declarations": ["input count", "input shown", "local category = count: plural"],
       "selectors": ["category"],
       "match": { "category=one": "{shown} war schon in Elea", "category=*": "{shown} waren schon in Elea" }
+    }
+  ],
+  "import_past_updated": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} vorhandenes Foto hat jetzt Sterne, Stichwörter oder Bildunterschrift aus seiner .xmp-Datei",
+        "category=*": "{shown} vorhandene Fotos haben jetzt Sterne, Stichwörter oder Bildunterschriften aus ihren .xmp-Dateien"
+      }
     }
   ],
   "import_past_repeated": [

@@ -14,12 +14,15 @@ export interface PickedFiles {
 /** An archive picked by itself or lying directly in the picked folder; the server does not open others. */
 const isArchive = (path: string) => ARCHIVE.test(path) && path.split('/').length <= 2
 
-/** What of the picked files an import needs: photos, videos, archives, and Google's descriptions of them. */
+/** What is said about a photo in a file beside it, by Google or by a program for photos. */
+const BESIDE = /\.(json|xmp)$/i
+
+/** What of the picked files an import needs: photos, videos, archives, and the files that describe them. */
 export function importable(found: readonly FoundFile[]): PickedFiles {
   const result: PickedFiles = { files: [], skipped: 0 }
   for (const { file, path } of found) {
     if (isHidden(path)) continue
-    if (isArchive(path) || isMedia(file) || /\.json$/i.test(path)) result.files.push({ file, path })
+    if (isArchive(path) || isMedia(file) || BESIDE.test(path)) result.files.push({ file, path })
     else result.skipped += 1
   }
   return result

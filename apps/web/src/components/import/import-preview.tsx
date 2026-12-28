@@ -128,6 +128,7 @@ function Warnings({ preview, onPicked }: { preview: Preview; onPicked: ((found: 
 function Details({ preview }: { preview: Preview }) {
   const lines: [number, (inputs: { count: number; shown: string }) => string][] = [
     [preview.alreadyThere, m.import_detail_already_there],
+    [preview.sidecars, m.import_detail_sidecars],
     // The files of a Takeout only have the date of the export.
     [preview.withoutDate, preview.takeout ? m.import_detail_without_date_google : m.import_detail_without_date],
     [preview.withoutData, m.import_detail_without_data],
