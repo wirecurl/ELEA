@@ -1,9 +1,9 @@
 //! Schema migrations: numbered pairs of SQL files embedded in the binary. The schema version is kept in
-//! `PRAGMA user_version`; each step runs in its own transaction.
+//! `PRAGMA user_version`.
 
 use std::time::Duration;
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::{BUSY_TIMEOUT, Error};
 
@@ -80,38 +80,47 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0049_sidecars"),
 ];
 
-/// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
+/// Brings the schema to `target` (at most `migrations.len()`), up or down.
+///
+/// All steps are one transaction. If one fails or the process is killed, the database is as it was, and the version of the
+/// server that used it so far still can.
 pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target: usize) -> Result<(), Error> {
-    let current = version(conn)?;
-    if current > migrations.len() {
-        return Err(Error::SchemaTooNew { found: current, latest: migrations.len() });
+    // Without the lock, which a server that runs beside may hold.
+    if known_version(conn, migrations)? == target {
+        return Ok(());
     }
     conn.busy_timeout(MIGRATION_TIMEOUT)?;
-    for (index, migration) in migrations.iter().enumerate().take(target).skip(current) {
-        step(conn, migration.name, migration.up, index, index + 1)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Another process, such as `invite-admin` next to a server that starts, may have migrated in the meantime.
+    let current = known_version(&tx, migrations)?;
+    if current != target {
+        for migration in migrations.iter().take(target).skip(current) {
+            step(&tx, migration.name, migration.up)?;
+        }
+        for migration in migrations.iter().take(current).skip(target).rev() {
+            step(&tx, migration.name, migration.down)?;
+        }
+        tx.execute_batch(&format!("PRAGMA user_version = {target}"))?;
     }
-    for (index, migration) in migrations.iter().enumerate().take(current).skip(target).rev() {
-        step(conn, migration.name, migration.down, index + 1, index)?;
-    }
+    tx.commit()?;
     Ok(conn.busy_timeout(BUSY_TIMEOUT)?)
+}
+
+fn known_version(conn: &Connection, migrations: &[Migration]) -> Result<usize, Error> {
+    let found = version(conn)?;
+    if found > migrations.len() {
+        return Err(Error::SchemaTooNew { found, latest: migrations.len() });
+    }
+    Ok(found)
+}
+
+fn step(tx: &Transaction<'_>, name: &'static str, sql: &str) -> Result<(), Error> {
+    tx.execute_batch(sql).map_err(|source| Error::Migration { name, source })
 }
 
 pub(super) fn version(conn: &Connection) -> Result<usize, Error> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     usize::try_from(version).map_err(|_| Error::UnknownVersion(version))
-}
-
-/// Does nothing when the database is no longer at version `from`: another process, such as `invite-admin` next to a server
-/// that starts for the first time, took the step in the meantime.
-fn step(conn: &mut Connection, name: &'static str, sql: &str, from: usize, to: usize) -> Result<(), Error> {
-    let failed = |source| Error::Migration { name, source };
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
-    if version(&tx)? != from {
-        return Ok(());
-    }
-    tx.execute_batch(sql).map_err(failed)?;
-    tx.execute_batch(&format!("PRAGMA user_version = {to}")).map_err(failed)?;
-    tx.commit().map_err(failed)
 }
 
 #[cfg(test)]
@@ -172,6 +181,40 @@ mod tests {
             assert_eq!(schema(&conn), schema(&database_at(target)), "migrating down to version {target}");
         }
         assert_eq!(schema(&database_at(0)), []);
+    }
+
+    /// Every row, also those that refer to the users, whose table a migration on the way makes anew.
+    #[test]
+    fn many_migrations_at_once_do_what_they_do_one_by_one() {
+        let filled = || {
+            let conn = database_at(15);
+            conn.execute_batch(
+                "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+                 VALUES ('u1', 'anna', 'Anna', 'hash', 1, 0, 1), ('u2', 'ben', 'Ben', 'hash', 0, 0, 2); \
+                 INSERT INTO libraries (id, kind, owner_id, created_at, seq) \
+                 VALUES ('l1', 'personal', 'u1', 0, 1), ('l2', 'personal', 'u2', 0, 2); \
+                 INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, caption, created_at, seq) \
+                 VALUES ('a', 'l1', 'u1', 'image', 0, 'A day at sea', 0, 1), ('b', 'l2', 'u2', 'video', 1, NULL, 5, 2); \
+                 INSERT INTO albums (id, user_id, name, created_at, seq) VALUES ('c', 'u1', 'Summer', 0, 3); \
+                 INSERT INTO album_assets (album_id, asset_id, added_at, seq) VALUES ('c', 'a', 0, 3);",
+            )
+            .expect("rows");
+            conn
+        };
+        let (mut at_once, mut one_by_one) = (filled(), filled());
+
+        migrate_to(&mut at_once, MIGRATIONS, MIGRATIONS.len()).expect("at once");
+        for target in 16..=MIGRATIONS.len() {
+            migrate_to(&mut one_by_one, MIGRATIONS, target).expect("one by one");
+        }
+
+        // A migration notes when it ran.
+        for conn in [&at_once, &one_by_one] {
+            conn.execute_batch("UPDATE settings SET snapshots_since = 0").expect("the same time");
+        }
+        assert_eq!(rows(&at_once, MIGRATIONS.len()), rows(&one_by_one, MIGRATIONS.len()));
+        let broken = at_once.prepare("PRAGMA foreign_key_check").expect("prepare").exists([]).expect("check");
+        assert!(!broken);
     }
 
     /// The rows of every table of the schema `at` a version, as `conn` holds them now.
@@ -1134,16 +1177,18 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_migration_leaves_the_previous_version() {
+    fn a_failing_migration_leaves_everything_as_it_was() {
         let migrations = [
-            Migration { name: "0001_good", up: "CREATE TABLE a (x INTEGER);", down: "DROP TABLE a;" },
-            Migration { name: "0002_bad", up: "CREATE TABLE b (x INTEGER); INSERT INTO nowhere VALUES (1);", down: "" },
+            Migration { name: "0001_first", up: "CREATE TABLE a (x INTEGER);", down: "DROP TABLE a;" },
+            Migration { name: "0002_good", up: "CREATE TABLE b (x INTEGER);", down: "DROP TABLE b;" },
+            Migration { name: "0003_bad", up: "CREATE TABLE c (x INTEGER); INSERT INTO nowhere VALUES (1);", down: "" },
         ];
         let mut conn = Connection::open_in_memory().expect("open");
+        migrate_to(&mut conn, &migrations, 1).expect("the first");
 
-        let result = migrate_to(&mut conn, &migrations, 2);
+        let result = migrate_to(&mut conn, &migrations, 3);
 
-        assert!(matches!(result, Err(Error::Migration { name: "0002_bad", .. })));
+        assert!(matches!(result, Err(Error::Migration { name: "0003_bad", .. })));
         assert_eq!(version(&conn).expect("version"), 1);
         let tables: Vec<String> = schema(&conn).into_iter().map(|(_, name, _)| name).collect();
         assert_eq!(tables, ["a"]);

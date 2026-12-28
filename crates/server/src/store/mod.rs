@@ -234,7 +234,7 @@ pub enum Error {
     Sqlite(rusqlite::Error),
     /// The file system does not support WAL mode; the value is the journal mode SQLite fell back to.
     NoWal(String),
-    /// A migration failed and was rolled back.
+    /// A migration failed, and all of them were rolled back.
     Migration {
         name: &'static str,
         source: rusqlite::Error,
@@ -256,7 +256,9 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Sqlite(error) => write!(f, "database error: {error}"),
-            Self::Migration { name, source } => write!(f, "migration {name} failed: {source}"),
+            Self::Migration { name, source } => {
+                write!(f, "migration {name} failed, and the database stays as it was: {source}")
+            }
             Self::NoWal(mode) => write!(f, "the database cannot use WAL mode (journal mode is {mode})"),
             Self::SchemaTooNew { found, latest } => write!(
                 f,
