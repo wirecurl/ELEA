@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 use crate::storage::Sha256;
 use crate::testing::{Session, TestApp, TestRequest, TestResponse, fixtures, request};
 
+/// The size of the largest `.xmp` file the server takes.
+pub(super) const LARGEST: usize = 8 * 1024 * 1024;
+
 /// Who sends a request: a browser session or an app's device token.
 #[derive(Clone, Copy)]
 pub(super) enum As<'a> {
@@ -163,6 +166,47 @@ async fn refuses_a_file_over_the_limit_whether_announced_or_streamed() {
         );
     }
     assert_eq!(tmp_entries(&app), 0);
+}
+
+#[tokio::test]
+async fn under_the_role_of_a_sidecar_only_xmp_of_a_modest_size_comes_in() {
+    let app = TestApp::new();
+    app.sign_up("anna", false).await;
+    let (_, token) = app.device("anna").await;
+    let of = |role| [("Elea-Resource-Role", role), ("Elea-Local-Id", "L1/001")];
+    let sidecar = fixtures::xmp("<xmp:Rating>4</xmp:Rating>").into_bytes();
+    let filled = |size| {
+        let mut bytes = sidecar.clone();
+        bytes.resize(size, b' ');
+        bytes
+    };
+    let photo = plain(&app, As::App(&token), &of("photo"), picture(0)).await;
+
+    let program = plain(&app, As::App(&token), &of("sidecar"), b"\x7fELF\x02\x01\x01".to_vec()).await;
+    let text = plain(&app, As::App(&token), &of("sidecar"), b"<?xml version=\"1.0\"?><html/>".to_vec()).await;
+    let another = plain(&app, As::App(&token), &of("sidecar"), picture(1)).await;
+    let announced = plain(&app, As::App(&token), &of("sidecar"), filled(LARGEST + 1)).await;
+    let streamed =
+        app.send(upload_request(As::App(&token), &of("sidecar")).body("text/xml", filled(LARGEST + 1))).await;
+
+    for refused in [program, text, another] {
+        assert_eq!(
+            (refused.status, refused.error()),
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media".to_owned())
+        );
+    }
+    for refused in [announced, streamed] {
+        assert_eq!((refused.status, refused.error()), (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large".to_owned()));
+    }
+    assert_eq!((app.query_i64("SELECT count(*) FROM blobs", []).await, tmp_entries(&app)), (1, 0));
+
+    let accepted = plain(&app, As::App(&token), &of("sidecar"), sidecar.clone()).await;
+    let largest = plain(&app, As::App(&token), &of("sidecar"), filled(LARGEST)).await;
+
+    for accepted in [accepted, largest] {
+        assert_eq!(answer(&accepted), (StatusCode::OK, json!("extended")), "{:?}", accepted.body);
+        assert_eq!(accepted.json()["assetId"], photo.json()["assetId"]);
+    }
 }
 
 #[tokio::test]

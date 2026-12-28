@@ -47,6 +47,7 @@ pub use render::{Rendered, Renditions};
 pub use traits::Trait;
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
 
+use serde_json::Value;
 use tempfile::TempDir;
 
 use crate::exiftool::ExifTool;
@@ -150,6 +151,14 @@ impl Media {
         let raw = self.exiftool.read(&path).await?;
         let parsed = parse(&raw)?;
         Ok(Metadata { raw, parsed })
+    }
+
+    /// Fails with [`Error::NotXmp`] for a file that is none, whatever it is called, and with [`Error::Unreadable`] for
+    /// files exiftool cannot read at all.
+    pub async fn check_sidecar(&self, path: &Path) -> Result<(), Error> {
+        let path = files::regular_file(path).await?;
+        let raw = self.exiftool.read(&path).await?;
+        if raw.get("File:FileType").and_then(Value::as_str) == Some("XMP") { Ok(()) } else { Err(Error::NotXmp) }
     }
 
     /// Probes the streams of a video, or of the clip inside a motion photo, with ffprobe.

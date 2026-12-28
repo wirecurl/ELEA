@@ -13,9 +13,9 @@ use http_body::Frame;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use super::tests::{As, picture, plain, tmp_entries, upload_request};
+use super::tests::{As, LARGEST, picture, plain, tmp_entries, upload_request};
 use crate::storage::Sha256;
-use crate::testing::{TestApp, TestResponse, request};
+use crate::testing::{TestApp, TestResponse, fixtures, request};
 
 /// A body fed through a channel, so a test controls when bytes arrive and when the connection breaks.
 struct Channel(mpsc::UnboundedReceiver<Result<Bytes, io::Error>>);
@@ -270,6 +270,50 @@ async fn the_size_limit_holds_on_creation_and_across_appends() {
         (options.status, header(&options, "upload-limit")),
         (StatusCode::NO_CONTENT, "max-size=1000".to_owned())
     );
+}
+
+#[tokio::test]
+async fn a_sidecar_sent_in_parts_is_held_to_its_own_limit_and_to_be_xmp() {
+    let app = TestApp::new();
+    app.sign_up("anna", false).await;
+    let (_, token) = app.device("anna").await;
+    let device = As::App(&token);
+    let headers = [("Elea-Resource-Role", "sidecar"), ("Elea-Local-Id", "L1/001")];
+    let too_large = (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large".to_owned());
+
+    let announced = app
+        .send(
+            upload_request(device, &headers)
+                .header("Upload-Complete", "?0")
+                .header("Upload-Length", (LARGEST + 1).to_string())
+                .body("text/xml", Body::empty()),
+        )
+        .await;
+    let whole = app
+        .send(
+            upload_request(device, &headers).header("Upload-Complete", "?1").body("text/xml", vec![b' '; LARGEST + 1]),
+        )
+        .await;
+    assert_eq!((announced.status, announced.error()), too_large);
+    assert_eq!((whole.status, whole.error()), too_large);
+
+    let location = create(&app, device, &headers).await;
+    let standing = head(&app, device, &location).await;
+    assert!(header(&standing, "upload-limit").starts_with("max-size=8388608,"), "{:?}", standing.headers);
+    patch(&app, device, &location, 0, false, vec![b' '; LARGEST]).await;
+    let streamed = patch(&app, device, &location, LARGEST, false, vec![b' ']).await;
+    assert_eq!((streamed.status, streamed.error()), too_large);
+    assert_eq!(head(&app, device, &location).await.status, StatusCode::NOT_FOUND, "the upload is gone");
+
+    let location = create(&app, device, &headers).await;
+    let other = patch(&app, device, &location, 0, true, b"just text".to_vec()).await;
+    assert_eq!((other.status, other.error()), (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media".to_owned()));
+
+    let location = create(&app, device, &headers).await;
+    let xmp = fixtures::xmp("<xmp:Rating>4</xmp:Rating>").into_bytes();
+    let accepted = patch(&app, device, &location, 0, true, xmp).await;
+    assert_eq!(accepted.status, StatusCode::CREATED, "{:?}", accepted.body);
+    assert_eq!((upload_files(&app), tmp_entries(&app)), (0, 0));
 }
 
 #[tokio::test]

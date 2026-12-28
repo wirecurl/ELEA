@@ -18,7 +18,7 @@ use crate::state::AppState;
 use crate::storage::{StageError, StagedFile};
 use body::BodyReader;
 pub(super) use facts::filename;
-use receive::Failure;
+use receive::{Failure, Sender};
 
 mod body;
 pub(super) mod check;
@@ -52,8 +52,8 @@ pub(super) mod resumable;
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`, or `not_a_member` when the shared library is asked for", body = ErrorBody),
         (status = NOT_FOUND, description = "`shared_library_not_found`", body = ErrorBody),
-        (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts", body = ErrorBody),
-        (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
+        (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts, which for a sidecar is 8 MiB", body = ErrorBody),
+        (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media`: the file is no photo or video the server reads, or as a sidecar no XMP; `unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
         (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
@@ -73,7 +73,7 @@ async fn plain(
     body: Body,
 ) -> Result<(StatusCode, axum::Json<Uploaded>), Error> {
     let (facts, uploader) = prepare(state, auth, headers).await?;
-    let limit = state.config().max_upload_bytes;
+    let limit = Sender::of(facts.role).max_bytes(state);
     if content_length(headers)?.is_some_and(|length| length > limit) {
         return Err(too_large());
     }

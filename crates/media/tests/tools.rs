@@ -825,6 +825,34 @@ async fn files_that_are_not_media_fail_with_typed_errors() {
 }
 
 #[tokio::test]
+async fn a_sidecar_is_xmp_by_its_content_whatever_it_is_called() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let body = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="4"/></rdf:RDF>"#;
+    let meta = format!(r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">{body}</x:xmpmeta>"#);
+    let entity = r#"<!DOCTYPE x [<!ENTITY secret SYSTEM "file:///etc/hostname">]>"#;
+    for (content, accepted) in [
+        (meta.clone(), true),
+        (format!("\u{feff}{meta}"), true),
+        (format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{meta}"), true),
+        (format!("<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>{meta}<?xpacket end=\"w\"?>"), true),
+        (format!("{entity}{meta}"), false),
+        ("<?xml version=\"1.0\"?><html/>".to_owned(), false),
+        ("just text".to_owned(), false),
+    ] {
+        let path = dir.path().join("staged");
+        std::fs::write(&path, &content).expect("writable");
+        let result = media.check_sidecar(&path).await;
+        assert!(if accepted { result.is_ok() } else { matches!(result, Err(Error::NotXmp)) }, "{result:?}: {content}");
+    }
+    let still = picture(dir.path(), "still.jpg", 64, 64);
+    let renamed = dir.path().join("still.xmp");
+    std::fs::rename(still, &renamed).expect("renamed");
+    assert!(matches!(media.check_sidecar(&renamed).await, Err(Error::NotXmp)));
+}
+
+#[tokio::test]
 async fn motion_photos_are_known_by_what_exiftool_reports() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let media = media();

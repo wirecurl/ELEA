@@ -9,7 +9,7 @@ use std::time::Instant;
 use axum::body::{Body, HttpBody};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use elea_protocol::UploadProblem;
+use elea_protocol::{ResourceRole, UploadProblem};
 use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use uuid::Uuid;
@@ -17,9 +17,11 @@ use uuid::Uuid;
 use super::body::BodyReader;
 use super::facts;
 use crate::db;
+use crate::db::uploads::Upload;
 use crate::error::Error;
 use crate::guests;
 use crate::imports;
+use crate::ingest;
 use crate::space::RECHECK;
 use crate::state::AppState;
 use crate::uploads::{self, Held, LIFETIME};
@@ -40,6 +42,8 @@ const MAX_INTEGER_DIGITS: usize = 15;
 pub(in crate::api) enum Destination {
     /// An upload of a photo or video, by its id.
     Library(Uuid),
+    /// An upload of an `.xmp` file, by its id.
+    Sidecar(Uuid),
     /// A file an import reads.
     Import { import: Uuid, file: Uuid },
     /// What a guest sends through a link.
@@ -50,30 +54,41 @@ pub(in crate::api) enum Destination {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::api) enum Sender {
     User,
+    /// A user who sends an `.xmp` file, which holds nothing but text.
+    UserOfSidecar,
     Guest,
 }
 
 impl Sender {
+    pub(in crate::api) fn of(role: ResourceRole) -> Self {
+        if role == ResourceRole::Sidecar { Self::UserOfSidecar } else { Self::User }
+    }
+
     pub(in crate::api) fn max_bytes(self, state: &AppState) -> u64 {
         let max = state.config().max_upload_bytes;
         match self {
             Self::User => max,
+            Self::UserOfSidecar => max.min(ingest::MAX_SIDECAR),
             Self::Guest => max.min(guests::MAX_FILE),
         }
     }
 
     async fn check_space(self, state: &AppState, bytes: u64) -> Result<(), Error> {
         match self {
-            Self::User => state.space().check_upload(bytes).await,
+            Self::User | Self::UserOfSidecar => state.space().check_upload(bytes).await,
             Self::Guest => state.space().check_guest_upload(bytes).await,
         }
     }
 }
 
 impl Destination {
+    pub(in crate::api) fn of(upload: &Upload) -> Self {
+        if upload.role == ResourceRole::Sidecar { Self::Sidecar(upload.id) } else { Self::Library(upload.id) }
+    }
+
     fn path(self, state: &AppState) -> PathBuf {
         match self {
-            Self::Library(id) => state.storage().upload_path(id),
+            Self::Library(id) | Self::Sidecar(id) => state.storage().upload_path(id),
             Self::Import { import, file } => state.storage().import_path(import, file),
             Self::Guest(file) => state.storage().guest_path(file),
         }
@@ -82,13 +97,14 @@ impl Destination {
     fn sender(self) -> Sender {
         match self {
             Self::Library(_) | Self::Import { .. } => Sender::User,
+            Self::Sidecar(_) => Sender::UserOfSidecar,
             Self::Guest(_) => Sender::Guest,
         }
     }
 
     pub(in crate::api) fn not_found(self) -> Error {
         Error::not_found(match self {
-            Self::Library(_) => "upload_not_found",
+            Self::Library(_) | Self::Sidecar(_) => "upload_not_found",
             Self::Import { .. } => "import_file_not_found",
             Self::Guest(_) => "guest_file_not_found",
         })
@@ -96,7 +112,7 @@ impl Destination {
 
     /// Waits for the upload, taking it over from an older request.
     pub(in crate::api) async fn take(self, state: &AppState) -> Result<Held, Failure> {
-        let (Self::Library(id) | Self::Import { file: id, .. } | Self::Guest(id)) = self;
+        let (Self::Library(id) | Self::Sidecar(id) | Self::Import { file: id, .. } | Self::Guest(id)) = self;
         state.uploads().acquire(id, true).await.map_err(|_| superseded())
     }
 
@@ -106,7 +122,9 @@ impl Destination {
             .store()
             .write(move |tx| {
                 match self {
-                    Self::Library(id) => db::uploads::record(tx, id, received, length, now + LIFETIME)?,
+                    Self::Library(id) | Self::Sidecar(id) => {
+                        db::uploads::record(tx, id, received, length, now + LIFETIME)?;
+                    }
                     Self::Import { import, file } => db::imports::record_received(tx, import, file, received, now)?,
                     Self::Guest(file) => db::guests::record_received(tx, file, received, now)?,
                 }
@@ -118,7 +136,7 @@ impl Destination {
     /// Removes the upload with its bytes; the caller holds it.
     pub(in crate::api) async fn discard(self, state: &AppState) -> Result<(), Error> {
         match self {
-            Self::Library(id) => uploads::discard(state, id).await,
+            Self::Library(id) | Self::Sidecar(id) => uploads::discard(state, id).await,
             Self::Import { import, file } => imports::discard_file(state, import, file).await,
             Self::Guest(file) => guests::discard(state, file).await,
         }
@@ -127,7 +145,7 @@ impl Destination {
     /// Completes when a guest may not go on, because the link ended meanwhile. Others are never asked.
     async fn closed(self, state: &AppState) -> Failure {
         match self {
-            Self::Library(_) | Self::Import { .. } => std::future::pending().await,
+            Self::Library(_) | Self::Sidecar(_) | Self::Import { .. } => std::future::pending().await,
             Self::Guest(file) => Failure::Request(guests::closed(state, file).await),
         }
     }
@@ -135,7 +153,7 @@ impl Destination {
     /// Completes when a guest sent nothing for so long that they are taken to be gone.
     async fn falls_silent(self) {
         match self.sender() {
-            Sender::User => std::future::pending().await,
+            Sender::User | Sender::UserOfSidecar => std::future::pending().await,
             Sender::Guest => tokio::time::sleep(guests::PATIENCE).await,
         }
     }

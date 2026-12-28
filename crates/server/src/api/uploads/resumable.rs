@@ -27,8 +27,9 @@ use crate::uploads::{Held, LIFETIME};
 /// Uploading a whole file in one request that says so: a plain upload that answers with `Upload-Complete: ?1`.
 pub(super) async fn whole(state: &AppState, auth: Auth, headers: &HeaderMap, body: Body) -> Result<Response, Failure> {
     let (facts, uploader) = super::prepare(state, auth, headers).await?;
-    let length = receive::announced(state, headers, true, Sender::User).await?;
-    let staged = super::stage(state, body, state.config().max_upload_bytes).await?;
+    let sender = Sender::of(facts.role);
+    let length = receive::announced(state, headers, true, sender).await?;
+    let staged = super::stage(state, body, sender.max_bytes(state)).await?;
     if length.is_some_and(|length| length != staged.size()) {
         return Err(Failure::InconsistentLength);
     }
@@ -40,7 +41,8 @@ pub(super) async fn whole(state: &AppState, auth: Auth, headers: &HeaderMap, bod
 /// Creating an upload with `Upload-Complete: ?0`: the body, often empty, is its first part.
 pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, body: Body) -> Result<Response, Failure> {
     let (facts, uploader) = super::prepare(state, auth, headers).await?;
-    let length = receive::announced(state, headers, false, Sender::User).await?;
+    let sender = Sender::of(facts.role);
+    let length = receive::announced(state, headers, false, sender).await?;
     let (id, now) = (Uuid::now_v7(), db::now());
     let upload = Upload {
         id,
@@ -58,7 +60,7 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
         finished: None,
         expires_at: now + LIFETIME,
     };
-    let expires_at = upload.expires_at;
+    let (to, expires_at) = (Destination::of(&upload), upload.expires_at);
     state
         .store()
         .write(move |tx| {
@@ -71,11 +73,10 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
         state.store().write(move |tx| Ok::<_, Error>(db::uploads::delete(tx, id)?)).await?;
         return Err(error.into());
     }
-    let to = Destination::Library(id);
     let held = to.take(state).await?;
     let (held, received) = receive::append(state, held, to, 0, length, body).await?;
     drop(held);
-    receive::created(state, Sender::User, &format!("/api/uploads/{id}"), received, LIFETIME)
+    receive::created(state, sender, &format!("/api/uploads/{id}"), received, LIFETIME)
 }
 
 #[utoipa::path(
@@ -107,7 +108,14 @@ pub(in crate::api) async fn offset(
     let upload = load(&state, auth, id).await?;
     drop(held);
     let max_age = upload.expires_at - db::now();
-    receive::standing(&state, Sender::User, upload.received, upload.length, upload.finished.is_some(), max_age)
+    receive::standing(
+        &state,
+        Sender::of(upload.role),
+        upload.received,
+        upload.length,
+        upload.finished.is_some(),
+        max_age,
+    )
 }
 
 #[utoipa::path(
@@ -145,14 +153,14 @@ pub(in crate::api) async fn append_to(
     body: Body,
 ) -> Result<Response, Failure> {
     let append = Append::read(&headers)?;
-    let to = Destination::Library(id);
-    let held = to.take(&state).await?;
+    let held = Destination::Library(id).take(&state).await?;
     let upload = load(&state, auth, id).await?;
     if let Some(answer) = upload.finished {
         append.repeats(upload.received, &body)?;
         return Ok(finished(answer));
     }
-    let (held, received) = append.store(&state, held, to, upload.received, upload.length, body).await?;
+    let (held, received) =
+        append.store(&state, held, Destination::of(&upload), upload.received, upload.length, body).await?;
     if !append.complete {
         drop(held);
         return Ok(receive::stored(received));

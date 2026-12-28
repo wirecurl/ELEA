@@ -73,6 +73,8 @@ pub struct Ingested {
     pub outcome: Outcome,
 }
 
+/// The largest `.xmp` file the server takes, in bytes. exiftool reads the whole of it into memory.
+pub const MAX_SIDECAR: u64 = 8 * 1024 * 1024;
 /// The longest key the server keeps, in bytes.
 const MAX_KEY: usize = 512;
 /// The longest original filename the server keeps, in bytes.
@@ -113,18 +115,16 @@ where
     }
     let original_filename = facts.original_filename.as_deref().and_then(filename);
     let media = if is_media(facts.role) {
-        let metadata = state.media().read(staged.path()).await.map_err(|error| match error {
-            elea_media::Error::Unsupported { .. } | elea_media::Error::Unreadable { .. } => {
-                Error::client(axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media", error.to_string())
-            }
-            error => Error::internal(error),
-        })?;
+        let metadata = state.media().read(staged.path()).await.map_err(unsupported)?;
         let media = media_facts(state, &staged, metadata, original_filename.as_deref()).await?;
         if expected_kind(facts.role) != Some(media.kind) {
             return Err(Error::bad_request("role_mismatch", "the file's kind does not fit its resource role"));
         }
         Some(media)
     } else {
+        if facts.role == ResourceRole::Sidecar {
+            state.media().check_sidecar(staged.path()).await.map_err(unsupported)?;
+        }
         None
     };
     let resource = ResourceFacts {
@@ -136,6 +136,16 @@ where
     };
     let arriving = Arriving { uploader, resource, to, keys, library: facts.library, guest_name: None, priority };
     store(state, staged, arriving, record).await
+}
+
+/// The answer to a file that is not what its role says.
+fn unsupported(error: elea_media::Error) -> Error {
+    match error {
+        elea_media::Error::Unsupported { .. } | elea_media::Error::Unreadable { .. } | elea_media::Error::NotXmp => {
+            Error::client(axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media", error.to_string())
+        }
+        error => Error::internal(error),
+    }
 }
 
 /// What a guest sent and the server has looked into before.

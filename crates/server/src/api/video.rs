@@ -232,6 +232,7 @@ fn unreadable(error: elea_media::Error) -> Error {
         | elea_media::Error::Output { .. }
         | elea_media::Error::Unreadable { .. }
         | elea_media::Error::Unsupported { .. }
+        | elea_media::Error::NotXmp
         | elea_media::Error::NoVideoStream => Error::not_found("rendition_unavailable"),
         elea_media::Error::ToolMissing { .. }
         | elea_media::Error::Spawn { .. }

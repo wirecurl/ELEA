@@ -78,8 +78,9 @@ The answer is `{ "assetId", "outcome" }`:
 
 A file larger than the server's limit (`ELEA_MAX_UPLOAD_BYTES`, 50 GiB by default) is `413
 payload_too_large`, at once when `Content-Length` says so. A file that is no photo or video the
-server reads is `415 unsupported_media`. A connection that drops loses the upload; use the
-resumable path for large files.
+server reads is `415 unsupported_media`. In the role `sidecar` the server takes XMP of up to 8 MiB
+and nothing else, with the same errors. A connection that drops loses the upload; use the resumable
+path for large files.
 
 When the server is running out of disk space, every upload is `507 insufficient_storage` with a
 `Retry-After`, before the body is read when the length tells. Nothing is wrong with the file: keep

@@ -47,6 +47,8 @@ pub enum Error {
     Unreadable { message: String },
     #[error("not an image or video: {mime_type}")]
     Unsupported { mime_type: String },
+    #[error("not an XMP file")]
+    NotXmp,
     #[error("the file has no video stream")]
     NoVideoStream,
     #[error("not a regular file: {}", path.display())]

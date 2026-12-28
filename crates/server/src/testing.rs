@@ -572,6 +572,24 @@ pub mod fixtures {
         assert!(output.status.success(), "{program} failed: {}", String::from_utf8_lossy(&output.stderr));
     }
 
+    /// An `.xmp` file as programs for sorting photos write it, with `properties` as the XML of the description.
+    pub fn xmp(properties: &str) -> String {
+        format!(
+            r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+{properties}
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>"#
+        )
+    }
+
     /// A test picture; the extension picks the format. `seed` varies the pixels, so pictures differ in content.
     pub fn picture(dir: &Path, name: &str, seed: u32) -> PathBuf {
         let path = dir.join(name);

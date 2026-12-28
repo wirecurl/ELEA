@@ -20189,7 +20189,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `payload_too_large`: the file is larger than the server accepts */
+            /** @description `payload_too_large`: the file is larger than the server accepts, which for a sidecar is 8 MiB */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -20198,7 +20198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding` */
+            /** @description `unsupported_media`: the file is no photo or video the server reads, or as a sidecar no XMP; `unsupported_media_type` for a `Content-Encoding` */
             415: {
                 headers: {
                     [name: string]: unknown;
