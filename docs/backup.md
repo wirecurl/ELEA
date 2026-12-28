@@ -12,7 +12,7 @@ is a copy of that directory, taken after the nightly database snapshot.
 |---|---|---|
 | `originals/` | yes | The originals, named by SHA-256. A file never changes once written. |
 | `guests/` | yes | What guests sent through links and nobody decided about yet. Without it these files are lost and Elea forgets them; the library misses nothing. |
-| `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. One made before going back is called `elea-<UTC time>-before-restore.sqlite`. |
+| `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. One made before going back ends in `-before-restore.sqlite`, one made before an update in `-before-update.sqlite`. |
 | `secret.key` | yes | Opens the stored Immich API keys and secrets of sign-in providers; there is none before the first is stored. If `ELEA_SECRET_KEY_FILE` points elsewhere, back that file up separately. |
 | `elea.sqlite`, `elea.sqlite-wal`, `elea.sqlite-shm` | no | The live database. A copy taken while the server writes may be inconsistent; restores use the snapshots. |
 | `elea.lock`, `tmp/`, `uploads/`, `imports/` | no | The running server's lock, uploads in progress and the archives of imports that are not over; a client resumes or repeats an upload whose part is lost. |
@@ -30,6 +30,12 @@ SQLite's online backup, which does not interrupt it, unless *Nightly database sn
 page of administration. Admins can list snapshots and make one right away with `GET` and `POST /api/admin/snapshots`.
 When a snapshot fails, or there was none for two days, every admin sees it at the bell of the web app and
 the desktop app.
+
+Before a newer Elea changes the database for the first time, it writes a snapshot too, whichever of its commands comes
+first and whether or not the nightly ones are on. If that is not possible, or the update fails or is interrupted, the
+database stays as it was and the older Elea still starts with it. Every start tries again and replaces the snapshot of
+the attempt before, so a server that restarts for ever keeps one and all the nightly ones. An update needs the size of
+the database and 1 GiB free.
 
 Run the file backup after the snapshot and within a day of it, for example an hour later. A snapshot only refers to
 originals that existed when it was written, and an original that is deleted for good stays on disk for a day after

@@ -12,9 +12,9 @@ const MIGRATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug)]
 pub(super) struct Migration {
-    name: &'static str,
-    up: &'static str,
-    down: &'static str,
+    pub(super) name: &'static str,
+    pub(super) up: &'static str,
+    pub(super) down: &'static str,
 }
 
 macro_rules! migration {
@@ -81,10 +81,21 @@ pub(super) const MIGRATIONS: &[Migration] = &[
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
+pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target: usize) -> Result<(), Error> {
+    migrate_after(conn, migrations, target, |_| Ok(()))
+}
+
+/// Like [`migrate_to`], once `prepare` succeeded for the version found. It runs only if there is something to migrate, and
+/// nobody else can write from then until the end.
 ///
 /// All steps are one transaction. If one fails or the process is killed, the database is as it was, and the version of the
 /// server that used it so far still can.
-pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target: usize) -> Result<(), Error> {
+pub(super) fn migrate_after(
+    conn: &mut Connection,
+    migrations: &[Migration],
+    target: usize,
+    prepare: impl FnOnce(usize) -> Result<(), Error>,
+) -> Result<(), Error> {
     // Without the lock, which a server that runs beside may hold.
     if known_version(conn, migrations)? == target {
         return Ok(());
@@ -94,6 +105,7 @@ pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target
     // Another process, such as `invite-admin` next to a server that starts, may have migrated in the meantime.
     let current = known_version(&tx, migrations)?;
     if current != target {
+        prepare(current)?;
         for migration in migrations.iter().take(target).skip(current) {
             step(&tx, migration.name, migration.up)?;
         }

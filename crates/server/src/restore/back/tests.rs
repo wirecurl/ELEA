@@ -1285,9 +1285,14 @@ async fn a_snapshot_of_an_older_version_is_brought_up_to_date_first() {
     let mut conn = Connection::open(&path).expect("open");
     crate::store::migrate_to(&mut conn, crate::store::latest_version() - 1).expect("an older version");
     drop(conn);
+    let before_update = name.replace(".sqlite", "-before-update.sqlite");
+    std::fs::rename(&path, path.with_file_name(&before_update)).expect("as an update names it");
     run(&app, &anna, json!({ "type": "setFavourite", "assetIds": [photo], "favourite": true })).await;
+    let listed = app.send(request(Method::GET, "/api/admin/snapshots").session(&anna).empty()).await.json();
+    assert_eq!((&listed[0]["name"], &listed[0]["beforeUpdate"]), (&json!(before_update), &json!(true)));
+    assert_eq!((&listed[0]["beforeRestore"], &listed[0]["contents"]["photos"]), (&json!(false), &json!(1)));
 
-    go_back(&app, &anna, &name).await;
+    go_back(&app, &anna, &before_update).await;
 
     assert_eq!(shown(&app, &anna, photo).await["favourite"], false);
 }

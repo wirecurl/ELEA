@@ -1752,6 +1752,11 @@ Choices made when building stage 1, with the reason for each.
   `fsync`ed and renamed to `elea-<UTC time>.sqlite`. Only after that are snapshots beyond the newest 14 deleted. An
   admin can list them and make one at any time. The name of one made before going back ends in
   `-before-restore.sqlite`, so the mark is in every copy of the file and needs nothing in the database.
+- **Updates** of the schema run when any command of the server opens the database. The one that comes first takes the
+  write lock, writes a snapshot that ends in `-before-update.sqlite`, and runs all migrations in one transaction; others
+  wait and find nothing left to do. So there is no state between two versions: an update that fails, is killed or gets
+  no snapshot leaves a database the older server still opens. A repeated attempt first deletes the snapshot of the one
+  before, recognised as the newest one, made before an update, with the schema version the database still has.
 - **Restore:** `elea-server restore <snapshot>` takes the data directory's lock (`elea.lock`, which a running server
   holds too), so it runs only while no server does. The data directory may have no database or one without accounts
   and originals, as a fresh server leaves it; the originals come from the file backup. The snapshot is copied to a

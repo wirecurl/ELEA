@@ -6998,13 +6998,15 @@ export interface components {
         Snapshot: {
             /** @description Whether the server made it of the library as it was right before going back to another one. */
             beforeRestore: boolean;
+            /** @description Whether the server made it right before a newer version migrated the database. */
+            beforeUpdate: boolean;
             contents?: components["schemas"]["SnapshotContents"] | null;
             /**
              * Format: date-time
              * @description When it was started.
              */
             createdAt: string;
-            /** @description The file name, `elea-<UTC time>.sqlite`, or `elea-<UTC time>-before-restore.sqlite`. */
+            /** @description The file name, `elea-<UTC time>.sqlite`, with `-before-restore` or `-before-update` behind the time of one made then. */
             name: string;
             /**
              * Format: int64

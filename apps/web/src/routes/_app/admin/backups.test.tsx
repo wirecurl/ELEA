@@ -115,6 +115,7 @@ const snapshot = (name: string, createdAt: string, size: number): Snapshot => ({
   createdAt,
   size,
   beforeRestore: false,
+  beforeUpdate: false,
   contents: { photos: 1234, albums: 1, users: 3 },
 })
 const older = snapshot('elea-20261220T020000Z.sqlite', '2026-12-20T02:00:00Z', 48_200_000)

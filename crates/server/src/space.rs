@@ -146,8 +146,13 @@ impl Space {
     /// Whether a snapshot of the database fits. Blocks.
     #[must_use]
     pub fn fits_snapshot(&self) -> bool {
-        let needed = self.inner.database_size().saturating_add(AFTER_SNAPSHOT);
-        self.inner.data().is_none_or(|volume| volume.room.free >= needed)
+        self.inner.data().is_none_or(|volume| volume.room.free >= self.snapshot_needs())
+    }
+
+    /// How many bytes must be free for a snapshot of the database. Blocks.
+    #[must_use]
+    pub fn snapshot_needs(&self) -> u64 {
+        self.inner.database_size().saturating_add(AFTER_SNAPSHOT)
     }
 
     /// Whether going back to a snapshot of `bytes` fits: a copy of it, a snapshot of the present, and the journal while

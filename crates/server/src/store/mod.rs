@@ -16,7 +16,12 @@ use rusqlite::backup::{Backup, StepResult};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 
+use crate::snapshots;
+use crate::space::Space;
+
 mod migrate;
+#[cfg(test)]
+mod update_tests;
 
 const READERS: usize = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -44,8 +49,14 @@ impl fmt::Debug for Store {
 }
 
 impl Store {
-    /// Opens or creates the database at `path` and migrates it to the latest schema. Blocks.
+    /// Opens or creates the database at `path` and migrates it to the latest schema. One that holds something already gets a
+    /// snapshot in the `snapshots` directory beside it first; without that nothing is migrated. Blocks.
     pub fn open(path: &Path) -> Result<Self, Error> {
+        let dir = path.parent().unwrap_or(path);
+        Self::open_with(path, migrate::MIGRATIONS, &Space::new(dir.to_owned(), dir.to_owned(), path.to_owned()))
+    }
+
+    fn open_with(path: &Path, migrations: &[migrate::Migration], space: &Space) -> Result<Self, Error> {
         let mut writer = Connection::open(path)?;
         let mode = enter_wal(&writer)?;
         if !mode.eq_ignore_ascii_case("wal") {
@@ -54,7 +65,14 @@ impl Store {
         // FULL makes a commit survive a power loss: a client may delete its copy once the server confirmed.
         writer.pragma_update(None, "synchronous", "FULL")?;
         configure(&writer)?;
-        migrate::migrate_to(&mut writer, migrate::MIGRATIONS, migrate::MIGRATIONS.len())?;
+        migrate::migrate_after(&mut writer, migrations, migrations.len(), |version| {
+            if version == 0 {
+                return Ok(());
+            }
+            let dir = snapshots::beside(path);
+            snapshots::before_update(path, &dir, space, version)
+                .map_err(|source| Error::NotUpdated { dir, source: Box::new(source) })
+        })?;
 
         let readers = (0..READERS).map(|_| open_reader(path)).collect::<Result<Vec<_>, Error>>()?;
 
@@ -108,27 +126,33 @@ impl Store {
         open_reader(&self.inner.path)
     }
 
-    /// Copies the database into a new file at `destination` with SQLite's online backup and `fsync`s it. Blocks.
-    ///
-    /// The copy reads in one transaction on a connection of its own, so it is one consistent state and, in WAL mode,
-    /// never holds up writers. The copy is a single file in rollback-journal mode.
-    pub fn backup_to(&self, destination: &Path) -> Result<(), Error> {
-        let source = open_reader(&self.inner.path)?;
-        // One read transaction for all steps: a backup whose source changes between steps would start over.
-        source.execute_batch("BEGIN")?;
-        source.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
-        let mut copy = Connection::open(destination)?;
-        {
-            let backup = Backup::new(&source, &mut copy)?;
-            while backup.step(BACKUP_PAGES)? != StepResult::Done {
-                thread::sleep(BACKUP_PAUSE);
-            }
-        }
-        copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
-        copy.close().map_err(|(_, error)| error)?;
-        source.execute_batch("COMMIT")?;
-        File::open(destination).and_then(|file| file.sync_all()).map_err(Error::Io)
+    /// The file of the database.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.inner.path
     }
+}
+
+/// Copies the database at `source` into a new file at `destination` with SQLite's online backup and `fsync`s it. Blocks.
+///
+/// The copy reads in one transaction on a connection of its own, so it is one consistent state and, in WAL mode, never
+/// holds up writers. The copy is a single file in rollback-journal mode.
+pub fn backup(source: &Path, destination: &Path) -> Result<(), Error> {
+    let source = open_reader(source)?;
+    // One read transaction for all steps: a backup whose source changes between steps would start over.
+    source.execute_batch("BEGIN")?;
+    source.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
+    let mut copy = Connection::open(destination)?;
+    {
+        let backup = Backup::new(&source, &mut copy)?;
+        while backup.step(BACKUP_PAGES)? != StepResult::Done {
+            thread::sleep(BACKUP_PAUSE);
+        }
+    }
+    copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
+    copy.close().map_err(|(_, error)| error)?;
+    source.execute_batch("COMMIT")?;
+    File::open(destination).and_then(|file| file.sync_all()).map_err(Error::Io)
 }
 
 /// Gives the database of `conn` the content of the one of `source`, in one step that a crash undoes or leaves complete:
@@ -159,6 +183,11 @@ pub fn migrate_to(conn: &mut Connection, target: usize) -> Result<(), Error> {
 /// The schema version of the database of `conn`; 0 for a database the server never migrated.
 pub fn schema_version(conn: &Connection) -> Result<usize, Error> {
     migrate::version(conn)
+}
+
+/// The schema version of the database at `path`, which is only read.
+pub fn schema_version_of(path: &Path) -> Result<usize, Error> {
+    schema_version(&open_reader(path)?)
 }
 
 /// The schema version this server brings databases to.
@@ -239,6 +268,13 @@ pub enum Error {
         name: &'static str,
         source: rusqlite::Error,
     },
+    /// The snapshot from before an update cannot be written to `dir`, so nothing was migrated.
+    NotUpdated {
+        dir: PathBuf,
+        source: Box<Error>,
+    },
+    /// Too little space is left for a copy of the database, which needs this many bytes free.
+    NoRoomForSnapshot(u64),
     /// The database was migrated by a newer version of the server.
     SchemaTooNew {
         found: usize,
@@ -259,6 +295,15 @@ impl fmt::Display for Error {
             Self::Migration { name, source } => {
                 write!(f, "migration {name} failed, and the database stays as it was: {source}")
             }
+            Self::NotUpdated { dir, source } => write!(
+                f,
+                "the database was not updated, because no snapshot of it could be written to {} first: {source}. \
+                 Solve that and start again; until then the previous version of Elea still works with this database",
+                dir.display()
+            ),
+            Self::NoRoomForSnapshot(needed) => {
+                write!(f, "too little space is left, {} MiB must be free", needed.div_ceil(1 << 20))
+            }
             Self::NoWal(mode) => write!(f, "the database cannot use WAL mode (journal mode is {mode})"),
             Self::SchemaTooNew { found, latest } => write!(
                 f,
@@ -277,6 +322,7 @@ impl std::error::Error for Error {
         match self {
             Self::Sqlite(source) | Self::Migration { source, .. } => Some(source),
             Self::Io(source) => Some(source),
+            Self::NotUpdated { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -420,7 +466,7 @@ mod tests {
 
         let backup = {
             let (store, copy) = (store.clone(), copy.clone());
-            tokio::task::spawn_blocking(move || store.backup_to(&copy))
+            tokio::task::spawn_blocking(move || super::backup(store.path(), &copy))
         };
         for id in 6..26 {
             store
@@ -444,7 +490,7 @@ mod tests {
     async fn a_backup_into_a_missing_directory_fails() {
         let (dir, store) = open();
 
-        let result = store.backup_to(&dir.path().join("missing/copy.sqlite"));
+        let result = super::backup(store.path(), &dir.path().join("missing/copy.sqlite"));
 
         assert!(matches!(result, Err(Error::Sqlite(_))));
     }

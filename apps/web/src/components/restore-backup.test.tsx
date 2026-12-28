@@ -19,6 +19,7 @@ const snapshot = (createdAt: string, contents: Snapshot['contents']): Snapshot =
   createdAt,
   size: 48_000_000,
   beforeRestore: false,
+  beforeUpdate: false,
   contents,
 })
 const holds = { photos: 1234, albums: 12, users: 3 }

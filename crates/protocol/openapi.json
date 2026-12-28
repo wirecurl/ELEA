@@ -28087,12 +28087,17 @@
           "name",
           "createdAt",
           "size",
-          "beforeRestore"
+          "beforeRestore",
+          "beforeUpdate"
         ],
         "properties": {
           "beforeRestore": {
             "type": "boolean",
             "description": "Whether the server made it of the library as it was right before going back to another one."
+          },
+          "beforeUpdate": {
+            "type": "boolean",
+            "description": "Whether the server made it right before a newer version migrated the database."
           },
           "contents": {
             "oneOf": [
@@ -28112,7 +28117,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The file name, `elea-<UTC time>.sqlite`, or `elea-<UTC time>-before-restore.sqlite`."
+            "description": "The file name, `elea-<UTC time>.sqlite`, with `-before-restore` or `-before-update` behind the time of one made then."
           },
           "size": {
             "type": "integer",

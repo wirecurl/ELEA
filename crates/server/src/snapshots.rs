@@ -1,6 +1,7 @@
 //! Snapshots of the database in `<data>/snapshots/`, named `elea-<UTC time>.sqlite`; the newest [`KEEP`] are kept. One
-//! made before going back to another is named `elea-<UTC time>-before-restore.sqlite`, so that whoever wants to undo it
-//! finds the right one, also in a copy of the directory.
+//! made before going back to another is named `elea-<UTC time>-before-restore.sqlite` and one made before an update
+//! `elea-<UTC time>-before-update.sqlite`, so that whoever wants to undo it finds the right one, also in a copy of the
+//! directory.
 //!
 //! A snapshot is written to a hidden temporary file beside the others, `fsync`ed and renamed into place. Older
 //! snapshots are deleted only once the new one is complete, and only files with exactly that name pattern.
@@ -8,13 +9,15 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::Offset;
 
+use crate::space::Space;
 use crate::state::AppState;
-use crate::store::{Error, Store};
+use crate::store::{self, Error, Store};
 
 /// How many snapshots are kept.
 pub const KEEP: usize = 14;
@@ -22,12 +25,37 @@ pub const KEEP: usize = 14;
 const DIR: &str = "snapshots";
 const PREFIX: &str = "elea-";
 const SUFFIX: &str = ".sqlite";
-const BEFORE_RESTORE: &str = "-before-restore";
 const TIME: &str = "%Y%m%dT%H%M%SZ";
 const TEMP_PREFIX: &str = ".elea-";
 const TEMP_SUFFIX: &str = ".tmp";
 /// SQLite keeps it beside the temporary file while it writes there.
 const TEMP_JOURNAL_SUFFIX: &str = ".tmp-journal";
+/// Names have whole seconds. How often to look whether the next one began, when a snapshot has the name already.
+const NEXT_SECOND: Duration = Duration::from_millis(100);
+
+/// Why a snapshot was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// In the night, or because an admin asked for it.
+    Regular,
+    /// Before going back to another snapshot.
+    BeforeRestore,
+    /// Before a newer version of the server migrated the database.
+    BeforeUpdate,
+}
+
+impl Kind {
+    const ALL: [Self; 3] = [Self::Regular, Self::BeforeRestore, Self::BeforeUpdate];
+
+    /// What a file name has behind the time.
+    fn mark(self) -> &'static str {
+        match self {
+            Self::Regular => "",
+            Self::BeforeRestore => "-before-restore",
+            Self::BeforeUpdate => "-before-update",
+        }
+    }
+}
 
 /// A complete snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,8 +64,7 @@ pub struct Snapshot {
     /// When it was started, in Unix seconds.
     pub created_at: i64,
     pub size: u64,
-    /// Whether it was made before going back to another snapshot.
-    pub before_restore: bool,
+    pub kind: Kind,
 }
 
 /// The snapshot directory of a data directory.
@@ -46,19 +73,30 @@ pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join(DIR)
 }
 
-/// The file name of a snapshot started at `time`.
-fn name(time: Timestamp, before_restore: bool) -> String {
-    let kind = if before_restore { BEFORE_RESTORE } else { "" };
-    format!("{PREFIX}{}{kind}{SUFFIX}", time.strftime(TIME))
+/// The snapshot directory that belongs to the database at this path.
+#[must_use]
+pub fn beside(database: &Path) -> PathBuf {
+    database.with_file_name(DIR)
 }
 
-/// When the snapshot with this file name was started, and whether that was before going back to another; `None` for any
-/// other name.
-fn parse_name(name: &str) -> Option<(i64, bool)> {
+/// The file name of a snapshot started at `time`.
+fn name(time: Timestamp, kind: Kind) -> String {
+    format!("{PREFIX}{}{}{SUFFIX}", time.strftime(TIME), kind.mark())
+}
+
+/// When the snapshot with this file name was started, and why; `None` for any other name.
+fn parse_name(name: &str) -> Option<(i64, Kind)> {
     let rest = name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
-    let (stamp, before_restore) = rest.strip_suffix(BEFORE_RESTORE).map_or((rest, false), |stamp| (stamp, true));
+    let (stamp, mark) = rest.find('-').map_or((rest, ""), |mark| rest.split_at(mark));
+    let kind = Kind::ALL.into_iter().find(|kind| kind.mark() == mark)?;
     let time = Offset::UTC.to_timestamp(jiff::fmt::strtime::parse(TIME, stamp).ok()?.to_datetime().ok()?).ok()?;
-    (self::name(time, before_restore) == name).then_some((time.as_second(), before_restore))
+    (self::name(time, kind) == name).then_some((time.as_second(), kind))
+}
+
+/// The time for the name of a snapshot started now, unless one has it already.
+fn free_second(dir: &Path) -> Option<Timestamp> {
+    let time = Timestamp::now();
+    (!Kind::ALL.into_iter().any(|kind| dir.join(name(time, kind)).exists())).then_some(time)
 }
 
 /// Writes a snapshot of the server's database now, once any snapshot being written is done.
@@ -74,13 +112,11 @@ pub async fn make_before_restore(state: &AppState, chosen: String) -> Result<Sna
 async fn make_one(state: &AppState, chosen: Option<String>) -> Result<Snapshot, crate::error::Error> {
     let _one_at_a_time = state.snapshot_lock().await;
     let dir = dir(&state.config().data_dir);
-    // Names have whole seconds; a second snapshot within one waits for the next.
     let time = loop {
-        let time = Timestamp::from_second(Timestamp::now().as_second()).map_err(crate::error::Error::internal)?;
-        if ![false, true].iter().any(|before_restore| dir.join(name(time, *before_restore)).exists()) {
+        if let Some(time) = free_second(&dir) {
             break time;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(NEXT_SECOND).await;
     };
     let (store, space) = (state.store().clone(), state.space().clone());
     let snapshot = tokio::task::spawn_blocking(move || {
@@ -100,22 +136,63 @@ async fn make_one(state: &AppState, chosen: Option<String>) -> Result<Snapshot, 
 ///
 /// The caller makes sure only one snapshot is written at a time.
 pub fn write(store: &Store, dir: &Path, time: Timestamp, chosen: Option<&str>) -> Result<Snapshot, Error> {
-    std::fs::create_dir_all(dir).map_err(Error::Io)?;
-    remove_leftovers(dir).map_err(Error::Io)?;
-    let name = name(time, chosen.is_some());
+    let kind = if chosen.is_some() { Kind::BeforeRestore } else { Kind::Regular };
+    prepare(dir).map_err(Error::Io)?;
+    let snapshot = copy(store.path(), dir, time, kind)?;
+    prune(dir, chosen).map_err(Error::Io)?;
+    Ok(snapshot)
+}
+
+/// Writes a snapshot of the `database` at schema `version` into `dir`, before an update migrates it. Blocks.
+///
+/// The caller keeps everybody from writing to the database until it is migrated. An update that does not get through is
+/// tried again by every restart, so the copy of the last attempt makes way for the new one: the database is still what that
+/// copy was made of. However often that happens, there is one copy, and the snapshots of the nights stay.
+pub fn before_update(database: &Path, dir: &Path, space: &Space, version: usize) -> Result<(), Error> {
+    prepare(dir).map_err(Error::Io)?;
+    let of_last_attempt = list(dir).map_err(Error::Io)?.into_iter().take_while(|snapshot| {
+        snapshot.kind == Kind::BeforeUpdate
+            && store::schema_version_of(&dir.join(&snapshot.name)).is_ok_and(|copied| copied == version)
+    });
+    for snapshot in of_last_attempt {
+        std::fs::remove_file(dir.join(snapshot.name)).map_err(Error::Io)?;
+    }
+    if !space.fits_snapshot() {
+        return Err(Error::NoRoomForSnapshot(space.snapshot_needs()));
+    }
+    let time = loop {
+        if let Some(time) = free_second(dir) {
+            break time;
+        }
+        thread::sleep(NEXT_SECOND);
+    };
+    tracing::info!(version, "writing a snapshot of the database before updating it");
+    let snapshot = copy(database, dir, time, Kind::BeforeUpdate)?;
+    // It is not among the newest when the clock was set back.
+    prune(dir, Some(&snapshot.name)).map_err(Error::Io)?;
+    tracing::info!(name = snapshot.name, size = snapshot.size, "wrote a snapshot of the database, updating it now");
+    Ok(())
+}
+
+fn prepare(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    remove_leftovers(dir)
+}
+
+fn copy(database: &Path, dir: &Path, time: Timestamp, kind: Kind) -> Result<Snapshot, Error> {
+    let name = name(time, kind);
     let temp = tempfile::Builder::new()
         .prefix(TEMP_PREFIX)
         .suffix(TEMP_SUFFIX)
         .tempfile_in(dir)
         .map_err(Error::Io)?
         .into_temp_path();
-    store.backup_to(&temp)?;
+    store::backup(database, &temp)?;
     let path = dir.join(&name);
     temp.persist_noclobber(&path).map_err(|error| Error::Io(error.error))?;
     File::open(dir).and_then(|dir| dir.sync_all()).map_err(Error::Io)?;
     let size = std::fs::metadata(&path).map_err(Error::Io)?.len();
-    prune(dir, chosen).map_err(Error::Io)?;
-    Ok(Snapshot { name, created_at: time.as_second(), size, before_restore: chosen.is_some() })
+    Ok(Snapshot { name, created_at: time.as_second(), size, kind })
 }
 
 /// The snapshot called `name` in `dir` and its file. Blocks.
@@ -134,10 +211,10 @@ pub fn list(dir: &Path) -> io::Result<Vec<Snapshot>> {
     for entry in entries {
         let entry = entry?;
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
-        let Some((created_at, before_restore)) = parse_name(&name) else { continue };
+        let Some((created_at, kind)) = parse_name(&name) else { continue };
         let metadata = entry.metadata()?;
         if metadata.is_file() {
-            snapshots.push(Snapshot { name, created_at, size: metadata.len(), before_restore });
+            snapshots.push(Snapshot { name, created_at, size: metadata.len(), kind });
         }
     }
     snapshots.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.created_at));
@@ -169,7 +246,7 @@ fn remove_leftovers(dir: &Path) -> io::Result<()> {
 mod tests {
     use jiff::Timestamp;
 
-    use super::{KEEP, Snapshot, list, name, parse_name, write};
+    use super::{KEEP, Kind, Snapshot, list, name, parse_name, write};
     use crate::store::{Error, Store};
 
     fn at(second: i64) -> Timestamp {
@@ -182,17 +259,21 @@ mod tests {
 
     #[test]
     fn names_carry_the_utc_time_and_nothing_else_parses() {
-        for (before_restore, expected) in
-            [(false, "elea-20251222T030000Z.sqlite"), (true, "elea-20251222T030000Z-before-restore.sqlite")]
-        {
-            assert_eq!(name(at(1_766_372_400), before_restore), expected);
-            assert_eq!(parse_name(expected), Some((1_766_372_400, before_restore)));
+        for (kind, expected) in [
+            (Kind::Regular, "elea-20251222T030000Z.sqlite"),
+            (Kind::BeforeRestore, "elea-20251222T030000Z-before-restore.sqlite"),
+            (Kind::BeforeUpdate, "elea-20251222T030000Z-before-update.sqlite"),
+        ] {
+            assert_eq!(name(at(1_766_372_400), kind), expected);
+            assert_eq!(parse_name(expected), Some((1_766_372_400, kind)));
         }
         for other in [
             "elea-20251222T030000Z.sqlite-journal",
             "elea-20251222T030000.sqlite",
             "elea-20251222T030000Z-before.sqlite",
+            "elea-20251222T030000Z-.sqlite",
             "elea-20251222T030000Z-before-restore-before-restore.sqlite",
+            "elea-20251222T030000Z-before-restore-before-update.sqlite",
             "elea-20251322T030000Z.sqlite",
             "elea-2025122T030000Z.sqlite",
             "Elea-20251222T030000Z.sqlite",
@@ -257,7 +338,7 @@ mod tests {
 
         let kept = list(&dir).expect("list");
         assert_eq!((kept.len(), kept.first(), kept.last()), (KEEP + 1, Some(&before), Some(&chosen)));
-        assert!(before.before_restore && !chosen.before_restore);
+        assert_eq!((before.kind, chosen.kind), (Kind::BeforeRestore, Kind::Regular));
         assert_eq!(before.name, "elea-20260105T030000Z-before-restore.sqlite");
     }
 
