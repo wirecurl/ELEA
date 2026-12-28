@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { AssetResource } from '@/lib/api/schema.gen'
+import { readsHeic } from '@/lib/heic'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { apiError, commandsIn, empty, json } from '@/test/api'
@@ -9,6 +10,7 @@ import { renderApp } from '@/test/app'
 import { withResizeObserver } from '@/test/layout'
 import { api, edited, editorEnvironment, viewer } from '@/test/photo-editor'
 
+vi.mock('@/lib/heic')
 editorEnvironment()
 
 const crop = { left: 0.5, top: 0, width: 0.5, height: 0.5 }
@@ -34,6 +36,8 @@ const phoneEdit: AssetResource[] = (
   cameraRaw: false,
   createdAt: '2026-01-01T00:00:00Z',
 }))
+
+const heic = phoneEdit.slice(0, 1)
 
 async function open(...extra: Parameters<typeof api>) {
   const resize = withResizeObserver()
@@ -166,6 +170,26 @@ describe('the comparison with the original', () => {
     await user.keyboard('{Shift>}O{/Shift}')
     await load()
     expect(sources(pane(await comparison(), m.viewer_original()))).toEqual(['/api/assets/a/resources/a-1/preview'])
+  })
+
+  it.each([true, false])('shows a HEIC as the JPEG of the server up close, if it makes one: %s', async (makes) => {
+    vi.mocked(readsHeic).mockResolvedValue(false)
+    const { user, laidOut } = await open(
+      cropped,
+      {
+        'GET /api/assets/a/preview?unedited=true&v=a-1': () => empty(),
+        'GET /api/assets/a/unedited?v=a-1': () => (makes ? empty() : apiError(404, 'rendition_unavailable')),
+      },
+      { resources: heic },
+    )
+    await load()
+    await user.keyboard('{Shift>}O{/Shift}')
+    const compared = await comparison()
+    laidOut()
+    await user.keyboard('+++')
+    const original = pane(compared, m.viewer_original())
+    if (makes) await waitFor(() => expect(sources(original)).toContain('/api/assets/a/unedited?v=a-1'))
+    else await waitFor(() => expect(original.textContent).toBe(m.zoom_full_failed()))
   })
 
   it('says of a photo without an edit that it is the original', async () => {

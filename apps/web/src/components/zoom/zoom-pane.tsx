@@ -10,6 +10,7 @@ import {
 
 import { Spinner } from '@/components/ui/spinner'
 import type { Size } from '@/lib/photo-edit'
+import { type PhotoFile, useReadable } from '@/lib/readable'
 import {
   type Frame,
   type View,
@@ -35,14 +36,14 @@ export interface PanePicture {
   thumbhash?: string | null
   /** The size of the photo itself, 0 while it is unknown. */
   pixels: Size
-  /** The photo at its full size, when the browser decodes it. */
-  full?: string
+  /** The photo at its full size. */
+  full?: PhotoFile
 }
 
 /**
  * One photo of a comparison, zoomed and panned by the view it shares with the other pane: the wheel or a pinch
  * zooms at the pointer, dragging pans, a double click goes to actual pixels and back. The preview shows first; once
- * the view shows more pixels than it has, the photo at full size takes over when the browser decodes it.
+ * the view shows more pixels than it has, the photo at full size takes over.
  */
 export function ZoomPane({
   picture,
@@ -107,6 +108,9 @@ export function ZoomPane({
   const detailed = needsOriginal(view, frame, pixels, devicePixelRatio)
   // Once asked for, it stays, so zooming back out and in again does not load it twice.
   if (detailed && picture.full && full === 'idle') setFull('loading')
+
+  const readable = useReadable(picture.full, full !== 'idle')
+  if (readable.failed && full === 'loading') setFull('failed')
 
   const at = (event: { clientX: number; clientY: number }) => {
     const rect = pane.current?.getBoundingClientRect()
@@ -190,9 +194,9 @@ export function ZoomPane({
             className={image}
           />
         )}
-        {full !== 'idle' && full !== 'failed' && (
+        {readable.url && full !== 'failed' && (
           <img
-            src={picture.full}
+            src={readable.url}
             alt=""
             draggable={false}
             decoding="async"

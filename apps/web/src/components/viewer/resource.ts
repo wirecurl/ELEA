@@ -3,6 +3,7 @@ import { DownloadIcon } from 'lucide-react'
 import { originalUrl, resourcePreviewUrl, uneditedPreviewUrl, uneditedUrl } from '@/lib/api/endpoints'
 import type { Asset, AssetResource, ResourceRole } from '@/lib/api/schema.gen'
 import type { MenuEntry } from '@/lib/entries'
+import type { PhotoFile } from '@/lib/readable'
 import { DECODED } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
@@ -49,38 +50,28 @@ export function shownResource(asset: Asset): AssetResource | undefined {
   )[0]
 }
 
-/** The size of a photo a browser shows, in a file it decodes. */
-export interface FullSize {
-  url: string
+/** A photo at its full size, in a file or a JPEG of it that the browser decodes. */
+export interface FullSize extends PhotoFile {
   width: number
   height: number
 }
 
-function fullSize(asset: Asset, file: AssetResource | undefined, width = file?.width, height = file?.height) {
-  if (asset.kind !== 'image' || !file?.mimeType || !DECODED.has(file.mimeType) || !width || !height) return undefined
-  return { url: originalUrl(asset.id, file.id), width, height }
-}
+const sized = (file: PhotoFile | undefined, width?: number | null, height?: number | null): FullSize | undefined =>
+  file && width && height ? { ...file, width, height } : undefined
 
 /**
- * The file a zoomed photo shows past its preview: the server's picture of its edit, else the one it shows, when the
- * browser decodes it and its size is known. Videos, RAW files and HEIC stay at their preview.
+ * What a zoomed photo shows past its preview: the server's picture of its edit, else the file it shows, when its size is
+ * known. Videos stay at their preview.
  */
 export function zoomOriginal(asset: Asset): FullSize | undefined {
   const edited = asset.edit?.rendering
-  if (edited) return { url: originalUrl(asset.id, edited.id), width: edited.width, height: edited.height }
-  return fullSize(asset, shownResource(asset), asset.width, asset.height)
+  if (edited)
+    return sized({ mimeType: 'image/jpeg', url: originalUrl(asset.id, edited.id) }, edited.width, edited.height)
+  return sized(uneditedFile(asset), asset.width, asset.height)
 }
 
 /** The photo an edit made here starts from, in full size. */
-export interface UneditedFile {
-  mimeType: string
-  /** The file itself. */
-  url: string
-  /** A JPEG of it, which the server makes for browsers that cannot read the file. */
-  jpeg: string
-}
-
-export function uneditedFile(asset: Asset): UneditedFile | undefined {
+export function uneditedFile(asset: Asset): PhotoFile | undefined {
   const file = shownResource(asset)
   if (asset.kind !== 'image' || !file?.mimeType) return undefined
   return { mimeType: file.mimeType, url: originalUrl(asset.id, file.id), jpeg: uneditedUrl(asset.id, file.id) }
@@ -103,7 +94,7 @@ export function untouchedResource(asset: Asset): AssetResource | undefined {
 export interface OriginalPicture {
   preview: string
   file?: AssetResource
-  /** Its file for a close look, when the browser decodes it. */
+  /** The same for a close look. */
   full?: FullSize
 }
 
@@ -114,15 +105,19 @@ export interface OriginalPicture {
  */
 export function originalPicture(asset: Asset, edited: boolean): OriginalPicture | undefined {
   const untouched = untouchedResource(asset)
-  if (untouched)
-    return {
-      preview: resourcePreviewUrl(asset.id, untouched.id),
-      file: untouched,
-      full: fullSize(asset, untouched),
-    }
+  if (untouched) {
+    const { id, mimeType, width, height } = untouched
+    // The server makes a JPEG only of the file an asset shows.
+    const file = mimeType && DECODED.has(mimeType) ? { mimeType, url: originalUrl(asset.id, id) } : undefined
+    return { preview: resourcePreviewUrl(asset.id, id), file: untouched, full: sized(file, width, height) }
+  }
   const shown = shownResource(asset)
   return edited
-    ? { preview: uneditedPreviewUrl(asset.id, shown?.id), file: shown, full: fullSize(asset, shown) }
+    ? {
+        preview: uneditedPreviewUrl(asset.id, shown?.id),
+        file: shown,
+        full: sized(uneditedFile(asset), shown?.width, shown?.height),
+      }
     : undefined
 }
 

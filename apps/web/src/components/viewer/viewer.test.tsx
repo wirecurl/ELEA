@@ -3,13 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { IDLE_MS } from '@/components/viewer/controls'
 import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
+import { readsHeic } from '@/lib/heic'
 import { m } from '@/paraglide/messages'
-import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
+import { apiError, applied, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, serverApi, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { withWindowLayout } from '@/test/layout'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 import { withMotionTokens } from '@/test/tokens'
+
+vi.mock('@/lib/heic')
 
 let restoreWidth: () => void
 let restoreTokens: () => void
@@ -846,7 +849,8 @@ describe('zooming', () => {
   /** The zoom of the photo, as the layer that scales it says. */
   const zoomOf = (viewer: HTMLElement) =>
     viewer.querySelector<HTMLElement>('[data-viewer-stage] [style*="scale("]')?.style.transform
-  const original = (viewer: HTMLElement) => viewer.querySelector('img[src$="/original"]')?.getAttribute('src')
+  const original = (viewer: HTMLElement) =>
+    viewer.querySelector('img[src$="/original"], img[src*="/unedited?"]')?.getAttribute('src')
   const ready = async (viewer: HTMLElement) => {
     await waitFor(() => expect(within(viewer).getByRole('button', { name: m.menu_more() })).toBeTruthy())
   }
@@ -1061,19 +1065,62 @@ describe('zooming', () => {
     expect(original(viewer)).toBe('/api/assets/b/resources/b-r/original')
   })
 
-  it('stays at the preview of a photo the browser cannot show', async () => {
-    const heic = detail(june[1] ?? entry('b', '2024-06'))
-    viewerApi({
-      'GET /api/assets/b': () =>
-        json(200, { ...heic, resources: heic.resources.map((resource) => ({ ...resource, mimeType: 'image/heic' })) }),
-    })
-    const { user } = renderApp('/photos/b')
-    const viewer = await dialog()
-    await ready(viewer)
+  describe('of a photo not every browser reads', () => {
+    const UNEDITED_PATH = 'GET /api/assets/b/unedited?v=b-r'
+    const ofType = (mimeType: string, overrides: Parameters<typeof viewerApi>[0] = {}) => {
+      const photo = detail(june[1] ?? entry('b', '2024-06'))
+      const resources = photo.resources.map((resource) => ({ ...resource, mimeType }))
+      return viewerApi({ 'GET /api/assets/b': () => json(200, { ...photo, resources }), ...overrides })
+    }
+    const zoomed = async () => {
+      const { user } = renderApp('/photos/b')
+      const viewer = await dialog()
+      await ready(viewer)
+      await user.keyboard('++')
+      expect(zoomOf(viewer)).toMatch(/scale\(4\)$/)
+      return viewer
+    }
 
-    await user.keyboard('++')
-    expect(zoomOf(viewer)).toMatch(/scale\(4\)$/)
-    expect(original(viewer)).toBeUndefined()
+    it.each([
+      ['image/heic', false],
+      ['image/x-canon-cr3', true],
+    ])('takes the JPEG the server makes of %s, once it is there', async (mimeType, readsHeicItself) => {
+      vi.mocked(readsHeic).mockResolvedValue(readsHeicItself)
+      let made = false
+      const calls = ofType(mimeType, { [UNEDITED_PATH]: () => (made ? empty() : apiError(404, 'not_ready')) })
+      const viewer = await zoomed()
+      const asked = () => calls.filter(({ path }) => path.includes('/unedited')).length
+      await waitFor(() => expect(asked()).toBe(1))
+      expect(original(viewer)).toBeUndefined()
+      made = true
+      await waitFor(() => expect(original(viewer)).toBe('/api/assets/b/unedited?v=b-r'), { timeout: 3000 })
+    })
+
+    it('takes the file where the browser reads HEIC', async () => {
+      vi.mocked(readsHeic).mockResolvedValue(true)
+      const calls = ofType('image/heic')
+      const viewer = await zoomed()
+      await waitFor(() => expect(original(viewer)).toBe('/api/assets/b/resources/b-r/original'))
+      expect(calls.filter(({ path }) => path.includes('/unedited'))).toEqual([])
+    })
+
+    it('stays at the preview when the server cannot make one', async () => {
+      vi.mocked(readsHeic).mockResolvedValue(false)
+      const calls = ofType('image/heic', { [UNEDITED_PATH]: () => apiError(404, 'rendition_unavailable') })
+      const viewer = await zoomed()
+      await waitFor(() => expect(calls.some(({ path }) => path.includes('/unedited'))).toBe(true))
+      expect(original(viewer)).toBeUndefined()
+    })
+
+    it('asks for none before somebody comes close', async () => {
+      vi.mocked(readsHeic).mockResolvedValue(false)
+      const calls = ofType('image/heic')
+      const { user } = renderApp('/photos/b')
+      await ready(await dialog())
+      await user.keyboard('+')
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(calls.filter(({ path }) => path.includes('/unedited'))).toEqual([])
+    })
   })
 })
 

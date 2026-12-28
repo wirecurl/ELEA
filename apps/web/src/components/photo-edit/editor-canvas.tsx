@@ -10,7 +10,6 @@ import {
 } from 'react'
 
 import { Spinner } from '@/components/ui/spinner'
-import type { UneditedFile } from '@/components/viewer/resource'
 import { Resolution } from '@/components/zoom/resolution'
 import { ZoomControls } from '@/components/zoom/zoom-controls'
 import { useSize } from '@/hooks/use-size'
@@ -21,6 +20,7 @@ import type { Lut } from '@/lib/color/lut'
 import { type Piece, sizeOf, type Source } from '@/lib/color/painter'
 import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
 import type { Point } from '@/lib/projection'
+import type { PhotoFile } from '@/lib/readable'
 import type { Brush } from '@/lib/stroke'
 import { actualScale, type Frame, placement } from '@/lib/zoom'
 
@@ -93,7 +93,7 @@ export function EditorCanvas({
   ref: Ref<CanvasKeys>
   assetId: string
   /** The photo at its full size. */
-  file: UneditedFile | undefined
+  file: PhotoFile | undefined
   draft: Draft | undefined
   size: Size | undefined
   cropping: boolean

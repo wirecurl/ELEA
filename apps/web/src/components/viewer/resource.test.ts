@@ -47,7 +47,9 @@ describe('the file an asset shows', () => {
 describe('the original a zoomed photo shows', () => {
   it('is the file it shows, at the size the asset is shown', () => {
     expect(zoomOriginal({ ...photo, resources: [...photo.resources, edit] })).toEqual({
+      mimeType: 'image/png',
       url: '/api/assets/p/resources/p-edit/original',
+      jpeg: '/api/assets/p/unedited?v=p-edit',
       width: 3000,
       height: 2000,
     })
@@ -58,16 +60,24 @@ describe('the original a zoomed photo shows', () => {
     const rendering = { id: 'p-drawn', width: 2000, height: 3000, size: 1 }
     const edited = { ...photo, display: 'raw' as const, resources: [...photo.resources, raw] }
     expect(zoomOriginal({ ...edited, edit: { settings, state: 'ready', rendering } })).toEqual({
+      mimeType: 'image/jpeg',
       url: '/api/assets/p/resources/p-drawn/original',
       width: 2000,
       height: 3000,
     })
-    expect(zoomOriginal({ ...edited, edit: { settings, state: 'pending', rendering: null } })).toBeUndefined()
+    // Until it is drawn the photo shows without it.
+    const pending = zoomOriginal({ ...edited, edit: { settings, state: 'pending', rendering: null } })
+    expect(pending?.url).toBe('/api/assets/p/resources/p-raw/original')
   })
 
-  it('is none for a format the browser does not show', () => {
-    expect(zoomOriginal({ ...photo, display: 'raw', resources: [...photo.resources, raw] })).toBeUndefined()
-    expect(zoomOriginal({ ...photo, resources: [file('p-r', { mimeType: 'image/heic' })] })).toBeUndefined()
+  it('comes with a JPEG for browsers that do not show its format, unless nobody knows that', () => {
+    expect(zoomOriginal({ ...photo, display: 'raw', resources: [...photo.resources, raw] })).toEqual({
+      mimeType: 'image/x-sony-arw',
+      url: '/api/assets/p/resources/p-raw/original',
+      jpeg: '/api/assets/p/unedited?v=p-raw',
+      width: 3000,
+      height: 2000,
+    })
     expect(zoomOriginal({ ...photo, resources: [file('p-r', { mimeType: null })] })).toBeUndefined()
   })
 

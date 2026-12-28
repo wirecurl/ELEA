@@ -507,7 +507,10 @@ const panePicture = ({ id, shown, width, height, thumbhash }: DuplicateAsset): P
   preview: uneditedPreviewUrl(id),
   thumbhash,
   pixels: { width: shown.width ?? width ?? 0, height: shown.height ?? height ?? 0 },
-  full: shown.mimeType && DECODED.has(shown.mimeType) ? originalUrl(id, shown.resourceId) : undefined,
+  full:
+    shown.mimeType && DECODED.has(shown.mimeType)
+      ? { mimeType: shown.mimeType, url: originalUrl(id, shown.resourceId) }
+      : undefined,
 })
 
 const paneLabel = (asset: DuplicateAsset, number: number, kept: boolean, suggested: boolean) =>

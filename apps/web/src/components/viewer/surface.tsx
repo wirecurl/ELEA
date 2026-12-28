@@ -24,6 +24,7 @@ import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { isMenuKey, isTouch, openContextMenu, swallowLift } from '@/lib/context-menu'
 import type { EntryGroups } from '@/lib/entries'
 import { type Cut, viewBetween } from '@/lib/picture-cut'
+import { type PhotoFile, useReadable } from '@/lib/readable'
 import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
@@ -105,7 +106,7 @@ export function ViewerSurface({
   mediaControls?: boolean
   /** The video, once it can play, which has keys and a double tap of its own. */
   player?: Pick<Player, 'onKey' | 'onDoubleTap'>
-  /** The photo at its full size, in a format the browser shows, which replaces the preview once zoomed past it. */
+  /** The photo at its full size, which replaces the preview once zoomed past it. */
   original?: FullSize
   /** The other picture of the photo; the caller renders it among `children`. */
   comparison?: Comparison
@@ -423,12 +424,12 @@ export function ViewerSurface({
                     >
                       {children}
                       {original && (
-                        <Original key={original.url} url={original.url} wanted={!compares && isDetailed(original)} />
+                        <Original key={original.url} photo={original} wanted={!compares && isDetailed(original)} />
                       )}
                       {comparison?.full && (
                         <Original
                           key={comparison.full.url}
-                          url={comparison.full.url}
+                          photo={comparison.full}
                           wanted={compares && isDetailed(comparison.full)}
                         />
                       )}
@@ -561,11 +562,12 @@ function StageArea({
  * The photo at its full size over its preview, loaded once it is `wanted` and shown once decoded while it is: zoomed
  * out, it gives way to what moves under it, such as a Live Photo's motion.
  */
-function Original({ url, wanted }: { url: string; wanted: boolean }) {
+function Original({ photo, wanted }: { photo: PhotoFile; wanted: boolean }) {
   const [state, setState] = useState<'idle' | 'loading' | 'shown' | 'failed'>('idle')
   // Once asked for, it stays, so zooming out and in again does not load it twice.
   if (wanted && state === 'idle') setState('loading')
-  if (state === 'idle' || state === 'failed') return null
+  const { url } = useReadable(photo, state !== 'idle')
+  if (!url || state === 'failed') return null
   return (
     <img
       src={url}

@@ -310,7 +310,7 @@ export function ViewerFrame({
                   pixels: drawn
                     ? { width: drawn.image.naturalWidth, height: drawn.image.naturalHeight }
                     : { width: asset.data.width ?? 0, height: asset.data.height ?? 0 },
-                  full: drawn ? undefined : zoomOriginal(asset.data)?.url,
+                  full: drawn ? undefined : zoomOriginal(asset.data),
                 }}
                 failed={original.failed}
                 onClose={() => setCompared(undefined)}

@@ -78,7 +78,7 @@ export function useOriginal(assetId: string, asset: Asset | undefined, drawn: Ph
             shown: shown !== undefined,
             aspect: size.width / size.height,
             full: picture.full,
-            picture: { preview: picture.preview, pixels: size, full: picture.full?.url },
+            picture: { preview: picture.preview, pixels: size, full: picture.full },
             cut: wholeOf(size),
             editedCut: edit ? cutOf(edit, size) : wholeOf(size),
           }
