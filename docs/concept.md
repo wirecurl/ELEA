@@ -700,6 +700,14 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   for Display P3. Exposure and white balance multiply light, and what rises above white is rolled off. Tone bends one
   curve that keeps hues; ranges, vibrance, saturation and grading work in Oklab, where grey stays grey. The result is
   brought back into the space of the photo, a wide one stays wide.
+- **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
+  sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
+  the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.
+  Channels at their upper end do not count, nor does what differs from most of the area, such as a dust grain or an
+  edge. Dehazing, even light, a look or a mask over the place may still give it a colour.
+- **It says so where a place is no use:** too bright, too dark, or a colour that white balance cannot make grey. Skin
+  cannot be told from grey in a warm light and is taken for that, which one undo takes back. `pick-cases.json` holds
+  examples, so a tap finds the same numbers in every client.
 - **Even light** brightens dark areas and darkens bright ones, which goes by the place of a pixel and comes before the
   table. A map of at most 256 cells a side tells how bright the area around each place is, sharp at edges, so no light
   bleeds around a person. A dark area without any differences in it, such as an outline against the sky or a night,
