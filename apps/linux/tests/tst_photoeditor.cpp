@@ -19,6 +19,7 @@
 #include <QtMath>
 #include <QtQml/QQmlExtensionPlugin>
 
+#include <array>
 #include <cmath>
 #include <memory>
 
@@ -53,6 +54,23 @@ elea::bridge::OpenedEditor patterned()
         }
     }
     return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
+            elea::bridge::new_darkroom(width, height, std::move(pixels), false)};
+}
+
+// Four walls beside each other: grey in the light of a lamp, red, a window and the night.
+elea::bridge::OpenedEditor lamplit()
+{
+    constexpr quint32 width = 400;
+    constexpr quint32 height = 300;
+    constexpr std::array<std::array<std::uint8_t, 4>, 4> walls = {
+        {{200, 180, 150, 255}, {220, 30, 20, 255}, {255, 255, 250, 255}, {9, 8, 6, 255}}};
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(width) * height * 4);
+    for (quint32 pixel = 0; pixel < width * height; ++pixel) {
+        for (const std::uint8_t channel : walls[pixel % width / 100])
+            pixels.push_back(channel);
+    }
+    return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(4000, 3000),
             elea::bridge::new_darkroom(width, height, std::move(pixels), false)};
 }
 
@@ -1490,6 +1508,74 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_A);
         QVERIFY(std::abs(editor()->straightened()) > 0.5);
         QCOMPARE(value(LightSetting::TiltVertical), 0.0);
+    }
+
+    void whatShouldBeGreyIsPickedFromThePhoto()
+    {
+        const auto note = [this] { return part("originalNote")->property("text").toString(); };
+        const auto picks = [this] { return m_view->property("picking").toBool(); };
+        // In parts of the photo.
+        const auto pick = [this](qreal x, qreal y) {
+            const QQuickItem *layer = part("whitePhoto");
+            const QPointF at(x * layer->width(), y * layer->height());
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, layer->mapToScene(at).toPoint());
+        };
+        show(lamplit());
+        open(Part::Colour);
+        QVERIFY(!part("whitePhoto")->isVisible() && note().isEmpty());
+        click("pickWhite");
+        QVERIFY(picks());
+        QCOMPARE(note(), u"Click something that should be grey."_s);
+        for (const auto &[x, reason] : {std::pair{0.375, u"Too colourful there. Try something grey or white."_s},
+                                        std::pair{0.625, u"Too bright there: its colour is lost. Try somewhere darker."_s},
+                                        std::pair{0.875, u"Too dark there to tell its colour. Try somewhere brighter."_s}}) {
+            pick(x, 0.5);
+            QCOMPARE(note(), reason);
+            QVERIFY(picks() && editor()->isPlain());
+        }
+        pick(0.125, 0.5);
+        const double temperature = value(LightSetting::Temperature);
+        const double tint = value(LightSetting::Tint);
+        QVERIFY2(temperature < -20, qPrintable(QString::number(temperature)));
+        QVERIFY(!picks() && note().isEmpty() && !part("whitePhoto")->isVisible());
+        editor()->undo();
+        QVERIFY(editor()->isPlain() && !editor()->canUndo());
+
+        // The same place in a photo that lies otherwise and is cropped.
+        editor()->turn(1);
+        editor()->setRatio(PhotoEditor::Ratio::Square);
+        QTest::keyClick(m_window.get(), Qt::Key_W);
+        settleLayout();
+        pick(0.5, 0.02);
+        QCOMPARE(value(LightSetting::Temperature), temperature);
+        QCOMPARE(value(LightSetting::Tint), tint);
+    }
+
+    void pickingWhatIsGreyEndsByKeysAndElsewhere()
+    {
+        show(lamplit());
+        open(Part::Crop);
+        const auto picks = [this] { return m_view->property("picking").toBool(); };
+        QSignalSpy closed(m_view, SIGNAL(closed()));
+        QTest::keyClick(m_window.get(), Qt::Key_W);
+        QVERIFY(picks());
+        QCOMPARE(m_view->property("part").toInt(), int(Part::Colour));
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(part("whitePhoto")));
+        const auto note = [this] { return part("originalNote")->property("text").toString(); };
+        QVERIFY(picks() && note() != u"Click something that should be grey."_s);
+        QTest::keyClick(m_window.get(), Qt::Key_W);
+        QVERIFY(!picks() && note().isEmpty());
+        QTest::keyClick(m_window.get(), Qt::Key_W);
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QVERIFY(!picks() && closed.isEmpty());
+        QTest::keyClick(m_window.get(), Qt::Key_W);
+        open(Part::Light);
+        QVERIFY(!picks());
+        QTest::keyClick(m_window.get(), Qt::Key_W);
+        QTest::keyClick(m_window.get(), Qt::Key_H);
+        QVERIFY(!picks() && m_view->property("historyShown").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QCOMPARE(closed.count(), 1);
     }
 
     void aPhotoWithoutLinesStaysAsItIs()

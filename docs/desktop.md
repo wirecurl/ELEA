@@ -369,8 +369,8 @@ and the info panel, with T and L. A tile stands for its whole stack; in the view
 Photos of an Elea account are turned, cropped, straightened and mirrored and get their light and colour as on the web
 (see [Concept](concept.md#editing)): `E` opens the editor, `R` and `Shift+R` turn the photo shown or a selection, `O`
 shows the original, in the parts for light and colour the photo without those, `C` and `V` copy and paste light and
-colour, `H` shows the history, `A` straightens a photo by [the lines in it](concept.md#perspective). The file never
-changes.
+colour, `H` shows the history, `A` straightens a photo by [the lines in it](concept.md#perspective), and after `W` a
+click on something grey sets the [white balance](concept.md#light-and-colour). The file never changes.
 
 - **Offline.** An edit is queued like every other change, and so is its undo. What the user sees follows at once: the
   app draws the picture itself, by the numbers of the server and the examples every client is tested against, and the

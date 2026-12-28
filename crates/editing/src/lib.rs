@@ -25,6 +25,7 @@ pub use colour::{Channel, ColorPart, Colour, Section, Setting};
 pub use darkroom::{Coverages, Darkroom, Development};
 pub use draft::{Grip, Ratio, Rect, Tilt};
 pub use editor::{CopiedColour, Editor, EditorState, EditorStep, Finish, Levelling, MaskPart, SpotPart, steps_of};
+pub use elea_color::Unpicked;
 pub use elea_level::{Level, level};
 pub use elea_retouch::Area;
 pub use history::{Phrase, Stage, StyleWords, Version, Words, history_of, versions, words_of};

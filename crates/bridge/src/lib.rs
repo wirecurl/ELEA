@@ -815,6 +815,17 @@ mod ffi {
         Unclear,
     }
 
+    /// What came of making something in a photo grey.
+    enum WhitePick {
+        Done,
+        TooBright,
+        TooDark,
+        /// White balance does not reach that far.
+        TooColourful,
+        /// There is no photo.
+        Beside,
+    }
+
     /// A number of an edit, most of them of light and colour. Those of a range and of a tone go with an index: the
     /// ranges in the order of their hues from red, the tones as dark, middle, light and all.
     enum LightSetting {
@@ -1993,6 +2004,9 @@ mod ffi {
         fn amount(self: &Editor, setting: LightSetting, index: u8) -> f64;
         /// As far towards `value` as the setting goes.
         fn set_amount(self: &mut Editor, setting: LightSetting, index: u8, value: f64);
+        /// Sets the temperature and the tint so that what lies at a point of the frame becomes grey, whose picture is in
+        /// `room`.
+        fn pick_white(self: &mut Editor, room: &Darkroom, x: f64, y: f64) -> WhitePick;
         fn has_section(self: &Editor, section: LightSection) -> bool;
         fn reset_section(self: &mut Editor, section: LightSection);
         /// The points of a curve, both 0 to 255, at least those at its ends.
@@ -3809,6 +3823,16 @@ impl Editor {
             ffi::LightSetting::TiltVertical => self.0.tilt(Tilt::Vertical, value),
             ffi::LightSetting::TiltHorizontal => self.0.tilt(Tilt::Horizontal, value),
             _ => self.0.set_amount(of_index(setting, index), value),
+        }
+    }
+
+    fn pick_white(&mut self, room: &Darkroom, x: f64, y: f64) -> ffi::WhitePick {
+        match self.0.pick_white(&room.0, [x, y]) {
+            Some(Ok(())) => ffi::WhitePick::Done,
+            Some(Err(elea_library::Unpicked::TooBright)) => ffi::WhitePick::TooBright,
+            Some(Err(elea_library::Unpicked::TooDark)) => ffi::WhitePick::TooDark,
+            Some(Err(elea_library::Unpicked::TooColourful)) => ffi::WhitePick::TooColourful,
+            None => ffi::WhitePick::Beside,
         }
     }
 

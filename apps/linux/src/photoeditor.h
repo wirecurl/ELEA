@@ -75,6 +75,10 @@ public:
     enum class Levelling { Changed, Level, Unclear };
     Q_ENUM(Levelling)
 
+    // What came of making something in a photo grey: it is, or why nothing there can be; Beside where there is no photo.
+    enum class White { Done, TooBright, TooDark, TooColourful, Beside };
+    Q_ENUM(White)
+
     // What is reset together.
     enum class Section { Curves, Ranges, Grading };
     Q_ENUM(Section)
@@ -126,6 +130,8 @@ public:
     Q_INVOKABLE void drag(int sideX, int sideY, qreal x, qreal y);
     // The end of a drag or of a key press; what follows soon still belongs to the same step.
     Q_INVOKABLE void settle();
+    // Sets the temperature and the tint in one step so that what lies at a point of the frame becomes grey.
+    Q_INVOKABLE PhotoEditor::White pickWhite(QPointF at);
     Q_INVOKABLE void resetSection(PhotoEditor::Section section);
     // Keeps the light and colour for other photos, until the user signs out. Whether there is any.
     Q_INVOKABLE bool copyColour();

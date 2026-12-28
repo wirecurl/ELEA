@@ -26,6 +26,10 @@ FocusScope {
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
     readonly property bool spotting: root.part === PhotoEditorView.Part.Retouch && !root.historyShown
+    // Whether the next click on the photo says what is grey in it.
+    property bool picking: false
+    readonly property string told: note.said !== "" ? note.said
+                                 : root.picking ? qsTr("Click something that should be grey.") : ""
     // Whether it is to be saved as soon as something was found for what was set last.
     property bool saving: false
 
@@ -70,6 +74,27 @@ FocusScope {
     function pasteColour() {
         if (!draft.pasteColour())
             note.say(qsTr("Copy light and colour from a photo first (%1).").arg(copyKey.nativeText))
+    }
+
+    // By a key, which leads to where the button for it is.
+    function togglePicking() {
+        const wasPicking = root.picking
+        root.historyShown = false
+        root.part = PhotoEditorView.Part.Colour
+        root.picking = !wasPicking
+    }
+
+    function pickWhite(at: point) {
+        const white = draft.pickWhite(at)
+        // Another place may do.
+        if (white === PhotoEditor.White.TooBright)
+            note.say(qsTr("Too bright there: its colour is lost. Try somewhere darker."))
+        else if (white === PhotoEditor.White.TooDark)
+            note.say(qsTr("Too dark there to tell its colour. Try somewhere brighter."))
+        else if (white === PhotoEditor.White.TooColourful)
+            note.say(qsTr("Too colourful there. Try something grey or white."))
+        else if (white === PhotoEditor.White.Done)
+            root.picking = false
     }
 
     function removeMask() {
@@ -157,7 +182,9 @@ FocusScope {
         const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
         const shift = Boolean(event.modifiers & Qt.ShiftModifier)
         const letter = !shift && (plain || event.modifiers === Qt.ControlModifier)
-        if (event.key === Qt.Key_Escape)
+        if (event.key === Qt.Key_Escape && root.picking)
+            root.picking = false
+        else if (event.key === Qt.Key_Escape)
             root.leave()
         else if (!root.ready)
             return false
@@ -179,6 +206,8 @@ FocusScope {
             draft.mirror()
         else if (plain && !shift && event.key === Qt.Key_A)
             cropControls.level()
+        else if (plain && !shift && event.key === Qt.Key_W)
+            root.togglePicking()
         else if (plain && !shift && event.key === Qt.Key_H)
             root.toggleHistory()
         else if (letter && event.key === Qt.Key_C)
@@ -192,6 +221,10 @@ FocusScope {
             return false
         return true
     }
+
+    onPickingChanged: note.say("")
+    onPartChanged: root.picking = false
+    onHistoryShownChanged: root.picking = false
 
     focus: true
     // Nothing else is done to photos meanwhile, whichever part has the focus.
@@ -464,6 +497,18 @@ FocusScope {
             before: comparing.on
         }
 
+        MouseArea {
+            objectName: "whitePhoto"
+            x: stage.x
+            y: stage.y
+            width: stage.width
+            height: stage.height
+            visible: root.ready && root.picking
+            cursorShape: Qt.CrossCursor
+            onPressed: canvas.forceActiveFocus()
+            onClicked: mouse => root.pickWhite(Qt.point(draft.crop.x + mouse.x / canvas.scaling, draft.crop.y + mouse.y / canvas.scaling))
+        }
+
         AppBusyIndicator {
             anchors.centerIn: parent
             running: draft.status === PhotoEditor.Status.Loading
@@ -488,7 +533,7 @@ FocusScope {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 20
             maximumWidth: canvas.width - 32
-            text: magnifier.peeking ? qsTr("Before") : !comparing.on ? note.said : root.cropping ? qsTr("Original")
+            text: magnifier.peeking ? qsTr("Before") : !comparing.on ? root.told : root.cropping ? qsTr("Original")
                   : root.spotting ? qsTr("Without the retouching") : qsTr("Without light and colour")
         }
     }
@@ -661,6 +706,8 @@ FocusScope {
                     y: x
                     width: colourPage.availableWidth - 2 * x
                     editor: draft
+                    picking: root.picking
+                    onPickingToggled: root.picking = !root.picking
                 }
             }
             Page {

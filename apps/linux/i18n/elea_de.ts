@@ -1077,6 +1077,10 @@
         <translation>Temperatur</translation>
     </message>
     <message>
+        <source>Take the white balance from the photo (%1)</source>
+        <translation>Weißabgleich aus dem Foto nehmen (%1)</translation>
+    </message>
+    <message>
         <source>Tint</source>
         <translation>Tönung</translation>
     </message>
@@ -4067,6 +4071,18 @@
         <translation>Kopiere zuerst Licht und Farbe eines Fotos (%1).</translation>
     </message>
     <message>
+        <source>Too bright there: its colour is lost. Try somewhere darker.</source>
+        <translation>Dort ist es zu hell, die Farbe ist verloren. Versuch eine dunklere Stelle.</translation>
+    </message>
+    <message>
+        <source>Too dark there to tell its colour. Try somewhere brighter.</source>
+        <translation>Dort ist es zu dunkel, um die Farbe zu erkennen. Versuch eine hellere Stelle.</translation>
+    </message>
+    <message>
+        <source>Too colourful there. Try something grey or white.</source>
+        <translation>Dort ist es zu farbig. Versuch etwas Graues oder Weißes.</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
@@ -4137,6 +4153,10 @@
     <message>
         <source>Save</source>
         <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Click something that should be grey.</source>
+        <translation>Klicke auf etwas, das grau sein soll.</translation>
     </message>
     <message>
         <source>Save (%1)</source>

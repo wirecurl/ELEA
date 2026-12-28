@@ -8,6 +8,8 @@ ColumnLayout {
     id: root
 
     required property PhotoEditor editor
+    // Whether the next click on the photo says what is grey.
+    required property bool picking
     // In the order of EditAmount.index, with where they lie on the colour wheel.
     readonly property var ranges: [
         { value: 0, label: qsTr("Red"), degrees: 0 },
@@ -35,7 +37,12 @@ ColumnLayout {
         return root.ranges[(root.range + offset + root.ranges.length) % root.ranges.length].degrees
     }
 
+    signal pickingToggled()
+
     spacing: 6
+
+    // Only tells how the key of the editor is called.
+    Shortcut { id: whiteKey; enabled: false; sequence: "W" }
 
     AmountSlider {
         objectName: "amount" + setting
@@ -44,6 +51,18 @@ ColumnLayout {
         setting: EditAmount.Setting.Temperature
         label: qsTr("Temperature")
         track: Theme.temperatures
+        beside: IconButton {
+            objectName: "pickWhite"
+            implicitHeight: 32
+            leftPadding: 7
+            rightPadding: 7
+            iconName: "pipette"
+            tip: qsTr("Take the white balance from the photo (%1)").arg(whiteKey.nativeText)
+            fill: root.picking ? Theme.accent : "transparent"
+            Accessible.checkable: true
+            Accessible.checked: root.picking
+            onClicked: root.pickingToggled()
+        }
     }
     AmountSlider {
         objectName: "amount" + setting

@@ -60,7 +60,7 @@ pub use elea_detail::Amounts;
 pub use elea_editing::{
     Area, Channel, ColorPart, Darkroom, Development, Editor, EditorState, Excerpt, Finish, Fitting, FittingProblem,
     Grip, Ground, Image, Levelling, MaskPart, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting,
-    SpotAnswer, SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Tilt, Under, Version, Words,
+    SpotAnswer, SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Tilt, Under, Unpicked, Version, Words,
     history_of, masks, spot_shape, stroke,
 };
 pub use elea_immich::{AssetDetails, Location};

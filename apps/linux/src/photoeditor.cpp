@@ -345,6 +345,25 @@ PhotoEditor::Levelling PhotoEditor::level(bool tilts)
     }
 }
 
+PhotoEditor::White PhotoEditor::pickWhite(QPointF at)
+{
+    const auto room = m_darkroom.room();
+    if (!room)
+        return White::Beside;
+    switch (change([&](elea::bridge::Editor &editor) { return editor.pick_white(**room, at.x(), at.y()); })) {
+    case elea::bridge::WhitePick::Done:
+        return White::Done;
+    case elea::bridge::WhitePick::TooBright:
+        return White::TooBright;
+    case elea::bridge::WhitePick::TooDark:
+        return White::TooDark;
+    case elea::bridge::WhitePick::TooColourful:
+        return White::TooColourful;
+    default:
+        return White::Beside;
+    }
+}
+
 bool PhotoEditor::takesRatio(Ratio ratio) const
 {
     return m_editor->takes_ratio(toBridge(ratio));

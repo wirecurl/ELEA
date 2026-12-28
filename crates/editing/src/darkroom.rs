@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
-use elea_color::{BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Space};
+use elea_color::{BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, Unpicked};
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot};
 use elea_retouch::{Area, Finder, Picture};
@@ -206,6 +206,18 @@ impl Darkroom {
             draw::show(&mut shown, self.space());
             shown
         })
+    }
+
+    /// The temperature and the tint that make grey what lies at `place`, in parts of the longer side of the photo; `None`
+    /// beside it.
+    #[must_use]
+    pub fn white_at(&self, place: [f64; 2]) -> Option<Result<[f64; 2], Unpicked>> {
+        let Image { width, height, pixels } = &*self.healed;
+        let patch = Patch::around(place, (*width, *height))?;
+        let [left, top, across, down] = [patch.left, patch.top, patch.width, patch.height].map(|side| side as usize);
+        let rows = pixels.chunks_exact(*width as usize * 4).skip(top).take(down);
+        let pixels = rows.flat_map(|row| &row[left * 4..(left + across) * 4]).copied().collect::<Vec<_>>();
+        Some(Patch::white(&pixels, self.space()))
     }
 
     /// Without the spots, too.

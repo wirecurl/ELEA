@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use elea_color::GrainPattern;
+use elea_color::{GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
     Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection, RetouchSpot,
@@ -346,6 +346,16 @@ impl Editor {
     /// Sets a number of light and colour, or as far towards it as its slider goes.
     pub fn set_amount(&mut self, setting: Setting, value: f64) {
         self.change_colour(self.colour().clone().with_amount(setting, value), Some(Subject::Amount(setting)));
+    }
+
+    /// Sets the temperature and the tint in one step so that what lies at a point of the frame becomes grey, as the photo
+    /// is in this `room`; `None` beside it.
+    pub fn pick_white(&mut self, room: &Darkroom, at: [f64; 2]) -> Option<Result<(), Unpicked>> {
+        let found = room.white_at(self.mask_map().to_photo(at))?;
+        Some(found.map(|[temperature, tint]| {
+            let colour = self.colour().clone().with_amount(Setting::Temperature, temperature);
+            self.change_colour(colour.with_amount(Setting::Tint, tint), None);
+        }))
     }
 
     /// Whether there is anything to reset in a section.
@@ -1015,6 +1025,59 @@ mod tests {
         let mut tiny = Editor::new((80, 65), None, false);
         assert_eq!(tiny.level(&bars((800, 600)), true), Levelling::Unclear);
         assert!(tiny.state().plain);
+    }
+
+    /// From left to right a grey card in the light of a lamp, a red wall, a window and the night.
+    fn lamplit() -> Darkroom {
+        let pixel = |x: u32| match x / 100 {
+            0 => [200, 180, 150, 255],
+            1 => [220, 30, 20, 255],
+            2 => [255, 255, 250, 255],
+            _ => [9, 8, 6, 255],
+        };
+        Darkroom::new(Image { width: 400, height: 300, pixels: (0..120_000).flat_map(|at| pixel(at % 400)).collect() })
+    }
+
+    #[test]
+    fn what_should_be_grey_is_found_however_the_photo_lies() {
+        let room = lamplit();
+        let mut plain = Editor::new(SIZE, None, false);
+        assert_eq!(plain.pick_white(&room, [500.0, 1500.0]), Some(Ok(())));
+        let found = [Setting::Temperature, Setting::Tint].map(|setting| plain.amount(setting));
+        assert!(found[0] < -20.0, "{found:?}");
+        assert_eq!(plain.result(None).1.len(), 1, "both are one step");
+        assert_eq!(plain.pick_white(&room, [500.0, 1500.0]), Some(Ok(())));
+        assert_eq!(plain.result(None).1.len(), 1, "it was so already");
+        plain.undo();
+        assert!(plain.state().plain);
+
+        let mut lying = Editor::new(SIZE, None, false);
+        lying.turn(1);
+        lying.mirror();
+        lying.tilt(Tilt::Vertical, 40.0);
+        lying.straighten(7.0);
+        lying.set_amount(Setting::Exposure, 1.0);
+        lying.add_mask(new_circle(&lying.geometry(), SIZE)).expect("a mask");
+        let card = lying.mask_map().to_frame([0.125, 0.375]);
+        assert_eq!(lying.pick_white(&room, card), Some(Ok(())));
+        assert_eq!([Setting::Temperature, Setting::Tint].map(|setting| lying.amount(setting)), found);
+        assert_eq!((lying.amount(Setting::Exposure), lying.masks().len()), (1.0, 1));
+    }
+
+    #[test]
+    fn what_cannot_be_grey_changes_nothing() {
+        let room = lamplit();
+        let mut editor = Editor::new(SIZE, None, false);
+        for (x, reason) in [
+            (1500.0, Some(Err(Unpicked::TooColourful))),
+            (2500.0, Some(Err(Unpicked::TooBright))),
+            (3500.0, Some(Err(Unpicked::TooDark))),
+            (4001.0, None),
+            (-1.0, None),
+        ] {
+            assert_eq!(editor.pick_white(&room, [x, 1500.0]), reason, "at {x}");
+        }
+        assert!(editor.state().plain && !editor.state().can_undo);
     }
 
     #[test]
