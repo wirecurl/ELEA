@@ -525,7 +525,8 @@ public class Library private constructor(
             }
         val own = if (redrawn.isOfFile) phone.unedited(key) else null
         val table = redrawn.table?.let { sha256 -> database.look { readTable(it, sha256) } }
-        val light = redrawn.light?.let { EditLight(it, table, redrawn.masks) }
+        val longest = database.look { readAsset(it, key) }?.file?.run { maxOf(width ?: 0, height ?: 0) } ?: 0
+        val light = redrawn.light?.let { EditLight(it, table, redrawn.masks, longest) }
         val picture =
             sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
                 ?: own?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }

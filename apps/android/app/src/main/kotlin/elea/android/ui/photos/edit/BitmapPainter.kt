@@ -75,6 +75,7 @@ internal class BitmapPainter(
             val isChanged = light != null || spots.isNotEmpty()
             unlessUnreadable { decode(source, edit, side, isChanged) }?.let { decoded ->
                 if (spots.isNotEmpty()) decoded.retouch(spots)
+                light?.let { decoded.refine(it.adjustments, scale = decoded.scaleTo(it.longest)) }
                 (if (light == null) decoded else lit(decoded, light))?.let { photo ->
                     val jpeg = ByteArrayOutputStream()
                     val picture = paint(photo, edit, side)
@@ -183,6 +184,10 @@ internal class BitmapPainter(
         strip.recycle()
     }
 }
+
+/** How large this is beside a file whose longer side has so many pixels, or 0 if nobody knows. */
+private fun Bitmap.scaleTo(longest: Int): Double =
+    if (longest > 0) min(max(width, height) / longest.toDouble(), 1.0) else 1.0
 
 /** By how much to shrink each side of an image of this [size] so that no more than [pixels] are left. */
 private fun sampleWithin(

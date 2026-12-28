@@ -166,6 +166,7 @@ internal object WritingPainter : EditPainter {
     private fun lit(light: EditLight?) =
         light
             ?.let { " in ${it.adjustments}${it.table?.decodeToString()?.let { table -> " of $table" }.orEmpty()}" }
+            ?.plus(" for ${light.longest} pixels")
             .orEmpty()
 }
 

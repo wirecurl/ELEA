@@ -142,6 +142,8 @@ public class EditLight(
     /** The table of the look among them, if it is an imported one. */
     public val table: ByteArray?,
     public val masks: List<Mask>,
+    /** The longer side of the file in pixels, by which noise and sharpness are smaller in a picture of it; 0 if unknown. */
+    public val longest: Int,
 )
 
 /** Draws photos as they are edited, which the phone does itself until the server has. */

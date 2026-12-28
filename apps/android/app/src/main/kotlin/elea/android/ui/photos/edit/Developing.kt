@@ -12,6 +12,7 @@ import elea.engine.DetailMap
 import elea.engine.Development
 import elea.engine.Grain
 import elea.engine.LightMap
+import elea.engine.Part
 import elea.engine.PhotoMap
 import elea.engine.Rows
 import elea.engine.Space
@@ -63,6 +64,20 @@ private fun Bitmap.tell(map: PhotoMap) = strips { _, pixels, rows -> map.add(pix
 
 /** Gives this photo, which can be changed and is in the memory of the app, other light and colour. */
 internal fun Bitmap.develop(development: Development) = redraw(development::draw)
+
+/** The pixels at a [part] of this picture, which is in the memory of the app. */
+internal fun Bitmap.pixels(part: Part): ByteArray {
+    val cut = createBitmap(part.width, part.height, colorSpace = colorSpace ?: SRGB)
+    Canvas(cut).drawBitmap(this, -part.left.toFloat(), -part.top.toFloat(), copying)
+    return ByteArray(cut.byteCount).also { cut.copyPixelsToBuffer(ByteBuffer.wrap(it)) }
+}
+
+internal fun ByteArray.toBitmap(
+    width: Int,
+    height: Int,
+    space: ColorSpace?,
+): Bitmap =
+    createBitmap(width, height, colorSpace = space ?: SRGB).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(this)) }
 
 /**
  * Gives this picture, which is what the crop has left of a photo and can be changed, what comes last in [adjustments]:

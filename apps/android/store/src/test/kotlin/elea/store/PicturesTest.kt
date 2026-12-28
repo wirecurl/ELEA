@@ -175,12 +175,12 @@ class PicturesTest {
         assets = listOf(photo(edit("pending", settings = settings(more = ""","adjustments":{"exposure":0.5}"""))))
         test { library, key ->
             assertEquals(
-                "thumbnail?unedited=true by 0 within 1.0 at 512 in {\"exposure\":0.5}",
+                "thumbnail?unedited=true by 0 within 1.0 at 512 in {\"exposure\":0.5} for 400 pixels",
                 library.image(key, Rendition.THUMBNAIL).text(),
             )
             library.edit(EditChange.Turn(1), longArrayOf(key))
             assertEquals(
-                "preview?unedited=true by 1 within 1.0 at 2048 in {\"exposure\":0.5}",
+                "preview?unedited=true by 1 within 1.0 at 2048 in {\"exposure\":0.5} for 400 pixels",
                 library.image(key, Rendition.PREVIEW).text(),
             )
         }

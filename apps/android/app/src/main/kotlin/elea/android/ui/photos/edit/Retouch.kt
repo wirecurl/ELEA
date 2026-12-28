@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import androidx.compose.runtime.snapshotFlow
-import androidx.core.graphics.createBitmap
 import elea.android.ui.photos.decoding
 import elea.core.RetouchSpot
 import elea.engine.Part
@@ -13,7 +12,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
 
 /** The most pixels of a file to read at once for patches that a close-up does not have, 8 MB. */
 private const val AT_ONCE = 2_000_000
@@ -133,8 +131,7 @@ private fun Retouching.drawOn(
         }
     }
     draw { part, pixels ->
-        val tile = createBitmap(part.width, part.height, colorSpace = picture.colorSpace ?: SRGB)
-        tile.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+        val tile = pixels.toBitmap(part.width, part.height, picture.colorSpace)
         canvas.drawBitmap(tile, (part.left - at.left).toFloat(), (part.top - at.top).toFloat(), copying)
     }
     return true
@@ -147,11 +144,7 @@ private operator fun Part.contains(other: Part) =
 private fun Bitmap.pixels(
     part: Part,
     at: Part,
-): ByteArray {
-    val cut = createBitmap(part.width, part.height, colorSpace = colorSpace ?: SRGB)
-    Canvas(cut).drawBitmap(this, (at.left - part.left).toFloat(), (at.top - part.top).toFloat(), copying)
-    return ByteArray(cut.byteCount).also { cut.copyPixelsToBuffer(ByteBuffer.wrap(it)) }
-}
+): ByteArray = pixels(part.within(at))
 
 /**
  * These parts, sorted from top to bottom, in as few larger ones around them as have [most] pixels each: each time that a
