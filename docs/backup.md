@@ -5,6 +5,7 @@ is a copy of that directory, taken after the nightly database snapshot.
 
 - Something went wrong in the library and the server is fine: [go back to a snapshot](#going-back-to-a-snapshot).
 - The disk or the server is gone: [restore the backup](#restoring) on a new one.
+- An update went wrong: [return to the older Elea](#returning-to-an-older-elea).
 
 ## What to back up
 
@@ -141,6 +142,22 @@ On the command line, with the server stopped:
 
 `elea-server verify` runs the same checks against the live database, and works while the server runs.
 
+## Returning to an older Elea
+
+An older Elea refuses a database that a newer one updated. It takes the snapshot from before the update:
+
+1. Stop the server and move `elea.sqlite`, `elea.sqlite-wal` and `elea.sqlite-shm` out of the data directory. Leave
+   everything else where it is.
+2. With the older Elea, restore the snapshot as [above](#restoring) on the command line, and start the server:
+
+   ```sh
+   elea-server restore /srv/elea/data/snapshots/elea-20261222T030000Z-before-update.sqlite
+   ```
+
+What was changed since the update is gone from the library, and everybody signs in again. Their devices then send the
+photos that are missing; anything else that was added since has to be added again, though its originals are still on the
+disk. Like any other, the snapshot goes once there are 14 newer ones.
+
 ## Docker
 
 With the compose file from the README, `/data` is the volume `data`, which Compose names `<project>_data`, e.g.
@@ -158,6 +175,18 @@ docker compose run --rm elea restore /data/snapshots/elea-20261222T030000Z.sqlit
 docker compose start elea
 docker compose exec elea elea-server verify
 ```
+
+To return to an older Elea after an update:
+
+```sh
+docker compose stop elea
+docker compose run --rm --entrypoint sh elea -c 'mkdir /data/updated && mv /data/elea.sqlite* /data/updated/'
+# Name the older image in compose.yml, then:
+docker compose run --rm elea restore /data/snapshots/elea-20261222T030000Z-before-update.sqlite
+docker compose up -d elea
+```
+
+Delete `/data/updated` once the older Elea works as it should.
 
 `docker compose run` gives the restore the service's volumes and environment, `ELEA_SECRET_KEY_FILE` included. When
 nothing else is configured, `docker run --rm -v elea_data:/data ghcr.io/wirecurl/elea:0.1.0 restore …` works as well.

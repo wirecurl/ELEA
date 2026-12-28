@@ -85,7 +85,8 @@ volumes:
 ```
 
 - To update, raise the version in the file, then `docker compose pull` and `docker compose up -d`. A newer Elea brings
-  the database up to date as it starts, and an older one does not open it any more.
+  the database up to date as it starts, and an older one does not open it any more;
+  [docs/backup.md](docs/backup.md#returning-to-an-older-elea) says how to return to it.
 - `/data` holds the originals, the database and its snapshots: back it up as described in
   [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes, map tiles and the models and can
   be deleted.
