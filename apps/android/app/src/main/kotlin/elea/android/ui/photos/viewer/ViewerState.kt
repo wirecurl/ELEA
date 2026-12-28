@@ -79,6 +79,9 @@ internal class ViewerState(
     var framing by mutableStateOf(framing)
         private set
 
+    /** What there is to say of the photo in full size. */
+    var fullSize: FullSize.Note? by mutableStateOf(null)
+
     /** Whether the photo is open in the editor. */
     var editing by mutableStateOf(editing)
         private set

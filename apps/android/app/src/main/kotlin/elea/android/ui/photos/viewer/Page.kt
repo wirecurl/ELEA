@@ -44,8 +44,10 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.Labels
 import elea.store.Library
 import elea.store.Timeline
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * One photo or video, as large as fits or, if [isCurrent], as the user enlarged it. [stand] is what there is of it at
@@ -80,7 +82,11 @@ internal fun Page(
                 derivedStateOf { preview.image.let { it != null && state.width > it.width } }
             }
             // After a change of the file it shows, the one before does until its new preview is there.
-            key(timeline.version(index)) { rememberOriginal(library, key, wanted).value.takeIf { wanted } }
+            key(timeline.version(index)) {
+                val full = rememberFullSize(library, key, wanted, online).value
+                FullSizeSays(state, full.note.takeIf { wanted })
+                full.image.takeIf { wanted }
+            }
         } else {
             null
         }
@@ -129,6 +135,23 @@ internal fun Page(
             preview.isMissing && stand() == null -> Note(stringResource(R.string.viewer_no_preview))
         }
         over(place)
+    }
+}
+
+/** Has the bars tell [note] while the photo is shown. That it loads is said only once it takes longer. */
+@Composable
+private fun FullSizeSays(
+    state: ViewerState,
+    note: FullSize.Note?,
+) {
+    LaunchedEffect(state, note) {
+        try {
+            if (note == FullSize.Note.LOADING) delay(PATIENCE)
+            state.fullSize = note
+            if (note != null && note != FullSize.Note.LOADING) delay(TELLS) else awaitCancellation()
+        } finally {
+            state.fullSize = null
+        }
     }
 }
 
@@ -187,6 +210,9 @@ internal fun isLate(waits: Boolean): Boolean {
 }
 
 private val PATIENCE = 500.milliseconds
+
+/** How long is said what is wrong with a photo. */
+private val TELLS = 4.seconds
 
 /** Holds what is said within a page. Not of glass, which cannot see the page it lies in. */
 @Composable

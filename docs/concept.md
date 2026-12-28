@@ -599,11 +599,12 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   the resources in the place of the file it is made from, so that apps that know nothing of edits show and save it. A
   thumbnail or preview with `?unedited=true` is that of the file.
 - **What a client cannot read**, such as HEIC or RAW in most browsers, the server makes a JPEG in full size and without
-  the edit: `GET /api/assets/{id}/unedited`, for those who get the original. The web asks for it when somebody comes
-  close to an unedited photo in the viewer or to one in the editor, and beside its edit; a browser that reads HEIC
-  takes the file. It is made once however many ask, turned upright, with the colour profile of the file and no other
-  metadata, and lies in `unedited/` of the derived directory for a week, or until its photo is deleted for good. The
-  storage page counts it among thumbnails and previews.
+  the edit: `GET /api/assets/{id}/unedited`, for those who get the original. The web and Android ask for it when
+  somebody comes close to an unedited photo in the viewer or to one in the editor, and beside its edit; what reads HEIC
+  takes the file, as Android does unless the photo is too large for the chip of the phone. It is made once however many
+  ask, turned upright, with the colour profile of the file and no other metadata, and lies in `unedited/` of the derived
+  directory for a week, or until its photo is deleted for good. The storage page counts it among thumbnails and
+  previews.
 - **What goes by the photo as taken:** faces and their boxes and recognised text, which only move along for display,
   search vectors, the finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
   face or has one detected anew; one cut away altogether has an empty box at the rim. When duplicates are merged, the
@@ -1524,7 +1525,8 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   original, in no more pixels than the screen needs and at most 32 MB or a 256th of the phone's memory. Tables and maps
   for light, clarity and texture stay those of the preview, so nothing but the sharpness changes. The part goes when all
   of the photo has shown for ten seconds, or when Android wants the memory. Before Android 13, and for files Android
-  reads only as a whole, it is all of the photo within the same limit. RAW files stay at their preview.
+  reads only as a whole, it is all of the photo within the same limit. Of a RAW it is what the server makes of it in full
+  size, so without the server that stays at its preview. The same holds for the viewer, which then says so.
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
   turned if that is all there is to it, else from the photo without its edit, which it takes from its cache, its own

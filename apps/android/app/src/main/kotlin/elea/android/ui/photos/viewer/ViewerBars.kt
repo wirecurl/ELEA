@@ -173,6 +173,8 @@ internal fun BoxScope.ViewerBars(
         // The chip says as much.
         val text = note?.takeUnless { state.showsBars && it in setOf(OriginalNote.SHOWN, OriginalNote.LOADING) }?.text
         Pill(text?.let { stringResource(it) }, fails = note == OriginalNote.FAILED)
+        val full = state.fullSize.takeUnless { state.closing || note != null }
+        Pill(full?.let { stringResource(it.text) }, fails = full != null && full != FullSize.Note.LOADING)
     }
     AnimatedVisibility(
         state.showsBars,

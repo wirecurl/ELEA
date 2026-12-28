@@ -81,6 +81,16 @@ internal fun wantedOfFile(
     return WantedFile("api/assets/$id/${rendition.path}", rendition, name, version, UNEDITED)
 }
 
+/** Where the server has the photo with this [key] without its edit in full size, and the id of the file that is of. */
+internal fun wantedInFull(
+    connection: SQLiteConnection,
+    key: Long,
+): Pair<String, String>? {
+    val asset = readAsset(connection, key)?.takeUnless { it.isVideo } ?: return null
+    val id = connection.query("SELECT id FROM assets WHERE key = ?", key) { it.getText(0) }.firstOrNull() ?: return null
+    return "api/assets/$id/unedited" to asset.file.id
+}
+
 /** The [file] of a photo and the [thumbhash] of its picture. */
 internal class Untouched(
     val file: String,

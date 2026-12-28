@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.photos.PhoneImages
-import elea.android.ui.photos.decodeWithin
 import elea.android.ui.photos.originalOf
 import elea.core.ApiException
 import elea.core.PhotoEdit
@@ -192,7 +191,7 @@ internal fun rememberOriginalLook(
         if (wantsDetail &&
             original != null
         ) {
-            look.takeFull(unlessRefused { fullOf(library, phone, asset.key, original) })
+            look.takeFull(unlessRefused { fullOf(library, phone, asset, original) })
         }
     }
     val yields = live?.plays == true || state.framing != null || state.editing
@@ -210,13 +209,16 @@ internal fun rememberOriginalLook(
 private suspend fun fullOf(
     library: Library,
     phone: PhoneImages,
-    key: Long,
+    asset: Asset,
     original: Resource,
 ): Bitmap? {
+    val key = asset.key
     phone.original(key, MOST_BYTES)?.let { return it }
     val type = original.mimeType
-    if (original.isRaw || type == null || !ImageDecoder.isMimeTypeSupported(type)) return null
-    return library.original(key, Rendition.ORIGINAL)?.let { decodeWithin(ImageDecoder.createSource(it), MOST_BYTES) }
+    val isReadable = !original.isRaw && type != null && ImageDecoder.isMimeTypeSupported(type)
+    if (isReadable) library.original(key, Rendition.ORIGINAL)?.let { wholeOf(it) }?.let { return it }
+    // The server makes one only of the file of the photo.
+    return if (original.id == asset.file.id) library.fullSize(key)?.let { wholeOf(it) } else null
 }
 
 private inline fun unlessRefused(load: () -> Bitmap?): ImageBitmap? =

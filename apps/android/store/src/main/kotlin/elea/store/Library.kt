@@ -477,14 +477,39 @@ public class Library private constructor(
             kept(wanted) ?: if (fetch) fetchOnceMade(wanted) else null
         }
 
-    private suspend fun fetchOnceMade(wanted: WantedFile): File? {
-        val request = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
+    /**
+     * The photo with this [key] without its edit, upright and in full size, as a JPEG for a phone that cannot read its
+     * file. The server makes it when it is first asked for, which is waited for as [original] does; null when it cannot.
+     */
+    public suspend fun fullSize(
+        key: Long,
+        fetch: Boolean = true,
+    ): File? =
+        withContext(Dispatchers.IO) {
+            val (path, file) = database.look { wantedInFull(it, key) } ?: return@withContext null
+            media.findFull(file) ?: if (fetch) {
+                // The server ignores which file it is, but what is kept on the way must not pass for another one.
+                val request = Request.Builder().url(api.url(path, mapOf("v" to file))).build()
+                fetchOnceMade(file) { download(request) { media.writeFull(file, it) } }
+            } else {
+                null
+            }
+        }
+
+    private suspend fun fetchOnceMade(wanted: WantedFile): File? =
+        fetchOnceMade(wanted.id) {
+            download(requestOf(wanted)) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
+        }
+
+    /** What [load] gets for the asset or file with this [id], again and again while the server is still making it. */
+    private suspend fun fetchOnceMade(
+        id: String,
+        load: suspend () -> File,
+    ): File? {
         var pause = FIRST_PAUSE
         repeat(MOST_TRIES) {
             try {
-                val file =
-                    answered { download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) } }
-                return pictures.whileThere(Pictured.OWN, wanted.id, file)
+                return pictures.whileThere(Pictured.OWN, id, answered { load() })
             } catch (e: ApiException.Refused) {
                 if (e.status != 404) throw e
                 if (e.code != "not_ready") return null

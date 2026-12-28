@@ -75,13 +75,21 @@ internal class MediaCache(
         content: BufferedSource,
     ): File = write(file(FACES, id, version), content)
 
+    /** What the server made of the file with this [id] in full size, if it is there. It never changes. */
+    fun findFull(id: String): File? = touched(file(FULL, id, version = 0))
+
+    fun writeFull(
+        id: String,
+        content: BufferedSource,
+    ): File = write(file(FULL, id, version = 0), content)
+
     /** Deletes the pictures [of] all but what [stays], and what an earlier process began to write. */
     fun keep(
         of: Pictured,
         stays: (String) -> Boolean,
     ) = when (of) {
         Pictured.FACES -> keep(FACES, stays)
-        Pictured.OWN -> Rendition.entries.forEach { keep(it.path, stays) }
+        Pictured.OWN -> (Rendition.entries.map { it.path } + FULL).forEach { keep(it, stays) }
         Pictured.SHARED -> keep(SHARED, stays)
     }
 
@@ -213,6 +221,7 @@ internal class MediaCache(
 
         const val FACES = "faces"
         const val SHARED = "shared"
+        const val FULL = "full"
         const val PARTIAL = "partial"
         const val LIMIT = 1L shl 30
         val TOUCH_AFTER = TimeUnit.DAYS.toMillis(1)

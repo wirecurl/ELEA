@@ -1,18 +1,9 @@
 package elea.android.ui.photos.edit
 
-import android.app.ActivityManager
 import android.content.ComponentCallbacks2
-import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
-import android.graphics.ColorSpace
-import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.os.Build
-import android.os.ParcelFileDescriptor
-import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,32 +18,19 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import elea.android.ui.photos.PhoneImages
-import elea.android.ui.photos.decodeWithin
-import elea.android.ui.photos.decoding
-import elea.android.ui.photos.unlessUnreadable
-import elea.core.ApiException
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
-import elea.engine.Part
-import elea.engine.Retouching
 import elea.store.Asset
 import elea.store.Library
-import elea.store.Rendition
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sqrt
-import android.graphics.Rect as AndroidRect
 
 /** By how much the pixels of a photo may be enlarged before that shows. */
 internal const val ENLARGED = 1.1f
@@ -60,27 +38,9 @@ internal const val ENLARGED = 1.1f
 /** How many times as much of a photo is read as the screen shows, so that not every move has it read again. */
 private const val AROUND = 2.25f
 
-/**
- * What part of the memory of a phone a close-up may take, and the most pixels of one: 32 MB, for a moment three times
- * that, as it is read into the memory of the app and the one before it still shows, and four times as much with spots.
- */
-private const val SHARE = 256
-private const val MOST_PIXELS = 8_000_000L
-
-/** Of a pixel. */
-private const val BYTES = 4
-
 /** How long the fingers have to rest before it is read, and how long it stays for a photo that is whole again. */
 private const val RESTED = 120L
 private const val KEPT = 10_000L
-
-/** From here on a close-up has no more to show than the preview. */
-private const val COARSEST = 16
-
-/** How the shape of a file may differ from that of its preview, which has been rounded to whole pixels. */
-private const val CROOKED = 0.02f
-
-private val Whole = Rect(0f, 0f, 1f, 1f)
 
 /** An [area] of a photo, which goes from 0 to 1 across and down, by every so many of its pixels. */
 internal data class Cut(
@@ -269,7 +229,9 @@ internal class CloseUp(
     /** Where it begins in the file, in its own pixels of [every] so many; null for a whole photo that stands upright. */
     val start: IntOffset? = null,
     val every: Int = 1,
-)
+) {
+    val piece: Piece get() = Piece(bitmap, lie)
+}
 
 /**
  * Draws the spots of the edit on the [photo] and makes that sharper and quieter, and reads what the stage shows of it in
@@ -308,7 +270,7 @@ internal fun FollowPhoto(
                             )
                     }
                     launch { photo.refine { state.colour.refinement } }
-                    if (!asset.file.isRaw) photo.enlarge(state, zoom, file)
+                    photo.enlarge(state, zoom, file)
                 }
             }
         }
@@ -338,171 +300,4 @@ private class OnLittleMemory(
     override fun onLowMemory() = act()
 
     override fun onConfigurationChanged(configuration: Configuration) = Unit
-}
-
-/** The file of an [asset] without its edit, on the phone or from the server, in the colours of its [preview]. */
-private class CloseUpFile(
-    private val context: Context,
-    private val library: Library,
-    private val asset: Asset,
-    private val preview: Bitmap,
-) : AutoCloseable {
-    private val space = preview.colorSpace.toDraw()
-    private val phone = PhoneImages(context, library.phone)
-
-    /** The most pixels to have in the memory. */
-    val most =
-        ActivityManager
-            .MemoryInfo()
-            .also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
-            .run { minOf(totalMem / SHARE / BYTES, MOST_PIXELS) }
-            .toInt()
-    private var parts: Parts? = null
-    private var isWhole = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-
-    /** Gives [onRead] what [cut] shows of a photo of this [size] and some more, unless the file cannot be had. */
-    suspend fun read(
-        cut: Cut,
-        size: PhotoSize,
-        onRead: (CloseUp) -> Unit,
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isWhole) {
-            val parts = parts ?: open().also { parts = it }
-            val read = withContext(decoding) { parts?.read(cut.grown(most, size), space)?.also(onRead) }
-            if (read != null) return
-        }
-        whole()?.let { onRead(CloseUp(Cut(Whole, every = 1), it, Lie.whole(it.width, it.height))) }
-    }
-
-    /** What this has read with [spots] on it, going on from the [last] one; null when it cannot be read what they show. */
-    suspend fun retouched(
-        closeUp: CloseUp,
-        spots: List<RetouchSpot>,
-        last: RetouchedCloseUp?,
-    ): RetouchedCloseUp? {
-        if (closeUp.start == null) return withContext(decoding) { closeUp.retouched(spots, last) }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
-        val parts = parts ?: open().also { parts = it }
-        return withContext(decoding) { parts?.retouched(closeUp, closeUp.start, spots, last, space) }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private suspend fun open(): Parts? {
-        val own = phone.uneditedFile(asset.key)
-        val file = own ?: original()?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
-        val parts = file?.use { withContext(decoding) { Parts.of(it, preview) } }
-        // What Android does not read in parts it may read as a whole.
-        isWhole = file != null && parts == null
-        return parts
-    }
-
-    private suspend fun whole(): Bitmap? {
-        phone.unedited(asset.key, most * BYTES, space)?.let { return it }
-        val type = asset.file.mimeType
-        if (type == null || !ImageDecoder.isMimeTypeSupported(type)) return null
-        return original()?.let { decodeWithin(ImageDecoder.createSource(it), most * BYTES, space) }
-    }
-
-    private suspend fun original() =
-        try {
-            library.unedited(asset.key, Rendition.ORIGINAL)
-        } catch (_: ApiException) {
-            // Without the server it is tried again with the next move.
-            null
-        }
-
-    override fun close() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) parts?.close()
-    }
-}
-
-/** A file of which Android reads any part by itself. */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class Parts(
-    private val decoder: BitmapRegionDecoder,
-    private val posture: Posture,
-) : AutoCloseable {
-    /** By fewer pixels than [cut] has if there is no memory for those; null if it cannot be read. */
-    fun read(
-        cut: Cut,
-        space: ColorSpace,
-        every: Int = cut.every,
-    ): CloseUp? {
-        val file = IntSize(decoder.width, decoder.height)
-        val pixels = pixelsOf(posture.inFile(cut.area), file, every)
-        val options =
-            BitmapFactory.Options().apply {
-                inSampleSize = every
-                inPreferredColorSpace = space
-                // Only the graphics chip needs it.
-                inPreferredConfig = Bitmap.Config.HARDWARE
-            }
-        val bitmap =
-            try {
-                decoder.decodeRegion(pixels.run { AndroidRect(left, top, right, bottom) }, options)
-            } catch (_: OutOfMemoryError) {
-                return if (every < COARSEST) read(cut, space, every * 2) else null
-            } ?: return null
-        val lie = posture.lie(pixels, file, IntSize(bitmap.width, bitmap.height))
-        return CloseUp(cut, bitmap, lie, IntOffset(pixels.left / every, pixels.top / every), every)
-    }
-
-    /** A [closeUp] that begins at [start] of this file with [spots] on it, which lie on the photo as it shows. */
-    fun retouched(
-        closeUp: CloseUp,
-        start: IntOffset,
-        spots: List<RetouchSpot>,
-        last: RetouchedCloseUp?,
-        space: ColorSpace,
-    ): RetouchedCloseUp? {
-        val every = closeUp.every
-        // As if all of the file had been read by every so many pixels.
-        val (width, height) = max(decoder.width / every, 1) to max(decoder.height / every, 1)
-        val right = min(start.x + closeUp.bitmap.width, width)
-        val bottom = min(start.y + closeUp.bitmap.height, height)
-        val long = max(decoder.width, decoder.height).toDouble()
-        val sides = Place(decoder.width / long, decoder.height / long)
-        val (wide, high) = if (posture.swaps) Place(sides.y, sides.x) else sides
-        val at = Part(start.x, start.y, right, bottom)
-
-        fun own(spots: List<RetouchSpot>) = spots.map { posture.inFile(it, wide, high) }
-        val begin = { before: List<RetouchSpot>? -> Retouching.of(own(spots), width, height, at, before?.let(::own)) }
-        return closeUp.retouched(spots, last, at, begin) { read(it, every, space) }
-    }
-
-    private fun read(
-        part: Part,
-        every: Int,
-        space: ColorSpace,
-    ): Bitmap? {
-        val options =
-            BitmapFactory.Options().apply {
-                inSampleSize = every
-                inPreferredColorSpace = space
-            }
-        val area = part.run { AndroidRect(left * every, top * every, right * every, bottom * every) }
-        val bitmap = decoder.decodeRegion(area, options)
-        return bitmap?.takeIf { it.width >= part.width && it.height >= part.height }
-    }
-
-    override fun close() = decoder.recycle()
-
-    companion object {
-        /** Null if Android cannot read parts of [file], or if it is not of the shape of its [preview]. */
-        fun of(
-            file: ParcelFileDescriptor,
-            preview: Bitmap,
-        ): Parts? =
-            unlessUnreadable {
-                val exif = ExifInterface(file.fileDescriptor)
-                val orientation =
-                    exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
-                val posture = Posture.of(orientation)
-                val decoder = BitmapRegionDecoder.newInstance(file)
-                val (width, height) =
-                    if (posture.swaps) decoder.height to decoder.width else decoder.width to decoder.height
-                val shape = width.toFloat() / height * preview.height / preview.width
-                if (abs(shape - 1) < CROOKED) Parts(decoder, posture) else null.also { decoder.recycle() }
-            }
-    }
 }

@@ -254,6 +254,32 @@ class PicturesTest {
     }
 
     @Test
+    fun `a photo is had in full size once the server has made it, and stays`() {
+        assets = listOf(photo(edit(rendering = 0x900)))
+        making = 2
+        test { library, key ->
+            val file = checkNotNull(library.asset(key).first()).file.id
+            assertNull("only what is there", library.fullSize(key, fetch = false))
+            assertEquals("unedited?v=$file", library.fullSize(key).text())
+            online = false
+            assertEquals("unedited?v=$file", library.fullSize(key).text())
+            assertEquals("once it was made", 3, asked.size)
+            assertNull("no such photo", library.fullSize(4711))
+        }
+    }
+
+    @Test
+    fun `without the server there is no photo in full size, and none that it cannot make`() {
+        test { library, key ->
+            online = false
+            assertThrows(ApiException::class.java) { runBlocking { library.fullSize(key) } }
+            online = true
+            refuses = "rendition_unavailable"
+            assertNull(library.fullSize(key))
+        }
+    }
+
+    @Test
     fun `looks are fitted by the thumbnail of the untouched photo, for which nobody waits`() {
         assets += photo(edit(rendering = 0x900, settings = settings(quarterTurns = 1)))
         making = 1
