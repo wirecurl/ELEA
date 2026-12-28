@@ -17300,6 +17300,14 @@
           "criteriaGone"
         ],
         "properties": {
+          "asOf": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The album is told with every change up to this sequence number and none after it, as all of one list are. Missing\nfrom an older server."
+          },
           "assetCount": {
             "type": "integer",
             "format": "int32",
@@ -20971,6 +20979,14 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What is told as of this sequence number or a later one has what the command did. Missing from an older server and\nfor a command that one applied."
           }
         }
       },
@@ -28556,6 +28572,14 @@
             "items": {
               "$ref": "#/components/schemas/SyncPerson"
             }
+          },
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Once `hasMore` is false, the pages brought every change up to this sequence number. Missing from an older server."
           },
           "stacks": {
             "type": "array",

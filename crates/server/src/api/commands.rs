@@ -101,7 +101,7 @@ pub(super) async fn apply(
                 return Ok((result, false));
             }
             let queued = execute(tx, user, id, &command, &fitted, applied_at.unix_timestamp())?;
-            let result = CommandResult { id, applied_at };
+            let result = CommandResult { id, applied_at, seq: Some(db::current_seq(tx)?) };
             let stored = serde_json::to_string(&result).map_err(Error::internal)?;
             db::commands::record(tx, id, user, kind, &digest, &stored, applied_at.unix_timestamp())?;
             Ok((result, queued))
@@ -883,6 +883,23 @@ pub(crate) mod tests {
         assert_eq!(shown(&app, &anna, asset).await["favourite"], false, "the retry changed nothing");
         assert_eq!(app.query_i64("SELECT value FROM sequence", []).await, seq);
         assert_eq!(app.query_i64("SELECT count(*) FROM commands", []).await, 2);
+    }
+
+    #[tokio::test]
+    async fn a_command_applied_before_results_had_a_sequence_number_answers_without_one() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = asset(&app, &anna).await;
+        let id = Uuid::now_v7();
+        let favour = json!({ "type": "setFavourite", "assetIds": [asset], "favourite": true });
+        let first = command_with(&app, &anna, id, &favour).await.json();
+        assert_eq!(first["seq"], app.query_i64("SELECT value FROM sequence", []).await);
+        app.sql("UPDATE commands SET result = json_remove(result, '$.seq')", []).await;
+
+        let retried = command_with(&app, &anna, id, &favour).await;
+
+        assert_eq!(retried.status, StatusCode::OK, "{:?}", retried.body);
+        assert_eq!(retried.json(), json!({ "id": id, "appliedAt": first["appliedAt"], "seq": null }));
     }
 
     #[tokio::test]

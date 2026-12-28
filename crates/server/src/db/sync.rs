@@ -196,6 +196,7 @@ pub fn page(conn: &Connection, user: Uuid, after: Option<&Cursor>, limit: u16) -
         tombstones: Vec::new(),
         cursor: cursor.to_string(),
         has_more,
+        seq: Some(current),
         trash_days: super::settings::get(&tx)?.trash_days,
     };
     for (_, item) in items {

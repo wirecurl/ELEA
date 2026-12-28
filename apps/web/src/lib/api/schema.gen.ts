@@ -3009,6 +3009,12 @@ export interface components {
          */
         Album: {
             /**
+             * Format: int64
+             * @description The album is told with every change up to this sequence number and none after it, as all of one list are. Missing
+             *     from an older server.
+             */
+            asOf?: number | null;
+            /**
              * Format: int32
              * @description Zero as long as it is not `counted`.
              */
@@ -4116,6 +4122,12 @@ export interface components {
             appliedAt: string;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int64
+             * @description What is told as of this sequence number or a later one has what the command did. Missing from an older server and
+             *     for a command that one applied.
+             */
+            seq?: number | null;
         };
         /**
          * @description What the user confirms who they are for. A confirmation for one does not stand in for the other.
@@ -7212,6 +7224,11 @@ export interface components {
             hasMore: boolean;
             libraries: components["schemas"]["Library"][];
             people: components["schemas"]["SyncPerson"][];
+            /**
+             * Format: int64
+             * @description Once `hasMore` is false, the pages brought every change up to this sequence number. Missing from an older server.
+             */
+            seq?: number | null;
             stacks: components["schemas"]["Stack"][];
             tombstones: components["schemas"]["Tombstone"][];
             /**

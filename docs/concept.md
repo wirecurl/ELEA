@@ -525,6 +525,12 @@ Clients keep a full local store and read only from it; the server is the source 
   [desktop app](desktop.md#shared-and-smart-albums) do: each album says whose it is and what the user may do, each entry
   whether its asset is in the user's libraries. Pictures of the others come from below `/api/albums/{id}/assets`. To
   show them offline without having read them, sync needs kinds of rows and tombstones of its own for them.
+- **The number of what is in an album** comes from the list, what of it is the user's own from the sync and the queue, and
+  each may be ahead of the others. So the list says as of which sequence number it is told (`asOf`), a command with which
+  one it was done, and a page of the sync how far it came (both `seq`). A command up to `asOf` is in the count already, a
+  list from before the one an app has is let go of, and what others have in an album is counted once for each list, when
+  the sync has come as far. If the sync brought something and is further than the list, an app asks for both once more.
+  All three are missing from an older server.
 - **Smart albums** are not mirrored either, so an app that does not know them shows none and breaks nothing. To offer
   them, an app reads them online like shared albums; `smart` marks them and `criteriaGone` says that a criterion no
   longer holds. Counting what they show takes a while in a large library: `GET /api/albums?counted=known` answers

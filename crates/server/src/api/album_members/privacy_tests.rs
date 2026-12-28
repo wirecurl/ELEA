@@ -255,9 +255,13 @@ impl House {
             let response = self.app.send(request).await;
             assert_eq!(response.status, StatusCode::OK, "{what}: {:?}", response.body);
             let mut answer = response.json();
+            // The number of the last change on the whole server, which the sync tells every account.
             if uri == "/api/sync" {
-                // The number of the last change on the whole server.
                 assert!(answer["cursor"].take().is_string());
+                assert!(answer["seq"].take().is_i64());
+            } else if uri == "/api/albums" {
+                let mut albums = answer.as_array_mut().expect("albums").iter_mut();
+                assert!(albums.all(|album| album["asOf"].take().is_i64()));
             }
             told.push((what, answer.to_string()));
         }

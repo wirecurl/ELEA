@@ -282,7 +282,13 @@ async fn what_somebody_hides_stays_in_the_albums_of_others_for_others() {
     let member = format!("/api/albums/{smart}/members/{}", ben.id);
     let body = json!({ "role": "viewer", "acceptsFuturePhotos": true });
     assert_eq!(app.send(request(Method::PUT, &member).session(&anna).json(&body)).await.status, StatusCode::OK);
-    let annas = listed_albums(&app, &anna).await;
+    // Only the number it is told as of goes on.
+    let annas = async || {
+        let mut albums = listed_albums(&app, &anna).await;
+        albums.as_array_mut().expect("albums").iter_mut().for_each(|album| album["asOf"] = Value::Null);
+        albums
+    };
+    let before = annas().await;
 
     hide(&app, &ben, &[photo]).await;
 
@@ -296,7 +302,7 @@ async fn what_somebody_hides_stays_in_the_albums_of_others_for_others() {
         albums.as_array().expect("albums").iter().map(|album| album["assetCount"].clone()).collect()
     };
     assert_eq!(counts(&listed_albums(&app, &ben).await), [json!(1), json!(1)]);
-    assert_eq!(listed_albums(&app, &anna).await, annas);
+    assert_eq!(annas().await, before);
 }
 
 #[tokio::test]

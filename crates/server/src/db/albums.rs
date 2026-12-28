@@ -354,8 +354,9 @@ pub fn undo(conn: &Connection, user: Uuid, command: Uuid, now: i64) -> Result<()
 /// The user's albums and those shared with them, newest first. With `only_known`, a smart album that would have to be
 /// counted comes without its count.
 pub fn list(conn: &Connection, user: Uuid, counts: &Counts, only_known: bool) -> rusqlite::Result<Vec<Album>> {
-    // One snapshot, so the counts agree with the covers.
+    // One snapshot, so the counts agree with the covers and with the number they are told as of.
     let tx = conn.unchecked_transaction()?;
+    let as_of = super::current_seq(&tx)?;
     let id = user.to_string();
     let mut statement = tx.prepare(&format!(
         "SELECT al.id, al.name, al.created_at, o.id, o.name, iif(p.role IS NULL, 'owner', p.role), \
@@ -383,6 +384,7 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts, only_known: bool) ->
                 smart: row.get(7)?,
                 criteria_gone: false,
                 newest_local: None,
+                as_of: Some(as_of),
             };
             Ok((album, optional_uuid(row, 8)?))
         })?

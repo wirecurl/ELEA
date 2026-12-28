@@ -3974,6 +3974,10 @@ pub struct Album {
     #[serde(with = "local_date_time::option")]
     #[schema(value_type = Option<String>)]
     pub newest_local: Option<PrimitiveDateTime>,
+    /// The album is told with every change up to this sequence number and none after it, as all of one list are. Missing
+    /// from an older server.
+    #[serde(default)]
+    pub as_of: Option<i64>,
 }
 
 /// A server that does not say so has counted.
@@ -4287,6 +4291,10 @@ pub struct CommandResult {
     pub id: Uuid,
     #[serde(with = "time::serde::rfc3339")]
     pub applied_at: OffsetDateTime,
+    /// What is told as of this sequence number or a later one has what the command did. Missing from an older server and
+    /// for a command that one applied.
+    #[serde(default)]
+    pub seq: Option<i64>,
 }
 
 /// The data of each `change` event on `/api/events`: the highest sequence number at which something the user sees
@@ -4340,6 +4348,9 @@ pub struct SyncPage {
     /// Pass it as `after` for the next page, or once `hasMore` is false, for the next sync.
     pub cursor: String,
     pub has_more: bool,
+    /// Once `hasMore` is false, the pages brought every change up to this sequence number. Missing from an older server.
+    #[serde(default)]
+    pub seq: Option<i64>,
     /// How many days assets stay in the trash, for showing when they go.
     pub trash_days: u16,
 }

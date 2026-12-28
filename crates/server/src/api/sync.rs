@@ -539,6 +539,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sync_says_how_far_it_came_and_the_list_of_albums_after_it_as_far() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let mine = fresh(&app, &anna).await;
+        let lake = album(&app, &anna, "Lake", &[mine]).await;
+        let remove = json!({ "type": "removeFromAlbum", "albumId": lake, "assetIds": [mine] });
+        let sent = command(&app, &anna, &remove).await.json()["seq"].clone();
+        assert_eq!(sent, app.query_i64("SELECT value FROM sequence", []).await);
+
+        let mut page = get(&app, &anna, "?limit=1").await.json();
+        while page["hasMore"] == true {
+            page = get(&app, &anna, &format!("?limit=1&after={}", text(&page["cursor"]))).await.json();
+        }
+        let list = app.send(request(Method::GET, "/api/albums").session(&anna).empty()).await.json();
+
+        assert_eq!((&page["seq"], &list[0]["asOf"]), (&sent, &sent));
+        assert_eq!(list[0]["assetCount"], 0);
+    }
+
+    #[tokio::test]
     async fn tombstones_name_what_disappeared() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
