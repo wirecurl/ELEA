@@ -21,6 +21,7 @@ import { goBack, restoreQuery, snapshotChangesQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Snapshot, SnapshotChanges } from '@/lib/api/schema.gen'
 import { formatCount, formatDate, formatExactTime, formatList } from '@/lib/format'
+import { snapshotReason } from '@/lib/snapshots'
 import { m } from '@/paraglide/messages'
 
 /** Shows what going back to `snapshot` changes and starts it, after the admin confirmed who they are. */
@@ -38,6 +39,7 @@ export function GoBackDialog({
   const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
   const changes = useQuery({ ...snapshotChangesQuery(snapshot.name), enabled: open })
+  const reason = snapshotReason(snapshot)
   const album = m.restore_album({ date: formatDate(snapshot.createdAt) })
 
   const start = useMutation({
@@ -65,7 +67,7 @@ export function GoBackDialog({
         <DialogHeader>
           <DialogTitle>{m.restore_title({ date: formatExactTime(snapshot.createdAt) })}</DialogTitle>
           <DialogDescription>
-            {snapshot.beforeRestore && <span className="block">{m.snapshot_before_restore()}.</span>}
+            {reason && <span className="block">{reason}.</span>}
             {m.restore_description()}
           </DialogDescription>
         </DialogHeader>

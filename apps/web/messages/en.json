@@ -745,6 +745,7 @@
   ],
   "snapshot_unreadable": "This server can't read it.",
   "snapshot_before_restore": "Made just before going back",
+  "snapshot_before_update": "Made just before an update",
   "snapshot_go_back": "Go back…",
   "snapshot_go_back_to": "Go back to {date}",
   "backup_state_title": "Is everything safe?",

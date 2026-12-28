@@ -72,10 +72,11 @@ describe('restoring a backup into a fresh server', () => {
     expect(await screen.findByText(m.backup_none())).toBeTruthy()
     expect((await restoreButton()).hasAttribute('disabled')).toBe(true)
 
-    snapshots = [newer, older]
+    snapshots = [{ ...newer, beforeUpdate: true }, older]
     await user.click(screen.getByRole('button', { name: m.backup_look_again() }))
     const newest = await screen.findByRole('radio', { name: formatExactTime(newer.createdAt) })
     expect(newest.getAttribute('aria-checked')).toBe('true')
+    expect(screen.getAllByText(m.snapshot_before_update(), { exact: false })).toHaveLength(1)
     await user.click(screen.getByRole('radio', { name: formatExactTime(older.createdAt) }))
     await user.click(await restoreButton())
 

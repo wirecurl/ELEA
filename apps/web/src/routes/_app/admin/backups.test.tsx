@@ -313,6 +313,27 @@ describe('going back to a snapshot', () => {
     expect(within(dialog).getByText(m.snapshot_before_restore(), { exact: false })).toBeTruthy()
   })
 
+  it('says which was made before an update, in the list and before going back', async () => {
+    const before = {
+      ...snapshot('elea-20261222T091530Z-before-update.sqlite', '2026-12-22T09:15:30Z', 48_600_000),
+      beforeUpdate: true,
+    }
+    const { user } = await openBackups(undefined, {
+      ...server(unchanged, [idle]),
+      'GET /api/admin/snapshots': () => json(200, [before, older]),
+      [`GET /api/admin/snapshots/${before.name}/changes`]: () => json(200, unchanged),
+    })
+
+    await screen.findByRole('list', { name: m.snapshots_title() })
+    const [first, second] = within(snapshotList()).getAllByRole('listitem')
+    expect(first?.textContent).toContain(`${m.snapshot_before_update()} · ${CONTENTS}`)
+    expect(second?.textContent).not.toContain(m.snapshot_before_update())
+
+    const goBackTo = m.snapshot_go_back_to({ date: formatExactTime(before.createdAt) })
+    await user.click(screen.getByRole('button', { name: goBackTo }))
+    expect(await screen.findByText(m.snapshot_before_update(), { exact: false, selector: 'span' })).toBeTruthy()
+  })
+
   it('names who gets into the shared library again and who is out', async () => {
     const changes = { ...unchanged, membersBack: ['Ben'], membersOut: ['Cleo', 'Dora'] }
     const { user } = await openBackups(undefined, server(changes, [idle]))
