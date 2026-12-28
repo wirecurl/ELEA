@@ -26,6 +26,8 @@ const BEFORE_RESTORE: &str = "-before-restore";
 const TIME: &str = "%Y%m%dT%H%M%SZ";
 const TEMP_PREFIX: &str = ".elea-";
 const TEMP_SUFFIX: &str = ".tmp";
+/// SQLite keeps it beside the temporary file while it writes there.
+const TEMP_JOURNAL_SUFFIX: &str = ".tmp-journal";
 
 /// A complete snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,7 +157,8 @@ fn remove_leftovers(dir: &Path) -> io::Result<()> {
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(TEMP_PREFIX) && name.ends_with(TEMP_SUFFIX) && entry.file_type()?.is_file() {
+        let temporary = name.ends_with(TEMP_SUFFIX) || name.ends_with(TEMP_JOURNAL_SUFFIX);
+        if name.starts_with(TEMP_PREFIX) && temporary && entry.file_type()?.is_file() {
             std::fs::remove_file(entry.path())?;
         }
     }
@@ -225,6 +228,7 @@ mod tests {
         std::fs::create_dir(&dir).expect("directory");
         std::fs::write(dir.join("notes.txt"), "mine").expect("a file of the admin's");
         std::fs::write(dir.join(".elea-crashed.tmp"), "half a snapshot").expect("a leftover");
+        std::fs::write(dir.join(".elea-crashed.tmp-journal"), "its journal").expect("a leftover");
 
         let written: Vec<Snapshot> =
             (0..16).map(|day| write(&store, &dir, at(1_766_372_400 + day * 86_400), None).expect("snapshot")).collect();
