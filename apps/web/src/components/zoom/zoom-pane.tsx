@@ -165,7 +165,8 @@ export function ZoomPane({
       className="relative size-full touch-none overflow-hidden select-none data-[zoomed]:cursor-grab data-[zoomed]:active:cursor-grabbing"
     >
       <div
-        className="absolute top-0 left-0 bg-contain bg-center bg-no-repeat"
+        // A layer of its own is only moved while panning; else every photo is painted anew for each step.
+        className="absolute top-0 left-0 bg-contain bg-center bg-no-repeat will-change-transform"
         style={{
           width: box.width,
           height: box.height,
