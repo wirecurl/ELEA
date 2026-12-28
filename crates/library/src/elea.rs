@@ -535,6 +535,13 @@ impl Client {
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
+    /// A photo without its edit as an upright JPEG in full size, for a file that cannot be read here. That is named so
+    /// that no cache on the way takes one for another; the server ignores it.
+    pub async fn unedited(&self, asset: Uuid, resource: Uuid) -> Result<Vec<u8>> {
+        let request = self.request(Method::GET, &format!("assets/{asset}/unedited")).query(&[("v", resource)]);
+        Ok(self.send(request).await?.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
     /// The user's albums and those shared with them.
     pub async fn albums(&self) -> Result<Vec<Album>> {
         json(self.send(self.request(Method::GET, "albums")).await?).await

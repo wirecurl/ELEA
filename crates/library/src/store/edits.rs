@@ -31,8 +31,10 @@ pub(crate) struct PhotoSource {
     pub file_version: u32,
     pub thumbhash: Option<String>,
     pub file_thumbhash: Option<String>,
-    /// Whether the server's picture is one of an edit.
-    pub is_rendered: bool,
+    /// The file it shows without the server's edit; `None` on Immich.
+    pub file: Option<String>,
+    /// The file of the server's picture where that is one of an edit.
+    pub rendering: Option<String>,
     /// The file as it was taken, where the photo came with an edit made of it elsewhere, and its MIME type.
     pub untouched: Option<(String, String)>,
 }
@@ -73,7 +75,7 @@ impl Store {
     pub fn photo_source(&self, key: i64) -> Result<Option<PhotoSource>> {
         let connection = lock(&self.reader);
         let sql = format!(
-            "SELECT a.id, a.thumbhash, a.made, a.file_thumbhash, a.rendering_id IS NOT NULL, a.file_id,
+            "SELECT a.id, a.thumbhash, a.made, a.file_thumbhash, a.rendering_id, a.file_id,
                 a.untouched_id, a.untouched_type, {EDIT_COLUMNS} FROM assets a WHERE a.key = ?1"
         );
         Ok(connection
@@ -81,13 +83,13 @@ impl Store {
             .query_row([key], |row| {
                 let (thumbhash, made): (Option<String>, u32) = (row.get(1)?, row.get(2)?);
                 let file_thumbhash: Option<String> = row.get(3)?;
-                let is_rendered = row.get(4)?;
-                let file = if is_rendered { file_thumbhash.as_deref() } else { thumbhash.as_deref() };
-                let file_version = if let Some(thumbhash) = file {
+                let (rendering, file): (Option<String>, Option<String>) = (row.get(4)?, row.get(5)?);
+                let seen = if rendering.is_some() { file_thumbhash.as_deref() } else { thumbhash.as_deref() };
+                let file_version = if let Some(thumbhash) = seen {
                     rendition_version(Some(thumbhash))
                 } else {
                     // Never seen without its edit; which file it is made from tells its pictures apart as well.
-                    fnv1a(row.get::<_, Option<String>>(5)?.unwrap_or_default().bytes())
+                    fnv1a(file.as_deref().unwrap_or_default().bytes())
                 };
                 Ok(PhotoSource {
                     id: row.get(0)?,
@@ -97,7 +99,8 @@ impl Store {
                     file_version,
                     thumbhash,
                     file_thumbhash,
-                    is_rendered,
+                    file,
+                    rendering,
                     untouched: row.get::<_, Option<String>>(6)?.zip(row.get(7)?),
                 })
             })

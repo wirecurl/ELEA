@@ -769,6 +769,23 @@ mod ffi {
         mime_type: String,
     }
 
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum FullSizeState {
+        Ready,
+        /// The server is making it: it can be asked for again in a moment.
+        Making,
+        /// The server has yet to draw the edit of the photo.
+        NotDrawn,
+        Failed,
+    }
+
+    /// A photo with all its pixels as a file; `error` says why it failed.
+    struct FullSize {
+        state: FullSizeState,
+        error: ErrorKind,
+        file: Vec<u8>,
+    }
+
     enum CropRatio {
         Free,
         /// That of the photo.
@@ -2354,6 +2371,9 @@ mod ffi {
         fn original(self: &Library, key: i64) -> Result<Image>;
         /// The file a photo came with an edit of, as it was taken.
         fn untouched(self: &Library, key: i64) -> Result<File>;
+        /// All pixels of what a photo shows: without an edit its own file if that is of one of these MIME types and no
+        /// RAW, or else what the server makes of it. Blocks on the network.
+        fn full_size(self: &Library, key: i64, types: &[String]) -> FullSize;
     }
 }
 
@@ -2956,6 +2976,18 @@ impl Library {
     fn untouched(&self, key: i64) -> elea_library::Result<ffi::File> {
         let (bytes, mime_type) = self.0.untouched(key)?;
         Ok(ffi::File { bytes, mime_type })
+    }
+
+    fn full_size(&self, key: i64, types: &[String]) -> ffi::FullSize {
+        use elea_library::FullSize;
+        use ffi::FullSizeState as State;
+        let (state, error, file) = match self.0.full_size(key, types) {
+            Ok(FullSize::File(file)) => (State::Ready, ffi::ErrorKind::None, file),
+            Ok(FullSize::Making) => (State::Making, ffi::ErrorKind::None, Vec::new()),
+            Ok(FullSize::NotDrawn) => (State::NotDrawn, ffi::ErrorKind::None, Vec::new()),
+            Err(error) => (State::Failed, error_kind(error.kind()), Vec::new()),
+        };
+        ffi::FullSize { state, error, file }
     }
 
     fn copy_colour(&self, editor: &Editor) -> bool {

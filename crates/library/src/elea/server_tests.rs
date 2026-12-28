@@ -25,8 +25,8 @@ use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
     BrowserPages, CityNames, EditStatus, Edited, Error, ErrorKind, Event, FaceChoice, FacePlace, FittingProblem,
-    ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting, Stage, Styled, Styling,
-    Tilt, Whose, flags,
+    FullSize, ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting, Stage, Styled,
+    Styling, Tilt, Whose, flags,
 };
 
 pub(super) const DEVICE: &str = "test-host";
@@ -2935,6 +2935,58 @@ fn a_photo_that_came_with_an_edit_has_its_untouched_file() {
     assert_eq!(library.untouched(key).expect("kept").0, file);
     assert!(library.text(key, "", true).expect("not asked for").is_empty(), "nobody read the untouched file");
     assert_eq!(library.text(key, "", false).expect_err("offline").kind(), ErrorKind::Offline);
+}
+
+#[test]
+fn a_photo_in_full_size_is_its_file_or_what_the_server_makes_of_it_and_never_passes_for_an_edit() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let assets = [server.upload_noise(&anna), server.upload_quarters(&anna), server.upload(&anna, 7)];
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 3);
+    let [key, second, third] = assets.map(|asset| key_of(&library, &Scope::Library, asset));
+    let jpeg = ["image/jpeg".to_owned()];
+    let full_of = |key: i64, types: &[String]| {
+        let started = Instant::now();
+        loop {
+            match library.full_size(key, types).expect("in full size") {
+                FullSize::Making => {
+                    assert!(started.elapsed() < Duration::from_secs(60), "the server makes it");
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                FullSize::File(file) => return Some(crate::media::decode(&file, None).expect("a picture")),
+                FullSize::NotDrawn => return None,
+            }
+        }
+    };
+    let full = |types: &[String]| full_of(key, types);
+    let file = library.original(key).expect("the photo");
+    let uploaded = full(&jpeg).expect("the file");
+    assert_eq!((uploaded.width, uploaded.height), (320, 240));
+    let made = full(&[]).expect("a picture of it");
+    assert_eq!((made.width, made.height), (320, 240));
+    assert_ne!(made, uploaded, "compressed once more");
+    let unread = full_of(second, &["image/heic".to_owned()]);
+    assert!(unread.is_some() && unread == full_of(second, &[]));
+
+    library.turn(&[key], 1).expect("turn");
+    let mut editor = library.editor(key).expect("the editor");
+    editor.set_amount(Setting::Exposure, 1.0);
+    library.save_edit(key, &editor).expect("save");
+    let is_ready = || library.edit_summary(key).expect("edit").status == EditStatus::Ready;
+    if !is_ready() {
+        assert_eq!(full(&jpeg), None, "the server has yet to draw it");
+    }
+    wait_until(&events, is_ready);
+    let drawn = full(&jpeg).expect("the edit");
+    assert_eq!((drawn.width, drawn.height), (240, 320));
+    assert!(drawn.pixels[0] > file.pixels[0] + 20, "in its own light");
+
+    settle(&events);
+    server.stop();
+    assert_eq!(full(&jpeg), Some(drawn), "kept");
+    assert_eq!(library.full_size(third, &jpeg).expect_err("offline").kind(), ErrorKind::Offline);
+    library.delete_permanently(&[key]).expect("delete");
+    assert!(library.full_size(key, &jpeg).is_err());
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! Editing photos: their turn, crop, light and colour. Elea only. An edit is settings that are queued like any other
 //! change; until the server has drawn it, the photo is drawn here.
 
+mod full;
 mod looks;
 mod styling;
 
@@ -25,6 +26,7 @@ use crate::model::{ImageSize, Rendition};
 use crate::store::PhotoSource;
 pub use crate::store::{EditStatus, EditSummary};
 use crate::{Backend, Error, Library, MAX_COMMAND_ASSETS, Result, elea_id, lock};
+pub use full::FullSize;
 pub use styling::{Stylable, Styled, Styling};
 
 /// What a change of edits did.
@@ -218,7 +220,7 @@ impl Library {
         let photo = self.photo_source(key)?;
         let unedited = match photo.edits.picture() {
             Picture::File => false,
-            Picture::Drawn => photo.is_rendered,
+            Picture::Drawn => photo.rendering.is_some(),
             Picture::Turned(_) | Picture::Made(_) => true,
         };
         let map = photo.edits.in_file();
@@ -313,7 +315,7 @@ impl Library {
         size: ImageSize,
     ) -> Result<Image> {
         // The server may have an edit by now that is not known here. Its picture must not pass for the file's.
-        let drawn = || self.rendition(source, &photo.id, of, photo.drawn_version, !photo.is_rendered);
+        let drawn = || self.rendition(source, &photo.id, of, photo.drawn_version, photo.rendering.is_none());
         let image = match picture {
             Picture::Drawn => drawn()?,
             Picture::Turned(quarters) => draw::turned(drawn()?, *quarters)?,

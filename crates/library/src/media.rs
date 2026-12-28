@@ -23,6 +23,8 @@ pub(crate) enum MediaKind {
     SeenPreview,
     /// A file as it was uploaded.
     Original,
+    /// A photo in full size, in what this computer can read, named by the asset. The version tells which file it is of.
+    Full,
     Face,
     /// A user's profile picture.
     Picture,
@@ -31,20 +33,28 @@ pub(crate) enum MediaKind {
 }
 
 impl MediaKind {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Thumbnail,
         Self::Preview,
         Self::SeenThumbnail,
         Self::SeenPreview,
         Self::Original,
+        Self::Full,
         Self::Face,
         Self::Picture,
         Self::Look,
     ];
 
     /// Those that show what is in the library or in an album.
-    pub const OF_ASSETS: [Self; 6] =
-        [Self::Thumbnail, Self::Preview, Self::SeenThumbnail, Self::SeenPreview, Self::Original, Self::Face];
+    pub const OF_ASSETS: [Self; 7] = [
+        Self::Thumbnail,
+        Self::Preview,
+        Self::SeenThumbnail,
+        Self::SeenPreview,
+        Self::Original,
+        Self::Full,
+        Self::Face,
+    ];
 
     fn directory(self) -> &'static str {
         match self {
@@ -53,6 +63,7 @@ impl MediaKind {
             Self::SeenThumbnail => "album-thumbnails",
             Self::SeenPreview => "album-previews",
             Self::Original => "originals",
+            Self::Full => "full",
             Self::Face => "faces",
             Self::Picture => "pictures",
             Self::Look => "looks",
