@@ -125,7 +125,7 @@ public:
 
     void show(const std::shared_ptr<const DevelopedPhoto> &photo, const QRectF &rect, bool uncoloured)
     {
-        const QImage &image = uncoloured ? photo->photo : photo->drawn;
+        const QImage &image = uncoloured ? photo->healed : photo->drawn;
         if (image.isNull()) {
             m_image.reset();
             develop(*photo, rect, photo != m_shown);
@@ -175,7 +175,7 @@ private:
                 texture->setFiltering(QSGTexture::Nearest);
                 m_brought[picture] = image.cacheKey();
             };
-            // The photo is the same until another one is opened, whatever wraps it.
+            // The photo is often the same, whatever wraps it.
             if (!m_shown || !material->textures[Photo] || m_shown->photo.constBits() != photo.photo.constBits())
                 bring(Photo, photo.photo);
             bring(Tables, photo.tables);

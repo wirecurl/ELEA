@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use elea_library::masks::MaskName;
 use elea_library::{
-    AlbumCriteria, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, SearchFilters, Tilt,
+    AlbumCriteria, Amounts, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, SearchFilters, Tilt,
 };
 
 use criteria::{criteria_are_set, new_criteria};
@@ -2114,10 +2114,14 @@ mod ffi {
         fn height(self: &Darkroom) -> u32;
         /// Whether it shows the spots that go with this light and colour.
         fn has_spots_of(self: &Darkroom, light: &Light) -> bool;
-        /// The same photo with those, which takes a moment.
-        fn retouched(self: &Darkroom, light: &Light) -> Box<Darkroom>;
+        /// Whether it also shows what is done there about noise and sharpness.
+        fn is_as(self: &Darkroom, light: &Light) -> bool;
+        /// The same photo with all of that, which takes a moment.
+        fn redone(self: &Darkroom, light: &Light) -> Box<Darkroom>;
         /// RGBA with 8 bits per channel and no padding between rows.
         fn pixels(self: &Darkroom) -> &[u8];
+        /// The same with the spots alone.
+        fn healed(self: &Darkroom) -> &[u8];
         /// What is where in the photo, for evening out its light. The first call takes a while.
         fn light_map(self: &Darkroom) -> Texels;
         /// The same for its texture, its clarity and its haze.
@@ -3896,12 +3900,20 @@ impl Darkroom {
         self.0.spots() == light.spots
     }
 
-    fn retouched(&self, light: &Light) -> Box<Darkroom> {
-        Box::new(Darkroom(self.0.retouched(&light.spots)))
+    fn is_as(&self, light: &Light) -> bool {
+        self.has_spots_of(light) && self.0.amounts() == Amounts::from(&light.adjustments)
+    }
+
+    fn redone(&self, light: &Light) -> Box<Darkroom> {
+        Box::new(Darkroom(self.0.redone(&light.spots, Amounts::from(&light.adjustments))))
     }
 
     fn pixels(&self) -> &[u8] {
         &self.0.picture().pixels
+    }
+
+    fn healed(&self) -> &[u8] {
+        &self.0.healed().pixels
     }
 
     fn light_map(&self) -> ffi::Texels {

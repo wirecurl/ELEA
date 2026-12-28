@@ -182,6 +182,17 @@ impl TestServer {
         asset
     }
 
+    /// Uploads a photo of 320 by 240 pixels with a dark and a bright half and noise on both, as
+    /// [`upload_quarters`](Self::upload_quarters).
+    pub fn upload_noise(&self, user: &User) -> Uuid {
+        let noise = |x: u32, y: u32| u8::try_from((x * 7919 + y * 104_729).wrapping_mul(0x9E37_79B1) >> 28);
+        let light = |x, y| if x < 160 { 90 } else { 140 } + 2 * noise(x, y).expect("four bits");
+        let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb([light(x, y); 3]));
+        let asset = self.upload_file(user, encoded(&image), "photo", "NOISE.jpg", "image/jpeg", None);
+        self.wait_for_picture(user, asset);
+        asset
+    }
+
     /// Waits until the server tells of the thumbnail it made. One fetched before that counts as older and is fetched
     /// again, which fails without the server.
     pub fn wait_for_picture(&self, user: &User, id: Uuid) {

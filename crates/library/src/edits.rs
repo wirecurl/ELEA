@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use elea_color::{Coverage, Cube, Lut, MaskLayer, Needs, Space};
+use elea_detail::{Amounts, Detail};
 use elea_editing::draw::Recipe;
+use elea_editing::refine::refine;
 use elea_editing::{
     CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded,
     draw, retouch, versions,
@@ -154,9 +156,13 @@ impl Library {
     /// The picture to edit a photo on. Blocks; call it from a worker thread.
     pub fn darkroom(&self, key: i64) -> Result<Darkroom> {
         let photo = self.photo_source(key)?;
-        let room = Darkroom::new(self.file_picture(Source::Anywhere, &photo, ImageSize::Full)?);
-        let spots = photo.edits.shown.as_ref().map(Settings::spots).unwrap_or_default();
-        Ok(if spots.is_empty() { room } else { room.retouched(&spots) })
+        let picture = self.file_picture(Source::Anywhere, &photo, ImageSize::Full)?;
+        let scale = scale(&picture, &photo);
+        let room = Darkroom::scaled(picture, scale);
+        Ok(match &photo.edits.shown {
+            Some(edit) => room.redone(&edit.spots(), Amounts::from(&edit.adjustments())),
+            None => room,
+        })
     }
 
     /// The first of some photos that can be edited without the server, as far as pictures go.
@@ -316,6 +322,9 @@ impl Library {
                 let mut file = self.file_picture(source, photo, of)?;
                 retouch(&mut file, &settings.spots());
                 let adjustments = settings.adjustments();
+                if let Some(detail) = Detail::new(&Amounts::from(&adjustments), scale(&file, photo)) {
+                    refine(&mut file, &detail);
+                }
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
                 let is_local = !Needs::of(&adjustments, &settings.masks()).nothing();
                 if is_local {
@@ -496,6 +505,11 @@ impl Library {
     ) -> Result<Edited> {
         self.keep_decision(|| edited(&self.inner.store.enqueue_edits(keys, MAX_COMMAND_ASSETS, next)?))
     }
+}
+
+/// How many times as large as the file of its photo a picture of all of it is.
+fn scale(picture: &Image, photo: &PhotoSource) -> f64 {
+    photo.edits.file.map_or(1.0, |(width, _)| f64::from(picture.width) / f64::from(width))
 }
 
 fn edited(undo: &[EditUndo]) -> Result<Edited> {

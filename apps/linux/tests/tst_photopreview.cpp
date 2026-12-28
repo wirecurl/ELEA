@@ -368,6 +368,21 @@ private slots:
         QVERIFY(item->setProperty("uncoloured", false));
         compare(rendered(), bright);
 
+        // What is done about noise goes with light and colour.
+        const auto denoise = [&](double noise) {
+            editor.change([noise](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Noise, 0, noise); });
+        };
+        denoise(80);
+        QTRY_VERIFY(editor.darkroom()->photo()->photo != retouched);
+        QCOMPARE(editor.darkroom()->photo()->healed, retouched);
+        QVERIFY(rendered() != bright);
+        QVERIFY(item->setProperty("uncoloured", true));
+        compare(rendered(), retouched);
+        QVERIFY(item->setProperty("uncoloured", false));
+        denoise(0);
+        QTRY_COMPARE(editor.darkroom()->photo()->photo, retouched);
+        compare(rendered(), bright);
+
         // The other way round.
         editor.setSpotless(true);
         QTRY_COMPARE(editor.darkroom()->photo()->photo, plain);

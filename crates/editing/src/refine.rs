@@ -6,6 +6,8 @@ use elea_color::shared;
 use elea_detail::Detail;
 use elea_retouch::Area;
 
+use crate::raster::Image;
+
 /// The most pixels across and down that a core draws at a time, for which it holds some 16 MB.
 const TILE: u32 = 384;
 
@@ -54,6 +56,14 @@ pub fn draw(detail: &Detail, pixels: &[u8], part: Area, size: (u32, u32)) -> Opt
         }
     });
     Some(drawn.into_inner().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// Gives all of a picture what `detail` says. One without all its pixels stays as it is.
+pub fn refine(picture: &mut Image, detail: &Detail) {
+    let size = (picture.width, picture.height);
+    if let Some(pixels) = draw(detail, &picture.pixels, Area::whole(size), size) {
+        picture.pixels = pixels;
+    }
 }
 
 /// A side in as few pieces of about the same length as [`TILE`] allows.

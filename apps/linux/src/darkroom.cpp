@@ -28,13 +28,14 @@ QImage toImage(elea::bridge::Texels texels)
             QImage::Format_RGBA32FPx4_Premultiplied, drop<Values>, values};
 }
 
-QImage picture(const std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> &room)
+// Of what the room has of its photo.
+QImage picture(const std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> &room, rust::Slice<const uint8_t> pixels)
 {
     using Room = std::shared_ptr<const rust::Box<elea::bridge::Darkroom>>;
     const auto &darkroom = **room;
     const int width = int(darkroom.width());
-    return {darkroom.pixels().data(), width, int(darkroom.height()), width * qsizetype(4), QImage::Format_RGBX8888,
-            drop<Room>, new Room(room)};
+    return {pixels.data(), width, int(darkroom.height()), width * qsizetype(4), QImage::Format_RGBX8888, drop<Room>,
+            new Room(room)};
 }
 
 // The outlines of the areas under the bars of the three channels.
@@ -154,15 +155,16 @@ void Darkroom::develop(bool fine)
     library->workers().start([bridge, library, self, room = m_room, light = m_light, fine, drawing = m_drawing,
                               known = m_photo, generation = m_generation] {
         auto shown = room;
-        if (!(*room)->has_spots_of(**light))
-            shown = std::make_shared<const rust::Box<elea::bridge::Darkroom>>((*room)->retouched(**light));
+        if (!(*room)->is_as(**light))
+            shown = std::make_shared<const rust::Box<elea::bridge::Darkroom>>((*room)->redone(**light));
         auto photo = std::make_shared<DevelopedPhoto>();
         photo->development =
             std::make_shared<const rust::Box<elea::bridge::Development>>(bridge->develop(**shown, **light, fine));
         const auto &development = *photo->development;
         photo->complete = development->is_complete();
         photo->histogram = areas((*shown)->histogram(*development));
-        photo->photo = picture(shown);
+        photo->photo = picture(shown, (*shown)->pixels());
+        photo->healed = picture(shown, (*shown)->healed());
         if (drawing) {
             photo->drawn = toQImage((*shown)->drawn(*development));
         } else {
@@ -170,7 +172,7 @@ void Darkroom::develop(bool fine)
             photo->tableSize = int(development->table_size());
             photo->evenLight = development->even_light();
             photo->exposure = development->exposure();
-            // The maps are the same for as long as the spots are.
+            // The maps are the same for as long as the photo is.
             if (known && shown == room) {
                 photo->lightMap = known->lightMap;
                 photo->areas = known->areas;
@@ -204,12 +206,12 @@ void Darkroom::develop(bool fine)
         }
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
-            library, [self, shown, photo, generation] {
+            library, [self, shown, photo, generation, retouched = !(*room)->has_spots_of(**light)] {
                 if (!self || self->m_generation != generation)
                     return;
                 self->m_busy = false;
                 self->m_photo = photo;
-                const bool retouched = std::exchange(self->m_room, shown) != shown;
+                self->m_room = shown;
                 emit self->developed();
                 if (retouched)
                     emit self->retouched();

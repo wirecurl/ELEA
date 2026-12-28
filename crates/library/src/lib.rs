@@ -56,6 +56,7 @@ pub use edits::{EditStatus, EditSummary, Edited, Originals, Stylable, Styled, St
 pub use elea::browser::BrowserPages;
 pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
 pub use elea_color::{Coverage, GrainPattern, Lut, MaskLayer};
+pub use elea_detail::Amounts;
 pub use elea_editing::{
     Channel, ColorPart, Darkroom, Development, Editor, EditorState, Finish, Fitting, FittingProblem, Grip, Ground,
     Image, Levelling, MaskPart, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, SpotAnswer, SpotNotice,

@@ -2176,6 +2176,37 @@ fn spots_show_offline_as_the_server_draws_them() {
     assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
 }
 
+#[test]
+fn noise_and_sharpness_show_offline_as_the_server_draws_them() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_noise(&anna);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    library.editor(key).expect("the editor");
+    let before = library.image(key, ImageSize::Full).expect("the photo").image;
+    settle(&events);
+    server.stop();
+
+    let mut editor = library.editor(key).expect("offline as well");
+    editor.set_amount(Setting::Noise, 80.0);
+    editor.set_amount(Setting::Sharpness, 60.0);
+    library.save_edit(key, &editor).expect("save");
+    let here = library.image(key, ImageSize::Full).expect("the photo").image;
+    let room = library.darkroom(key).expect("the picture to edit");
+    assert_eq!((room.file(), room.healed(), room.picture()), (&before, &before, &here));
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let there = library.image(key, ImageSize::Full).expect("the photo").image;
+    // Of the numbers of all pixels.
+    let apart = |one: &crate::Image, other: &crate::Image| {
+        one.pixels.iter().zip(&other.pixels).map(|(one, other)| u64::from(one.abs_diff(*other))).sum::<u64>()
+    };
+    let (change, off) = (apart(&before, &there), apart(&here, &there));
+    assert!(change > 320 * 240 * 4 && off < change / 4, "{change} {off}");
+}
+
 /// A look that swaps red and blue.
 const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
 

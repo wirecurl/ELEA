@@ -1223,6 +1223,7 @@ dependencies = [
  "base64ct",
  "elea-code-text",
  "elea-color",
+ "elea-detail",
  "elea-editing",
  "elea-immich",
  "elea-protocol",
