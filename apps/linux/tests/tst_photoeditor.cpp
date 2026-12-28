@@ -1609,6 +1609,8 @@ private slots:
             settings.drag(-1, 0, 1500, 0);
         });
         QVERIFY(closeUp()->shown().left() >= 1500);
+        // A worker looks for the busiest place of that, which moves it once more.
+        QTRY_COMPARE(middle(), QPointF(2250, 1000));
 
         // One on the magnifier shows the photo as before, which is said below it: nothing lies over its picture.
         const QQuickItem *note = part("originalNote");
