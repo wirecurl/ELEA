@@ -61,15 +61,14 @@ into `.cache/test-texts`, beside `letter.jpg` a `letter.txt` with the words in i
 
 ## Running with Docker
 
-The image holds the server, `elea-ml` with ONNX Runtime, the web app and the media tools, for `linux/amd64` and
-`linux/arm64`. Build it with `mise run docker:build` (this machine's platform, tagged `elea:dev`) or
-`mise run docker:build-all` (both; the foreign platform's runtime stages need QEMU registered with binfmt_misc).
+`ghcr.io/wirecurl/elea` holds the server, `elea-ml` with ONNX Runtime, the web app and the media tools, for
+`linux/amd64` and `linux/arm64`. `0.1.0` is that release, `0.1` the newest one of 0.1 and `latest` the newest of all.
 
 ```yaml
 # compose.yml
 services:
   elea:
-    image: elea:dev
+    image: ghcr.io/wirecurl/elea:0.1.0
     restart: unless-stopped
     ports:
       - "127.0.0.1:8470:8470"
@@ -85,6 +84,8 @@ volumes:
   derived:
 ```
 
+- To update, raise the version in the file, then `docker compose pull` and `docker compose up -d`. A newer Elea brings
+  the database up to date as it starts, and an older one does not open it any more.
 - `/data` holds the originals, the database and its snapshots: back it up as described in
   [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes, map tiles and the models and can
   be deleted.
@@ -98,6 +99,8 @@ volumes:
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
 - `TZ` sets the time zone the nightly jobs follow (`ELEA_NIGHTLY_AT`). The image holds the time zone database; without
   `TZ` it runs in UTC. The log line `nightly jobs` at start-up names the zone in use.
+- To build the image instead: `mise run docker:build` for this machine's platform, tagged `elea:dev`, or
+  `mise run docker:build-all` for both; the foreign platform's runtime stages need QEMU registered with binfmt_misc.
 
 ## Configuration
 
@@ -137,6 +140,7 @@ Tailscale Serve (`tailscale serve`), Caddy and nginx all need it:
 - **nginx** sends it with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
 - **In Docker**, a request to a published port reaches the server from the gateway of the container's network, not
   from `127.0.0.1`; `docker network inspect <network>` names it as `Gateway`. Trust that address.
+  From a proxy in a container of its own it comes from that container; trust the network they share.
 
 ## The first admin
 

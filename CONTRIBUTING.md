@@ -109,3 +109,10 @@ These rules hold for every interface.
 - No mention of AI tooling anywhere: not in the message, not as author or co-author, no generated-with footers.
   The same holds for pull requests, issues, code and docs.
 - Commit as the repository's configured git user. Commit or push only when asked.
+
+## Releases
+
+- The version of `crates/server` is that of the server and its image. Raise it in a commit of its own; semantic
+  versioning, where before 1.0 a minor version may break what an earlier one did.
+- Once CI is green for a commit on `main`, tag it `v<version>` and push the tag. `release.yml` then publishes
+  `ghcr.io/wirecurl/elea`. A published version is never tagged anew.

@@ -1,6 +1,8 @@
 *
 !Cargo.toml
 !Cargo.lock
+!LICENSES/
+!NOTICE
 !crates/
 !apps/web/
 !apps/linux/fonts/

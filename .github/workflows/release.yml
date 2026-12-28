@@ -1,0 +1,69 @@
+# A tag such as v0.2.0 publishes the image of the server for both architectures, once each has started here.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/wirecurl/elea
+
+jobs:
+  image:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - name: Take the version from the tag
+        id: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          server=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/server/Cargo.toml)
+          [ "$version" = "$server" ] || { echo "the tag says $version, crates/server $server" >&2; exit 1; }
+          echo "full=$version" >> "$GITHUB_OUTPUT"
+          echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+      # Runs the arm64 image for the smoke test; the build itself cross-compiles.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build for amd64
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: elea:amd64
+          cache-from: type=gha,scope=image-amd64
+      - run: scripts/smoke-image.sh elea:amd64 amd64
+      - name: Build for arm64
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          tags: elea:arm64
+          cache-from: type=gha,scope=image-arm64
+      - run: scripts/smoke-image.sh elea:arm64 arm64
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Both are in the builder by now.
+      - name: Publish both as one image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.full }}
+            ${{ env.IMAGE }}:${{ steps.version.outputs.minor }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.full }}
+            org.opencontainers.image.revision=${{ github.sha }}

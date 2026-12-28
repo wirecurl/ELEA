@@ -153,8 +153,8 @@ docker compose start elea
 docker compose exec elea elea-server verify
 ```
 
-`docker compose run` gives the restore the service's volumes and environment, `ELEA_SECRET_KEY_FILE` included. Plain
-`docker run --rm -v elea_data:/data elea:dev restore …` works as well when nothing else is configured.
+`docker compose run` gives the restore the service's volumes and environment, `ELEA_SECRET_KEY_FILE` included. When
+nothing else is configured, `docker run --rm -v elea_data:/data ghcr.io/wirecurl/elea:0.1.0 restore …` works as well.
 
 ## Taking a library along
 
