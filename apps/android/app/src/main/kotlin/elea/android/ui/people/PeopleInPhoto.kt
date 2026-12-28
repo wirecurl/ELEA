@@ -51,6 +51,8 @@ internal class SortedFaces(
 
     /** Whom an edit cut away. They are in the photo all the same; nobody can say any more who the others were. */
     val away = faces.filter { it.seen.place == null && it.name != null }
+
+    val isEmpty get() = seen.isEmpty() && away.isEmpty()
 }
 
 /** What the list of the people in a photo has done on the photo itself. */
@@ -73,26 +75,29 @@ internal fun PeopleInPhoto(
     edits: PeopleEdits,
     onPhoto: OnPhoto?,
 ) {
-    val faces by remember(library, asset.key) { library.faces(asset.key) }.collectAsStateWithLifecycle(emptyList())
+    val faces by remember(library, asset.key) { library.faces(asset.key) }.collectAsStateWithLifecycle(null)
     var showsAll by rememberSaveable(asset.key) { mutableStateOf(false) }
-    val sorted = SortedFaces(photoFaces(faces, known, edits.denied))
+    val sorted = SortedFaces(photoFaces(faces.orEmpty(), known, edits.denied))
     val shown = if (showsAll) sorted.unknown else sorted.unknown.take(UNKNOWN_SHOWN)
-    val rows = sorted.known + shown + sorted.away
     val frame = onPhoto?.frame
-    if (rows.isEmpty() && frame == null) return
+    if (sorted.isEmpty && frame == null) return
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.people),
-                Modifier.weight(1f).padding(bottom = 4.dp).semantics { heading() },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.people),
+                    Modifier.padding(bottom = 4.dp).semantics { heading() },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                // Not before the store has told who is there.
+                if (faces != null && sorted.isEmpty) Text(stringResource(R.string.info_people_none))
+            }
             if (frame != null) {
                 IconAction(R.drawable.lucide_plus, stringResource(R.string.face_add)) { frame(null) }
             }
         }
-        rows.forEach { key(it.seen.id) { FaceRow(it, asset.isShared, edits, onPhoto) } }
+        (sorted.known + shown + sorted.away).forEach { key(it.seen.id) { FaceRow(it, asset.isShared, edits, onPhoto) } }
         val more = sorted.unknown.size - shown.size
         if (more > 0) {
             TextButton({ showsAll = true }) { Text(rememberLabels().count(R.plurals.faces_more, more)) }

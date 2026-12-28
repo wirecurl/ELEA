@@ -85,6 +85,7 @@
     <string name="face_frame_moved">Rahmen verschoben</string>
     <string name="face_frame_remove">Rahmen entfernen</string>
     <string name="face_frame_removed">Rahmen entfernt</string>
+    <string name="info_people_none">Noch niemand</string>
     <string name="face_add">Person hinzufügen</string>
     <string name="face_added">Zum Foto hinzugefügt</string>
     <string name="face_editor">Rahmen um das Gesicht</string>

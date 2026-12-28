@@ -127,6 +127,16 @@ class NamesTest {
     }
 
     @Test
+    fun `nobody is there without faces or with only those an edit cut away before they had a name`() {
+        fun isEmpty(vararg faces: SeenFace) =
+            SortedFaces(photoFaces(faces.toList(), known = emptyList(), denied = emptySet())).isEmpty
+        assertTrue(isEmpty())
+        assertTrue(isEmpty(seen("a", isCutAway = true)))
+        assertFalse(isEmpty(seen("a", "Anna", isCutAway = true)))
+        assertFalse("somebody nobody knows is somebody", isEmpty(seen("a")))
+    }
+
+    @Test
     fun `a frame somebody drew is known by the server or this phone`() {
         val faces = listOf(seen("a"), seen("b"), seen("c", isDrawnHere = true))
         val known = listOf(GuessedFace("a", drawn = true), GuessedFace("b"))

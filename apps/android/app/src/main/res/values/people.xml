@@ -85,6 +85,7 @@
     <string name="face_frame_moved">Frame moved</string>
     <string name="face_frame_remove">Remove frame</string>
     <string name="face_frame_removed">Frame removed</string>
+    <string name="info_people_none">Nobody yet</string>
     <string name="face_add">Add a person</string>
     <string name="face_added">Added to the photo</string>
     <string name="face_editor">Frame around the face</string>
