@@ -28,6 +28,8 @@ const asset = (id: string, change: Partial<DuplicateAsset> = {}): DuplicateAsset
   place: null,
   caption: null,
   favourite: false,
+  rating: null,
+  keywords: [],
   albumCount: 0,
   livePhoto: false,
   stackId: null,
@@ -148,6 +150,17 @@ describe('facts', () => {
     expect(location([asset('a', at(47.5)), asset('b', at(47.5))])?.differs).toBe(false)
   })
 
+  it('tells stars and keywords as soon as one of them has some', () => {
+    const of = (...assets: DuplicateAsset[]) => byKey(facts(assets, 'morePixels', context))
+    const starred = asset('a', { rating: 4, keywords: ['Lake', 'Zoo'] })
+
+    const rows = of(starred, asset('b'))
+    expect(rows.get('rating')).toMatchObject({ values: [m.rating_stars({ count: 4 }), undefined], differs: true })
+    expect(rows.get('keywords')).toMatchObject({ values: ['Lake and Zoo', undefined], differs: true })
+    expect(of(starred, { ...starred, id: 'b' }).get('keywords')?.differs).toBe(false)
+    expect([...of(asset('a'), asset('b')).keys()].filter((key) => key === 'rating' || key === 'keywords')).toEqual([])
+  })
+
   it('tells the length and codec of videos only', () => {
     const rows = byKey(
       facts(
@@ -199,6 +212,19 @@ describe('standouts', () => {
     expect(result.get('a')?.[0]).toEqual({ key: 'pixels', label: m.duplicates_standout_pixels({ factor: '6.4' }) })
     expect(keys(result, 'a')).toEqual(['pixels', 'location'])
     expect(keys(result, 'b')).toEqual(['caption', 'favourite', 'albums', 'live'])
+  })
+
+  it('names stars that others have fewer of, and keywords others have none of', () => {
+    const result = standouts([
+      asset('a', { rating: 5, keywords: ['Zoo'] }),
+      asset('b', { rating: 2, keywords: ['Lake'] }),
+      asset('c'),
+    ])
+
+    expect(result.get('a')?.map(({ label }) => label)).toEqual([m.rating_stars({ count: 5 }), m.keywords()])
+    expect(keys(result, 'b')).toEqual(['rating', 'keywords'])
+    expect(keys(result, 'c')).toEqual([])
+    expect(keys(standouts([asset('a', { rating: 3 }), asset('b', { rating: 3 })]), 'a')).toEqual([])
   })
 
   it('names more pixels only for a clear lead over every other asset', () => {

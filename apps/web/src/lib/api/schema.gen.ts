@@ -4334,6 +4334,8 @@ export interface components {
             height?: number | null;
             /** Format: uuid */
             id: string;
+            /** @description Sorted, each as the asset got it first. */
+            keywords: string[];
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
@@ -4348,6 +4350,11 @@ export interface components {
             /** @description The media type of its primary file. */
             mimeType?: string | null;
             place?: components["schemas"]["Place"] | null;
+            /**
+             * Format: int32
+             * @description 1 to 5 stars; `null` without any.
+             */
+            rating?: number | null;
             /** @description It has a camera RAW. */
             raw: boolean;
             shown: components["schemas"]["ShownFile"];

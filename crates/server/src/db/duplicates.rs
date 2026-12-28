@@ -652,6 +652,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
     let shown_first = super::assets::SHOWN_FIRST;
     let place = super::assets::place_columns!();
     let live_photo = super::assets::LIVE_PHOTO;
+    let labels = super::labels::label_columns!();
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, p.width, p.height, p.duration_ms, a.captured_local, \
            a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, \
@@ -662,7 +663,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
            u.id, u.name, p.original_filename, a.stack_id, \
            {live_photo}, \
            s.id, s.mime_type, s.width, s.height, {place}, a.latitude, a.longitude, a.altitude, \
-           a.location_fixed, EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id) \
+           a.location_fixed, EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id), {labels} \
          FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
          JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \
          {seen} JOIN users u ON u.id = a.contributor_id \
@@ -677,6 +678,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
             let capture = super::assets::capture(row, 7)?;
             let moment = moment(row, 7)?;
             let read = Read::of(row.get::<_, Option<String>>(16)?.as_deref());
+            let (rating, keywords) = super::labels::labels(row, 42)?;
             Ok(Member {
                 asset: DuplicateAsset {
                     id: uuid(row, 0)?,
@@ -701,6 +703,8 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
                     edited: row.get(41)?,
                     caption: row.get(11)?,
                     favourite: row.get(12)?,
+                    rating,
+                    keywords,
                     album_count: row.get(19)?,
                     live_photo: row.get(24)?,
                     stack_id: super::assets::optional_uuid(row, 23)?,

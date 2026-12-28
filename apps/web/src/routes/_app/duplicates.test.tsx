@@ -37,6 +37,8 @@ const asset = (id: string, change: Partial<DuplicateAsset> = {}): DuplicateAsset
   place: null,
   caption: null,
   favourite: false,
+  rating: null,
+  keywords: [],
   albumCount: 0,
   livePhoto: false,
   stackId: null,

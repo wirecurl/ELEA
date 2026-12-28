@@ -21506,6 +21506,7 @@
           "metadataTags",
           "edited",
           "favourite",
+          "keywords",
           "albumCount",
           "livePhoto",
           "shown"
@@ -21603,6 +21604,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sorted, each as the asset got it first."
+          },
           "kind": {
             "$ref": "#/components/schemas/AssetKind"
           },
@@ -21648,6 +21656,15 @@
                 "type": "null"
               }
             ]
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 5 stars; `null` without any.",
+            "minimum": 0
           },
           "raw": {
             "type": "boolean",

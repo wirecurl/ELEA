@@ -156,6 +156,9 @@ pub(crate) mod tests {
         let album = Uuid::now_v7();
         command(&app, &anna, &json!({ "type": "createAlbum", "albumId": album, "name": "Trip" })).await;
         command(&app, &anna, &json!({ "type": "addToAlbum", "albumId": album, "assetIds": [small] })).await;
+        command(&app, &anna, &json!({ "type": "setRating", "assetIds": [small], "rating": 4 })).await;
+        let words = json!({ "type": "changeKeywords", "assetIds": [small], "add": ["Zoo", "am See"] });
+        command(&app, &anna, &words).await;
         let id = group(&app, "similar", &[small, large]).await;
         let resource = shown(&app, &anna, small).await["primaryResourceId"].clone();
 
@@ -193,6 +196,8 @@ pub(crate) mod tests {
                 "edited": false,
                 "caption": "Lake",
                 "favourite": true,
+                "rating": 4,
+                "keywords": ["am See", "Zoo"],
                 "albumCount": 1,
                 "livePhoto": false,
                 "stackId": null,
@@ -206,6 +211,7 @@ pub(crate) mod tests {
             (&json!(null), &json!(null), &json!(null), &json!(0), &json!(null)),
             "an empty metadata object tells nothing"
         );
+        assert_eq!((&large["rating"], &large["keywords"]), (&json!(null), &json!([])));
     }
 
     #[tokio::test]

@@ -3271,6 +3271,10 @@ pub struct DuplicateAsset {
     pub edited: bool,
     pub caption: Option<String>,
     pub favourite: bool,
+    /// 1 to 5 stars; `null` without any.
+    pub rating: Option<u8>,
+    /// Sorted, each as the asset got it first.
+    pub keywords: Vec<String>,
     /// How many of the user's albums hold it.
     pub album_count: u32,
     /// It is a Live Photo, with a motion video.

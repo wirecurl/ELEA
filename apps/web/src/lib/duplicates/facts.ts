@@ -5,6 +5,7 @@ import {
   formatCount,
   formatDateTime,
   formatDuration,
+  formatList,
   formatOffset,
   formatPlace,
   formatWallClock,
@@ -67,6 +68,8 @@ const coordinates = (asset: DuplicateAsset) =>
 /** Where it was taken: the place nearest to it, else the coordinates. */
 const locationName = (asset: DuplicateAsset) => (asset.place ? formatPlace(asset.place) : coordinates(asset))
 
+const ratingName = ({ rating }: DuplicateAsset) => (rating == null ? undefined : m.rating_stars({ count: rating }))
+
 const yesNo = (value: boolean) => (value ? m.duplicates_yes() : m.duplicates_no())
 
 export type FactKey =
@@ -88,6 +91,8 @@ export type FactKey =
   | 'contributor'
   | 'arrived'
   | 'favourite'
+  | 'rating'
+  | 'keywords'
   | 'caption'
   | 'albums'
   | 'livePhoto'
@@ -178,6 +183,8 @@ const FIELDS: readonly [FactKey, () => string, Describe][] = [
   ['contributor', m.duplicates_fact_contributor, (asset) => asset.contributor.name],
   ['arrived', m.duplicates_fact_arrived, (asset) => formatDateTime(asset.createdAt)],
   ['favourite', m.duplicates_fact_favourite, (asset) => yesNo(asset.favourite)],
+  ['rating', m.rating, ratingName],
+  ['keywords', m.keywords, (asset) => (asset.keywords.length > 0 ? formatList(asset.keywords) : undefined)],
   ['caption', m.duplicates_fact_caption, (asset) => asset.caption ?? undefined],
   ['albums', m.duplicates_fact_albums, (asset) => formatCount(asset.albumCount)],
   ['livePhoto', m.duplicates_fact_live_photo, (asset) => yesNo(asset.livePhoto)],
@@ -218,14 +225,25 @@ export function facts(assets: readonly DuplicateAsset[], keepReason: KeepReason,
 
 /** What sets an asset apart from the others of its group at a glance. */
 export interface Standout {
-  key: 'pixels' | 'format' | 'location' | 'captured' | 'camera' | 'caption' | 'favourite' | 'albums' | 'live'
+  key:
+    | 'pixels'
+    | 'format'
+    | 'location'
+    | 'captured'
+    | 'camera'
+    | 'caption'
+    | 'favourite'
+    | 'rating'
+    | 'keywords'
+    | 'albums'
+    | 'live'
   label: string
 }
 
 /**
  * Per asset, what it has that the others lack or have less of: more pixels by a noticeable factor, its format when
- * the formats differ, a location, a capture time from its file, camera data, a caption, the favourite, albums and the
- * motion of a Live Photo.
+ * the formats differ, a location, a capture time from its file, camera data, a caption, the favourite, stars, keywords,
+ * albums and the motion of a Live Photo.
  */
 export function standouts(assets: readonly DuplicateAsset[]): Map<string, Standout[]> {
   const result = new Map<string, Standout[]>()
@@ -251,6 +269,11 @@ export function standouts(assets: readonly DuplicateAsset[]): Map<string, Stando
     }
     if (lacking((other) => Boolean(other.caption))) found.push({ key: 'caption', label: m.duplicates_fact_caption() })
     if (lacking((other) => other.favourite)) found.push({ key: 'favourite', label: m.duplicates_favourite() })
+    const stars = ratingName(asset)
+    if (stars && lacking((other) => (other.rating ?? 0) >= (asset.rating ?? 0))) {
+      found.push({ key: 'rating', label: stars })
+    }
+    if (lacking((other) => other.keywords.length > 0)) found.push({ key: 'keywords', label: m.keywords() })
     if (lacking((other) => other.albumCount > 0)) {
       found.push({ key: 'albums', label: m.duplicates_albums({ count: asset.albumCount }) })
     }

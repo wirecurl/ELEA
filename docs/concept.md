@@ -384,7 +384,8 @@ without the user unless no information can be lost.
      up below, the place by name with its coordinates: those that differ stand out, the one the keep
      rule decided by marks the value it prefers. The fields share the height with the photos through
      a splitter and can be hidden; the split is kept. All of it comes from what the server already
-     stored (metadata, resources, albums the viewer sees); nothing is read from the files for it.
+     stored (metadata, stars, keywords, resources, albums the viewer sees); nothing is read from the
+     files for it.
      Keys choose, merge, dismiss and step to the next group, past the loaded page into the next. The
      list and the review share what was chosen for a group.
    - Suggestions compare assets within one library only, so one user's personal library is never
