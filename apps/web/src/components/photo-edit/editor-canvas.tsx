@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type Ref,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -17,7 +18,7 @@ import { uneditedPreviewUrl } from '@/lib/api/endpoints'
 import type { BrushStroke, Mask } from '@/lib/api/schema.gen'
 import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
-import { type Piece, sizeOf, type Source } from '@/lib/color/painter'
+import { inSrgb, type Piece, sizeOf, type Source } from '@/lib/color/painter'
 import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
 import type { Point } from '@/lib/projection'
 import type { PhotoFile } from '@/lib/readable'
@@ -79,6 +80,7 @@ export function EditorCanvas({
   comparing,
   photo,
   healed,
+  ground,
   lut,
   mask,
   spots,
@@ -102,6 +104,8 @@ export function EditorCanvas({
   photo: Source | undefined
   /** The same with nothing but its spots. */
   healed: Source | undefined
+  /** What both are drawn from, which the preview of the file shows already. */
+  ground: Source | undefined
   /** Light and colour, unless they are neutral. */
   lut: Lut | undefined
   /** The mask whose shape can be moved. */
@@ -146,7 +150,11 @@ export function EditorCanvas({
       transform: photoTransform(shown, size, scale),
     }
   /** What shows as it is, unless that is the file itself. */
-  const bare = comparing ? (cropping ? undefined : healed) : lut ? undefined : photo
+  const plain = comparing ? (cropping ? undefined : healed) : lut ? undefined : photo
+  const bare = useMemo(
+    () => (plain instanceof HTMLCanvasElement && plain !== ground ? inSrgb(plain) : undefined),
+    [plain, ground],
+  )
   const vignette = lut && !comparing ? draft?.adjustments.vignette : undefined
   const cut = draft && size && cropOf(draft, size)
   // It belongs to what the crop leaves, so there is none while that changes.
@@ -188,7 +196,7 @@ export function EditorCanvas({
               className={cn('absolute top-0 left-0 max-w-none origin-top-left', !frame && 'invisible')}
               style={place}
             />
-            {bare instanceof HTMLCanvasElement && place && <CanvasHost canvas={bare} hidden={false} style={place} />}
+            {bare && place && <CanvasHost canvas={bare} hidden={false} style={place} />}
             {photo && place && (lut || !cropping) && (
               <DevelopedPhoto
                 image={photo}

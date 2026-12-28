@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import type { RetouchSpot } from '@/lib/api/schema.gen'
 
+import { countAsWide, spaceOf } from '@/lib/color/source-space'
+
 import { requestChanges, requestSpots } from './requests'
 import { drawSpots, type Ground, withSpots } from './retouched'
 
@@ -68,6 +70,12 @@ it('goes on from the last picture, and draws the bare photo and its spots only w
     [bare.picture, 0, 2, 4, 4, 0, 2, 4, 4],
   ])
   expect(putImageData.mock.calls.map(([, left, top]) => [left, top])).toEqual([[1, 3]])
+})
+
+it('leaves a photo in its space', async () => {
+  const photos = [picture(), countAsWide(picture())]
+  const drawn = await Promise.all(photos.map((source) => withSpots(source, [spot(0.4)])))
+  expect(drawn.map(spaceOf)).toEqual(['srgb', 'display-p3'])
 })
 
 it('leaves a photo without spots as it is', async () => {

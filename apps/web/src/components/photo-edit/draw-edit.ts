@@ -1,13 +1,15 @@
 import { shownResource } from '@/components/viewer/resource'
-import { uneditedPreviewUrl, uneditedThumbnailUrl } from '@/lib/api/endpoints'
+import { uneditedPreviewUrl, uneditedThumbnailUrl, uneditedWidePreviewUrl } from '@/lib/api/endpoints'
 import type { Adjustments, Asset, PhotoEdit } from '@/lib/api/schema.gen'
 import { finish } from '@/lib/color/finish'
 import { type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
 import { cut, findMaps, painterFor, type Source } from '@/lib/color/painter'
+import { spaceOf } from '@/lib/color/source-space'
 import { withDetail } from '@/lib/detail/detailed'
 import { draftOf, isKnown, isPlain, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
 import { withSpots } from '@/lib/retouch/retouched'
+import { holdsWide, loadWidePreview } from '@/lib/wide-preview'
 
 /** The quality of the pictures the browser keeps; they are looked at for seconds. */
 const QUALITY = 0.92
@@ -54,16 +56,22 @@ export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): P
   )
   if (!loaded) return undefined
   const natural = { width: image.naturalWidth, height: image.naturalHeight }
-  const size = photoSize(shownResource(asset), natural)
-  const photo = await withSpots(image, edit.retouch)
+  const shown = shownResource(asset)
+  const size = photoSize(shown, natural)
+  const plain = isPlain(edit)
+  // The editor had it made. Only light and colour are drawn differently from it.
+  const wide =
+    shown && !small && !plain && holdsWide()
+      ? await loadWidePreview(uneditedWidePreviewUrl(asset.id, shown.id))
+      : undefined
+  const photo = await withSpots<Source>(wide ?? image, edit.retouch)
     // Neither is to be seen in a small picture.
     .then((healed) => (small ? healed : withDetail(healed, adjustments, size.width)))
     .catch(() => undefined)
   if (!photo) return undefined
-  const plain = isPlain(edit)
   const lut = plain
     ? undefined
-    : await requestLut(edit, small ? SMALL_LUT_SIZE : LUT_SIZE, natural, 'srgb', small ? 'previews' : 'rest')
+    : await requestLut(edit, small ? SMALL_LUT_SIZE : LUT_SIZE, natural, spaceOf(photo), small ? 'previews' : 'rest')
   if (!plain && !lut) return undefined
   if (lut) await findMaps(photo, lut)
   const crop = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))

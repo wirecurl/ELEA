@@ -4,6 +4,7 @@ import { withoutDetail } from '@/lib/adjustments'
 import { FAST_LUT_SIZE, type Lut, LUT_SIZE } from '@/lib/color/lut'
 import { type Lane, requestLut } from '@/lib/color/luts'
 import { findMaps, sizeOf, type Source } from '@/lib/color/painter'
+import { spaceOf } from '@/lib/color/source-space'
 import type { Colours } from '@/lib/color/tables'
 
 /** How long nothing may move until the table is made as finely as on the server. */
@@ -22,7 +23,7 @@ interface Made {
 }
 
 const make = ({ settings, picture }: Wanted, size: number, lane: Lane) =>
-  requestLut(JSON.parse(settings), size, sizeOf(picture), 'srgb', lane)
+  requestLut(JSON.parse(settings), size, sizeOf(picture), spaceOf(picture), lane)
 
 /**
  * The table of settings that change while the user looks on: a coarse one at once, a fine one as soon as they rest.

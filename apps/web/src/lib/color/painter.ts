@@ -39,7 +39,8 @@ import {
 } from './local'
 import { type Amounts, type Lut, type MaskLayers, SHAPER } from './lut'
 import { type MapKind, type PhotoMaps, requestMap } from './photo-maps'
-import { LUMINANCE } from './space'
+import { spaceOf } from './source-space'
+import { LUMINANCE, P3_TO_SRGB, type Space } from './space'
 import { halvings, warp } from './warp'
 
 /** A photo or a part of it, in any size. */
@@ -49,7 +50,7 @@ export interface Piece {
   area: CropArea
 }
 
-/** Draws a photo through the table of its settings into a canvas of its own. */
+/** Draws a photo through the table of its settings into a canvas of its own, which shows it in sRGB. */
 export interface Painter {
   canvas: HTMLCanvasElement
   /** Takes another piece of the photo, which shows once that is drawn. */
@@ -121,7 +122,11 @@ uniform vec2 ranges[${MAX_MASKS}];
 uniform vec4 added[${MAX_MASKS}];
 out vec4 result;
 
-const vec3 LUMINANCE = vec3(${LUMINANCE.srgb.join()});
+// The light each channel of the photo adds.
+uniform vec3 luminance;
+// Whether the photo and the tables are in Display P3, and how its light becomes that of sRGB.
+uniform bool isWide;
+const mat3 SHOWN = mat3(${[0, 1, 2].flatMap((column) => P3_TO_SRGB.map((row) => row[column])).join()});
 
 float shape(float channel, int row) {
   float place = channel * ${SHAPER}.0;
@@ -187,8 +192,8 @@ float detailed(inout vec3 light, float own, vec3 detail, ivec2 at) {
   float spared = 1.0 - float(${SPARED}) * close.y / 255.0;
   if (detail.z > 0.0) {
     float part = float(${CLEARED}) * detail.z * clamp(cell.z * area + cell.w, 0.0, 1.0);
-    float whole = dot(light, LUMINANCE);
-    vec4 cleared = clear(vec4(light, whole), vec4(haze.rgb, dot(haze.rgb, LUMINANCE)), part / (1.0 - part));
+    float whole = dot(light, luminance);
+    vec4 cleared = clear(vec4(light, whole), vec4(haze.rgb, dot(haze.rgb, luminance)), part / (1.0 - part));
     light = mix(light * cleared.a / (whole + 1e-6), cleared.rgb, float(${TINTED}));
   } else {
     light = mix(light, haze.rgb, float(${HAZED}) * -detail.z);
@@ -239,12 +244,12 @@ void main() {
   ivec2 at = ivec2(int(gl_FragCoord.x), textureSize(photo, 0).y - 1 - int(gl_FragCoord.y));
   vec3 pixel = texelFetch(photo, at, 0).rgb;
   vec3 light = decode(pixel);
-  float luminance = dot(light, LUMINANCE);
+  float whole = dot(light, luminance);
   vec4 here = amounts;
   float parts[${MAX_MASKS}];
   if (masks > 0) {
     vec2 cell = cellAt(brightness, at).xy;
-    float bright = clamp(cell.x * sqrt(luminance) + cell.y, 0.0, 1.0);
+    float bright = clamp(cell.x * sqrt(whole) + cell.y, 0.0, 1.0);
     vec4 plane;
     for (int index = 0; index < masks; index++) {
       if (index % ${PER_PLANE} == 0) plane = coveredAt(index / ${PER_PLANE}, at);
@@ -259,7 +264,7 @@ void main() {
   float more = 0.0;
   bool changes = even > 0.0 || here.xyz != vec3(0);
   if (changes) {
-    float own = log2(luminance + float(${BLACK})) - float(${MIDDLE});
+    float own = log2(whole + float(${BLACK})) - float(${MIDDLE});
     if (here.xyz != vec3(0)) more += detailed(light, own, here.xyz, at);
     if (even > 0.0) more += evened(own, here.w, at);
   }
@@ -272,6 +277,7 @@ void main() {
     ivec3 origin = ivec3(index % 2, 0, index / 2) * size;
     color += parts[index] * (through(maskTables, size, origin, index + 1, given) - plain);
   }
+  if (isWide) color = encode(clamp(SHOWN * decode(clamp(color, 0.0, 1.0)), 0.0, 1.0));
   result = vec4(color, 1.0);
 }`
 
@@ -332,6 +338,9 @@ function hardPainter(image: Source): Painter | undefined {
     'ranges',
     'added',
   ].map((name) => gl.getUniformLocation(program, name))
+  const space = spaceOf(image)
+  gl.uniform3fv(gl.getUniformLocation(program, 'luminance'), LUMINANCE[space])
+  gl.uniform1i(gl.getUniformLocation(program, 'isWide'), space === 'srgb' ? 0 : 1)
   let taken: Source = image
   let probe: ImageData | undefined
   let checked: string | undefined
@@ -340,7 +349,12 @@ function hardPainter(image: Source): Painter | undefined {
     for (const each of [card, canvas]) Object.assign(each, sizeOf(picture))
     gl.viewport(0, 0, card.width, card.height)
     gl.activeTexture(gl.TEXTURE0)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)
+    if (space === 'srgb') gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)
+    else {
+      // Given the canvas itself, the browser would turn its colours into sRGB.
+      const { width: across, height: down, data } = allOf(picture, space) ?? new ImageData(1, 1)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, across, down, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    }
     gl.uniform4f(wholePlace, whole.left, whole.top, whole.width, whole.height)
     taken = picture
     probe = undefined
@@ -466,9 +480,10 @@ export const isBlack = (data: Uint8ClampedArray, most = 0): boolean =>
   data.every((value, index) => index % 4 === 3 || value <= most)
 
 /** A photo in at most `pixels` pixels. */
-export function shrunk(image: Source, pixels: number): HTMLCanvasElement {
+export function shrunk(image: Source, pixels: number, space?: Space): HTMLCanvasElement {
   const { width, height } = sizeOf(image)
-  return scaled(image, { width, height }, Math.min(1, Math.sqrt(pixels / (width * height))))
+  const scale = Math.min(1, Math.sqrt(pixels / (width * height)))
+  return scaled(image, { width, height }, scale, { colorSpace: space })
 }
 
 export const sizeOf = (image: Source): Size =>
@@ -505,16 +520,23 @@ export function drawnIn(
   return canvas
 }
 
-/** A photo in just so many pixels. */
-export const pictureIn = (image: Source, size: Size): ImageData | undefined => pixelsOfCanvas(drawnIn(image, size))
+/** A photo in just so many pixels, as numbers of the space it is drawn in. */
+export function pictureIn(image: Source, size: Size): ImageData | undefined {
+  const settings = { colorSpace: spaceOf(image) }
+  return pixelsOfCanvas(drawnIn(image, size, settings), settings)
+}
 
-/** The same as pixels, to work on without the graphics card. */
-export const smallPicture = (image: Source, pixels: number): ImageData | undefined =>
-  pixelsOfCanvas(shrunk(image, pixels))
+/** A photo in at most `pixels` pixels to work on without the graphics card, as numbers of the space it is drawn in. */
+export const smallPicture = (image: Source, pixels: number, space = spaceOf(image)): ImageData | undefined =>
+  pixelsOfCanvas(shrunk(image, pixels, space), { colorSpace: space })
 
-/** What the maps are made of, which are of sRGB as the tables are. */
-const allOf = (source: Source) =>
-  source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source, { colorSpace: 'srgb' })
+/** All of a picture, as numbers of the space the photo is drawn in that it belongs to. */
+const allOf = (source: Source, space = spaceOf(source)) =>
+  source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source, { colorSpace: space })
+
+/** A picture to be shown as it is beside those that a painter draws, which are in sRGB. */
+export const inSrgb = (canvas: HTMLCanvasElement): HTMLCanvasElement =>
+  spaceOf(canvas) === 'srgb' ? canvas : drawnIn(canvas, canvas)
 
 const pixelsOfCanvas = (canvas: HTMLCanvasElement, settings?: ImageDataSettings) =>
   canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height, settings)
@@ -676,16 +698,17 @@ function lightOf(source: Source): LightMap | undefined {
 
 /** Draws a picture into a canvas, which takes the picture's size, as `change` leaves it. */
 function paint(canvas: HTMLCanvasElement, picture: ImageData, change: (drawn: ImageData) => void): void {
-  const drawn = new ImageData(new Uint8ClampedArray(picture.data), picture.width, picture.height)
+  const { width, height, colorSpace } = picture
+  const drawn = new ImageData(new Uint8ClampedArray(picture.data), width, height, { colorSpace })
   change(drawn)
-  canvas.width = picture.width
-  canvas.height = picture.height
+  canvas.width = width
+  canvas.height = height
   canvas.getContext('2d')?.putImageData(drawn, 0, 0)
 }
 
 function softPainter(image: Source): Painter | undefined {
   const shrink = ({ picture, area }: Piece) => {
-    const small = smallPicture(picture, SOFT_PIXELS)
+    const small = smallPicture(picture, SOFT_PIXELS, spaceOf(image))
     return small && { picture: small, whole: wholeAround(small, area) }
   }
   let taken = shrink(pieceOf(image))

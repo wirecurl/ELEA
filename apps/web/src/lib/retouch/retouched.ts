@@ -1,5 +1,6 @@
 import type { RetouchSpot } from '@/lib/api/schema.gen'
 import { drawnIn, sizeOf, type Source } from '@/lib/color/painter'
+import { alike } from '@/lib/color/source-space'
 import type { Rect, Size } from '@/lib/photo-edit'
 
 import { requestChanges, requestSpots } from './requests'
@@ -94,7 +95,7 @@ function groundOf(source: Source): Ground {
 
 /** The photo in a picture with its spots, if there are any. */
 export const withSpots = async <S extends Source>(source: S, spots: readonly RetouchSpot[] = NO_SPOTS) =>
-  spots.length > 0 ? (await retouched(source, spots)).picture : source
+  spots.length > 0 ? alike((await retouched(source, spots)).picture, source) : source
 
 function retouched(source: Source, spots: readonly RetouchSpot[]): Promise<Drawn> {
   const wanted = JSON.stringify(spots)

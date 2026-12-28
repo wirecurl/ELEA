@@ -8,7 +8,7 @@ const LOOK_MS = 250
 const TRIES = 12
 const wait = (tries: number) => Math.min(500 * 1.5 ** tries, 10_000)
 
-/** Whether the picture at `url` is there, which the server makes when it is first asked for. */
+/** Whether there is a picture at `url`, which the server makes when it is first asked for. */
 export const useMadePicture = (url: string | undefined) =>
   useQuery({
     queryKey: ['made-picture', url],
@@ -16,8 +16,8 @@ export const useMadePicture = (url: string | undefined) =>
       ? async ({ signal }) => {
           await new Promise((resolve) => setTimeout(resolve, LOOK_MS))
           signal.throwIfAborted()
-          await probe(url, signal)
-          return true
+          const { status } = await probe(url, signal)
+          return status !== 204
         }
       : skipToken,
     retry: (tries, error) => isApiError(error, 'not_ready') && tries < TRIES,

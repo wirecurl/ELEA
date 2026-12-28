@@ -3,13 +3,16 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { BrightnessRange } from '@/lib/api/schema.gen'
 
 import { type Lut, SHAPER } from './lut'
-import { painterFor } from './painter'
+import { findMap, inSrgb, mapsOf, painterFor, smallPicture } from './painter'
+import { alike, countAsWide, spaceOf } from './source-space'
 
 /** What the canvases of a test hold, each in one grey: a photo, and what the graphics card makes of it. */
 let photo = 0
 let card = 0
 let lost = false
 let read = 0
+/** What the graphics card was given, by the names of the calls. */
+let given: { name: string; values: unknown[] }[] = []
 
 const greys = new WeakMap<object, number>()
 
@@ -17,9 +20,10 @@ function flat(canvas: HTMLCanvasElement) {
   return {
     drawImage: (source: object) =>
       greys.set(canvas, source instanceof HTMLImageElement ? photo : (greys.get(source) ?? 0)),
-    getImageData: (_left: number, _top: number, width: number, height: number) => {
+    getImageData: (_left: number, _top: number, width: number, height: number, settings?: ImageDataSettings) => {
       read += 1
-      return new ImageData(new Uint8ClampedArray(width * height * 4).fill(greys.get(canvas) ?? 0), width, height)
+      const data = new Uint8ClampedArray(width * height * 4).fill(greys.get(canvas) ?? 0)
+      return Object.assign(new ImageData(data, width, height), { colorSpace: settings?.colorSpace ?? 'srgb' })
     },
     putImageData: ({ data }: ImageData) => greys.set(canvas, data[0]),
   }
@@ -34,6 +38,11 @@ function drawing(canvas: HTMLCanvasElement) {
     getExtension: () => null,
     isContextLost: () => lost,
     drawArrays: () => greys.set(canvas, card),
+    getUniformLocation: (_: unknown, name: string) => name,
+    TEXTURE_2D: 'flat',
+  }
+  for (const name of ['texImage2D', 'uniform1i', 'uniform3fv']) {
+    known[name] = (...values: unknown[]) => given.push({ name, values })
   }
   return new Proxy(known, { get: (all, name) => (typeof name === 'string' && name in all ? all[name] : () => ({})) })
 }
@@ -62,6 +71,7 @@ beforeEach(() => {
   card = 150
   lost = false
   read = 0
+  given = []
   const contexts = new WeakMap<object, unknown>()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, kind) {
     if (!contexts.has(this)) contexts.set(this, kind === '2d' ? flat(this) : drawing(this))
@@ -168,4 +178,80 @@ test('black of a piece that is none is a failure, too', () => {
   painter?.take({ picture, area: { left: 0, top: 0, width: 0.25, height: 0.25 } })
   card = 0
   expect(painter?.draw(plain(3))).toBe(false)
+})
+
+/** A photo of 40 x 30 pixels in Display P3. */
+function wide() {
+  const canvas = countAsWide(Object.assign(document.createElement('canvas'), { width: 40, height: 30 }))
+  greys.set(canvas, 150)
+  return canvas
+}
+const uniform = (name: string) => given.findLast(({ values }) => values[0] === name)?.values[1]
+const pictures = () => given.filter(({ name, values }) => name === 'texImage2D' && values[2] !== undefined)
+
+test('the graphics card gets a photo in sRGB as it is', () => {
+  const photograph = image()
+  painterFor(photograph, false)?.draw(plain(3))
+  expect(pictures()[0].values.at(-1)).toBe(photograph)
+  expect(uniform('isWide')).toBe(0)
+  expect(uniform('luminance')).toEqual([0.21263900587151036, 0.7151686787677559, 0.07219231536073371])
+})
+
+test('the graphics card gets the numbers of a photo in Display P3, and turns them into sRGB', () => {
+  const painter = painterFor(wide(), false)
+  expect(painter?.draw(plain(3))).toBe(true)
+  const sent = pictures()[0].values.at(-1)
+  expect(sent).toBeInstanceOf(Uint8ClampedArray)
+  expect(sent).toHaveLength(40 * 30 * 4)
+  expect(uniform('isWide')).toBe(1)
+  expect(uniform('luminance')).toEqual([0.22897456406974884, 0.6917385218365062, 0.079286914093745])
+
+  // Its pieces are numbers of the same space, though nobody said so of the canvas.
+  given = []
+  const picture = Object.assign(document.createElement('canvas'), { width: 10, height: 10 })
+  painter?.take({ picture, area: { left: 0, top: 0, width: 0.25, height: 0.25 } })
+  expect(pictures()[0].values.at(-1)).toHaveLength(400)
+})
+
+test('without the graphics card the browser turns what is drawn into sRGB', () => {
+  const put = vi.fn()
+  const original = globalThis.ImageData
+  vi.stubGlobal(
+    'ImageData',
+    class extends original {
+      constructor(data: Uint8ClampedArray<ArrayBuffer>, width: number, height: number, settings?: ImageDataSettings) {
+        super(data, width, height)
+        put(settings?.colorSpace)
+      }
+    },
+  )
+  const painter = painterFor(wide(), true)
+  put.mockClear()
+  painter?.draw(plain(3))
+  expect(put.mock.calls).toEqual([['display-p3']])
+  vi.unstubAllGlobals()
+})
+
+test('what is made of a photo is drawn from in its space', async () => {
+  const [photograph, narrow] = [wide(), document.createElement('canvas')]
+  const made = alike(document.createElement('canvas'), photograph)
+  expect([photograph, made, narrow, alike(document.createElement('canvas'), narrow)].map(spaceOf)).toEqual([
+    'display-p3',
+    'display-p3',
+    'srgb',
+    'srgb',
+  ])
+  expect(smallPicture(photograph, 100)?.colorSpace).toBe('display-p3')
+  expect(smallPicture(image(), 100)?.colorSpace).toBe('srgb')
+  await findMap(photograph, 'brightness')
+  expect(mapsOf(photograph).brightness?.cells.every(Number.isFinite)).toBe(true)
+})
+
+test('a picture that shows as it is becomes one in sRGB', () => {
+  const photograph = wide()
+  const shown = inSrgb(photograph)
+  expect(shown).not.toBe(photograph)
+  expect([shown.width, shown.height, spaceOf(shown), greys.get(shown)]).toEqual([40, 30, 'srgb', 150])
+  const narrow = document.createElement('canvas')
+  expect(inSrgb(narrow)).toBe(narrow)
 })

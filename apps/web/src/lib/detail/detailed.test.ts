@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { countAsWide, spaceOf } from '@/lib/color/source-space'
+
 import { drawDetailed, withDetail } from './detailed'
 import { requestDetail } from './requests'
 
@@ -54,6 +56,12 @@ it('fails when a part does', async () => {
   vi.mocked(requestDetail).mockRejectedValueOnce(new Error('gone'))
   const within = { left: 0, top: 0, width: 1000, height: 10 }
   await expect(drawDetailed(picture(1000, 10), within, amounts, 1)).rejects.toThrow('gone')
+})
+
+it('leaves a photo in its space', async () => {
+  const photos = [picture(10, 10), countAsWide(picture(10, 10))]
+  const drawn = await Promise.all(photos.map((source) => withDetail(source, { sharpness: { amount: 50 } }, 20)))
+  expect(drawn.map(spaceOf)).toEqual(['srgb', 'display-p3'])
 })
 
 it('leaves a photo without any of it as it is', async () => {

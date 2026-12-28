@@ -65,6 +65,9 @@ export function inverse(m: Matrix): Matrix {
   ]
 }
 
+/** Leads linear light of Display P3 to that of sRGB, where what is below 0 or above 1 cannot be shown. */
+export const P3_TO_SRGB = product(inverse(SRGB_TO_WORKING), P3_TO_WORKING)
+
 /** From linear light of 0 or more. */
 export const encode = (light: number): number =>
   light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055

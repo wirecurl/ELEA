@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest'
 import type { Adjustments } from '@/lib/api/schema.gen'
 
 import cases from '../../../../../crates/color/cases.json'
+import shown from '../../../../../crates/color/shown-cases.json'
 import type { Cube } from './cube'
 import { develop, type Develop } from './develop'
 import { BUILT_IN_LOOKS } from './looks'
 import { drawThrough, sample, shape } from './lut'
-import type { Rgb, Space } from './space'
+import { apply, clamp, decode, encode, P3_TO_SRGB, type Rgb, type Space } from './space'
 
 /** What the server's parser makes of the `.cube` files among the cases. */
 function cubeOf(text: string): Cube {
@@ -52,6 +53,12 @@ describe('the shared cases', () => {
     const drawn = new Set(cases.map(({ adjustments }) => (adjustments as Adjustments).look?.name))
     expect([...BUILT_IN_LOOKS.keys()].filter((name) => !drawn.has(name))).toEqual([])
   })
+})
+
+it.each(shown)('shows $displayP3 of Display P3 in sRGB like the server', ({ displayP3, srgb }) => {
+  const [red, green, blue] = displayP3.map(decode)
+  const light = apply(P3_TO_SRGB, [red, green, blue])
+  for (const [index, channel] of light.entries()) expect(encode(clamp(channel))).toBeCloseTo(srgb[index], 6)
 })
 
 describe('drawing through a table', () => {

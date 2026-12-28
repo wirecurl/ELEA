@@ -107,6 +107,7 @@ import { usePhotoEdits } from './use-photo-edits'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSpots } from './use-spots'
+import { useWidePreview } from './use-wide-preview'
 import { useWithSpots } from './use-with-spots'
 
 /** How many pixels of the photo the histogram counts. */
@@ -251,11 +252,13 @@ function Editor({
   // Where they are set it is only the spots that are left out.
   const isSpotless = comparing && part === 'retouch'
   const seen = isSpotless && draft ? { ...draft, retouch: NO_SPOTS } : draft
-  const healed = useWithSpots(image, seen?.retouch ?? NO_SPOTS)
+  // What is drawn from: the preview that is shown, or the same in more colours.
+  const ground = useWidePreview(assetId, ready && shownResource(ready.asset)?.id) ?? image
+  const healed = useWithSpots(ground, seen?.retouch ?? NO_SPOTS)
   const isReduced = image !== undefined && size !== undefined && image.naturalWidth < size.width
   const made = useLut(colours, useDetailed(healed, adjustments, size?.width, isReduced))
   const lut = made?.lut
-  const photo = made?.picture ?? image
+  const photo = made?.picture ?? ground
   const picture = useMemo(() => photo && smallPicture(photo, COUNTED_PIXELS), [photo])
   const source = usePreviewSource(image, size)
   const disabled = !draft
@@ -579,6 +582,7 @@ function Editor({
               comparing={comparing && !isSpotless}
               photo={photo}
               healed={healed}
+              ground={ground}
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
               lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
               mask={

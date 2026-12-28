@@ -8,7 +8,7 @@ import { toastError } from '@/lib/toast-error'
 import { useFollowing } from './use-following'
 
 interface Wanted {
-  image: HTMLImageElement
+  image: Source
   spots: readonly RetouchSpot[]
 }
 
@@ -18,9 +18,12 @@ const draw = ({ image, spots }: Wanted): Promise<Source> =>
     return image
   })
 
-/** The photo in `image` with its spots: without them until they are drawn, or as it was before they changed. */
-export function useWithSpots(image: HTMLImageElement | undefined, spots: readonly RetouchSpot[]): Source | undefined {
+/**
+ * The photo in `image`, which may be exchanged for another picture of it, with its spots: without them until they are
+ * drawn, or as it was before they or the picture changed.
+ */
+export function useWithSpots(image: Source | undefined, spots: readonly RetouchSpot[]): Source | undefined {
   const wanted = useMemo(() => (image && spots.length > 0 ? { image, spots } : undefined), [image, spots])
   const drawn = useFollowing(wanted, draw)
-  return wanted && drawn?.wanted.image === image ? drawn?.result : image
+  return wanted ? (drawn?.result ?? image) : image
 }

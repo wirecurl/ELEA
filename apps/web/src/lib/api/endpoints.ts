@@ -596,6 +596,10 @@ export const uneditedThumbnailUrl = (id: string) => `${assetPath(id)}/thumbnail?
 export const uneditedPreviewUrl = (id: string, version?: string) =>
   `${assetPath(id)}/preview?unedited=true${version ? `&v=${encodeURIComponent(version)}` : ''}`
 
+/** The preview without the edit in Display P3; answers 204 for a photo in sRGB, and 404 on a server that makes none. */
+export const uneditedWidePreviewUrl = (id: string, version: string) =>
+  `${assetPath(id)}/unedited/preview?v=${encodeURIComponent(version)}`
+
 /** The photo without its edit as a JPEG in full size, for a browser that cannot read its file; made when first asked for. */
 export const uneditedUrl = (id: string, version: string) => `${assetPath(id)}/unedited?v=${encodeURIComponent(version)}`
 
