@@ -744,6 +744,11 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The web app has the crate as WebAssembly,** 34 KB, read with the first of these amounts. Up to four workers of its own
   draw tiles of 768 pixels: 55 ms each in Chromium, 65 ms in Firefox. The preview of a larger photo follows once a
   slider rests; what was read of the file for a close look follows at once.
+- **A magnifier** shows what these amounts do, which cannot be judged in a photo that is smaller than its pixels: a part
+  of it, each pixel one of the screen, from a slider is held or moved by key until three seconds later. It begins where
+  the photo has the most contrast near the middle, a click on the photo puts it elsewhere, and holding it shows the photo
+  without these amounts. It lies beside what it enlarges and never over it. If the full size cannot be had it says so,
+  and the sliders work without it.
 - **Strong amounts cost fine structure:** hairs and pores go once they are weaker than the noise, and at the highest
   sensitivities edges get small steps.
 

@@ -20,6 +20,7 @@ import { m } from '@/paraglide/messages'
 
 import { AmountSlider } from './amount-slider'
 import type { AdjustProps } from './light-controls'
+import type { MagnifierTool } from './use-magnifier'
 
 /** In pixels of the file. */
 const RADIUS = { min: RADII[0], max: RADII[1], step: 0.1, largeStep: 0.5 }
@@ -28,15 +29,22 @@ export function DetailControls({
   adjustments,
   disabled,
   hasSharpness,
+  magnifier,
   onAdjust,
   onSettle,
 }: AdjustProps & {
   /** Whether the server knows sharpness and noise. */
   hasSharpness: boolean
+  /** Shows what cannot be judged in a photo that is smaller than its pixels. */
+  magnifier: Pick<MagnifierTool, 'show' | 'hold'>
 }) {
   const sharpness = { ...SHARPNESS, ...adjustments.sharpness }
   const vignette = { ...VIGNETTE, ...adjustments.vignette }
   const grain = { ...GRAIN, ...adjustments.grain }
+  const magnified: typeof onAdjust = (next, subject) => {
+    onAdjust(next, subject)
+    magnifier.show()
+  }
   return (
     <div className="flex flex-col gap-2">
       {DETAIL.map((name) => (
@@ -50,14 +58,19 @@ export function DetailControls({
         />
       ))}
       {hasSharpness && (
-        <>
+        <div
+          className="flex flex-col gap-2"
+          onPointerDownCapture={({ target }) => {
+            if (target instanceof Element && target.closest('[data-slot=slider]')) magnifier.hold()
+          }}
+        >
           <ShapedAmount
             label={SHARPNESS_NAMES.amount()}
             shapeLabel={m.edit_sharpness_shape()}
             value={sharpness.amount}
             min={0}
             disabled={disabled}
-            onChange={(amount) => onAdjust(withSharpness(adjustments, { amount }), 'sharpness.amount')}
+            onChange={(amount) => magnified(withSharpness(adjustments, { amount }), 'sharpness.amount')}
             onSettle={onSettle}
           >
             {(['radius', 'protection'] as const).map((part) => (
@@ -68,7 +81,7 @@ export function DetailControls({
                 neutral={SHARPNESS[part]}
                 {...(part === 'radius' ? RADIUS : { min: 0 })}
                 disabled={disabled || sharpness.amount === 0}
-                onChange={(value) => onAdjust(withSharpness(adjustments, { [part]: value }), `sharpness.${part}`)}
+                onChange={(value) => magnified(withSharpness(adjustments, { [part]: value }), `sharpness.${part}`)}
                 onSettle={onSettle}
               />
             ))}
@@ -80,11 +93,11 @@ export function DetailControls({
               value={adjustments[name] ?? 0}
               min={0}
               disabled={disabled}
-              onChange={(value) => onAdjust(withAmount(adjustments, name, value), name)}
+              onChange={(value) => magnified(withAmount(adjustments, name, value), name)}
               onSettle={onSettle}
             />
           ))}
-        </>
+        </div>
       )}
       <ShapedAmount
         label={VIGNETTE_NAMES.amount()}

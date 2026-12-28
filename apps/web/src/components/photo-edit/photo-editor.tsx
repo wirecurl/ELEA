@@ -102,6 +102,7 @@ import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
 import { useDetailed } from './use-detailed'
 import { useLut } from './use-lut'
+import { useMagnifier } from './use-magnifier'
 import { usePhotoEdits } from './use-photo-edits'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
@@ -259,6 +260,7 @@ function Editor({
   const source = usePreviewSource(image, size)
   const disabled = !draft
   const peek = usePeek(comparing, setComparing)
+  const magnifier = useMagnifier()
 
   const update = (next: Session) => {
     if (!size || edits.pending) return
@@ -591,6 +593,8 @@ function Editor({
                   : undefined
               }
               spots={part === 'retouch' && !comparing ? spots : undefined}
+              image={image}
+              magnifier={part === 'detail' && !comparing ? magnifier : undefined}
               caption={
                 <p role="status" className="min-h-5 text-center text-xs text-muted-foreground tabular-nums">
                   {lut === 'failed'
@@ -649,6 +653,7 @@ function Editor({
                 adjustments={adjustments}
                 disabled={disabled}
                 hasSharpness={(server.data?.editing ?? 0) >= SHARPENING}
+                magnifier={magnifier}
                 onAdjust={adjust}
                 onSettle={settle}
               />

@@ -20,6 +20,7 @@ import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
 import { type Piece, sizeOf, type Source } from '@/lib/color/painter'
 import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
+import type { Point } from '@/lib/projection'
 import type { Brush } from '@/lib/stroke'
 import { actualScale, type Frame, placement } from '@/lib/zoom'
 
@@ -29,11 +30,13 @@ import { CloseUpLayer } from './close-up-layer'
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
 import { GrainLayer } from './grain-layer'
+import { Magnifier } from './magnifier'
 import { MaskArea, type ShowCells } from './mask-area'
 import { MaskFrame } from './mask-frame'
 import { SpotLayer } from './spot-layer'
 import { useCloseUp, useCut } from './use-close-up'
 import { useFullPhoto } from './use-full-photo'
+import type { MagnifierTool } from './use-magnifier'
 import type { Spots } from './use-spots'
 import { useStageZoom } from './use-stage-zoom'
 import { VignetteLayer } from './vignette-layer'
@@ -41,6 +44,9 @@ import { VignetteLayer } from './vignette-layer'
 /** Around the photo while it is cropped, so the handles at its edges can be taken. */
 const MARGIN = 28
 const NARROW_MARGIN = 12
+
+/** By how much a photo may be smaller than its pixels before that shows. */
+const NEARLY = 1.05
 
 export interface MaskOnPhoto {
   mask: Mask
@@ -76,6 +82,8 @@ export function EditorCanvas({
   lut,
   mask,
   spots,
+  image,
+  magnifier,
   caption,
   onLoad,
   onError,
@@ -100,6 +108,10 @@ export function EditorCanvas({
   mask: MaskOnPhoto | undefined
   /** The spots, while these are being set. */
   spots: Spots | undefined
+  /** The preview of its file. */
+  image: HTMLImageElement | undefined
+  /** What shows a part of the photo in its own pixels, where that can be. */
+  magnifier: MagnifierTool | undefined
   /** Below the photo. */
   caption: ReactNode
   onLoad: (image: HTMLImageElement) => void
@@ -119,7 +131,8 @@ export function EditorCanvas({
     aspect: view.width / view.height,
   }
   const actual = room && view ? actualScale(room, view.width, window.devicePixelRatio) : 1
-  const zoom = useStageZoom(pane, cropping ? undefined : room, margin, actual)
+  const pickPlace = useRef<(point: Point) => void>(null)
+  const zoom = useStageZoom(pane, cropping ? undefined : room, margin, actual, (point) => pickPlace.current?.(point))
   useImperativeHandle(ref, () => ({ onKey: zoom.onKey, onHoldKey: zoom.onHoldKey, onFocus: zoom.onFocus }))
   const shows = room && placement(zoom.view, room)
   const scale = shows && view ? shows.width / view.width : 0
@@ -144,7 +157,12 @@ export function EditorCanvas({
   const enlarged = room && view && !cropping && zoom.view.scale > 1 && scale > 0
   const seen = enlarged ? sightOf(zoom.view, room, view, scale * window.devicePixelRatio) : undefined
   const { sight: held, cut: part } = useCut(seen, view, draft, size, photo && sizeOf(photo))
-  const closeUp = useCloseUp(useFullPhoto(file, part !== undefined, size), part, draft, size)
+  // Each pixel of the photo has one of the screen from here on.
+  const isReduced = scale > 0 && scale * window.devicePixelRatio * NEARLY < 1
+  const magnifies = magnifier?.state !== undefined && isReduced && !cropping
+  // Also of a photo no larger than its preview, which has lost some of its noise.
+  const full = useFullPhoto(file, part !== undefined || magnifies, size)
+  const closeUp = useCloseUp(full, part, draft, size)
   const piece = comparing ? closeUp.healed : closeUp.piece
   // At rest all of it shows; the size it has on the way to a close-up does not matter.
   const sight: Sight | undefined =
@@ -251,6 +269,22 @@ export function EditorCanvas({
             tool={spots}
             draft={draft}
             size={size}
+            scale={scale}
+            corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
+          />
+        )}
+        {magnifies && magnifier && image && photo && draft && size && room && view && corner && (
+          <Magnifier
+            ref={pickPlace}
+            tool={magnifier}
+            image={image}
+            full={full}
+            photo={photo}
+            lut={lut}
+            draft={draft}
+            size={size}
+            pane={box}
+            visible={sightOf(zoom.view, room, view, 1).rect}
             scale={scale}
             corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
           />

@@ -33,6 +33,9 @@ const WORTH = 1.25
 const NOTCH = 25
 const LINE = 16
 
+/** How far a pointer may go and still only have pointed somewhere. */
+const TAP = 5
+
 const HOLD_KEY = ' '
 
 type Change = (view: View, frame: Frame) => View
@@ -48,13 +51,14 @@ const isWriting = ({ target }: KeyboardEvent) => target instanceof HTMLInputElem
  * screen, or back. What no tool takes moves it as well, and while the space bar is held over the photo all does.
  *
  * `frame` is the room for the photo, `margin` pixels inside of the stage; without one nothing zooms. `actual` is the scale
- * at which every pixel shows.
+ * at which every pixel shows. `onTap` gets where in the stage a pointer that no tool takes went down and up again.
  */
 export function useStageZoom(
   stage: RefObject<HTMLElement | null>,
   frame: Frame | undefined,
   margin: number,
   actual: number,
+  onTap?: (point: { x: number; y: number }) => void,
 ) {
   const [wanted, setWanted] = useState(FIT)
   const [holds, setHolds] = useState(false)
@@ -67,7 +71,7 @@ export function useStageZoom(
   const gliding = useRef(0)
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const pinches = useRef(false)
-  const drag = useRef<{ pointer: number; x: number; y: number }>(undefined)
+  const drag = useRef<{ pointer: number; x: number; y: number; from: { x: number; y: number } }>(undefined)
   const isOver = useRef(false)
   const holding = useRef<AbortController>(undefined)
   useEffect(
@@ -205,7 +209,8 @@ export function useStageZoom(
       onPointerDown: (event: PointerEvent) => {
         if (!frame || event.button !== 0 || drag.current) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { pointer: event.pointerId, ...at(event) }
+        const from = at(event)
+        drag.current = { pointer: event.pointerId, ...from, from }
       },
       onPointerMove: (event: PointerEvent) => {
         isOver.current = true
@@ -224,11 +229,17 @@ export function useStageZoom(
           change((current, room) => pinched(current, room, middle, factor, way))
         } else if (drag.current?.pointer === event.pointerId) {
           const { x, y } = drag.current
-          drag.current = { pointer: event.pointerId, ...point }
+          drag.current = { ...drag.current, ...point }
           change((current, room) => pan(current, room, point.x - x, point.y - y))
         }
       },
-      onPointerUp: letGo,
+      onPointerUp: (event: PointerEvent) => {
+        const { pointer, from } = drag.current ?? {}
+        const { x, y } = at(event)
+        if (from && pointer === event.pointerId && Math.hypot(x - from.x, y - from.y) < TAP)
+          onTap?.({ x: x + margin, y: y + margin })
+        letGo(event)
+      },
       onPointerCancel: letGo,
       onDoubleClick: (event: MouseEvent) => {
         const point = at(event)
