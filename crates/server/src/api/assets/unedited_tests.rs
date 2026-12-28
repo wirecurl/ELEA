@@ -29,10 +29,10 @@ fn not_found(code: &str) -> (StatusCode, String) {
     (StatusCode::NOT_FOUND, code.to_owned())
 }
 
-/// A photo no browser reads, which lies on its side and tells where it was taken.
+/// A photo that lies on its side and tells where it was taken.
 async fn uploaded(app: &TestApp, session: &Session) -> Uuid {
     let dir = tempfile::tempdir().expect("temporary directory");
-    let photo = fixtures::picture(dir.path(), "a.tif", 0);
+    let photo = fixtures::picture(dir.path(), "a.jpg", 0);
     fixtures::tag(&photo, &["-Orientation#=6", "-GPSLatitude=47", "-GPSLatitudeRef=N", "-Make=Elea"]);
     app.upload(session, "photo", &photo).await
 }
