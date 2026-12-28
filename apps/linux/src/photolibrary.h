@@ -58,6 +58,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool drawsDetail READ drawsDetail NOTIFY accountChanged)
     // The same of grain.
     Q_PROPERTY(bool drawsGrain READ drawsGrain NOTIFY accountChanged)
+    // The same for sharpness and noise reduction.
+    Q_PROPERTY(bool drawsNoise READ drawsNoise NOTIFY accountChanged)
     // The same of a perspective.
     Q_PROPERTY(bool drawsPerspective READ drawsPerspective NOTIFY accountChanged)
     // The same of masks.
@@ -275,6 +277,7 @@ public:
     bool keepsTrash() const;
     bool drawsDetail() const;
     bool drawsGrain() const;
+    bool drawsNoise() const;
     bool drawsPerspective() const;
     bool drawsMasks() const;
     bool drawsSpots() const;

@@ -15,8 +15,10 @@ RowLayout {
     // Where it changes nothing.
     required property real neutral
     property real step: 1
+    // How many digits the field has behind the point.
+    readonly property int digits: root.step >= 1 ? 0 : root.step >= 0.1 ? 1 : 2
     property alias track: slider.track
-    property real labelWidth: 104
+    property real labelWidth: 112
     // What belongs to it, beside its name.
     property alias beside: name.data
 
@@ -110,13 +112,13 @@ RowLayout {
         Layout.preferredWidth: 54
         leftPadding: 6
         rightPadding: 8
-        parts: root.step < 1 ? 100 : 1
+        parts: Math.pow(10, root.digits)
         from: root.least * field.parts
         to: root.greatest * field.parts
         stepSize: root.step * field.parts
         value: Math.round(root.value * field.parts)
         textFromValue: (value, locale) => {
-            const digits = field.parts > 1 && value % field.parts !== 0 ? 2 : 0
+            const digits = field.parts > 1 && value % field.parts !== 0 ? root.digits : 0
             const text = Number(value / field.parts).toLocaleString(locale, "f", digits)
             return root.least < 0 && value > 0 ? "+" + text : text
         }

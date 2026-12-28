@@ -39,6 +39,16 @@ LightSetting toBridge(EditAmount::Setting setting)
         return LightSetting::Clarity;
     case EditAmount::Setting::Dehaze:
         return LightSetting::Dehaze;
+    case EditAmount::Setting::Sharpness:
+        return LightSetting::Sharpness;
+    case EditAmount::Setting::SharpnessRadius:
+        return LightSetting::SharpnessRadius;
+    case EditAmount::Setting::SharpnessProtection:
+        return LightSetting::SharpnessProtection;
+    case EditAmount::Setting::Noise:
+        return LightSetting::Noise;
+    case EditAmount::Setting::ColorNoise:
+        return LightSetting::ColorNoise;
     case EditAmount::Setting::Vignette:
         return LightSetting::Vignette;
     case EditAmount::Setting::VignetteMidpoint:

@@ -1695,6 +1695,30 @@
         <translation>Dunst entfernen</translation>
     </message>
     <message>
+        <source>Sharpness</source>
+        <translation>Schärfe</translation>
+    </message>
+    <message>
+        <source>Radius and protection of the sharpness</source>
+        <translation>Radius und Schutz der Schärfe</translation>
+    </message>
+    <message>
+        <source>Radius</source>
+        <translation>Radius</translation>
+    </message>
+    <message>
+        <source>Protect smooth</source>
+        <translation>Flächen schonen</translation>
+    </message>
+    <message>
+        <source>Denoise</source>
+        <translation>Entrauschen</translation>
+    </message>
+    <message>
+        <source>Colour noise</source>
+        <translation>Farbrauschen</translation>
+    </message>
+    <message>
         <source>Midpoint</source>
         <translation>Mittelpunkt</translation>
     </message>

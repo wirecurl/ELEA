@@ -18,6 +18,7 @@ FocusScope {
     // An older server refuses these settings; those a photo has already are kept and drawn.
     property bool detailed: Library.drawsDetail
     property bool grained: Library.drawsGrain
+    property bool refining: Library.drawsNoise
     property bool tilting: Library.drawsPerspective
     property bool masking: Library.drawsMasks
     property bool retouching: Library.drawsSpots
@@ -648,6 +649,7 @@ FocusScope {
                     width: detailPage.availableWidth - 2 * x
                     editor: draft
                     grained: root.grained
+                    refining: root.refining
                 }
             }
             Page {

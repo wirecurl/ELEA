@@ -3,13 +3,15 @@ import QtQuick
 import QtQuick.Layouts
 import Elea
 
-// The detail of a photo, its vignette and its grain.
+// The detail of a photo, its sharpness and noise, its vignette and its grain.
 ColumnLayout {
     id: root
 
     required property PhotoEditor editor
     // Whether grain can be changed.
     required property bool grained
+    // The same for sharpness and noise.
+    required property bool refining
     readonly property var settings: [
         { value: EditAmount.Setting.Texture, label: qsTr("Texture") },
         { value: EditAmount.Setting.Clarity, label: qsTr("Clarity") },
@@ -70,6 +72,7 @@ ColumnLayout {
                 editor: root.editor
                 setting: modelData.value
                 label: modelData.label
+                step: modelData.step ?? 1
             }
         }
     }
@@ -85,6 +88,33 @@ ColumnLayout {
             setting: modelData.value
             label: modelData.label
         }
+    }
+    Shaped {
+        visible: root.refining
+        setting: EditAmount.Setting.Sharpness
+        label: qsTr("Sharpness")
+        buttonName: "sharpnessShape"
+        tip: qsTr("Radius and protection of the sharpness")
+        shape: [
+            { value: EditAmount.Setting.SharpnessRadius, label: qsTr("Radius"), step: 0.1 },
+            { value: EditAmount.Setting.SharpnessProtection, label: qsTr("Protect smooth") }
+        ]
+    }
+    AmountSlider {
+        objectName: "amount" + setting
+        Layout.fillWidth: true
+        visible: root.refining
+        editor: root.editor
+        setting: EditAmount.Setting.Noise
+        label: qsTr("Denoise")
+    }
+    AmountSlider {
+        objectName: "amount" + setting
+        Layout.fillWidth: true
+        visible: root.refining
+        editor: root.editor
+        setting: EditAmount.Setting.ColorNoise
+        label: qsTr("Colour noise")
     }
     Shaped {
         setting: EditAmount.Setting.Vignette

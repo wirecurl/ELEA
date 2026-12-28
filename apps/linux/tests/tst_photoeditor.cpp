@@ -1488,6 +1488,45 @@ private slots:
         QCOMPARE(editor()->straightened(), 5.0);
     }
 
+    void sharpnessAndNoiseAreThereForAServerThatDrawsThem()
+    {
+        show(photo(3000, 2000));
+        QVERIFY(m_view->setProperty("detailed", true));
+        QVERIFY(m_view->setProperty("refining", false));
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Noise, 0, 30); });
+        open(Part::Detail);
+        for (const Setting hidden : {Setting::Sharpness, Setting::SharpnessRadius, Setting::Noise, Setting::ColorNoise})
+            QVERIFY(!amount(hidden)->isVisible());
+        QCOMPARE(value(LightSetting::Noise), 30.0);
+
+        QVERIFY(m_view->setProperty("refining", true));
+        settleLayout();
+        QVERIFY(amount(Setting::Sharpness)->isVisible() && !amount(Setting::SharpnessRadius)->isVisible());
+        click("sharpnessShape");
+        settleLayout();
+        QVERIFY(amount(Setting::SharpnessRadius)->isVisible() && !amount(Setting::SharpnessRadius)->isEnabled());
+        for (const auto &[shown, setting, step] :
+             {std::tuple{Setting::Sharpness, LightSetting::Sharpness, 1.0},
+              std::tuple{Setting::SharpnessRadius, LightSetting::SharpnessRadius, 0.1},
+              std::tuple{Setting::SharpnessProtection, LightSetting::SharpnessProtection, 1.0},
+              std::tuple{Setting::Noise, LightSetting::Noise, 1.0},
+              std::tuple{Setting::ColorNoise, LightSetting::ColorNoise, 1.0}}) {
+            const double before = value(setting);
+            QVERIFY(amount(shown)->isEnabled());
+            find(amount(shown), u"slider"_s)->forceActiveFocus();
+            QTest::keyClick(m_window.get(), Qt::Key_Right);
+            QVERIFY2(qAbs(value(setting) - before - step) < 1e-9, qPrintable(QString::number(value(setting))));
+        }
+        const auto written = [this] {
+            return find(amount(Setting::SharpnessRadius), u"field"_s)->property("displayText").toString();
+        };
+        QCOMPARE(written(), u"1.1"_s);
+        find(amount(Setting::SharpnessRadius), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(written(), u"1"_s);
+        QCOMPARE(value(LightSetting::SharpnessRadius), 1.0);
+    }
+
     void grainIsThereForAServerThatDrawsIt()
     {
         show(photo(3000, 2000));

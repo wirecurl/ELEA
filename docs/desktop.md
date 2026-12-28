@@ -407,9 +407,13 @@ changes.
 - **Retouching** (see [Concept](concept.md#retouching)) is another part. Tab goes through the spots and chooses them, the
   arrow keys move what the chosen one shows, further with Shift, and `Delete` removes it. `,` and `.` change its size. The
   search runs in a worker of its own, and while a source is dragged only the areas that change are drawn.
-- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks or spots and
-  refuses them. The app keeps what the server last said of that, so offline too it hides them in the editor. A photo
-  that has them already is drawn with them and keeps them.
+- **Sharpness and noise** (see [Concept](concept.md#sharpness-and-noise)) are among the detail, the radius and the
+  protection behind an icon. The workers draw them into the picture the editor works on, by the crate the server has, and
+  the graphics card lays light and colour over it. That picture is smaller than the photo, so it shows noise well and
+  sharpness only weakly; the magnifier of the web and of Android is not there. The original shows both as in the file.
+- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks, spots, sharpness
+  or noise reduction and refuses them. The app keeps what the server last said of that, so offline too it hides them in
+  the editor. A photo that has them already is drawn with them and keeps them.
 - **A refused edit** is told: when the photo was changed elsewhere meanwhile, the app says that the edit was not saved,
   and the message stays until somebody is at the window.
 - **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The

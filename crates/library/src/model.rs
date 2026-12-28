@@ -902,7 +902,7 @@ pub struct Account {
     /// Whether trashed assets can be restored. Without a trash the server deletes them for good.
     pub keeps_trash: bool,
     /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette, from 2 on
-    /// grain.
+    /// grain, from 6 on sharpness and noise reduction.
     pub editing: u32,
     /// What a search on an Elea server knows, as `ServerInfo::searching` counts it.
     pub searching: u32,

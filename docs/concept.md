@@ -744,9 +744,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 ### Sharpness and noise
 
 - **Three amounts:** sharpness, noise and noise in colour, from 0 to 100. Sharpness has a radius in pixels of the file
-  and a protection of smooth areas beside it. The server, the web app and Android draw them; the desktop has no sliders
-  for them yet. An app on an older server shows none, and sends those a photo has all the same: that server refuses the
-  edit rather than losing them.
+  and a protection of smooth areas beside it. The server and all apps draw them. An app on an older server shows none,
+  and sends those a photo has all the same: that server refuses the edit rather than losing them.
 - **One definition:** `crates/detail` has it, without dependencies, for every client and the server. `cases.json` in it
   holds a picture and what becomes of it.
 - **Before light and colour, after retouching:** the noise is that of the file there, and lifting shadows does not

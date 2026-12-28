@@ -80,7 +80,7 @@ mod ffi {
         /// Without a trash the server deletes trashed assets for good.
         keeps_trash: bool,
         /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette, from
-        /// 2 on grain.
+        /// 2 on grain, from 6 on sharpness and noise reduction.
         editing: u32,
         draws_perspective: bool,
         draws_masks: bool,
