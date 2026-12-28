@@ -32,11 +32,12 @@ import { type ControlsEvent, HELD_CONTROL, hidesWhenIdle, IDLE_MS, initialContro
 import type { ShownPhoto } from './face-tags'
 import { DOUBLE_TAP_MS, isDoubleTap, type Sample } from './gestures'
 import { Ground } from './ground'
-import { offsetOf, type Rect, SLIDE_GAP, slideStart, viewerMotion } from './motion'
+import { type Rect, SLIDE_GAP, viewerMotion } from './motion'
 import { GLASS, ToolbarButton } from './toolbar-button'
 import type { FullSize } from './resource'
 import { jumpAt } from './player'
 import type { Player } from './use-player'
+import { useSlide } from './use-slide'
 import { useSwipe } from './use-swipe'
 import { useTileMotion } from './use-tile-motion'
 import { useZoom } from './use-zoom'
@@ -220,37 +221,13 @@ export function ViewerSurface({
   }, [tileId])
   useEffect(() => () => reveal({ id: shownId.current }), [reveal])
 
-  const slide = useRef<number>(undefined)
+  const slide = useSlide({ stage, track }, assetId)
   const step = (towards: 'previous' | 'next') => {
     const target = towards === 'next' ? next : previous
-    const width = stage.current?.clientWidth
     if (!target) return
-    if (track.current && stage.current && width)
-      slide.current = slideStart(towards, offsetOf(track.current, stage.current), width)
+    slide(towards)
     onShow(target.id)
   }
-  useLayoutEffect(() => {
-    const from = slide.current
-    slide.current = undefined
-    const moving = track.current
-    const sliding = stage.current
-    if (!moving || !sliding) return
-    for (const animation of moving.getAnimations()) animation.cancel()
-    moving.style.removeProperty('transform')
-    sliding.removeAttribute('data-sliding')
-    if (from === undefined || reducedMotion()) return
-    sliding.setAttribute('data-sliding', '')
-    const motion = viewerMotion()
-    void moving
-      .animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], {
-        duration: motion.slide,
-        easing: motion.sliding,
-      })
-      .finished.then(
-        () => sliding.removeAttribute('data-sliding'),
-        () => undefined,
-      )
-  }, [assetId])
 
   // A tap waits to see whether a second makes it a double tap, which zooms a photo and jumps in a video at its sides.
   const firstTap = useRef<Sample>(undefined)
