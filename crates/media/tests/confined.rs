@@ -133,7 +133,7 @@ async fn a_tool_works_on_its_photo_and_in_its_directory() {
     let before = house.data();
     for script in [
         r#"cat "$PHOTO" > "$WORK/copy" && cmp "$PHOTO" "$WORK/copy""#,
-        r#"mkdir "$WORK/more" && mv "$WORK/copy" "$WORK/renamed" && rm "$WORK/renamed" && rmdir "$WORK/more""#,
+        r#"mkdir "$WORK/more" && mv "$WORK/copy" "$WORK/renamed" && unlink "$WORK/renamed" && rmdir "$WORK/more""#,
         r#"[ "$TMPDIR" = "$WORK" ] && echo > /dev/null && head -c 8 /dev/urandom > /dev/null"#,
         r#"vips copy "$PHOTO" "$WORK/copy.v" && ffmpeg -v error -i "$PHOTO" "$WORK/copy.png""#,
         // As a program does that aborts.
@@ -171,13 +171,13 @@ async fn a_tool_changes_nothing_outside_its_directory() {
         r#"echo changed >> "$PHOTO""#,
         r#": > "$PHOTO""#,
         r#"truncate -s 0 "$PHOTO""#,
-        r#"rm "$PHOTO""#,
+        r#"unlink "$PHOTO""#,
         r#"mv "$PHOTO" "$WORK/""#,
         r#"chmod 000 "$PHOTO""#,
         r#"chmod 666 "$KEY""#,
         r#"touch -d 2001-01-01 "$PHOTO""#,
         r#"echo changed > "$KEY""#,
-        r#"rm "$DATABASE""#,
+        r#"unlink "$DATABASE""#,
         r#"echo new > "$DATA/new""#,
         r#"mkdir "$DATA/new""#,
         r#"echo new > "$WORK/../new""#,
