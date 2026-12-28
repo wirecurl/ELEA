@@ -12,6 +12,7 @@ pub mod masks;
 mod picture;
 mod raster;
 mod recent;
+pub mod refine;
 mod settings;
 pub mod spot_shape;
 mod spot_tool;
