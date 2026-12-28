@@ -1324,6 +1324,28 @@ app too.
   desktop app and the Android app have the orders of an album; their photos go by when they were taken, the list of
   albums on Android by when they were created and on the desktop by the newest photo.
 
+### Comparing photos
+
+The web app shows 2 to 12 selected photos beside each other on the whole screen, to choose the best of several similar
+ones. "Compare" is in the menus of a selection, and K does the same. Of a stack it takes every photo, as the timeline
+shows only one of them. Videos are left out, and it says so; of a Live Photo it shows the photo.
+
+- **As large as possible:** as many in a row as makes the photos largest, whatever their shapes. On a phone two are on
+  screen, and a swipe or the arrows below lead to the next two.
+- **The same spot in all:** zooming and moving one moves the others. A photo of another shape stops at its own edge. The
+  file at full size is loaded once the screen shows more pixels than the preview has.
+- **Memory:** at most 300 million pixels are shown at full size at once, twelve photos of 24 megapixels or six of 48. The
+  photo with the focus is always among them; the others stay with the preview and say so.
+- **Keys:** the arrows move the focus. X takes the photo out, and the others grow; Shift+X or a click on its small
+  picture brings it back. F and the digits give favourites and stars as in the viewer.
+- **Taking a photo out changes nothing in the library.** "Keep these" closes the comparison; if photos were taken out, it
+  first asks whether they stay or go to the trash, with their number. That is undone like any other trashing. The photos
+  that are kept are not marked in any way.
+- **Photos in an album that are not in the user's libraries** can be compared, but only as the album shows them, without
+  the full size. They get no stars and never go to the trash; the question at the end says how many stay.
+- **What is gone meanwhile**, deleted or trashed elsewhere, leaves the comparison, which says so. The trash, the hidden
+  area, photos from guests and links have no comparison.
+
 ### Slideshow
 
 The web app, the desktop app and the Android app show the photos and videos of a timeline, an album, a person, a memory
