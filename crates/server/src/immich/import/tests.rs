@@ -421,6 +421,21 @@ async fn fields_follow_immich_until_they_are_changed_in_elea() {
 }
 
 #[tokio::test]
+async fn what_a_camera_writes_by_itself_is_no_description() {
+    let setup = setup().await;
+    let mut camera = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
+    camera.description = Some("OLYMPUS DIGITAL CAMERA");
+    let mut written = remote(2, &fixtures::picture(setup.dir.path(), "b.jpg", 90));
+    written.description = Some("My OLYMPUS DIGITAL CAMERA");
+    serve(&setup.immich, OWNER, &[camera.clone(), written.clone()], 1000).await;
+
+    setup.run().await;
+
+    assert_eq!(setup.fields(&setup.asset(&camera.id).await).await, "0 0 -");
+    assert_eq!(setup.fields(&setup.asset(&written.id).await).await, "0 0 My OLYMPUS DIGITAL CAMERA");
+}
+
+#[tokio::test]
 async fn stars_follow_immich_as_other_fields_do_and_come_before_those_of_the_file() {
     let setup = setup().await;
     let starred = |n: u8, name: &str, of_file: &str, rating: Option<i8>| {

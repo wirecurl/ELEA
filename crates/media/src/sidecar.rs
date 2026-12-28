@@ -3,6 +3,7 @@
 use elea_protocol::Keyword;
 use serde_json::{Map, Value};
 
+use crate::camera_text::is_camera_text;
 use crate::capture_time::moment;
 use crate::labels::{Labels, stars};
 use crate::metadata::Tags;
@@ -12,7 +13,7 @@ pub struct Sidecar {
     /// 1 to 5 stars, 0 when it says that there are none, and empty when it does not speak of them.
     pub rating: Option<u8>,
     pub keywords: Vec<Keyword>,
-    /// Its description, else its title.
+    /// Its description, else its title, passing over what a camera writes by itself.
     pub caption: Option<String>,
     /// When it was written, in seconds since 1970.
     pub written_at: Option<i64>,
@@ -28,7 +29,9 @@ impl Sidecar {
         Some(Self {
             rating: stars(&tags),
             keywords: Labels::of(raw).keywords,
-            caption: ["XMP-dc:Description", "XMP-dc:Title"].iter().find_map(|key| text(raw, &tags, key)),
+            caption: ["XMP-dc:Description", "XMP-dc:Title"]
+                .iter()
+                .find_map(|key| text(raw, &tags, key).filter(|text| !is_camera_text(text))),
             written_at: tags.string(&["XMP-xmp:MetadataDate"]).as_deref().and_then(moment),
         })
     }
@@ -84,6 +87,12 @@ mod tests {
             (json!({ "XMP-dc:Title": "Am See", "XMP-dc:Description": "  " }), Some("Am See")),
             (json!({ "XMP-dc:Title": 2024 }), Some("2024")),
             (json!({ "XMP-dc:Description-de": "Am See", "XMP-dc:Title": "Lake" }), Some("Am See")),
+            (
+                json!({ "XMP-dc:Title": "Am See", "XMP-dc:Description": "OLYMPUS DIGITAL CAMERA         " }),
+                Some("Am See"),
+            ),
+            (json!({ "XMP-dc:Title": "SONY DSC", "XMP-dc:Description": "SONY DSC" }), None),
+            (json!({ "XMP-dc:Title": "See", "XMP-dc:Description": "Oma mit SONY DSC" }), Some("Oma mit SONY DSC")),
             (json!({ "XMP-dc:DescriptionWriter": "Anna", "XMP-photoshop:Headline": "See" }), None),
         ] {
             assert_eq!(read(tags.clone()).caption.as_deref(), expected, "{tags}");

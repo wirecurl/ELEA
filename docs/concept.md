@@ -414,9 +414,10 @@ empty entry for them in its details.
 - **`.xmp` files** beside the photos, as Lightroom, darktable or digiKam write them, come in with an
   [import](#import-from-google-photos-and-folders). The newest of a photo counts, by the `xmp:MetadataDate` in it, else
   the time of the file: its stars instead of those in the photo, its keywords besides them, and its `dc:description`,
-  else its `dc:title`, as the caption. A keyword or caption that only came from an older one goes when the newest does
-  not have it. Each stays with the photo as a file of it, unchanged. Times, places and the settings of a RAW developer
-  in them are not used.
+  else its `dc:title`, as the caption. What cameras write into every photo by themselves, such as "OLYMPUS DIGITAL
+  CAMERA", is no caption, nor is it from Google or Immich. A keyword or caption that only came from an older one goes
+  when the newest does not have it. Each stays with the photo as a file of it, unchanged. Times, places and the
+  settings of a RAW developer in them are not used.
 - **What somebody chose stands above the files.** A keyword taken away does not come back with the RAW of the pair or an
   `.xmp` file, and neither do stars or a caption. The files themselves stay as they are.
 - **Like captions**, they are the same for every member of the shared library, any of whom may change them, and go with

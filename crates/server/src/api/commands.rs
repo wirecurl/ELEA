@@ -866,6 +866,18 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_caption_written_by_hand_may_be_what_cameras_write() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let id = asset(&app, &anna).await;
+
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": id, "caption": "OLYMPUS DIGITAL CAMERA" }))
+            .await;
+
+        assert_eq!(shown(&app, &anna, id).await["caption"], "OLYMPUS DIGITAL CAMERA");
+    }
+
+    #[tokio::test]
     async fn a_retried_command_is_applied_once_and_answers_as_before() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;

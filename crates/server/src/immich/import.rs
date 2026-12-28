@@ -17,6 +17,7 @@ use std::fmt;
 use std::io;
 
 use elea_immich::{Album, AssetKind, Client, OwnedAsset, Visibility};
+use elea_media::is_camera_text;
 use elea_protocol::ResourceRole;
 use rusqlite::Connection;
 use time::OffsetDateTime;
@@ -190,7 +191,7 @@ impl Run<'_> {
         let fields = Fields {
             favourite: asset.is_favorite,
             archived: asset.visibility == Visibility::Archive,
-            caption: asset.description.clone(),
+            caption: asset.description.clone().filter(|text| !is_camera_text(text)),
             rating: asset.rating,
         };
         let (counts, last_error) = (self.counts, self.last_error.clone());

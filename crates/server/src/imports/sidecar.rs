@@ -1,5 +1,6 @@
 //! The JSON files of a Google Takeout. They are told by what is in them, since their names are translated and cut.
 
+use elea_media::is_camera_text;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -98,7 +99,7 @@ fn media(json: &Map<String, Value>, taken: &Value) -> Facts {
         // Google writes 0 for a time it does not know.
         taken_at: taken.get("timestamp").and_then(integer).filter(|&seconds| seconds != 0),
         position: json.get("geoData").and_then(position).or_else(|| json.get("geoDataExif").and_then(position)),
-        caption: text("description"),
+        caption: text("description").filter(|text| !is_camera_text(text)),
         favourite: flag("favorited"),
         archived: flag("archived"),
         trashed: flag("trashed"),
@@ -164,6 +165,18 @@ mod tests {
                 ..Facts::default()
             }
         );
+    }
+
+    #[test]
+    fn what_a_camera_writes_by_itself_is_no_caption() {
+        for (description, caption) in [
+            ("OLYMPUS DIGITAL CAMERA         ", None),
+            ("DCIM\\100GOPRO", None),
+            ("My OLYMPUS DIGITAL CAMERA", Some("My OLYMPUS DIGITAL CAMERA")),
+        ] {
+            let facts = media(&json!({ "photoTakenTime": {}, "description": description }));
+            assert_eq!(facts.caption.as_deref(), caption, "{description}");
+        }
     }
 
     #[test]

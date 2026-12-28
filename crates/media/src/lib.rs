@@ -6,6 +6,7 @@
 //! cannot become an option. It starts through [`Confine`] and reaches the file it works on, a directory for what it
 //! makes and nothing else. [`Media`] is the entry point; share one per process.
 
+mod camera_text;
 mod capture_time;
 mod confine;
 mod detail;
@@ -34,6 +35,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub use camera_text::is_camera_text;
 pub use capture_time::{CaptureTime, CaptureTimeSource, local_time_at};
 pub use confine::{Confine, Reach, Share};
 pub use edit::{EditedFiles, EditedPicture};
