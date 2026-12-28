@@ -87,21 +87,4 @@ jobs:
           cache-from: ${{ runner.environment == 'github-hosted' && format('type=gha,scope=image-{0}', matrix.arch) || '' }}
           cache-to: ${{ runner.environment == 'github-hosted' && format('type=gha,mode=max,scope=image-{0}', matrix.arch) || '' }}
       - name: Start the image and check that it answers
-        env:
-          # Runners of our own stay as they are between jobs and may run two at a time.
-          NAME: elea-${{ matrix.arch }}-${{ github.run_id }}
-        run: |
-          trap 'docker rm -fv "$NAME"' EXIT
-          docker run -d --name "$NAME" --platform linux/${{ matrix.arch }} -p 127.0.0.1::8470 \
-            -e ELEA_PUBLIC_URL=http://localhost:8470 elea:ci-${{ matrix.arch }}
-          address=$(docker port "$NAME" 8470/tcp)
-          for _ in $(seq 1 60); do curl -sf "$address/api/health" && break; sleep 2; done
-          curl -sf "$address/api/server"
-          curl -sf -o /dev/null "$address/"
-          script=$(curl -sf "$address/" | grep -o '/assets/index-[^"]*\.js')
-          curl -sf -o /dev/null -D - -H 'Accept-Encoding: gzip' "$address$script" | grep -qi '^content-encoding: gzip'
-          docker exec "$NAME" elea-server invite-admin
-          docker exec "$NAME" sh -c 'vips --version && ffmpeg -version | head -1 && exiftool -ver'
-          gap=$(docker exec "$NAME" elea-confine --check)
-          # QEMU passes on neither Landlock nor seccomp.
-          [ -z "$gap" ] || [ ${{ matrix.arch }} = arm64 ] || { echo "the media tools are not confined: $gap"; exit 1; }
+        run: scripts/smoke-image.sh elea:ci-${{ matrix.arch }} ${{ matrix.arch }}
