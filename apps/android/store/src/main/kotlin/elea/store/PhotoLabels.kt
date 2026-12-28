@@ -15,6 +15,9 @@ public data class PhotoLabels(
     /** In alphabetical order. */
     val keywords: List<String> = emptyList(),
 ) {
+    /** Whether nobody and no file gave the photo either. */
+    val isEmpty: Boolean get() = stars == null && keywords.isEmpty()
+
     public companion object {
         public val STARS: IntRange = 1..5
     }

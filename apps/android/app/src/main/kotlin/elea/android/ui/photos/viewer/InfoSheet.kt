@@ -340,6 +340,7 @@ private fun PhotoLabelsEntry(
     var edits by rememberSaveable(key) { mutableStateOf(false) }
     Correctable(R.string.labels_edit, { edits = true }.takeIf { canChange }) {
         Entry(R.string.info_labels) {
+            if (shown.isEmpty) Text(stringResource(R.string.info_nothing))
             shown.stars?.let { Stars(it, labels) }
             if (shown.keywords.isNotEmpty()) Text(keywordsText(shown.keywords))
         }
@@ -376,7 +377,7 @@ private fun Contents(
 ) {
     Entry(R.string.info_recognised) {
         val shown = PhotoContent.entries.filter { it in contents }.map { stringResource(it.label) }
-        Text(if (shown.isEmpty()) stringResource(R.string.info_recognised_nothing) else labels.list(shown))
+        Text(if (shown.isEmpty()) stringResource(R.string.info_nothing) else labels.list(shown))
     }
 }
 

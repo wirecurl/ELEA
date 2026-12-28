@@ -117,6 +117,13 @@ class PhotoLabelsTest {
     }
 
     @Test
+    fun `only a photo with neither is empty`() {
+        assertTrue(PhotoLabels().isEmpty)
+        assertFalse(PhotoLabels(stars = 1).isEmpty)
+        assertFalse(PhotoLabels(keywords = listOf("See")).isEmpty)
+    }
+
+    @Test
     fun `what is typed becomes a keyword as the server keeps it`() {
         assertEquals("Am See", keywordOf("  Am \n See "))
         assertEquals("Käse", keywordOf("Käse"))
