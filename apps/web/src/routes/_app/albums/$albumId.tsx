@@ -21,6 +21,7 @@ import { AlbumMenu } from '@/components/albums/album-menu'
 import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumCover } from '@/components/albums/use-album-cover'
+import { useComparison } from '@/components/comparison/use-comparison'
 import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { IconButton, IconLink } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
@@ -52,7 +53,7 @@ import type { Album, AlbumItem, AssetSummary } from '@/lib/api/schema.gen'
 import { itemTileOf } from '@/lib/assets'
 import { useAlbumUndo } from '@/lib/commands/use-album-undo'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
-import { type ActionEntry, runShortcut } from '@/lib/entries'
+import { type ActionEntry, type EntryGroups, runShortcut } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -247,32 +248,16 @@ function AlbumGrid({
         open={open}
         pages={pages}
         reveal={reveal}
-        selectionBar={
-          items.some((item) => item.canRemove || item.asset.source === 'library')
-            ? (ids, clear) => {
-                const picked = itemsOf(ids)
-                const own = summariesOf(picked)
-                const removals = album.smart ? [] : [{ ...removalOf(ids, clear), blocked: removalBlock(picked) }]
-                // What is not in the user's library can only be taken out of the album.
-                return own.length < picked.length ? (
-                  <SelectionBar
-                    count={picked.length}
-                    onClear={clear}
-                    onKey={(event) => {
-                      if (runShortcut([[play(ids)], blockedStarKeys(m.stars_not_own())], event)) event.preventDefault()
-                    }}
-                  >
-                    <EntryButton entry={play(ids)} />
-                    {removals.map((removal) => (
-                      <EntryButton key={removal.key} entry={removal} />
-                    ))}
-                  </SelectionBar>
-                ) : (
-                  <GridSelectionBar assets={own} place={open} onClear={clear} here={removals} />
-                )
-              }
-            : undefined
-        }
+        selectionBar={(ids, clear) => {
+          const picked = itemsOf(ids)
+          const own = summariesOf(picked)
+          const removals = album.smart ? [] : [{ ...removalOf(ids, clear), blocked: removalBlock(picked) }]
+          return own.length < picked.length ? (
+            <SharedSelectionBar items={picked} slideshow={play(ids)} removals={removals} onClear={clear} />
+          ) : (
+            <GridSelectionBar assets={own} place={open} onClear={clear} here={removals} />
+          )
+        }}
         draggable={(id) => byId.get(id)?.asset.source === 'library'}
         menu={(target, clear) => {
           const picked = itemsOf(target.ids)
@@ -302,21 +287,61 @@ function AlbumGrid({
                 ]
               : []
           return (
-            <>
-              <MenuShortcuts entries={blockedStarKeys(m.stars_not_own())} />
-              <ContextMenuContent className={MENU_WIDTH}>
-                <MenuEntries
-                  kind="context"
-                  groups={[
-                    [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }, play(target.ids)],
-                    [...here, ...downloads],
-                  ]}
-                />
-              </ContextMenuContent>
-            </>
+            <SharedMenu
+              items={picked}
+              groups={[
+                [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }, play(target.ids)],
+                [...here, ...downloads],
+              ]}
+            />
           )
         }}
       />
+    </>
+  )
+}
+
+/** What an album's entries are compared by: that of the library, or the little the album tells of somebody else's. */
+const comparableOf = ({ asset }: AlbumItem) =>
+  asset.source === 'library' ? asset : { ...asset.picture, picture: asset.picture }
+
+/** The selection bar for entries not all of which are in the user's library: they can only be taken out of the album. */
+function SharedSelectionBar({
+  items,
+  slideshow,
+  removals,
+  onClear,
+}: {
+  items: readonly AlbumItem[]
+  slideshow: ActionEntry
+  removals: readonly ActionEntry[]
+  onClear: () => void
+}) {
+  const { entry, look } = useComparison(items.map(comparableOf))
+  return (
+    <SelectionBar
+      count={items.length}
+      onClear={onClear}
+      onKey={(event) => {
+        if (runShortcut([[slideshow, entry], blockedStarKeys(m.stars_not_own())], event)) event.preventDefault()
+      }}
+    >
+      {[slideshow, ...look, ...removals].map((button) => (
+        <EntryButton key={button.key} entry={button} />
+      ))}
+    </SelectionBar>
+  )
+}
+
+/** The menu of such entries. */
+function SharedMenu({ items, groups }: { items: readonly AlbumItem[]; groups: EntryGroups }) {
+  const { entry, look } = useComparison(items.map(comparableOf))
+  return (
+    <>
+      <MenuShortcuts entries={[...blockedStarKeys(m.stars_not_own()), entry]} />
+      <ContextMenuContent className={MENU_WIDTH}>
+        <MenuEntries kind="context" groups={[...groups, look]} />
+      </ContextMenuContent>
     </>
   )
 }

@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
+import { albumOf, ownItem, sharedItem } from '@/test/albums'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { withResizeObserver, withWindowLayout } from '@/test/layout'
-import { bucket, detail, entry, personal, shared } from '@/test/timeline'
+import { ben, bucket, detail, entry, personal, shared, summary } from '@/test/timeline'
 
 let resize: () => void
 
@@ -387,5 +388,49 @@ describe('keeping these', () => {
     await user.keyboard('x')
     await keep(user)
     expect(within(await asked(1)).getByText(m.trash_confirm_shared(), { exact: false })).toBeTruthy()
+  })
+})
+
+describe('in an album of somebody else', () => {
+  const picnic = albumOf({ id: 'p', name: 'Picnic', assetCount: 3, owner: ben, role: 'viewer', memberCount: 1 })
+  const albumApi = (items: unknown[]) =>
+    photosApi(june, {
+      'GET /api/albums': () => json(200, [picnic]),
+      'GET /api/albums/p': () => json(200, picnic),
+      'GET /api/albums/p/members': () => json(200, []),
+      'GET /api/albums/p/assets': () => json(200, { items, hasMore: false }),
+    })
+
+  it('compares photos the user may only see, which cannot be marked or trashed', async () => {
+    const calls = albumApi([sharedItem('x', ben), sharedItem('y', ben)])
+    const { user } = await openComparison(['x', 'y'], '/albums/p')
+    await user.keyboard('z')
+    expect(await screen.findAllByText(m.zoom_full_album())).toHaveLength(2)
+    await user.keyboard('4')
+    expect(await screen.findByText(m.stars_not_own())).toBeTruthy()
+    await user.keyboard('f')
+    expect(await screen.findByText(m.favourites_not_own())).toBeTruthy()
+    await user.keyboard('x')
+    await keep(user)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(commandsIn(calls)).toEqual([])
+    expect(calls.some(({ path }) => path === '/api/assets/x')).toBe(false)
+  })
+
+  it('trashes only the own one of those taken out, and says what stays', async () => {
+    const calls = albumApi([
+      ownItem(summary(june[0] ?? entry('a', '2024-06'))),
+      sharedItem('x', ben),
+      sharedItem('y', ben),
+    ])
+    const { user } = await openComparison(['a', 'x', 'y'], '/albums/p')
+    await user.keyboard('xx')
+    await keep(user)
+    const question = await asked(1)
+    expect(
+      within(question).getByText(m.compare_finish_foreign({ count: 1, shown: '1' }), { exact: false }),
+    ).toBeTruthy()
+    await user.click(within(question).getByRole('button', { name: m.compare_finish_trash({ count: 1, shown: '1' }) }))
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['a'] }]))
   })
 })
