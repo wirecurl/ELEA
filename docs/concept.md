@@ -400,7 +400,8 @@ positives first: bursts, brackets, near-identical shots and edits must never be 
 
 ### Stars and keywords
 
-For who has sorted photos with another program, or likes to. Nobody has to: a photo without either shows nothing of it.
+For who has sorted photos with another program, or likes to. Nobody has to: a photo without either has at most an
+empty entry for them in its details.
 
 - **One to five stars** beside the favourite, which stays what it is. A photo another program marked as sorted out
   (`-1`) has none.
