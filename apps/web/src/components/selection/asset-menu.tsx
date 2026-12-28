@@ -1,3 +1,4 @@
+import { useComparison } from '@/components/comparison/use-comparison'
 import { useMenuKeys } from '@/components/grid/menu-keys'
 import type { MenuTarget } from '@/components/grid/tile-context-menu'
 import { useStarKeys } from '@/components/labels/use-star-keys'
@@ -40,6 +41,7 @@ export function AssetMenu({
 }) {
   const slideshow = useSlideshow(place)
   const stars = useStarKeys(target.ids)
+  const comparison = useComparison(assets, stacks)
   const { groups, keys, dialogs } = useAssetEntries({
     assets,
     stacks,
@@ -50,8 +52,9 @@ export function AssetMenu({
     open: onOpen,
     slideshow: () => slideshow.start(target.ids.length > 1 ? { only: target.ids } : { from: target.id }),
     here,
+    look: comparison.look,
   })
-  useMenuKeys((event) => runShortcut([...keys, stars], event))
+  useMenuKeys((event) => runShortcut([...keys, stars, [comparison.entry]], event))
 
   return (
     <>

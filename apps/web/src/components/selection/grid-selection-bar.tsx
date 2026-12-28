@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { useComparison } from '@/components/comparison/use-comparison'
 import { useStarKeys } from '@/components/labels/use-star-keys'
 import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
@@ -35,6 +36,7 @@ export function GridSelectionBar({
   const slideshow = useSlideshow(place)
   const ids = assets.map((asset) => asset.id)
   const stars = useStarKeys(ids)
+  const comparison = useComparison(assets, stacks)
   const { entries, groups, keys, dialogs } = useAssetEntries({
     assets,
     stacks,
@@ -42,13 +44,14 @@ export function GridSelectionBar({
     onDone: onClear,
     slideshow: () => slideshow.start(ids.length > 1 ? { only: ids } : { from: ids[0] }),
     here,
+    look: comparison.look,
   })
   return (
     <SelectionBar
       count={assets.length}
       onClear={onClear}
       onKey={(event) => {
-        if (runShortcut([...keys, stars], event)) event.preventDefault()
+        if (runShortcut([...keys, stars, [comparison.entry]], event)) event.preventDefault()
       }}
     >
       {[...(here.length > 0 ? here : [entries.favourite]), entries.album, entries.trash].map((entry) => (

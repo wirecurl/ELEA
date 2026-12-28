@@ -2,6 +2,7 @@ import {
   type Dispatch,
   type PointerEvent,
   type SetStateAction,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -15,6 +16,7 @@ import {
   type Frame,
   type View,
   actualScale,
+  clamp,
   closeUpOf,
   needsOriginal,
   pan,
@@ -26,7 +28,7 @@ import {
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
-import { type Load, Resolution } from './resolution'
+import { type Load, Resolution, type Withheld } from './resolution'
 
 /** What a pane shows of a photo. */
 export interface PanePicture {
@@ -41,20 +43,24 @@ export interface PanePicture {
 }
 
 /**
- * One photo of a comparison, zoomed and panned by the view it shares with the other pane: the wheel or a pinch
+ * One photo of a comparison, zoomed and panned by the view it shares with the other panes: the wheel or a pinch
  * zooms at the pointer, dragging pans, a double click goes to actual pixels and back. The preview shows first; once
- * the view shows more pixels than it has, the photo at full size takes over.
+ * the view shows more pixels than it has, the photo at full size takes over. Where the shared view would show more than
+ * this photo has at an edge, it stops there.
  */
 export function ZoomPane({
   picture,
-  view,
-  setView,
+  view: shared,
+  setView: setShared,
+  withheld,
   onFrame,
   label,
 }: {
   picture: PanePicture
   view: View
   setView: Dispatch<SetStateAction<View>>
+  /** Why it stays with the preview, and lets go of the photo at full size. */
+  withheld?: Withheld
   /** Tells the pane's size, which the zoom keys need. */
   onFrame?: (frame: Frame) => void
   label: string
@@ -73,6 +79,11 @@ export function ZoomPane({
     frameRef.current = frame
   })
   const devicePixelRatio = window.devicePixelRatio || 1
+  const view = clamp(shared, frame)
+  const setView = useCallback(
+    (change: (view: View) => View) => setShared((current) => change(clamp(current, frameRef.current))),
+    [setShared],
+  )
 
   useEffect(() => {
     const element = pane.current
@@ -107,7 +118,8 @@ export function ZoomPane({
 
   const detailed = needsOriginal(view, frame, pixels, devicePixelRatio)
   // Once asked for, it stays, so zooming back out and in again does not load it twice.
-  if (detailed && picture.full && full === 'idle') setFull('loading')
+  if (withheld && full !== 'idle') setFull('idle')
+  if (detailed && picture.full && !withheld && full === 'idle') setFull('loading')
 
   const readable = useReadable(picture.full, full !== 'idle')
   if (readable.failed && full === 'loading') setFull('failed')
@@ -195,7 +207,7 @@ export function ZoomPane({
             className={image}
           />
         )}
-        {readable.url && full !== 'failed' && (
+        {readable.url && full !== 'idle' && full !== 'failed' && (
           <img
             src={readable.url}
             alt=""
@@ -203,10 +215,9 @@ export function ZoomPane({
             decoding="async"
             // A large photo paints blank until decoded; the preview stays under it until then.
             onLoad={(event) => {
-              void event.currentTarget.decode().then(
-                () => setFull('loaded'),
-                () => setFull('loaded'),
-              )
+              // Unless it was let go of meanwhile.
+              const show = () => setFull((current) => (current === 'loading' ? 'loaded' : current))
+              void event.currentTarget.decode().then(show, show)
             }}
             onError={() => setFull('failed')}
             className={image}
@@ -223,7 +234,9 @@ export function ZoomPane({
           {m.viewer_preview_unavailable()}
         </p>
       )}
-      <Resolution state={detailed ? (picture.full ? full : 'unsupported') : full === 'loaded' ? 'loaded' : 'idle'} />
+      <Resolution
+        state={detailed ? (withheld ?? (picture.full ? full : 'unsupported')) : full === 'loaded' ? 'loaded' : 'idle'}
+      />
     </div>
   )
 }

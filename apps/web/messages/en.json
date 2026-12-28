@@ -443,6 +443,8 @@
   "zoom_full_shown": "Full size",
   "zoom_full_failed": "The full size couldn't be loaded; this is the preview.",
   "zoom_full_unsupported": "Preview: the browser can't show this format at full size.",
+  "zoom_full_memory": "Preview: too many large photos at once. Select this one for its full size.",
+  "zoom_full_album": "Preview: the album shows no more of this photo.",
   "duplicates_shortcuts_mouse": "With the mouse: scroll or pinch to zoom, drag to move, double-click for actual pixels.",
   "duplicates_key_groups": "Previous or next group",
   "duplicates_key_compared": "Compare with another version",
@@ -2771,6 +2773,111 @@
   "viewer_original_unshowable": "The original can't be shown right now. You can download it under Files.",
   "viewer_side_by_side": "Show side by side",
   "viewer_side_by_side_title": "Side by side",
+  "compare": "Compare",
+  "compare_too_few": "Choose {least} to {most} photos for this.",
+  "compare_too_many": "No more than {most} photos can be compared at once. These are {shown}.",
+  "compare_videos": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Only photos are compared: {shown} video is left out.",
+        "category=*": "Only photos are compared: {shown} videos are left out."
+      }
+    }
+  ],
+  "compare_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Comparing {shown} photo",
+        "category=*": "Comparing {shown} photos"
+      }
+    }
+  ],
+  "compare_photo": "Photo {number}",
+  "compare_take_out": "Take out of the comparison",
+  "compare_last": "The last photo stays.",
+  "compare_out": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} taken out",
+        "category=*": "{shown} taken out"
+      }
+    }
+  ],
+  "compare_bring_back": "Bring photo {number} back",
+  "compare_bring_back_last": "Bring back the last one taken out",
+  "compare_keep": "Keep these",
+  "compare_finish_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "What about the photo you took out?",
+        "category=*": "What about the {shown} photos you took out?"
+      }
+    }
+  ],
+  "compare_finish_note": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo is still in your library.",
+        "category=*": "{shown} photos are still in your library."
+      }
+    }
+  ],
+  "compare_finish_foreign": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} more is not in your libraries and stays in the album.",
+        "category=*": "{shown} more are not in your libraries and stay in the album."
+      }
+    }
+  ],
+  "compare_finish_leave": "Leave in the library",
+  "compare_finish_trash": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Move {shown} to the trash",
+        "category=*": "Move {shown} to the trash"
+      }
+    }
+  ],
+  "compare_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo is in the trash.",
+        "category=*": "{shown} photos are in the trash."
+      }
+    }
+  ],
+  "compare_gone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo is no longer there.",
+        "category=*": "{shown} photos are no longer there."
+      }
+    }
+  ],
+  "compare_previous": "Previous two",
+  "compare_next": "Next two",
+  "compare_position": "{from}–{to} of {total}",
+  "compare_shortcuts_mouse": "With the mouse: scroll or pinch to zoom, drag to move, double-click for actual pixels. All photos go along.",
+  "favourites_not_own": "Only photos and videos in your libraries can be favourites.",
   "slideshow": "Slideshow",
   "slideshow_play": "Go on",
   "slideshow_pause": "Pause",

@@ -3,14 +3,19 @@ import { m } from '@/paraglide/messages'
 
 export type Load = 'idle' | 'loading' | 'loaded' | 'failed'
 
+/** Why a photo that can be shown at full size is not: for want of memory, or as an album shows no more than the preview. */
+export type Withheld = 'memory' | 'album'
+
 /** Says whether a pane shows all pixels of the photo, while it loads, or why it stays with the preview. */
-export function Resolution({ state }: { state: Load | 'unsupported' }) {
+export function Resolution({ state }: { state: Load | Withheld | 'unsupported' }) {
   if (state === 'idle') return null
   const text = {
     loading: m.zoom_full_loading(),
     loaded: m.zoom_full_shown(),
     failed: m.zoom_full_failed(),
     unsupported: m.zoom_full_unsupported(),
+    memory: m.zoom_full_memory(),
+    album: m.zoom_full_album(),
   }[state]
   return (
     <p

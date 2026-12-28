@@ -5,6 +5,7 @@ import { cn } from 'cn'
 import { useMemo, useState } from 'react'
 
 import { AppSidebar } from '@/components/app-sidebar'
+import { ComparisonProvider } from '@/components/comparison/comparison-provider'
 import { HeaderSlotsContext } from '@/components/header-slots'
 import { NoticesMenu } from '@/components/notices/notices-menu'
 import { DrawnHandover } from '@/components/photo-edit/drawn-handover'
@@ -103,7 +104,9 @@ function AppShell() {
           <div className="flex flex-1 flex-col px-4 pb-12 md:px-6">
             <InvitationNotice />
             <HeaderSlotsContext value={slots}>
-              <Outlet />
+              <ComparisonProvider>
+                <Outlet />
+              </ComparisonProvider>
             </HeaderSlotsContext>
           </div>
         </SidebarInset>

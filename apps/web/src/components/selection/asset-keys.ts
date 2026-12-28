@@ -14,7 +14,7 @@ export const ASSET_KEYS = {
 }
 
 /** The digits that give stars, and the one that takes them away. */
-const STARS = ['1–5', '0']
+export const STARS = ['1–5', '0']
 
 /** What the keys that act on them do, for the overview of the shortcuts. */
 export const assetShortcuts = () => ({

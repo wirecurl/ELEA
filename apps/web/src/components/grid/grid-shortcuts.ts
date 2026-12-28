@@ -1,5 +1,6 @@
 import { assetShortcuts } from '@/components/selection/asset-keys'
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
+import { COMPARE_KEY } from '@/lib/comparison'
 import { SELECT_ALL_KEY } from '@/lib/selection'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import { m } from '@/paraglide/messages'
@@ -20,6 +21,7 @@ const tiles = (...more: ShortcutSection['items']): ShortcutSection => ({
 const open = (): ShortcutSection['items'] => [
   { keys: ['Enter'], label: m.shortcuts_open() },
   { keys: [SLIDESHOW_KEY], label: m.slideshow() },
+  { keys: [COMPARE_KEY], label: m.compare() },
 ]
 
 /** The shortcuts of a grid whose tiles can only be picked, as in the trash. */

@@ -11,7 +11,7 @@ export function Stage({ assetId, version }: { assetId: string; version?: string 
 }
 
 /** The thumbnail at once, then the preview over it once it has loaded. */
-export function StagePictures({ thumbnail: small, preview: large }: { thumbnail: string; preview: string }) {
+export function StagePictures({ thumbnail: small, preview: large }: { thumbnail?: string; preview: string }) {
   const [thumbnail, setThumbnail] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const [preview, setPreview] = useState<'loading' | 'loaded' | 'failed'>('loading')
   return (

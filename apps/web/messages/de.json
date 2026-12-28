@@ -443,6 +443,8 @@
   "zoom_full_shown": "Volle Größe",
   "zoom_full_failed": "Die volle Größe ließ sich nicht laden; das ist die Vorschau.",
   "zoom_full_unsupported": "Vorschau: Der Browser kann dieses Format nicht in voller Größe zeigen.",
+  "zoom_full_memory": "Vorschau: Das sind zu viele große Fotos auf einmal. Wähle dieses an, um es in voller Größe zu sehen.",
+  "zoom_full_album": "Vorschau: Mehr zeigt das Album von diesem Foto nicht.",
   "duplicates_shortcuts_mouse": "Mit der Maus: scrollen oder mit zwei Fingern zoomen, ziehen zum Verschieben, Doppelklick für echte Pixel.",
   "duplicates_key_groups": "Vorherige oder nächste Gruppe",
   "duplicates_key_compared": "Mit einer anderen Version vergleichen",
@@ -2780,6 +2782,111 @@
   "viewer_original_unshowable": "Das Original lässt sich gerade nicht zeigen. Unter Dateien kannst du es laden.",
   "viewer_side_by_side": "Nebeneinander zeigen",
   "viewer_side_by_side_title": "Nebeneinander",
+  "compare": "Vergleichen",
+  "compare_too_few": "Wähle dafür {least} bis {most} Fotos aus.",
+  "compare_too_many": "Mehr als {most} Fotos lassen sich nicht auf einmal vergleichen. Das sind {shown}.",
+  "compare_videos": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Verglichen werden nur Fotos: {shown} Video fehlt.",
+        "category=*": "Verglichen werden nur Fotos: {shown} Videos fehlen."
+      }
+    }
+  ],
+  "compare_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto im Vergleich",
+        "category=*": "{shown} Fotos im Vergleich"
+      }
+    }
+  ],
+  "compare_photo": "Foto {number}",
+  "compare_take_out": "Aus dem Vergleich nehmen",
+  "compare_last": "Das letzte Foto bleibt.",
+  "compare_out": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} herausgenommen",
+        "category=*": "{shown} herausgenommen"
+      }
+    }
+  ],
+  "compare_bring_back": "Foto {number} zurückholen",
+  "compare_bring_back_last": "Zuletzt herausgenommenes zurückholen",
+  "compare_keep": "Diese behalten",
+  "compare_finish_title": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Was wird aus dem herausgenommenen Foto?",
+        "category=*": "Was wird aus den {shown} herausgenommenen Fotos?"
+      }
+    }
+  ],
+  "compare_finish_note": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto liegt noch in deiner Mediathek.",
+        "category=*": "{shown} Fotos liegen noch in deiner Mediathek."
+      }
+    }
+  ],
+  "compare_finish_foreign": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weiteres ist nicht in deinen Mediatheken und bleibt im Album.",
+        "category=*": "{shown} weitere sind nicht in deinen Mediatheken und bleiben im Album."
+      }
+    }
+  ],
+  "compare_finish_leave": "In der Mediathek lassen",
+  "compare_finish_trash": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} in den Papierkorb legen",
+        "category=*": "{shown} in den Papierkorb legen"
+      }
+    }
+  ],
+  "compare_trashed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto liegt im Papierkorb.",
+        "category=*": "{shown} Fotos liegen im Papierkorb."
+      }
+    }
+  ],
+  "compare_gone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto ist nicht mehr da.",
+        "category=*": "{shown} Fotos sind nicht mehr da."
+      }
+    }
+  ],
+  "compare_previous": "Vorherige zwei",
+  "compare_next": "Nächste zwei",
+  "compare_position": "{from}–{to} von {total}",
+  "compare_shortcuts_mouse": "Mit der Maus: scrollen oder mit zwei Fingern zoomen, ziehen zum Verschieben, Doppelklick für echte Pixel. Alle Fotos gehen mit.",
+  "favourites_not_own": "Favoriten können nur Fotos und Videos in deinen Mediatheken sein.",
   "slideshow": "Diashow",
   "slideshow_play": "Weiter abspielen",
   "slideshow_pause": "Anhalten",
