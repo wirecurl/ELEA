@@ -233,21 +233,26 @@ internal data class Posture(
     }
 }
 
-/** The pixels of a file of this [size] for the part [area] of it, in whole steps of [every] so many. */
+/** Noise is told from the photo in squares of so many pixels, which have to lie as they do on the whole of it. */
+internal const val GRID = 16
+
+/** The pixels of a file of this [size] for the part [area] of it, in whole [squares][GRID] of [every] so many. */
 internal fun pixelsOf(
     area: Rect,
     size: IntSize,
-    every: Int,
+    every: Int = 1,
 ): IntRect {
+    val step = every * GRID
+
     fun from(
         at: Float,
         length: Int,
-    ) = (floor(at * length / every).toInt() * every).coerceIn(0, length - 1)
+    ) = (floor(at * length / step).toInt() * step).coerceIn(0, (length - 1) / step * step)
 
     fun to(
         at: Float,
         length: Int,
-    ) = (ceil(at * length / every).toInt() * every).coerceIn(1, length)
+    ) = (ceil(at * length / step).toInt() * step).coerceIn(1, length)
     return IntRect(
         from(area.left, size.width),
         from(area.top, size.height),
@@ -267,8 +272,8 @@ internal class CloseUp(
 )
 
 /**
- * Draws the spots of the edit on the [photo], and reads what the stage shows of it in more pixels than its preview has,
- * which it lets go of afterwards.
+ * Draws the spots of the edit on the [photo] and makes that sharper and quieter, and reads what the stage shows of it in
+ * more pixels than its preview has, which it lets go of afterwards.
  */
 @Composable
 internal fun FollowPhoto(
@@ -281,8 +286,12 @@ internal fun FollowPhoto(
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val negative = photo.negative
-    DisposableEffect(context, negative) {
-        val callbacks = OnLittleMemory { negative.closeUp = null }
+    DisposableEffect(context, photo) {
+        val callbacks =
+            OnLittleMemory {
+                negative.closeUp = null
+                photo.refined?.closeUp = null
+            }
         context.registerComponentCallbacks(callbacks)
         onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
@@ -298,6 +307,7 @@ internal fun FollowPhoto(
                                 file::retouched,
                             )
                     }
+                    launch { photo.refine { state.colour.refinement } }
                     if (!asset.file.isRaw) photo.enlarge(state, zoom, file)
                 }
             }

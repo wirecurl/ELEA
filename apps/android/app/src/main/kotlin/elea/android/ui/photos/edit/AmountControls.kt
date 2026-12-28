@@ -71,6 +71,7 @@ import elea.engine.RangePart
 import elea.engine.Section
 import elea.engine.Setting
 import elea.engine.TonePart
+import elea.store.REFINING_SINCE
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -95,6 +96,9 @@ private val DETAIL =
         Setting.TEXTURE to 1,
         Setting.CLARITY to 1,
         Setting.DEHAZE to 1,
+        Setting.SHARPNESS to REFINING_SINCE,
+        Setting.NOISE to REFINING_SINCE,
+        Setting.COLOUR_NOISE to REFINING_SINCE,
         Setting.VIGNETTE to 1,
         Setting.GRAIN to 2,
     )
@@ -109,6 +113,7 @@ private class ShapeOf(
 
 private val SHAPES =
     mapOf(
+        Setting.SHARPNESS to ShapeOf(R.string.edit_sharpness_shape, SHAPE_OF_SHARPNESS),
         Setting.VIGNETTE to ShapeOf(R.string.edit_vignette_shape, SHAPE_OF_VIGNETTE),
         Setting.GRAIN to ShapeOf(R.string.edit_grain_shape, SHAPE_OF_GRAIN),
     )

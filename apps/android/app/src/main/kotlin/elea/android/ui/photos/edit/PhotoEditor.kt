@@ -232,10 +232,15 @@ internal fun rememberDarkroom(
     LaunchedEffect(darkroom, state) {
         // The graphics chip takes the pixels of the photo anew with each frame.
         val isLive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        snapshotFlow { photo.retouched }.collectLatest { negative ->
-            val pixels = if (isLive) flowOf(null) else snapshotFlow { negative.closeUp }
-            val recipes = snapshotFlow { state.now.recipe }
-            darkroom.develop(negative, { developerOf(negative, resources) }, recipes, pixels, snapshotFlow(area))
+        snapshotFlow { photo.refined ?: photo.retouched }.collectLatest { negative ->
+            darkroom.develop(
+                negative,
+                { developerOf(negative, resources) },
+                snapshotFlow { state.now.recipe },
+                if (isLive) flowOf(null) else snapshotFlow { negative.closeUp },
+                snapshotFlow(area),
+                untouched = negative.unrefined ?: negative,
+            )
         }
     }
     return darkroom
@@ -272,6 +277,9 @@ internal sealed interface Source {
 
         /** With the spots of the edit, as soon as they are drawn. */
         var retouched: Negative by mutableStateOf(negative)
+
+        /** That with its noise and sharpness, as soon as they are drawn; null while the edit has none. */
+        var refined: Negative? by mutableStateOf(null)
     }
 }
 

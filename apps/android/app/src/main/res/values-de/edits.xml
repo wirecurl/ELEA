@@ -55,6 +55,7 @@
     <string name="edit_clarity">Klarheit</string>
     <string name="edit_dehaze">Dunst entfernen</string>
     <string name="edit_sharpness">Schärfe</string>
+    <string name="edit_sharpness_shape">Radius und Schutz der Schärfe</string>
     <string name="edit_sharpness_radius">Radius</string>
     <string name="edit_sharpness_protection">Flächen schonen</string>
     <string name="edit_noise">Entrauschen</string>

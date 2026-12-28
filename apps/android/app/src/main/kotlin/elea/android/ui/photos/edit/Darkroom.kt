@@ -86,14 +86,16 @@ internal class Piece(
 )
 
 /**
- * The photo as its file is but for the [spots] that are drawn on it: a [preview] of it and, once that is enlarged, a
- * [closeUp] of what the screen shows.
+ * The photo in the light and colour of its file, with the [spots] that are drawn on it: a [preview] of it and, once
+ * that is enlarged, a [closeUp] of what the screen shows.
  */
 @Stable
 internal class Negative(
     val preview: Bitmap,
     val spots: List<RetouchSpot> = emptyList(),
     own: Bitmap? = null,
+    /** What this is with its noise and sharpness; null for itself. */
+    val unrefined: Negative? = null,
 ) : Shown {
     /** The preview in the memory of the app, where a canvas there needs it. */
     val own: Bitmap by lazy { own ?: preview.drawable() }
@@ -232,6 +234,7 @@ internal class Darkroom(
      * Follows [recipes], which are [without what comes last][Step.recipe], until it is cancelled: roughly at once, and
      * exactly once they stay. It does the latter again whenever there are other [pixels] of the [photo]. Of
      * the [areas] it draws the last one. What it has [shown] of another photo stays until it has something of this one.
+     * Without all of the edit the photo is the [untouched] one.
      */
     suspend fun develop(
         photo: Shown,
@@ -239,9 +242,10 @@ internal class Darkroom(
         recipes: Flow<Recipe>,
         pixels: Flow<Any?> = flowOf(null),
         areas: Flow<MaskArea?> = flowOf(null),
+        untouched: Shown = photo,
     ) = withContext(work) {
         val developer = lazy(open)
-        plain = photo
+        plain = untouched
         try {
             coroutineScope {
                 launch {

@@ -171,4 +171,4 @@ internal fun List<Part>.together(most: Int): List<Pair<Part, List<Part>>> {
 }
 
 /** This in the memory of the graphics chip, where it is drawn from; the same if there is no room for it. */
-private fun Bitmap.forScreen(): Bitmap = copy(Bitmap.Config.HARDWARE, false) ?: this
+internal fun Bitmap.forScreen(): Bitmap = copy(Bitmap.Config.HARDWARE, false) ?: this

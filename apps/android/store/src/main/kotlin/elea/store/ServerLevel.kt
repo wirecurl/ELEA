@@ -20,6 +20,9 @@ public const val MASKS_SINCE: Int = 4
 /** From which on it draws spots. */
 public const val RETOUCH_SINCE: Int = 5
 
+/** From which on it takes noise from photos and makes them sharper. */
+public const val REFINING_SINCE: Int = 6
+
 /**
  * From which level of [Library.serverSearching] on a server narrows a search by stars and keywords, and knows a smart
  * album of what has no stars or all of several keywords.

@@ -55,6 +55,7 @@
     <string name="edit_clarity">Clarity</string>
     <string name="edit_dehaze">Dehaze</string>
     <string name="edit_sharpness">Sharpness</string>
+    <string name="edit_sharpness_shape">Radius and protection of the sharpness</string>
     <string name="edit_sharpness_radius">Radius</string>
     <string name="edit_sharpness_protection">Protect smooth</string>
     <string name="edit_noise">Denoise</string>

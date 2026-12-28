@@ -129,7 +129,7 @@ class CloseUpTest {
 
     @Test
     fun `what is read for a part lies where that shows`() {
-        val file = IntSize(4000, 3000)
+        val file = IntSize(4096, 3072)
         val area = Rect(0.25f, 0.5f, 0.5f, 0.75f)
         for (orientation in 1..8) {
             val posture = Posture.of(orientation)
@@ -149,10 +149,12 @@ class CloseUpTest {
     }
 
     @Test
-    fun `whole steps of pixels are read, and none outside the file`() {
+    fun `whole squares of pixels are read, and none outside the file`() {
         val file = IntSize(1001, 999)
         assertEquals(IntRect(0, 0, 1001, 999), pixelsOf(Rect(0f, 0f, 1f, 1f), file, every = 8))
-        assertEquals(IntRect(96, 96, 208, 200), pixelsOf(Rect(0.1f, 0.1f, 0.2f, 0.2f), file, every = 8))
+        assertEquals(IntRect(0, 0, 256, 256), pixelsOf(Rect(0.1f, 0.1f, 0.2f, 0.2f), file, every = 8))
+        assertEquals(IntRect(96, 96, 208, 208), pixelsOf(Rect(0.1f, 0.1f, 0.2f, 0.2f), file))
+        assertEquals("the last square", IntRect(992, 992, 1001, 999), pixelsOf(Rect(1f, 1f, 1f, 1f), file))
     }
 
     @Test

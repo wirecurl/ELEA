@@ -343,7 +343,13 @@ class EditorStateTest {
         assertEquals(emptyList<Setting>(), detailOn(0))
         assertEquals(listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE, Setting.VIGNETTE), detailOn(1))
         assertEquals(detailOn(1) + Setting.GRAIN, detailOn(2))
-        assertEquals(detailOn(2), detailOn(3))
+        assertEquals(detailOn(2), detailOn(5))
+        assertEquals(
+            "noise and sharpness come before what comes last",
+            detailOn(6).takeLast(2),
+            detailOn(2).takeLast(2),
+        )
+        assertEquals(detailOn(2), detailOn(6) - REFINES.toSet())
     }
 
     @Test

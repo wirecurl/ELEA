@@ -2,11 +2,87 @@ package elea.android.ui.photos.edit
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.runtime.snapshotFlow
+import elea.android.ui.photos.decoding
+import elea.engine.Colour
 import elea.engine.Part
 import elea.engine.Refining
+import elea.engine.Setting
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
 import kotlin.math.min
+
+/** What takes noise from a photo or makes it sharper, and what more there is to say about that. */
+internal val REFINES = listOf(Setting.SHARPNESS, Setting.NOISE, Setting.COLOUR_NOISE)
+internal val SHAPE_OF_SHARPNESS = listOf(Setting.SHARPNESS_RADIUS, Setting.SHARPNESS_PROTECTION)
+
+/** What of it is drawn before light and colour, and only that; null when that is nothing. */
+internal val Colour.refinement: Colour?
+    get() =
+        if (REFINES.all { this[it] == 0.0 }) {
+            null
+        } else {
+            (REFINES + SHAPE_OF_SHARPNESS).fold(Colour.PLAIN) { only, setting -> only.with(setting, this[setting]) }
+        }
+
+/** Keeps [Source.Ready.refined] at the photo with its spots and what [wanted] says, until it is cancelled. */
+internal suspend fun Source.Ready.refine(wanted: () -> Colour?) {
+    var last: Refined? = null
+    snapshotFlow { Triple(wanted(), retouched, retouched.closeUp) }.conflate().collect { (colour, negative, closeUp) ->
+        if (colour == null) {
+            last = null
+            refined = null
+            return@collect
+        }
+        val known = last?.takeIf { it.colour == colour && it.of === negative }
+        val whole =
+            known?.whole ?: withContext(decoding) {
+                negative.own.refined(colour, negative.own.width.toDouble() / size.width)?.let {
+                    Negative(it.forScreen(), negative.spots, it, unrefined = negative)
+                }
+            }
+        // As on the server, only smaller: a close-up may leave out every other pixel, too.
+        val near =
+            if (closeUp === known?.near) {
+                whole?.closeUp
+            } else {
+                closeUp?.let { withContext(decoding) { it.refined(colour, size.width) } }
+            }
+        whole?.closeUp = near
+        last = Refined(colour, negative, whole, closeUp)
+        refined = whole
+    }
+}
+
+/** What [whole] was made by and of, and of which close-up the one it has. */
+private class Refined(
+    val colour: Colour,
+    val of: Negative,
+    val whole: Negative?,
+    val near: CloseUp?,
+)
+
+/** With noise and sharpness as in [colour], of a photo that is [wide] in its file; null without the memory for that. */
+private suspend fun CloseUp.refined(
+    colour: Colour,
+    wide: Int,
+): CloseUp? {
+    val scale = if (start == null) bitmap.width.toDouble() / wide else 1.0 / every
+    return bitmap.refined(colour, scale)?.let { CloseUp(cut, it.forScreen(), lie, start, every) }
+}
+
+/** This picture, which is [scale] times as large as its file, in the memory of the app; null without room there. */
+private suspend fun Bitmap.refined(
+    colour: Colour,
+    scale: Double,
+): Bitmap? =
+    try {
+        copy(Bitmap.Config.ARGB_8888, true)?.also { it.refine(colour.adjustments, scale) }
+    } catch (_: OutOfMemoryError) {
+        null
+    }
 
 /**
  * Takes the noise from this picture that [adjustments] say and makes it sharper. It is [scale] times as large as its
