@@ -1636,8 +1636,8 @@ LibraryPage {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 28 + (stackStrip.visible ? 76 : 0) + (exportNotice.visible ? 60 : 0)
         maximumWidth: parent.width - viewer.rightInset - 160
-        text: viewer.active ? viewer.original.note : ""
-        busy: viewer.original.loading
+        text: !viewer.active ? "" : viewer.original.note !== "" ? viewer.original.note : viewer.detailNote
+        busy: viewer.original.loading || (viewer.original.note === "" && viewer.loadsDetail)
     }
 
     StackStrip {

@@ -1,4 +1,5 @@
 #include "assetinfo.h"
+#include "fullpicture.h"
 #include "photolibrary.h"
 #include "stackassets.h"
 
@@ -435,6 +436,67 @@ private slots:
         QVERIFY2((photo().center() - whole.center()).manhattanLength() < 0.5, "the middle stays");
         QVERIFY(QMetaObject::invokeMethod(m_viewer, "toggleZoom", Q_ARG(QVariant, {}), Q_ARG(QVariant, {})));
         QCOMPARE(photo(), whole);
+    }
+
+    void aPhotoCloseUpHasAllItsPixels()
+    {
+        m_view->show({single(5), single(20)});
+        const auto zoom = [this] {
+            QVERIFY(QMetaObject::invokeMethod(m_viewer, "toggleZoom", Q_ARG(QVariant, {}), Q_ARG(QVariant, {})));
+        };
+        const auto note = [this] { return m_viewer->property("detailNote").toString(); };
+        const auto *detail = m_viewer->findChild<QQuickItem *>(u"detail"_s);
+        const auto *full = m_viewer->findChild<QQuickItem *>(u"full"_s);
+        auto *picture = m_viewer->findChild<FullPicture *>();
+        QVERIFY(detail && full && picture);
+        // Immich has none.
+        open(0);
+        QTRY_COMPARE(full->property("status").toInt(), kReady);
+        QTRY_COMPARE(m_viewer->property("photoRect").toRectF(), m_viewer->property("target").toRectF());
+        zoom();
+        QVERIFY(!detail->isVisible());
+        QCOMPARE(picture->status(), FullPicture::Status::None);
+        zoom();
+
+        m_viewer->setProperty("onElea", true);
+        QCOMPARE(picture->status(), FullPicture::Status::None);
+        zoom();
+        QVERIFY(detail->isVisible());
+        QCOMPARE(note(), u"Loading full size"_s);
+        // Nobody is signed in.
+        QTRY_COMPARE(picture->status(), FullPicture::Status::Failed);
+        QCOMPARE(note(), u"The full size couldn’t be loaded. This is the preview."_s);
+
+        QImage halves(3000, 2000, QImage::Format_RGBX8888);
+        halves.fill(QColor(200, 30, 30));
+        for (int y = 0; y < halves.height(); ++y) {
+            for (int x = halves.width() / 2; x < halves.width(); ++x)
+                halves.setPixelColor(x, y, QColor(30, 30, 200));
+        }
+        picture->setImage(halves);
+        QCOMPARE(note(), QString());
+        const auto shows = [&](int from, int to, QColor color) {
+            const QImage seen = m_window->grabWindow();
+            for (int x = from; x < to; ++x) {
+                const QColor pixel = seen.pixelColor(x, 340);
+                if (qAbs(pixel.red() - color.red()) > 2 || qAbs(pixel.blue() - color.blue()) > 2)
+                    return false;
+            }
+            return true;
+        };
+        // Also where one tile ends and the next one begins.
+        QTRY_VERIFY(shows(0, 498, QColor(200, 30, 30)) && shows(502, 1000, QColor(30, 30, 200)));
+        // Large ones may come as close as others.
+        picture->setImage(QImage(20000, 10, QImage::Format_RGBX8888));
+        QVERIFY(m_viewer->property("maxZoom").toReal() > 19);
+
+        // It is there only while it is needed.
+        zoom();
+        QCOMPARE(picture->status(), FullPicture::Status::None);
+        zoom();
+        QCOMPARE(picture->status(), FullPicture::Status::Loading);
+        call("step", 1);
+        QCOMPARE(picture->status(), FullPicture::Status::None);
     }
 
     void theOriginalShowsTheSamePartOfAZoomedPhoto()

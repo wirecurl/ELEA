@@ -1,0 +1,259 @@
+#include "fullpicture.h"
+
+#include <QBuffer>
+#include <QColorSpace>
+#include <QImageReader>
+#include <QThreadPool>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <utility>
+
+using namespace std::chrono_literals;
+
+namespace {
+
+// Between asking a server that is making a picture; each time half as long again. A large RAW takes it seconds.
+constexpr auto kFirstWait = 500ms;
+constexpr auto kLongestWait = 10000ms;
+constexpr int kTries = 14;
+// How far the shape of a picture may be off, for the whole pixels it has.
+constexpr qreal kOff = 0.01;
+
+struct Loaded
+{
+    elea::bridge::FullSizeState state = elea::bridge::FullSizeState::Failed;
+    elea::bridge::ErrorKind error = elea::bridge::ErrorKind::None;
+    QImage image;
+};
+
+const rust::Vec<rust::String> &readTypes()
+{
+    static const rust::Vec<rust::String> types = [] {
+        rust::Vec<rust::String> types;
+        for (const QByteArray &type : QImageReader::supportedMimeTypes())
+            types.push_back(rust::String(type.constData(), size_t(type.size())));
+        return types;
+    }();
+    return types;
+}
+
+bool lies(const QImage &image, QSizeF shape)
+{
+    return !shape.isValid() || shape.isEmpty()
+        || std::abs(image.width() * shape.height() / (image.height() * shape.width()) - 1) <= kOff;
+}
+
+// `types` are those this computer reads. Blocks on the network.
+Loaded loaded(const elea::bridge::Library &bridge, qint64 key, rust::Slice<const rust::String> types, QSizeF shape,
+              int most, const std::atomic_bool &wanted)
+{
+    const elea::bridge::FullSize full = bridge.full_size(key, types);
+    Loaded loaded{full.state, full.error, {}};
+    if (full.state != elea::bridge::FullSizeState::Ready || !wanted)
+        return loaded;
+    loaded.image = FullPicture::decoded(
+        QByteArray::fromRawData(reinterpret_cast<const char *>(full.file.data()), qsizetype(full.file.size())), most);
+    if (loaded.image.isNull() || !lies(loaded.image, shape))
+        return {};
+    return loaded;
+}
+
+} // namespace
+
+FullPicture::FullPicture(QObject *parent)
+    : QObject(parent)
+{
+    m_ask.setSingleShot(true);
+    connect(&m_ask, &QTimer::timeout, this, &FullPicture::load);
+    connect(this, &FullPicture::wantedChanged, this, &FullPicture::restart);
+}
+
+FullPicture::~FullPicture()
+{
+    if (m_wanted)
+        *m_wanted = false;
+}
+
+PhotoLibrary *FullPicture::library() const
+{
+    return m_library;
+}
+
+void FullPicture::setLibrary(PhotoLibrary *library)
+{
+    if (m_library == library)
+        return;
+    if (m_library)
+        m_library->disconnect(this);
+    m_library = library;
+    if (m_library) {
+        connect(m_library, &PhotoLibrary::problemChanged, this, [this] {
+            if (m_status == Status::Offline && m_library->problem() == PhotoLibrary::Problem::None)
+                restart();
+        });
+    }
+    emit wantedChanged();
+}
+
+qint64 FullPicture::key() const
+{
+    return m_key;
+}
+
+void FullPicture::setKey(qint64 key)
+{
+    if (std::exchange(m_key, key) != key)
+        emit wantedChanged();
+}
+
+QString FullPicture::version() const
+{
+    return m_version;
+}
+
+void FullPicture::setVersion(const QString &version)
+{
+    if (m_version == version)
+        return;
+    m_version = version;
+    emit wantedChanged();
+}
+
+QSizeF FullPicture::shape() const
+{
+    return m_shape;
+}
+
+void FullPicture::setShape(QSizeF shape)
+{
+    if (std::exchange(m_shape, shape) != shape)
+        emit wantedChanged();
+}
+
+int FullPicture::most() const
+{
+    return m_most;
+}
+
+void FullPicture::setMost(int most)
+{
+    if (std::exchange(m_most, most) != most)
+        emit wantedChanged();
+}
+
+FullPicture::Status FullPicture::status() const
+{
+    return m_status;
+}
+
+QSize FullPicture::pixels() const
+{
+    return m_image.size();
+}
+
+QImage FullPicture::image() const
+{
+    return m_image;
+}
+
+void FullPicture::setImage(const QImage &image)
+{
+    m_ask.stop();
+    if (m_wanted)
+        *m_wanted = false;
+    setStatus(Status::Ready, image.convertToFormat(QImage::Format_RGBX8888));
+}
+
+QImage FullPicture::decoded(const QByteArray &file, int most)
+{
+    QBuffer buffer;
+    buffer.setData(file);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    reader.setAutoTransform(true);
+    const QSize size = reader.size();
+    const qreal pixels = qreal(size.width()) * size.height();
+    if (most > 0 && pixels > most) {
+        const qreal part = std::sqrt(most / pixels);
+        reader.setScaledSize({std::max(int(size.width() * part), 1), std::max(int(size.height() * part), 1)});
+    }
+    QImage image = reader.read();
+    if (image.colorSpace().isValid())
+        image.convertToColorSpace(QColorSpace::SRgb);
+    image.convertTo(QImage::Format_RGBX8888);
+    return image;
+}
+
+void FullPicture::restart()
+{
+    if (m_wanted)
+        *m_wanted = false;
+    m_tries = 0;
+    const bool wants = m_library && m_key >= 0;
+    if (wants)
+        m_ask.start(0ms);
+    else
+        m_ask.stop();
+    setStatus(wants ? Status::Loading : Status::None);
+}
+
+void FullPicture::load()
+{
+    if (!m_library)
+        return;
+    m_wanted = std::make_shared<std::atomic_bool>(true);
+    PhotoLibrary *library = m_library;
+    const elea::bridge::Library *bridge = &library->bridge();
+    library->pictureWorker().start([bridge, library, self = QPointer<FullPicture>(this), wanted = m_wanted, key = m_key,
+                                    shape = m_shape, most = m_most] {
+        if (!*wanted)
+            return;
+        const rust::Vec<rust::String> &types = readTypes();
+        auto result = loaded(*bridge, key, {types.data(), types.size()}, shape, most, *wanted);
+        // It came, but this computer cannot read it as well as the server, whose picture anyone can.
+        if (*wanted && result.image.isNull() && result.state == elea::bridge::FullSizeState::Failed
+            && result.error == elea::bridge::ErrorKind::None)
+            result = loaded(*bridge, key, {}, shape, most, *wanted);
+        // The library outlives its workers; this object may not.
+        QMetaObject::invokeMethod(
+            library, [self, wanted, result] {
+                if (self && *wanted)
+                    self->take(result.state, result.error, result.image);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void FullPicture::take(elea::bridge::FullSizeState state, elea::bridge::ErrorKind error, const QImage &image)
+{
+    using State = elea::bridge::FullSizeState;
+    switch (state) {
+    case State::Ready:
+        setStatus(Status::Ready, image);
+        return;
+    case State::NotDrawn:
+        setStatus(Status::Unmade);
+        return;
+    case State::Making:
+        if (++m_tries < kTries) {
+            const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(kFirstWait * std::pow(1.5, m_tries - 1));
+            m_ask.start(std::min(wait, std::chrono::milliseconds(kLongestWait)));
+            return;
+        }
+        break;
+    default:
+        break;
+    }
+    setStatus(error == elea::bridge::ErrorKind::Offline ? Status::Offline : Status::Failed);
+}
+
+void FullPicture::setStatus(Status status, const QImage &image)
+{
+    if (m_status == status && image.isNull() && m_image.isNull())
+        return;
+    m_status = status;
+    m_image = image;
+    emit changed();
+}

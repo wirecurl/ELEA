@@ -22,7 +22,24 @@ Item {
     readonly property bool active: visible
     readonly property bool zoomed: zoom > 1.01
     property real zoom: 1
-    readonly property real maxZoom: 6
+    // So that each pixel can be seen.
+    readonly property real maxZoom: Math.max(6, detail.pixels.width / (root.Screen.devicePixelRatio * Math.max(target.width, 1)))
+    // Whether the photo has been enlarged beyond the pixels of its picture, until it fits the window again. Immich gives
+    // no more than that.
+    property bool magnified: false
+    readonly property bool lacking: onElea && !video && !albumOnly && zoomed && !originalShown && full.status === Image.Ready
+                                    && photo.width * root.Screen.devicePixelRatio > full.implicitWidth * 1.05
+    readonly property bool loadsDetail: detail.status === FullPicture.Status.Loading
+    // What there is to say about its full size. That it cannot be had is said for a while.
+    readonly property string detailNote: {
+        if (loadsDetail)
+            return qsTr("Loading full size")
+        if (!missing.running)
+            return ""
+        return detail.status === FullPicture.Status.Offline
+             ? qsTr("The full size is on your server, which can’t be reached right now. This is the preview.")
+             : qsTr("The full size couldn’t be loaded. This is the preview.")
+    }
     // A reload is when the count changes, so reading it ties the shape and the pictures to one: the photo may have been
     // turned or cropped elsewhere.
     readonly property real photoAspect: shown.count > 0 && shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
@@ -197,7 +214,10 @@ Item {
         motionPlayer.play()
     }
 
+    onLackingChanged: if (lacking) magnified = true
+    onZoomedChanged: if (!zoomed) magnified = false
     onKeyChanged: {
+        magnified = false
         mediaPlayer.nextAt = -1
         held.picture = null
         motionPlayer.stop()
@@ -441,6 +461,27 @@ Item {
         audioOutput: AudioOutput {}
     }
 
+    FullPicture {
+        id: detail
+        library: Library
+        key: root.magnified ? Number(root.key) : -1
+        version: root.sourceOf("full")
+        shape: Qt.size(root.shape, 1)
+        // About 200 megabytes, once here and once on the graphics card.
+        most: 50000000
+        onChanged: {
+            if (status === FullPicture.Status.Offline || status === FullPicture.Status.Failed)
+                missing.restart()
+            else
+                missing.stop()
+        }
+    }
+
+    Timer {
+        id: missing
+        interval: 6000
+    }
+
     Item {
         id: frame
         clip: true
@@ -473,6 +514,14 @@ Item {
                 fillMode: Image.PreserveAspectCrop
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 160 } }
+            }
+
+            PictureLayer {
+                objectName: "detail"
+                anchors.fill: parent
+                visible: root.magnified
+                picture: detail
+                seen: Qt.rect(-photo.x, -photo.y, frame.width, frame.height)
             }
 
             Connections {

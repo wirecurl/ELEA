@@ -506,6 +506,12 @@ Direction "Canvas", structured the way Apple Photos structures a library, withou
 - The viewer shows a photo as large as the window allows over a blurred, colour-matched ground, with an info
   panel for date, place, camera and people. Below a photo of a stack lies a strip with all of them: Up and Down go
   through it, `K` makes the photo shown the key photo.
+- Enlarged beyond the picture it is shown by, a photo on an Elea server gets all its pixels: from its file, or from what
+  the server makes of a RAW and of all that this computer cannot read, a HEIC without its decoder among them. An edited
+  one gets the drawn edit, and never the photo without it. It is read and decoded beside the interface, and the graphics
+  card gets two tiles of 1024 pixels with each frame, those in view first. Above 50 megapixels it is made smaller. What
+  was fetched stays in the cache, and the pixels leave the memory when the photo fits the window again. While they come
+  and when they cannot be had, a note says so.
 - A frosted dock at the bottom holds the destinations (Photos, Albums, People, Places, Memories) and the zoom;
   the header holds what is done with all of the page, such as the selection, as icons.
 - Its own icon set; the typeface is Fira Sans, bundled.

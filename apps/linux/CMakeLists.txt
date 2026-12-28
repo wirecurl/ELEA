@@ -65,6 +65,7 @@ qt_add_qml_module(eleaui
         src/faceframes.cpp src/faceframes.h
         src/foreigntext.cpp src/foreigntext.h
         src/foundnotes.cpp src/foundnotes.h
+        src/fullpicture.cpp src/fullpicture.h
         src/grainlayer.cpp src/grainlayer.h
         src/hiddenarea.cpp src/hiddenarea.h
         src/hidingfacts.cpp src/hidingfacts.h
@@ -85,6 +86,7 @@ qt_add_qml_module(eleaui
         src/photoquery.cpp src/photoquery.h
         src/vignettelayer.cpp src/vignettelayer.h
         src/phototext.cpp src/phototext.h
+        src/picturelayer.cpp src/picturelayer.h
         src/placeclusters.cpp src/placeclusters.h
         src/placesearch.cpp src/placesearch.h
         src/recognition.cpp src/recognition.h

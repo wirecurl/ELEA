@@ -6,6 +6,7 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QGuiApplication>
+#include <QImageReader>
 #include <QLibraryInfo>
 #include <QPointer>
 #include <QQmlApplicationEngine>
@@ -146,6 +147,8 @@ int main(int argc, char *argv[])
     QTranslator translator;
     if (translator.load(QLocale(), u"elea"_s, u"_"_s, u":/i18n"_s))
         QCoreApplication::installTranslator(&translator);
+    // In megabytes: Qt opens photos of up to 64 megapixels, and cameras take larger ones.
+    QImageReader::setAllocationLimit(512);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QCoreApplication::translate("main", "A photo library for the desktop, for a %1 or an Immich server.").arg(QString::fromLatin1(kDisplayName)));

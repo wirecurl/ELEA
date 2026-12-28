@@ -384,6 +384,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
 {
     m_pool.setMaxThreadCount(1);
     m_longWorker.setMaxThreadCount(1);
+    m_pictureWorker.setMaxThreadCount(1);
     const QByteArray codecs = decodedCodecs();
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
@@ -412,6 +413,7 @@ PhotoLibrary::~PhotoLibrary()
     m_bridge->cancel_browser_sign_in();
     m_pool.waitForDone();
     m_longWorker.waitForDone();
+    m_pictureWorker.waitForDone();
     m_readers.waitForDone();
     if (s_instance == this)
         s_instance = nullptr;
@@ -515,6 +517,11 @@ QThreadPool &PhotoLibrary::workers()
 QThreadPool &PhotoLibrary::longWorker()
 {
     return m_longWorker;
+}
+
+QThreadPool &PhotoLibrary::pictureWorker()
+{
+    return m_pictureWorker;
 }
 
 bool PhotoLibrary::signedIn() const

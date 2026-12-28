@@ -52,6 +52,7 @@ elea_test(tst_foreigntext)
 # A socket stands in for the address in a name.
 target_link_libraries(tst_foreigntext PRIVATE eleauiplugin Qt6::Network)
 elea_test(tst_foundnotes)
+elea_test(tst_fullpicture)
 elea_test(tst_hidden)
 target_link_libraries(tst_hidden PRIVATE eleauiplugin)
 elea_test(tst_household)

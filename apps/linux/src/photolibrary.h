@@ -251,6 +251,8 @@ public:
     QThreadPool &workers();
     // As the workers, for one call at a time that takes so long that the others cannot wait for it.
     QThreadPool &longWorker();
+    // The same for photos in full size, which are looked at meanwhile.
+    QThreadPool &pictureWorker();
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits, or of what photos were recognised as; {count, undo} as turn() returns it.
@@ -543,6 +545,7 @@ private:
     // Destroyed before the bridge, so no work outlives them.
     QThreadPool m_pool;
     QThreadPool m_longWorker;
+    QThreadPool m_pictureWorker;
     // Apart from the calls to the server, which may take long to fail.
     QThreadPool m_readers;
 };
