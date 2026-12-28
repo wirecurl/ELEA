@@ -391,6 +391,11 @@ changes.
   draw a smaller picture. The table is coarse while a slider moves and fine a moment after it rests. A map is made when
   a setting first needs it, that of the detail when its part opens, and kept until the photo is closed. A test compares
   the picture of the shader with that of the crate.
+- **Colours beyond sRGB.** Such a photo opens with its preview in sRGB and is then developed in Display P3, from the
+  server's preview for editors, which comes in while nothing is held. Zoom, masks and spots stay as they are. The cache
+  keeps it, so it is there offline too, and the picture of a queued edit is drawn from it. The photo, the tiles of looks
+  and of the history and the magnifier are shown in sRGB. With an older server, and offline if it was never loaded, the
+  photo stays with sRGB.
 - **The vignette** is a layer of its own over the crop, so it follows the frame while that is dragged and is the same
   with and without a graphics card.
 - **The perspective** has two sliders behind an icon beside the angle, which act on the photo as it is seen. The graphics

@@ -725,8 +725,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   examples. With much of it a JPEG takes up to three times the space.
 - **A server says** in `GET /api/server` which settings it draws (`editing`), for the apps, which may be newer
   than it. They hide what it does not draw, but keep it in a photo that has it. Until the server's picture is there they
-  draw all of it themselves, a bright vignette over colours beyond sRGB a little differently: they only have the
-  preview.
+  draw all of it themselves, a bright vignette over colours beyond sRGB a little differently: they lay it over a
+  picture that is in sRGB already.
 - **Dragging stays smooth**, as the pattern of the grain is found once for a size and a roughness, in the background,
   and only its strength changes with the slider. No editor shows grain while cropping: it lies on the crop, which
   changes meanwhile.
@@ -739,9 +739,12 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The desktop and the Android app have the crate itself.** `crates/editing`, on top of it, is all of an editor but its
   controls, the store and the network. The Android app reaches it through `crates/android`, which is built for 64-bit
   processors only, so Android refuses the app on others.
-- The web app works on the preview, at most 2048 px and in sRGB, so a photo costs the same whatever its size. A Display
-  P3 photo shows its colours outside sRGB only in the server's picture. Without WebGL2 the processor draws, more
-  slowly.
+- **Editors work on the preview,** at most 2048 px, so a photo costs the same whatever its size. A photo with colours
+  beyond sRGB opens with the preview in sRGB and is then drawn from the [one for editors](#editing) in Display P3, as
+  the server draws it. What comes out is shown in sRGB, by the numbers of `shown-cases.json`, as in the server's
+  previews. One picture takes the place of the other only while no control is held. A server that has none, or a browser
+  that cannot read out Display P3, leaves the photo in sRGB, and nothing is said of it.
+- **In the web app** the tiles of looks and of the history stay in sRGB. Without WebGL2 the processor draws, more slowly.
 - **Looks:** fifteen, eleven in colour and four in black and white. They are settings as anyone could make them, with
   names of their own in both languages.
 
@@ -1591,8 +1594,8 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   photo up in it. Before Android 13 an app has no such shader: there the processor draws the photo with at most a
   megapixel and a table of 17 steps. Once the finger rests, both use the table of the server. A photo in Display P3 is
   developed as such from the phone's own file, else from the server's preview for editors. The editor opens with the
-  preview in sRGB and takes the other one, once it is there, while no slider is held. Offline, and with a server that has
-  none, it stays with sRGB, and so do the tiles of looks and of the history.
+  preview in sRGB and takes the other one, once it is there, while no slider is held. With a server that has none, and
+  offline if it was never loaded, it stays with sRGB. The tiles of looks and of the history always do.
 - **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
   editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
   original.
