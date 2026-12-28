@@ -14,6 +14,7 @@ import elea.android.ui.photos.decode
 import elea.android.ui.photos.decodeWithin
 import elea.android.ui.photos.previewOf
 import elea.core.ApiException
+import elea.store.Asset
 import elea.store.Library
 import elea.store.Rendition
 import elea.store.Resource
@@ -96,28 +97,47 @@ internal fun rememberFullSize(
         val own = PhoneImages(context, library.phone).picture(key, MOST_BYTES)
         // Of some RAWs a phone reads no more than the small picture in them.
         val isFull = own != null && (shown?.isRaw != true || max(own.width, own.height) > PREVIEW_SIDE)
-        value = if (isFull || shown == null) FullSize(own) else fullSizeOf(library, key, shown) { value = it }
+        value = if (isFull || shown == null) FullSize(own) else fullSizeOf(library, asset, shown) { value = it }
     }
 }
 
 private suspend fun fullSizeOf(
     library: Library,
-    key: Long,
+    asset: Asset,
     shown: Resource,
     onLoad: (FullSize) -> Unit,
-): FullSize {
-    val type = shown.mimeType
-    val isReadable = !shown.isRaw && type != null && ImageDecoder.isMimeTypeSupported(type)
-    return try {
-        val own = if (isReadable) library.image(key, Rendition.ORIGINAL)?.let { wholeOf(it) } else null
-        if (own != null) return FullSize(own)
-        // The server may still have to make it, which takes a while.
-        onLoad(FullSize(note = FullSize.Note.LOADING))
-        library.fullSize(key)?.let { wholeOf(it) }?.let { FullSize(it) } ?: FullSize(note = FullSize.Note.FAILED)
+): FullSize =
+    try {
+        val image =
+            asset.inFull(
+                shown,
+                read = {
+                    if (shown.isReadable) library.image(asset.key, Rendition.ORIGINAL)?.let { wholeOf(it) } else null
+                },
+                make = {
+                    // Which takes a while.
+                    onLoad(FullSize(note = FullSize.Note.LOADING))
+                    library.fullSize(asset.key)?.let { wholeOf(it) }
+                },
+            )
+        if (image != null) FullSize(image) else FullSize(note = FullSize.Note.FAILED)
     } catch (e: ApiException) {
         FullSize(note = if (e is ApiException.Unreachable) FullSize.Note.OFFLINE else FullSize.Note.FAILED)
     }
-}
+
+/**
+ * The picture in a file of this asset, [what], in full: what the phone can [read] of it, or else what the server can
+ * [make]. That is always the photo without its edit, which must not pass for the edit.
+ */
+internal suspend fun <T : Any> Asset.inFull(
+    what: Resource,
+    read: suspend () -> T?,
+    make: suspend () -> T?,
+): T? = read() ?: if (what.id == file.id) make() else null
+
+/** Whether Android knows how to read more of it than a small picture. */
+internal val Resource.isReadable: Boolean
+    get() = !isRaw && mimeType?.let(ImageDecoder::isMimeTypeSupported) == true
 
 /** All of a [file] as large as Android draws one; null if this phone cannot read it. */
 internal suspend fun wholeOf(file: File): Bitmap? = decodeWithin(ImageDecoder.createSource(file), MOST_BYTES)

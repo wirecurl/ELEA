@@ -1,7 +1,6 @@
 package elea.android.ui.photos.viewer
 
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.size
@@ -212,13 +211,14 @@ private suspend fun fullOf(
     asset: Asset,
     original: Resource,
 ): Bitmap? {
-    val key = asset.key
-    phone.original(key, MOST_BYTES)?.let { return it }
-    val type = original.mimeType
-    val isReadable = !original.isRaw && type != null && ImageDecoder.isMimeTypeSupported(type)
-    if (isReadable) library.original(key, Rendition.ORIGINAL)?.let { wholeOf(it) }?.let { return it }
-    // The server makes one only of the file of the photo.
-    return if (original.id == asset.file.id) library.fullSize(key)?.let { wholeOf(it) } else null
+    phone.original(asset.key, MOST_BYTES)?.let { return it }
+    return asset.inFull(
+        original,
+        read = {
+            if (original.isReadable) library.original(asset.key, Rendition.ORIGINAL)?.let { wholeOf(it) } else null
+        },
+        make = { library.fullSize(asset.key)?.let { wholeOf(it) } },
+    )
 }
 
 private inline fun unlessRefused(load: () -> Bitmap?): ImageBitmap? =
