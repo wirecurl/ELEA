@@ -122,6 +122,9 @@ private fun DrawScope.drawArea(
     drawContext.canvas.nativeCanvas.drawBitmap(area, lie, paint)
 }
 
+/** How wide a line is with its edge. */
+internal val PenWidth = 3.dp
+
 /** Draws what shows on any ground: a thin line in [colour] on a wider one, its [edge]. */
 internal class Pen(
     val colour: Color,
@@ -134,7 +137,7 @@ internal fun DrawScope.drawLine(
     pen: Pen,
 ) {
     val dashes = if (isDashed) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())) else null
-    drawPath(path, pen.edge, style = Stroke(3.dp.toPx()))
+    drawPath(path, pen.edge, style = Stroke(PenWidth.toPx()))
     drawPath(path, pen.colour, style = Stroke(1.5.dp.toPx(), pathEffect = dashes))
 }
 
@@ -172,7 +175,7 @@ internal fun DrawScope.drawRing(
     pen: Pen,
     softness: Double = 0.0,
 ) {
-    for ((colour, width) in listOf(pen.edge to 3.dp, pen.colour to 1.5.dp)) {
+    for ((colour, width) in listOf(pen.edge to PenWidth, pen.colour to 1.5.dp)) {
         drawCircle(colour, radius, at, style = Stroke(width.toPx()))
     }
     val dashes = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))

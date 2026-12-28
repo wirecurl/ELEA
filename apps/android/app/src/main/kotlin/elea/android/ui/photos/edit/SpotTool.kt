@@ -178,6 +178,16 @@ internal class SpotTool(
     /** Whether the chosen spot is on its way, or something for it is being looked for. */
     val isChanging: Boolean get() = moved != null || change != null
 
+    /** The strokes a loupe marks under a [finger], all else there being in the way of what that covers. */
+    val aims: List<List<Place>>
+        get() =
+            when {
+                drawn.isNotEmpty() -> listOf(listOf(drawn.last()))
+                moved != null -> listOfNotNull(outline?.points)
+                state.isMoving -> sourceOutlines.map { it.points }
+                else -> emptyList()
+            }
+
     /** The strokes that become spots once something for them is found. */
     val awaited: List<SpotOutline> by derivedStateOf {
         view.awaited.filter { it != change }.map { SpotOutline(it.points, it.radius) }

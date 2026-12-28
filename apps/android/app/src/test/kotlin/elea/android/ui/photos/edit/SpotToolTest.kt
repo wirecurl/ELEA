@@ -432,6 +432,48 @@ class SpotToolTest {
     }
 
     @Test
+    fun `a loupe marks only the brush while a finger draws`() =
+        onWall {
+            assertEquals(emptyList<List<Place>>(), tool.aims)
+            set(100f, 60f)
+            tap(300f, 100f)
+            tool.choose(0)
+            val stroke = begin(listOf(Offset(60f, 150f), Offset(120f, 150f), Offset(200f, 150f)))
+            assertTrue("a spot is chosen and another looked for", tool.sourceMark != null && tool.isSearching)
+            assertNear(Offset(200f, 150f), map.pointOf(tool.aims.single().single()))
+            stroke.end()
+            assertEquals(emptyList<List<Place>>(), tool.aims)
+        }
+
+    @Test
+    fun `a loupe marks only the source while that is dragged, where it is and not where the finger is`() =
+        onWall {
+            set(100f, 60f)
+            tap(300f, 100f)
+            tool.choose(0)
+            val (from, aside) = source() to Offset(4f, 0f)
+            val stroke = begin(listOf(from + aside, from + aside + Offset(20f, 5f)))
+            assertNear(from + Offset(20f, 5f), map.pointOf(tool.aims.single().single()))
+            stroke.cancel()
+            assertEquals(emptyList<List<Place>>(), tool.aims)
+        }
+
+    @Test
+    fun `a loupe marks only the spot while that is dragged, unless it was undone meanwhile`() =
+        onWall {
+            set(300f, 100f)
+            begin(listOf(Offset(60f, 150f), Offset(160f, 150f))).end()
+            settle()
+            val stroke = begin(listOf(Offset(100f, 150f), Offset(100f, 130f)))
+            assertEquals(listOf(tool.outline?.points), tool.aims)
+            assertNear(Offset(60f, 130f), map.pointOf(tool.aims.single().first()))
+            state.undo()
+            tool.choose(0)
+            stroke.move(Offset(100f, 120f), isSure = true)
+            assertEquals(emptyList<List<Place>>(), tool.aims)
+        }
+
+    @Test
     fun `a loupe stays off the finger and on the stage`() {
         val stage = Size(400f, 600f)
         assertEquals(Offset(200f, 204f), loupeAt(Offset(200f, 300f), stage, 52f, 96f))

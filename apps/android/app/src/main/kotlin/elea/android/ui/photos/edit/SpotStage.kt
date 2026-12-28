@@ -92,7 +92,7 @@ internal fun SpotStage(
                     clipRect(crop.left, crop.top, crop.right, crop.bottom) {
                         darkroom.shown?.let { drawEdit(state.draft, state.colour, near, state.swing, it, null) }
                     }
-                    drawSpots(state, tool, near, pen, pulse.value)
+                    drawAims(tool, StageMap(state.draft, near), middle, pen)
                 }
                 drawRing(middle, Loupe.toPx(), pen)
             }
@@ -151,6 +151,26 @@ private fun DrawScope.drawSpots(
     // How large the next one is.
     if (tool.isSizing && tool.spot == null) {
         drawRing(crop.center, (tool.radius * map.longAt(crop.center)).toFloat(), pen)
+    }
+}
+
+/** Lines around what the finger aims at, whose inner side is where that ends: they cover nothing of the smallest. */
+private fun DrawScope.drawAims(
+    tool: SpotTool,
+    map: StageMap,
+    middle: Offset,
+    pen: Pen,
+) {
+    val long = map.longAt(middle)
+    val radius = tool.radius + PenWidth.toPx() / 2 / long
+    tool.aims.forEach { points ->
+        // The outline of a dot has corners that show at this size.
+        val dot = points.singleOrNull()
+        if (dot != null) {
+            drawRing(map.pointOf(dot), (radius * long).toFloat(), pen)
+        } else {
+            drawOutline(SpotOutline(points, radius), map, pen)
+        }
     }
 }
 
