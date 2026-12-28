@@ -60,6 +60,9 @@
     <string name="edit_sharpness_protection">Protect smooth</string>
     <string name="edit_noise">Denoise</string>
     <string name="edit_noise_colour">Colour noise</string>
+    <string name="edit_magnifier_before">Before</string>
+    <string name="edit_magnifier_failed">Actual pixels couldn’t be loaded</string>
+    <string name="edit_magnifier_offline">The actual pixels are on your server, which can’t be reached right now</string>
     <string name="edit_vignette">Vignette</string>
     <string name="edit_vignette_shape">Shape of the vignette</string>
     <string name="edit_vignette_midpoint">Midpoint</string>

@@ -65,6 +65,13 @@ private fun Bitmap.tell(map: PhotoMap) = strips { _, pixels, rows -> map.add(pix
 /** Gives this photo, which can be changed and is in the memory of the app, other light and colour. */
 internal fun Bitmap.develop(development: Development) = redraw(development::draw)
 
+/** The same pixels in other light and colour. */
+internal fun Excerpt.developed(development: Development): Excerpt {
+    val pixels = bitmap.pixels(Part(0, 0, bitmap.width, bitmap.height))
+    development.draw(pixels, at, size.width, size.height)
+    return Excerpt(pixels.toBitmap(bitmap.width, bitmap.height, bitmap.colorSpace), at, size)
+}
+
 /** The pixels at a [part] of this picture, which is in the memory of the app. */
 internal fun Bitmap.pixels(part: Part): ByteArray {
     val cut = createBitmap(part.width, part.height, colorSpace = colorSpace ?: SRGB)

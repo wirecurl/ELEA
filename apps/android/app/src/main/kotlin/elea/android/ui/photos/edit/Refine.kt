@@ -8,15 +8,27 @@ import elea.engine.Colour
 import elea.engine.Part
 import elea.engine.Refining
 import elea.engine.Setting
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 /** What takes noise from a photo or makes it sharper, and what more there is to say about that. */
 internal val REFINES = listOf(Setting.SHARPNESS, Setting.NOISE, Setting.COLOUR_NOISE)
 internal val SHAPE_OF_SHARPNESS = listOf(Setting.SHARPNESS_RADIUS, Setting.SHARPNESS_PROTECTION)
+
+/** How long noise and sharpness stay as they are before all of the photo gets them, in milliseconds. */
+private const val STAY = 200L
+
+/** The most pixels around a part of a photo that its noise and sharpness depend on. */
+internal const val REACH = 64
 
 /** What of it is drawn before light and colour, and only that; null when that is nothing. */
 internal val Colour.refinement: Colour?
@@ -27,10 +39,24 @@ internal val Colour.refinement: Colour?
             (REFINES + SHAPE_OF_SHARPNESS).fold(Colour.PLAIN) { only, setting -> only.with(setting, this[setting]) }
         }
 
-/** Keeps [Source.Ready.refined] at the photo with its spots and what [wanted] says, until it is cancelled. */
-internal suspend fun Source.Ready.refine(wanted: () -> Colour?) {
+/**
+ * Keeps [Source.Ready.refined] at the photo with its spots and what [wanted] says, until it is cancelled. While something
+ * else [shows][showsElsewhere] what that does, it follows once that stays.
+ */
+internal suspend fun Source.Ready.refine(
+    wanted: () -> Colour?,
+    showsElsewhere: () -> Boolean,
+) = coroutineScope {
+    val settled = MutableStateFlow(wanted())
+    launch {
+        snapshotFlow(wanted).collectLatest {
+            if (it != null && refined != null && showsElsewhere()) delay(STAY)
+            settled.value = it
+        }
+    }
     var last: Refined? = null
-    snapshotFlow { Triple(wanted(), retouched, retouched.closeUp) }.conflate().collect { (colour, negative, closeUp) ->
+    combine(settled, snapshotFlow { retouched to retouched.closeUp }, ::Pair).conflate().collect { (colour, photo) ->
+        val (negative, closeUp) = photo
         if (colour == null) {
             last = null
             refined = null
@@ -105,6 +131,15 @@ internal suspend fun Bitmap.refine(
         }
         last?.let { (above, strip) -> canvas.drawBitmap(strip, 0f, above.toFloat(), copying) }
     }
+}
+
+/** A [part] of the photo out of this excerpt, which has enough around it, as [refining] draws it. */
+internal fun Excerpt.refined(
+    refining: Refining,
+    part: Part,
+): Excerpt {
+    val pixels = bitmap.pixels(refining.needs(part).within(at))
+    return Excerpt(refining.draw(part, pixels).toBitmap(part.width, part.height, bitmap.colorSpace), part, size)
 }
 
 /** The same part counted from the corner of an [other] one. */

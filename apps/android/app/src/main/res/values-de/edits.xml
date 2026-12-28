@@ -60,6 +60,9 @@
     <string name="edit_sharpness_protection">Flächen schonen</string>
     <string name="edit_noise">Entrauschen</string>
     <string name="edit_noise_colour">Farbrauschen</string>
+    <string name="edit_magnifier_before">Vorher</string>
+    <string name="edit_magnifier_failed">Echte Pixel ließen sich nicht laden</string>
+    <string name="edit_magnifier_offline">Die echten Pixel liegen auf deinem Server, der gerade nicht erreichbar ist</string>
     <string name="edit_vignette">Vignette</string>
     <string name="edit_vignette_shape">Form der Vignette</string>
     <string name="edit_vignette_midpoint">Mittelpunkt</string>

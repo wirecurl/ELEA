@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import elea.core.Mask
@@ -21,6 +22,7 @@ import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.Fineness
 import elea.engine.LookTable
+import elea.engine.Part
 import elea.engine.PhotoMasks
 import elea.engine.Rows
 import elea.engine.Setting
@@ -30,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
@@ -58,6 +61,9 @@ internal fun interface Shown {
         size: PhotoSize,
         scale: Float,
     )
+
+    /** The same with an [excerpt] of the photo in place of what it has of more pixels. May take a while. */
+    fun closely(excerpt: Excerpt): Shown = this
 }
 
 /** Has the [matrix] of a photo of this [size] begin at the pixels of an image that lies on it so. */
@@ -66,8 +72,10 @@ internal fun Lie.placed(
     size: PhotoSize,
 ) = Matrix(matrix).also { it.preConcat(matrix(size)) }
 
+/** A photo as [bitmap] has it. [develop] has an excerpt look alike, or gives null when it cannot any more. */
 internal class Picture(
     private val bitmap: Bitmap,
+    private val develop: (Excerpt) -> Excerpt?,
 ) : Shown {
     override fun drawOn(
         canvas: Canvas,
@@ -77,6 +85,14 @@ internal class Picture(
     ) = synchronized(bitmap) {
         canvas.drawBitmap(bitmap, Lie.whole(bitmap.width, bitmap.height).placed(matrix, size), smooth)
     }
+
+    override fun closely(excerpt: Excerpt): Shown {
+        val near = develop(excerpt)?.piece ?: return this
+        return Shown { canvas, matrix, size, scale ->
+            drawOn(canvas, matrix, size, scale)
+            canvas.drawBitmap(near.bitmap, near.lie.placed(matrix, size), smooth)
+        }
+    }
 }
 
 /** An image and how it [lies][lie] on the photo that it is, or that it is a part of. */
@@ -84,6 +100,19 @@ internal class Piece(
     val bitmap: Bitmap,
     val lie: Lie,
 )
+
+/** The pixels [at] a part of a photo that shows in so many of a [size]. */
+internal class Excerpt(
+    val bitmap: Bitmap,
+    val at: Part,
+    val size: PhotoSize,
+) {
+    val piece: Piece
+        get() {
+            val whole = Lie.whole(size.width, size.height)
+            return Piece(bitmap, whole.copy(corner = Offset(at.left * whole.across.x, at.top * whole.down.y)))
+        }
+}
 
 /**
  * The photo in the light and colour of its file, with the [spots] that are drawn on it: a [preview] of it and, once
@@ -114,12 +143,12 @@ internal class Negative(
         matrix: Matrix,
         size: PhotoSize,
         scale: Float,
+        near: Piece? = closeUp?.piece,
     ): List<Piece> {
         val under = Piece(all, whole)
-        val close =
-            closeUp?.takeIf { canvas.isHardwareAccelerated && size.isBeyond(preview.width, scale) }
+        val piece =
+            near?.takeIf { canvas.isHardwareAccelerated && size.isBeyond(preview.width, scale) }
                 ?: return listOf(under)
-        val piece = Piece(close.bitmap, close.lie)
         return if (piece.fills(canvas, matrix, size)) listOf(piece) else listOf(under, piece)
     }
 
@@ -128,9 +157,22 @@ internal class Negative(
         matrix: Matrix,
         size: PhotoSize,
         scale: Float,
+    ) = draw(canvas, matrix, size, scale, closeUp?.piece)
+
+    override fun closely(excerpt: Excerpt): Shown {
+        val near = excerpt.piece
+        return Shown { canvas, matrix, size, scale -> draw(canvas, matrix, size, scale, near) }
+    }
+
+    private fun draw(
+        canvas: Canvas,
+        matrix: Matrix,
+        size: PhotoSize,
+        scale: Float,
+        near: Piece?,
     ) {
         val all = if (canvas.isHardwareAccelerated) preview else own
-        for (piece in piecesOn(canvas, all, matrix, size, scale)) {
+        for (piece in piecesOn(canvas, all, matrix, size, scale, near)) {
             canvas.drawBitmap(piece.bitmap, piece.lie.placed(matrix, size), smooth)
         }
     }
@@ -216,6 +258,10 @@ internal class Darkroom(
     var isLacking by mutableStateOf(false)
         private set
 
+    /** The photo as it was last [shown], with the last excerpt; null without one. */
+    var near: Shown? by mutableStateOf(null)
+        private set
+
     /** Where the mask is that was last asked for, as [Developer.draw] has it. */
     var area: Bitmap? by mutableStateOf(null)
         private set
@@ -233,8 +279,8 @@ internal class Darkroom(
     /**
      * Follows [recipes], which are [without what comes last][Step.recipe], until it is cancelled: roughly at once, and
      * exactly once they stay. It does the latter again whenever there are other [pixels] of the [photo]. Of
-     * the [areas] it draws the last one. What it has [shown] of another photo stays until it has something of this one.
-     * Without all of the edit the photo is the [untouched] one.
+     * the [areas] it draws the last one, and of the [excerpts] it shows the last one [near]. What it has [shown] of another
+     * photo stays until it has something of this one. Without all of the edit the photo is the [untouched] one.
      */
     suspend fun develop(
         photo: Shown,
@@ -242,9 +288,12 @@ internal class Darkroom(
         recipes: Flow<Recipe>,
         pixels: Flow<Any?> = flowOf(null),
         areas: Flow<MaskArea?> = flowOf(null),
+        excerpts: Flow<Excerpt?> = flowOf(null),
         untouched: Shown = photo,
     ) = withContext(work) {
         val developer = lazy(open)
+        // What another developer has shown cannot show an excerpt any more.
+        val made = MutableStateFlow<Shown?>(null)
         plain = untouched
         try {
             coroutineScope {
@@ -256,7 +305,7 @@ internal class Darkroom(
                     LastTable(find).use { table ->
                         recipes.conflate().collect {
                             await(it)
-                            show(it, photo, developer, table, isExact = false)
+                            show(it, photo, developer, table, isExact = false)?.let { shown -> made.value = shown }
                             // More than the screen shows would only make the phone warm.
                             withFrameNanos {}
                         }
@@ -273,7 +322,17 @@ internal class Darkroom(
                     LastTable(find).use { table ->
                         combine(recipes, pixels) { recipe, _ -> recipe }.collectLatest {
                             delay(SETTLED)
-                            show(it, photo, developer, table, isExact = true)
+                            show(it, photo, developer, table, isExact = true)?.let { shown -> made.value = shown }
+                        }
+                    }
+                }
+                launch {
+                    combine(made, excerpts, ::Pair).conflate().collect { (shown, excerpt) ->
+                        if (excerpt == null) {
+                            near = null
+                        } else if (shown != null) {
+                            near = shown.closely(excerpt)
+                            withFrameNanos {}
                         }
                     }
                 }
@@ -290,13 +349,14 @@ internal class Darkroom(
         isExact = false
     }
 
+    /** What it now shows; null when it does not show this any more. */
     private suspend fun show(
         recipe: Recipe,
         plain: Shown,
         developer: Lazy<Developer>,
         table: LastTable,
         isExact: Boolean,
-    ) {
+    ): Shown? {
         fun developed(
             recipe: Recipe,
             table: LookTable?,
@@ -305,11 +365,12 @@ internal class Darkroom(
         val whole = developed(recipe, table.of(recipe.colour, fetch = isExact))
         val picture = whole ?: developed(recipe.copy(colour = recipe.colour.withoutLook()), null) ?: plain
         synchronized(this) {
-            if (newest != recipe || (this.isExact && !isExact)) return
+            if (newest != recipe || (this.isExact && !isExact)) return null
             this.isExact = isExact
             isLacking = whole == null
             shown = picture
         }
+        return picture
     }
 }
 
@@ -363,6 +424,10 @@ internal class PixelDeveloper(
         List(3) { createBitmap(small.width, small.height, hasAlpha = false, colorSpace = small.colorSpace ?: SRGB) }
     private var turn = 0
 
+    /** What the last recipe does, by which excerpts are drawn; null before the first and once it is closed. */
+    private var last: Development? = null
+    private var isClosed = false
+
     override fun prepareDetail() {
         detail.value
     }
@@ -377,14 +442,30 @@ internal class PixelDeveloper(
         val detail = if (recipe.changesDetail) detail.value else null
         val brightness = if (recipe.hasRanges) ground.brightness else null
         val masks = recipe.masks.ifEmpty { null }?.let { PhotoMasks(it, ground.places, brightness) }
-        return Development.of(recipe.colour.adjustments, photo.space, even, detail, table, fineness, masks)?.use {
-            Picture(if (isExact) whole(it) else quick(it))
-        }
+        val development =
+            Development.of(recipe.colour.adjustments, photo.space, even, detail, table, fineness, masks) ?: return null
+        val picture = if (isExact) whole(development) else quick(development)
+        keep(development)
+        return Picture(picture, ::develop)
     }
+
+    @Synchronized
+    private fun keep(development: Development) {
+        last?.close()
+        last = development.takeUnless { isClosed }
+        if (isClosed) development.close()
+    }
+
+    @Synchronized
+    private fun develop(excerpt: Excerpt): Excerpt? = last?.let(excerpt::developed)
 
     override fun draw(area: MaskArea): Bitmap = ground.draw(area)
 
+    @Synchronized
     override fun close() {
+        isClosed = true
+        last?.close()
+        last = null
         listOf(light, detail).filter { it.isInitialized() }.forEach { it.value.close() }
         ground.close()
     }

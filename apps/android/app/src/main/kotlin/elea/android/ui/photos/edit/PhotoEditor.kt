@@ -165,7 +165,9 @@ internal fun PhotoEditor(
                 val masks = rememberSaveable(asset.key, saver = MaskTool.saver(state)) { MaskTool(state) }
                 val spots = rememberSaveable(asset.key, saver = SpotTool.saver(state)) { SpotTool(state) }
                 LaunchedEffect(photo, spots) { spots.search { photo.image.toFinder(photo.size) } }
-                val darkroom = rememberDarkroom(photo, state, library, masks::area)
+                val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
+                val magnifier = rememberMagnifier(state, zoom)
+                val darkroom = rememberDarkroom(photo, state, library, masks::area, magnifier::excerpt)
                 val looks = rememberLooks(photo, state, library, asset.key)
                 val presets = retain(library) { NewPresets(create = library.presets::create) }
                 val small = with(LocalDensity.current) { HistoryTile.roundToPx() }
@@ -185,14 +187,14 @@ internal fun PhotoEditor(
                         state,
                         masks,
                         spots,
+                        magnifier,
                         darkroom,
                         looks,
                         history,
                         presets,
                         labels,
                     )
-                val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
-                FollowPhoto(asset, library, photo, state, zoom)
+                FollowPhoto(asset, library, photo, state, zoom, magnifier)
                 Editor(
                     desk,
                     zoom,
@@ -215,13 +217,17 @@ internal fun PhotoEditor(
     CloseOnceSaved(edits, onClose)
 }
 
-/** Shows the [photo] in the light and colour of the [state], and draws the [area] of a mask. */
+/**
+ * Shows the [photo] in the light and colour of the [state], and draws the [area] of a mask. An [excerpt] of the photo it
+ * shows alike.
+ */
 @Composable
 internal fun rememberDarkroom(
     photo: Source.Ready,
     state: EditorState,
     library: Library,
     area: () -> MaskArea? = { null },
+    excerpt: () -> Excerpt? = { null },
 ): Darkroom {
     // It outlasts the activity.
     val resources = LocalContext.current.applicationContext.resources
@@ -239,6 +245,7 @@ internal fun rememberDarkroom(
                 snapshotFlow { state.now.recipe },
                 if (isLive) flowOf(null) else snapshotFlow { negative.closeUp },
                 snapshotFlow(area),
+                snapshotFlow(excerpt),
                 untouched = negative.unrefined ?: negative,
             )
         }
@@ -374,6 +381,7 @@ internal class Desk(
     val state: EditorState,
     val masks: MaskTool,
     val spots: SpotTool,
+    val magnifier: Magnifier,
     val darkroom: Darkroom,
     val looks: Looks,
     val history: EditHistory,
@@ -442,6 +450,7 @@ private fun Editor(
     PresetsSaved(desk.presets, messages)
     var chosen by rememberSaveable { mutableStateOf(emptyMap<EditorTab, Enum<*>>()) }
     val offered = desk.offered(tab, chosen[tab])
+    SideEffect { desk.magnifier.setting = if (showsHistory) null else offered?.chosen as? Setting }
     val dial = if (showsHistory) null else dialOn(tab, offered, desk)
     var turns by remember { mutableStateOf(false) }
     // What the finger looks at is the photo.
@@ -657,7 +666,7 @@ private fun Stage(
     dial: Dial?,
     onTurn: (Boolean) -> Unit,
     messages: SnackbarHostState,
-) = Box(Modifier.fillMaxSize()) {
+) = Box(Modifier.fillMaxSize().followedBy(desk.magnifier)) {
     val whole = Modifier.fillMaxSize()
     val isCrop = tab == EditorTab.CROP
     val grain = rememberGrain(desk.state, desk.darkroom, zoom, isCropping = isCrop)
@@ -675,12 +684,14 @@ private fun Stage(
             when (tab) {
                 EditorTab.MASKS -> desk.masks
                 EditorTab.RETOUCH -> desk.spots
+                EditorTab.DETAIL -> desk.magnifier
                 else -> null
             }
         PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, tool, onTurn)
         when (tab) {
             EditorTab.MASKS -> MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)
             EditorTab.RETOUCH -> SpotStage(desk.state, desk.spots, desk.darkroom, zoom, desk.labels, whole)
+            EditorTab.DETAIL -> MagnifierLayer(desk.state, desk.magnifier, desk.darkroom, whole)
             else -> Unit
         }
     }

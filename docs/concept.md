@@ -737,8 +737,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 ### Sharpness and noise
 
 - **Three amounts:** sharpness, noise and noise in colour, from 0 to 100. Sharpness has a radius in pixels of the file
-  and a protection of smooth areas beside it. The server and the web app draw them; the editors of the other apps have
-  no sliders for them yet, and a web app on an older server shows none.
+  and a protection of smooth areas beside it. The server, the web app and Android draw them; the desktop has no sliders
+  for them yet, and an app on an older server shows none but keeps what a photo has of them.
 - **One definition:** `crates/detail` has it, without dependencies, for every client and the server. `cases.json` in it
   holds a picture and what becomes of it.
 - **Before light and colour, after retouching:** the noise is that of the file there, and lifting shadows does not
@@ -758,6 +758,15 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   the photo has the most contrast near the middle, a click on the photo puts it elsewhere, and holding it shows the photo
   without these amounts. It lies beside what it enlarges and never over it. If the full size cannot be had it says so,
   and the sliders work without it.
+- **Android calls the crate** on up to four threads outside of the interface, in tiles of 384 pixels that take 70 MB
+  between them however large the photo is. Once a slider rests, the preview and what was read of the file follow. When
+  the memory is not enough for that they stay as they were, and the magnifier still shows the amounts. A picture that
+  the phone draws itself without the server is a small one, in which strong amounts look a little softer than in the
+  server's.
+- **The magnifier of Android** keeps clear of the finger as well, which may turn the setting on the photo: a tap puts it
+  elsewhere, and holding the photo shows it without its amounts. It shows no grain. A screen reader hears nothing of it,
+  as it is for the eyes alone, and has the sliders in full. For a file that the phone cannot read it needs the server,
+  and says so without one.
 - **Strong amounts cost fine structure:** hairs and pores go once they are weaker than the noise, and at the highest
   sensitivities edges get small steps.
 

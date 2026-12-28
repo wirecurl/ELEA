@@ -118,11 +118,15 @@ internal class ShaderDeveloper(
         private val fineness: Fineness,
         private val map: Bitmap?,
         private val detail: DetailBitmaps?,
-        colour: Colour,
+        private val colour: Colour,
         private val masks: Masks?,
+        private val near: Piece? = null,
     ) : Shown {
         private val evenLight = (colour[Setting.EVEN_LIGHT] / 100).toFloat()
         private val amounts = amountsOf(colour::get)
+
+        override fun closely(excerpt: Excerpt) =
+            Developed(table, fineness, map, detail, colour, masks, near = excerpt.piece)
 
         override fun drawOn(
             canvas: Canvas,
@@ -148,7 +152,7 @@ internal class ShaderDeveloper(
                 shader.setFloatUniform("high", high)
                 shader.setFloatUniform("more", more)
             }
-            for (piece in negative.piecesOn(canvas, photo, matrix, size, scale)) {
+            for (piece in negative.piecesOn(canvas, photo, matrix, size, scale, near ?: negative.closeUp?.piece)) {
                 val (pixels, lie) = piece.bitmap to piece.lie
                 shader.setInputBuffer("photo", pixels.toShader(BitmapShader.FILTER_MODE_LINEAR))
                 shader.setFloatUniform("corner", lie.corner.x, lie.corner.y)

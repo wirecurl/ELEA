@@ -104,6 +104,18 @@ internal fun CloseUp.retouched(
     }
 }
 
+/** The same with [spots]; null as [drawOn] says. */
+internal fun Excerpt.with(
+    spots: List<RetouchSpot>,
+    read: (Part) -> Bitmap?,
+): Excerpt? {
+    if (spots.isEmpty()) return this
+    return Retouching.of(spots, size.width, size.height, at)?.use { retouching ->
+        val picture = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        if (retouching.drawOn(picture, bitmap, at, read)) Excerpt(picture, at, size) else null
+    }
+}
+
 /**
  * Draws the spots on a [picture] of the pixels [at] some part of the photo, which has others on it or none, while the
  * [file] has none; both are in the memory of the app. What they show of the rest is [read]; false when that cannot be,
@@ -137,7 +149,7 @@ private fun Retouching.drawOn(
     return true
 }
 
-private operator fun Part.contains(other: Part) =
+internal operator fun Part.contains(other: Part) =
     other.left >= left && other.top >= top && other.right <= right && other.bottom <= bottom
 
 /** The pixels of a [part] of the photo from this picture, which has those [at] a larger one. */

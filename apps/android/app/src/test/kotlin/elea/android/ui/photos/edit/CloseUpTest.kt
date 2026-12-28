@@ -158,6 +158,18 @@ class CloseUpTest {
     }
 
     @Test
+    fun `whichever way the camera was held, the same pixels are read for a part as for its area`() {
+        for (orientation in 1..8) {
+            val posture = Posture.of(orientation)
+            val file = if (posture.swaps) IntSize(128, 256) else IntSize(256, 128)
+            val part = Part(16, 32, 80, 64)
+            val area = posture.inFile(Rect(part.left / 256f, part.top / 128f, part.right / 256f, part.bottom / 128f))
+            val read = pixelsOf(area, file).run { Part(left, top, right, bottom) }
+            assertEquals(read, posture.inFile(part, 256, 128))
+        }
+    }
+
+    @Test
     fun `whichever way the camera was held, a spot stays on what it was made for`() {
         val spot =
             RetouchSpot(

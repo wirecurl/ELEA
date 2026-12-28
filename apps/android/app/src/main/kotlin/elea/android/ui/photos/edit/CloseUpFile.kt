@@ -5,18 +5,22 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
+import android.graphics.Canvas
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.decodeWithin
 import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
+import elea.core.ApiException
 import elea.core.PhotoSize
 import elea.core.RetouchSpot
 import elea.engine.Part
@@ -48,6 +52,9 @@ private const val COARSEST = 16
 
 /** How the shape of a file may differ from that of its preview, which has been rounded to whole pixels. */
 private const val CROOKED = 0.02f
+
+/** Read around a part: what its noise and sharpness depend on, and some for when that moves a little. */
+private const val MARGIN = 2 * REACH
 
 private val Whole = Rect(0f, 0f, 1f, 1f)
 
@@ -101,6 +108,19 @@ internal class CloseUpFile(
         if (closeUp.start == null) return withContext(decoding) { closeUp.retouched(spots, last) }
         val parts = unlessRefused { parts() }
         return withContext(decoding) { parts?.retouched(closeUp, closeUp.start, spots, last, space) }
+    }
+
+    /**
+     * Each pixel of an [area] of the photo as it shows, which goes from 0 to 1 across and down, and of what is around it,
+     * with [spots] on them; null when Android cannot read them. Fails with an [ApiException] when only the server has
+     * the file and cannot be asked.
+     */
+    suspend fun pixels(
+        area: Rect,
+        spots: List<RetouchSpot>,
+    ): Excerpt? {
+        val parts = parts()
+        return withContext(decoding) { parts?.pixels(area, spots, space) }
     }
 
     /** Null when Android reads the file only as a whole, if at all. */
@@ -198,6 +218,34 @@ private class Parts(
         return closeUp.retouched(spots, last, at, begin) { read(it, every, space) }
     }
 
+    fun pixels(
+        area: Rect,
+        spots: List<RetouchSpot>,
+        space: ColorSpace,
+    ): Excerpt? {
+        val part = pixelsOf(area, IntSize(size.width, size.height)).run { Part(left, top, right, bottom) }
+        val at = part.grown(MARGIN, size)
+        val pixels = upright(at, space) ?: return null
+        return Excerpt(pixels, at, size).with(spots) { upright(it, space) }
+    }
+
+    /** The pixels at a [part] of the photo as it shows, in the memory of the app. */
+    private fun upright(
+        part: Part,
+        space: ColorSpace,
+    ): Bitmap? {
+        val own = posture.inFile(part, size.width, size.height)
+        val bitmap = read(own, every = 1, space) ?: return null
+        if (posture == Posture.of(ExifInterface.ORIENTATION_NORMAL)) return bitmap
+        val read = own.run { IntRect(left, top, right, bottom) }
+        val lie = posture.lie(read, IntSize(decoder.width, decoder.height), IntSize(own.width, own.height))
+        val matrix = lie.matrix(size).apply { postTranslate(-part.left.toFloat(), -part.top.toFloat()) }
+        val turned = createBitmap(part.width, part.height, colorSpace = space)
+        Canvas(turned).drawBitmap(bitmap, matrix, copying)
+        bitmap.recycle()
+        return turned
+    }
+
     private fun read(
         part: Part,
         every: Int,
@@ -247,3 +295,14 @@ private class Parts(
             }
     }
 }
+
+/** With up to so [many] pixels around it as there are in a photo of this [size]. */
+private fun Part.grown(
+    many: Int,
+    size: PhotoSize,
+) = Part(
+    max(left - many, 0),
+    max(top - many, 0),
+    min(right + many, size.width),
+    min(bottom + many, size.height),
+)

@@ -22,6 +22,7 @@ import elea.core.PhotoSize
 import elea.core.Place
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
+import elea.engine.Part
 import elea.store.Asset
 import elea.store.Library
 import kotlinx.coroutines.coroutineScope
@@ -140,6 +141,17 @@ internal data class Posture(
         return if (swaps) Rect(top, left, bottom, right) else Rect(left, top, right, bottom)
     }
 
+    /** The same for a [part] of a photo that shows [wide] by [high] pixels. */
+    fun inFile(
+        part: Part,
+        wide: Int,
+        high: Int,
+    ): Part {
+        val (left, right) = if (across) wide - part.right to wide - part.left else part.left to part.right
+        val (top, bottom) = if (down) high - part.bottom to high - part.top else part.top to part.bottom
+        return if (swaps) Part(top, left, bottom, right) else Part(left, top, right, bottom)
+    }
+
     /** How the part [read] of a file of this [size] lies on the photo once it has so many [pixels]. */
     fun lie(
         read: IntRect,
@@ -235,7 +247,7 @@ internal class CloseUp(
 
 /**
  * Draws the spots of the edit on the [photo] and makes that sharper and quieter, and reads what the stage shows of it in
- * more pixels than its preview has, which it lets go of afterwards.
+ * more pixels than its preview has, which it lets go of afterwards. The [magnifier] gets what it shows.
  */
 @Composable
 internal fun FollowPhoto(
@@ -244,6 +256,7 @@ internal fun FollowPhoto(
     photo: Source.Ready,
     state: EditorState,
     zoom: StageZoom,
+    magnifier: Magnifier? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -257,7 +270,7 @@ internal fun FollowPhoto(
         context.registerComponentCallbacks(callbacks)
         onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
-    LaunchedEffect(asset.key, photo, state, zoom, lifecycle) {
+    LaunchedEffect(asset.key, photo, state, zoom, magnifier, lifecycle) {
         // Back from other apps, it is read again if the system wanted the memory meanwhile.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             CloseUpFile(context, library, asset, negative.preview).use { file ->
@@ -269,7 +282,8 @@ internal fun FollowPhoto(
                                 file::retouched,
                             )
                     }
-                    launch { photo.refine { state.colour.refinement } }
+                    launch { photo.refine({ state.colour.refinement }, { magnifier?.isShown == true }) }
+                    if (magnifier != null) launch { magnifier.follow(photo, file) }
                     photo.enlarge(state, zoom, file)
                 }
             }
