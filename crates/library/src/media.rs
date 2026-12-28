@@ -18,6 +18,8 @@ use crate::map::Tile;
 pub(crate) enum MediaKind {
     Thumbnail,
     Preview,
+    /// The preview of a photo without its edit in Display P3, where sRGB has not all its colours.
+    WidePreview,
     /// Of what the user sees through an album alone, apart so that it goes when they do not any more.
     SeenThumbnail,
     SeenPreview,
@@ -33,9 +35,10 @@ pub(crate) enum MediaKind {
 }
 
 impl MediaKind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Thumbnail,
         Self::Preview,
+        Self::WidePreview,
         Self::SeenThumbnail,
         Self::SeenPreview,
         Self::Original,
@@ -46,9 +49,10 @@ impl MediaKind {
     ];
 
     /// Those that show what is in the library or in an album.
-    pub const OF_ASSETS: [Self; 7] = [
+    pub const OF_ASSETS: [Self; 8] = [
         Self::Thumbnail,
         Self::Preview,
+        Self::WidePreview,
         Self::SeenThumbnail,
         Self::SeenPreview,
         Self::Original,
@@ -60,6 +64,7 @@ impl MediaKind {
         match self {
             Self::Thumbnail => "thumbnails",
             Self::Preview => "previews",
+            Self::WidePreview => "wide-previews",
             Self::SeenThumbnail => "album-thumbnails",
             Self::SeenPreview => "album-previews",
             Self::Original => "originals",

@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QRectF>
 #include <QSizeF>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 #include <type_traits>
@@ -33,6 +34,8 @@ class PhotoEditor : public QObject
     Q_PROPERTY(bool spotless READ isSpotless WRITE setSpotless NOTIFY spotlessChanged)
     // Whether PhotoPreview shows all light and colour of the photo; an imported look may be out of reach.
     Q_PROPERTY(bool complete READ isComplete NOTIFY developed)
+    // Whether it is drawn from in Display P3, as the server draws it.
+    Q_PROPERTY(bool wide READ isWide NOTIFY developed)
     // Of the photo as displayed, before the edit.
     Q_PROPERTY(QSizeF photo READ photo NOTIFY changed)
     // From its pixels to where they show in the frame: mirrored, turned, straightened and in perspective.
@@ -87,6 +90,7 @@ public:
     bool isSpotless() const;
     void setSpotless(bool spotless);
     bool isComplete() const;
+    bool isWide() const;
     QSizeF photo() const;
     QMatrix4x4 placing() const;
     qreal straightened() const;
@@ -139,6 +143,8 @@ public:
 
     // Shows what the library opened.
     void setResult(elea::bridge::OpenedEditor opened);
+    // Goes on with what the library has of the photo in more colours. Without it nothing changes.
+    void setWide(elea::bridge::WideRoom wide);
     const elea::bridge::Editor &settings() const;
     // Changes the settings and tells of it.
     template<typename Change>
@@ -167,6 +173,7 @@ signals:
 private:
     void develop();
     void setState();
+    void askForWide();
 
     QPointer<PhotoLibrary> m_library;
     qint64 m_key = -1;
@@ -177,6 +184,8 @@ private:
     QString m_original;
     bool m_spotless = false;
     Darkroom m_darkroom;
+    QTimer m_askForWide;
+    int m_wideTries = 0;
     rust::Box<elea::bridge::Editor> m_editor;
     elea::bridge::EditorState m_state;
 };

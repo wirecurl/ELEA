@@ -21,6 +21,9 @@ layout(std140, binding = 0) uniform buf {
     float planes;
     // The light in the haze, and how many stops the photo gets darker without it.
     vec4 haze;
+    // The light that each channel of the photo adds, and 1 when that and the tables are in Display P3 instead of sRGB.
+    vec3 luminance;
+    float isWide;
     // The ends of their brightness ranges, and in a column for each what it adds to detail and exposure.
     vec4 low[2];
     vec4 high[2];
@@ -38,7 +41,10 @@ layout(binding = 6) uniform highp sampler2D brightness;
 layout(binding = 7) uniform highp sampler2D coverage;
 
 const int SHAPER = 256;
-const vec3 LUMINANCE = vec3(0.21263900587151036, 0.7151686787677559, 0.07219231536073371);
+// Of the light of Display P3 to that of sRGB, column by column.
+const mat3 SHOWN = mat3(1.224940176, -0.042056955, -0.019637555,
+                        -0.224940176, 1.042056955, -0.078636046,
+                        0.0, 0.0, 1.0982736);
 const float MIDDLE = -2.47;
 const float BLACK = 0.002;
 const float LIFT = 1.9;
@@ -128,8 +134,8 @@ vec3 cleared(vec3 light, float amount, float area, vec4 cell)
     if (amount <= 0.0)
         return mix(light, haze.rgb, HAZED * -amount);
     float part = CLEARED * amount * clamp(cell.z * area + cell.w, 0.0, 1.0);
-    float whole = dot(light, LUMINANCE);
-    vec4 without = clear(vec4(light, whole), vec4(haze.rgb, dot(haze.rgb, LUMINANCE)), part / (1.0 - part));
+    float whole = dot(light, luminance);
+    vec4 without = clear(vec4(light, whole), vec4(haze.rgb, dot(haze.rgb, luminance)), part / (1.0 - part));
     return mix(light * without.a / (whole + 1e-6), without.rgb, TINTED);
 }
 
@@ -214,7 +220,7 @@ void main()
     ivec2 pixel = clamp(ivec2(floor(at * vec2(size))), ivec2(0), size - 1);
     vec3 color = texelFetch(photo, pixel, 0).rgb;
     vec3 light = decode(color);
-    float whole = dot(light, LUMINANCE);
+    float whole = dot(light, luminance);
     vec4 here = vec4(detail, exposure);
     vec4 parts[2];
     int planeCount = int(planes);
@@ -253,5 +259,8 @@ void main()
             }
         }
     }
-    fragColor = vec4(clamp(drawn, 0.0, 1.0), 1.0) * opacity;
+    drawn = clamp(drawn, 0.0, 1.0);
+    if (isWide > 0.0)
+        drawn = encode(clamp(SHOWN * decode(drawn), 0.0, 1.0));
+    fragColor = vec4(drawn, 1.0) * opacity;
 }

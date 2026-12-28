@@ -4,6 +4,7 @@
 #include "photopreview.h"
 #include "spottool.h"
 
+#include <QColorSpace>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
@@ -72,7 +73,7 @@ void add(elea::bridge::Editor &settings, const Masked &masked)
 }
 
 // Every hue from dark to bright, beside a dark area with something in it and one without.
-rust::Box<elea::bridge::Darkroom> room()
+rust::Box<elea::bridge::Darkroom> room(bool isWide = false)
 {
     rust::Vec<std::uint8_t> pixels;
     pixels.reserve(size_t(kWidth) * kHeight * 4);
@@ -87,7 +88,7 @@ rust::Box<elea::bridge::Darkroom> room()
             pixels.push_back(255);
         }
     }
-    return elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels));
+    return elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels), isWide);
 }
 
 // Something else in every pixel.
@@ -104,12 +105,12 @@ QImage noise(int width, int height)
     return image;
 }
 
-rust::Box<elea::bridge::Darkroom> roomOf(const QImage &photo)
+rust::Box<elea::bridge::Darkroom> roomOf(const QImage &photo, bool isWide = false)
 {
     rust::Vec<std::uint8_t> pixels;
     pixels.reserve(size_t(photo.sizeInBytes()));
     std::copy_n(photo.constBits(), photo.sizeInBytes(), std::back_inserter(pixels));
-    return elea::bridge::new_darkroom(quint32(photo.width()), quint32(photo.height()), std::move(pixels));
+    return elea::bridge::new_darkroom(quint32(photo.width()), quint32(photo.height()), std::move(pixels), isWide);
 }
 
 } // namespace
@@ -263,7 +264,7 @@ private slots:
         item->setParentItem(m_window->contentItem());
         editor.setProperty("library", QVariant::fromValue(m_library.get()));
         editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(side, side),
-                          elea::bridge::new_darkroom(side, side, std::move(pixels))});
+                          elea::bridge::new_darkroom(side, side, std::move(pixels), false)});
         QTRY_VERIFY(item->property("ready").toBool());
         editor.change([&](elea::bridge::Editor &settings) {
             settings.turn(quint8(quarters));
@@ -496,6 +497,82 @@ private slots:
         QTRY_VERIFY(light() > dark + 60);
     }
 
+    void theMagnifierShowsAPhotoInDisplayP3AsTheEditorDoes()
+    {
+        QImage file(600, 400, QImage::Format_RGBX8888);
+        file.fill(QColor(250, 90, 20));
+        PhotoEditor editor;
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        FullPicture picture;
+        CloseUp close;
+        close.setParentItem(m_window->contentItem());
+        close.setEditor(&editor);
+        close.setPicture(&picture);
+        close.setSide(100);
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(600, 400),
+                          roomOf(file.scaled(300, 200), true)});
+        QTRY_VERIFY(!close.shown().isEmpty());
+        QVERIFY(editor.isWide());
+        // In sRGB it cannot be drawn from here.
+        picture.setImage(file);
+        QTest::qWait(50);
+        QVERIFY(!close.isReady());
+        file.setColorSpace(QColorSpace::DisplayP3);
+        picture.setImage(file);
+        QTRY_VERIFY(close.isReady());
+
+        const auto near = [&close](const QImage &shown) {
+            const QColor one = close.image().pixelColor(5, 5);
+            const QColor other = shown.pixelColor(5, 5);
+            return qAbs(one.red() - other.red()) < 3 && qAbs(one.green() - other.green()) < 3
+                && qAbs(one.blue() - other.blue()) < 3;
+        };
+        const QImage before = editor.darkroom()->photo()->healed;
+        QVERIFY(before.pixelColor(5, 5) != QColor(250, 90, 20));
+        QVERIFY(near(before));
+        close.setPlain(true);
+        QTRY_COMPARE(close.image().pixelColor(5, 5), before.pixelColor(5, 5));
+        close.setPlain(false);
+        editor.darkroom()->setDrawing(true);
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Exposure, 0, -1); });
+        QTRY_VERIFY(!editor.darkroom()->photo()->drawn.isNull() && near(editor.darkroom()->photo()->drawn));
+        QVERIFY(!near(before));
+    }
+
+    void anotherPictureOfThePhotoTakesItsPlaceWithItsSettings()
+    {
+        rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
+        settings->set_amount(LightSetting::Clarity, 0, 40);
+        settings->set_amount(LightSetting::EvenLight, 0, 40);
+        settings->set_amount(LightSetting::Sharpness, 0, 60);
+        Darkroom expected;
+        expected.open(m_library.get(), room(true), settings->light());
+        Darkroom darkroom;
+        QSignalSpy developed(&darkroom, &Darkroom::developed);
+        // Of no photo there is no other picture.
+        darkroom.exchange(room(true));
+        darkroom.open(m_library.get(), room(), settings->light());
+        QTRY_VERIFY(darkroom.photo() && expected.photo());
+        const auto narrow = darkroom.photo();
+        darkroom.exchange(room(true));
+        QCOMPARE(darkroom.photo(), narrow);
+        QTRY_VERIFY(darkroom.photo() != narrow);
+        const auto photo = darkroom.photo();
+        QVERIFY(photo->isWide && !narrow->isWide);
+        // At once as fine as it was, and with maps of its own.
+        QCOMPARE(photo->tableSize, narrow->tableSize);
+        QCOMPARE(photo->photo, expected.photo()->photo);
+        QCOMPARE(photo->tables, expected.photo()->tables);
+        QCOMPARE(photo->lightMap, expected.photo()->lightMap);
+        QCOMPARE(photo->areas, expected.photo()->areas);
+        QCOMPARE(developed.size(), 2);
+
+        darkroom.exchange(room());
+        darkroom.close();
+        QTest::qWait(300);
+        QVERIFY(!darkroom.photo() && !darkroom.room());
+    }
+
     void aPhotoOfAnotherSizeIsNotShownCloseUp()
     {
         PhotoEditor editor;
@@ -621,11 +698,24 @@ private slots:
 private:
     void compareWithTheEngine(const elea::bridge::Editor &settings)
     {
+        QImage narrow;
+        for (const bool isWide : {false, true}) {
+            compareWithTheEngine(settings, isWide, narrow);
+            if (QTest::currentTestFailed())
+                QFAIL(isWide ? "in Display P3" : "in sRGB");
+        }
+    }
+
+    // `other` is what was drawn last, of the same numbers in the other space.
+    void compareWithTheEngine(const elea::bridge::Editor &settings, bool isWide, QImage &other)
+    {
         // The engine alone.
         Darkroom engine;
         engine.setDrawing(true);
-        engine.open(m_library.get(), room(), settings.light());
+        engine.open(m_library.get(), room(isWide), settings.light());
         QTRY_VERIFY(engine.photo());
+        QVERIFY(engine.photo()->drawn != other);
+        other = engine.photo()->drawn;
 
         PhotoEditor editor;
         PhotoPreview preview;
@@ -633,11 +723,21 @@ private:
         preview.setEditor(&editor);
         preview.setParentItem(m_window->contentItem());
         QVERIFY(!preview.isReady());
-        editor.darkroom()->open(m_library.get(), room(), settings.light());
+        editor.darkroom()->open(m_library.get(), room(isWide), settings.light());
         QTRY_VERIFY(preview.isReady());
         QVERIFY(editor.darkroom()->photo()->drawn.isNull());
         QCOMPARE(preview.pixels(), QSize(kWidth, kHeight));
-        compare(rendered(), engine.photo()->drawn);
+        const QImage actual = rendered();
+        const QImage expected = engine.photo()->drawn;
+        QCOMPARE(actual.size(), expected.size());
+        if (!isWide) {
+            compare(actual, expected);
+            return;
+        }
+        // The engine has whole steps in Display P3, and half a one in a bright channel is a few of sRGB in a dark one.
+        const qsizetype more = apartByMore(actual, expected, 1);
+        QVERIFY2(more <= actual.sizeInBytes() / 1000, qPrintable(u"%1 values apart"_s.arg(more)));
+        QCOMPARE(apartByMore(actual, expected, 3), 0);
     }
 
     QImage rendered()
@@ -662,6 +762,18 @@ private:
         // They round halves differently.
         const int most = apart(actual, expected);
         QVERIFY2(most <= 1, qPrintable(u"%1 steps apart"_s.arg(most)));
+    }
+
+    static qsizetype apartByMore(const QImage &actual, const QImage &expected, int steps)
+    {
+        qsizetype count = 0;
+        for (int y = 0; y < actual.height(); ++y) {
+            const uchar *one = actual.constScanLine(y);
+            const uchar *other = expected.constScanLine(y);
+            for (int x = 0; x < actual.width() * 4; ++x)
+                count += qAbs(one[x] - other[x]) > steps ? 1 : 0;
+        }
+        return count;
     }
 
     static int apart(const QImage &actual, const QImage &expected)

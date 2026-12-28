@@ -16,6 +16,8 @@ use elea_protocol::{
     ContributionRule, ContributionRules, FittedStyles, LibraryKind, LinkAccess, Me, NoticePage, NoticeSettings,
     PresetImport, SharedLibraryInvitation, SmartAlbum, StylesToFit, SyncPage,
 };
+use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
+use image::{ImageDecoder, ImageEncoder};
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -178,6 +180,24 @@ impl TestServer {
         };
         let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y).map(|part: u8| part + lighter)));
         let asset = self.upload_file(user, encoded(&image), "photo", "QUARTERS.jpg", "image/jpeg", None);
+        self.wait_for_picture(user, asset);
+        asset
+    }
+
+    /// Uploads such a photo in Display P3, whose first three colours sRGB does not have.
+    pub fn upload_wide_quarters(&self, user: &User) -> Uuid {
+        let colour = |x, y| match (x < 160, y < 120) {
+            (true, true) => [250, 90, 20],
+            (false, true) => [60, 160, 30],
+            (true, false) => [0, 150, 180],
+            (false, false) => [150, 104, 84],
+        };
+        let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y)));
+        let mut bytes = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(&mut bytes, 95);
+        encoder.set_icc_profile(display_p3()).expect("a profile");
+        encoder.encode_image(&image).expect("encode");
+        let asset = self.upload_file(user, bytes, "photo", "WIDE.jpg", "image/jpeg", None);
         self.wait_for_picture(user, asset);
         asset
     }
@@ -662,6 +682,18 @@ fn video() -> Vec<u8> {
 pub(crate) fn jpeg(seed: u8) -> Vec<u8> {
     let pixels: Vec<u8> = (0..16 * 16).flat_map(|i: u32| [seed, i.to_le_bytes()[0], 255 - seed]).collect();
     encoded(&image::RgbImage::from_raw(16, 16, pixels).expect("pixels"))
+}
+
+/// The profile that libvips has built in, which the server needs anyway.
+fn display_p3() -> Vec<u8> {
+    let directory = tempfile::tempdir().expect("temp dir");
+    let [plain, wide] = ["plain.jpg", "wide.jpg"].map(|name| directory.path().join(name));
+    std::fs::write(&plain, encoded(&image::RgbImage::new(8, 8))).expect("write");
+    let mut vips = std::process::Command::new("vips");
+    vips.arg("icc_transform").args([&plain, &wide]).args(["p3", "--input-profile=srgb"]);
+    assert!(vips.output().expect("vips runs").status.success(), "vips has no Display P3");
+    let wide = std::io::Cursor::new(std::fs::read(wide).expect("read"));
+    JpegDecoder::new(wide).expect("a JPEG").icc_profile().expect("readable").expect("a profile")
 }
 
 fn encoded(image: &image::RgbImage) -> Vec<u8> {

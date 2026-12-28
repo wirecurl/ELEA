@@ -211,6 +211,19 @@ pub fn develop_part(pixels: &mut [u8], width: usize, [left, top]: [usize; 2], fu
     shared(lines, |(index, line)| run(line, (top + index) * full.0 as usize + left));
 }
 
+/// Turns the numbers of a picture in `space` into those of sRGB, which is shown.
+pub fn show(picture: &mut Image, space: Space) {
+    show_pixels(&mut picture.pixels, space);
+}
+
+pub(crate) fn show_pixels(pixels: &mut [u8], space: Space) {
+    if space == Space::Srgb || pixels.len() <= SMALL {
+        space.show_8(pixels, 4);
+    } else {
+        shared(pixels.chunks_mut(SMALL), |part| space.show_8(part, 4));
+    }
+}
+
 /// Changes pixels that follow each other in a photo of this size, from a place on that is counted row by row.
 fn run_of(recipe: Recipe<'_>, full: (u32, u32)) -> impl Fn(&mut [u8], usize) + Sync + '_ {
     let Recipe { adjustments, space, lut, masks, maps } = recipe;

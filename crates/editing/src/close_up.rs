@@ -1,13 +1,14 @@
 //! A part of a photo in the pixels of its file, to see there what noise reduction and sharpening do to it.
 
+use elea_color::Space;
 use elea_detail::{Amounts, Detail, MAX_AMOUNT, RADII};
 use elea_protocol::{PhotoEdit, RetouchSpot};
 use elea_retouch::Area;
 
 use crate::darkroom::{Darkroom, Development};
 use crate::raster::Image;
-use crate::refine;
 use crate::spots::{Pixels, lay};
+use crate::{draw, refine};
 
 /// Those that need most of what is around a part.
 const MOST: Amounts = Amounts {
@@ -24,24 +25,27 @@ pub struct Excerpt {
     full: (u32, u32),
     part: Area,
     area: Area,
+    space: Space,
     pixels: Vec<u8>,
 }
 
 impl Excerpt {
-    /// `file` has all pixels of the photo, RGBA. `None` when it has not as many as `full` says or not that part.
+    /// `file` has all pixels of the photo in `space`, RGBA. `None` when it has not as many as `full` says or not that part.
     #[must_use]
-    pub fn new(file: &[u8], full: (u32, u32), spots: &[RetouchSpot], part: Area) -> Option<Self> {
+    pub fn new(file: &[u8], full: (u32, u32), spots: &[RetouchSpot], part: Area, space: Space) -> Option<Self> {
         let file = Pixels { size: full, bytes: file };
         let area = refine::needed(&Detail::new(&MOST, 1.0)?, part, full).filter(|_| file.is_whole())?;
         let mut pixels = cut(file.bytes, Area::whole(full), area);
         lay(&mut pixels, area, file.healed(area, spots));
-        Some(Self { full, part, area, pixels })
+        Some(Self { full, part, area, space, pixels })
     }
 
     /// The part with the noise and the sharpness of the file, and without light and colour.
     #[must_use]
     pub fn plain(&self) -> Image {
-        self.image(cut(&self.pixels, self.area, self.part))
+        let mut pixels = cut(&self.pixels, self.area, self.part);
+        draw::show_pixels(&mut pixels, self.space);
+        self.image(pixels)
     }
 
     fn image(&self, pixels: Vec<u8>) -> Image {
@@ -51,9 +55,10 @@ impl Excerpt {
 
 impl Darkroom {
     /// A part of this photo in full size with these amounts and in light and colour, without its vignette and its grain.
+    /// The excerpt is in the space of the photo.
     #[must_use]
     pub fn close_up(&self, excerpt: &Excerpt, amounts: &Amounts, development: &Development) -> Image {
-        let Excerpt { full, part, area, pixels } = excerpt;
+        let Excerpt { full, part, area, pixels, .. } = excerpt;
         let refined = Detail::new(amounts, 1.0).and_then(|detail| refine::draw(&detail, pixels, *area, *part, *full));
         let mut pixels = refined.unwrap_or_else(|| cut(pixels, *area, *part));
         self.develop_part(&mut pixels, *part, *full, development);
@@ -151,7 +156,7 @@ mod tests {
         ];
         let adjustments = Adjustments { exposure: 0.4, clarity: 40.0, even_light: 30.0, ..Adjustments::default() };
         let part = Area { left: 210, top: 130, right: 331, bottom: 240 };
-        let excerpt = Excerpt::new(&file.pixels, full, &spots, part).expect("a part of it");
+        let excerpt = Excerpt::new(&file.pixels, full, &spots, part, Space::Srgb).expect("a part of it");
         let mut healed = file.clone();
         retouch(&mut healed, &spots);
         assert_ne!(cut(&healed.pixels, Area::whole(full), part), cut(&file.pixels, Area::whole(full), part));
@@ -176,7 +181,7 @@ mod tests {
         let half =
             Image::from(image::imageops::thumbnail(&crate::raster::raster(file.clone()).expect("a picture"), 600, 400));
         let part = Area { left: 1000, top: 300, right: 1100, bottom: 400 };
-        let excerpt = Excerpt::new(&file.pixels, full, &[], part).expect("a part of it");
+        let excerpt = Excerpt::new(&file.pixels, full, &[], part, Space::Srgb).expect("a part of it");
         let adjustments = Adjustments { even_light: 100.0, ..Adjustments::default() };
         let [large, small] =
             [file, half].map(|picture| Darkroom::new(picture).close_up(&excerpt, &NONE, &colours(&adjustments)).pixels);
@@ -188,11 +193,11 @@ mod tests {
     fn what_is_not_in_the_photo_is_refused() {
         let file = wall((60, 40), &[]);
         let part = |left, right| Area { left, top: 0, right, bottom: 40 };
-        assert!(Excerpt::new(&file.pixels, (60, 40), &[], part(0, 60)).is_some());
-        assert!(Excerpt::new(&file.pixels, (60, 40), &[], part(10, 61)).is_none());
-        assert!(Excerpt::new(&file.pixels, (60, 40), &[], part(10, 10)).is_none());
-        assert!(Excerpt::new(&file.pixels[4..], (60, 40), &[], part(0, 60)).is_none());
-        assert!(Excerpt::new(&[], (0, 0), &[], part(0, 0)).is_none());
+        assert!(Excerpt::new(&file.pixels, (60, 40), &[], part(0, 60), Space::Srgb).is_some());
+        assert!(Excerpt::new(&file.pixels, (60, 40), &[], part(10, 61), Space::Srgb).is_none());
+        assert!(Excerpt::new(&file.pixels, (60, 40), &[], part(10, 10), Space::Srgb).is_none());
+        assert!(Excerpt::new(&file.pixels[4..], (60, 40), &[], part(0, 60), Space::Srgb).is_none());
+        assert!(Excerpt::new(&[], (0, 0), &[], part(0, 0), Space::Srgb).is_none());
     }
 
     #[test]

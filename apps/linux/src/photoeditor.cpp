@@ -1,5 +1,7 @@
 #include "photoeditor.h"
 
+#include "fullpicture.h"
+
 #include <QThreadPool>
 
 #include <algorithm>
@@ -70,6 +72,8 @@ PhotoEditor::PhotoEditor(QObject *parent)
 {
     connect(&m_darkroom, &Darkroom::developed, this, &PhotoEditor::developed);
     connect(&m_darkroom, &Darkroom::retouched, this, &PhotoEditor::changed);
+    m_askForWide.setSingleShot(true);
+    connect(&m_askForWide, &QTimer::timeout, this, &PhotoEditor::askForWide);
 }
 
 PhotoLibrary *PhotoEditor::library() const
@@ -93,6 +97,8 @@ void PhotoEditor::setKey(qint64 key)
     m_status = m_key < 0 || !m_library ? Status::Closed : Status::Loading;
     m_editor = elea::bridge::new_editor(1, 1);
     m_darkroom.close();
+    m_askForWide.stop();
+    m_wideTries = 0;
     emit opened();
     setState();
     if (m_status == Status::Closed)
@@ -120,11 +126,41 @@ void PhotoEditor::setResult(elea::bridge::OpenedEditor opened)
     m_editor = std::move(opened.editor);
     if (m_library && m_status == Status::Ready) {
         m_original = m_library->imageSource(m_key, u"unedited"_s);
+        if (m_key >= 0 && !opened.room->is_wide())
+            askForWide();
         m_darkroom.open(m_library, std::move(opened.room), m_editor->light());
     }
     // The photo first, so nothing shows it as it was before.
     setState();
     emit this->opened();
+}
+
+void PhotoEditor::askForWide()
+{
+    if (!m_library)
+        return;
+    const elea::bridge::Library *bridge = &m_library->bridge();
+    PhotoLibrary *library = m_library;
+    library->pictureWorker().start([bridge, library, self = QPointer(this), key = m_key, generation = m_generation] {
+        auto wide = std::make_shared<elea::bridge::WideRoom>(bridge->wide_room(key));
+        // The library outlives its workers; this object may not.
+        QMetaObject::invokeMethod(
+            library, [self, wide, generation] {
+                if (self && self->m_generation == generation)
+                    self->setWide(std::move(*wide));
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void PhotoEditor::setWide(elea::bridge::WideRoom wide)
+{
+    if (wide.state == elea::bridge::WideState::Ready) {
+        m_darkroom.exchange(std::move(wide.room));
+    } else if (wide.state == elea::bridge::WideState::Making) {
+        if (const auto wait = FullPicture::waitAfter(++m_wideTries))
+            m_askForWide.start(*wait);
+    }
 }
 
 void PhotoEditor::setState()
@@ -172,6 +208,12 @@ bool PhotoEditor::isComplete() const
 {
     const auto photo = m_darkroom.photo();
     return !photo || photo->complete;
+}
+
+bool PhotoEditor::isWide() const
+{
+    const auto photo = m_darkroom.photo();
+    return photo && photo->isWide;
 }
 
 const elea::bridge::Editor &PhotoEditor::settings() const

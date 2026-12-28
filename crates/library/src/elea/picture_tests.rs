@@ -191,7 +191,8 @@ fn what_earlier_versions_left_goes_with_the_next_start() {
     drop(server);
     let kept = pictures(&directory);
     let media = paths(&directory).cache.join("media");
-    for kind in ["thumbnails", "previews", "album-thumbnails", "album-previews", "originals", "faces"] {
+    for kind in ["thumbnails", "previews", "wide-previews", "album-thumbnails", "album-previews", "originals", "faces"]
+    {
         let gone = Uuid::now_v7().to_string();
         let shard = media.join(kind).join(&gone[..2]);
         std::fs::create_dir_all(&shard).expect("directory");
@@ -199,7 +200,7 @@ fn what_earlier_versions_left_goes_with_the_next_start() {
             std::fs::write(shard.join(name), "of a photo that went").expect("write");
         }
     }
-    assert_eq!(pictures(&directory).len(), 25);
+    assert_eq!(pictures(&directory).len(), 29);
 
     let (library, _events) = open(&paths(&directory), &secrets);
 

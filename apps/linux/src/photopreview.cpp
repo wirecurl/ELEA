@@ -24,7 +24,7 @@ enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Pictu
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
-constexpr int kUniformSize = 304;
+constexpr int kUniformSize = 320;
 // As many masks as the shader has room for: a channel of a texel for each.
 constexpr size_t kChannels = 4;
 constexpr size_t kMostMasks = 8;
@@ -60,6 +60,8 @@ public:
     float exposure = 0;
     std::array<float, 3> detail{};
     std::array<float, 4> haze{};
+    std::array<float, 3> luminance{};
+    bool isWide = false;
     float planes = 0;
     std::array<float, kMostMasks> low{};
     std::array<float, kMostMasks> high{};
@@ -84,8 +86,10 @@ public:
         std::memcpy(buffer, matrix.constData(), kMatrixSize);
         const auto &[texture, clarity, dehaze] = material->detail;
         const auto &[red, green, blue, lost] = material->haze;
+        const auto &[redLight, greenLight, blueLight] = material->luminance;
         const std::array numbers{state.opacity(), material->tableSize, material->evenLight, material->exposure,
-                                 texture, clarity, dehaze, material->planes, red, green, blue, lost};
+                                 texture, clarity, dehaze, material->planes, red, green, blue, lost,
+                                 redLight, greenLight, blueLight, material->isWide ? 1.0f : 0.0f};
         static_assert(kMatrixSize + sizeof(numbers) + sizeof(material->low) + sizeof(material->high)
                           + sizeof(material->more)
                       == kUniformSize);
@@ -190,6 +194,8 @@ private:
             material->detail = photo.detail;
             material->haze = photo.haze;
             material->exposure = photo.exposure;
+            material->luminance = photo.luminance;
+            material->isWide = photo.isWide;
             const size_t masks = std::min(photo.maskRanges.size() / 2, kMostMasks);
             material->planes = float((masks + kChannels - 1) / kChannels);
             for (size_t mask = 0; mask < masks; ++mask) {

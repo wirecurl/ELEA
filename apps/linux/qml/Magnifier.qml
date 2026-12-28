@@ -97,6 +97,7 @@ Item {
         key: root.useful ? root.editor.key : -1
         unedited: true
         shape: Qt.size(root.editor.photo.width, root.editor.photo.height)
+        wide: root.editor.wide
     }
 
     MouseArea {

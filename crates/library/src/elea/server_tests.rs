@@ -24,9 +24,9 @@ use crate::map::{Style, Tile};
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
-    BrowserPages, CityNames, EditStatus, Edited, Error, ErrorKind, Event, FaceChoice, FacePlace, FittingProblem,
-    FullSize, ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting, Stage, Styled,
-    Styling, Tilt, Whose, flags,
+    BrowserPages, CityNames, Darkroom, EditStatus, Edited, Error, ErrorKind, Event, FaceChoice, FacePlace,
+    FittingProblem, FullSize, ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting,
+    Space, Stage, Styled, Styling, Tilt, Whose, WideRoom, flags,
 };
 
 pub(super) const DEVICE: &str = "test-host";
@@ -3156,4 +3156,121 @@ fn a_picture_of_an_edit_not_heard_of_does_not_pass_for_that_of_the_file() {
     let (library, _events) = open(&paths(&directory), &secrets);
     let image = library.image(key, ImageSize::Regular).expect("the photo").image;
     assert!(image.width > image.height, "{} by {}", image.width, image.height);
+}
+
+/// The numbers in the middles of the quarters of a picture.
+fn middles(image: &crate::Image) -> [[u8; 3]; 4] {
+    let at = |x: u32, y: u32| {
+        let place = usize::try_from(image.height * y / 4 * image.width + image.width * x / 4).expect("a place");
+        let [red, green, blue, _] = image.pixels.as_chunks::<4>().0[place];
+        [red, green, blue]
+    };
+    [at(1, 1), at(3, 1), at(1, 3), at(3, 3)]
+}
+
+/// How far apart the colours of the quarters are at most.
+fn apart(one: &crate::Image, other: &crate::Image) -> u8 {
+    let (one, other) = (middles(one), middles(other));
+    one.iter().flatten().zip(other.iter().flatten()).map(|(one, other)| one.abs_diff(*other)).max().expect("colours")
+}
+
+#[test]
+fn a_photo_with_more_colours_than_srgb_is_edited_as_the_server_draws_it() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let (wide, plain) = (server.upload_wide_quarters(&anna), server.upload_quarters(&anna));
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 2);
+    let [wide, plain] = [wide, plain].map(|asset| key_of(&library, &Scope::Library, asset));
+    let wide_room = |key: i64| {
+        let started = Instant::now();
+        loop {
+            match library.wide_room(key) {
+                WideRoom::Ready(room) => return Some(*room),
+                WideRoom::None => return None,
+                WideRoom::Making => assert!(started.elapsed() < Duration::from_secs(60), "the server makes it"),
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    assert!(wide_room(plain).is_none());
+    let narrow = library.darkroom(wide).expect("the picture to edit");
+    let room = wide_room(wide).expect("a picture in Display P3");
+    assert_eq!((narrow.space(), room.space()), (Space::Srgb, Space::DisplayP3));
+    let uploaded = [[250, 90, 20], [60, 160, 30], [0, 150, 180], [150, 104, 84]];
+    let found = middles(room.file());
+    assert!(found.iter().flatten().zip(uploaded.iter().flatten()).all(|(a, b)| a.abs_diff(*b) < 5), "{found:?}");
+    assert!(apart(room.healed(), narrow.file()) < 5, "without an edit both look alike");
+
+    // It is kept, for editing without the server too.
+    library.editor(wide).expect("the editor");
+    settle(&events);
+    server.stop();
+    assert_eq!(library.darkroom(wide).expect("kept").file(), room.file());
+    assert!(matches!(library.wide_room(wide), WideRoom::None));
+    let mut editor = library.editor(wide).expect("offline as well");
+    editor.set_amount(Setting::Exposure, -0.8);
+    editor.set_amount(Setting::Contrast, 40.0);
+    editor.set_amount(Setting::Vibrance, 60.0);
+    let shown = |room: &Darkroom| room.drawn(&library.development(room, editor.adjustments(), &[], true));
+    let (before, seen) = (shown(&narrow), shown(&room));
+    library.save_edit(wide, &editor).expect("save");
+    let here = library.image(wide, ImageSize::Full).expect("the photo").image;
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(wide).expect("edit").status == EditStatus::Ready);
+    let there = library.image(wide, ImageSize::Full).expect("the photo").image;
+
+    let off = [&before, &seen, &here].map(|picture| apart(picture, &there));
+    assert!(off[0] > 12 && off[1] < 5 && off[2] < 5, "{off:?}");
+}
+
+#[test]
+fn a_photo_is_edited_as_it_was_where_the_server_has_no_more_colours_of_it() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let (server, picture) = runtime.block_on(async {
+        let server = one_user().await;
+        let preview = || ResponseTemplate::new(200).set_body_raw(super::testing::jpeg(1), "image/jpeg");
+        Mock::given(path(format!("/api/assets/{ASSET}/preview"))).respond_with(preview()).mount(&server).await;
+        // The same photo with its file, by which its pictures are told apart.
+        let mut page = reqwest::get(format!("{}/api/sync", server.uri()))
+            .await
+            .expect("a page")
+            .json::<Value>()
+            .await
+            .expect("JSON");
+        page["assets"][0]["resources"] = json!([{
+            "id": page["assets"][0]["primaryResourceId"], "role": "photo", "sha256": "00", "size": 1,
+            "originalFilename": null, "mimeType": "image/jpeg", "width": 400, "height": 300, "durationMs": null,
+            "cameraRaw": false, "createdAt": "2026-12-20T10:00:00Z",
+        }]);
+        let given = Mock::given(path("/api/sync")).respond_with(ResponseTemplate::new(200).set_body_json(page));
+        given.with_priority(1).mount(&server).await;
+        (server, preview())
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    let problem = |code: &str| ResponseTemplate::new(404).set_body_json(json!({ "error": code, "message": "" }));
+    let answers = [
+        ("a server that makes none", problem("not_found"), false),
+        ("a photo in sRGB", ResponseTemplate::new(204), false),
+        ("no picture", ResponseTemplate::new(200).set_body_raw("no picture", "image/jpeg"), false),
+        ("a failure", ResponseTemplate::new(500), false),
+        ("one that is being made", problem("not_ready"), true),
+    ];
+    for (name, answer, is_making) in answers {
+        let given = Mock::given(path(format!("/api/assets/{ASSET}/unedited/preview")));
+        let answered = runtime.block_on(given.respond_with(answer).expect(1).mount_as_scoped(&server));
+        let found = library.wide_room(key);
+        assert!(matches!(found, WideRoom::Making) == is_making && !matches!(found, WideRoom::Ready(_)), "{name}");
+        drop(answered);
+        assert_eq!(library.darkroom(key).expect("the picture to edit").space(), Space::Srgb, "{name}");
+    }
+
+    let given = Mock::given(path(format!("/api/assets/{ASSET}/unedited/preview")));
+    runtime.block_on(given.respond_with(picture).mount(&server));
+    assert!(matches!(library.wide_room(key), WideRoom::Ready(_)));
+    assert_eq!(library.darkroom(key).expect("the picture to edit").space(), Space::DisplayP3, "at once from now on");
 }

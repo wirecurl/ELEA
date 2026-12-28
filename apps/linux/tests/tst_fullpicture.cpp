@@ -8,8 +8,10 @@
 #include <QTest>
 
 #include <memory>
+#include <utility>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -73,6 +75,27 @@ private slots:
         wide.setColorSpace(QColorSpace::DisplayP3);
         const QColor shown = FullPicture::decoded(jpeg(wide), 0).pixelColor(20, 20);
         QVERIFY2(shown.red() > 205 && shown.green() < 98, qPrintable(shown.name()));
+
+        // To be drawn from it keeps its numbers, and one in sRGB gets those of the same colour.
+        const auto drawnFrom = [](const QImage &image) {
+            const QImage decoded = FullPicture::decoded(jpeg(image), 0, true);
+            return std::pair(decoded.colorSpace(), decoded.pixelColor(20, 20));
+        };
+        const auto [space, kept] = drawnFrom(wide);
+        QCOMPARE(space, QColorSpace(QColorSpace::DisplayP3));
+        QVERIFY2(qAbs(kept.red() - 200) < 4 && qAbs(kept.green() - 100) < 4, qPrintable(kept.name()));
+        wide.setColorSpace({});
+        const auto [same, turned] = drawnFrom(wide);
+        QCOMPARE(same, space);
+        QVERIFY2(turned.red() < 195 && turned.green() > 101, qPrintable(turned.name()));
+    }
+
+    void aServerIsAskedLessAndLessOften()
+    {
+        QCOMPARE(FullPicture::waitAfter(1), 500ms);
+        QCOMPARE(FullPicture::waitAfter(2), 750ms);
+        QCOMPARE(FullPicture::waitAfter(12), 10000ms);
+        QVERIFY(!FullPicture::waitAfter(14));
     }
 
     void nothingIsLoadedUntilItIsWanted()

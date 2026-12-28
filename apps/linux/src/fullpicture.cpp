@@ -47,14 +47,15 @@ bool lies(const QImage &image, QSizeF shape)
 
 // `types` are those this computer reads. Blocks on the network.
 Loaded loaded(const elea::bridge::Library &bridge, qint64 key, bool unedited, rust::Slice<const rust::String> types,
-              QSizeF shape, int most, const std::atomic_bool &wanted)
+              QSizeF shape, int most, bool wide, const std::atomic_bool &wanted)
 {
     const elea::bridge::FullSize full = bridge.full_size(key, unedited, types);
     Loaded loaded{full.state, full.error, {}};
     if (full.state != elea::bridge::FullSizeState::Ready || !wanted)
         return loaded;
     loaded.image = FullPicture::decoded(
-        QByteArray::fromRawData(reinterpret_cast<const char *>(full.file.data()), qsizetype(full.file.size())), most);
+        QByteArray::fromRawData(reinterpret_cast<const char *>(full.file.data()), qsizetype(full.file.size())), most,
+        wide);
     if (loaded.image.isNull() || !lies(loaded.image, shape))
         return {};
     return loaded;
@@ -154,6 +155,17 @@ void FullPicture::setMost(int most)
         emit wantedChanged();
 }
 
+bool FullPicture::isWide() const
+{
+    return m_wide;
+}
+
+void FullPicture::setWide(bool wide)
+{
+    if (std::exchange(m_wide, wide) != wide)
+        emit wantedChanged();
+}
+
 FullPicture::Status FullPicture::status() const
 {
     return m_status;
@@ -177,7 +189,15 @@ void FullPicture::setImage(const QImage &image)
     setStatus(Status::Ready, image.convertToFormat(QImage::Format_RGBX8888));
 }
 
-QImage FullPicture::decoded(const QByteArray &file, int most)
+std::optional<std::chrono::milliseconds> FullPicture::waitAfter(int tries)
+{
+    if (tries >= kTries)
+        return {};
+    const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(kFirstWait * std::pow(1.5, tries - 1));
+    return std::min(wait, std::chrono::milliseconds(kLongestWait));
+}
+
+QImage FullPicture::decoded(const QByteArray &file, int most, bool wide)
 {
     QBuffer buffer;
     buffer.setData(file);
@@ -191,8 +211,9 @@ QImage FullPicture::decoded(const QByteArray &file, int most)
         reader.setScaledSize({std::max(int(size.width() * part), 1), std::max(int(size.height() * part), 1)});
     }
     QImage image = reader.read();
-    if (image.colorSpace().isValid())
-        image.convertToColorSpace(QColorSpace::SRgb);
+    if (!image.colorSpace().isValid())
+        image.setColorSpace(QColorSpace::SRgb);
+    image.convertToColorSpace(wide ? QColorSpace::DisplayP3 : QColorSpace::SRgb);
     image.convertTo(QImage::Format_RGBX8888);
     return image;
 }
@@ -218,15 +239,15 @@ void FullPicture::load()
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
     library->pictureWorker().start([bridge, library, self = QPointer<FullPicture>(this), wanted = m_wanted, key = m_key,
-                                    unedited = m_unedited, shape = m_shape, most = m_most] {
+                                    unedited = m_unedited, shape = m_shape, most = m_most, wide = m_wide] {
         if (!*wanted)
             return;
         const rust::Vec<rust::String> &types = readTypes();
-        auto result = loaded(*bridge, key, unedited, {types.data(), types.size()}, shape, most, *wanted);
+        auto result = loaded(*bridge, key, unedited, {types.data(), types.size()}, shape, most, wide, *wanted);
         // It came, but this computer cannot read it as well as the server, whose picture anyone can.
         if (*wanted && result.image.isNull() && result.state == elea::bridge::FullSizeState::Failed
             && result.error == elea::bridge::ErrorKind::None)
-            result = loaded(*bridge, key, unedited, {}, shape, most, *wanted);
+            result = loaded(*bridge, key, unedited, {}, shape, most, wide, *wanted);
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
             library, [self, wanted, result] {
@@ -248,9 +269,8 @@ void FullPicture::take(elea::bridge::FullSizeState state, elea::bridge::ErrorKin
         setStatus(Status::Unmade);
         return;
     case State::Making:
-        if (++m_tries < kTries) {
-            const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(kFirstWait * std::pow(1.5, m_tries - 1));
-            m_ask.start(std::min(wait, std::chrono::milliseconds(kLongestWait)));
+        if (const auto wait = waitAfter(++m_tries)) {
+            m_ask.start(*wait);
             return;
         }
         break;

@@ -49,7 +49,7 @@ elea::bridge::OpenedEditor photo()
     rust::Vec<std::uint8_t> pixels;
     for (int byte = 0; byte < 300 * 200 * 4; ++byte)
         pixels.push_back(byte % 4 == 3 ? 255 : 128);
-    return {ErrorKind::None, {}, elea::bridge::new_editor(300, 200), elea::bridge::new_darkroom(300, 200, std::move(pixels))};
+    return {ErrorKind::None, {}, elea::bridge::new_editor(300, 200), elea::bridge::new_darkroom(300, 200, std::move(pixels), false)};
 }
 
 } // namespace

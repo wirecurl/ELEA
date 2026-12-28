@@ -1,5 +1,7 @@
 //! Colour spaces: matrices between linear light, and the curve of sRGB.
 
+use std::sync::LazyLock;
+
 pub type Rgb = [f64; 3];
 pub type Matrix = [Rgb; 3];
 
@@ -58,8 +60,26 @@ impl Space {
         match self {
             Self::Srgb => color,
             Self::DisplayP3 => {
-                let light = apply(&product(&inverse(&SRGB_TO_WORKING), &P3_TO_WORKING), color.map(decode));
+                let light = apply(&p3_to_srgb(), color.map(decode));
                 light.map(|channel| encode(channel.clamp(0.0, 1.0)))
+            }
+        }
+    }
+
+    /// As [`shown_in_srgb`](Self::shown_in_srgb), for pixels of `channels` numbers of 8 bits that begin with red, green
+    /// and blue.
+    pub fn show_8(self, pixels: &mut [u8], channels: usize) {
+        if self == Self::Srgb {
+            return;
+        }
+        let Shown { decoded, matrix, encoded } = &*SHOWN;
+        for pixel in pixels.chunks_exact_mut(channels) {
+            let light = [0, 1, 2].map(|channel| decoded[usize::from(pixel[channel])]);
+            for (channel, row) in pixel.iter_mut().zip(matrix) {
+                let place = (row[0] * light[0] + row[1] * light[1] + row[2] * light[2]).clamp(0.0, 1.0) * STEPS;
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "from 0 to the last step")]
+                let place = (place + 0.5) as usize;
+                *channel = encoded[place];
             }
         }
     }
@@ -82,6 +102,34 @@ impl Space {
             .fold(1.0, f64::min);
         (part, grey)
     }
+}
+
+/// Steps of light that are told apart in the darkest tones of 8 bits too.
+const STEPS: f32 = 16_383.0;
+
+/// What takes a colour of Display P3 to sRGB.
+struct Shown {
+    decoded: [f32; 256],
+    matrix: [[f32; 3]; 3],
+    encoded: Vec<u8>,
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "numbers of 0 to 1, and of 0 to 255"
+)]
+static SHOWN: LazyLock<Shown> = LazyLock::new(|| Shown {
+    decoded: std::array::from_fn(|value| decode(value as f64 / 255.0) as f32),
+    matrix: p3_to_srgb().map(|row| row.map(|part| part as f32)),
+    encoded: (0..=STEPS as u32)
+        .map(|step| (encode(f64::from(step) / f64::from(STEPS)) * 255.0).round() as u8)
+        .collect(),
+});
+
+fn p3_to_srgb() -> Matrix {
+    product(&inverse(&SRGB_TO_WORKING), &P3_TO_WORKING)
 }
 
 pub fn luminance(working: Rgb) -> f64 {

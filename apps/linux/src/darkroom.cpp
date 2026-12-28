@@ -67,6 +67,10 @@ Darkroom::Darkroom(QObject *parent)
     m_rest.setSingleShot(true);
     m_rest.setInterval(kRest);
     connect(&m_rest, &QTimer::timeout, this, [this] { develop(true); });
+    connect(&m_held, &HeldDown::letGo, this, [this] {
+        if (m_next)
+            develop(true);
+    });
 }
 
 void Darkroom::open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> room, rust::Box<elea::bridge::Light> light)
@@ -80,11 +84,21 @@ void Darkroom::open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> roo
     develop(true);
 }
 
+void Darkroom::exchange(rust::Box<elea::bridge::Darkroom> room)
+{
+    if (!m_room)
+        return;
+    m_next = std::make_shared<const rust::Box<elea::bridge::Darkroom>>(std::move(room));
+    if (!m_held.isAny())
+        develop(true);
+}
+
 void Darkroom::close()
 {
     ++m_generation;
     m_rest.stop();
     m_room.reset();
+    m_next.reset();
     m_light.reset();
     m_busy = false;
     m_stale = false;
@@ -157,11 +171,13 @@ void Darkroom::develop(bool fine)
     }
     m_busy = true;
     m_stale = false;
+    const auto next = m_held.isAny() ? nullptr : m_next;
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
     QPointer<Darkroom> self(this);
-    library->workers().start([bridge, library, self, room = m_room, light = m_light, fine, drawing = m_drawing,
-                              known = m_photo, generation = m_generation] {
+    library->workers().start([bridge, library, self, room = next ? next : m_room, light = m_light, fine,
+                              drawing = m_drawing, known = next ? nullptr : m_photo, isNext = bool(next),
+                              generation = m_generation] {
         auto shown = room;
         if (!(*room)->is_as(**light))
             shown = std::make_shared<const rust::Box<elea::bridge::Darkroom>>((*room)->redone(**light));
@@ -172,6 +188,8 @@ void Darkroom::develop(bool fine)
         photo->complete = development->is_complete();
         photo->histogram = areas((*shown)->histogram(*development));
         photo->photo = picture(shown, (*shown)->pixels());
+        photo->isWide = (*shown)->is_wide();
+        photo->luminance = (*shown)->luminance();
         photo->healed = picture(shown, (*shown)->healed());
         if (drawing) {
             photo->drawn = toQImage((*shown)->drawn(*development));
@@ -214,12 +232,22 @@ void Darkroom::develop(bool fine)
         }
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
-            library, [self, shown, photo, generation, retouched = !(*room)->has_spots_of(**light)] {
+            library, [self, shown, photo, isNext, generation, retouched = !(*room)->has_spots_of(**light)] {
                 if (!self || self->m_generation != generation)
                     return;
                 self->m_busy = false;
+                if (isNext && self->m_held.isAny()) {
+                    // Taken hold of meanwhile, so it has to wait.
+                    self->develop(false);
+                    return;
+                }
                 self->m_photo = photo;
                 self->m_room = shown;
+                if (isNext) {
+                    self->m_next.reset();
+                    if (self->m_detailExpected)
+                        self->surveyDetail();
+                }
                 emit self->developed();
                 if (retouched)
                     emit self->retouched();

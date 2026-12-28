@@ -21,6 +21,7 @@ use elea_immich::MediaSize;
 use elea_protocol::{Adjustments, CropArea, Mask, Projection};
 
 use crate::changes::{EditRequest, EditUndo};
+use crate::elea::code;
 use crate::media::{self, MediaKind};
 use crate::model::{ImageSize, Rendition};
 use crate::store::PhotoSource;
@@ -50,10 +51,20 @@ pub struct Originals {
     pub map: Projection,
 }
 
+/// A photo to be edited in all the colours the server draws its edit from.
+#[derive(Debug)]
+pub enum WideRoom {
+    Ready(Box<Darkroom>),
+    /// The server is making its picture: it can be asked for again in a moment.
+    Making,
+    /// The one there is has them all or is all there is, as on an older server.
+    None,
+}
+
 /// The table of the light and colour a picture was drawn with last, and that of the last imported look by its hash.
 #[derive(Debug, Default)]
 pub(crate) struct Developed {
-    lut: Option<(Adjustments, Arc<Lut>)>,
+    lut: Option<(Adjustments, Space, Arc<Lut>)>,
     look: Option<(String, Arc<Cube>)>,
     /// Those that could not be fetched, and when that was.
     missing: HashMap<String, (FittingProblem, Instant)>,
@@ -158,13 +169,46 @@ impl Library {
     /// The picture to edit a photo on. Blocks; call it from a worker thread.
     pub fn darkroom(&self, key: i64) -> Result<Darkroom> {
         let photo = self.photo_source(key)?;
-        let picture = self.file_picture(Source::Anywhere, &photo, ImageSize::Full)?;
+        let (picture, space) = match self.kept_wide_picture(&photo, ImageSize::Full) {
+            Some(picture) => (picture, Space::DisplayP3),
+            None => (self.file_picture(Source::Anywhere, &photo, ImageSize::Full)?, Space::Srgb),
+        };
         let scale = scale(&picture, &photo);
-        let room = Darkroom::scaled(picture, scale);
+        let room = Darkroom::scaled(picture, scale, space);
         Ok(match &photo.edits.shown {
             Some(edit) => room.redone(&edit.spots(), Amounts::from(&edit.adjustments())),
             None => room,
         })
+    }
+
+    /// The same photo in all the colours the server draws its edit from, without spots, noise reduction and sharpening.
+    /// To be asked for when the one of [`Self::darkroom`] is in sRGB. Blocks; call it from a worker thread.
+    #[must_use]
+    pub fn wide_room(&self, key: i64) -> WideRoom {
+        self.fetch_wide_room(key).unwrap_or(WideRoom::None)
+    }
+
+    fn fetch_wide_room(&self, key: i64) -> Result<WideRoom> {
+        let photo = self.photo_source(key)?;
+        let Some(file) = &photo.file else { return Ok(WideRoom::None) };
+        let session = self.live_session()?;
+        let Backend::Elea(client) = &session.backend else { return Ok(WideRoom::None) };
+        let fetched = self.inner.runtime.block_on(client.wide_preview(elea_id(&photo.id)?, elea_id(file)?));
+        let bytes = match fetched {
+            Err(error) if error.code() == Some(code::NOT_READY) => return Ok(WideRoom::Making),
+            fetched => self.inner.noting(client, fetched)?,
+        };
+        let Some(bytes) = bytes else { return Ok(WideRoom::None) };
+        let picture = media::decode(&bytes, None)?;
+        self.inner.keep_media(&session, MediaKind::WidePreview, &photo.id, Some(photo.file_version), &bytes)?;
+        let scale = scale(&picture, &photo);
+        Ok(WideRoom::Ready(Box::new(Darkroom::scaled(picture, scale, Space::DisplayP3))))
+    }
+
+    /// The preview of a photo without its edit in Display P3, if it was fetched once.
+    fn kept_wide_picture(&self, photo: &PhotoSource, size: ImageSize) -> Option<Image> {
+        let bytes = self.inner.media.read(MediaKind::WidePreview, &photo.id, Some(photo.file_version)).ok()??;
+        media::decode(&bytes, bound(size)).ok()
     }
 
     /// The first of some photos that can be edited without the server, as far as pictures go.
@@ -183,17 +227,22 @@ impl Library {
     #[must_use]
     pub fn development(&self, room: &Darkroom, adjustments: &Adjustments, masks: &[Mask], fine: bool) -> Development {
         if !masks.is_empty() {
-            let make = |adjustments: &Adjustments, steps| self.new_lut(adjustments, steps, Source::Anywhere);
+            let make =
+                |adjustments: &Adjustments, steps| self.new_lut(adjustments, room.space(), steps, Source::Anywhere);
             return room.development(adjustments, masks, fine, make);
         }
         let table = |adjustments: &Adjustments| {
-            if fine { self.lut(adjustments, Source::Anywhere) } else { self.coarse_lut(adjustments) }
+            if fine {
+                self.lut(adjustments, room.space(), Source::Anywhere)
+            } else {
+                self.coarse_lut(adjustments, room.space())
+            }
         };
         Development::new(adjustments, table)
     }
 
-    fn coarse_lut(&self, adjustments: &Adjustments) -> Option<Arc<Lut>> {
-        self.new_lut(adjustments, COARSE, Source::Anywhere).map(Arc::new)
+    fn coarse_lut(&self, adjustments: &Adjustments, space: Space) -> Option<Arc<Lut>> {
+        self.new_lut(adjustments, space, COARSE, Source::Anywhere).map(Arc::new)
     }
 
     /// Every edit a photo of `size` pixels as displayed ever had, the oldest first. The first was made of the photo as
@@ -208,7 +257,7 @@ impl Library {
     /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo. Blocks;
     /// call it from a worker thread.
     pub fn stage_tile(&self, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image> {
-        Ok(stage.tile(room, side, |adjustments| self.coarse_lut(adjustments))?)
+        Ok(stage.tile(room, side, |adjustments| self.coarse_lut(adjustments, room.space()))?)
     }
 
     /// The photo without its edit. Blocks; call it from a worker thread.
@@ -321,21 +370,30 @@ impl Library {
             Picture::Turned(quarters) => draw::turned(drawn()?, *quarters)?,
             Picture::File => self.file_picture(source, photo, of)?,
             Picture::Made(settings) => {
-                let mut file = self.file_picture(source, photo, of)?;
-                retouch(&mut file, &settings.spots());
                 let adjustments = settings.adjustments();
+                let colours = settings.masks().iter().any(|mask| !mask.adjustments.is_neutral())
+                    || adjustments != Adjustments::default();
+                let wide = match of {
+                    ImageSize::Large | ImageSize::Full if colours => self.kept_wide_picture(photo, of),
+                    _ => None,
+                };
+                let (mut file, space) = match wide {
+                    Some(picture) => (picture, Space::DisplayP3),
+                    None => (self.file_picture(source, photo, of)?, Space::Srgb),
+                };
+                retouch(&mut file, &settings.spots());
                 if let Some(detail) = Detail::new(&Amounts::from(&adjustments), scale(&file, photo)) {
                     refine(&mut file, &detail);
                 }
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
                 let is_local = !Needs::of(&adjustments, &settings.masks()).nothing();
                 if is_local {
-                    self.develop(source, &mut file, settings)?;
+                    self.develop(source, &mut file, settings, space)?;
                 }
                 let cropped = draw::cropped(file, &Settings::geometry_of(Some(settings)))?;
                 let mut picture = bounded(cropped, longest_side(size))?;
                 if !is_local {
-                    self.develop(source, &mut picture, settings)?;
+                    self.develop(source, &mut picture, settings, space)?;
                 }
                 draw::finish(&mut picture, &adjustments);
                 return Ok(picture);
@@ -403,9 +461,15 @@ impl Library {
         media::decode(&bytes, bound(size))
     }
 
-    /// Gives a picture the light and colour of an edit but no vignette and no grain, or leaves it as it is when a look
-    /// for that cannot be had. With masks it has to be the whole photo.
-    fn develop(&self, source: Source, picture: &mut Image, edit: &Settings) -> Result<()> {
+    /// Gives a picture in `space` the light and colour of an edit but no vignette and no grain, or leaves it as it is when
+    /// a look for that cannot be had, and shows it in sRGB. With masks it has to be the whole photo.
+    fn develop(&self, source: Source, picture: &mut Image, edit: &Settings, space: Space) -> Result<()> {
+        self.colour(source, picture, edit, space)?;
+        draw::show(picture, space);
+        Ok(())
+    }
+
+    fn colour(&self, source: Source, picture: &mut Image, edit: &Settings, space: Space) -> Result<()> {
         let (adjustments, mut masks) = (edit.adjustments(), edit.masks());
         masks.retain(|mask| !mask.adjustments.is_neutral());
         if adjustments == Adjustments::default() && masks.is_empty() {
@@ -413,15 +477,14 @@ impl Library {
         }
         let full = (picture.width, picture.height);
         let layer = |mask: &Mask| {
-            let lut = self.new_lut(&mask.adjustments.on(&adjustments), Lut::SIZE, source)?;
+            let lut = self.new_lut(&mask.adjustments.on(&adjustments), space, Lut::SIZE, source)?;
             Some(MaskLayer::new(mask, &adjustments, Arc::new(lut), Arc::new(Coverage::new(mask, full))))
         };
-        if let Some(lut) = self.lut(&adjustments, source)
+        if let Some(lut) = self.lut(&adjustments, space, source)
             && let Some(layers) = masks.iter().map(layer).collect::<Option<Vec<_>>>()
         {
-            let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &masks), SPACE);
-            let recipe =
-                Recipe { adjustments: &adjustments, space: SPACE, lut: &lut, masks: &layers, maps: maps.maps() };
+            let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &masks), space);
+            let recipe = Recipe { adjustments: &adjustments, space, lut: &lut, masks: &layers, maps: maps.maps() };
             draw::develop(picture, recipe);
             return Ok(());
         }
@@ -434,23 +497,23 @@ impl Library {
     }
 
     /// `None` when a look is unknown here or cannot be fetched.
-    fn lut(&self, adjustments: &Adjustments, source: Source) -> Option<Arc<Lut>> {
-        if let Some((known, lut)) = &lock(&self.inner.developed).lut
-            && known == adjustments
+    fn lut(&self, adjustments: &Adjustments, space: Space, source: Source) -> Option<Arc<Lut>> {
+        if let Some((known, known_space, lut)) = &lock(&self.inner.developed).lut
+            && (known, *known_space) == (adjustments, space)
         {
             return Some(Arc::clone(lut));
         }
-        let lut = Arc::new(self.new_lut(adjustments, Lut::SIZE, source)?);
-        lock(&self.inner.developed).lut = Some((adjustments.clone(), Arc::clone(&lut)));
+        let lut = Arc::new(self.new_lut(adjustments, space, Lut::SIZE, source)?);
+        lock(&self.inner.developed).lut = Some((adjustments.clone(), space, Arc::clone(&lut)));
         Some(lut)
     }
 
-    fn new_lut(&self, adjustments: &Adjustments, size: usize, source: Source) -> Option<Lut> {
+    fn new_lut(&self, adjustments: &Adjustments, space: Space, size: usize, source: Source) -> Option<Lut> {
         let look = match adjustments.look.as_ref().and_then(|look| look.lut.as_ref()) {
             Some(sha256) => Some(self.look(sha256, source).ok()?),
             None => None,
         };
-        draw::lut(adjustments, look, SPACE, size)
+        draw::lut(adjustments, look, space, size)
     }
 
     /// The table of an imported look, from memory or `source`.
@@ -537,9 +600,6 @@ impl crate::Inner {
 /// How long a look that could not be fetched counts as missing, so that moving a slider does not wait for the server
 /// each time.
 const MISSING_FOR: Duration = Duration::from_secs(30);
-
-/// Of the pictures the server makes.
-const SPACE: Space = Space::Srgb;
 
 /// The size of a table while a slider moves.
 const COARSE: usize = 33;

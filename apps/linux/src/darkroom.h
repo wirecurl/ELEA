@@ -1,5 +1,6 @@
 #pragma once
 
+#include "helddown.h"
 #include "photolibrary.h"
 
 #include <QImage>
@@ -16,9 +17,13 @@
 // What light and colour make of a photo, for a PhotoPreview. The images share their pixels with whoever has them.
 struct DevelopedPhoto
 {
-    // The photo without its edit but for the spots and what is done about noise and sharpness.
+    // The photo without its edit but for the spots and what is done about noise and sharpness, in Display P3 when it
+    // `isWide`. Whatever is drawn from it is in sRGB.
     QImage photo;
-    // The same with the noise and the sharpness of its file.
+    bool isWide = false;
+    // The light that red, green and blue add in it.
+    std::array<float, 3> luminance{};
+    // The same with the noise and the sharpness of its file, in sRGB.
     QImage healed;
     // Four numbers a texel: the tables of the photo and its masks, as Development::tables has them.
     QImage tables;
@@ -61,6 +66,9 @@ public:
     explicit Darkroom(QObject *parent = nullptr);
 
     void open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> room, rust::Box<elea::bridge::Light> light);
+    // Puts the same photo in other colours in the place of the one that is open: once it is developed and nothing is held,
+    // for what a slider moves must not change by itself.
+    void exchange(rust::Box<elea::bridge::Darkroom> room);
     void close();
     void setLight(rust::Box<elea::bridge::Light> light);
     // Has what is needed for a change of detail ready before the first one, which would wait for it.
@@ -89,6 +97,9 @@ private:
     // Skips what was made of a photo that was closed since.
     quint64 m_generation = 0;
     std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_room;
+    // What takes its place.
+    std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_next;
+    HeldDown m_held;
     std::shared_ptr<const rust::Box<elea::bridge::Light>> m_light;
     bool m_drawing = false;
     bool m_magnified = false;

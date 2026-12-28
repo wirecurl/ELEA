@@ -493,6 +493,17 @@ impl Client {
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
+    /// The preview of a photo without its edit in Display P3, which the server draws edits from; `None` when sRGB has all
+    /// its colours. An older server finds nothing. The file is named so that no cache on the way takes one for another.
+    pub async fn wide_preview(&self, asset: Uuid, resource: Uuid) -> Result<Option<Vec<u8>>> {
+        let request = self.request(Method::GET, &format!("assets/{asset}/unedited/preview")).query(&[("v", resource)]);
+        let response = self.send(request).await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        Ok(Some(response.bytes().await.map_err(Error::Network)?.to_vec()))
+    }
+
     /// Every edit a photo ever had, as they are sent, since a later version may have added to them.
     pub async fn edits(&self, id: Uuid) -> Result<Vec<Value>> {
         #[derive(Deserialize)]

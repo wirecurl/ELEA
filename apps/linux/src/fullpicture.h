@@ -10,7 +10,9 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
+#include <optional>
 
 // One photo with all its pixels, which come in the background: out of its file, or from the server where this computer
 // cannot read that, as a RAW. It is only there while it is wanted, for it may take hundreds of megabytes.
@@ -30,6 +32,8 @@ class FullPicture : public QObject
     Q_PROPERTY(QSizeF shape READ shape WRITE setShape NOTIFY wantedChanged)
     // How many pixels there may be; a larger photo is made smaller. 0 for any number.
     Q_PROPERTY(int most READ most WRITE setMost NOTIFY wantedChanged)
+    // Whether it is in Display P3 instead of sRGB, to be drawn from.
+    Q_PROPERTY(bool wide READ isWide WRITE setWide NOTIFY wantedChanged)
     Q_PROPERTY(Status status READ status NOTIFY changed)
     // Of what came.
     Q_PROPERTY(QSize pixels READ pixels NOTIFY changed)
@@ -54,16 +58,20 @@ public:
     void setShape(QSizeF shape);
     int most() const;
     void setMost(int most);
+    bool isWide() const;
+    void setWide(bool wide);
     Status status() const;
     QSize pixels() const;
-    // RGBX in sRGB, as the photo is displayed; null unless it is ready.
+    // RGBX, as the photo is displayed; null unless it is ready.
     QImage image() const;
 
     // Shows a picture as if it had come.
     void setImage(const QImage &image);
 
-    // The picture in a file with at most so many pixels, or null.
-    static QImage decoded(const QByteArray &file, int most);
+    // How long to wait before a server is asked again that was making a picture so many times; nothing when it is enough.
+    static std::optional<std::chrono::milliseconds> waitAfter(int tries);
+    // The picture in a file with at most so many pixels in one of the two spaces, which it names, or null.
+    static QImage decoded(const QByteArray &file, int most, bool wide = false);
 
 signals:
     void wantedChanged();
@@ -81,6 +89,7 @@ private:
     bool m_unedited = false;
     QSizeF m_shape;
     int m_most = 0;
+    bool m_wide = false;
     Status m_status = Status::None;
     QImage m_image;
     // What several properties changed is asked for once; later, when the server is to be asked again.

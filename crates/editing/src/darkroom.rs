@@ -15,8 +15,6 @@ use crate::recent::Recent;
 use crate::refine::refine;
 use crate::spots::{retouch, retouch_again};
 
-/// Of the pictures the server makes.
-const SPACE: Space = Space::Srgb;
 /// The longer side of what is drawn without a graphics card, so that a change stays quick.
 const PLAIN_SIDE: u32 = 1_152;
 /// About as many pixels are enough to count.
@@ -68,6 +66,8 @@ pub struct Darkroom {
     spots: Vec<RetouchSpot>,
     /// With the spots alone.
     healed: Arc<Image>,
+    /// The same as it is shown, where that differs.
+    shown: Arc<OnceLock<Image>>,
     amounts: Amounts,
     picture: Arc<Image>,
     small: OnceLock<Image>,
@@ -80,6 +80,7 @@ pub struct Darkroom {
 /// What was found out about a photo, whatever its spots.
 #[derive(Debug)]
 struct Known {
+    space: Space,
     /// How many times as large as its file the picture is.
     scale: f64,
     coverages: Coverages,
@@ -100,15 +101,17 @@ pub struct Development {
 }
 
 impl Darkroom {
+    /// For a picture in sRGB as large as its file.
     #[must_use]
     pub fn new(picture: Image) -> Self {
-        Self::scaled(picture, 1.0)
+        Self::scaled(picture, 1.0, Space::Srgb)
     }
 
-    /// For a picture that is `scale` times as large as its file.
+    /// For a picture in `space` that is `scale` times as large as its file.
     #[must_use]
-    pub fn scaled(picture: Image, scale: f64) -> Self {
+    pub fn scaled(picture: Image, scale: f64, space: Space) -> Self {
         let known = Known {
+            space,
             scale,
             coverages: Coverages::new((picture.width, picture.height)),
             tables: [Recent::new(TABLES), Recent::new(TABLES)],
@@ -116,7 +119,7 @@ impl Darkroom {
         };
         let picture = Arc::new(picture);
         let amounts = Amounts::from(&Adjustments::default());
-        Self::with(Arc::new(known), Arc::clone(&picture), Vec::new(), picture, amounts)
+        Self::with(Arc::new(known), Arc::clone(&picture), Vec::new(), (picture, Arc::default()), amounts)
     }
 
     /// The same photo with `spots` in the place of those it has here.
@@ -128,14 +131,14 @@ impl Darkroom {
     /// The same photo with `spots` and `amounts` in the place of those it has here. Only what differs is drawn.
     #[must_use]
     pub fn redone(&self, spots: &[RetouchSpot], amounts: Amounts) -> Self {
-        let healed = if spots.is_empty() {
-            Arc::clone(&self.file)
-        } else if spots == self.spots {
-            Arc::clone(&self.healed)
+        let healed = if spots == self.spots {
+            (Arc::clone(&self.healed), Arc::clone(&self.shown))
+        } else if spots.is_empty() {
+            (Arc::clone(&self.file), Arc::default())
         } else {
             let mut healed = Arc::clone(&self.healed);
             retouch_again(&self.file, Arc::make_mut(&mut healed), &self.spots, spots);
-            healed
+            (healed, Arc::default())
         };
         Self::with(self.known.clone(), Arc::clone(&self.file), spots.to_vec(), healed, amounts)
     }
@@ -153,7 +156,7 @@ impl Darkroom {
         known: Arc<Known>,
         file: Arc<Image>,
         spots: Vec<RetouchSpot>,
-        healed: Arc<Image>,
+        (healed, shown): (Arc<Image>, Arc<OnceLock<Image>>),
         amounts: Amounts,
     ) -> Self {
         let picture = match Detail::new(&amounts, known.scale) {
@@ -169,6 +172,7 @@ impl Darkroom {
             file,
             spots,
             healed,
+            shown,
             amounts,
             picture,
             small: OnceLock::new(),
@@ -179,15 +183,29 @@ impl Darkroom {
         }
     }
 
+    /// The space of the numbers of [`picture`](Self::picture) and of [`file`](Self::file). Whatever is drawn here is in
+    /// sRGB.
+    #[must_use]
+    pub fn space(&self) -> Space {
+        self.known.space
+    }
+
     #[must_use]
     pub fn picture(&self) -> &Image {
         &self.picture
     }
 
-    /// With its spots, but with the noise and the sharpness of the file.
+    /// With its spots, but with the noise and the sharpness of the file, in sRGB.
     #[must_use]
     pub fn healed(&self) -> &Image {
-        &self.healed
+        if self.space() == Space::Srgb {
+            return &self.healed;
+        }
+        self.shown.get_or_init(|| {
+            let mut shown = Image::clone(&self.healed);
+            draw::show(&mut shown, self.space());
+            shown
+        })
     }
 
     /// Without the spots, too.
@@ -209,19 +227,19 @@ impl Darkroom {
     /// What is where in the photo, for evening out its light. The first call takes a while.
     #[must_use]
     pub fn map(&self) -> &LightMap {
-        self.map.get_or_init(|| draw::light_map(&self.picture, SPACE))
+        self.map.get_or_init(|| draw::light_map(&self.picture, self.space()))
     }
 
     /// As [`map`](Self::map), for its texture, its clarity and its haze.
     #[must_use]
     pub fn detail(&self) -> &DetailMap {
-        self.detail.get_or_init(|| draw::detail_map(&self.picture, SPACE))
+        self.detail.get_or_init(|| draw::detail_map(&self.picture, self.space()))
     }
 
     /// As [`map`](Self::map), for the brightness ranges of its masks.
     #[must_use]
     pub fn brightness(&self) -> &BrightnessMap {
-        self.brightness.get_or_init(|| draw::brightness_map(&self.picture, SPACE))
+        self.brightness.get_or_init(|| draw::brightness_map(&self.picture, self.space()))
     }
 
     #[must_use]
@@ -230,7 +248,7 @@ impl Darkroom {
     }
 
     /// Light and colour with masks, coarsely unless `fine` or known that way already. `make` makes a table of so many
-    /// samples along each side, or none when its look is not to be had. Only the tables of what changed are made.
+    /// samples along each side for the space of the photo, or none when its look is not to be had. Only the tables of what changed are made.
     #[must_use]
     pub fn development(
         &self,
@@ -281,10 +299,11 @@ impl Darkroom {
         self.small.get_or_init(|| self.shrunk(PLAIN_SIDE))
     }
 
-    /// Gives the pixels of a part of the whole photo in the size `full` the light and colour.
+    /// Gives the pixels of a part of the whole photo in the size `full` the light and colour, and shows them in sRGB.
     pub(crate) fn develop_part(&self, pixels: &mut [u8], part: Area, full: (u32, u32), development: &Development) {
         let recipe = self.recipe(development);
         draw::develop_part(pixels, part.width() as usize, [part.left as usize, part.top as usize], full, recipe);
+        draw::show_pixels(pixels, self.space());
     }
 
     /// How much of the photo is how bright in red, green and blue, from dark to bright as parts of the fullest bar. A
@@ -329,15 +348,16 @@ impl Darkroom {
         picture
     }
 
-    /// Gives a copy of the whole photo of any size the light and colour.
+    /// Gives a copy of the whole photo of any size the light and colour, and shows it in sRGB.
     fn developed(&self, mut picture: Image, development: &Development) -> Image {
         draw::develop(&mut picture, self.recipe(development));
+        draw::show(&mut picture, self.space());
         picture
     }
 
     fn recipe<'a>(&'a self, development: &'a Development) -> Recipe<'a> {
         let Development { adjustments, lut, masks, needs, .. } = development;
-        Recipe { adjustments, space: SPACE, lut, masks, maps: self.maps(*needs) }
+        Recipe { adjustments, space: self.space(), lut, masks, maps: self.maps(*needs) }
     }
 
     /// The middle of what `edit` shows of `picture`, which is all of the photo in any size, as a square of `side` pixels.
@@ -359,7 +379,7 @@ impl Darkroom {
 }
 
 impl Development {
-    /// `lut` makes the table of light and colour, or none when their look is not to be had. Then all else is shown.
+    /// `lut` makes the table of light and colour for the space of the photo, or none when their look is not to be had. Then all else is shown.
     ///
     /// # Panics
     /// When there is no table without a look either.
@@ -461,8 +481,10 @@ mod tests {
     use elea_protocol::{BrightnessRange, CropArea, Look, MaskGradient, Vignette};
 
     use super::*;
-    use crate::Stage;
     use crate::spots::tests::{spot, wall};
+    use crate::{Excerpt, Stage};
+
+    const SPACE: Space = Space::Srgb;
 
     /// Dark on its left, bright on its right.
     fn room(width: u32, height: u32) -> Darkroom {
@@ -527,7 +549,7 @@ mod tests {
         let amounts = Amounts { sharpness: 80.0, radius: 2.0, protection: 0.0, noise: 40.0, color_noise: 40.0 };
         let none = Amounts::from(&Adjustments::default());
         let spots = [spot([0.25, 0.3], 0.03, [0.1, 0.1])];
-        let file = Darkroom::scaled(picture.clone(), 0.5);
+        let file = Darkroom::scaled(picture.clone(), 0.5, SPACE);
         assert_eq!((file.picture(), file.amounts()), (&picture, none));
 
         let both = file.redone(&spots, amounts);
@@ -547,6 +569,52 @@ mod tests {
         assert_eq!(both.retouched(&[]).picture(), file.redone(&[], amounts).picture());
         assert_eq!(both.redone(&spots, none).picture(), &healed, "from the file each time");
         assert_eq!(both.redone(&[], none).picture(), &picture);
+    }
+
+    #[test]
+    fn whatever_shows_of_a_photo_in_display_p3_is_in_srgb() {
+        let (flame, grey) = ([250, 90, 20, 255], [128, 128, 128, 255]);
+        let (width, height) = (400, 200);
+        let halves = |left: [u8; 4]| Image {
+            width,
+            height,
+            pixels: (0..width * height).flat_map(|at| if at % width < width / 2 { left } else { grey }).collect(),
+        };
+        let mut shown_flame = flame;
+        Space::DisplayP3.show_8(&mut shown_flame, 4);
+        assert_ne!(shown_flame, flame);
+        let (wide, shown) = (halves(flame), halves(shown_flame));
+        let room = Darkroom::scaled(wide.clone(), 1.0, Space::DisplayP3);
+        assert_eq!((room.picture(), room.file(), room.healed()), (&wide, &wide, &shown));
+        assert_eq!(Darkroom::new(wide.clone()).healed(), &wide, "one in sRGB stays as it is");
+
+        // The table of no changes is off by a step here and there.
+        let table = |adjustments: &Adjustments| draw::lut(adjustments, None, Space::DisplayP3, 33).map(Arc::new);
+        let plain = Development::new(&Adjustments::default(), table);
+        let near = |one: &Image, other: &Image| {
+            (one.width, one.height) == (other.width, other.height)
+                && one.pixels.iter().zip(&other.pixels).all(|(one, other)| one.abs_diff(*other) < 3)
+        };
+        assert!(near(&room.drawn(&plain), &shown));
+        let square = room.square(room.picture().clone(), &PhotoEdit::none(), &plain, 200).expect("a square");
+        let middle = Darkroom::new(shown.clone());
+        let expected = middle.square(shown.clone(), &PhotoEdit::none(), &developed(&Adjustments::default()), 200);
+        assert!(near(&square, &expected.expect("a square")));
+        let fullest = |bins: &[Vec<f32>; 3]| bins.each_ref().map(|bins| bins.iter().rposition(|bin| *bin > 0.9));
+        assert_eq!(fullest(&room.histogram(&plain)), fullest(&middle.histogram(&developed(&Adjustments::default()))));
+        let part = Area { left: 150, top: 50, right: 250, bottom: 100 };
+        let excerpt = Excerpt::new(&wide.pixels, (width, height), &[], part, Space::DisplayP3).expect("a part");
+        let cut = imageops::crop_imm(&raster(shown).expect("whole"), 150, 50, 100, 50).to_image().into();
+        assert_eq!(excerpt.plain(), cut);
+        assert!(near(&room.close_up(&excerpt, &room.amounts(), &plain), &cut));
+
+        // Spots show in the same way, and stay while the sharpness changes.
+        let copy = RetouchSpot { copies: true, ..spot([0.25, 0.25], 0.05, [0.5, 0.0]) };
+        let healed = room.retouched(&[copy]);
+        assert_eq!(healed.healed().pixels[((100 * 400 + 100) * 4)..][..4], grey);
+        let sharper = healed.redone(healed.spots(), Amounts { sharpness: 50.0, ..healed.amounts() });
+        assert!(std::ptr::eq(sharper.healed(), healed.healed()));
+        assert_eq!(healed.retouched(&[]).healed(), room.healed());
     }
 
     #[test]

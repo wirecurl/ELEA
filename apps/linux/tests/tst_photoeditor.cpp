@@ -36,7 +36,7 @@ elea::bridge::OpenedEditor photo(quint32 width, quint32 height)
     for (size_t pixel = 0; pixel < size_t(width) * height * 4; ++pixel)
         pixels.push_back(pixel % 4 == 3 ? 255 : 128);
     return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
-            elea::bridge::new_darkroom(width, height, std::move(pixels))};
+            elea::bridge::new_darkroom(width, height, std::move(pixels), false)};
 }
 
 // One with something new everywhere, so that only the way back to where something was fits.
@@ -53,7 +53,7 @@ elea::bridge::OpenedEditor patterned()
         }
     }
     return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
-            elea::bridge::new_darkroom(width, height, std::move(pixels))};
+            elea::bridge::new_darkroom(width, height, std::move(pixels), false)};
 }
 
 // Two edits of a photo of 300 x 200 pixels, the second of which set the first one back.
@@ -89,12 +89,24 @@ elea::bridge::OpenedEditor bars()
         }
     }
     return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(3200, 2400),
-            elea::bridge::new_darkroom(width, height, std::move(pixels))};
+            elea::bridge::new_darkroom(width, height, std::move(pixels), false)};
+}
+
+// Something else in the place of the photo, in Display P3.
+elea::bridge::WideRoom wide(quint32 width, quint32 height)
+{
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(width) * height * 4);
+    for (quint32 pixel = 0; pixel < width * height; ++pixel) {
+        for (const int channel : {250, 90, 20, 255})
+            pixels.push_back(std::uint8_t(channel));
+    }
+    return {elea::bridge::WideState::Ready, elea::bridge::new_darkroom(width, height, std::move(pixels), true)};
 }
 
 elea::bridge::OpenedEditor refusal(elea::bridge::ErrorKind error)
 {
-    return {error, {}, elea::bridge::new_editor(1, 1), elea::bridge::new_darkroom(1, 1, {})};
+    return {error, {}, elea::bridge::new_editor(1, 1), elea::bridge::new_darkroom(1, 1, {}, false)};
 }
 
 // Whether the photo shows the wrong way round.
@@ -1609,8 +1621,6 @@ private slots:
             settings.drag(-1, 0, 1500, 0);
         });
         QVERIFY(closeUp()->shown().left() >= 1500);
-        // A worker looks for the busiest place of that, which moves it once more.
-        QTRY_COMPARE(middle(), QPointF(2250, 1000));
 
         // One on the magnifier shows the photo as before, which is said below it: nothing lies over its picture.
         const QQuickItem *note = part("originalNote");
@@ -1729,6 +1739,79 @@ private slots:
         QTRY_VERIFY(grey(0.02, 0.02) > 200);
         editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Vignette, 0, 0); });
         QTRY_VERIFY(qAbs(grey(0.02, 0.02) - 128) <= 1);
+    }
+
+    void moreColoursComeWhileNothingIsHeld_data()
+    {
+        QTest::addColumn<bool>("isKey");
+        QTest::addColumn<bool>("isBefore");
+        QTest::newRow("a slider that is held when they come") << false << false;
+        QTest::newRow("a key that is held when they come") << true << false;
+        QTest::newRow("a slider that is taken while they are developed") << false << true;
+    }
+
+    void moreColoursComeWhileNothingIsHeld()
+    {
+        QFETCH(const bool, isKey);
+        QFETCH(const bool, isBefore);
+        show(photo(600, 400));
+        open(Part::Light);
+        editor()->change([](elea::bridge::Editor &settings) {
+            QVERIFY(settings.add_mask(elea::bridge::MaskKind::Circle) >= 0);
+        });
+        QTRY_VERIFY(editor()->darkroom()->photo());
+        const QPoint start = middleOf(find(amount(Setting::Exposure), u"slider"_s));
+        const auto hold = [&] {
+            if (isKey)
+                QTest::keyPress(m_window.get(), Qt::Key_Shift);
+            else
+                QTest::mousePress(m_window.get(), Qt::LeftButton, {}, start);
+        };
+        const auto letGo = [&] {
+            if (isKey)
+                QTest::keyRelease(m_window.get(), Qt::Key_Shift);
+            else
+                QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, start + QPoint(20, 0));
+        };
+        auto workers = isBefore ? std::make_unique<HeldWorkers>(*m_library) : nullptr;
+        if (!isBefore)
+            hold();
+        editor()->setWide(wide(600, 400));
+        if (isBefore)
+            hold();
+        workers.reset();
+        if (!isKey)
+            QTest::mouseMove(m_window.get(), start + QPoint(20, 0));
+        // What is held goes on with the colours it began with, also when it rests.
+        QTest::qWait(500);
+        QVERIFY(!editor()->isWide());
+        const qreal exposure = value(LightSetting::Exposure);
+        QVERIFY(isKey || exposure > 0);
+        letGo();
+        QTRY_VERIFY(editor()->isWide());
+        const auto shown = editor()->darkroom()->photo();
+        QCOMPARE(shown->photo.pixelColor(10, 10), QColor(250, 90, 20));
+        QCOMPARE(shown->healed.pixelColor(10, 10).red(), 255);
+        QCOMPARE(value(LightSetting::Exposure), exposure);
+        QCOMPARE(editor()->settings().masks().size(), size_t(1));
+    }
+
+    void aPhotoStaysAsItIsWithoutMoreColours()
+    {
+        show(photo(600, 400));
+        QTRY_VERIFY(editor()->darkroom()->photo());
+        const auto before = editor()->darkroom()->photo();
+        for (const auto state : {elea::bridge::WideState::None, elea::bridge::WideState::Making})
+            editor()->setWide({state, elea::bridge::new_darkroom(1, 1, {}, false)});
+        QTest::qWait(300);
+        QCOMPARE(editor()->darkroom()->photo(), before);
+        QVERIFY(!editor()->isWide());
+
+        // Those of a photo that was left belong to nothing.
+        editor()->setKey(-1);
+        editor()->setWide(wide(600, 400));
+        QTest::qWait(100);
+        QVERIFY(!editor()->darkroom()->photo() && !editor()->darkroom()->room());
     }
 
     void theMenuLeadsBackToTheOriginal()

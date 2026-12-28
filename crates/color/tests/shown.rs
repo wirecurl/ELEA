@@ -76,3 +76,29 @@ fn greys_stay_and_what_srgb_has_not_is_cut_off() {
     let color = [0.31, 0.47, 0.99];
     assert!(Space::Srgb.shown_in_srgb(color).iter().zip(color).all(|(a, b)| (a - b).abs() < f64::EPSILON));
 }
+
+#[test]
+fn pixels_become_the_nearest_of_8_bits() {
+    let levels = || (0..=255_u8).step_by(5).chain(0..12);
+    let mut most = 0.0_f64;
+    for red in levels() {
+        for green in levels() {
+            for blue in levels() {
+                let mut pixel = [red, green, blue, 77];
+                Space::DisplayP3.show_8(&mut pixel, 4);
+                let exact =
+                    Space::DisplayP3.shown_in_srgb([red, green, blue].map(|channel| f64::from(channel) / 255.0));
+                assert_eq!(pixel[3], 77);
+                if red == green && green == blue {
+                    assert_eq!(pixel[..3], [red, green, blue]);
+                }
+                most = pixel.iter().zip(exact).map(|(a, b)| (f64::from(*a) - b * 255.0).abs()).fold(most, f64::max);
+            }
+        }
+    }
+    assert!(most < 0.65, "off by {most}");
+
+    let mut pixels = [200, 10, 30, 1, 2, 3];
+    Space::Srgb.show_8(&mut pixels, 3);
+    assert_eq!(pixels, [200, 10, 30, 1, 2, 3]);
+}

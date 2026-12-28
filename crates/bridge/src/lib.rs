@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use elea_library::masks::MaskName;
 use elea_library::{
-    AlbumCriteria, Amounts, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, SearchFilters, Tilt,
+    AlbumCriteria, Amounts, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, SearchFilters,
+    Space, Tilt,
 };
 
 use criteria::{criteria_are_set, new_criteria};
@@ -1017,6 +1018,20 @@ mod ffi {
         error: ErrorKind,
         message: String,
         editor: Box<Editor>,
+        room: Box<Darkroom>,
+    }
+
+    enum WideState {
+        Ready,
+        /// To be asked for again in a moment.
+        Making,
+        /// There is none.
+        None,
+    }
+
+    /// `room` is meaningful only when `state` is `Ready`.
+    struct WideRoom {
+        state: WideState,
         room: Box<Darkroom>,
     }
 
@@ -2141,8 +2156,16 @@ mod ffi {
         fn covers_as(self: &Development, other: &Development) -> bool;
         /// How much of them is where: four in the channels of a picture, and the next four below it.
         fn coverage(self: &Development) -> Image;
-        /// For a picture from elsewhere; a single black pixel when it has not that many `pixels`.
-        fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>) -> Box<Darkroom>;
+        /// For a picture from elsewhere, in Display P3 if it `is_wide` and otherwise in sRGB; a single black pixel when it
+        /// has not that many `pixels`.
+        fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>, is_wide: bool) -> Box<Darkroom>;
+        /// Whether its pixels are in Display P3. What is drawn of them never is.
+        fn is_wide(self: &Darkroom) -> bool;
+        /// The light that red, green and blue add there.
+        fn luminance(self: &Darkroom) -> [f32; 3];
+        /// A photo that was opened in sRGB, in all the colours the server draws its edit from but without its spots, noise
+        /// reduction and sharpening. Blocks on the network.
+        fn wide_room(self: &Library, key: i64) -> WideRoom;
         fn width(self: &Darkroom) -> u32;
         fn height(self: &Darkroom) -> u32;
         /// Whether it shows the spots that go with this light and colour.
@@ -2153,7 +2176,7 @@ mod ffi {
         fn redone(self: &Darkroom, light: &Light) -> Box<Darkroom>;
         /// RGBA with 8 bits per channel and no padding between rows.
         fn pixels(self: &Darkroom) -> &[u8];
-        /// The same with the spots alone.
+        /// The same with the spots alone, in sRGB.
         fn healed(self: &Darkroom) -> &[u8];
         /// What is where in the photo, for evening out its light. The first call takes a while.
         fn light_map(self: &Darkroom) -> Texels;
@@ -2166,13 +2189,20 @@ mod ffi {
         /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
         /// green and for blue, 0 to 1.
         fn histogram(self: &Darkroom, development: &Development) -> Vec<f32>;
-        /// Cuts a part out of all `pixels` of a photo, RGBA, with the spots that go with this light and colour. Takes a
+        /// Cuts a part out of all `pixels` of a photo, RGBA and in Display P3 if they are `wide`, with the spots that go with this light and colour. Takes a
         /// moment. What comes of a part that is not in the photo is empty.
-        fn new_excerpt(pixels: &[u8], width: u32, height: u32, light: &Light, part: PhotoPart) -> Box<Excerpt>;
+        fn new_excerpt(
+            pixels: &[u8],
+            width: u32,
+            height: u32,
+            wide: bool,
+            light: &Light,
+            part: PhotoPart,
+        ) -> Box<Excerpt>;
         /// The part with its spots alone.
         fn plain(self: &Excerpt) -> Image;
         /// The part with all of the light, but for vignette and grain. The photo is that of the room, whose development it
-        /// is as well.
+        /// is as well, and in its space.
         fn close_up(self: &Darkroom, excerpt: &Excerpt, light: &Light, development: &Development) -> Image;
         /// The photo in light and colour, no larger than is quick without a graphics card.
         fn drawn(self: &Darkroom, development: &Development) -> Image;
@@ -2959,8 +2989,19 @@ impl Library {
                 error: error_kind(error.kind()),
                 message: error.to_string(),
                 editor: new_editor(1, 1),
-                room: new_darkroom(0, 0, Vec::new()),
+                room: new_darkroom(0, 0, Vec::new(), false),
             },
+        }
+    }
+
+    fn wide_room(&self, key: i64) -> ffi::WideRoom {
+        let of = |state| ffi::WideRoom { state, room: new_darkroom(0, 0, Vec::new(), false) };
+        match self.0.wide_room(key) {
+            elea_library::WideRoom::Ready(room) => {
+                ffi::WideRoom { state: ffi::WideState::Ready, room: Box::new(Darkroom(*room)) }
+            }
+            elea_library::WideRoom::Making => of(ffi::WideState::Making),
+            elea_library::WideRoom::None => of(ffi::WideState::None),
         }
     }
 
@@ -3935,14 +3976,18 @@ impl From<ffi::LightSection> for elea_library::Section {
 /// How many texels a row of a table has.
 const TABLE_ROW: usize = 512;
 
-fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>) -> Box<Darkroom> {
+const fn space(is_wide: bool) -> Space {
+    if is_wide { Space::DisplayP3 } else { Space::Srgb }
+}
+
+fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>, is_wide: bool) -> Box<Darkroom> {
     let is_whole = !pixels.is_empty() && u64::from(width) * u64::from(height) * 4 == pixels.len() as u64;
     let picture = if is_whole {
         elea_library::Image { width, height, pixels }
     } else {
         elea_library::Image { width: 1, height: 1, pixels: vec![0, 0, 0, 255] }
     };
-    Box::new(Darkroom(elea_library::Darkroom::new(picture)))
+    Box::new(Darkroom(elea_library::Darkroom::scaled(picture, 1.0, space(is_wide))))
 }
 
 const fn opaque([red, green, blue]: [f32; 3]) -> [f32; 4] {
@@ -3964,6 +4009,15 @@ impl Darkroom {
 
     fn height(&self) -> u32 {
         self.0.picture().height
+    }
+
+    fn is_wide(&self) -> bool {
+        self.0.space() == Space::DisplayP3
+    }
+
+    #[expect(clippy::cast_possible_truncation, reason = "a graphics card counts in f32")]
+    fn luminance(&self) -> [f32; 3] {
+        self.0.space().luminance().map(|part| part as f32)
     }
 
     fn has_spots_of(&self, light: &Light) -> bool {
@@ -4274,10 +4328,17 @@ fn preset_note(note: &elea_library::PresetNote) -> ffi::PresetNote {
     ffi::PresetNote { kind, detail: note.detail.clone().unwrap_or_default() }
 }
 
-fn new_excerpt(pixels: &[u8], width: u32, height: u32, light: &Light, part: ffi::PhotoPart) -> Box<Excerpt> {
+fn new_excerpt(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    wide: bool,
+    light: &Light,
+    part: ffi::PhotoPart,
+) -> Box<Excerpt> {
     let ffi::PhotoPart { left, top, right, bottom } = part;
     let part = elea_library::Area { left, top, right, bottom };
-    Box::new(Excerpt(elea_library::Excerpt::new(pixels, (width, height), &light.spots, part)))
+    Box::new(Excerpt(elea_library::Excerpt::new(pixels, (width, height), &light.spots, part, space(wide))))
 }
 
 impl Light {

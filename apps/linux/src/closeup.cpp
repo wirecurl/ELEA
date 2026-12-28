@@ -2,6 +2,7 @@
 
 #include "darkroom.h"
 
+#include <QColorSpace>
 #include <QQuickWindow>
 #include <QSGImageNode>
 #include <QThreadPool>
@@ -270,19 +271,22 @@ void CloseUp::draw()
     const Order order{m_picture->image(), partOf(m_shown),
                       std::make_shared<const rust::Box<elea::bridge::Light>>(m_editor->settings().light()),
                       m_editor->darkroom()->photo(), m_plain};
-    if (!room || !order.photo || order.part.isEmpty() || isDone(order))
+    // The other one comes in a moment.
+    const bool isWide = order.full.colorSpace() == QColorSpace(QColorSpace::DisplayP3);
+    if (!room || !order.photo || order.photo->isWide != isWide || order.part.isEmpty() || isDone(order))
         return;
     const bool isCut = m_order && m_order->full.cacheKey() == order.full.cacheKey() && m_order->part == order.part
         && (*m_order->light)->colours_as(**order.light);
     m_busy = true;
     PhotoLibrary *library = m_editor->library();
     library->workers().start([library, self = QPointer<CloseUp>(this), room, order, known = isCut ? m_excerpt : nullptr,
-                              generation = m_generation] {
+                              isWide, generation = m_generation] {
         const QRect &part = order.part;
         const Excerpt excerpt = known
             ? known
             : std::make_shared<const rust::Box<elea::bridge::Excerpt>>(elea::bridge::new_excerpt(
-                  bytes(order.full), quint32(order.full.width()), quint32(order.full.height()), **order.light,
+                  bytes(order.full), quint32(order.full.width()), quint32(order.full.height()), isWide,
+                  **order.light,
                   {quint32(part.x()), quint32(part.y()), quint32(part.x() + part.width()),
                    quint32(part.y() + part.height())}));
         const QImage image = toQImage(
