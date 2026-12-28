@@ -2,7 +2,7 @@ import { XIcon } from 'lucide-react'
 import { type ReactNode, useEffect } from 'react'
 
 import { formatCount } from '@/lib/format'
-import { ownsKeys } from '@/lib/shortcuts'
+import { isTaken, ownsKeys } from '@/lib/shortcuts'
 import { m } from '@/paraglide/messages'
 
 import { ActionButton } from './action-button'
@@ -26,7 +26,7 @@ export function SelectionBar({
 }) {
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || ownsKeys(event.target)) return
+      if (isTaken(event) || event.altKey || ownsKeys(event.target)) return
       if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey) {
         event.preventDefault()
         onClear()

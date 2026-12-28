@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatCount } from '@/lib/format'
@@ -117,6 +117,25 @@ describe('selecting all', () => {
       answer()
       expect(screen.getByText(count(TOTAL))).toBeTruthy()
     })
+    await user.keyboard('{Escape}')
+    noBar()
+  })
+
+  it('leaves the keys working while the focus is on its button, which has nothing left to do', async () => {
+    const calls = libraryApi()
+    const { user } = renderApp('/')
+    await shown('2024-08-0')
+    await user.keyboard('{Control>}a{/Control}')
+    await screen.findByText(count(TOTAL))
+    const all = within(await bar()).getByRole('button', { name: m.selection_all() })
+    act(() => all.focus())
+    expect(document.activeElement).toBe(all)
+
+    await user.keyboard('?')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(all))
+    await user.keyboard('f')
+    await waitFor(() => expect(commandsIn(calls).map(({ type }) => type)).toContain('setFavourite'))
     await user.keyboard('{Escape}')
     noBar()
   })

@@ -69,3 +69,10 @@ export function shortcutLabel(shortcut: string): string {
 export const ownsKeys = (target: EventTarget | null) =>
   target instanceof Element &&
   target.closest('input, textarea, [contenteditable], [role="dialog"], [role="alertdialog"], [role="menu"]') !== null
+
+/**
+ * Whether somebody else has used a key press. A button that cannot be used right now but keeps the focus prevents every
+ * key without using it.
+ */
+export const isTaken = (event: KeyboardEvent) =>
+  event.defaultPrevented && !(event.target instanceof Element && event.target.matches('[aria-disabled="true"]'))

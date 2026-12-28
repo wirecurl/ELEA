@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ShortcutsContext, type ShortcutSection, type ShortcutsOf } from '@/hooks/use-shortcuts'
-import { asksForShortcuts, ownsKeys, shortcutLabel } from '@/lib/shortcuts'
+import { asksForShortcuts, isTaken, ownsKeys, shortcutLabel } from '@/lib/shortcuts'
 import { m } from '@/paraglide/messages'
 
 /** All shortcuts of the place one is in. */
@@ -69,7 +69,7 @@ export function ShortcutsProvider({ children }: { children: ReactNode }) {
   }, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !asksForShortcuts(event) || ownsKeys(event.target)) return
+      if (isTaken(event) || !asksForShortcuts(event) || ownsKeys(event.target)) return
       event.preventDefault()
       setOpen(true)
     }
