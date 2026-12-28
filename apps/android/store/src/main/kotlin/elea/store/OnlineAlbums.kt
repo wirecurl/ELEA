@@ -53,6 +53,8 @@ internal class ToldAlbum(
     val memberCount: Int,
     val smart: Boolean,
     val criteriaGone: Boolean,
+    /** The album is told with every change up to this number and none after it, as all of one list are. */
+    val asOf: Long? = null,
 )
 
 /** `GET /api/albums/{id}/assets`. */
@@ -166,11 +168,13 @@ internal data class Kept(
 
 /**
  * Has the count told of an album that was not read follow what [send] does to the entries of the [change], as the list
- * is from before. Of one that was read it is not shown, and that the next list tells another has it read again.
+ * is from before. By the [seq] of the change it may say otherwise; then what is counted here from now on was among the
+ * others. Of an album that was read neither is shown, and that the next list tells another count has it read again.
  */
 internal fun countingEntries(
     connection: SQLiteConnection,
     change: Long,
+    seq: Long?,
     send: () -> Unit,
 ) {
     val sql = "SELECT album_id FROM changes WHERE id = ? AND field = '${Field.ALBUM_ENTRY.text}'"
@@ -180,20 +184,68 @@ internal fun countingEntries(
     val before = counted()
     send()
     connection.run(
-        "UPDATE online_albums SET count = max(count + ? - ?, 0) WHERE id = ? AND read_at IS NULL",
-        counted(),
-        before,
+        """
+        UPDATE online_albums SET count = iif(?3 <= as_of, count, max(count + ?2, 0)),
+            others = iif(?3 <= others_as_of, others - ?2, others)
+        WHERE id = ?1 AND read_at IS NULL
+        """,
         album,
+        counted() - before,
+        seq,
     )
 }
 
-/** Replaces the list of albums by the one sync number [sync] was [told]. What is in an album that is gone goes with it. */
+/** What counting the photos of others came to. */
+internal class Recounted(
+    /** Whether an album shows another count for it. */
+    val changed: Boolean,
+    /** Whether the sync had outrun the list, which then cannot have told of what the user did in between. */
+    val isOutrun: Boolean,
+)
+
+/**
+ * To be called once the sync brought everything up to [seq]: what the list counts beyond the assets known here is what
+ * others have in the albums. That stays so whatever becomes of the user's own, until the next list.
+ */
+internal fun countOthers(
+    connection: SQLiteConnection,
+    seq: Long,
+): Recounted {
+    // The list is asked for before the sync, so the server went back to a backup. Its next list is to count again.
+    connection.run("UPDATE online_albums SET as_of = NULL, others = NULL, others_as_of = NULL WHERE as_of > ?", seq)
+    var changed = changed(connection)
+    connection.run("UPDATE changes SET seq = NULL WHERE seq > ?", seq)
+    var isOutrun = false
+    connection
+        .query(
+            """
+            SELECT id, count, others, as_of FROM online_albums l
+            WHERE as_of IS NOT NULL AND others_as_of IS NOT as_of AND read_at IS NULL AND $BEYOND_SYNC
+            """,
+        ) {
+            isOutrun = isOutrun || it.getLong(3) < seq
+            Triple(it.getText(0), it.getLong(1), if (it.isNull(2)) null else it.getLong(2))
+        }.forEach { (album, count, before) ->
+            val others = count - connection.query(COUNTED, album) { it.getLong(0) }.single()
+            connection.run("UPDATE online_albums SET others = ?, others_as_of = as_of WHERE id = ?", others, album)
+            changed = changed || (before != null && before != others)
+        }
+    return Recounted(changed, isOutrun)
+}
+
+/**
+ * Replaces the list of albums by the one sync number [sync] was [told]. What is in an album that is gone goes with it. A
+ * list from before the one that is kept changes nothing.
+ */
 internal fun keepAlbums(
     connection: SQLiteConnection,
     told: List<ToldAlbum>,
     userId: String,
     sync: Long,
 ): Kept {
+    val asOf = told.firstOrNull()?.asOf
+    val isOlder = connection.query("SELECT ifnull(? < max(as_of), 0) FROM online_albums", asOf) { it.getLong(0) == 1L }
+    if (isOlder.single()) return Kept(changed = false, removed = false)
     val letGo = ToldList.ALBUMS.letGo(connection, sync)
     val ids = jsonOf(told.map { it.id })
     connection.run("DELETE FROM online_albums WHERE id NOT IN (SELECT value FROM json_each(?))", ids)
@@ -204,7 +256,7 @@ internal fun keepAlbums(
         """
         iif(read_at IS NULL AND EXISTS (
             SELECT 1 FROM changes c WHERE c.album_id = excluded.id AND c.field = '${Field.ALBUM_ENTRY.text}'
-                AND c.sent_before_sync > ?14
+                AND ifnull(c.seq > ?15, c.sent_before_sync > ?14)
         ), count, excluded.count)
         """
     connection
@@ -241,10 +293,16 @@ internal fun keepAlbums(
                     it.coverInLibrary,
                     it.coverChosen,
                     sync,
+                    asOf,
                 )
                 changed = changed(connection) || changed
             }
         }
+    connection.run("UPDATE online_albums SET as_of = ?", asOf)
+    if (asOf == null) {
+        connection.run("UPDATE online_albums SET others = NULL, others_as_of = NULL WHERE others IS NOT NULL")
+        changed = changed(connection) || changed
+    }
     val left = droppedWithTheLast(connection)
     if (changed) keepCovers(connection)
     return Kept(changed || left || letGo, removed || left || (changed && droppedCovers(connection)))
@@ -260,7 +318,9 @@ private fun droppedWithTheLast(connection: SQLiteConnection): Boolean {
     )
     val dropped = changed(connection)
     // Shared again, it has to be read anew.
-    connection.run("UPDATE online_albums AS l SET read_at = NULL WHERE read_at IS NOT NULL AND NOT $BEYOND_SYNC")
+    connection.run(
+        "UPDATE online_albums AS l SET read_at = NULL, others = NULL, others_as_of = NULL WHERE NOT $BEYOND_SYNC",
+    )
     return dropped
 }
 

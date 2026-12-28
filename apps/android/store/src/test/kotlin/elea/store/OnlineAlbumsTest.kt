@@ -99,6 +99,7 @@ class OnlineAlbumsTest {
         albums: List<String> = emptyList(),
         entries: List<String> = emptyList(),
         tombstones: List<String> = emptyList(),
+        seq: Long? = null,
     ) = on(
         "GET /api/sync",
         page(
@@ -108,6 +109,7 @@ class OnlineAlbumsTest {
             albums = albums,
             albumAssets = entries,
             tombstones = tombstones,
+            seq = seq,
         ),
     )
 
@@ -482,6 +484,47 @@ class OnlineAlbumsTest {
                 library.refresh()
                 assertEquals("the list knows of it", 6, library.album()?.count)
             }
+        }
+
+    @Test
+    fun `what the list knew before the server answered counts once`() =
+        test { library ->
+            sync(assets = listOf(asset(1)), seq = 10)
+            albums(told(9, count = 5, role = "contributor", asOf = 10))
+            answers["GET /api/albums/$album/assets"] = { answer(500, "") }
+            library.refresh()
+            takesChanges = false
+            library.change(listOf(AlbumChange.Add(album, longArrayOf(library.key(1)))))
+            albums(told(9, count = 6, role = "contributor", asOf = 11))
+            sync(seq = 11)
+            library.refresh()
+
+            answers["GET /api/albums"] = { answer(500, "") }
+            on("POST /api/commands", """{"id":"${id(1)}","appliedAt":"2026-12-01T10:00:00Z","seq":11}""")
+            takesChanges = true
+            library.refresh()
+            library.status.first { it.waiting == 0 }
+            assertEquals(6, library.album()?.count)
+        }
+
+    @Test
+    fun `asks for the list once more when the sync has outrun it`() =
+        test { library ->
+            val lists = ArrayDeque(listOf(told(9, count = 5, asOf = 10), told(9, count = 4, asOf = 12)))
+            answers["GET /api/albums"] = { answer(200, listOf(lists.removeFirst()).toString()) }
+            sync(assets = listOf(asset(1)), seq = 12)
+            library.refresh()
+            assertEquals(4, library.album()?.count)
+
+            // Nothing of the user's changed meanwhile, or the list was no older.
+            lists += told(9, count = 5, asOf = 14)
+            sync(seq = 15)
+            library.refresh()
+            lists += told(9, count = 6, asOf = 16)
+            sync(assets = listOf(asset(1)), seq = 16)
+            library.refresh()
+            assertEquals(6, library.album()?.count)
+            assertEquals(4, asked.count { it == "GET /api/albums" })
         }
 
     @Test

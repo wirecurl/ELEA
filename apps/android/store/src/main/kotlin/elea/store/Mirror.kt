@@ -12,6 +12,8 @@ internal data class Changed(
     val removedFaces: Boolean,
     /** Assets are gone, of which the user may hide some, so that the phone must keep no picture of them. */
     val removedAssets: Boolean,
+    /** Albums were counted by a list the sync has outrun. */
+    val isListOutrun: Boolean = false,
 )
 
 /** The store as the mirror of what the server sends, a page at a time. */
@@ -78,15 +80,18 @@ internal class Mirror(
             val removed = !page.hasMore && finish(connection)
             if (removed || page.tombstones.isNotEmpty()) findAssets(connection)
             val settled = if (page.hasMore) emptyList() else forgetSent(connection, sync, readings)
+            val recounted = page.seq?.takeIf { !page.hasMore }?.let { countOthers(connection, it) }
             if (removed || page.libraries.isNotEmpty() || page.tombstones.any { it.kind == "library" }) {
                 applyMoves(connection)
             }
             Changed(
                 library =
-                    page.changesLibrary || removed || settled.any { !it.isOfPeople } || page.trashDays != trashDays,
+                    page.changesLibrary || removed || recounted?.changed == true || settled.any { !it.isOfPeople } ||
+                        page.trashDays != trashDays,
                 people = page.changesPeople || settled.any { it.isOfPeople },
                 removedFaces = page.removesFaces || removed,
                 removedAssets = removed || page.tombstones.any { it.kind == "asset" || it.kind == "library" },
+                isListOutrun = recounted?.isOutrun == true,
             )
         }
 

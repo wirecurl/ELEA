@@ -243,6 +243,13 @@ internal class Impossible(
     val code: String,
 ) : Exception(code)
 
+/** What `POST /api/commands` answers. */
+@Serializable
+internal class CommandResult(
+    /** What is told as of this number has what the command did; missing from an older server. */
+    val seq: Long? = null,
+)
+
 /** A change that waits for the server. */
 internal class QueuedChange(
     val id: Long,
@@ -634,15 +641,17 @@ internal class Changes(
 
     /**
      * The server took the change. It stays on top of what the server sent until a sync that begins after this brings
-     * it, so that a page on its way does not show the old state again.
+     * it, so that a page on its way does not show the old state again. An older server does not say with which [seq].
      */
     @Synchronized
-    fun sent(id: Long) =
-        database.write { connection ->
-            countingEntries(connection, id) {
-                connection.run("UPDATE changes SET sent_before_sync = ? WHERE id = ?", syncs + 1, id)
-            }
+    fun sent(
+        id: Long,
+        seq: Long? = null,
+    ) = database.write { connection ->
+        countingEntries(connection, id, seq) {
+            connection.run("UPDATE changes SET sent_before_sync = ?, seq = ? WHERE id = ?", syncs + 1, seq, id)
         }
+    }
 
     /**
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after

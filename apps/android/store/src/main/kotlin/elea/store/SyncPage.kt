@@ -31,6 +31,8 @@ internal class SyncPage(
     val tombstones: List<Tombstone>,
     val cursor: String,
     val hasMore: Boolean,
+    /** After the last page the sync has brought everything up to this number; missing from an older server. */
+    val seq: Long? = null,
     /** For how many days the server keeps what is in the trash. */
     val trashDays: Int,
 ) {
@@ -39,6 +41,10 @@ internal class SyncPage(
         get() =
             listOf(users, libraries, stacks, assets, albums, albumAssets).any { it.isNotEmpty() } ||
                 tombstones.any { it.kind !in OF_PEOPLE }
+
+    /** Whether other assets of the user may be in albums. */
+    val changesEntries: Boolean
+        get() = assets.isNotEmpty() || albumAssets.isNotEmpty() || tombstones.isNotEmpty()
 
     val changesPeople: Boolean
         get() = people.isNotEmpty() || faces.isNotEmpty() || tombstones.any { it.kind in OF_PEOPLE }

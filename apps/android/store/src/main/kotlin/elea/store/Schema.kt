@@ -44,6 +44,10 @@ package elea.store
  * key that comes from its `number`, and must not outlive the entry on the phone. One that is not `listed` is there only as
  * the cover of its album. `added_by` is the name of who added it, null for the user. `added_place` says how many came
  * into the album after it, null as long as nobody wanted to know. `album_orders` is how this phone shows albums.
+ * `as_of` is the sequence number of the server the list was told as of, null from an older one, and `seq` in `changes` the
+ * one it did a change with. `others` says how many of an album's photos are not known here as of the list with the number
+ * `others_as_of`. It is counted once the sync has come as far as that list, since the two tell different things before,
+ * and is below zero until a change is settled that the list knows of already.
  *
  * `traits` says what an asset is besides, by the bits of [Trait], and is null as long as it came from a server that
  * did not know that. Users correct what photos show, so there is `server_traits`, too. `own_edit_at` is when the user last
@@ -498,5 +502,11 @@ internal val MIGRATIONS =
         """
         ALTER TABLE phone_files ADD COLUMN at_server INTEGER NOT NULL DEFAULT 0;
         CREATE INDEX phone_files_by_content ON phone_files (at_server) WHERE asset_key IS NULL AND sha256 IS NOT NULL
+        """,
+        """
+        ALTER TABLE online_albums ADD COLUMN as_of INTEGER;
+        ALTER TABLE online_albums ADD COLUMN others INTEGER;
+        ALTER TABLE online_albums ADD COLUMN others_as_of INTEGER;
+        ALTER TABLE changes ADD COLUMN seq INTEGER
         """,
     )

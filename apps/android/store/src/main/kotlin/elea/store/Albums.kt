@@ -195,7 +195,7 @@ internal fun readAlbums(connection: SQLiteConnection): List<Album> =
                 (SELECT a.key FROM assets a WHERE a.id = l.cover_asset_id AND a.trashed = 0),
                 (SELECT $ENTRY_KEY FROM online_entries o WHERE o.album_id = l.id AND o.asset_id = l.cover_asset_id),
                 EXISTS (SELECT 1 FROM albums own WHERE own.id = al.id),
-                (SELECT s.shown_by FROM album_orders s WHERE s.album_id = al.id), ifnull(l.cover_chosen, 0)
+                (SELECT s.shown_by FROM album_orders s WHERE s.album_id = al.id), ifnull(l.cover_chosen, 0), l.others
             FROM ($ALBUMS) al LEFT JOIN online_albums l ON l.id = al.id ORDER BY al.created_at DESC, al.id DESC
             """,
             row = rows::album,
@@ -263,7 +263,9 @@ private class AlbumRows(
                 isRead -> shared.count(id)
 
                 // As many as the server says it has beside those known here.
-                else -> (row.getLong(8).toInt() - counted.count(id)).coerceAtLeast(0)
+                row.isNull(16) -> (row.getLong(8).toInt() - counted.count(id)).coerceAtLeast(0)
+
+                else -> row.getLong(16).toInt().coerceAtLeast(0)
             }
         val isMirrored = row.getLong(13) == 1L
         val chosen = chosenCover(id)

@@ -1381,10 +1381,11 @@ public class Library private constructor(
         try {
             if (command == null) {
                 api.tell("POST", "api/assets/move", next.move())
+                changes.sent(next.id)
             } else {
-                api.send<JsonObject, JsonObject>("POST", "api/commands", requestOf(next.commandId, command))
+                val request = requestOf(next.commandId, command)
+                changes.sent(next.id, api.send<JsonObject, CommandResult>("POST", "api/commands", request).seq)
             }
-            changes.sent(next.id)
             mutableStatus.update { it.copy(waiting = changes.waiting()) }
         } catch (e: ApiException) {
             if (e !is ApiException.Refused || e.passes()) throw e
@@ -1476,7 +1477,11 @@ public class Library private constructor(
                 fetchAlbums(sync)
                 fetchTrips(sync)
                 fetchPins(sync)
-                pull(sync)
+                // Once is enough: whatever comes between these two is told of by an event.
+                if (pull(sync)) {
+                    fetchAlbums(sync)
+                    pull(sync)
+                }
                 told?.let(household.inbox::keep)
                 mutableStatus.update { it.copy(complete = true, problem = null) }
                 refreshed.update { it + 1 }
@@ -1516,8 +1521,13 @@ public class Library private constructor(
         return tells
     }
 
-    /** Applies page after page. Each is applied with its cursor, so a sync that stops goes on from there. */
-    private suspend fun pull(sync: Long) {
+    /**
+     * Applies page after page. Each is applied with its cursor, so a sync that stops goes on from there. Says whether
+     * albums may be counted wrong, since the sync brought something that the list of albums from before it may not know
+     * of: then both are to be asked for once more.
+     */
+    private suspend fun pull(sync: Long): Boolean {
+        var hasBrought = false
         while (true) {
             val cursor = withContext(Dispatchers.IO) { mirror.cursor() }
             val page =
@@ -1530,15 +1540,18 @@ public class Library private constructor(
                     continue
                 }
             // Most syncs bring nothing, and a large timeline is not read again for that.
-            withContext(Dispatchers.IO) {
-                val changed = mirror.apply(page, sync, readAs)
-                if (changed.removedFaces) pictures.note(Pictured.FACES)
-                if (changed.removedAssets) pictures.note(Pictured.OWN)
-                pictures.dropGone()
-                if (changed.people) peopleRevision.update { it + 1 }
-                if (changed.library) revision.update { it + 1 }
-            }
-            if (!page.hasMore) return
+            val hasOutrun =
+                withContext(Dispatchers.IO) {
+                    val changed = mirror.apply(page, sync, readAs)
+                    if (changed.removedFaces) pictures.note(Pictured.FACES)
+                    if (changed.removedAssets) pictures.note(Pictured.OWN)
+                    pictures.dropGone()
+                    if (changed.people) peopleRevision.update { it + 1 }
+                    if (changed.library) revision.update { it + 1 }
+                    changed.isListOutrun
+                }
+            hasBrought = hasBrought || page.changesEntries
+            if (!page.hasMore) return hasOutrun && hasBrought
         }
     }
 

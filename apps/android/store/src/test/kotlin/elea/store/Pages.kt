@@ -30,10 +30,11 @@ internal fun page(
     cursor: String = "end",
     hasMore: Boolean = false,
     trashDays: Int = 30,
+    seq: Long? = null,
 ) = """
     {"users":$users,"libraries":$libraries,"stacks":$stacks,"assets":$assets,"albums":$albums,
      "albumAssets":$albumAssets,"people":$people,"faces":$faces,"tombstones":$tombstones,"cursor":"$cursor",
-     "hasMore":$hasMore,"trashDays":$trashDays}
+     "hasMore":$hasMore,"trashDays":$trashDays,"seq":$seq}
     """
 
 internal fun user(
@@ -226,8 +227,9 @@ internal fun told(
     coverChosen: Boolean = false,
     thumbhash: String? = "3OcRJYB4d3h/iIeHeEh3eIhw+j3A",
     createdAt: String = "2024-06-01T00:00:00Z",
+    asOf: Long? = null,
 ) = """
-    {"id":"${id(number)}","name":"$name","createdAt":"$createdAt","assetCount":$count,
+    {"id":"${id(number)}","name":"$name","createdAt":"$createdAt","assetCount":$count,"asOf":$asOf,
      "coverAssetId":${quoted(cover?.let(::id))},"coverThumbhash":${quoted(thumbhash.takeIf { cover != null })},
      "coverInLibrary":$coverInLibrary,"coverChosen":$coverChosen,"owner":$owner,"role":"$role","memberCount":$members,"smart":$smart,
      "criteriaGone":$criteriaGone}
@@ -277,6 +279,8 @@ private fun quoted(text: String?) = text?.let { "\"$it\"" }
 private val JSON = Json { ignoreUnknownKeys = true }
 
 internal fun parsed(page: String): SyncPage = JSON.decodeFromString(page)
+
+internal fun parsedAlbums(list: String): List<ToldAlbum> = JSON.decodeFromString(list)
 
 /** Under the address itself: `localhost` is also `::1`, where another program may listen on the same port. */
 internal fun MockWebServer.startOnLoopback() =
