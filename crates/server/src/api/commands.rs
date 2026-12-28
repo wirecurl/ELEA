@@ -28,7 +28,7 @@ use crate::extract::Json;
 use crate::jobs::{self, DrawEdit, Job, Priority};
 use crate::state::AppState;
 use crate::storage::Sha256;
-use crate::{db, fitting, validate};
+use crate::{captions, db, fitting, validate};
 
 /// What looks again at photos that are out of the trash.
 pub(super) const AFTER_RESTORING: [Job; 4] = [Job::FindDuplicates, Job::FindFaces, Job::ReadTexts, Job::ReadCodes];
@@ -36,8 +36,6 @@ pub(super) const AFTER_RESTORING: [Job; 4] = [Job::FindDuplicates, Job::FindFace
 const MAX_ASSETS: usize = 1000;
 /// The most people one command merges into another.
 const MAX_MERGED: usize = 100;
-/// The longest caption, in characters.
-const MAX_CAPTION: usize = 2000;
 /// The most keywords one command gives, and as many it takes away.
 const MAX_KEYWORDS: usize = 100;
 /// The most steps in an editor one command brings.
@@ -449,7 +447,7 @@ fn caption_of(caption: Option<&str>) -> Result<Option<String>, Error> {
     let Some(caption) = caption else {
         return Ok(None);
     };
-    if caption.chars().count() > MAX_CAPTION || caption.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+    if caption.chars().count() > captions::MAX || caption.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
         return Err(Error::bad_request(
             "invalid_caption",
             "a caption has at most 2000 characters and no control characters but line breaks and tabs",
@@ -769,6 +767,9 @@ mod mask_tests;
 
 #[cfg(test)]
 mod retouch_tests;
+
+#[cfg(test)]
+mod sidecar_tests;
 
 #[cfg(test)]
 mod style_tests;

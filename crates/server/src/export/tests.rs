@@ -148,6 +148,7 @@ impl Household {
             client_created_at: None,
             camera_report: None,
             media: None,
+            sidecar: None,
         };
         self.app
             .store()
@@ -350,6 +351,32 @@ async fn the_files_of_an_asset_sit_together_and_odd_names_are_made_safe() {
             json!(["Adjustments.plist", "adjustmentData"]),
         ]
     );
+}
+
+#[tokio::test]
+async fn of_several_sidecars_the_newest_keeps_its_name() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_1.JPG", Some("2024:06:01 10:00:00")).await;
+    let written = |year: u32| fixtures::xmp(&format!("<xmp:MetadataDate>{year}-01-01T00:00:00Z</xmp:MetadataDate>"));
+    for year in [2024, 2025, 2023] {
+        house.app.sidecar(&house.anna.id, asset, &written(year)).await;
+    }
+
+    house.export("personal:anna").await.expect("export");
+
+    let names = ["IMG_1.xmp", "IMG_1-sidecar.xmp", "IMG_1-sidecar-3.xmp"];
+    let exported = names.map(|name| std::fs::read_to_string(house.path(&format!("2024/06/{name}"))).expect(name));
+    assert_eq!(exported, [written(2025), written(2024), written(2023)], "as they came, to the byte");
+
+    // One that came since gets that name in a rerun, and everything stays together.
+    house.app.sidecar(&house.anna.id, asset, &written(2026)).await;
+    house.export("personal:anna").await.expect("export");
+    let names = ["IMG_1 (2).xmp", "IMG_1-sidecar (2).xmp", "IMG_1-sidecar-3 (2).xmp", "IMG_1-sidecar-4 (2).xmp"];
+    let exported = names.map(|name| std::fs::read_to_string(house.path(&format!("2024/06/{name}"))).expect(name));
+    assert_eq!(exported, [2026, 2025, 2024, 2023].map(written));
+    let mut left = files(&house.path("2024/06"));
+    left.retain(|name| !name.contains(".xmp"));
+    assert_eq!(left, ["IMG_1 (2).JPG", "IMG_1 (2).JPG.json"]);
 }
 
 #[tokio::test]

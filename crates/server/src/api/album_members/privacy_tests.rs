@@ -24,7 +24,7 @@ use crate::codes::READER;
 use crate::imports::tests::{ALL, brought, import, progress, scanned};
 use crate::jobs::search::tests::indexed;
 use crate::jobs::{Job, run_now};
-use crate::testing::{PASSWORD, Session, TestApp, TestResponse, request};
+use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request};
 
 pub(crate) const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
 /// The table of a look both photos had once.
@@ -294,10 +294,19 @@ async fn send(app: &TestApp, token: &str, name: &str) -> Uuid {
     app.query_text("SELECT max(id) FROM guest_files").await.parse().expect("an id")
 }
 
-/// A searchable photo with a caption, a place, a camera, a person, text and an edit with a look in its history.
+/// A searchable photo with an `.xmp` file beside it, a caption, a place, a camera, a person, text and an edit with a
+/// look in its history.
 pub(crate) async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> Uuid {
     let asset = indexed(app, session, dir, colour).await;
     let id = asset.to_string();
+    let said = "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Secret title</rdf:li></rdf:Alt></dc:title>\
+                <dc:subject><rdf:Bag><rdf:li>Secret word</rdf:li></rdf:Bag></dc:subject>";
+    app.sidecar(&session.id, asset, &fixtures::xmp(said)).await;
+    app.sql(
+        "UPDATE resources SET original_filename = 'Secret.xmp' WHERE asset_id = ?1 AND role = 'sidecar'",
+        [id.clone()],
+    )
+    .await;
     app.sql(
         "UPDATE assets SET captured_local = 1000000000, captured_nanos = 0, captured_offset = 3600, \
            capture_source = 'gps', caption = 'Secret caption', latitude = 47.5, longitude = 7.25, place_id = 1, \
@@ -313,7 +322,7 @@ pub(crate) async fn secret(app: &TestApp, session: &Session, dir: &Path, colour:
     .await;
     app.sql(
         "UPDATE resources SET original_filename = 'Secret.jpg', metadata = '{\"EXIF:Model\": \"Nikon\"}', \
-           camera_model = 'Nikon' WHERE asset_id = ?1",
+           camera_model = 'Nikon' WHERE asset_id = ?1 AND role = 'photo'",
         [id.clone()],
     )
     .await;
@@ -761,7 +770,9 @@ async fn a_file_of_another_library_is_as_good_as_new() {
     house.fill().await;
     let hash = house
         .app
-        .query_text("SELECT max(r.blob_sha256) FROM resources r JOIN faces f ON f.asset_id = r.asset_id")
+        .query_text(
+            "SELECT max(r.blob_sha256) FROM resources r JOIN faces f ON f.asset_id = r.asset_id WHERE r.role = 'photo'",
+        )
         .await;
     let annas =
         house.app.query_text("SELECT concat_ws(' ', group_concat(id), group_concat(library_id)) FROM assets").await;
@@ -860,10 +871,11 @@ async fn an_import_of_a_photo_the_member_sees_in_the_album_brings_a_new_one() {
         .read({
             let inside = house.inside.to_string();
             move |conn| {
-                let sha256 =
-                    conn.query_row("SELECT blob_sha256 FROM resources WHERE asset_id = ?1", [inside], |row| {
-                        crate::db::assets::sha256(row, 0)
-                    })?;
+                let sha256 = conn.query_row(
+                    "SELECT blob_sha256 FROM resources WHERE asset_id = ?1 AND role = 'photo'",
+                    [inside],
+                    |row| crate::db::assets::sha256(row, 0),
+                )?;
                 Ok::<_, crate::error::Error>(sha256)
             }
         })

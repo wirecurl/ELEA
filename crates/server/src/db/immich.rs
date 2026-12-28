@@ -337,6 +337,9 @@ pub fn set_fields(conn: &Connection, asset: Uuid, current: &Fields, fields: &Fie
     if fields.rating != current.rating {
         super::labels::rate(conn, &[asset], fields.rating)?;
     }
+    if fields.caption != current.caption {
+        super::assets::decide_caption(conn, asset)?;
+    }
     conn.execute(
         "UPDATE assets SET favourite = ?2, archived = ?3, caption = ?4, seq = ?5 WHERE id = ?1",
         (asset.to_string(), fields.favourite, fields.archived, &fields.caption, next_seq(conn)?),

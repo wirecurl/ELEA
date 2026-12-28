@@ -6,6 +6,7 @@ mod accounts;
 mod alerts;
 mod api;
 mod auth;
+mod captions;
 mod codes;
 mod config;
 mod db;

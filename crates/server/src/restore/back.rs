@@ -475,6 +475,7 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     copy_over(conn, "assets", "s.id NOT IN (SELECT id FROM back_gone)")?;
     // What the server knows about a file only grew since, so rows that are there stay.
     copy(conn, "resources", "s.asset_id NOT IN (SELECT id FROM back_gone)")?;
+    copy(conn, "sidecars", "s.resource_id IN (SELECT id FROM main.resources)")?;
     conn.execute_batch(
         "UPDATE main.assets SET primary_resource_id = (SELECT r.id FROM snapshot.resources s \
              JOIN main.resources r ON r.asset_id = s.asset_id AND r.blob_sha256 = s.blob_sha256 \
@@ -519,17 +520,18 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     traits(conn)
 }
 
-/// The stars and keywords. Files that came since say theirs anew, below what members say in the snapshot.
+/// The stars, the keywords and where captions come from. Files that came since say theirs anew, below what members say in the snapshot.
 fn labels(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "DELETE FROM main.asset_ratings WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.asset_keywords WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.caption_origins WHERE asset_id NOT IN (SELECT id FROM back_since); \
          INSERT INTO main.asset_labels_pending (asset_id) \
            SELECT DISTINCT r.asset_id FROM main.resources r \
              WHERE r.asset_id IN (SELECT id FROM snapshot.assets) \
                AND r.id NOT IN (SELECT id FROM snapshot.resources) ON CONFLICT DO NOTHING;",
     )?;
-    for table in ["asset_ratings", "asset_keywords", "asset_labels_pending"] {
+    for table in ["asset_ratings", "asset_keywords", "caption_origins", "asset_labels_pending"] {
         copy(conn, table, "s.asset_id IN (SELECT id FROM main.assets)")?;
     }
     Ok(())

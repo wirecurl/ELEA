@@ -13,33 +13,34 @@ use crate::jobs::{Job, run_now};
 use crate::testing::{Session, TestApp, fixtures, request};
 
 /// What makes a RAW and a JPEG one photo.
-const SHOT: [&str; 4] = ["-Make=Canon", "-Model=R5", "-DateTimeOriginal=2024:05:01 12:00:00", "-SubSecTimeOriginal=42"];
+pub(super) const SHOT: [&str; 4] =
+    ["-Make=Canon", "-Model=R5", "-DateTimeOriginal=2024:05:01 12:00:00", "-SubSecTimeOriginal=42"];
 
-fn rating(assets: &[Uuid], stars: Option<u8>) -> Value {
+pub(super) fn rating(assets: &[Uuid], stars: Option<u8>) -> Value {
     json!({ "type": "setRating", "assetIds": assets, "rating": stars })
 }
 
-fn keywords(assets: &[Uuid], add: &[&str], remove: &[&str]) -> Value {
+pub(super) fn keywords(assets: &[Uuid], add: &[&str], remove: &[&str]) -> Value {
     json!({ "type": "changeKeywords", "assetIds": assets, "add": add, "remove": remove })
 }
 
-async fn run(app: &TestApp, session: &Session, body: &Value) {
+pub(super) async fn run(app: &TestApp, session: &Session, body: &Value) {
     let response = command(app, session, body).await;
     assert_eq!(response.status, StatusCode::OK, "{body}: {:?}", response.body);
 }
 
 /// The stars and the keywords of an asset as the user is told.
-async fn labels(app: &TestApp, session: &Session, asset: Uuid) -> (Value, Value) {
+pub(super) async fn labels(app: &TestApp, session: &Session, asset: Uuid) -> (Value, Value) {
     let shown = shown(app, session, asset).await;
     (shown["rating"].clone(), shown["keywords"].clone())
 }
 
-async fn seq(app: &TestApp, asset: Uuid) -> i64 {
+pub(super) async fn seq(app: &TestApp, asset: Uuid) -> i64 {
     app.query_i64("SELECT seq FROM assets WHERE id = ?1", [asset.to_string()]).await
 }
 
 /// A photo whose file has these tags.
-async fn tagged(app: &TestApp, session: &Session, seed: u32, tags: &[&str]) -> Uuid {
+pub(super) async fn tagged(app: &TestApp, session: &Session, seed: u32, tags: &[&str]) -> Uuid {
     let dir = tempfile::tempdir().expect("directory");
     let file = fixtures::picture(dir.path(), "a.jpg", seed);
     fixtures::tag(&file, tags);

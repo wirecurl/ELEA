@@ -97,7 +97,8 @@ pub(super) fn add(conn: &Connection, asset: Uuid, labels: &Labels) -> rusqlite::
     }
     for Keyword { key, name } in &labels.keywords {
         added += conn.execute(
-            "INSERT INTO asset_keywords (asset_id, key, name, belongs) SELECT id, ?2, ?3, 1 FROM assets WHERE id = ?1 \
+            "INSERT INTO asset_keywords (asset_id, key, name, belongs, chosen) \
+             SELECT id, ?2, ?3, 1, 0 FROM assets WHERE id = ?1 \
              ON CONFLICT DO NOTHING",
             (&asset, key, name),
         )?;
@@ -137,7 +138,7 @@ pub fn rate(conn: &Connection, assets: &[Uuid], rating: Option<u8>) -> rusqlite:
 }
 
 /// Gives the assets the keywords of `add` and takes those of `remove` away, whatever their files say. One they have
-/// already stays as it is written.
+/// already stays as it is written, and no file takes it away any more.
 pub fn change_keywords(
     conn: &Connection,
     assets: &[Uuid],
@@ -145,9 +146,10 @@ pub fn change_keywords(
     remove: &[Keyword],
 ) -> rusqlite::Result<()> {
     let mut insert = conn.prepare(
-        "INSERT INTO asset_keywords (asset_id, key, name, belongs) VALUES (?1, ?2, ?3, 1) \
+        "INSERT INTO asset_keywords (asset_id, key, name, belongs, chosen) VALUES (?1, ?2, ?3, 1, 1) \
          ON CONFLICT DO UPDATE SET name = excluded.name, belongs = 1 WHERE belongs = 0",
     )?;
+    let mut choose = conn.prepare("UPDATE asset_keywords SET chosen = 1 WHERE asset_id = ?1 AND key = ?2")?;
     let mut hide =
         conn.prepare("UPDATE asset_keywords SET belongs = 0 WHERE asset_id = ?1 AND key = ?2 AND belongs = 1")?;
     for &asset in assets {
@@ -158,6 +160,7 @@ pub fn change_keywords(
         }
         for Keyword { key, name } in add {
             changed += insert.execute((&id, key, name))?;
+            choose.execute((&id, key))?;
         }
         if changed > 0 {
             touch(conn, asset)?;
@@ -189,8 +192,8 @@ pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Resu
     for sql in [
         "INSERT INTO asset_ratings (asset_id, rating, chosen) \
            SELECT ?2, rating, chosen FROM asset_ratings WHERE asset_id = ?1",
-        "INSERT INTO asset_keywords (asset_id, key, name, belongs) \
-           SELECT ?2, key, name, belongs FROM asset_keywords WHERE asset_id = ?1",
+        "INSERT INTO asset_keywords (asset_id, key, name, belongs, chosen) \
+           SELECT ?2, key, name, belongs, chosen FROM asset_keywords WHERE asset_id = ?1",
         "INSERT INTO asset_labels_pending (asset_id) SELECT ?2 FROM asset_labels_pending WHERE asset_id = ?1",
     ] {
         conn.execute(sql, (&ids.0, &ids.1))?;
@@ -199,7 +202,8 @@ pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Resu
 }
 
 /// Lets the kept one of several duplicates take over the keywords of the others that nobody took away from it, and the
-/// most stars one of them has while it has none and nobody took them away.
+/// most stars one of them has while it has none and nobody took them away. No file of its own names what it takes over,
+/// so none takes that away again.
 pub(super) fn take_over(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<()> {
     let (id, others) = (kept.to_string(), json(&others)?);
     let mut taken = conn.execute(
@@ -209,9 +213,15 @@ pub(super) fn take_over(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusql
          ON CONFLICT DO NOTHING",
         (&id, &others),
     )?;
+    conn.execute(
+        "UPDATE asset_keywords SET chosen = 1 WHERE asset_id = ?1 AND belongs = 1 \
+           AND key IN (SELECT key FROM asset_keywords WHERE belongs = 1 AND chosen = 1 \
+             AND asset_id IN (SELECT value FROM json_each(?2)))",
+        (&id, &others),
+    )?;
     taken += conn.execute(
-        "INSERT INTO asset_keywords (asset_id, key, name, belongs) \
-         SELECT ?1, key, name, 1 FROM asset_keywords WHERE belongs = 1 \
+        "INSERT INTO asset_keywords (asset_id, key, name, belongs, chosen) \
+         SELECT ?1, key, name, 1, 1 FROM asset_keywords WHERE belongs = 1 \
            AND asset_id IN (SELECT value FROM json_each(?2)) ORDER BY asset_id \
          ON CONFLICT DO NOTHING",
         (&id, &others),
@@ -252,6 +262,7 @@ pub fn record(conn: &Connection, asset: Uuid, files: &[Labels]) -> rusqlite::Res
     if news {
         touch(conn, asset)?;
     }
+    super::sidecars::settle(conn, asset)?;
     conn.execute("DELETE FROM asset_labels_pending WHERE asset_id = ?1", [asset.to_string()])?;
     Ok(())
 }

@@ -331,9 +331,11 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
     let rows =
         assets.iter().filter_map(|id| read(id).transpose()).collect::<rusqlite::Result<Vec<(Asset, String)>>>()?;
     let mut resources = conn.prepare(
+        // Of several sidecars the newest is first, so that it keeps the name programs look for.
         "SELECT r.id, r.role, r.blob_sha256, b.size, r.original_filename, r.mime_type \
-         FROM resources r JOIN blobs b ON b.sha256 = r.blob_sha256 WHERE r.asset_id = ?1 \
-         ORDER BY r.id = ?2 DESC, r.id",
+         FROM resources r JOIN blobs b ON b.sha256 = r.blob_sha256 LEFT JOIN sidecars s ON s.resource_id = r.id \
+         WHERE r.asset_id = ?1 \
+         ORDER BY r.id = ?2 DESC, s.resource_id IS NOT NULL, s.written_at DESC, iif(s.resource_id IS NULL, r.id, NULL), r.id DESC",
     )?;
     let mut people = conn.prepare(
         "SELECT DISTINCT p.name FROM faces f JOIN people p ON p.id = f.person_id \

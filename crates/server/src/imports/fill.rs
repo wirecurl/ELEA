@@ -14,6 +14,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::sidecar::Facts;
+use crate::captions;
 use crate::db;
 use crate::db::corrections::{self, Moment};
 use crate::db::import_entries::{Entry, Outcome};
@@ -21,8 +22,6 @@ use crate::db::imported::{self, Field};
 use crate::error::Error;
 use crate::jobs::{self, Job, Priority};
 
-/// The longest caption, in characters, as for one the user writes.
-const MAX_CAPTION: usize = 2000;
 const DAY: i64 = 24 * 60 * 60;
 
 /// For whom an import brings files, and whether into albums.
@@ -102,7 +101,7 @@ fn fill(
         && has.caption.is_none()
         && open(Field::Caption)
     {
-        let (caption, is_cut) = fitting(caption);
+        let (caption, is_cut) = captions::fitting(caption);
         if !caption.is_empty() {
             db::assets::set_caption(conn, asset, Some(&caption))?;
             imported::fill(conn, asset, Field::Caption)?;
@@ -168,19 +167,11 @@ fn is_sound(captured: i64, google: i64, now: i64) -> bool {
     corrections::plausible(captured, now) && !(reset && captured.abs_diff(google) > DAY.unsigned_abs())
 }
 
-/// The caption as Elea takes it, and whether its end is missing.
-fn fitting(caption: &str) -> (String, bool) {
-    let caption: String = caption.chars().filter(|&c| !c.is_control() || c == '\n' || c == '\t').collect();
-    let caption = caption.trim();
-    let end = caption.char_indices().nth(MAX_CAPTION).map(|(end, _)| end);
-    (caption[..end.unwrap_or(caption.len())].trim_end().to_owned(), end.is_some())
-}
-
 #[cfg(test)]
 mod tests {
     use jiff::Timestamp;
 
-    use super::{fitting, is_sound, moment_of};
+    use super::{is_sound, moment_of};
 
     fn at(text: &str) -> i64 {
         text.parse::<Timestamp>().expect("a time").as_second()
@@ -208,13 +199,5 @@ mod tests {
         let offset = jiff::tz::TimeZone::system().to_offset(taken_at).seconds();
         let moment = moment_of(taken_at, None);
         assert_eq!((moment.local, moment.offset), (taken_at.as_second() + i64::from(offset), Some(offset)));
-    }
-
-    #[test]
-    fn captions_are_cleaned_and_cut() {
-        assert_eq!(fitting(" Am\r\nStrand\u{7} "), ("Am\nStrand".to_owned(), false));
-        let (cut, is_cut) = fitting(&"ä".repeat(2001));
-        assert_eq!((cut.chars().count(), is_cut), (2000, true));
-        assert!(!fitting(&"ä".repeat(2000)).1);
     }
 }

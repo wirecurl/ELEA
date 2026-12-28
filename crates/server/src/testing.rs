@@ -28,7 +28,7 @@ use crate::config::Config;
 use crate::derived::Derived;
 use crate::error::Error;
 use crate::faces::{self, FaceSet, Faces};
-use crate::ingest::{ClientFacts, Uploader, ingest};
+use crate::ingest::{ClientFacts, Ingested, Uploader, ingest, ingest_into};
 use crate::jobs::Priority;
 use crate::ml::{Package, Worker};
 use crate::proxies::TrustedProxies;
@@ -420,6 +420,24 @@ impl TestApp {
             library: None,
         };
         ingest(&self.state, staged, uploader, facts, Priority::Upload).await.expect("ingest").asset
+    }
+
+    /// Puts an `.xmp` file beside a photo.
+    pub async fn sidecar(&self, user: &str, photo: Uuid, xmp: &str) -> Ingested {
+        let staged = self.state.storage().stage(xmp.as_bytes(), u64::MAX).await.expect("stage");
+        let uploader = Uploader { user: user.parse().expect("a user id"), device: None };
+        let facts = ClientFacts {
+            role: ResourceRole::Sidecar,
+            original_filename: Some("IMG_1.xmp".to_owned()),
+            created_at: None,
+            device_local_id: None,
+            cloud_id: None,
+            immich: None,
+            camera_photo: None,
+            library: None,
+        };
+        let added = ingest_into(&self.state, staged, uploader, facts, Some(photo), Priority::Upload, |_, _| Ok(()));
+        added.await.expect("ingest")
     }
 
     pub async fn query_i64(&self, sql: &'static str, params: impl rusqlite::Params + Send + 'static) -> i64 {

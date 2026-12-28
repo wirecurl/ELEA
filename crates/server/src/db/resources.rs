@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::sight::in_library_of;
-use super::uuid;
+use super::{sidecars, uuid};
 use crate::storage::Sha256;
 
 /// What the database keeps about a resource besides its asset and bytes.
@@ -18,6 +18,7 @@ pub struct ResourceFacts {
     pub camera_report: Option<bool>,
     /// For images and videos; other files (adjustments, sidecars) have none.
     pub media: Option<MediaFacts>,
+    pub sidecar: Option<sidecars::Said>,
 }
 
 /// Fields parsed from a media file's metadata.
@@ -130,6 +131,9 @@ pub fn insert(
     if let Some(media) = media {
         super::traits::add(conn, asset, &media.traits)?;
         super::labels::add(conn, asset, &media.labels)?;
+    }
+    if let Some(said) = &facts.sidecar {
+        sidecars::insert(conn, id, said)?;
     }
     Ok(id)
 }

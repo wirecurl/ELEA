@@ -859,7 +859,9 @@ pub fn merge(conn: &Connection, by: &Author, merge: &DuplicateMerge) -> Result<O
 
     let kept = keep.asset.id;
     let others: Vec<Uuid> = members.iter().map(|m| m.asset.id).filter(|&id| id != kept).collect();
-    if let Some(from) = caption_from {
+    if let Some(from) = caption_from
+        && from.asset.caption != keep.asset.caption
+    {
         super::assets::set_caption(conn, kept, from.asset.caption.as_deref())?;
     }
     if let Some(from) = capture_from

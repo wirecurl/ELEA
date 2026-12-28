@@ -312,6 +312,50 @@ async fn stars_and_keywords_are_as_they_were() {
     }
 }
 
+/// What is in the `.xmp` files that came since stands again once they are read, but not above what somebody had decided.
+#[tokio::test]
+async fn sidecars_say_what_they_did_and_those_since_are_asked_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let mut shoot = async || app.upload(&anna, "photo", &camera.shoot()).await;
+    let (gone, kept, decided) = (shoot().await, shoot().await, shoot().await);
+    let xmp = |year: u32, word: &str| {
+        fixtures::xmp(&format!(
+            "<xmp:MetadataDate>{year}-01-01T00:00:00Z</xmp:MetadataDate><xmp:Rating>3</xmp:Rating>\
+             <dc:subject><rdf:Bag><rdf:li>{word}</rdf:li></rdf:Bag></dc:subject>\
+             <dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">{word}</rdf:li></rdf:Alt></dc:description>"
+        ))
+    };
+    for photo in [gone, kept, decided] {
+        app.sidecar(&anna.id, photo, &xmp(2024, "Then")).await;
+    }
+    run(&app, &anna, json!({ "type": "setCaption", "assetId": decided, "caption": null })).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "setCaption", "assetId": kept, "caption": "Mine" })).await;
+    for photo in [kept, decided] {
+        app.sidecar(&anna.id, photo, &xmp(2025, "Since")).await;
+    }
+
+    go_back(&app, &anna, &before).await;
+    let told = async || {
+        let mut told = Vec::new();
+        for photo in [gone, kept, decided] {
+            let shown = shown(&app, &anna, photo).await;
+            told.push(json!([shown["keywords"], shown["caption"]]));
+        }
+        json!(told)
+    };
+    assert_eq!(told().await, json!([[["Then"], "Then"], [["Then"], "Then"], [["Then"], null]]));
+
+    run_now(app.state(), Job::ReadLabels).await.expect("read");
+    assert_eq!(told().await, json!([[["Then"], "Then"], [["Since"], "Since"], [["Since"], null]]));
+    app.sidecar(&anna.id, gone, &xmp(2025, "Since")).await;
+    assert_eq!(told().await[0], json!([["Since"], "Since"]), "what the file from then gave is still its own");
+}
+
 #[tokio::test]
 async fn going_back_can_be_undone() {
     let app = TestApp::new();
@@ -1612,6 +1656,7 @@ async fn every_table_is_decided_about() {
         "asset_words",
         "assets",
         "blobs",
+        "caption_origins",
         "content_choices",
         "dismissed_faces",
         "duplicate_checks",
@@ -1647,6 +1692,7 @@ async fn every_table_is_decided_about() {
         "presets",
         "replaced_corrections",
         "resources",
+        "sidecars",
         "stacks",
         "trash_notice_assets",
         "trash_notices",

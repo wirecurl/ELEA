@@ -1,17 +1,17 @@
 //! Finding the asset an incoming file belongs to, inside the write transaction so that concurrent uploads see each
 //! other.
 //!
-//! In order: the asset the caller names, or a known key of one the uploader sees (add the file unless it has its bytes); the same bytes
-//! in an asset the uploader sees (return it); the other half of a camera pair or Live Photo among the uploader's own
-//! assets (add the file); else a new asset in the library the contribution rules choose. Every key given is recorded
-//! unless it names another asset already.
+//! In order: the asset the caller names, or a known key of one the uploader sees (add the file unless it has its bytes);
+//! the same bytes in an asset the uploader sees (return it); the other half of a camera pair or Live Photo among the
+//! uploader's own assets (add the file); else a new asset in the library the contribution rules choose. Every key given
+//! is recorded unless it names another asset already.
 
 use elea_media::MediaKind;
 use elea_protocol::{LibraryKind, ResourceRole};
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::{Outcome, Uploader};
+use super::{Outcome, Told, Uploader};
 use crate::db;
 use crate::db::keys::Key;
 use crate::db::resources::ResourceFacts;
@@ -25,6 +25,8 @@ pub(super) struct Incoming {
     pub sha256: Sha256,
     pub size: u64,
     pub resource: ResourceFacts,
+    /// Whether it is a sidecar with only the beginning of its caption.
+    pub caption_cut: bool,
     /// The asset the file is for, when that is known already.
     pub to: Option<Uuid>,
     pub keys: Vec<Key>,
@@ -39,6 +41,7 @@ pub(super) struct Incoming {
 pub(super) struct Placement {
     pub asset: Uuid,
     pub outcome: Outcome,
+    pub told: Told,
     pub derive_queued: bool,
 }
 
@@ -159,11 +162,16 @@ fn finish(conn: &Connection, incoming: &Incoming, asset: Uuid, outcome: Outcome)
         recorded |= db::keys::record(conn, asset, key, incoming.now)?;
     }
     let mut derive_queued = false;
+    let mut told = Told::default();
     if outcome == Outcome::AlreadyPresent {
         if recorded {
             db::assets::touch(conn, asset)?;
         }
     } else {
+        let news = db::sidecars::settle(conn, asset)?;
+        if incoming.resource.sidecar.is_some() {
+            told = Told { news: news.labels || news.caption, caption_cut: news.caption && incoming.caption_cut };
+        }
         let refreshed = db::assets::refresh(conn, asset)?;
         if let Some(old) = refreshed.old_burst.as_ref().filter(|old| refreshed.new_burst.as_ref() != Some(*old)) {
             db::stacks::restack_burst(conn, refreshed.library, old, incoming.now)?;
@@ -177,7 +185,7 @@ fn finish(conn: &Connection, incoming: &Incoming, asset: Uuid, outcome: Outcome)
             derive_queued = true;
         }
     }
-    Ok(Placement { asset, outcome, derive_queued })
+    Ok(Placement { asset, outcome, told, derive_queued })
 }
 
 /// The kind of an asset that so far has only a file without metadata; it is set from the primary resource later.

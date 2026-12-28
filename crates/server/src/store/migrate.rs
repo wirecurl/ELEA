@@ -77,6 +77,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0046_trips"),
     migration!("0047_assets_taken"),
     migration!("0048_hidden"),
+    migration!("0049_sidecars"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -486,6 +487,65 @@ mod tests {
         assert_eq!((hits(&conn, "photo_words", "latte"), hits(&conn, "photo_words", "kase")), (1, 0));
         conn.execute("DELETE FROM photo_texts", []).expect("deleted");
         assert_eq!(hits(&conn, "photo_words", "latte"), 0);
+    }
+
+    #[test]
+    fn imports_and_keywords_go_through_the_version_with_sidecars_and_back_unchanged() {
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_sidecars")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq, caption) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2, 'Käse'); \
+             INSERT INTO asset_keywords (asset_id, key, name, belongs) VALUES ('a', 'see', 'See', 1), ('a', 'zoo', 'Zoo', 0); \
+             INSERT INTO imports (id, user_id, state, created_at, changed_at) VALUES ('i', 'u', 'paused', 0, 0); \
+             INSERT INTO import_files (id, import_id, kind, name, length, received, state, created_at) \
+               VALUES ('f', 'i', 'folder', '', 0, 0, 'scanned', 0); \
+             INSERT INTO import_entries (id, import_id, file_id, position, path, raw_path, directory, name, kind, size, \
+                 modified_at, sha256, facts, dated, known, same_as, part_of, part_role, outcome, reason, asset_id) \
+               VALUES (5, 'i', 'f', 0, 'a/1.jpg', x'00', 'a', '1.jpg', 'photo', 7, 8, 'x', '{}', 1, 'present', NULL, NULL, \
+                   NULL, 'present', 'dateDiffers', 'a'), \
+                 (6, 'i', 'f', 1, 'a/1.mov', NULL, 'a', '1.mov', 'video', 7, 8, 'y', NULL, 0, NULL, 5, 5, 'motion', NULL, \
+                   NULL, NULL), \
+                 (7, 'i', 'f', 2, 'a/1.jpg.json', NULL, 'a', '1.jpg.json', 'sidecar', 7, 8, NULL, '{}', NULL, NULL, NULL, \
+                   NULL, NULL, NULL, NULL, NULL);",
+        )
+        .expect("an import");
+        let kept = |conn: &Connection| -> Vec<_> {
+            rows(conn, after - 1).into_iter().filter(|(table, _)| !table.starts_with("search_index_")).collect()
+        };
+        let before = kept(&conn);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        let by_hand = "SELECT group_concat(key || chosen, ' ' ORDER BY key) FROM asset_keywords";
+        assert_eq!(conn.query_row(by_hand, [], |row| row.get::<_, String>(0)).expect("keywords"), "see1 zoo1");
+        conn.execute_batch(
+            "INSERT INTO import_entries (id, import_id, file_id, position, path, directory, name, kind, size, sha256, beside, \
+                 part_of, part_role, outcome, reason, asset_id, told) \
+               VALUES (8, 'i', 'f', 3, 'a/1.xmp', 'a', '1.xmp', 'xmp', 7, 'z', 'jpg', 5, 'xmp', 'extended', NULL, 'a', 1), \
+                 (9, 'i', 'f', 4, 'a/2.xmp', 'a', '2.xmp', 'xmp', 7, 'z', NULL, NULL, NULL, NULL, NULL, NULL, 0); \
+             INSERT INTO caption_origins (asset_id, chosen) VALUES ('a', 1); \
+             INSERT INTO blobs (sha256, size, created_at) VALUES (printf('%064d', 1), 1, 0); \
+             INSERT INTO resources (id, asset_id, blob_sha256, role, created_at) \
+               VALUES ('r', 'a', printf('%064d', 1), 'sidecar', 0); \
+             INSERT INTO sidecars (resource_id, written_at, rating, keywords, caption) VALUES ('r', 0, 0, '[]', NULL);",
+        )
+        .expect("what a sidecar needs");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        let passed_over = "SELECT group_concat(concat_ws(' ', id, kind, outcome, reason, part_of, asset_id), ', ') \
+                           FROM import_entries WHERE id > 7";
+        assert_eq!(
+            conn.query_row(passed_over, [], |row| row.get::<_, String>(0)).expect("entries"),
+            "8 other skipped notMedia, 9 other skipped notMedia"
+        );
+        conn.execute_batch("DELETE FROM import_entries WHERE id > 7; DELETE FROM resources; DELETE FROM blobs")
+            .expect("deleted");
+        assert_eq!(kept(&conn), before);
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
+        conn.execute("DELETE FROM assets", []).expect("deleted");
     }
 
     #[test]

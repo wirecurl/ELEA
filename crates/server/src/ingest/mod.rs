@@ -3,16 +3,18 @@
 //! [`ingest`] stores the bytes once, reads the metadata and then, in one write transaction, finds the asset the file
 //! belongs to or creates one (see [`place`] for the order of the checks).
 
-use elea_media::{CaptureTimeSource, Labels, MediaKind, Metadata};
+use elea_media::{CaptureTimeSource, Labels, MediaKind, Metadata, Sidecar};
 use elea_protocol::{LibraryKind, ResourceRole};
 use jiff::tz::Offset;
 use rusqlite::Connection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::captions;
 use crate::db;
 use crate::db::keys::{Key, KeyKind};
 use crate::db::resources::{Capture, CaptureSource, MediaFacts, ResourceFacts};
+use crate::db::sidecars::Said;
 use crate::error::Error;
 use crate::jobs::Priority;
 use crate::state::AppState;
@@ -71,6 +73,16 @@ pub enum Outcome {
 pub struct Ingested {
     pub asset: Uuid,
     pub outcome: Outcome,
+    pub told: Told,
+}
+
+/// What a sidecar told that was news.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Told {
+    /// The asset has other stars, keywords or another caption since.
+    pub news: bool,
+    /// The caption is only the beginning of the one in the file.
+    pub caption_cut: bool,
 }
 
 /// The largest `.xmp` file the server takes, in bytes. exiftool reads the whole of it into memory.
@@ -114,6 +126,7 @@ where
         }
     }
     let original_filename = facts.original_filename.as_deref().and_then(filename);
+    let (mut sidecar, mut caption_cut) = (None, false);
     let media = if is_media(facts.role) {
         let metadata = state.media().read(staged.path()).await.map_err(unsupported)?;
         let media = media_facts(state, &staged, metadata, original_filename.as_deref()).await?;
@@ -123,7 +136,9 @@ where
         Some(media)
     } else {
         if facts.role == ResourceRole::Sidecar {
-            state.media().read_sidecar(staged.path()).await.map_err(unsupported)?;
+            let said = state.media().read_sidecar(staged.path()).await.map_err(unsupported)?;
+            let (said, is_cut) = said_beside(said, facts.created_at.map(OffsetDateTime::unix_timestamp));
+            (sidecar, caption_cut) = (Some(said), is_cut);
         }
         None
     };
@@ -133,9 +148,26 @@ where
         client_created_at: facts.created_at.map(OffsetDateTime::unix_timestamp),
         camera_report: facts.camera_photo,
         media,
+        sidecar,
     };
-    let arriving = Arriving { uploader, resource, to, keys, library: facts.library, guest_name: None, priority };
+    let arriving =
+        Arriving { uploader, resource, caption_cut, to, keys, library: facts.library, guest_name: None, priority };
     store(state, staged, arriving, record).await
+}
+
+/// What a sidecar says, as it is stored, and whether that has only the beginning of its caption. `modified_at` stands in
+/// for the time it does not name. One that claims to come from the future would never be outdone, so it counts as new.
+fn said_beside(sidecar: Sidecar, modified_at: Option<i64>) -> (Said, bool) {
+    let now = db::now();
+    let caption = sidecar.caption.as_deref().map(captions::fitting);
+    let (caption, caption_cut) = caption.filter(|(caption, _)| !caption.is_empty()).unzip();
+    let said = Said {
+        written_at: sidecar.written_at.or(modified_at).map_or(now, |written_at| written_at.min(now)),
+        rating: sidecar.rating,
+        keywords: sidecar.keywords,
+        caption,
+    };
+    (said, caption_cut.unwrap_or_default())
 }
 
 /// The answer to a file that is not what its role says.
@@ -184,7 +216,9 @@ where
             client_created_at: sent.modified_at,
             camera_report: None,
             media: Some(media),
+            sidecar: None,
         },
+        caption_cut: false,
         to: None,
         keys: Vec::new(),
         library: Some(LibraryKind::Personal),
@@ -198,6 +232,8 @@ where
 struct Arriving {
     uploader: Uploader,
     resource: ResourceFacts,
+    /// Whether it is a sidecar whose caption is too long to be taken whole.
+    caption_cut: bool,
     to: Option<Uuid>,
     keys: Vec<Key>,
     library: Option<LibraryKind>,
@@ -210,7 +246,7 @@ async fn store<F>(state: &AppState, staged: StagedFile, arriving: Arriving, reco
 where
     F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
 {
-    let Arriving { uploader, resource, to, keys, library, guest_name, priority } = arriving;
+    let Arriving { uploader, resource, caption_cut, to, keys, library, guest_name, priority } = arriving;
     let placed = state.storage().place(staged).await.map_err(Error::internal)?;
     let original = state.storage().original_path(placed.sha256);
     let now = db::now();
@@ -219,6 +255,7 @@ where
         sha256: placed.sha256,
         size: placed.size,
         resource,
+        caption_cut,
         to,
         keys,
         library,
@@ -226,7 +263,7 @@ where
         priority,
         now,
     };
-    let placement = state
+    let (ingested, derive_queued) = state
         .change(move |tx| {
             // Purged originals are removed in a write transaction once no blob row needs them; if that happened
             // since the file was placed, the upload fails rather than refer to a missing file.
@@ -234,14 +271,15 @@ where
                 return Err(Error::internal("the original was removed while the upload was stored"));
             }
             let placement = place::place(tx, &incoming)?;
-            record(tx, Ingested { asset: placement.asset, outcome: placement.outcome })?;
-            Ok(placement)
+            let ingested = Ingested { asset: placement.asset, outcome: placement.outcome, told: placement.told };
+            record(tx, ingested)?;
+            Ok((ingested, placement.derive_queued))
         })
         .await?;
-    if placement.derive_queued {
+    if derive_queued {
         state.jobs_queued();
     }
-    Ok(Ingested { asset: placement.asset, outcome: placement.outcome })
+    Ok(ingested)
 }
 
 /// Checks what the client says, with the errors [`ingest`] would give, before any bytes are taken.

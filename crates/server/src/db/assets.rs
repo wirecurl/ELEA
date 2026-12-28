@@ -293,8 +293,30 @@ pub fn set_archived(conn: &Connection, assets: &[Uuid], archived: bool) -> rusql
     set(conn, assets, "archived", archived).map(drop)
 }
 
+/// Sets the caption as somebody, or an import from elsewhere, decided. No sidecar changes it from then on.
 pub fn set_caption(conn: &Connection, asset: Uuid, caption: Option<&str>) -> rusqlite::Result<()> {
-    set(conn, &[asset], "caption", caption).map(drop)
+    set(conn, &[asset], "caption", caption)?;
+    decide_caption(conn, asset)
+}
+
+/// Remembers that the caption of the asset, or that it has none, is decided.
+pub(super) fn decide_caption(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO caption_origins (asset_id, chosen) VALUES (?1, 1) ON CONFLICT DO UPDATE SET chosen = 1",
+        [asset.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Sets the caption to that of a sidecar, which holds until somebody decides.
+pub(super) fn take_caption(conn: &Connection, asset: Uuid, caption: Option<&str>) -> rusqlite::Result<()> {
+    set(conn, &[asset], "caption", caption)?;
+    let sql = match caption {
+        Some(_) => "INSERT INTO caption_origins (asset_id, chosen) VALUES (?1, 0) ON CONFLICT DO UPDATE SET chosen = 0",
+        None => "DELETE FROM caption_origins WHERE asset_id = ?1",
+    };
+    conn.execute(sql, [asset.to_string()])?;
+    Ok(())
 }
 
 /// Sets which file the assets show and returns those whose choice changed.
@@ -403,6 +425,7 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
              FROM resources WHERE id = ?3",
             (&id, copy.to_string(), &resource),
         )?;
+        super::sidecars::copy(conn, &resource, &id)?;
         if primary.as_ref() == Some(&resource) {
             conn.execute("UPDATE assets SET primary_resource_id = ?1 WHERE id = ?2", (&id, copy.to_string()))?;
         }
@@ -410,6 +433,10 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
     super::edits::copy(conn, asset, copy)?;
     super::traits::copy(conn, asset, copy)?;
     super::labels::copy(conn, asset, copy)?;
+    conn.execute(
+        "INSERT INTO caption_origins (asset_id, chosen) SELECT ?2, chosen FROM caption_origins WHERE asset_id = ?1",
+        (asset.to_string(), copy.to_string()),
+    )?;
     super::hidden::settle(conn, copy)?;
     Ok(copy)
 }
