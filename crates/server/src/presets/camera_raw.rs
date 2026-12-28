@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use elea_color::Spline;
+use elea_detail::RADII;
 use elea_protocol::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Grain, MAX_AMOUNT, MAX_CURVE_POINTS,
-    MAX_EXPOSURE, PresetFailureReason, PresetNote, PresetNoteKind, Tone, Vignette,
+    MAX_EXPOSURE, PresetFailureReason, PresetNote, PresetNoteKind, Sharpness, Tone, Vignette,
 };
 
 use super::Refusal;
@@ -37,12 +38,26 @@ const PLAIN_PROFILES: [&str; 6] =
 
 /// How far a vignette spares what is bright.
 const VIGNETTE_HIGHLIGHTS: &str = "PostCropVignetteHighlightContrast";
+/// Where Camera Raw itself begins with sharpening and noise in colour, as raw data needs both. A photo begins here with the
+/// picture of its camera, which has had as much, so only what goes beyond that is taken.
+const USUAL_SHARPNESS: f64 = 40.0;
+const USUAL_COLOR_NOISE: f64 = 25.0;
+const MAX_SHARPNESS: f64 = 150.0;
+/// The finer settings of sharpening, noise and noise in colour, which mean nothing without these.
+const SHARPNESS_SHAPE: &[&str] = &["SharpenDetail"];
+const NOISE_SHAPE: &[&str] = &["LuminanceNoiseReductionDetail", "LuminanceNoiseReductionContrast"];
+const COLOR_NOISE_SHAPE: &[&str] = &["ColorNoiseReductionDetail", "ColorNoiseReductionSmoothness"];
+/// Settings that do nothing at another value than 0.
+const USUAL: &[(&str, f64)] = &[
+    ("Amount", 1.0),
+    ("SharpenDetail", 25.0),
+    ("LuminanceNoiseReductionDetail", 50.0),
+    ("ColorNoiseReductionDetail", 50.0),
+    ("ColorNoiseReductionSmoothness", 50.0),
+];
 /// Settings without a counterpart: what they are about, their name and the values that do nothing.
 const LEFT_OUT: &[(PresetNoteKind, &str, &[f64])] = &[
     (PresetNoteKind::Clarity, "Clarity", &[0.0]),
-    (PresetNoteKind::Sharpening, "Sharpness", &[0.0, 25.0, 40.0]),
-    (PresetNoteKind::NoiseReduction, "LuminanceSmoothing", &[0.0]),
-    (PresetNoteKind::NoiseReduction, "ColorNoiseReduction", &[0.0, 25.0]),
     (PresetNoteKind::Vignette, VIGNETTE_HIGHLIGHTS, &[0.0]),
     (PresetNoteKind::Vignette, "VignetteAmount", &[0.0]),
     (PresetNoteKind::LensCorrection, "LensProfileEnable", &[0.0]),
@@ -124,20 +139,17 @@ const NO_SETTINGS: &[&str] = &[
     "AsShot",
     "Camera",
     "Cluster",
-    "ColorNoiseReduction",
     "Defringe",
     "Enable",
     "Grain",
     "HDR",
     "LensProfile",
-    "LuminanceNoiseReduction",
     "Orientation",
     "OverrideLook",
     "PerspectiveUpright",
     "PostCropVignette",
     "Requires",
     "SDR",
-    "Sharpen",
     "Supports",
     "ToneCurveName",
     "Upright",
@@ -150,7 +162,7 @@ const SWITCHES: &[(&str, &[&str])] = &[
     ("EnableGrayscaleMix", &["GrayMixer"]),
     ("EnableSplitToning", &["SplitToning", "ColorGrade"]),
     ("EnableToneCurve", &["ToneCurve", "Parametric"]),
-    ("EnableDetail", &["Sharp", "LuminanceSmoothing", "ColorNoiseReduction"]),
+    ("EnableDetail", &["Sharp", "LuminanceSmoothing", "LuminanceNoiseReduction", "ColorNoiseReduction"]),
     ("EnableEffects", &["PostCropVignette", "Grain", "Dehaze"]),
     ("EnableVignettes", &["Vignette"]),
     ("EnableLensCorrections", &["Lens", "AutoLateralCA", "ChromaticAberration", "Defringe"]),
@@ -209,6 +221,9 @@ impl Settings {
             texture: self.amount("Texture")?,
             clarity: self.amount("Clarity2012")?,
             dehaze: self.amount("Dehaze")?,
+            sharpness: self.sharpness()?,
+            noise: self.noise()?,
+            color_noise: self.color_noise()?,
             vignette: self.vignette()?,
             grain: self.grain()?,
             // Camera Raw has no even light, and a look is not in the settings.
@@ -270,6 +285,45 @@ impl Settings {
         if amount < least { Err(PresetFailureReason::Damaged.into()) } else { Ok(amount) }
     }
 
+    fn sharpness(&mut self) -> Result<Sharpness, Refusal> {
+        let usual = Sharpness::default();
+        let sharpness = Sharpness {
+            amount: beyond(self.number("Sharpness", MAX_SHARPNESS)?, USUAL_SHARPNESS, MAX_SHARPNESS)?,
+            radius: self.part("SharpenRadius", usual.radius, RADII[0])?,
+            protection: self.part("SharpenEdgeMasking", usual.protection, 0.0)?,
+        };
+        if sharpness.radius > RADII[1] {
+            return Err(PresetFailureReason::Damaged.into());
+        }
+        if sharpness.amount == 0.0 {
+            self.forget(SHARPNESS_SHAPE);
+            return Ok(usual);
+        }
+        Ok(sharpness)
+    }
+
+    fn noise(&mut self) -> Result<f64, Refusal> {
+        let noise = self.part("LuminanceSmoothing", 0.0, 0.0)?;
+        if noise == 0.0 {
+            self.forget(NOISE_SHAPE);
+        }
+        Ok(noise)
+    }
+
+    fn color_noise(&mut self) -> Result<f64, Refusal> {
+        let noise = beyond(self.amount("ColorNoiseReduction")?, USUAL_COLOR_NOISE, MAX_AMOUNT)?;
+        if noise == 0.0 {
+            self.forget(COLOR_NOISE_SHAPE);
+        }
+        Ok(noise)
+    }
+
+    fn forget(&mut self, names: &[&str]) {
+        for name in names {
+            self.values.remove(*name);
+        }
+    }
+
     /// One that does nothing has no shape.
     fn vignette(&mut self) -> Result<Vignette, Refusal> {
         let usual = Vignette::default();
@@ -280,7 +334,7 @@ impl Settings {
             roundness: self.part("PostCropVignetteRoundness", usual.roundness, -MAX_AMOUNT)?,
         };
         if vignette.amount == 0.0 {
-            self.values.remove(VIGNETTE_HIGHLIGHTS);
+            self.forget(&[VIGNETTE_HIGHLIGHTS]);
             return Ok(usual);
         }
         Ok(vignette)
@@ -436,9 +490,9 @@ impl Settings {
         self.profile_note(notes);
         let is_setting =
             |name: &str| !NO_SETTING.contains(&name) && !NO_SETTINGS.iter().any(|prefix| name.starts_with(prefix));
-        let untouched = |name: &str| if name == "Amount" { &[1.0] } else { &[0.0] };
+        let untouched = |name: &str| [USUAL.iter().find(|(usual, _)| *usual == name).map_or(0.0, |(_, value)| *value)];
         let values =
-            self.values.iter().filter(|(name, value)| does_something(value, untouched(name))).map(|(name, _)| name);
+            self.values.iter().filter(|(name, value)| does_something(value, &untouched(name))).map(|(name, _)| name);
         let lists = self.lists.keys().filter(|name| !name.starts_with("ToneCurve"));
         let unknown: Vec<String> = values
             .chain(lists)
@@ -462,6 +516,14 @@ impl Settings {
             notes.0.insert(kind, names.and_then(|name| super::title(name)));
         }
     }
+}
+
+/// How far an amount goes beyond the `usual` one, in whole steps of 0 to 100, which stands for the `most`.
+fn beyond(amount: f64, usual: f64, most: f64) -> Result<f64, Refusal> {
+    if amount < 0.0 {
+        return Err(PresetFailureReason::Damaged.into());
+    }
+    Ok(((amount - usual).max(0.0) / (most - usual) * MAX_AMOUNT).round())
 }
 
 /// A finite number.
@@ -562,6 +624,9 @@ mod tests {
             ("Dehaze", "+12"),
             ("Sharpness", "40"),
             ("ColorNoiseReduction", "25"),
+            ("SharpenRadius", "+1.0"),
+            ("SharpenEdgeMasking", "0"),
+            ("LuminanceSmoothing", "0"),
             ("ColorNoiseReductionDetail", "50"),
             ("PerspectiveScale", "100"),
             ("GrayMixerRed", "-8"),
@@ -613,6 +678,57 @@ mod tests {
         assert_eq!(json_of(settings(&grain[..1])), (json!({ "grain": { "amount": 30.0 } }), vec![]));
         let nothing = [("Contrast2012", "10"), ("GrainAmount", "0"), grain[1], grain[2]];
         assert_eq!(json_of(settings(&nothing)), (json!({ "contrast": 10.0 }), vec![]));
+    }
+
+    #[test]
+    fn sharpness_and_noise_are_what_goes_beyond_that_of_raw_data() {
+        let whole = [
+            ("Sharpness", "95"),
+            ("SharpenRadius", "+1.4"),
+            ("SharpenDetail", "25"),
+            ("SharpenEdgeMasking", "60"),
+            ("LuminanceSmoothing", "20"),
+            ("LuminanceNoiseReductionDetail", "50"),
+            ("LuminanceNoiseReductionContrast", "0"),
+            ("ColorNoiseReduction", "40"),
+            ("ColorNoiseReductionDetail", "50"),
+            ("ColorNoiseReductionSmoothness", "50"),
+        ];
+        let sharpness = json!({ "amount": 50.0, "radius": 1.4, "protection": 60.0 });
+        assert_eq!(
+            json_of(settings(&whole)),
+            (json!({ "sharpness": sharpness, "noise": 20.0, "colorNoise": 20.0 }), vec![])
+        );
+        assert_eq!(json_of(settings(&[("Sharpness", "150")])).0, json!({ "sharpness": { "amount": 100.0 } }));
+        assert_eq!(json_of(settings(&[("ColorNoiseReduction", "100")])).0, json!({ "colorNoise": 100.0 }));
+        // As much as raw data gets, or less, is nothing, whatever its shape.
+        for (sharpness, color) in [("40", "25"), ("25", "10"), ("0", "0")] {
+            let usual = [
+                ("Contrast2012", "10"),
+                ("Sharpness", sharpness),
+                ("SharpenRadius", "2"),
+                ("SharpenDetail", "80"),
+                ("SharpenEdgeMasking", "60"),
+                ("LuminanceNoiseReductionContrast", "40"),
+                ("ColorNoiseReduction", color),
+                ("ColorNoiseReductionSmoothness", "90"),
+            ];
+            assert_eq!(json_of(settings(&usual)), (json!({ "contrast": 10.0 }), vec![]), "{sharpness} {color}");
+        }
+    }
+
+    #[test]
+    fn the_finer_settings_of_sharpness_and_noise_are_named() {
+        for (amount, finer) in [
+            (("Sharpness", "90"), ("SharpenDetail", "0")),
+            (("LuminanceSmoothing", "20"), ("LuminanceNoiseReductionDetail", "10")),
+            (("LuminanceSmoothing", "20"), ("LuminanceNoiseReductionContrast", "10")),
+            (("ColorNoiseReduction", "80"), ("ColorNoiseReductionDetail", "0")),
+            (("ColorNoiseReduction", "80"), ("ColorNoiseReductionSmoothness", "0")),
+        ] {
+            let note = PresetNote { kind: PresetNoteKind::Other, detail: Some(finer.0.into()) };
+            assert_eq!(json_of(settings(&[amount, finer])).1, [note], "{finer:?}");
+        }
     }
 
     #[test]
@@ -721,7 +837,9 @@ mod tests {
             ("Vibrance", "1"),
             ("Clarity", "+20"),
             ("Sharpness", "80"),
+            ("SharpenDetail", "80"),
             ("LuminanceSmoothing", "20"),
+            ("LuminanceNoiseReductionDetail", "20"),
             ("VignetteAmount", "-12"),
             ("LensProfileEnable", "1"),
             ("PerspectiveUpright", "1"),
@@ -750,8 +868,6 @@ mod tests {
                 PresetNoteKind::PointColor,
                 PresetNoteKind::Calibration,
                 PresetNoteKind::Clarity,
-                PresetNoteKind::Sharpening,
-                PresetNoteKind::NoiseReduction,
                 PresetNoteKind::Vignette,
                 PresetNoteKind::LensCorrection,
                 PresetNoteKind::LensBlur,
@@ -762,7 +878,10 @@ mod tests {
             ]
         );
         assert_eq!(notes[0].detail.as_deref(), Some("Camera Vivid"));
-        assert_eq!(notes[15].detail.as_deref(), Some("NewSlider, NewSwitch"));
+        assert_eq!(
+            notes[13].detail.as_deref(),
+            Some("LuminanceNoiseReductionDetail, NewSlider, NewSwitch, SharpenDetail")
+        );
     }
 
     #[test]
@@ -784,23 +903,29 @@ mod tests {
             ("Dehaze", "20"),
             ("PostCropVignetteAmount", "-20"),
             ("GrainAmount", "20"),
-            ("EnableDetail", "true"),
+            ("EnableDetail", "false"),
             ("Sharpness", "90"),
+            ("SharpenDetail", "90"),
+            ("LuminanceSmoothing", "20"),
+            ("LuminanceNoiseReductionContrast", "20"),
+            ("EnableTransform", "true"),
+            ("PerspectiveRotate", "2"),
             ("Contrast2012", "10"),
             ("EnablePaintBasedCorrections", "0"),
         ]);
         off.structures.insert("PaintBasedCorrections".into());
         let (adjustments, notes) = json_of(off);
-        assert_eq!((adjustments, kinds(&notes)), (json!({ "contrast": 10.0 }), vec![PresetNoteKind::Sharpening]));
+        assert_eq!((adjustments, kinds(&notes)), (json!({ "contrast": 10.0 }), vec![PresetNoteKind::Transform]));
     }
 
     #[test]
     fn presets_that_do_nothing_or_too_much_are_refused() {
         assert_eq!(reason(settings(&[])), PresetFailureReason::NotAPreset);
-        let sharp = settings(&[("Sharpness", "90")]).mapped().expect_err("nothing usable");
+        assert_eq!(reason(settings(&[("Sharpness", "40")])), PresetFailureReason::NotAPreset);
+        let turned = settings(&[("PerspectiveRotate", "2")]).mapped().expect_err("nothing usable");
         assert_eq!(
-            (sharp.reason, kinds(&sharp.notes)),
-            (PresetFailureReason::NothingUsable, vec![PresetNoteKind::Sharpening])
+            (turned.reason, kinds(&turned.notes)),
+            (PresetFailureReason::NothingUsable, vec![PresetNoteKind::Transform])
         );
         assert_eq!(reason(settings(&[("PresetType", "Look"), ("Vibrance", "5")])), PresetFailureReason::Profile);
         for (name, value) in [
@@ -820,6 +945,14 @@ mod tests {
             ("GrainAmount", "-1"),
             ("GrainSize", "101"),
             ("GrainFrequency", "-1"),
+            ("Sharpness", "-1"),
+            ("Sharpness", "151"),
+            ("SharpenRadius", "0.4"),
+            ("SharpenRadius", "3.1"),
+            ("SharpenEdgeMasking", "101"),
+            ("LuminanceSmoothing", "-1"),
+            ("ColorNoiseReduction", "-1"),
+            ("ColorNoiseReduction", "101"),
         ] {
             assert_eq!(reason(settings(&[(name, value)])), PresetFailureReason::Damaged, "{name} {value}");
         }

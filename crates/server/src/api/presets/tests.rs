@@ -197,7 +197,7 @@ async fn an_archive_is_imported_in_the_language_that_was_asked_for() {
     const NAMES: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
         xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
         xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:PresetType="Normal" crs:Vibrance="+5"
-        crs:Sharpness="60"><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Warm</rdf:li><rdf:li
+        crs:Sharpness="60" crs:SharpenDetail="80"><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Warm</rdf:li><rdf:li
         xml:lang="de-DE">Warmes Licht</rdf:li></rdf:Alt></crs:Name></rdf:Description></rdf:RDF></x:xmpmeta>"#;
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
@@ -218,9 +218,9 @@ async fn an_archive_is_imported_in_the_language_that_was_asked_for() {
     assert_eq!(imported["failed"], json!([{ "file": "Bad.xmp", "reason": "damaged", "notes": [] }]));
     let presets = list(&app, &anna).await;
     let named: Vec<Value> = presets.iter().map(|p| json!([p["group"], p["name"], p["notes"]])).collect();
-    let sharpening = json!([{ "kind": "sharpening" }]);
-    assert_eq!(named, [json!(["Pack", "Swap", []]), json!(["Pack", "Warmes Licht", sharpening])]);
-    assert_eq!(presets[1]["adjustments"], json!({ "vibrance": 5.0 }));
+    let finer = json!([{ "kind": "other", "detail": "SharpenDetail" }]);
+    assert_eq!(named, [json!(["Pack", "Swap", []]), json!(["Pack", "Warmes Licht", finer])]);
+    assert_eq!(presets[1]["adjustments"], json!({ "vibrance": 5.0, "sharpness": { "amount": 18.0 } }));
 }
 
 #[tokio::test]
@@ -311,5 +311,19 @@ async fn a_preset_that_left_something_out_does_it_after_another_import() {
     for (id, adjustments, notes) in state(&ben).await {
         let expected = if id == newer { (now.clone(), json!([])) } else { (before.clone(), bens_before[0].2.clone()) };
         assert_eq!((adjustments, notes), expected);
+    }
+
+    // And this one from when sharpness and noise could not be either.
+    let noted = insert(&anna, "Warm", &["sharpening"], &now).await;
+    let sharp = insert(&anna, "Warm", &["sharpening", "noiseReduction"], &now).await;
+    let annas_before = state(&anna).await;
+    let sharper =
+        PRESET.replace("crs:GrainAmount", r#"crs:Sharpness="95" crs:LuminanceSmoothing="20" crs:GrainAmount"#);
+    assert_eq!(import(&app, &anna, "Warm.xmp", sharper).await.json()["updated"], 1, "of {noted} and {sharp}");
+    let mut whole = now;
+    whole["sharpness"] = json!({ "amount": 50.0 });
+    whole["noise"] = json!(20.0);
+    for (now, before) in state(&anna).await.into_iter().zip(annas_before) {
+        assert_eq!(now, if before.0 == sharp { (before.0, whole.clone(), json!([])) } else { before });
     }
 }

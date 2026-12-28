@@ -258,18 +258,22 @@ fn imported_before(
     group: Option<&str>,
     adjustments: &Adjustments,
 ) -> rusqlite::Result<Option<Uuid>> {
-    // The import may be from before grain was drawn, or from before any of these was.
-    let older = Adjustments { grain: Grain::default(), ..adjustments.clone() };
+    // The import may be from before sharpness and noise were drawn, from before grain was, or from before any of these was.
+    let old = adjustments.without_detail();
+    let older = Adjustments { grain: Grain::default(), ..old.clone() };
     let oldest =
         Adjustments { texture: 0.0, clarity: 0.0, dehaze: 0.0, vignette: Vignette::default(), ..older.clone() };
     let drawn = [
+        (adjustments.sharpness.amount, PresetNoteKind::Sharpening),
+        (adjustments.noise, PresetNoteKind::NoiseReduction),
+        (adjustments.color_noise, PresetNoteKind::NoiseReduction),
         (adjustments.grain.amount, PresetNoteKind::Grain),
         (adjustments.texture, PresetNoteKind::Texture),
         (adjustments.clarity, PresetNoteKind::Clarity),
         (adjustments.dehaze, PresetNoteKind::Dehaze),
         (adjustments.vignette.amount, PresetNoteKind::Vignette),
     ];
-    for (before, drawn_since) in [(older, &drawn[..1]), (oldest, &drawn[..])] {
+    for (before, drawn_since) in [(old, &drawn[..3]), (older, &drawn[..4]), (oldest, &drawn[..])] {
         let missing: Vec<_> =
             drawn_since.iter().filter_map(|(amount, kind)| (*amount != 0.0).then_some(*kind)).collect();
         let is_noted = |preset: &Preset| missing.iter().all(|kind| preset.notes.iter().any(|note| note.kind == *kind));

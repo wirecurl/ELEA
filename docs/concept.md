@@ -876,11 +876,14 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   used as a path; the number of its files and what they unpack to are limited. A number out of its range refuses the
   preset.
 - **From Lightroom** come the basic sliders of the process of 2012 and later, the point curves, the colour ranges, the
-  mix of black and white, split toning, colour grading, relative white balance, texture, clarity, dehaze, and the
-  vignette and the grain of the cropped photo. The parametric curve is approximated by points. Not taken are Adobe's
-  profiles and the tables in them, masks, sharpening, noise reduction, lens corrections, calibration, white balance in
-  kelvin, which needs the raw file, and the sliders before 2012. Each preset lists what it had of those, in the result
-  of the import and later. A file with nothing usable is refused with the reason.
+  mix of black and white, split toning, colour grading, relative white balance, texture, clarity, dehaze,
+  sharpening, noise reduction, and the vignette and the grain of the cropped photo. Of sharpening and the noise in
+  colour only what goes beyond Lightroom's own 40 and 25 is taken: those are for raw data, and Elea starts from the
+  picture of the camera, which has had as much. The parametric curve is approximated by points. Not taken are Adobe's
+  profiles and the tables in them, masks, the detail, contrast and smoothness of sharpening and noise reduction, lens
+  corrections, calibration, white balance in kelvin, which needs the raw file, and the sliders before 2012. Each preset
+  lists what it had of those, in the result of the import and later. A file with nothing usable is refused with the
+  reason.
 - **Importing a file again** adds nothing the user has already. A preset from before Elea drew a setting takes it over
   then, if that is all it lacks.
 - **How close it comes:** the sliders do the same kind of thing with a similar reach, following what Adobe documents

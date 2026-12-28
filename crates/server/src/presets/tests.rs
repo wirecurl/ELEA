@@ -205,10 +205,10 @@ fn templates_of_older_versions_are_read_and_never_run() {
         json_of(&found),
         json!({
             "exposure": 0.5, "contrast": -12.0, "curves": { "master": master },
-            "ranges": { "red": { "hue": 10.0 } },
+            "ranges": { "red": { "hue": 10.0 } }, "sharpness": { "amount": 18.0 },
         })
     );
-    assert_eq!(kinds(&found), [PresetNoteKind::Masks, PresetNoteKind::Sharpening]);
+    assert_eq!(kinds(&found), [PresetNoteKind::Masks]);
 
     let nested = format!("Vibrance = 1, X = {}{}", "{".repeat(100_000), "}".repeat(100_000));
     for (text, reason) in [

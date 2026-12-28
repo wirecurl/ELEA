@@ -21,7 +21,7 @@ mod retouch;
 
 pub use adjustments::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Grain, Look, MAX_AMOUNT,
-    MAX_CURVE_POINTS, MAX_EXPOSURE, MAX_LOOK_NAME, Tone, Vignette,
+    MAX_CURVE_POINTS, MAX_EXPOSURE, MAX_LOOK_NAME, Sharpness, Tone, Vignette,
 };
 pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
