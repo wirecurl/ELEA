@@ -138,6 +138,27 @@ private slots:
         QVERIFY(form.complete());
     }
 
+    void listsWithAnOrWhereOneIsEnough_data()
+    {
+        QTest::addColumn<QString>("list");
+        QTest::addColumn<QString>("summary");
+        for (const char *list : {"places", "cameras", "contributors", "albums"})
+            QTest::newRow(list) << QString::fromLatin1(list) << u"Unknown or Unknown or Unknown"_s;
+        // None of these may be on a photo.
+        for (const char *list : {"withoutPeople", "withoutPlaces"})
+            QTest::newRow(list) << QString::fromLatin1(list) << u"Unknown, Unknown, and Unknown"_s;
+    }
+
+    void listsWithAnOrWhereOneIsEnough()
+    {
+        QFETCH(const QString, list);
+        QFETCH(const QString, summary);
+        SmartAlbumForm form;
+        start(form);
+        form.choose(list, {u"1"_s, u"2"_s, u"3"_s});
+        QCOMPARE(form.summaries()[list].toString(), summary);
+    }
+
     void whatItCannotReadIsNoneOfItsOwn()
     {
         SmartAlbumForm form;

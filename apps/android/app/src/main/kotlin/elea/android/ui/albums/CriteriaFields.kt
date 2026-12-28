@@ -99,7 +99,7 @@ internal fun ColumnScope.CriteriaFields(
             everyone,
             rule.people,
             labels,
-            anyCounts = rule.peopleMatch == PeopleMatch.ANY,
+            allCount = rule.peopleMatch == PeopleMatch.ALL,
         ) { model.rule = rule.copy(people = it) }
         PlacesRow(Criterion.PLACES, unreadable, places, rule.places, labels) {
             model.rule = rule.copy(places = it)
@@ -433,7 +433,7 @@ private fun PeopleRow(
     people: List<PersonSummary>,
     chosen: List<String>,
     labels: Labels,
-    anyCounts: Boolean = false,
+    allCount: Boolean = true,
     onChoose: (List<String>) -> Unit,
 ) {
     val isWithout = criterion == Criterion.WITHOUT_PEOPLE
@@ -457,7 +457,7 @@ private fun PeopleRow(
         labels,
         about = stringResource(R.string.smart_choose_people_text),
         leading = { id -> FaceImage(people.firstOrNull { it.person.id == id }?.face, Modifier.size(44.dp)) },
-        anyCounts = anyCounts,
+        allCount = allCount,
         onChoose = onChoose,
     )
 }
@@ -485,6 +485,7 @@ private fun PlacesRow(
         chosen,
         labels,
         matches = { choice, text -> byId[choice.value]?.isCalled(text) ?: choice.isLabelled(text) },
+        allCount = isWithout,
         onChoose = onChoose,
     )
 }
@@ -540,7 +541,7 @@ internal fun KeywordsRow(
         labels,
         about = stringResource(R.string.keywords_choose_text),
         most = most,
-        anyCounts = match == KeywordsMatch.ANY,
+        allCount = match == KeywordsMatch.ALL,
         onChoose = onChoose,
     )
 }
@@ -604,7 +605,7 @@ private fun AlbumsRow(
     )
 }
 
-/** Tells what is [chosen] of a criterion, any one of it if that [anyCounts], or [any], and asks for others on a tap. */
+/** Tells what is [chosen] of a criterion, all of it if [allCount], or [any], and asks for others on a tap. */
 @Composable
 private fun <T : Any> ChoicesRow(
     criterion: Criterion,
@@ -621,7 +622,7 @@ private fun <T : Any> ChoicesRow(
     most: Int = AlbumRule.MAX_ENTRIES,
     matches: (Choice<T>, String) -> Boolean = Choice<T>::isLabelled,
     leading: (@Composable (T) -> Unit)? = null,
-    anyCounts: Boolean = false,
+    allCount: Boolean = false,
     onChoose: (List<T>) -> Unit,
 ) {
     if (criterion in unreadable) return GroupRow(title, summary = stringResource(R.string.smart_unreadable))
@@ -635,7 +636,7 @@ private fun <T : Any> ChoicesRow(
         }
     val names = chosen.map { value -> all.first { it.value == value }.label }
     val focus = LocalFocusManager.current
-    val summary = if (anyCounts) labels.choice(names) else labels.list(names)
+    val summary = if (allCount) labels.list(names) else labels.choice(names)
     GroupRow(title, summary = if (names.isEmpty()) any else summary) {
         // Or the keyboard is back once the sheet has gone.
         focus.clearFocus()
