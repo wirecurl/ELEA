@@ -10,6 +10,7 @@ import {
 } from 'react'
 
 import { Spinner } from '@/components/ui/spinner'
+import type { UneditedFile } from '@/components/viewer/resource'
 import { Resolution } from '@/components/zoom/resolution'
 import { ZoomControls } from '@/components/zoom/zoom-controls'
 import { useSize } from '@/hooks/use-size'
@@ -81,8 +82,8 @@ export function EditorCanvas({
 }: {
   ref: Ref<CanvasKeys>
   assetId: string
-  /** The photo at its full size, when the browser decodes it. */
-  file: string | undefined
+  /** The photo at its full size. */
+  file: UneditedFile | undefined
   draft: Draft | undefined
   size: Size | undefined
   cropping: boolean

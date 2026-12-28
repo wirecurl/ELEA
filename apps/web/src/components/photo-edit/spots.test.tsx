@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PhotoEdit, RetouchSpot } from '@/lib/api/schema.gen'
@@ -84,11 +86,17 @@ describe('the spots of an enlarged photo', () => {
     })
   })
 
+  const FILE = { mimeType: 'image/jpeg', url: '/file', jpeg: '/jpeg' }
+  const queryClient = new QueryClient()
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  )
+
   const closeUp = (retouch: RetouchSpot[]) =>
     renderHook(
       ({ sight, spots }) =>
-        useCloseUp('/file', sight, view, draftOf({ ...UNEDITED, retouch: spots }, SIZE), SIZE, PREVIEW),
-      { initialProps: { sight: sightAt(0), spots: retouch } },
+        useCloseUp(FILE, sight, view, draftOf({ ...UNEDITED, retouch: spots }, SIZE), SIZE, PREVIEW),
+      { initialProps: { sight: sightAt(0), spots: retouch }, wrapper },
     )
 
   it('are in the piece before that shows, and the last one stays meanwhile', async () => {

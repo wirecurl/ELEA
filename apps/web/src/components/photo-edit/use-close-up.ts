@@ -1,12 +1,17 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
+import type { UneditedFile } from '@/components/viewer/resource'
 import type { Load } from '@/components/zoom/resolution'
 import type { CropArea, RetouchSpot } from '@/lib/api/schema.gen'
 import { type Cut, cutFor, grown, serves, type Sight } from '@/lib/close-up'
 import type { Piece } from '@/lib/color/painter'
+import { readsHeic } from '@/lib/heic'
+import { useMadePicture } from '@/lib/made-picture'
 import type { Draft, Rect, Size } from '@/lib/photo-edit'
 import { COLOURS, drawSpots, type Ground } from '@/lib/retouch/retouched'
 import { NO_SPOTS } from '@/lib/retouch/spots'
+import { DECODED } from '@/lib/zoom'
 
 import { useFollowing } from './use-following'
 
@@ -14,6 +19,7 @@ import { useFollowing } from './use-following'
 const REST_MS = 120
 /** How much the shape of a file may differ from that of the photo by rounding. */
 const CROOKED = 0.02
+const HEIC = new Set(['image/heic', 'image/heif'])
 
 /** What an editor shows of a photo beyond its preview. */
 export interface CloseUp {
@@ -26,7 +32,7 @@ export interface CloseUp {
 
 /** The pixels of the photo in `file` that `sight` shows of what `crop` leaves, once that rests; without one, none. */
 export function useCloseUp(
-  file: string | undefined,
+  file: UneditedFile | undefined,
   sight: Sight | undefined,
   crop: Rect | undefined,
   draft: Draft | undefined,
@@ -35,7 +41,9 @@ export function useCloseUp(
 ): CloseUp {
   const held = useRested(sight, crop)
   const cut = held && draft && size && preview && cutFor(held, draft, size, preview)
-  const full = useFullSize(file, cut !== undefined)
+  const { url, failed } = useReadable(file, cut !== undefined)
+  const loaded = useFullSize(url)
+  const full = failed ? 'failed' : loaded
   const image = full !== 'failed' && size && full && isAlike(full, size) ? full : undefined
   const wanted = cut && JSON.stringify(cut)
   const { piece, state } = usePiece(image, wanted, draft?.retouch ?? NO_SPOTS)
@@ -114,12 +122,32 @@ function useRested(sight: Sight | undefined, crop: Rect | undefined): Sight | un
   return held
 }
 
-/** The photo in `file`, from when it is `needed` on; what failed is tried again when that is so another time. */
-function useFullSize(file: string | undefined, needed: boolean): HTMLImageElement | 'failed' | undefined {
+/**
+ * What the browser reads of a photo, from when it is `needed` on: its file, or the JPEG of the server once that is made.
+ * The server makes one only for those who come close.
+ */
+function useReadable(file: UneditedFile | undefined, needed: boolean): { url?: string; failed?: boolean } {
+  const isDecoded = file !== undefined && DECODED.has(file.mimeType)
+  const isHeic = file !== undefined && HEIC.has(file.mimeType)
+  const heic = useQuery({
+    queryKey: ['reads-heic'],
+    queryFn: readsHeic,
+    enabled: needed && isHeic,
+    staleTime: Infinity,
+  })
+  const reads = isDecoded || (isHeic && heic.data)
+  const jpeg = needed && file && reads === false ? file.jpeg : undefined
+  const made = useMadePicture(jpeg)
+  if (needed && file && reads) return { url: file.url }
+  return { url: made.isSuccess ? jpeg : undefined, failed: made.isError && !made.isFetching }
+}
+
+/** The photo at `url`, once there is one; what failed is tried again when that is so another time. */
+function useFullSize(url: string | undefined): HTMLImageElement | 'failed' | undefined {
   const [full, setFull] = useState<HTMLImageElement | 'failed'>()
   const isThere = full !== undefined && full !== 'failed'
   useEffect(() => {
-    if (!file || !needed || isThere) return
+    if (!url || isThere) return
     const image = new Image()
     let ends = false
     const end = (result: HTMLImageElement | 'failed') => {
@@ -127,7 +155,7 @@ function useFullSize(file: string | undefined, needed: boolean): HTMLImageElemen
       ends = true
       setFull(result)
     }
-    image.src = file
+    image.src = url
     // Some browsers do not decode a very large one ahead, but show it.
     image.decode().then(
       () => end(image),
@@ -137,7 +165,7 @@ function useFullSize(file: string | undefined, needed: boolean): HTMLImageElemen
       if (!ends) image.src = ''
       ends = true
     }
-  }, [file, needed, isThere])
+  }, [url, isThere])
   return full
 }
 

@@ -596,6 +596,9 @@ export const uneditedThumbnailUrl = (id: string) => `${assetPath(id)}/thumbnail?
 export const uneditedPreviewUrl = (id: string, version?: string) =>
   `${assetPath(id)}/preview?unedited=true${version ? `&v=${encodeURIComponent(version)}` : ''}`
 
+/** The photo without its edit as a JPEG in full size, for a browser that cannot read its file; made when first asked for. */
+export const uneditedUrl = (id: string, version: string) => `${assetPath(id)}/unedited?v=${encodeURIComponent(version)}`
+
 export const originalUrl = (id: string, resourceId: string) =>
   `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/original`
 

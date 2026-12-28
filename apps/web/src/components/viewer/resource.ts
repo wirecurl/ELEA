@@ -1,6 +1,6 @@
 import { DownloadIcon } from 'lucide-react'
 
-import { originalUrl, resourcePreviewUrl, uneditedPreviewUrl } from '@/lib/api/endpoints'
+import { originalUrl, resourcePreviewUrl, uneditedPreviewUrl, uneditedUrl } from '@/lib/api/endpoints'
 import type { Asset, AssetResource, ResourceRole } from '@/lib/api/schema.gen'
 import type { MenuEntry } from '@/lib/entries'
 import { DECODED } from '@/lib/zoom'
@@ -71,8 +71,20 @@ export function zoomOriginal(asset: Asset): FullSize | undefined {
   return fullSize(asset, shownResource(asset), asset.width, asset.height)
 }
 
-/** The same of the file an edit made here starts from. */
-export const uneditedFile = (asset: Asset): string | undefined => fullSize(asset, shownResource(asset))?.url
+/** The photo an edit made here starts from, in full size. */
+export interface UneditedFile {
+  mimeType: string
+  /** The file itself. */
+  url: string
+  /** A JPEG of it, which the server makes for browsers that cannot read the file. */
+  jpeg: string
+}
+
+export function uneditedFile(asset: Asset): UneditedFile | undefined {
+  const file = shownResource(asset)
+  if (asset.kind !== 'image' || !file?.mimeType) return undefined
+  return { mimeType: file.mimeType, url: originalUrl(asset.id, file.id), jpeg: uneditedUrl(asset.id, file.id) }
+}
 
 const byArrival = (a: AssetResource, b: AssetResource) => (a.id < b.id ? -1 : 1)
 

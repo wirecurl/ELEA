@@ -2,11 +2,15 @@ import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-l
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
+import { readsHeic } from '@/lib/heic'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
+import { apiError, empty } from '@/test/api'
 import { renderApp } from '@/test/app'
 import { api, edited, editorEnvironment, openEditor, photo, pressed, type User } from '@/test/photo-editor'
 import { detail } from '@/test/timeline'
+
+vi.mock('@/lib/heic')
 
 editorEnvironment()
 // Nothing glides, so each change is there at once.
@@ -191,7 +195,7 @@ describe('an enlarged photo in the editor', () => {
   function loading() {
     const decoded = { url: '', done: () => {}, fail: () => {} }
     vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(function (this: HTMLImageElement) {
-      if (!this.src.includes('original')) return Promise.reject(new Error('not decoded'))
+      if (!/original$|unedited\?v=/.test(this.src)) return Promise.reject(new Error('not decoded'))
       decoded.url = this.src
       return new Promise((resolve, reject) => Object.assign(decoded, { done: resolve, fail: reject }))
     })
@@ -215,13 +219,51 @@ describe('an enlarged photo in the editor', () => {
     await waitFor(() => expect(states()).toContain(m.zoom_full_failed()))
   })
 
-  it('says so when the browser does not decode the file', async () => {
+  /** Whether the browser reads HEIC photos. */
+  const heicIs = (read: boolean) =>
+    vi.mocked(readsHeic).mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 0, read)))
+  const ofType = (mimeType: string) => ({ resources: detail(photo).resources.map((file) => ({ ...file, mimeType })) })
+  const UNEDITED_PATH = 'GET /api/assets/a/unedited?v=a-r'
+
+  it.each([
+    ['image/heic', false],
+    ['image/x-canon-cr3', true],
+  ])('has the server make a JPEG of what the browser cannot read, such as %s', async (mimeType, heic) => {
     const decoded = loading()
-    api(null, {}, { resources: detail(photo).resources.map((file) => ({ ...file, mimeType: 'image/heic' })) })
+    heicIs(heic)
+    let made = false
+    const calls = api(null, { [UNEDITED_PATH]: () => (made ? empty() : apiError(404, 'not_ready')) }, ofType(mimeType))
+    const { user } = renderApp('/photos/a')
+    const editor = await openAt(user)
+    const asked = () => calls.filter(({ path }) => path.includes('/unedited')).length
+    expect(asked()).toBe(0)
+    zoomIn(editor)
+    await waitFor(() => expect(asked()).toBe(1))
+    expect(states()).toContain(m.zoom_full_loading())
+    expect(decoded.url).toBe('')
+    made = true
+    await waitFor(() => expect(decoded.url).toContain('/api/assets/a/unedited?v=a-r'), { timeout: 3000 })
+  })
+
+  it('says when the server cannot make one', async () => {
+    const decoded = loading()
+    heicIs(false)
+    api(null, { [UNEDITED_PATH]: () => apiError(404, 'rendition_unavailable') }, ofType('image/heic'))
     const { user } = renderApp('/photos/a')
     const editor = await openAt(user)
     zoomIn(editor)
-    await waitFor(() => expect(states()).toContain(m.zoom_full_unsupported()))
+    await waitFor(() => expect(states()).toContain(m.zoom_full_failed()))
     expect(decoded.url).toBe('')
+  })
+
+  it('takes the file itself where the browser reads HEIC', async () => {
+    const decoded = loading()
+    heicIs(true)
+    const calls = api(null, {}, ofType('image/heic'))
+    const { user } = renderApp('/photos/a')
+    const editor = await openAt(user)
+    zoomIn(editor)
+    await waitFor(() => expect(decoded.url).toContain('/api/assets/a/resources/a-r/original'))
+    expect(calls.filter(({ path }) => path.includes('/unedited'))).toEqual([])
   })
 })
