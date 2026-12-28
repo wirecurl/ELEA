@@ -38,7 +38,8 @@ internal suspend fun Source.Ready.retouch(
     spots: Flow<List<RetouchSpot>>,
     closely: suspend (CloseUp, List<RetouchSpot>, RetouchedCloseUp?) -> RetouchedCloseUp?,
 ) {
-    var drawn = retouched
+    // One of another preview has other colours.
+    var drawn = retouched.takeIf { it.unretouched === negative } ?: negative
     var close: RetouchedCloseUp? = null
     // One after the other: while a source is dragged there are new ones all the time, and each has to be seen.
     combine(spots, snapshotFlow { negative.closeUp }, ::Pair).conflate().collect { (spots, closeUp) ->
@@ -64,7 +65,7 @@ private fun Negative.with(
     // The last one may still be shown.
     val picture = last.own.copy(Bitmap.Config.ARGB_8888, true)
     retouching.use { it.drawOn(picture, own, whole) { null } }
-    return Negative(picture.forScreen(), spots, picture)
+    return Negative(picture.forScreen(), spots, picture, unretouched = this)
 }
 
 /** Draws [spots] on this picture of a whole photo, which can be changed and is in the memory of the app. */

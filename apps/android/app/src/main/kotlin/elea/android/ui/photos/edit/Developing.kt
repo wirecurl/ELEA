@@ -24,14 +24,14 @@ import kotlin.math.min
 internal const val STRIP = 256
 
 internal val SRGB: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
-private val DISPLAY_P3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+internal val DISPLAY_P3: ColorSpace = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
 
 /** What the numbers of this space mean. Both are made of red, green and blue. */
 internal val Space.rgb: ColorSpace.Rgb
     get() = (if (this == Space.DISPLAY_P3) DISPLAY_P3 else SRGB) as ColorSpace.Rgb
 
 /** The space in which light and colour are drawn, which for a wide one is Display P3 as on the server. */
-internal fun ColorSpace?.toDraw(): ColorSpace = if (this?.isWideGamut == true) DISPLAY_P3 else SRGB
+internal fun ColorSpace?.toDraw(): ColorSpace = if (this != null && isWide) DISPLAY_P3 else SRGB
 
 /** Of a picture decoded into the space that [toDraw] says. */
 internal val Bitmap.space: Space get() = if (colorSpace == DISPLAY_P3) Space.DISPLAY_P3 else Space.SRGB

@@ -151,6 +151,9 @@ public interface EditPainter {
     /** Whether it knows the look in this [AssetEdit.colour]. Otherwise it draws photos without any of their light. */
     public fun knows(colour: String): Boolean
 
+    /** Whether a [file] of the phone has colours that a preview in sRGB lacks. */
+    public suspend fun isWide(file: PhoneFile): Boolean
+
     /** The photo in [file] with [spots] after [edit], as a JPEG that fits [side] pixels; null when that cannot be drawn. */
     public suspend fun draw(
         file: File,

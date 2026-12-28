@@ -125,6 +125,8 @@ internal class Negative(
     own: Bitmap? = null,
     /** What this is with its noise and sharpness; null for itself. */
     val unrefined: Negative? = null,
+    /** What this is with its spots; null for itself. */
+    val unretouched: Negative? = null,
 ) : Shown {
     /** The preview in the memory of the app, where a canvas there needs it. */
     val own: Bitmap by lazy { own ?: preview.drawable() }

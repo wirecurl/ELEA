@@ -48,6 +48,8 @@ internal class BitmapPainter(
 
     override fun knows(colour: String): Boolean = Development.knows(Colour.of(colour).adjustments)
 
+    override suspend fun isWide(file: PhoneFile): Boolean = PhoneImages.isWide(resolver, file) == true
+
     override suspend fun draw(
         file: File,
         spots: List<RetouchSpot>,

@@ -247,7 +247,8 @@ internal class CloseUp(
 
 /**
  * Draws the spots of the edit on the [photo] and makes that sharper and quieter, and reads what the stage shows of it in
- * more pixels than its preview has, which it lets go of afterwards. The [magnifier] gets what it shows.
+ * more pixels than its preview has, which it lets go of afterwards. The [magnifier] gets what it shows. While a control
+ * [isHeld], the preview stays the same.
  */
 @Composable
 internal fun FollowPhoto(
@@ -257,6 +258,7 @@ internal fun FollowPhoto(
     state: EditorState,
     zoom: StageZoom,
     magnifier: Magnifier? = null,
+    isHeld: () -> Boolean = { state.isMoving },
 ) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -264,13 +266,14 @@ internal fun FollowPhoto(
     DisposableEffect(context, photo) {
         val callbacks =
             OnLittleMemory {
-                negative.closeUp = null
+                photo.negative.closeUp = null
                 photo.refined?.closeUp = null
             }
         context.registerComponentCallbacks(callbacks)
         onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
-    LaunchedEffect(asset.key, photo, state, zoom, magnifier, lifecycle) {
+    LaunchedEffect(context, library, asset.key, photo, state) { photo.widen(context, library, asset, isHeld) }
+    LaunchedEffect(asset.key, photo, negative, state, zoom, magnifier, lifecycle) {
         // Back from other apps, it is read again if the system wanted the memory meanwhile.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             CloseUpFile(context, library, asset, negative.preview).use { file ->

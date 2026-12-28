@@ -83,13 +83,24 @@ internal class MediaCache(
         content: BufferedSource,
     ): File = write(file(FULL, id, version = 0), content)
 
+    /**
+     * The preview of the file with this [id] in the colours that edits are drawn from, if it is there. It never changes,
+     * and is empty when the other preview has all of them.
+     */
+    fun findWide(id: String): File? = touched(file(WIDE, id, version = 0))
+
+    fun writeWide(
+        id: String,
+        content: BufferedSource,
+    ): File = write(file(WIDE, id, version = 0), content)
+
     /** Deletes the pictures [of] all but what [stays], and what an earlier process began to write. */
     fun keep(
         of: Pictured,
         stays: (String) -> Boolean,
     ) = when (of) {
         Pictured.FACES -> keep(FACES, stays)
-        Pictured.OWN -> (Rendition.entries.map { it.path } + FULL).forEach { keep(it, stays) }
+        Pictured.OWN -> (Rendition.entries.map { it.path } + FULL + WIDE).forEach { keep(it, stays) }
         Pictured.SHARED -> keep(SHARED, stays)
     }
 
@@ -222,6 +233,7 @@ internal class MediaCache(
         const val FACES = "faces"
         const val SHARED = "shared"
         const val FULL = "full"
+        const val WIDE = "wide"
         const val PARTIAL = "partial"
         const val LIMIT = 1L shl 30
         val TOUCH_AFTER = TimeUnit.DAYS.toMillis(1)

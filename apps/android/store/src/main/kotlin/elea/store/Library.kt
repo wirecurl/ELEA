@@ -45,11 +45,13 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import okhttp3.Call
 import okhttp3.Request
+import okhttp3.Response
 import okio.Buffer
 import okio.BufferedSource
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.HttpURLConnection
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -496,6 +498,34 @@ public class Library private constructor(
             }
         }
 
+    /**
+     * The preview of the photo with this [key] without its edit in the colours the server draws edits from, waited for as
+     * [fullSize] is; null when [unedited] has all of them, and from a server that knows of no other.
+     */
+    public suspend fun wide(
+        key: Long,
+        fetch: Boolean = true,
+    ): File? =
+        withContext(Dispatchers.IO) {
+            val (path, file) = database.look { wantedInFull(it, key) } ?: return@withContext null
+            val found = media.findWide(file) ?: if (fetch) fetchOnceMade(file) { fetchWide(path, file) } else null
+            found?.takeIf { it.length() > 0 }
+        }
+
+    private suspend fun fetchWide(
+        path: String,
+        file: String,
+    ): File {
+        val request = Request.Builder().url(api.url("$path/preview", mapOf("v" to file))).build()
+        return api.exchange(request) { response ->
+            media
+                .writeWide(
+                    file,
+                    if (response.code == HttpURLConnection.HTTP_NO_CONTENT) Buffer() else response.picture(),
+                )
+        }
+    }
+
     private suspend fun fetchOnceMade(wanted: WantedFile): File? =
         fetchOnceMade(wanted.id) {
             download(requestOf(wanted)) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
@@ -552,12 +582,19 @@ public class Library private constructor(
         val table = redrawn.table?.let { sha256 -> database.look { readTable(it, sha256) } }
         val longest = database.look { readAsset(it, key) }?.file?.run { maxOf(width ?: 0, height ?: 0) } ?: 0
         val light = redrawn.light?.let { EditLight(it, table, redrawn.masks, longest) }
+
+        suspend fun paint(file: File?) = file?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
+
+        suspend fun paintOwn() = own?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
+
+        // The server draws light and colour from all colours there are, and so does the editor that was just open.
+        val takesWide = light != null && redrawn.isOfFile
         val picture =
-            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
-                ?: own?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
-                ?: obtain(sources.firstOrNull(), fetch)?.let {
-                    painter.draw(it, redrawn.spots, redrawn.edit, light, side)
-                }
+            (if (takesWide) paint(wide(key, fetch = false)) else null)
+                ?: (if (takesWide && own != null && painter.isWide(own)) paintOwn() else null)
+                ?: paint(sources.firstNotNullOfOrNull(::kept))
+                ?: paintOwn()
+                ?: paint(obtain(sources.firstOrNull(), fetch))
                 ?: return null
         return try {
             val file = media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
@@ -618,12 +655,13 @@ public class Library private constructor(
     private suspend fun download(
         request: Request,
         write: (BufferedSource) -> File,
-    ): File =
-        api.exchange(request) { response ->
-            // What a hotel's sign-in page answers must not be kept as the photo.
-            if (response.body.contentType()?.type != "image") throw ApiException.Unexpected(response.code)
-            write(response.body.source())
-        }
+    ): File = api.exchange(request) { response -> write(response.picture()) }
+
+    private fun Response.picture(): BufferedSource {
+        // What a hotel's sign-in page answers must not be kept as the photo.
+        if (body.contentType()?.type != "image") throw ApiException.Unexpected(code)
+        return body.source()
+    }
 
     /** What [ask] gets for something the user opened; null when the server says there is no such thing. */
     private suspend fun <T : Any> unlessMissing(ask: suspend () -> T?): T? =

@@ -24,6 +24,8 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 
+private const val LIT = """{"adjustments":{"exposure":0.5}}"""
+
 /** The pictures of edited photos: the server's, and those the phone draws until there is one. */
 class PicturesTest {
     @get:Rule
@@ -43,6 +45,10 @@ class PicturesTest {
     /** What the server says instead of giving a picture. */
     @Volatile
     private var refuses: String? = null
+
+    /** Whether the server knows of no colours beyond sRGB in the photo. */
+    @Volatile
+    private var isNarrow = false
 
     /** Whether the server can be reached, but for the first sync. */
     @Volatile
@@ -72,6 +78,9 @@ class PicturesTest {
                             if (making > 0) {
                                 making -= 1
                                 return refusal("not_ready")
+                            }
+                            if (isNarrow && path.endsWith("/unedited/preview")) {
+                                return MockResponse.Builder().code(204).build()
                             }
                             MockResponse
                                 .Builder()
@@ -278,6 +287,66 @@ class PicturesTest {
             assertNull(library.fullSize(key))
         }
     }
+
+    @Test
+    fun `an editor gets the preview in all colours once the server has made it, and it stays`() {
+        making = 2
+        test { library, key ->
+            val file = checkNotNull(library.asset(key).first()).file.id
+            assertNull("only what is there", library.wide(key, fetch = false))
+            assertEquals("preview?v=$file", library.wide(key).text())
+            online = false
+            assertEquals("preview?v=$file", library.wide(key).text())
+            assertEquals("once it was made", 3, asked.size)
+            assertNull("no such photo", library.wide(4711))
+            assertNull("the other one is another", library.unedited(key, Rendition.PREVIEW, fetch = false))
+        }
+    }
+
+    @Test
+    fun `a photo in sRGB has no other preview, which is asked once`() {
+        isNarrow = true
+        test { library, key ->
+            assertNull(library.wide(key))
+            assertNull(library.wide(key))
+            assertEquals(1, asked.size)
+            library.edit(EditChange.Set(PhotoEdit(), LIT), longArrayOf(key))
+            assertEquals(
+                "preview?unedited=true by 0 within 1.0 at 2048 in {\"exposure\":0.5} for 400 pixels",
+                library.image(key, Rendition.PREVIEW).text(),
+            )
+        }
+    }
+
+    @Test
+    fun `an older server and one out of reach have no other preview`() {
+        test { library, key ->
+            refuses = "not_found"
+            assertNull(library.wide(key))
+            assertEquals("nor is it asked again and again", 1, asked.size)
+            refuses = null
+            online = false
+            assertThrows(ApiException::class.java) { runBlocking { library.wide(key) } }
+        }
+    }
+
+    @Test
+    fun `light is drawn from all colours that are there, and all else from the other preview`() =
+        test { library, key ->
+            val file = checkNotNull(library.asset(key).first()).file.id
+            library.wide(key)
+            library.unedited(key, Rendition.PREVIEW)
+            online = false
+            library.edit(EditChange.Set(PhotoEdit(), LIT), longArrayOf(key))
+            for ((rendition, side) in listOf(Rendition.THUMBNAIL to 512, Rendition.PREVIEW to 2048)) {
+                assertEquals(
+                    "preview?v=$file by 0 within 1.0 at $side in {\"exposure\":0.5} for 400 pixels",
+                    library.image(key, rendition).text(),
+                )
+            }
+            library.edit(EditChange.Set(PhotoEdit(quarterTurns = 1), "{}"), longArrayOf(key))
+            assertEquals("preview?unedited=true by 1 within 1.0 at 2048", library.image(key, Rendition.PREVIEW).text())
+        }
 
     @Test
     fun `looks are fitted by the thumbnail of the untouched photo, for which nobody waits`() {

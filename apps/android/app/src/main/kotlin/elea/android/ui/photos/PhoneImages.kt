@@ -3,11 +3,14 @@ package elea.android.ui.photos
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.util.Size
+import elea.android.ui.photos.edit.DISPLAY_P3
+import elea.android.ui.photos.edit.isWide
 import elea.media.MediaKind
 import elea.media.MediaStoreIndex
 import elea.store.Phone
@@ -45,12 +48,24 @@ internal class PhoneImages(
         return if (file.kind == MediaKind.VIDEO) thumbnail(file, VIDEO_PIXELS) else photo(file, bytes)
     }
 
+    /**
+     * The photo without its edit in at most [bytes], in Display P3 if it is [wide][isWide], as only such pixels are
+     * edited with all their colours; null without a file or if it cannot be read.
+     */
+    suspend fun toEdit(
+        key: Long,
+        bytes: Int,
+    ): Bitmap? = unedited(key, bytes, if (isWide(key) == true) DISPLAY_P3 else null)
+
     /** The photo without its edit in at most [bytes] and in [space], if any; null without a file or if it cannot be read. */
     suspend fun unedited(
         key: Long,
         bytes: Int,
         space: ColorSpace? = null,
     ): Bitmap? = phone.unedited(key)?.let { photo(it, bytes, space) }
+
+    /** Whether the photo without its edit has colours beyond sRGB; null without a file or if it cannot be read. */
+    suspend fun isWide(key: Long): Boolean? = phone.unedited(key)?.let { isWide(resolver, it) }
 
     /** The file of the photo without its edit; null without one or if it cannot be read. */
     suspend fun uneditedFile(key: Long): ParcelFileDescriptor? =
@@ -102,6 +117,22 @@ internal class PhoneImages(
             resolver: ContentResolver,
             file: PhoneFile,
         ): ImageDecoder.Source = ImageDecoder.createSource(resolver, uri(file))
+
+        /** Whether a photo has colours beyond sRGB, by the head of its [file]; null if that cannot be read. */
+        suspend fun isWide(
+            resolver: ContentResolver,
+            file: PhoneFile,
+        ): Boolean? {
+            val type = file.mimeType
+            if (type != null && !ImageDecoder.isMimeTypeSupported(type)) return null
+            val head = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            return withContext(decoding) {
+                unlessUnreadable {
+                    resolver.openInputStream(uri(file))?.use { BitmapFactory.decodeStream(it, null, head) }
+                    head.outColorSpace?.isWide
+                }
+            }
+        }
     }
 }
 

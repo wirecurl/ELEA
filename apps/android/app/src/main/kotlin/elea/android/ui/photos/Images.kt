@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
+import elea.android.ui.photos.edit.DISPLAY_P3
+import elea.android.ui.photos.edit.unlessRefused
 import elea.core.ApiException
 import elea.store.Library
 import elea.store.Rendition
@@ -97,9 +99,25 @@ internal suspend fun uneditedOf(
     phone: PhoneImages,
     key: Long,
 ): Bitmap? =
-    library.unedited(key, Rendition.PREVIEW, fetch = false)?.let { decode(it, WHOLE) }
-        ?: phone.unedited(key, PREVIEW_BYTES)
+    library.wide(key, fetch = false)?.let { decode(it, WHOLE, DISPLAY_P3) }
+        ?: library.unedited(key, Rendition.PREVIEW, fetch = false)?.let { decode(it, WHOLE) }
+        ?: phone.toEdit(key, PREVIEW_BYTES)
         ?: library.unedited(key, Rendition.PREVIEW)?.let { decode(it, WHOLE) }
+
+/**
+ * The same in all the colours that the server draws an edit from; null for a photo without any beyond sRGB, and while the
+ * server would have to be asked and does not answer.
+ */
+internal suspend fun wideOf(
+    library: Library,
+    phone: PhoneImages,
+    key: Long,
+): Bitmap? =
+    when (phone.isWide(key)) {
+        true -> phone.toEdit(key, PREVIEW_BYTES)
+        false -> null
+        null -> unlessRefused { library.wide(key) }?.let { decode(it, WHOLE, DISPLAY_P3) }
+    }
 
 /** The preview of the photo as it was taken, as [previewOf] has that of what it shows; null when it shows as that. */
 internal suspend fun originalOf(
@@ -111,14 +129,15 @@ internal suspend fun originalOf(
         ?: phone.original(key, PREVIEW_BYTES)
         ?: library.original(key, Rendition.PREVIEW)?.let { decode(it, WHOLE) }
 
-/** Reads an image at least [pixels] wide and high, or in full if it is smaller; null if it cannot be read. */
+/** Reads an image at least [pixels] wide and high, or in full if it is smaller, into [space], if any; null if it cannot. */
 internal suspend fun decode(
     file: File,
     pixels: Int,
+    space: ColorSpace? = null,
 ): Bitmap? =
     withContext(decoding) {
         try {
-            decode(ImageDecoder.createSource(file), pixels)
+            decode(ImageDecoder.createSource(file), pixels, space)
         } catch (_: IOException) {
             // A damaged file would be damaged the next time as well.
             file.delete()
@@ -142,8 +161,10 @@ internal suspend fun decode(
 internal fun decode(
     source: ImageDecoder.Source,
     pixels: Int,
+    space: ColorSpace? = null,
 ): Bitmap =
     ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        space?.let(decoder::setTargetColorSpace)
         val sample = (minOf(info.size.width, info.size.height) / pixels).coerceAtLeast(1)
         decoder.setTargetSampleSize(sample)
         if (pixels < HARDWARE_FROM) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE

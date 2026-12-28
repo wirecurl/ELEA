@@ -194,7 +194,9 @@ internal fun PhotoEditor(
                         presets,
                         labels,
                     )
-                FollowPhoto(asset, library, photo, state, zoom, magnifier)
+                FollowPhoto(asset, library, photo, state, zoom, magnifier) {
+                    state.isMoving || masks.isSizing || spots.isSizing
+                }
                 Editor(
                     desk,
                     zoom,
@@ -276,11 +278,12 @@ internal sealed interface Source {
     data object Missing : Source
 
     class Ready(
+        /** By what the photo is looked at; what shows is the [negative]. */
         val image: Bitmap,
         val size: PhotoSize,
     ) : Source {
-        /** As its file is. */
-        val negative = Negative(image)
+        /** As its file is, at first as [image] has it. */
+        var negative by mutableStateOf(Negative(image))
 
         /** With the spots of the edit, as soon as they are drawn. */
         var retouched: Negative by mutableStateOf(negative)

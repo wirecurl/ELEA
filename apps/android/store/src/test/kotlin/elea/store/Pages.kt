@@ -141,6 +141,8 @@ internal fun resource(
 
 /** Writes down what it was to draw instead of drawing it. */
 internal object WritingPainter : EditPainter {
+    override suspend fun isWide(file: PhoneFile) = file.name.startsWith("wide")
+
     override fun knows(colour: String) = "later" !in colour
 
     override suspend fun draw(
