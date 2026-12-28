@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -907,6 +908,47 @@ class LibraryTest {
             assertEquals(List(3) { "{} [] []" }, said(sent(0)))
             assertEquals(List(3) { "{} [] []" }, said(sent(1)))
             assertEquals("known by now", 5, infos.size)
+        }
+
+    @Test
+    fun `an edit with sharpness and noise is sent with them to a server that refuses it, and stays as it was`() =
+        test { library ->
+            val fine =
+                """{"sharpness":{"amount":40.0,"radius":2.0,"protection":10.0},"noise":20.0,"colorNoise":30.0}"""
+            val edit = edit(rendering = 0x900, settings = settings(more = ""","adjustments":$fine"""))
+            val key = library.with(asset(1, edit = edit))
+            val before = checkNotNull(library.asset(key).first())
+            val colour = checkNotNull(before.edit).colour
+            val bodies = CopyOnWriteArrayList<String>()
+            posted = { _, body ->
+                bodies += body
+                refusal(400, "invalid_request")
+            }
+
+            /** The light and colour of an edit and those of its steps. */
+            fun coloursIn(body: String): List<JsonElement?> {
+                val command =
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject
+                        .getValue("command")
+                        .jsonObject
+                val steps = command["steps"]?.jsonArray.orEmpty().map { it.jsonObject }
+                return (steps + command).map { it.getValue("edit").jsonObject["adjustments"] }
+            }
+            for (level in 0 until REFINING_SINCE) {
+                media = { answer("""{"version":"1","needsSetup":false,"passkeys":true,"editing":$level}""") }
+                val crop = PhotoEdit(crop = Area(0.0, 0.0, 0.5, 1.0))
+                val steps = """[{"edit":${settings(more = ""","adjustments":$fine""")},"name":null}]"""
+                library.edit(EditChange.Set(crop, colour, steps = steps), longArrayOf(key))
+
+                val refused = library.refused.first()
+                assertEquals("it is told", "invalid_request" to true, refused.code to refused.isEdit)
+                val all = Json.parseToJsonElement(fine)
+                assertEquals("again without its steps", listOf(listOf(all, all), listOf(all)), bodies.map(::coloursIn))
+                assertEquals(before, library.asset(key).first())
+                bodies.clear()
+            }
         }
 
     @Test
