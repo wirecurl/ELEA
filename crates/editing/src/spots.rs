@@ -14,23 +14,20 @@ const THREADS: usize = 8;
 
 /// Draws spots into a picture of a whole photo as its file is, in any size. One that cannot have them stays as it is.
 pub fn retouch(picture: &mut Image, spots: &[RetouchSpot]) {
-    let size = (picture.width, picture.height);
-    if let Some(spots) = drawable(picture, spots)
-        && !spots.is_empty()
-    {
-        let drawn = drawn(picture, &spots, [Area::whole(size)]);
-        lay(picture, drawn);
-    }
+    let whole = Area::whole((picture.width, picture.height));
+    let drawn = Pixels::of(picture).healed(whole, spots);
+    lay(&mut picture.pixels, whole, drawn);
 }
 
 /// Draws spots into `picture`, which shows `file` with the spots `before`. Only what differs is drawn.
 pub(crate) fn retouch_again(file: &Image, picture: &mut Image, before: &[RetouchSpot], spots: &[RetouchSpot]) {
-    let (Some(before), Some(after)) = (drawable(file, before), drawable(file, spots)) else {
+    let pixels = Pixels::of(file);
+    let (Some(before), Some(after)) = (pixels.drawable(before), pixels.drawable(spots)) else {
         picture.clone_from(file);
         retouch(picture, spots);
         return;
     };
-    let areas = to_redraw(&before, &after, (file.width, file.height));
+    let areas = to_redraw(&before, &after, pixels.size);
     for area in &areas {
         for row in area.top..area.bottom {
             let start = place(file.width, area.left, row);
@@ -38,55 +35,74 @@ pub(crate) fn retouch_again(file: &Image, picture: &mut Image, before: &[Retouch
             picture.pixels[row.clone()].copy_from_slice(&file.pixels[row]);
         }
     }
-    let drawn = drawn(file, &after, areas);
-    lay(picture, drawn);
+    let drawn = pixels.drawn(&after, areas);
+    lay(&mut picture.pixels, Area::whole(pixels.size), drawn);
 }
 
-/// The spots for drawing, if the picture has all its pixels and can have them.
-fn drawable(picture: &Image, spots: &[RetouchSpot]) -> Option<Vec<Spot>> {
-    let size = (picture.width, picture.height);
-    let spots: Vec<Spot> = spots.iter().map(Spot::from).collect();
-    let is_whole = picture.pixels.len() as u64 == u64::from(size.0) * u64::from(size.1) * 4;
-    (is_whole && are_valid(&spots, size)).then_some(spots)
-}
-
-/// What spots make of these areas of `file`. They show what that had where others are drawn, so all of them are done
-/// before any is laid on it.
-fn drawn(file: &Image, spots: &[Spot], areas: impl IntoIterator<Item = Area>) -> Vec<(Area, Vec<u8>)> {
-    let drawn = Mutex::new(Vec::new());
-    let threads = available_parallelism().map_or(1, usize::from).min(THREADS);
-    for area in areas {
-        let Ok(()) = heal(&Pixels(file), spots, area, threads, |area, pixels| {
-            drawn.lock().unwrap_or_else(PoisonError::into_inner).push((area, rgba(pixels)));
-            Ok(())
-        });
-    }
-    drawn.into_inner().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn lay(picture: &mut Image, drawn: Vec<(Area, Vec<u8>)>) {
-    for (area, pixels) in drawn {
-        let length = area.width() as usize * 4;
-        for (row, pixels) in (area.top..).zip(pixels.chunks_exact(length)) {
-            let start = place(picture.width, area.left, row);
-            picture.pixels[start..start + length].copy_from_slice(pixels);
+/// Lays parts of a photo into the pixels of an area that has them.
+pub(crate) fn lay(pixels: &mut [u8], area: Area, parts: Vec<(Area, Vec<u8>)>) {
+    for (part, drawn) in parts {
+        let length = part.width() as usize * 4;
+        for (row, drawn) in (part.top - area.top..).zip(drawn.chunks_exact(length)) {
+            let start = place(area.width(), part.left - area.left, row);
+            pixels[start..start + length].copy_from_slice(drawn);
         }
     }
 }
 
-struct Pixels<'a>(&'a Image);
+/// All those of a photo, RGBA.
+#[derive(Clone, Copy)]
+pub(crate) struct Pixels<'a> {
+    pub size: (u32, u32),
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Pixels<'a> {
+    fn of(picture: &'a Image) -> Self {
+        Self { size: (picture.width, picture.height), bytes: &picture.pixels }
+    }
+
+    pub fn is_whole(self) -> bool {
+        self.bytes.len() as u64 == u64::from(self.size.0) * u64::from(self.size.1) * 4
+    }
+
+    /// The parts of an area that spots change; none when the photo cannot have them.
+    pub fn healed(self, area: Area, spots: &[RetouchSpot]) -> Vec<(Area, Vec<u8>)> {
+        self.drawable(spots).map(|spots| self.drawn(&spots, [area])).unwrap_or_default()
+    }
+
+    /// The spots for drawing, if all its pixels are there and it can have them.
+    fn drawable(self, spots: &[RetouchSpot]) -> Option<Vec<Spot>> {
+        let spots: Vec<Spot> = spots.iter().map(Spot::from).collect();
+        (self.is_whole() && are_valid(&spots, self.size)).then_some(spots)
+    }
+
+    /// What spots make of these areas. They show what the photo had where others are drawn, so all of them are done
+    /// before any is laid on it.
+    fn drawn(self, spots: &[Spot], areas: impl IntoIterator<Item = Area>) -> Vec<(Area, Vec<u8>)> {
+        let drawn = Mutex::new(Vec::new());
+        let threads = available_parallelism().map_or(1, usize::from).min(THREADS);
+        for area in areas {
+            let Ok(()) = heal(&self, spots, area, threads, |area, pixels| {
+                drawn.lock().unwrap_or_else(PoisonError::into_inner).push((area, rgba(pixels)));
+                Ok(())
+            });
+        }
+        drawn.into_inner().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 impl Photo for Pixels<'_> {
     type Error = Infallible;
 
     fn size(&self) -> (u32, u32) {
-        (self.0.width, self.0.height)
+        self.size
     }
 
     fn read(&self, area: Area) -> Result<Vec<Rgb>, Infallible> {
         let row = |row| {
-            let start = place(self.0.width, area.left, row);
-            colors(&self.0.pixels[start..start + area.width() as usize * 4], 4)
+            let start = place(self.size.0, area.left, row);
+            colors(&self.bytes[start..start + area.width() as usize * 4], 4)
         };
         Ok((area.top..area.bottom).flat_map(row).collect())
     }

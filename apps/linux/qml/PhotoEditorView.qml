@@ -133,6 +133,16 @@ FocusScope {
         return true
     }
 
+    // And for the magnifier, which the arrow keys move.
+    function takeForMagnifier(event: var): bool {
+        if (event.modifiers & ~(Qt.KeypadModifier | Qt.ShiftModifier))
+            return false
+        const step = event.modifiers & Qt.ShiftModifier ? 4 : 1
+        const right = event.key === Qt.Key_Right ? step : event.key === Qt.Key_Left ? -step : 0
+        const down = event.key === Qt.Key_Down ? step : event.key === Qt.Key_Up ? -step : 0
+        return (right !== 0 || down !== 0) && magnifier.move(right, down)
+    }
+
     // By a key, which goes on in what it opened.
     function toggleHistory() {
         root.historyShown = !root.historyShown
@@ -154,6 +164,8 @@ FocusScope {
         else if (root.part === PhotoEditorView.Part.Masks && !root.historyShown && root.takeForMasks(event))
             return true
         else if (root.spotting && root.takeForSpots(event))
+            return true
+        else if (root.takeForMagnifier(event))
             return true
         else if (event.matches(StandardKey.Undo))
             root.undo()
@@ -440,6 +452,18 @@ FocusScope {
             onRemovedLast: canvas.forceActiveFocus()
         }
 
+        Magnifier {
+            id: magnifier
+            objectName: "magnifierLayer"
+            anchors.fill: parent
+            editor: draft
+            scaling: canvas.scaling
+            corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
+            active: root.ready && root.refining && root.part === PhotoEditorView.Part.Detail && !root.historyShown
+            held: detailControls.held
+            before: comparing.on
+        }
+
         AppBusyIndicator {
             anchors.centerIn: parent
             running: draft.status === PhotoEditor.Status.Loading
@@ -464,7 +488,7 @@ FocusScope {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 20
             maximumWidth: canvas.width - 32
-            text: !comparing.on ? note.said : root.cropping ? qsTr("Original")
+            text: magnifier.peeking ? qsTr("Before") : !comparing.on ? note.said : root.cropping ? qsTr("Original")
                   : root.spotting ? qsTr("Without the retouching") : qsTr("Without light and colour")
         }
     }
@@ -643,6 +667,7 @@ FocusScope {
                 id: detailPage
 
                 DetailControls {
+                    id: detailControls
                     objectName: "detailControls"
                     x: detailPage.slack
                     y: x
@@ -650,6 +675,7 @@ FocusScope {
                     editor: draft
                     grained: root.grained
                     refining: root.refining
+                    onRefined: magnifier.wake()
                 }
             }
             Page {

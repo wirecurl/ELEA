@@ -56,7 +56,7 @@ exported! { "elea.engine.Native"
         let signed = |number: u32| jint::try_from(number).map_err(|_| Error::Rows);
         let rows = signed(told.height())?;
         let bytes = Rows::new(0..rows, signed(told.width())?, rows)?.read(env, &pixels)?;
-        Ok(env.byte_array_from_slice(&draw(&detail, &bytes, part, size).ok_or(Error::Rows)?)?)
+        Ok(env.byte_array_from_slice(&draw(&detail, &bytes, told, part, size).ok_or(Error::Rows)?)?)
     }
 
     fn close_refining<'local>(_env, refining: jlong) -> () {

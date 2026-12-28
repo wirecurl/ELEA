@@ -96,9 +96,12 @@ void Darkroom::setLight(rust::Box<elea::bridge::Light> light)
 {
     if (!m_room || light->develops_as(**m_light))
         return;
+    const bool waits = m_magnified && light->colours_as(**m_light);
     m_light = std::make_shared<const rust::Box<elea::bridge::Light>>(std::move(light));
-    m_stale = true;
     m_rest.start();
+    if (waits)
+        return;
+    m_stale = true;
     develop(false);
 }
 
@@ -119,6 +122,11 @@ void Darkroom::setDrawing(bool drawing)
     m_stale = true;
     m_rest.start();
     develop(false);
+}
+
+void Darkroom::setMagnified(bool magnified)
+{
+    m_magnified = magnified;
 }
 
 std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> Darkroom::room() const

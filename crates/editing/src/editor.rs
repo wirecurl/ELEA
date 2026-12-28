@@ -174,6 +174,13 @@ impl Finish {
     pub fn draw(&self, picture: Image, size: (u32, u32), grain: Option<&GrainPattern>) -> Result<Image, SizeMismatch> {
         draw::shown(picture, &self.0, size, grain)
     }
+
+    /// The place with the most contrast near the middle of what this shows of the photo of `room`, in parts of its
+    /// sides: there noise and sharpness are seen best. Of an even photo it is the middle. The first call takes a while.
+    #[must_use]
+    pub fn busiest(&self, room: &Darkroom) -> (f64, f64) {
+        room.busiest(&self.0)
+    }
 }
 
 /// What came of levelling a photo by its lines.

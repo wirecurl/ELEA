@@ -408,9 +408,13 @@ changes.
   arrow keys move what the chosen one shows, further with Shift, and `Delete` removes it. `,` and `.` change its size. The
   search runs in a worker of its own, and while a source is dragged only the areas that change are drawn.
 - **Sharpness and noise** (see [Concept](concept.md#sharpness-and-noise)) are among the detail, the radius and the
-  protection behind an icon. The workers draw them into the picture the editor works on, by the crate the server has, and
-  the graphics card lays light and colour over it. That picture is smaller than the photo, so it shows noise well and
-  sharpness only weakly; the magnifier of the web and of Android is not there. The original shows both as in the file.
+  protection behind an icon. The workers draw them into the picture the editor works on, by the crate the server has,
+  and the graphics card lays light and colour over it. That picture is smaller than the photo, so it shows noise well
+  and sharpness only weakly: a magnifier as on the web shows both in the pixels of the photo. The arrow keys move it,
+  further with Shift, and holding it shows the photo as before. The note below the photo says that, for nothing lies
+  over the picture in it. While it is there the photo follows these amounts once they rest, so that the workers have
+  time for it. It shows no grain. When the full size cannot be had, it says so. The original shows noise and sharpness
+  as in the file.
 - **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks, spots, sharpness
   or noise reduction and refuses them. The app keeps what the server last said of that, so offline too it hides them in
   the editor. A photo that has them already is drawn with them and keeps them.

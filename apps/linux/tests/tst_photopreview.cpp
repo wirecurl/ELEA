@@ -1,3 +1,5 @@
+#include "closeup.h"
+#include "fullpicture.h"
 #include "grainlayer.h"
 #include "photopreview.h"
 #include "spottool.h"
@@ -11,6 +13,7 @@
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
+#include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -85,6 +88,28 @@ rust::Box<elea::bridge::Darkroom> room()
         }
     }
     return elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels));
+}
+
+// Something else in every pixel.
+QImage noise(int width, int height)
+{
+    QImage image(width, height, QImage::Format_RGBX8888);
+    QRandomGenerator random(7);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const int light = 60 + x * 100 / width + int(random.bounded(40));
+            image.setPixelColor(x, y, QColor(light, light + int(random.bounded(20)), 200 - light / 2));
+        }
+    }
+    return image;
+}
+
+rust::Box<elea::bridge::Darkroom> roomOf(const QImage &photo)
+{
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(photo.sizeInBytes()));
+    std::copy_n(photo.constBits(), photo.sizeInBytes(), std::back_inserter(pixels));
+    return elea::bridge::new_darkroom(quint32(photo.width()), quint32(photo.height()), std::move(pixels));
 }
 
 } // namespace
@@ -391,6 +416,112 @@ private slots:
         editor.setSpotless(false);
         QTRY_COMPARE(editor.darkroom()->photo()->photo, retouched);
         compare(rendered(), bright);
+    }
+
+    void theMagnifierShowsThePixelsOfThePhoto()
+    {
+        constexpr QSize size(1200, 800);
+        const QImage file = noise(size.width(), size.height());
+        PhotoEditor editor;
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        QQmlEngine qml;
+        PhotoLibrary::setInstance(m_library.get());
+        QQmlComponent component(&qml, "Elea", "Magnifier");
+        constexpr qreal scaling = 0.25;
+        const std::unique_ptr<QQuickItem> item(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
+            {{u"editor"_s, QVariant::fromValue(&editor)}, {u"scaling"_s, scaling}, {u"corner"_s, QPointF(10, 0)},
+             {u"active"_s, true}, {u"held"_s, true}, {u"reducedMotion"_s, true}})));
+        QVERIFY2(item, qPrintable(component.errorString()));
+        item->setSize(QSizeF(kWidth, kHeight));
+        item->setParentItem(m_window->contentItem());
+        auto *picture = item->findChild<FullPicture *>();
+        auto *close = item->findChild<CloseUp *>(u"closeUp"_s);
+        auto *glass = item->findChild<QQuickItem *>(u"magnifier"_s);
+        QVERIFY(picture && close && glass);
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(1200, 800),
+                          roomOf(file.scaled(300, 200, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                                     .convertToFormat(QImage::Format_RGBX8888))});
+        QTRY_VERIFY(!close->shown().isEmpty());
+        QVERIFY(!close->isReady());
+        picture->setImage(file);
+        QTRY_VERIFY(close->isReady());
+
+        const auto seen = [&] { return QRectF(glass->position(), glass->size()).toRect(); };
+        // What it shows of the photo as that lies.
+        const auto expected = [&](const QImage &photo) {
+            const QRectF sight = item->property("sight").toRectF();
+            return photo.copy(sight.toRect());
+        };
+        QVERIFY(seen().width() > 80 && item->contains(seen().topLeft()) && item->contains(seen().bottomRight()));
+        compare(rendered().copy(seen()), expected(file));
+
+        close->put({100, 700});
+        QTRY_VERIFY(close->part().contains(100, 700));
+        compare(rendered().copy(seen()), expected(file));
+        // As far as it goes, and still full.
+        close->put({-50, 5000});
+        QTRY_COMPARE(close->part().bottomLeft(), QPoint(0, 799));
+        compare(rendered().copy(seen()), expected(file));
+        close->move(1, -1);
+        QTRY_VERIFY(close->part().left() > 0 && close->part().bottom() < 799);
+        compare(rendered().copy(seen()), expected(file));
+
+        const QImage before = close->image();
+        const auto preview = editor.darkroom()->photo();
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Noise, 0, 100); });
+        QTRY_VERIFY(close->image() != before);
+        // Which only follows once it rests.
+        QCOMPARE(editor.darkroom()->photo(), preview);
+        QVERIFY(!matches(rendered().copy(seen()), expected(file)));
+        QTRY_VERIFY(editor.darkroom()->photo()->photo != preview->photo);
+        QVERIFY(item->setProperty("before", true));
+        QTRY_COMPARE(close->image(), before);
+        compare(rendered().copy(seen()), expected(file));
+        QVERIFY(item->setProperty("before", false));
+        QTRY_VERIFY(close->image() != before);
+
+        editor.change([](elea::bridge::Editor &settings) {
+            settings.set_amount(LightSetting::Noise, 0, 0);
+            settings.turn(1);
+            settings.mirror();
+        });
+        QVERIFY(item->setProperty("scaling", 0.2));
+        QTRY_VERIFY(matches(rendered().copy(seen()),
+                            expected(file.transformed(QTransform().rotate(90)).flipped(Qt::Horizontal))));
+
+        // In the light of the photo.
+        const auto light = [&] { return qGray(rendered().copy(seen()).pixel(40, 40)); };
+        const int dark = light();
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Exposure, 0, 2); });
+        QTRY_VERIFY(light() > dark + 60);
+    }
+
+    void aPhotoOfAnotherSizeIsNotShownCloseUp()
+    {
+        PhotoEditor editor;
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        FullPicture picture;
+        CloseUp close;
+        close.setParentItem(m_window->contentItem());
+        close.setEditor(&editor);
+        close.setPicture(&picture);
+        close.setSide(100);
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(600, 400),
+                          roomOf(noise(300, 200))});
+        QTRY_VERIFY(!close.shown().isEmpty());
+        QVERIFY(!close.isForeign());
+        picture.setImage(noise(600, 399));
+        QVERIFY(close.isForeign());
+        QTest::qWait(50);
+        QVERIFY(!close.isReady());
+        picture.setImage(noise(600, 400));
+        QVERIFY(!close.isForeign());
+        QTRY_VERIFY(close.isReady());
+
+        // Of another photo there is nothing until it came.
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(500, 400),
+                          roomOf(noise(250, 200))});
+        QVERIFY(!close.isReady() && close.isForeign());
     }
 
     void changesAreCoarseUntilTheyRest()

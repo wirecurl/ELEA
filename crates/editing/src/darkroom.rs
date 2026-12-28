@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use elea_color::{BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Space};
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot};
-use elea_retouch::{Finder, Picture};
+use elea_retouch::{Area, Finder, Picture};
 use image::imageops;
 
 use crate::draw::{self, Recipe};
@@ -274,7 +274,17 @@ impl Darkroom {
     /// The photo with light and colour but no vignette and no grain, no larger than is quick without a graphics card.
     #[must_use]
     pub fn drawn(&self, development: &Development) -> Image {
-        self.developed(self.small.get_or_init(|| self.shrunk(PLAIN_SIDE)).clone(), development)
+        self.developed(self.small().clone(), development)
+    }
+
+    pub(crate) fn small(&self) -> &Image {
+        self.small.get_or_init(|| self.shrunk(PLAIN_SIDE))
+    }
+
+    /// Gives the pixels of a part of the whole photo in the size `full` the light and colour.
+    pub(crate) fn develop_part(&self, pixels: &mut [u8], part: Area, full: (u32, u32), development: &Development) {
+        let recipe = self.recipe(development);
+        draw::develop_part(pixels, part.width() as usize, [part.left as usize, part.top as usize], full, recipe);
     }
 
     /// How much of the photo is how bright in red, green and blue, from dark to bright as parts of the fullest bar. A
@@ -321,9 +331,13 @@ impl Darkroom {
 
     /// Gives a copy of the whole photo of any size the light and colour.
     fn developed(&self, mut picture: Image, development: &Development) -> Image {
-        let Development { adjustments, lut, masks, needs, .. } = development;
-        draw::develop(&mut picture, Recipe { adjustments, space: SPACE, lut, masks, maps: self.maps(*needs) });
+        draw::develop(&mut picture, self.recipe(development));
         picture
+    }
+
+    fn recipe<'a>(&'a self, development: &'a Development) -> Recipe<'a> {
+        let Development { adjustments, lut, masks, needs, .. } = development;
+        Recipe { adjustments, space: SPACE, lut, masks, maps: self.maps(*needs) }
     }
 
     /// The middle of what `edit` shows of `picture`, which is all of the photo in any size, as a square of `side` pixels.

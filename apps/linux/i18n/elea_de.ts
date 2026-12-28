@@ -3285,6 +3285,25 @@
     </message>
 </context>
 <context>
+    <name>Magnifier</name>
+    <message>
+        <source>Actual pixels</source>
+        <translation>Echte Pixel</translation>
+    </message>
+    <message>
+        <source>The actual pixels are on your server, which can’t be reached right now</source>
+        <translation>Die echten Pixel liegen auf deinem Server, der gerade nicht erreichbar ist</translation>
+    </message>
+    <message>
+        <source>Actual pixels couldn’t be loaded</source>
+        <translation>Echte Pixel ließen sich nicht laden</translation>
+    </message>
+    <message>
+        <source>Loading full size</source>
+        <translation>Volle Größe wird geladen</translation>
+    </message>
+</context>
+<context>
     <name>ManyLabelsDialog</name>
     <message>
         <source>Stars and keywords</source>
@@ -4126,6 +4145,10 @@
     <message>
         <source>Original</source>
         <translation>Original</translation>
+    </message>
+    <message>
+        <source>Before</source>
+        <translation>Vorher</translation>
     </message>
     <message>
         <source>Without light and colour</source>

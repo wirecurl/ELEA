@@ -1,6 +1,8 @@
+#include "closeup.h"
 #include "editcontrols.h"
 #include "edithistory.h"
 #include "editlooks.h"
+#include "fullpicture.h"
 #include "heldworkers.h"
 #include "masktool.h"
 #include "photoeditor.h"
@@ -1527,6 +1529,112 @@ private slots:
         QCOMPARE(value(LightSetting::SharpnessRadius), 1.0);
     }
 
+    void theMagnifierIsThereWhileNoiseIsSet()
+    {
+        showRefining(photo(3000, 2000));
+        const QQuickItem *magnifier = part("magnifierLayer");
+        QTest::qWait(50);
+        QVERIFY(!magnifier->isVisible());
+        QCOMPARE(picture()->status(), FullPicture::Status::Failed);
+
+        // Nobody is signed in, which is said.
+        slide(Setting::Noise);
+        QTRY_VERIFY(magnifier->isVisible());
+        QCOMPARE(part("magnifierStatus")->property("text").toString(), u"Actual pixels couldn’t be loaded"_s);
+        picture()->setImage(grey(3000, 2000));
+        QTRY_VERIFY(closeUp()->isReady());
+        QCOMPARE(part("magnifierStatus")->property("text").toString(), QString());
+        // Beside what it enlarges, which is around the middle of an even photo.
+        QCOMPARE(closeUp()->shown().center(), QPointF(1500, 1000));
+        const auto area = [this](const char *name) {
+            const QQuickItem *item = part(name);
+            return QRectF(item->mapToScene({0, 0}), item->size());
+        };
+        QVERIFY(!area("magnifier").intersects(area("magnified")));
+        QVERIFY(area("canvas").contains(area("magnifier")));
+
+        // It goes by itself, and other settings do not bring it.
+        QTRY_VERIFY_WITH_TIMEOUT(!magnifier->isVisible(), 6000);
+        slide(Setting::Clarity);
+        QTest::qWait(50);
+        QVERIFY(!magnifier->isVisible());
+
+        // It stays for as long as a slider is held.
+        QQuickItem *slider = find(amount(Setting::Sharpness), u"slider"_s);
+        bringIntoView(slider);
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, middleOf(slider));
+        QTRY_VERIFY(magnifier->isVisible());
+        QTest::qWait(3400);
+        QVERIFY(magnifier->isVisible());
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, middleOf(slider));
+        QVERIFY(magnifier->isVisible());
+
+        open(Part::Light);
+        QTRY_VERIFY(!magnifier->isVisible());
+        QCOMPARE(picture()->status(), FullPicture::Status::None);
+    }
+
+    void theMagnifierIsPutElsewhere()
+    {
+        showRefining(photo(3000, 2000));
+        picture()->setImage(grey(3000, 2000));
+        const auto middle = [this] { return closeUp()->shown().center(); };
+        const auto at = [this](qreal x, qreal y) {
+            const QQuickItem *shown = part("picture");
+            return shown->mapToScene(QPointF(x * shown->width(), y * shown->height())).toPoint();
+        };
+        // The keys bring it along.
+        part("canvas")->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QTRY_VERIFY(part("magnifierLayer")->isVisible() && closeUp()->isReady());
+        slide(Setting::Noise);
+        const QPointF start = middle();
+        part("canvas")->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QCOMPARE(middle(), start - QPointF(60, 0));
+        QTest::keyClick(m_window.get(), Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(middle(), start + QPointF(-60, 240));
+
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, at(0.2, 0.2));
+        QVERIFY((middle() - QPointF(600, 400)).manhattanLength() < 20);
+        QTest::mouseMove(m_window.get(), at(0.25, 0.3));
+        QVERIFY((middle() - QPointF(750, 600)).manhattanLength() < 20);
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, at(0.25, 0.3));
+        // Up to the edge of the photo.
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(0.001, 0.001));
+        QCOMPARE(closeUp()->shown().topLeft(), QPointF(0, 0));
+        // What the crop leaves is what there is to see.
+        editor()->change([](elea::bridge::Editor &settings) {
+            settings.grab();
+            settings.drag(-1, 0, 1500, 0);
+        });
+        QVERIFY(closeUp()->shown().left() >= 1500);
+
+        // One on the magnifier shows the photo as before, which is said below it: nothing lies over its picture.
+        const QQuickItem *note = part("originalNote");
+        const QPoint glass = middleOf(part("magnifier"));
+        const QPointF shown = middle();
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, glass);
+        QVERIFY(closeUp()->isPlain() && note->isVisible());
+        QCOMPARE(note->property("text").toString(), u"Before"_s);
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, glass);
+        QVERIFY(!closeUp()->isPlain() && !note->isVisible());
+        QCOMPARE(middle(), shown);
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QVERIFY(closeUp()->isPlain());
+    }
+
+    void aPhotoInItsOwnPixelsNeedsNoMagnifier()
+    {
+        showRefining(photo(300, 200));
+        slide(Setting::Sharpness);
+        part("canvas")->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QTest::qWait(50);
+        QVERIFY(!part("magnifierLayer")->isVisible());
+        QCOMPARE(picture()->status(), FullPicture::Status::None);
+    }
+
     void grainIsThereForAServerThatDrawsIt()
     {
         show(photo(3000, 2000));
@@ -1733,6 +1841,38 @@ private:
     {
         QVERIFY(m_view->setProperty("part", int(part)));
         settleLayout();
+    }
+
+    void showRefining(elea::bridge::OpenedEditor opened)
+    {
+        show(std::move(opened));
+        QVERIFY(m_view->setProperty("detailed", true) && m_view->setProperty("refining", true));
+        open(Part::Detail);
+        QTRY_VERIFY(picture()->status() != FullPicture::Status::Loading);
+    }
+
+    FullPicture *picture() const
+    {
+        return m_view->findChild<FullPicture *>();
+    }
+
+    CloseUp *closeUp() const
+    {
+        return m_view->findChild<CloseUp *>();
+    }
+
+    static QImage grey(int width, int height)
+    {
+        QImage image(width, height, QImage::Format_RGBX8888);
+        image.fill(QColor(128, 128, 128));
+        return image;
+    }
+
+    // By a key.
+    void slide(Setting setting)
+    {
+        find(amount(setting), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
     }
 
     // Which only a server that draws them lets one change.

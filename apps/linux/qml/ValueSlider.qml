@@ -17,6 +17,8 @@ RowLayout {
     property real step: 1
     // How many digits the field has behind the point.
     readonly property int digits: root.step >= 1 ? 0 : root.step >= 0.1 ? 1 : 2
+    // Whether the slider is.
+    readonly property alias held: slider.pressed
     property alias track: slider.track
     property real labelWidth: 112
     // What belongs to it, beside its name.

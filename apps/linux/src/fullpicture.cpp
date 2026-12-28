@@ -46,10 +46,10 @@ bool lies(const QImage &image, QSizeF shape)
 }
 
 // `types` are those this computer reads. Blocks on the network.
-Loaded loaded(const elea::bridge::Library &bridge, qint64 key, rust::Slice<const rust::String> types, QSizeF shape,
-              int most, const std::atomic_bool &wanted)
+Loaded loaded(const elea::bridge::Library &bridge, qint64 key, bool unedited, rust::Slice<const rust::String> types,
+              QSizeF shape, int most, const std::atomic_bool &wanted)
 {
-    const elea::bridge::FullSize full = bridge.full_size(key, types);
+    const elea::bridge::FullSize full = bridge.full_size(key, unedited, types);
     Loaded loaded{full.state, full.error, {}};
     if (full.state != elea::bridge::FullSizeState::Ready || !wanted)
         return loaded;
@@ -119,6 +119,17 @@ void FullPicture::setVersion(const QString &version)
         return;
     m_version = version;
     emit wantedChanged();
+}
+
+bool FullPicture::isUnedited() const
+{
+    return m_unedited;
+}
+
+void FullPicture::setUnedited(bool unedited)
+{
+    if (std::exchange(m_unedited, unedited) != unedited)
+        emit wantedChanged();
 }
 
 QSizeF FullPicture::shape() const
@@ -207,15 +218,15 @@ void FullPicture::load()
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
     library->pictureWorker().start([bridge, library, self = QPointer<FullPicture>(this), wanted = m_wanted, key = m_key,
-                                    shape = m_shape, most = m_most] {
+                                    unedited = m_unedited, shape = m_shape, most = m_most] {
         if (!*wanted)
             return;
         const rust::Vec<rust::String> &types = readTypes();
-        auto result = loaded(*bridge, key, {types.data(), types.size()}, shape, most, *wanted);
+        auto result = loaded(*bridge, key, unedited, {types.data(), types.size()}, shape, most, *wanted);
         // It came, but this computer cannot read it as well as the server, whose picture anyone can.
         if (*wanted && result.image.isNull() && result.state == elea::bridge::FullSizeState::Failed
             && result.error == elea::bridge::ErrorKind::None)
-            result = loaded(*bridge, key, {}, shape, most, *wanted);
+            result = loaded(*bridge, key, unedited, {}, shape, most, *wanted);
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
             library, [self, wanted, result] {

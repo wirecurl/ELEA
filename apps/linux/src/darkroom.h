@@ -67,6 +67,9 @@ public:
     void expectDetail();
     // Whether photos are drawn here instead of on the graphics card.
     void setDrawing(bool drawing);
+    // Whether a part of the photo is shown close up, where noise and sharpness are looked at. The photo itself then only
+    // follows those once they rest.
+    void setMagnified(bool magnified);
     // The photo without its edit but for the spots, noise and sharpness, which follow those of the light in a moment;
     // null while none is open.
     std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> room() const;
@@ -88,6 +91,7 @@ private:
     std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_room;
     std::shared_ptr<const rust::Box<elea::bridge::Light>> m_light;
     bool m_drawing = false;
+    bool m_magnified = false;
     bool m_detailExpected = false;
     bool m_busy = false;
     // Whether something changed since the last one was begun.

@@ -12,11 +12,16 @@ ColumnLayout {
     required property bool grained
     // The same for sharpness and noise.
     required property bool refining
+    // Whether one of those is held.
+    readonly property bool held: sharpness.held || noise.held || colorNoise.held
     readonly property var settings: [
         { value: EditAmount.Setting.Texture, label: qsTr("Texture") },
         { value: EditAmount.Setting.Clarity, label: qsTr("Clarity") },
         { value: EditAmount.Setting.Dehaze, label: qsTr("Dehaze") }
     ]
+
+    // One of sharpness and noise is another one.
+    signal refined()
 
     spacing: 6
     onVisibleChanged: if (visible) root.editor.expectDetail()
@@ -30,16 +35,23 @@ ColumnLayout {
         required property string buttonName
         required property string tip
         required property var shape
+        readonly property bool held: main.held || shaped.shapeHeld > 0
+        // How many parts of its shape are held.
+        property int shapeHeld: 0
+
+        signal moved()
 
         Layout.fillWidth: true
         spacing: root.spacing
 
         AmountSlider {
+            id: main
             objectName: "amount" + setting
             Layout.fillWidth: true
             editor: root.editor
             setting: shaped.setting
             label: shaped.label
+            onMoved: shaped.moved()
             beside: IconButton {
                 id: shapeButton
                 objectName: shaped.buttonName
@@ -73,6 +85,8 @@ ColumnLayout {
                 setting: modelData.value
                 label: modelData.label
                 step: modelData.step ?? 1
+                onMoved: shaped.moved()
+                onHeldChanged: shaped.shapeHeld += held ? 1 : -1
             }
         }
     }
@@ -90,6 +104,7 @@ ColumnLayout {
         }
     }
     Shaped {
+        id: sharpness
         visible: root.refining
         setting: EditAmount.Setting.Sharpness
         label: qsTr("Sharpness")
@@ -99,22 +114,27 @@ ColumnLayout {
             { value: EditAmount.Setting.SharpnessRadius, label: qsTr("Radius"), step: 0.1 },
             { value: EditAmount.Setting.SharpnessProtection, label: qsTr("Protect smooth") }
         ]
+        onMoved: root.refined()
     }
     AmountSlider {
+        id: noise
         objectName: "amount" + setting
         Layout.fillWidth: true
         visible: root.refining
         editor: root.editor
         setting: EditAmount.Setting.Noise
         label: qsTr("Denoise")
+        onMoved: root.refined()
     }
     AmountSlider {
+        id: colorNoise
         objectName: "amount" + setting
         Layout.fillWidth: true
         visible: root.refining
         editor: root.editor
         setting: EditAmount.Setting.ColorNoise
         label: qsTr("Colour noise")
+        onMoved: root.refined()
     }
     Shaped {
         setting: EditAmount.Setting.Vignette

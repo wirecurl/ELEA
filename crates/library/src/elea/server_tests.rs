@@ -2945,10 +2945,10 @@ fn a_photo_in_full_size_is_its_file_or_what_the_server_makes_of_it_and_never_pas
     let (library, events, _directory, _secrets) = signed_in(&server, &anna, 3);
     let [key, second, third] = assets.map(|asset| key_of(&library, &Scope::Library, asset));
     let jpeg = ["image/jpeg".to_owned()];
-    let full_of = |key: i64, types: &[String]| {
+    let full_of = |key: i64, unedited: bool, types: &[String]| {
         let started = Instant::now();
         loop {
-            match library.full_size(key, types).expect("in full size") {
+            match library.full_size(key, unedited, types).expect("in full size") {
                 FullSize::Making => {
                     assert!(started.elapsed() < Duration::from_secs(60), "the server makes it");
                     std::thread::sleep(Duration::from_millis(100));
@@ -2958,35 +2958,37 @@ fn a_photo_in_full_size_is_its_file_or_what_the_server_makes_of_it_and_never_pas
             }
         }
     };
-    let full = |types: &[String]| full_of(key, types);
+    let full = |unedited: bool, types: &[String]| full_of(key, unedited, types);
     let file = library.original(key).expect("the photo");
-    let uploaded = full(&jpeg).expect("the file");
+    let uploaded = full(false, &jpeg).expect("the file");
     assert_eq!((uploaded.width, uploaded.height), (320, 240));
-    let made = full(&[]).expect("a picture of it");
+    let made = full(false, &[]).expect("a picture of it");
     assert_eq!((made.width, made.height), (320, 240));
     assert_ne!(made, uploaded, "compressed once more");
-    let unread = full_of(second, &["image/heic".to_owned()]);
-    assert!(unread.is_some() && unread == full_of(second, &[]));
+    let unread = full_of(second, false, &["image/heic".to_owned()]);
+    assert!(unread.is_some() && unread == full_of(second, false, &[]));
 
     library.turn(&[key], 1).expect("turn");
+    assert_eq!(full(true, &jpeg).as_ref(), Some(&uploaded));
     let mut editor = library.editor(key).expect("the editor");
     editor.set_amount(Setting::Exposure, 1.0);
     library.save_edit(key, &editor).expect("save");
     let is_ready = || library.edit_summary(key).expect("edit").status == EditStatus::Ready;
     if !is_ready() {
-        assert_eq!(full(&jpeg), None, "the server has yet to draw it");
+        assert_eq!(full(false, &jpeg), None, "the server has yet to draw it");
     }
     wait_until(&events, is_ready);
-    let drawn = full(&jpeg).expect("the edit");
+    let drawn = full(false, &jpeg).expect("the edit");
     assert_eq!((drawn.width, drawn.height), (240, 320));
     assert!(drawn.pixels[0] > file.pixels[0] + 20, "in its own light");
 
     settle(&events);
     server.stop();
-    assert_eq!(full(&jpeg), Some(drawn), "kept");
-    assert_eq!(library.full_size(third, &jpeg).expect_err("offline").kind(), ErrorKind::Offline);
+    assert_eq!(full(false, &jpeg), Some(drawn), "kept");
+    assert_eq!((full(true, &jpeg), full(true, &[])), (Some(uploaded), Some(made)));
+    assert_eq!(library.full_size(third, false, &jpeg).expect_err("offline").kind(), ErrorKind::Offline);
     library.delete_permanently(&[key]).expect("delete");
-    assert!(library.full_size(key, &jpeg).is_err());
+    assert!(library.full_size(key, false, &jpeg).is_err());
 }
 
 #[test]

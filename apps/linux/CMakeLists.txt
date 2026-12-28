@@ -51,6 +51,7 @@ qt_add_qml_module(eleaui
         src/assetinfo.cpp src/assetinfo.h
         src/assets.cpp src/assets.h
         src/capturetimes.cpp src/capturetimes.h
+        src/closeup.cpp src/closeup.h
         src/codetext.cpp src/codetext.h
         src/collections.cpp src/collections.h
         src/contentsearch.cpp src/contentsearch.h
@@ -167,6 +168,7 @@ qt_add_qml_module(eleaui
         qml/PhotoEditorView.qml
         qml/CropFrame.qml
         qml/CropControls.qml
+        qml/Magnifier.qml
         qml/MaskControls.qml
         qml/MaskFrame.qml
         qml/BrushLayer.qml

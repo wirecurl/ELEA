@@ -25,18 +25,18 @@ pub fn needed(detail: &Detail, part: Area, (width, height): (u32, u32)) -> Optio
     Some(Area { left, top, right, bottom })
 }
 
-/// Draws `part` of a photo of this size, both in RGBA. `pixels` are those of what it [needs](needed); `None` if they are
-/// not.
+/// Draws `part` of a photo of this size, both in RGBA. `pixels` are those of the area `told`; `None` if that has not all
+/// it [needs](needed).
 #[must_use]
-pub fn draw(detail: &Detail, pixels: &[u8], part: Area, size: (u32, u32)) -> Option<Vec<u8>> {
-    let told = needed(detail, part, size)?;
-    if pixels.len() != told.width() as usize * told.height() as usize * 4 {
+pub fn draw(detail: &Detail, pixels: &[u8], told: Area, part: Area, size: (u32, u32)) -> Option<Vec<u8>> {
+    let needed_of = |part| needed(detail, part, size).filter(|needed| needed.within(told) == *needed);
+    if pixels.len() != told.width() as usize * told.height() as usize * 4 || needed_of(part).is_none() {
         return None;
     }
     let across = pieces(part.left, part.right);
     let tiles = pieces(part.top, part.bottom)
         .flat_map(|(top, bottom)| across.clone().map(move |(left, right)| Area { left, top, right, bottom }));
-    let tiles: Vec<_> = tiles.map(|tile| Some((tile, needed(detail, tile, size)?))).collect::<Option<_>>()?;
+    let tiles: Vec<_> = tiles.map(|tile| Some((tile, needed_of(tile)?))).collect::<Option<_>>()?;
     let stride = part.width() as usize * 4;
     let drawn = Mutex::new(vec![u8::MAX; stride * part.height() as usize]);
     shared(tiles.into_iter(), |(tile, read)| {
@@ -61,7 +61,7 @@ pub fn draw(detail: &Detail, pixels: &[u8], part: Area, size: (u32, u32)) -> Opt
 /// Gives all of a picture what `detail` says. One without all its pixels stays as it is.
 pub fn refine(picture: &mut Image, detail: &Detail) {
     let size = (picture.width, picture.height);
-    if let Some(pixels) = draw(detail, &picture.pixels, Area::whole(size), size) {
+    if let Some(pixels) = draw(detail, &picture.pixels, Area::whole(size), Area::whole(size), size) {
         picture.pixels = pixels;
     }
 }
@@ -73,7 +73,7 @@ fn pieces(from: u32, to: u32) -> impl Iterator<Item = (u32, u32)> + Clone {
 }
 
 /// The pixels in RGBA of the part `inner` of those that lie at `outer`.
-fn cut(pixels: &[u8], outer: Area, inner: Area) -> impl Iterator<Item = &[u8]> {
+pub(crate) fn cut(pixels: &[u8], outer: Area, inner: Area) -> impl Iterator<Item = &[u8]> {
     let stride = outer.width() as usize * 4;
     let from = (inner.left - outer.left) as usize * 4;
     let lines = pixels.chunks_exact(stride).skip((inner.top - outer.top) as usize).take(inner.height() as usize);
@@ -107,7 +107,7 @@ mod tests {
             let part = Area { left, top, right, bottom };
             let told = needed(&detail, part, SIZE).expect("a part of it");
             let pixels: Vec<u8> = cut(&photo, Area::whole(SIZE), told).flatten().copied().collect();
-            let drawn = draw(&detail, &pixels, part, SIZE).expect("drawn");
+            let drawn = draw(&detail, &pixels, told, part, SIZE).expect("drawn");
             let rows = &whole.as_chunks::<{ SIZE.0 as usize }>().0[top as usize..bottom as usize];
             let expected = rows.iter().flat_map(|row| &row[left as usize..right as usize]);
             assert!(drawn.as_chunks::<4>().0.iter().map(|&[r, g, b, _]| [r, g, b]).eq(expected.copied()), "{part:?}");
@@ -122,8 +122,11 @@ mod tests {
             assert_eq!(needed(&detail, Area { left, top, right, bottom }, SIZE), None);
         }
         let photo = photo();
-        assert!(draw(&detail, &photo, Area::whole(SIZE), SIZE).is_some());
-        assert!(draw(&detail, &photo[4..], Area::whole(SIZE), SIZE).is_none());
-        assert!(draw(&detail, &photo, Area { left: 300, ..Area::whole(SIZE) }, SIZE).is_none());
+        let whole = Area::whole(SIZE);
+        assert!(draw(&detail, &photo, whole, whole, SIZE).is_some());
+        assert!(draw(&detail, &photo[4..], whole, whole, SIZE).is_none());
+        let right = Area { left: 300, ..whole };
+        let pixels: Vec<u8> = cut(&photo, whole, right).flatten().copied().collect();
+        assert!(draw(&detail, &pixels, right, right, SIZE).is_none(), "it needs more to its left");
     }
 }

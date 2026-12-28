@@ -1,6 +1,7 @@
 //! Editing photos: their turn, crop, light and colour, without a store, a network or a file. The desktop app and the
 //! phone share it, so both find the settings the server would.
 
+mod close_up;
 mod colour;
 mod darkroom;
 mod draft;
@@ -19,11 +20,13 @@ mod spot_tool;
 mod spots;
 pub mod stroke;
 
+pub use close_up::Excerpt;
 pub use colour::{Channel, ColorPart, Colour, Section, Setting};
 pub use darkroom::{Coverages, Darkroom, Development};
 pub use draft::{Grip, Ratio, Rect, Tilt};
 pub use editor::{CopiedColour, Editor, EditorState, EditorStep, Finish, Levelling, MaskPart, SpotPart, steps_of};
 pub use elea_level::{Level, level};
+pub use elea_retouch::Area;
 pub use history::{Phrase, Stage, StyleWords, Version, Words, history_of, versions, words_of};
 pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Presets, Sitting, without_exposure};
 pub use picture::{Edits, Picture, file_size};

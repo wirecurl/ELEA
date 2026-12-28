@@ -20,14 +20,14 @@ pub enum FullSize {
 }
 
 impl Library {
-    /// All pixels of what a photo shows. Without an edit those are in its file as it was uploaded, if its MIME type is
-    /// one of `types`, or else in what the server makes of that. Refused with [`Error::Unsupported`] on Immich. Blocks;
-    /// call it from a worker thread.
-    pub fn full_size(&self, key: i64, types: &[String]) -> Result<FullSize> {
+    /// All pixels of what a photo shows, or with `unedited` of what it is without its edit. Those are in its file as it
+    /// was uploaded, if its MIME type is one of `types`, or else in what the server makes of that. Refused with
+    /// [`Error::Unsupported`] on Immich. Blocks; call it from a worker thread.
+    pub fn full_size(&self, key: i64, unedited: bool, types: &[String]) -> Result<FullSize> {
         let photo = self.photo_source(key)?;
         let (resource, is_file) = match (photo.edits.picture(), photo.rendering) {
-            (Picture::Turned(_) | Picture::Made(_), _) => return Ok(FullSize::NotDrawn),
-            (Picture::Drawn, Some(rendering)) => (rendering, false),
+            (Picture::Turned(_) | Picture::Made(_), _) if !unedited => return Ok(FullSize::NotDrawn),
+            (Picture::Drawn, Some(rendering)) if !unedited => (rendering, false),
             _ => (photo.file.ok_or(Error::Unsupported)?, true),
         };
         let version =

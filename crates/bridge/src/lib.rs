@@ -754,6 +754,15 @@ mod ffi {
         y: f64,
     }
 
+    /// In whole pixels of a photo; the right and the bottom are the first beside it.
+    #[derive(Clone, Copy)]
+    struct PhotoPart {
+        left: u32,
+        top: u32,
+        right: u32,
+        bottom: u32,
+    }
+
     /// Which picture of a photo there is from before it was edited: `Library::original` when `unedited`, and
     /// `Library::untouched` of this MIME type where it came with an edit made elsewhere, else empty. The matrix, row by
     /// row, tells for each point of the picture shown which one of these it is, in parts of them.
@@ -1760,6 +1769,8 @@ mod ffi {
         type Darkroom;
         /// Light and colour, ready for any photo to be drawn with.
         type Development;
+        /// A part of a photo in full size with its spots, to be looked at closely.
+        type Excerpt;
         /// A stroke of a brush while it is drawn.
         type Stroke;
         /// Where a mask is, as it is to be shown.
@@ -2091,10 +2102,15 @@ mod ffi {
         /// All that is seen of a photo, as large as `grain` was found for. `pixels` are RGBA and show the whole photo in
         /// light and colour.
         fn draw(self: &Finish, pixels: &[u8], width: u32, height: u32, grain: &Grain) -> Image;
+        /// Where in what this shows of a photo noise and sharpness are seen best, in parts of the sides of the photo. The
+        /// first call takes a while.
+        fn busiest(self: &Finish, room: &Darkroom) -> Spot;
         /// The same for the photo as it would be without its spots.
         fn without_spots(self: &Light) -> Box<Light>;
         /// Whether a photo is developed the same with either: grain is laid over it later.
         fn develops_as(self: &Light, other: &Light) -> bool;
+        /// The same but for sharpness and noise reduction.
+        fn colours_as(self: &Light, other: &Light) -> bool;
         /// Whether it changes nothing, apart from its masks and spots.
         fn is_neutral(self: &Light) -> bool;
         /// Coarsely unless `fine`, which takes several times as long, or known already. `room` is that of the photo.
@@ -2150,6 +2166,14 @@ mod ffi {
         /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
         /// green and for blue, 0 to 1.
         fn histogram(self: &Darkroom, development: &Development) -> Vec<f32>;
+        /// Cuts a part out of all `pixels` of a photo, RGBA, with the spots that go with this light and colour. Takes a
+        /// moment. What comes of a part that is not in the photo is empty.
+        fn new_excerpt(pixels: &[u8], width: u32, height: u32, light: &Light, part: PhotoPart) -> Box<Excerpt>;
+        /// The part with its spots alone.
+        fn plain(self: &Excerpt) -> Image;
+        /// The part with all of the light, but for vignette and grain. The photo is that of the room, whose development it
+        /// is as well.
+        fn close_up(self: &Darkroom, excerpt: &Excerpt, light: &Light, development: &Development) -> Image;
         /// The photo in light and colour, no larger than is quick without a graphics card.
         fn drawn(self: &Darkroom, development: &Development) -> Image;
         /// The correction, then the built-in looks, then the presets as the server last sent them.
@@ -2371,9 +2395,9 @@ mod ffi {
         fn original(self: &Library, key: i64) -> Result<Image>;
         /// The file a photo came with an edit of, as it was taken.
         fn untouched(self: &Library, key: i64) -> Result<File>;
-        /// All pixels of what a photo shows: without an edit its own file if that is of one of these MIME types and no
-        /// RAW, or else what the server makes of it. Blocks on the network.
-        fn full_size(self: &Library, key: i64, types: &[String]) -> FullSize;
+        /// All pixels of what a photo shows, or with `unedited` of what it is without its edit: its own file if that is of
+        /// one of these MIME types and no RAW, or else what the server makes of it.
+        fn full_size(self: &Library, key: i64, unedited: bool, types: &[String]) -> FullSize;
     }
 }
 
@@ -2403,6 +2427,9 @@ pub struct Grain {
 pub struct Darkroom(elea_library::Darkroom);
 
 pub struct Development(elea_library::Development);
+
+/// `None` of a part that is not in its photo.
+pub struct Excerpt(Option<elea_library::Excerpt>);
 
 pub struct Ground(elea_library::Ground);
 
@@ -2978,10 +3005,10 @@ impl Library {
         Ok(ffi::File { bytes, mime_type })
     }
 
-    fn full_size(&self, key: i64, types: &[String]) -> ffi::FullSize {
+    fn full_size(&self, key: i64, unedited: bool, types: &[String]) -> ffi::FullSize {
         use elea_library::FullSize;
         use ffi::FullSizeState as State;
-        let (state, error, file) = match self.0.full_size(key, types) {
+        let (state, error, file) = match self.0.full_size(key, unedited, types) {
             Ok(FullSize::File(file)) => (State::Ready, ffi::ErrorKind::None, file),
             Ok(FullSize::Making) => (State::Making, ffi::ErrorKind::None, Vec::new()),
             Ok(FullSize::NotDrawn) => (State::NotDrawn, ffi::ErrorKind::None, Vec::new()),
@@ -3804,6 +3831,17 @@ impl Finish {
         let picture = elea_library::Image { width, height, pixels: pixels.to_vec() };
         self.0.draw(picture, grain.size, grain.pattern.as_ref()).map_or_else(|_| empty_image(), image)
     }
+
+    fn busiest(&self, room: &Darkroom) -> ffi::Spot {
+        let (x, y) = self.0.busiest(&room.0);
+        ffi::Spot { x, y }
+    }
+}
+
+impl Excerpt {
+    fn plain(&self) -> ffi::Image {
+        self.0.as_ref().map_or_else(empty_image, |excerpt| image(excerpt.plain()))
+    }
 }
 
 impl Grain {
@@ -3984,6 +4022,12 @@ impl Darkroom {
 
     fn drawn(&self, development: &Development) -> ffi::Image {
         image(self.0.drawn(&development.0))
+    }
+
+    fn close_up(&self, excerpt: &Excerpt, light: &Light, development: &Development) -> ffi::Image {
+        let amounts = Amounts::from(&light.adjustments);
+        let close_up = |excerpt| image(self.0.close_up(excerpt, &amounts, &development.0));
+        excerpt.0.as_ref().map_or_else(empty_image, close_up)
     }
 }
 
@@ -4230,6 +4274,12 @@ fn preset_note(note: &elea_library::PresetNote) -> ffi::PresetNote {
     ffi::PresetNote { kind, detail: note.detail.clone().unwrap_or_default() }
 }
 
+fn new_excerpt(pixels: &[u8], width: u32, height: u32, light: &Light, part: ffi::PhotoPart) -> Box<Excerpt> {
+    let ffi::PhotoPart { left, top, right, bottom } = part;
+    let part = elea_library::Area { left, top, right, bottom };
+    Box::new(Excerpt(elea_library::Excerpt::new(pixels, (width, height), &light.spots, part)))
+}
+
 impl Light {
     fn is_neutral(&self) -> bool {
         self.adjustments.is_neutral()
@@ -4245,6 +4295,13 @@ impl Light {
         self.masks == other.masks
             && self.spots == other.spots
             && self.adjustments == elea_library::Adjustments { grain, ..other.adjustments.clone() }
+    }
+
+    fn colours_as(&self, other: &Self) -> bool {
+        let elea_library::Adjustments { sharpness, noise, color_noise, .. } = self.adjustments;
+        let adjustments = elea_library::Adjustments { sharpness, noise, color_noise, ..other.adjustments.clone() };
+        let other = Self { adjustments, masks: other.masks.clone(), spots: other.spots.clone() };
+        self.develops_as(&other)
     }
 }
 

@@ -608,10 +608,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **What a client cannot read**, such as HEIC or RAW in most browsers, the server makes a JPEG in full size and without
   the edit: `GET /api/assets/{id}/unedited`, for those who get the original. The web and Android ask for it when
   somebody comes close to an unedited photo in the viewer or to one in the editor, and beside its edit, the desktop in
-  the viewer; what reads HEIC takes the file, as Android does unless the photo is too large for the chip of the phone.
-  It is made once however many ask, turned upright, with the colour profile of the file and no other metadata, and lies
-  in `unedited/` of the derived directory for a week, or until its photo is deleted for good. The storage page counts it
-  among thumbnails and previews.
+  the viewer and for the magnifier of the editor; what reads HEIC takes the file, as Android does unless the photo is
+  too large for the chip of the phone. It is made once however many ask, turned upright, with the colour profile of the
+  file and no other metadata, and lies in `unedited/` of the derived directory for a week, or until its photo is deleted
+  for good. The storage page counts it among thumbnails and previews.
 - **What goes by the photo as taken:** faces and their boxes and recognised text, which only move along for display,
   search vectors, the finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
   face or has one detected anew; one cut away altogether has an empty box at the rim. When duplicates are merged, the

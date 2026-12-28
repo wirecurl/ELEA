@@ -24,6 +24,8 @@ class FullPicture : public QObject
     Q_PROPERTY(qint64 key READ key WRITE setKey NOTIFY wantedChanged)
     // Another one for the same photo is another picture of it.
     Q_PROPERTY(QString version READ version WRITE setVersion NOTIFY wantedChanged)
+    // Whether it is the photo without its edit.
+    Q_PROPERTY(bool unedited READ isUnedited WRITE setUnedited NOTIFY wantedChanged)
     // How it lies, if known: a file that this computer reads as another shape is left to the server.
     Q_PROPERTY(QSizeF shape READ shape WRITE setShape NOTIFY wantedChanged)
     // How many pixels there may be; a larger photo is made smaller. 0 for any number.
@@ -46,6 +48,8 @@ public:
     void setKey(qint64 key);
     QString version() const;
     void setVersion(const QString &version);
+    bool isUnedited() const;
+    void setUnedited(bool unedited);
     QSizeF shape() const;
     void setShape(QSizeF shape);
     int most() const;
@@ -74,6 +78,7 @@ private:
     QPointer<PhotoLibrary> m_library;
     qint64 m_key = -1;
     QString m_version;
+    bool m_unedited = false;
     QSizeF m_shape;
     int m_most = 0;
     Status m_status = Status::None;
