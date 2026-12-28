@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 
 use super::collections::Trait;
 use super::edits::{EDIT_COLUMNS, made, read_edits};
+use super::entries::count_others;
 use super::people::{put_face, put_person};
 use super::{FIRST_KEY, List, Store, average_color, drop_changes, forget_deleted, json_list, lock, people, replay};
 use crate::changes::Json;
@@ -77,8 +78,9 @@ impl Store {
 
     /// Applies one page: its tombstones, then its rows, then its cursor, with the queued changes on top again. After
     /// the last page, changes sent before the refresh of `epoch` began are dropped, but for those a [`List`] tells of,
-    /// and a resync removes what the pages did not bring.
-    pub fn apply_page(&self, synced: &SyncedPage, epoch: i64) -> Result<()> {
+    /// and a resync removes what the pages did not bring. Says whether albums were counted then by a list the sync has
+    /// outrun.
+    pub fn apply_page(&self, synced: &SyncedPage, epoch: i64) -> Result<bool> {
         let SyncedPage { rows: page, edits, untold, tells_contents, tells_labels } = synced;
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
@@ -179,8 +181,9 @@ impl Store {
             }
             replay(&transaction)
         })?;
+        let has_outrun = !page.has_more && count_others(&transaction, page.seq)?;
         transaction.commit()?;
-        Ok(())
+        Ok(has_outrun)
     }
 }
 
@@ -625,7 +628,8 @@ pub(super) mod tests {
             self.sync_since(epoch, rows);
         }
 
-        pub fn sync_since(&self, epoch: i64, rows: &Value) {
+        /// Says whether the list of albums had been outrun.
+        pub fn sync_since(&self, epoch: i64, rows: &Value) -> bool {
             let mut page = json!({
                 "users": [], "libraries": [], "stacks": [], "assets": [], "albums": [], "albumAssets": [],
                 "tombstones": [], "cursor": "1", "hasMore": false, "trashDays": 30,
@@ -634,7 +638,7 @@ pub(super) mod tests {
                 page[name] = value.clone();
             }
             let page = SyncedPage::read(page.to_string().as_bytes()).expect("a page");
-            self.store.apply_page(&page, epoch).expect("apply");
+            self.store.apply_page(&page, epoch).expect("apply")
         }
 
         /// An asset as the server sends it.
@@ -696,8 +700,13 @@ pub(super) mod tests {
 
         /// The next change to send, which the server is taken to have.
         pub fn send(&self) -> i64 {
+            self.send_as(None)
+        }
+
+        /// The server answers that it did the next change with the number `seq`, or without one as an older server.
+        pub fn send_as(&self, seq: Option<i64>) -> i64 {
             let (id, _) = self.store.next_change().expect("next").expect("queued");
-            self.store.complete(id).expect("complete");
+            self.store.complete(id, seq).expect("complete");
             id
         }
 

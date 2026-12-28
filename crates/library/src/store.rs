@@ -548,6 +548,14 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX trip_parts_by_trip ON trip_parts (trip_id);
 ",
+    r"
+    -- As of which sequence number of the server the list told the album; null from an older server.
+    ALTER TABLE online_albums ADD COLUMN as_of INTEGER;
+    -- How many of its assets are not known here, as of which list. Counted once the sync has come as far as that list,
+    -- since the two tell different things before. Below zero until a change is settled that the list knows of already.
+    ALTER TABLE online_albums ADD COLUMN others INTEGER;
+    ALTER TABLE online_albums ADD COLUMN others_as_of INTEGER;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -612,8 +620,9 @@ impl Store {
         writer.execute_batch(
             "CREATE TEMP TABLE first_key AS SELECT 1 AS key;
              -- The epoch in which the server got the last change to an album. The queue forgets that with the next refresh,
-             -- which may end before a reading of the album does that began earlier.
-             CREATE TEMP TABLE sent_to_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL);
+             -- which may end before a reading of the album does that began earlier. With the number of that change, if
+             -- the server told it.
+             CREATE TEMP TABLE sent_to_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL, seq INTEGER);
              -- The epoch in which the list last told something new of an album.
              CREATE TEMP TABLE told_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL)",
         )?;
@@ -780,8 +789,8 @@ impl Store {
     }
 
     /// Records that the server has the change. It stays in the queue until a refresh that began
-    /// after this reflects it.
-    pub fn complete(&self, id: i64) -> Result<()> {
+    /// after this reflects it. `seq` is the number the server did it with, which an older one does not say.
+    pub fn complete(&self, id: i64, seq: Option<i64>) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         let epoch = self.epoch.load(Ordering::SeqCst);
@@ -796,15 +805,19 @@ impl Store {
             let before = album.map(counted).transpose()?;
             change.settle(&transaction)?;
             if let Some((album, before)) = album.zip(before) {
-                // The list told the count from before. Of an album that was read it is not shown, and that the next list
-                // tells another has it read again.
+                let more = i64::from(counted(album)?) - i64::from(before);
+                // The list told the count from before, unless it says otherwise; then what is counted here now was among
+                // the others. Of an album that was read neither is shown, and that the next list tells another count has
+                // it read again.
                 transaction.execute(
-                    "UPDATE online_albums SET count = MAX(count + ?2 - ?3, 0) WHERE id = ?1 AND read_at IS NULL",
-                    params![album, counted(album)?, before],
+                    "UPDATE online_albums SET count = IIF(?3 <= as_of, count, MAX(count + ?2, 0)),
+                        others = IIF(?3 <= others_as_of, others - ?2, others)
+                     WHERE id = ?1 AND read_at IS NULL",
+                    params![album, more, seq],
                 )?;
                 transaction.execute(
-                    "INSERT OR REPLACE INTO sent_to_albums (album_id, epoch) VALUES (?1, ?2)",
-                    params![album, epoch],
+                    "INSERT OR REPLACE INTO sent_to_albums (album_id, epoch, seq) VALUES (?1, ?2, ?3)",
+                    params![album, epoch, seq],
                 )?;
             }
         }
@@ -2110,6 +2123,28 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_albums_from_before_they_had_a_number_counts_on() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..25] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 25).expect("version");
+            connection
+                .execute_batch(
+                    "INSERT INTO online_albums (id, name, created_at, role, owner, members, is_smart, lacks_criteria,
+                        count, is_cover_in_library, is_cover_chosen)
+                     VALUES ('lake', 'Lake', 1, 'contributor', 'Ben', 1, 0, 0, 7, 0, 0)",
+                )
+                .expect("data");
+        }
+        let store = Store::open(&path).expect("migrate");
+        assert_eq!(store.albums().expect("albums").iter().map(|album| album.count).collect::<Vec<_>>(), [7]);
+    }
+
+    #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
         for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22] {
             let directory = tempfile::tempdir().expect("temp dir");
@@ -2345,7 +2380,7 @@ mod tests {
             "0197a3a0-0000-7000-8000-000000000001",
             "sent under the id it may have reached the server with"
         );
-        store.complete(favourite).expect("complete");
+        store.complete(favourite, None).expect("complete");
         store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
         assert_eq!(timeline(&store, &Scope::Library)[0].stack, 3, "the deleted photo is back in its stack");
 
@@ -2673,7 +2708,7 @@ mod tests {
             let store = Store::open(&path).expect("store");
             store.apply(&snapshot, store.begin_refresh()).expect("apply");
             store.enqueue(&[Change::Favorite { ids: owned(&["a"]), favorite: true }]).expect("favourite");
-            store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
+            store.complete(store.next_change().expect("next").expect("queued").0, None).expect("sent");
         }
         let store = Store::open(&path).expect("reopen");
         store.enqueue(&[Change::Archive { ids: owned(&["a"]), archived: true }]).expect("archive");
@@ -2693,7 +2728,7 @@ mod tests {
         // Begun while both were queued: neither is in what the server sends.
         let epoch = store.begin_refresh();
         let (first, _) = store.next_change().expect("next").expect("queued");
-        store.complete(first).expect("sent");
+        store.complete(first, None).expect("sent");
         store.apply(&snapshot, epoch).expect("apply");
         assert_eq!(ids(&store, &Scope::Favorites), ["b", "a"]);
         assert_eq!(ids(&store, &Scope::Trash), ["c"]);
@@ -2723,7 +2758,7 @@ mod tests {
         store.enqueue(&[Change::AddToAlbum { album: "album".to_owned(), ids: owned(&["b"]) }]).expect("add");
         store.enqueue(&[Change::RemoveFromAlbum { album: "album".to_owned(), ids: owned(&["a"]) }]).expect("remove");
         for _ in 0..2 {
-            store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
+            store.complete(store.next_change().expect("next").expect("queued").0, None).expect("sent");
         }
         // The album itself comes with the refresh, its members do not.
         snapshot.albums[0].updated_at = Timestamp::from_str("2026-01-02T00:00:00Z").expect("t");
@@ -2788,7 +2823,7 @@ mod tests {
         assert_eq!(store.pending_description("a").expect("pending").as_deref(), Some("Snow on the hills"));
         assert_eq!(store.pending_description("b").expect("other asset"), None);
         while let Some((id, _)) = store.next_change().expect("next") {
-            store.complete(id).expect("sent");
+            store.complete(id, None).expect("sent");
         }
         assert_eq!(store.pending_description("a").expect("sent"), None, "the server has it");
     }
@@ -2801,7 +2836,7 @@ mod tests {
             let store = Store::open(&path).expect("store");
             store.enqueue(&[Change::Trash { ids: owned(&["a"]) }]).expect("first");
             store.enqueue(&[Change::Trash { ids: owned(&["b"]) }]).expect("second");
-            store.complete(store.next_change().expect("next").expect("queued").0).expect("sent");
+            store.complete(store.next_change().expect("next").expect("queued").0, None).expect("sent");
         }
         let store = Store::open(&path).expect("reopen");
         assert_eq!((store.pending_changes().expect("pending"), all_changes(&store)), (1, 2));

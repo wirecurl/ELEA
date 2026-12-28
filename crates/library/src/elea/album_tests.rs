@@ -429,6 +429,15 @@ fn answers(album: Uuid, photo: Uuid) -> (Value, Value) {
     (list, json!({ "items": [{ "asset": asset, "addedBy": owner, "canRemove": false }], "hasMore": false }))
 }
 
+/// The list of [`answers`] as of the sequence number `seq`, with `count` photos in the album.
+fn numbered(album: Uuid, photo: Uuid, seq: i64, count: u32) -> ResponseTemplate {
+    let (mut list, _) = answers(album, photo);
+    list[0]["role"] = json!("contributor");
+    list[0]["asOf"] = json!(seq);
+    list[0]["assetCount"] = json!(count);
+    ResponseTemplate::new(200).set_body_json(list)
+}
+
 async fn answer(server: &MockServer, address: &str, body: Value) {
     Mock::given(path(address)).respond_with(ResponseTemplate::new(200).set_body_json(body)).mount(server).await;
 }
@@ -514,7 +523,7 @@ fn an_album_the_user_changes_while_it_is_read_is_read_once_more() {
     let undo = store.enqueue_in_album(&id, &[before[0].key], false, 1).expect("queued").remove(0);
     store.enqueue(&[Change::UndoInAlbum(undo)]).expect("queued");
     while let Some((change, _)) = store.next_change().expect("next") {
-        store.complete(change).expect("complete");
+        store.complete(change, None).expect("complete");
     }
     *told.lock().expect("told") = items;
     drop(go);
@@ -534,4 +543,69 @@ fn a_list_of_albums_that_does_not_come_is_no_reason_not_to_sync() {
     library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
     wait_for(&events, |event| *event == Event::RefreshFinished);
     assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 1);
+}
+
+#[test]
+fn what_the_list_knew_before_the_server_answered_counts_once() {
+    let (album, photo) = (Uuid::now_v7(), Uuid::now_v7());
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(one_user());
+    // The server does the first command, but its answer does not arrive.
+    let [list, done] =
+        [numbered(album, photo, 5, 2), ResponseTemplate::new(503)].map(|answer| Arc::new(Mutex::new(answer)));
+    runtime.block_on(async {
+        for (address, answer) in [("/api/albums", &list), ("/api/commands", &done)] {
+            let answer = Arc::clone(answer);
+            let respond = move |_: &wiremock::Request| answer.lock().expect("answer").clone();
+            Mock::given(path(address)).respond_with(respond).mount(&server).await;
+        }
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    let count = || listed(&library, album).map(|summary| summary.count);
+    assert_eq!(count(), Some(2));
+
+    *list.lock().expect("list") = numbered(album, photo, 7, 3);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    library.add_to_album(&album.to_string(), &[key]).expect("queued");
+    library.refresh();
+    settle(&events);
+    assert_eq!(library.inner.store.pending_changes().expect("pending"), 1);
+
+    // Another list would set it right.
+    *list.lock().expect("list") = ResponseTemplate::new(500);
+    let answer = json!({ "id": Uuid::now_v7(), "appliedAt": "2026-12-01T10:00:00Z", "seq": 6 });
+    *done.lock().expect("done") = ResponseTemplate::new(200).set_body_json(answer);
+    library.refresh();
+    wait_until(&events, || library.inner.store.pending_changes().expect("pending") == 0);
+
+    assert_eq!(count(), Some(3));
+}
+
+#[test]
+fn asks_for_the_list_once_more_when_the_sync_has_outrun_it() {
+    let (album, photo) = (Uuid::now_v7(), Uuid::now_v7());
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(one_user());
+    let gone = json!({ "kind": "asset", "id": Uuid::now_v7() });
+    let page = json!({
+        "users": [], "libraries": [], "stacks": [], "assets": [], "albums": [], "albumAssets": [],
+        "tombstones": [gone], "cursor": "7", "hasMore": false, "seq": 7, "trashDays": 30,
+    });
+    runtime.block_on(async {
+        for (list, times) in [(numbered(album, photo, 5, 3), 1), (numbered(album, photo, 7, 2), u64::MAX)] {
+            Mock::given(path("/api/albums")).respond_with(list).up_to_n_times(times).mount(&server).await;
+        }
+        let page = ResponseTemplate::new(200).set_body_json(page);
+        Mock::given(path("/api/sync")).respond_with(page).with_priority(1).mount(&server).await;
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+
+    assert_eq!(listed(&library, album).map(|summary| summary.count), Some(2));
 }

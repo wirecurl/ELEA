@@ -1206,12 +1206,17 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     inner.fetch_albums(&session, begun).await?;
                     inner.fetch_pins(client, &session, begun).await?;
                     inner.fetch_trips(client, &session, begun).await?;
-                    elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
+                    let has_outrun = elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
                     stay.keep(|| inner.keep_presets(asked, &presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
                     keep_notices(&inner, stay, epoch, notices);
                     if elea::sync::begins_anew(client, &inner.store, stay).await? {
                         inner.events.send(Event::Changed);
+                        elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
+                    }
+                    // Once is enough: whatever comes between these two is told of by an event.
+                    if has_outrun {
+                        inner.fetch_albums(&session, begun).await?;
                         elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
                     }
                     Ok::<_, Error>(())
@@ -1376,20 +1381,24 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
     };
     sending.stay = session.stay.clone();
     let sent = match &session.backend {
-        Backend::Immich(client) => change.send(client).await,
+        Backend::Immich(client) => change.send(client).await.map(|()| None),
         Backend::Elea(client) => match session.stay.keep(|| inner.store.command_id(id)) {
             None => return Next::Now,
             Some(Ok(command_id)) => match change.request(command_id, session.file.editing) {
-                Some(Request::Command(command)) => inner.noting(client, client.command(&command).await.map(drop)),
-                Some(Request::Edit(command)) => inner.noting(client, client.command(&command).await.map(drop)),
-                Some(Request::Move(assets)) => inner.noting(client, client.move_assets(&assets).await),
+                Some(Request::Command(command)) => {
+                    inner.noting(client, client.command(&command).await.map(|done| done.seq))
+                }
+                Some(Request::Edit(command)) => {
+                    inner.noting(client, client.command(&command).await.map(|done| done.seq))
+                }
+                Some(Request::Move(assets)) => inner.noting(client, client.move_assets(&assets).await.map(|()| None)),
                 None => Err(Error::UnknownAsset),
             },
             Some(Err(error)) => return sending.wait(inner, &error),
         },
     };
     let sent = match sent {
-        Err(Error::Elea(error)) if change.removes() && change.is_empty_without(error.gone()) => Ok(()),
+        Err(Error::Elea(error)) if change.removes() && change.is_empty_without(error.gone()) => Ok(None),
         sent => sent,
     };
     let in_the_way = match &sent {
@@ -1402,7 +1411,7 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         _ => &[],
     };
     let settled = session.stay.keep(|| match &sent {
-        Ok(()) => inner.store.complete(id).map(|()| false),
+        Ok(seq) => inner.store.complete(id, *seq).map(|()| false),
         Err(error) if waits(error) => Ok(false),
         // Each time there are fewer photos, so this ends.
         Err(_) if inner.store.leave_out(id, in_the_way)? => Ok(true),
@@ -1419,7 +1428,7 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             inner.events.send(Event::Changed);
             return Next::Now;
         }
-        (Some(Ok(false)), Ok(())) => sending.left_out.extend(sending.leaving.drain(..)),
+        (Some(Ok(false)), Ok(_)) => sending.left_out.extend(sending.leaving.drain(..)),
         // Nothing wrong with the change itself: it waits for the server or for a usable key.
         (Some(Ok(false)), Err(error)) if waits(error) => return sending.wait(inner, error),
         // Perhaps the others are in the next part of it.

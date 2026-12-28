@@ -71,15 +71,19 @@ impl SyncedPage {
 /// Applies every page from where the store stands to the server's latest change. Each page is applied with its cursor
 /// in one transaction, so an interrupted sync goes on from the last page applied. A cursor the server can no longer
 /// continue from starts a resync. Fails once the stay of the account has ended. `epoch` is what
-/// [`Store::begin_refresh`] returned.
-pub(crate) async fn run(client: &Client, store: &Store, stay: &Stay, epoch: i64, rows: u32) -> crate::Result<()> {
+/// [`Store::begin_refresh`] returned. Says whether albums may be counted wrong, since the sync brought something that the
+/// list of albums from before it may not know of: then both are to be asked for once more.
+pub(crate) async fn run(client: &Client, store: &Store, stay: &Stay, epoch: i64, rows: u32) -> crate::Result<bool> {
+    let mut has_brought = false;
     loop {
         let state = store.sync_state()?;
         match client.sync(state.cursor.as_deref(), rows).await {
             Ok(page) => {
-                stay.keep(|| store.apply_page(&page, epoch)).ok_or(crate::Error::SignedOut)??;
+                let has_outrun = stay.keep(|| store.apply_page(&page, epoch)).ok_or(crate::Error::SignedOut)??;
+                let SyncPage { assets, album_assets, tombstones, .. } = &page.rows;
+                has_brought |= !(assets.is_empty() && album_assets.is_empty() && tombstones.is_empty());
                 if !page.rows.has_more {
-                    return Ok(());
+                    return Ok(has_outrun && has_brought);
                 }
             }
             // Without a cursor the server has nothing to refuse, so a second answer like this is an error.

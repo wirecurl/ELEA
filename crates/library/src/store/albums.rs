@@ -121,6 +121,8 @@ struct Told {
     members: u32,
     is_smart: bool,
     lacks_criteria: bool,
+    /// As many as the server says it has beside those known here.
+    others: Option<u32>,
     count: u32,
     newest_at: Option<i64>,
     cover: Option<String>,
@@ -263,11 +265,10 @@ fn summary(connection: &Connection, id: String, name: String, is_mirrored: bool)
             format!("SELECT COUNT(*), MIN(o.taken_at), MAX(o.taken_at) FROM online_entries o WHERE {SEEN_THROUGH}");
         connection.prepare_cached(&sql)?.query_row([&id], known)?
     } else {
-        // As many as the server says it has beside those known here.
-        let counted = counted(connection, &id)?;
         let told = told.as_ref();
+        let counted = counted(connection, &id)?;
         Known {
-            count: told.map_or(0, |told| told.count.saturating_sub(counted)),
+            count: told.map_or(0, |told| told.others.unwrap_or_else(|| told.count.saturating_sub(counted))),
             start: None,
             end: told.and_then(|told| told.newest_at),
         }
@@ -312,7 +313,8 @@ fn told(connection: &Connection, id: &str) -> rusqlite::Result<Option<Told>> {
     connection
         .prepare_cached(&format!(
             "SELECT role, owner, members, is_smart, lacks_criteria, count, newest_at, cover_asset_id,
-                is_cover_in_library, is_cover_chosen, read_at IS NOT NULL OR NOT {BEYOND_SYNC}
+                is_cover_in_library, is_cover_chosen, read_at IS NOT NULL OR NOT {BEYOND_SYNC},
+                MAX(others, 0)
              FROM online_albums l WHERE id = ?1"
         ))?
         .query_row([id], |row| {
@@ -332,6 +334,7 @@ fn told(connection: &Connection, id: &str) -> rusqlite::Result<Option<Told>> {
                 is_cover_in_library: row.get(8)?,
                 is_cover_chosen: row.get(9)?,
                 is_read: row.get(10)?,
+                others: row.get(11)?,
             })
         })
         .optional()

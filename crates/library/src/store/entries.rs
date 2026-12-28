@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, AssetKind};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use super::{List, Store, average_color, json_list, lock, replay};
+use super::{List, Store, albums, average_color, json_list, lock, replay};
 use crate::error::Result;
 use crate::model::{AlbumEntry, flags};
 
@@ -83,10 +83,16 @@ pub(super) fn seen_columns() -> String {
 
 impl Store {
     /// Replaces the list of albums by the one the server told `user` and the refresh of `epoch`. What is in an album that
-    /// is no longer there goes with it.
+    /// is no longer there goes with it. A list from before the one that is kept changes nothing.
     pub fn keep_albums(&self, told: &[Album], user: &str, epoch: i64) -> Result<Kept> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
+        let as_of = told.first().and_then(|album| album.as_of);
+        let is_older: Option<bool> =
+            transaction.query_row("SELECT ?1 < MAX(as_of) FROM online_albums", [as_of], |row| row.get(0))?;
+        if is_older == Some(true) {
+            return Ok(Kept::default());
+        }
         let let_go = List::Albums.let_go(&transaction, epoch)?;
         let ids: Vec<String> = told.iter().map(|album| album.id.to_string()).collect();
         let mut removed = transaction.execute(
@@ -112,7 +118,16 @@ impl Store {
             ),
             [],
         )? > 0;
-        transaction.execute(&format!("UPDATE online_albums AS l SET read_at = NULL WHERE NOT {BEYOND_SYNC}"), [])?;
+        transaction.execute(
+            &format!(
+                "UPDATE online_albums AS l SET read_at = NULL, others = NULL, others_as_of = NULL WHERE NOT {BEYOND_SYNC}"
+            ),
+            [],
+        )?;
+        transaction.execute("UPDATE online_albums SET as_of = ?1", [as_of])?;
+        if as_of.is_none() {
+            transaction.execute("UPDATE online_albums SET others = NULL, others_as_of = NULL", [])?;
+        }
         if changed {
             keep_covers(&transaction)?;
             removed |= transaction.execute(
@@ -345,7 +360,8 @@ fn put_album(transaction: &Transaction<'_>, album: &Album, user: &str, epoch: i6
     ];
     // While the album is not read, `Store::complete` counts what the user sends, of which an older list may not know.
     const COUNT: &str = "IIF(read_at IS NULL
-        AND EXISTS (SELECT 1 FROM sent_to_albums s WHERE s.album_id = excluded.id AND s.epoch > ?15),
+        AND EXISTS (
+            SELECT 1 FROM sent_to_albums s WHERE s.album_id = excluded.id AND IFNULL(s.seq > ?16, s.epoch > ?15)),
         count, excluded.count)";
     let columns = TOLD.join(", ");
     let sent = TOLD.map(|column| if column == "count" { COUNT.to_owned() } else { format!("excluded.{column}") });
@@ -378,8 +394,34 @@ fn put_album(transaction: &Transaction<'_>, album: &Album, user: &str, epoch: i6
             album.cover_in_library,
             album.cover_chosen,
             epoch,
+            album.as_of,
         ])?;
     Ok(put > 0)
+}
+
+/// To be called once the sync brought everything up to `seq`: what the list counts beyond the assets known here is what
+/// others have in the albums. That stays so whatever becomes of the user's own, until the next list. Says whether the
+/// sync had outrun the list, which then cannot have told of what the user did in between. An older server does not say
+/// how far the sync came.
+pub(super) fn count_others(transaction: &Transaction<'_>, seq: Option<i64>) -> rusqlite::Result<bool> {
+    let Some(seq) = seq else { return Ok(false) };
+    // The list is asked for before the sync, so the server went back to a backup. Its next list is to count again.
+    transaction
+        .execute("UPDATE online_albums SET as_of = NULL, others = NULL, others_as_of = NULL WHERE as_of > ?1", [seq])?;
+    transaction.execute("UPDATE sent_to_albums SET seq = NULL WHERE seq > ?1", [seq])?;
+    let albums: Vec<(String, i64)> = transaction
+        .prepare_cached(&format!(
+            "SELECT id, as_of FROM online_albums l
+             WHERE as_of IS NOT NULL AND others_as_of IS NOT as_of AND read_at IS NULL AND {BEYOND_SYNC}"
+        ))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (album, _) in &albums {
+        transaction
+            .prepare_cached("UPDATE online_albums SET others = count - ?2, others_as_of = as_of WHERE id = ?1")?
+            .execute(params![album, albums::counted(transaction, album)?])?;
+    }
+    Ok(albums.iter().any(|(_, as_of)| *as_of < seq))
 }
 
 /// Gives the covers a key that are seen through their album alone and that were not read with it.
@@ -513,6 +555,20 @@ mod tests {
             keep(&self.home, &[&self.told])
         }
 
+        /// The sync brings everything up to `seq`, and of the user's own album also what is in it now or no longer.
+        fn sync(&self, seq: i64, entries: &[(Uuid, bool)]) -> bool {
+            let entries = if self.told["role"] == "owner" { entries } else { &[] };
+            let (held, gone): (Vec<_>, Vec<_>) = entries.iter().partition(|(_, holds)| *holds);
+            let held: Vec<Value> = held
+                .iter()
+                .map(|(id, _)| json!({ "albumId": self.id, "assetId": id, "addedAt": "2026-12-20T10:00:00Z" }))
+                .collect();
+            let gone: Vec<Value> =
+                gone.iter().map(|(id, _)| json!({ "kind": "albumAsset", "albumId": self.id, "assetId": id })).collect();
+            let rows = json!({ "seq": seq, "albumAssets": held, "tombstones": gone });
+            self.home.sync_since(self.home.store.begin_refresh(), &rows)
+        }
+
         fn begin(&self) -> Reading {
             self.home.store.begin_reading(&self.id.to_string()).expect("begin").expect("beyond the sync")
         }
@@ -560,6 +616,14 @@ mod tests {
             json!({
                 "asset": asset, "addedBy": { "id": added_by, "name": name }, "canRemove": added_by == self.home.anna,
             })
+        }
+
+        /// One of Anna's own that is in the trash, as the server sends it.
+        fn trashed(&self, id: Uuid) -> Value {
+            let mut asset = self.home.asset(id, false, self.home.anna);
+            asset["trashedAt"] = json!("2026-12-20T10:00:00Z");
+            asset["trashedBy"] = json!(self.home.anna);
+            asset
         }
 
         /// A photo of Anna's own library taken at noon of `day` in May.
@@ -915,6 +979,217 @@ mod tests {
             album.list(&json!({ "assetCount": 9 }));
             assert_eq!(album.summary().count, 9, "the next one counts");
         }
+    }
+
+    /// Albums with five photos of others and one of Anna's, as of 10. The sync brings hers in the second one alone.
+    fn counted_as_of_ten() -> [(Shared, Uuid); 2] {
+        ["contributor", "owner"].map(|role| {
+            let mut album = Shared::new();
+            let (had, _) = album.add(1);
+            album.told["role"] = json!(role);
+            if role == "owner" {
+                album.told["owner"] = json!({ "id": album.home.anna, "name": "Anna" });
+                let made = json!({ "id": album.id, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z" });
+                album.home.sync(&json!({ "albums": [made] }));
+            }
+            album.list(&json!({ "asOf": 9, "assetCount": 5 }));
+            album.sync(9, &[]);
+            album.queue(true, &[had]);
+            album.home.send_as(Some(10));
+            album.list(&json!({ "asOf": 10, "assetCount": 6 }));
+            album.sync(10, &[(had, true)]);
+            assert_eq!(album.summary().count, 6, "{role}");
+            (album, had)
+        })
+    }
+
+    #[test]
+    fn a_change_the_list_knows_of_before_it_is_answered_counts_once() {
+        for syncs_first in [false, true] {
+            for (mut album, had) in counted_as_of_ten() {
+                let role = album.told["role"].clone();
+                let (new, _) = album.add(2);
+                for (seq, holds, id, count) in [(11, true, new, 7), (12, false, had, 6), (13, false, new, 5)] {
+                    album.queue(holds, &[id]);
+                    album.list(&json!({ "asOf": seq, "assetCount": count }));
+                    assert_eq!(album.summary().count, count, "{role}, {seq}: before the answer");
+                    if syncs_first {
+                        album.sync(seq, &[(id, holds)]);
+                    }
+                    album.home.send_as(Some(seq));
+                    assert_eq!(album.summary().count, count, "{role}, {seq}: answered");
+                    if !syncs_first {
+                        album.sync(seq, &[(id, holds)]);
+                    }
+                    assert_eq!(album.summary().count, count, "{role}, {seq}: synced");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn taking_out_the_last_one_leaves_nothing_whenever_it_is_answered() {
+        let mut album = Shared::new();
+        let (own, _) = album.add(1);
+        album.queue(true, &[own]);
+        album.list(&json!({ "role": "contributor", "asOf": 10, "assetCount": 0 }));
+        album.home.send_as(Some(11));
+        album.queue(false, &[own]);
+
+        album.list(&json!({ "asOf": 12, "assetCount": 0 }));
+        album.sync(12, &[]);
+        assert_eq!(album.summary().count, 0);
+        album.home.send_as(Some(12));
+
+        assert_eq!(album.summary().count, 0);
+    }
+
+    #[test]
+    fn a_trashed_photo_is_not_made_up_for_by_those_of_others() {
+        for (mut album, had) in counted_as_of_ten() {
+            let role = album.told["role"].clone();
+            album.home.store.enqueue(&[Change::Trash { ids: vec![had.to_string()] }]).expect("trash");
+            assert_eq!(album.summary().count, 5, "{role}: queued");
+            album.home.send_as(Some(11));
+            album.home.sync(&json!({ "seq": 11, "assets": [album.trashed(had)] }));
+            assert_eq!(album.summary().count, 5, "{role}: synced, and the list did not come");
+            assert!(!album.sync(13, &[]), "{role}: counted once");
+            assert_eq!(album.summary().count, 5, "{role}: and synced again");
+
+            album.list(&json!({ "asOf": 12, "assetCount": 8 }));
+            album.sync(12, &[]);
+            assert_eq!(album.summary().count, 8, "{role}: others added three");
+        }
+    }
+
+    #[test]
+    fn a_sync_that_outran_the_list_says_so_and_the_next_list_counts() {
+        for (mut album, had) in counted_as_of_ten() {
+            let role = album.told["role"].clone();
+            album.list(&json!({ "asOf": 11, "assetCount": 7 }));
+            let rows = json!({ "seq": 13, "assets": [album.trashed(had)] });
+            assert!(album.home.sync_since(album.home.store.begin_refresh(), &rows), "{role}");
+            assert!(!album.sync(14, &[]), "{role}: the list was counted once");
+
+            album.list(&json!({ "asOf": 14, "assetCount": 6 }));
+            assert!(!album.sync(14, &[]), "{role}");
+            assert_eq!(album.summary().count, 6, "{role}");
+        }
+    }
+
+    #[test]
+    fn a_list_that_comes_before_the_sync_does_not_count_a_trashed_photo_off_twice() {
+        for (mut album, had) in counted_as_of_ten() {
+            album.home.store.enqueue(&[Change::Trash { ids: vec![had.to_string()] }]).expect("trash");
+            album.home.send_as(Some(11));
+            album.list(&json!({ "asOf": 11, "assetCount": 5 }));
+            assert_eq!(album.summary().count, 5, "{}", album.told["role"]);
+        }
+    }
+
+    #[test]
+    fn a_list_from_before_the_one_that_is_kept_changes_nothing() {
+        for (mut album, _) in counted_as_of_ten() {
+            let before = album.summary();
+            assert_eq!(album.list(&json!({ "asOf": 9, "name": "Sea", "assetCount": 2 })), NOT_CHANGED);
+            assert_eq!(album.summary(), before);
+            let mut other = album.told.clone();
+            other["id"] = json!(Uuid::now_v7());
+            assert_eq!(keep(&album.home, &[&other]), NOT_CHANGED);
+            assert_eq!(album.summary(), before, "nor does it take away what it does not know");
+        }
+    }
+
+    #[test]
+    fn a_change_that_waited_for_the_network_counts_on_top_of_the_list_before_it() {
+        for (mut album, _) in counted_as_of_ten() {
+            let role = album.told["role"].clone();
+            let (new, _) = album.add(2);
+            album.queue(true, &[new]);
+            album.list(&json!({ "asOf": 12, "assetCount": 9 }));
+            album.sync(12, &[]);
+            assert_eq!(album.summary().count, 10, "{role}: waiting");
+
+            album.home.send_as(Some(13));
+            assert_eq!(album.summary().count, 10, "{role}: sent");
+            album.sync(13, &[(new, true)]);
+            assert_eq!(album.summary().count, 10, "{role}: synced");
+
+            album.list(&json!({ "asOf": 13, "assetCount": 10 }));
+            assert_eq!(album.summary().count, 10, "{role}: listed");
+            album.sync(13, &[]);
+            assert_eq!(album.summary().count, 10, "{role}: both");
+        }
+    }
+
+    #[test]
+    fn a_list_asked_for_before_a_change_counts_if_it_was_told_after_it() {
+        for (as_of, count) in [(11, 8), (12, 9)] {
+            for (mut album, _) in counted_as_of_ten() {
+                let (new, _) = album.add(2);
+                let earlier = album.home.store.begin_refresh();
+                album.queue(true, &[new]);
+                album.home.send_as(Some(12));
+                album.told["asOf"] = json!(as_of);
+                album.told["assetCount"] = json!(count);
+                keep_since(&album.home, earlier, &[&album.told]);
+                album.sync(12, &[(new, true)]);
+                let expected = if as_of < 12 { 7 } else { 9 };
+                assert_eq!(album.summary().count, expected, "{}, as of {as_of}", album.told["role"]);
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_number_from_the_server_counts_as_before_there_was_one() {
+        // A command an older server did, sent again.
+        for (mut album, _) in counted_as_of_ten() {
+            let (new, _) = album.add(2);
+            album.queue(true, &[new]);
+            album.home.send_as(None);
+            assert_eq!(album.summary().count, 7);
+            album.list(&json!({ "asOf": 12, "assetCount": 7 }));
+            assert_eq!(album.summary().count, 7);
+            album.sync(12, &[(new, true)]);
+            assert_eq!(album.summary().count, 7);
+        }
+        // An older server, also one that was brought back to an older version.
+        for (mut album, had) in counted_as_of_ten() {
+            album.told["asOf"] = Value::Null;
+            album.list(&json!({ "assetCount": 8 }));
+            assert_eq!(album.summary().count, 8);
+            album.home.sync(&json!({}));
+            assert_eq!(album.summary().count, 8);
+            album.queue(false, &[had]);
+            assert_eq!(album.summary().count, 7);
+            album.home.send_as(None);
+            assert_eq!(album.summary().count, 7);
+            album.list(&json!({ "assetCount": 7 }));
+            assert_eq!(album.summary().count, 7);
+        }
+    }
+
+    #[test]
+    fn a_server_that_went_back_to_a_backup_is_listened_to_again() {
+        for (mut album, _) in counted_as_of_ten() {
+            let role = album.told["role"].clone();
+            assert_eq!(album.list(&json!({ "asOf": 4, "assetCount": 3 })), NOT_CHANGED);
+            album.sync(4, &[]);
+
+            album.list(&json!({ "asOf": 5, "assetCount": 3 }));
+            album.sync(5, &[]);
+            assert_eq!(album.summary().count, 3, "{role}");
+        }
+    }
+
+    #[test]
+    fn an_album_shared_once_more_counts_anew() {
+        let [_, (mut album, _)] = counted_as_of_ten();
+        album.list(&json!({ "asOf": 11, "assetCount": 1, "memberCount": 0 }));
+        album.sync(11, &[]);
+        assert_eq!(album.summary().count, 1);
+        album.list(&json!({ "asOf": 12, "assetCount": 3, "memberCount": 1 }));
+        assert_eq!(album.summary().count, 3);
     }
 
     #[test]
