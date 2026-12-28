@@ -2,7 +2,7 @@ import { GRAIN } from '@/lib/adjustments'
 import type { Grain } from '@/lib/api/schema.gen'
 
 import { type Cells, type Pixels, type Values, wholeOf } from './grid'
-import { clamp, SRGB_LUMINANCE } from './space'
+import { clamp, LUMINANCE } from './space'
 
 /*
  * Grain over a finished picture, by where a pixel is in what the crop leaves. The crate `elea-color` (`grain.rs`) defines
@@ -114,7 +114,8 @@ export function grainOf(
 
 /** Lays grain over a picture as the server does; `moves` is what {@link grainOf} finds for it. */
 export function drawGrain({ data }: Pixels, grain: Grain, moves: Values): void {
-  const [red, green, blue] = SRGB_LUMINANCE.map((part) => part / 255)
+  // As the server does, whatever space the picture is in.
+  const [red, green, blue] = LUMINANCE.srgb.map((part) => part / 255)
   const amount = (4 * (grain.amount ?? 0)) / 100
   for (let index = 0, at = 0; index < moves.length; index += 1, at += 4) {
     const [r, g, b] = [data[at], data[at + 1], data[at + 2]]

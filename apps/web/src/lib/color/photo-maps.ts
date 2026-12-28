@@ -26,7 +26,7 @@ let nextId = 0
 const waiting = new Map<number, (maps: Partial<PhotoMaps>) => void>()
 
 /** Makes a map of a picture, whose pixels are gone afterwards, without holding up the page. */
-export function requestMap(kind: MapKind, { data, width, height }: ImageData): Promise<Partial<PhotoMaps>> {
+export function requestMap(kind: MapKind, { data, width, height, colorSpace }: ImageData): Promise<Partial<PhotoMaps>> {
   if (!worker) {
     worker = new Worker(new URL('./photo-maps.worker.ts', import.meta.url), { type: 'module' })
     worker.addEventListener('message', ({ data: { id, maps } }: MessageEvent<MapAnswer>) => {
@@ -34,7 +34,7 @@ export function requestMap(kind: MapKind, { data, width, height }: ImageData): P
       waiting.delete(id)
     })
   }
-  const request: MapRequest = { id: nextId++, kind, picture: { data, width, height } }
+  const request: MapRequest = { id: nextId++, kind, picture: { data, width, height, colorSpace } }
   const sent = worker
   return new Promise((resolve) => {
     waiting.set(request.id, resolve)

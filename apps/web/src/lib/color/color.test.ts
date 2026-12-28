@@ -7,7 +7,7 @@ import type { Cube } from './cube'
 import { develop, type Develop } from './develop'
 import { BUILT_IN_LOOKS } from './looks'
 import { drawThrough, sample, shape } from './lut'
-import type { Rgb } from './space'
+import type { Rgb, Space } from './space'
 
 /** What the server's parser makes of the `.cube` files among the cases. */
 function cubeOf(text: string): Cube {
@@ -25,8 +25,8 @@ function cubeOf(text: string): Cube {
   }
 }
 
-function developed(adjustments: Adjustments, cube?: Cube): Develop {
-  const result = develop(adjustments, cube)
+function developed(adjustments: Adjustments, space: Space = 'srgb', cube?: Cube): Develop {
+  const result = develop(adjustments, space, cube)
   if (!result) throw new Error('the look is unknown')
   return result
 }
@@ -34,10 +34,12 @@ function developed(adjustments: Adjustments, cube?: Cube): Develop {
 const rgb = ([red, green, blue]: number[]): Rgb => [red, green, blue]
 
 describe('the shared cases', () => {
-  const own = cases.filter(({ space }) => space === 'srgb')
-
-  it.each(own)('draws $name like the server', ({ adjustments, cube, colors, shape: shapes }) => {
-    const function_ = developed(adjustments as Adjustments, cube === undefined ? undefined : cubeOf(cube))
+  it.each(cases)('draws $name like the server in $space', ({ adjustments, space, cube, colors, shape: shapes }) => {
+    const function_ = developed(
+      adjustments as Adjustments,
+      space === 'srgb' ? 'srgb' : 'display-p3',
+      cube === undefined ? undefined : cubeOf(cube),
+    )
     for (const [color, expected] of colors) {
       const actual = function_(rgb(color))
       for (const [index, channel] of actual.entries()) expect(channel).toBeCloseTo(expected[index], 6)
@@ -47,7 +49,7 @@ describe('the shared cases', () => {
   })
 
   it('has one for every look', () => {
-    const drawn = new Set(own.map(({ adjustments }) => (adjustments as Adjustments).look?.name))
+    const drawn = new Set(cases.map(({ adjustments }) => (adjustments as Adjustments).look?.name))
     expect([...BUILT_IN_LOOKS.keys()].filter((name) => !drawn.has(name))).toEqual([])
   })
 })
@@ -80,6 +82,6 @@ describe('drawing through a table', () => {
 })
 
 it('draws nothing with a look it does not know or whose table is missing', () => {
-  expect(develop({ look: { name: 'later', strength: 50 } })).toBeUndefined()
-  expect(develop({ look: { name: 'clear', lut: '0'.repeat(64), strength: 50 } })).toBeUndefined()
+  expect(develop({ look: { name: 'later', strength: 50 } }, 'srgb')).toBeUndefined()
+  expect(develop({ look: { name: 'clear', lut: '0'.repeat(64), strength: 50 } }, 'srgb')).toBeUndefined()
 })

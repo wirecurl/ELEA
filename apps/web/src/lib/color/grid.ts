@@ -1,4 +1,4 @@
-import { clamp, decode, SRGB_LUMINANCE } from './space'
+import { clamp, decode, LUMINANCE, type Space } from './space'
 
 /** What the maps of a photo are made with, as in `grid.rs` of the crate `elea-color`. */
 
@@ -7,7 +7,8 @@ export const MIDDLE = -2.47
 /** Added to all light, so that noise in black does not count. */
 export const BLACK = 0.002
 
-export type Pixels = Pick<ImageData, 'data' | 'width' | 'height'>
+/** Without a space, which not every browser tells, their numbers are of sRGB. */
+export type Pixels = Pick<ImageData, 'data' | 'width' | 'height'> & Partial<Pick<ImageData, 'colorSpace'>>
 export type Values = Float32Array<ArrayBuffer>
 
 export interface Cells {
@@ -34,10 +35,14 @@ export const stops = (light: number): number => Math.log2(light + BLACK) - MIDDL
 export const LEVELS = Float64Array.from({ length: 256 }, (_, level) => decode(level / 255))
 
 /** What each level of red, green and blue adds to the light of a pixel. */
-const [RED, GREEN, BLUE] = SRGB_LUMINANCE.map((part) => LEVELS.map((light) => light * part))
+const addedIn = (space: Space) => LUMINANCE[space].map((part) => LEVELS.map((light) => light * part))
+const ADDED: Record<Space, Float64Array[]> = { srgb: addedIn('srgb'), 'display-p3': addedIn('display-p3') }
 
-export const lightAt = (data: Uint8ClampedArray, index: number): number =>
-  RED[data[index]] + GREEN[data[index + 1]] + BLUE[data[index + 2]]
+/** Tells the light of the pixel of a picture whose numbers begin at an index. */
+export function lightOf({ data, colorSpace = 'srgb' }: Pixels): (index: number) => number {
+  const [red, green, blue] = ADDED[colorSpace]
+  return (index) => red[data[index]] + green[data[index + 1]] + blue[data[index + 2]]
+}
 
 /** How large a map is whose longer side is to have `most` cells: no more than there are pixels. */
 export function cellsOf({ width, height }: Cells, most: number): Cells {

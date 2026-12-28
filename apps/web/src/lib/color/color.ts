@@ -1,6 +1,6 @@
 import type { Adjustments, ColorRange, Tone } from '@/lib/api/schema.gen'
 
-import { apply, clamp, decode, inverse, type Matrix, type Rgb, SRGB_TO_WORKING } from './space'
+import { apply, clamp, decode, inverse, type Matrix, type Rgb, type Space, TO_WORKING } from './space'
 
 const WORKING_TO_LMS: Matrix = [
   [0.7154484634929428, 0.3527915479817276, -0.06824001147467045],
@@ -52,9 +52,9 @@ function oklab(working: Rgb): Rgb {
   return apply(LMS_TO_LAB, [Math.cbrt(l), Math.cbrt(m), Math.cbrt(s)])
 }
 
-/** How far a colour is from grey towards red and towards yellow over its lightness, in linear light of sRGB. */
-export function tint(color: Rgb): readonly [red: number, yellow: number] {
-  const [lightness, a, b] = oklab(apply(SRGB_TO_WORKING, color))
+/** How far a colour is from grey towards red and towards yellow over its lightness, in linear light of a space. */
+export function tint(space: Space, color: Rgb): readonly [red: number, yellow: number] {
+  const [lightness, a, b] = oklab(apply(TO_WORKING[space], color))
   const whole = Math.max(lightness, 0.02)
   return [a / whole, b / whole]
 }
@@ -168,6 +168,6 @@ export function wheelColor(degrees: number): Rgb {
 
 function wheelHue(degrees: number): number {
   const [red, green, blue] = wheelColor(degrees)
-  const [, a, b] = oklab(apply(SRGB_TO_WORKING, [decode(red), decode(green), decode(blue)]))
+  const [, a, b] = oklab(apply(TO_WORKING.srgb, [decode(red), decode(green), decode(blue)]))
   return Math.atan2(b, a)
 }

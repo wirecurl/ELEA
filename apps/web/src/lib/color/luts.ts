@@ -1,5 +1,6 @@
 import type { Cells } from './grid'
 import type { Lut } from './lut'
+import type { Space } from './space'
 import type { Colours } from './tables'
 
 export interface LutRequest {
@@ -8,6 +9,8 @@ export interface LutRequest {
   size: number
   /** What the photo is drawn from, which tells how finely its masks are drawn. */
   photo: Cells
+  /** What its numbers mean. */
+  space: Space
 }
 
 export interface LutAnswer {
@@ -38,16 +41,23 @@ function workerOf(lane: Lane): Worker {
 }
 
 /**
- * The table of light and colour of a photo in `photo` pixels; `undefined` when their look is unknown here or its table
- * cannot be loaded.
+ * The table of light and colour of a photo in `photo` pixels with numbers of `space`; `undefined` when their look is
+ * unknown here or its table cannot be loaded.
  */
-export function requestLut(colours: Colours, size: number, photo: Cells, lane: Lane): Promise<Lut | undefined> {
+export function requestLut(
+  colours: Colours,
+  size: number,
+  photo: Cells,
+  space: Space,
+  lane: Lane,
+): Promise<Lut | undefined> {
   const id = nextId++
   const request: LutRequest = {
     id,
     colours: { adjustments: colours.adjustments, masks: colours.masks },
     size,
     photo: { width: photo.width, height: photo.height },
+    space,
   }
   return new Promise((resolve) => {
     waiting.set(id, resolve)

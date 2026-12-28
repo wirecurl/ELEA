@@ -5,9 +5,9 @@ import { type BrightnessMap, brightnessMap, leaves } from './brightness'
 import { PER_PLANE } from './coverage'
 import { CLEARED, COARSE, type DetailMap, detailMap, fitting } from './detail'
 import { change, type LightMap, lightMap } from './even'
-import { between, type Cells, LEVELS, lightAt, mixRow, type Pixels, stops, type Whole, wholeOf } from './grid'
+import { between, type Cells, LEVELS, lightOf, mixRow, type Pixels, stops, type Whole, wholeOf } from './grid'
 import { type Amounts, drawThrough, type Local, type Lut, type MaskLayers, put, shape, type Table } from './lut'
-import { dot, encode, SRGB_LUMINANCE } from './space'
+import { dot, encode, LUMINANCE, type Space } from './space'
 
 /*
  * What a pixel becomes by where it is: what is around it counts before the table, and masks have tables of their own
@@ -112,12 +112,13 @@ function evenly({ even }: Local, map: LightMap, size: Shown): Layer {
   }
 }
 
-function detailed(map: DetailMap, size: Shown): Layer {
+function detailed(map: DetailMap, space: Space, size: Shown): Layer {
   const small = fitting(map.fine, { width: Math.round(size.whole.width), height: Math.round(size.whole.height) })
   const cell = reader(map.cells, map, 4, size)
   const fine = reader(small.cells, small, 2, size)
   const { air, lost } = map
-  const whole = dot(SRGB_LUMINANCE, air)
+  const [red, green, blue] = LUMINANCE[space]
+  const whole = dot(LUMINANCE[space], air)
   /** A channel without so much `more` haze than light. What is as bright as the haze itself stays as it is. */
   const clear = (channel: number, haze: number, more: number) => {
     const below = Math.max(haze - channel, 0)
@@ -133,7 +134,7 @@ function detailed(map: DetailMap, size: Shown): Layer {
     if (dehaze > 0) {
       const part = CLEARED * dehaze * Math.min(Math.max(cell.at(2) * area + cell.at(3), 0), 1)
       const more = part / (1 - part)
-      const grey = light[0] * SRGB_LUMINANCE[0] + light[1] * SRGB_LUMINANCE[1] + light[2] * SRGB_LUMINANCE[2]
+      const grey = light[0] * red + light[1] * green + light[2] * blue
       const scale = clear(grey, whole, more) / (grey + 1e-6)
       for (let index = 0; index < 3; index += 1) {
         const plain = light[index] * scale
@@ -245,19 +246,20 @@ function masked({ layers, coverage }: MaskLayers, photo: Local, map: BrightnessM
  */
 export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}, whole = wholeOf(picture)): void {
   const { local } = lut
-  const { data, width, height } = picture
+  const { data, width, height, colorSpace: space = 'srgb' } = picture
   if (!local) {
     drawThrough(lut, data)
     return
   }
   const shown = { width, height, whole }
   const layers = [
-    ...(needsDetail(lut) ? [detailed(maps.detail ?? detailMap(picture), shown)] : []),
+    ...(needsDetail(lut) ? [detailed(maps.detail ?? detailMap(picture), space, shown)] : []),
     ...(needsLight(lut) ? [evenly(local, maps.light ?? lightMap(picture), shown)] : []),
   ]
   const brightness = needsBrightness(lut) ? (maps.brightness ?? brightnessMap(picture)) : undefined
   const masks = lut.masks && masked(lut.masks, local, brightness, shown)
   const place = placer(lut, local.exposure)
+  const lightAt = lightOf(picture)
   const light = new Float64Array(3)
   const result = new Float64Array(3)
   let index = 0
@@ -265,7 +267,7 @@ export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}, whole = 
     for (const layer of layers) layer.row(row)
     masks?.row(row)
     for (let column = 0; column < width; column += 1) {
-      const luminance = lightAt(data, index)
+      const luminance = lightAt(index)
       const own = stops(luminance)
       light[0] = LEVELS[data[index]]
       light[1] = LEVELS[data[index + 1]]

@@ -16,7 +16,8 @@ import {
   product,
   reach,
   type Rgb,
-  SRGB_TO_WORKING,
+  type Space,
+  TO_WORKING,
   WORKING_TO_CONES,
 } from './space'
 
@@ -31,15 +32,18 @@ const CONES: Rgb = [0.57, 0.54, 0.445]
 /** A colour further out of sRGB than this is drawn through an imported look as if it were this close. */
 const LEAST_REACH = 0.5
 
-const WORKING_TO_SRGB = inverse(SRGB_TO_WORKING)
+const FROM_WORKING: Record<Space, Matrix> = {
+  srgb: inverse(TO_WORKING.srgb),
+  'display-p3': inverse(TO_WORKING['display-p3']),
+}
 
 export type Develop = (color: Rgb) => Rgb
 
 /**
- * The settings as a function from encoded colours of sRGB to encoded colours of it. `imported` is the table of their look
- * when that is an imported one. `undefined` when the look is unknown or its table missing.
+ * The settings as a function from encoded colours of `space` to encoded colours of it. `imported` is the table of their
+ * look when that is an imported one. `undefined` when the look is unknown or its table missing.
  */
-export function develop(adjustments: Adjustments, imported?: Cube): Develop | undefined {
+export function develop(adjustments: Adjustments, space: Space, imported?: Cube): Develop | undefined {
   const settings = stage(adjustments)
   let looked: Develop | undefined
   if (adjustments.look) {
@@ -54,13 +58,13 @@ export function develop(adjustments: Adjustments, imported?: Cube): Develop | un
     return decode(start + (encode(after) - start) * strength)
   }
   return ([red, green, blue]) => {
-    let working = settings(apply(SRGB_TO_WORKING, [decode(red), decode(green), decode(blue)]))
+    let working = settings(apply(TO_WORKING[space], [decode(red), decode(green), decode(blue)]))
     if (looked) {
       const [r, g, b] = looked(working)
       working = [mix(working[0], r), mix(working[1], g), mix(working[2], b)]
     }
-    const result = apply(WORKING_TO_SRGB, working)
-    const [r, g, b] = drawnIn(result, ...reach(result))
+    const result = apply(FROM_WORKING[space], working)
+    const [r, g, b] = drawnIn(result, ...reach(space, result))
     return [encode(r), encode(g), encode(b)]
   }
 }
@@ -122,11 +126,11 @@ function keepingHue([red, green, blue]: Rgb, bend: (value: number) => number): R
  * same way back out.
  */
 function throughTable(cube: Cube, working: Rgb): Rgb {
-  const outside = apply(WORKING_TO_SRGB, working)
-  const [part, grey] = reach(outside)
+  const outside = apply(FROM_WORKING.srgb, working)
+  const [part, grey] = reach('srgb', outside)
   const [red, green, blue] = drawnIn(outside, part, grey)
   const [r, g, b] = through(cube, [encode(red), encode(green), encode(blue)])
-  const result = apply(SRGB_TO_WORKING, [decodeShown(r), decodeShown(g), decodeShown(b)])
+  const result = apply(TO_WORKING.srgb, [decodeShown(r), decodeShown(g), decodeShown(b)])
   const brightness = luminance(result)
   const far = Math.max(part, LEAST_REACH)
   const back = (channel: number) => brightness + (channel - brightness) / far

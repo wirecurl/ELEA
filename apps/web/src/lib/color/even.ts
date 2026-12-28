@@ -1,4 +1,4 @@
-import { blurred, type Cells, cellsOf, lightAt, means, type Pixels, smooth, stops, type Values } from './grid'
+import { blurred, type Cells, cellsOf, lightOf, means, type Pixels, smooth, stops, type Values } from './grid'
 
 /*
  * Light by place: dark areas of a photo are brightened and bright ones darkened, by a small map of what the photo has
@@ -28,7 +28,8 @@ export interface LightMap extends Cells {
 /** Of the light of its cells, in stops from middle grey. */
 export function lightMap(picture: Pixels): LightMap {
   const { width, height } = cellsOf(picture, SIDE)
-  const lights = means(picture, { width, height }, 1, (pixel) => lightAt(picture.data, 4 * pixel)).map(stops)
+  const lightAt = lightOf(picture)
+  const lights = means(picture, { width, height }, 1, (pixel) => lightAt(4 * pixel)).map(stops)
   const radius = Math.max(Math.floor(Math.max(width, height) / AREA), 2)
   const half = Math.floor(radius / 2)
   const blur = (values: Values, by = radius) => blurred(values, width, by)

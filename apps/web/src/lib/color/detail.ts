@@ -6,7 +6,7 @@ import {
   cellsOf,
   guided,
   LEVELS,
-  lightAt,
+  lightOf,
   means,
   mixRow,
   type Pixels,
@@ -14,7 +14,7 @@ import {
   stops,
   type Values,
 } from './grid'
-import { dot, type Rgb, SRGB_LUMINANCE } from './space'
+import { dot, LUMINANCE, type Rgb, type Space } from './space'
 
 /*
  * What a photo has where, for texture, clarity and dehazing. Why and how is told in the crate `elea-color` (`detail.rs`),
@@ -57,19 +57,20 @@ export interface Fine extends Cells {
 }
 
 export function detailMap(picture: Pixels): DetailMap {
-  const { data } = picture
+  const { data, colorSpace: space = 'srgb' } = picture
+  const lightAt = lightOf(picture)
   const [size, fine] = [cellsOf(picture, SIDE), cellsOf(picture, FINE_SIDE)]
   const colors = means(picture, size, 3, (pixel, channel) => LEVELS[data[4 * pixel + channel]])
-  const lights = means(picture, fine, 1, (pixel) => lightAt(data, 4 * pixel)).map(stops)
+  const lights = means(picture, fine, 1, (pixel) => lightAt(4 * pixel)).map(stops)
   const { width, height } = size
   const long = Math.max(width, height)
 
   const colorAt = (cell: number): Rgb => [colors[3 * cell], colors[3 * cell + 1], colors[3 * cell + 2]]
-  const areas = new Float32Array(width * height).map((_, cell) => dot(SRGB_LUMINANCE, colorAt(cell)))
+  const areas = new Float32Array(width * height).map((_, cell) => dot(LUMINANCE[space], colorAt(cell)))
   const levels = areas.map(stops)
-  const tints = Array.from(areas, (_, cell) => tint(colorAt(cell)))
+  const tints = Array.from(areas, (_, cell) => tint(space, colorAt(cell)))
   const light = guided(levels, levels, width, Math.max(Math.floor(long / CLARITY_AREA), 1), CLARITY_DETAIL)
-  const { parts, air, lost } = hazeOf(colorAt, areas, tints, size)
+  const { parts, air, lost } = hazeOf(colorAt, space, areas, tints, size)
   const haze = guided(levels, parts, width, Math.max(Math.floor(long / HAZE_REACH), 1), HAZE_DETAIL)
   const cells = new Float32Array(4 * areas.length)
   for (const [cell, slope] of light.slopes.entries()) {
@@ -113,7 +114,13 @@ function skinOf(tints: readonly Tint[], { width, height }: Cells): Values {
 }
 
 /** The haze of a photo: how much of the light in each cell it is. */
-function hazeOf(colorAt: (cell: number) => Rgb, lights: Values, tints: readonly Tint[], { width, height }: Cells) {
+function hazeOf(
+  colorAt: (cell: number) => Rgb,
+  space: Space,
+  lights: Values,
+  tints: readonly Tint[],
+  { width, height }: Cells,
+) {
   const radius = Math.max(Math.floor(Math.max(width, height) / HAZE_AREA), 1)
   const veils = opened(lights, width, radius).map((light, cell) => {
     const [a, b] = tints[cell]
@@ -135,7 +142,7 @@ function hazeOf(colorAt: (cell: number) => Rgb, lights: Values, tints: readonly 
     lost += (stops(light) - stops(Math.max(clear, 0.1 * light))) / lights.length
   }
   const [red, green, blue] = sums
-  const whole = dot(SRGB_LUMINANCE, [red, green, blue])
+  const whole = dot(LUMINANCE[space], [red, green, blue])
   // Half of its colour, as what is grey in it would else become the opposite.
   const half = (channel: number) => (bright * (1 + channel / whole)) / 2
   const air: Rgb = [half(red), half(green), half(blue)]

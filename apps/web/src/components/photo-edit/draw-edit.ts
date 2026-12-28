@@ -63,7 +63,7 @@ export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): P
   const plain = isPlain(edit)
   const lut = plain
     ? undefined
-    : await requestLut(edit, small ? SMALL_LUT_SIZE : LUT_SIZE, natural, small ? 'previews' : 'rest')
+    : await requestLut(edit, small ? SMALL_LUT_SIZE : LUT_SIZE, natural, 'srgb', small ? 'previews' : 'rest')
   if (!plain && !lut) return undefined
   if (lut) await findMaps(photo, lut)
   const crop = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))

@@ -52,7 +52,7 @@ export function EditPreview({
     const settings: PhotoEdit = JSON.parse(key)
     const draw = async () => {
       const plain = isPlain(settings)
-      const lut = plain ? undefined : await requestLut(settings, SMALL_LUT_SIZE, source.picture, 'previews')
+      const lut = plain ? undefined : await requestLut(settings, SMALL_LUT_SIZE, source.picture, 'srgb', 'previews')
       // Without its spots it still tells what the light and colour are like.
       const photo = await withSpots(source.picture, settings.retouch).catch(() => source.picture)
       if (lut) await findMaps(photo, lut)

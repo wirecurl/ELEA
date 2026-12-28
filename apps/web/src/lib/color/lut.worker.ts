@@ -21,9 +21,9 @@ function importedLook(hash: string): Promise<Cube | undefined> {
 
 const make = tableMaker()
 
-addEventListener('message', async ({ data: { id, colours, size, photo } }: MessageEvent<LutRequest>) => {
+addEventListener('message', async ({ data: { id, colours, size, photo, space } }: MessageEvent<LutRequest>) => {
   const hash = colours.adjustments?.look?.lut
-  const lut = make(colours, size, photo, hash === undefined ? undefined : await importedLook(hash))
+  const lut = make(colours, size, photo, space, hash === undefined ? undefined : await importedLook(hash))
   const answer: LutAnswer = { id, lut }
   postMessage(answer)
 })

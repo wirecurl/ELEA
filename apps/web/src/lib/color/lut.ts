@@ -25,7 +25,7 @@ export interface Local extends Amounts {
 }
 
 /**
- * What settings make of the encoded colours of sRGB, sampled in a cube.
+ * What settings make of the encoded colours of a space, sampled in a cube.
  *
  * Its steps are not equal: along each side they lie closer where the settings change grey the most. The shaper leads from
  * a channel to its place along a side.

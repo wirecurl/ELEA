@@ -1,6 +1,6 @@
 import type { BrightnessRange } from '@/lib/api/schema.gen'
 
-import { blurred, type Cells, cellsOf, guided, lightAt, means, type Pixels, smooth, type Values } from './grid'
+import { blurred, type Cells, cellsOf, guided, lightOf, means, type Pixels, smooth, type Values } from './grid'
 
 /*
  * How bright a photo is around each place, for the brightness ranges of masks. Why and how is told in the crate
@@ -23,7 +23,8 @@ export interface BrightnessMap extends Cells {
 export function brightnessMap(picture: Pixels): BrightnessMap {
   const { width, height } = cellsOf(picture, MASK_SIDE)
   const long = Math.max(width, height)
-  const roots = means(picture, { width, height }, 1, (pixel) => lightAt(picture.data, 4 * pixel)).map(Math.sqrt)
+  const lightAt = lightOf(picture)
+  const roots = means(picture, { width, height }, 1, (pixel) => lightAt(4 * pixel)).map(Math.sqrt)
   const radius = Math.max(Math.floor(long / AROUND), 1)
   const brightest = blurred(spread(roots, width, radius), width, radius)
   const { slopes, offsets } = guided(roots, brightest, width, Math.max(Math.floor(long / EDGES), 1), DETAIL)

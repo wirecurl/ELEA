@@ -28,7 +28,10 @@ function answerTo(request: Request) {
 const thumbhashes = ({ id, hashes }: { id: number; hashes: string[] }) => ({ id, urls: hashes.map(thumbhashBlobUrl) })
 
 /** Imported looks have no table here. */
-const lut = ({ id, colours, photo }: LutRequest): LutAnswer => ({ id, lut: tableMaker()(colours, 2, photo) })
+const lut = ({ id, colours, photo, space }: LutRequest): LutAnswer => ({
+  id,
+  lut: tableMaker()(colours, 2, photo, space),
+})
 
 const map = ({ id, kind, picture }: MapRequest): MapAnswer => ({
   id,

@@ -39,7 +39,7 @@ import {
 } from './local'
 import { type Amounts, type Lut, type MaskLayers, SHAPER } from './lut'
 import { type MapKind, type PhotoMaps, requestMap } from './photo-maps'
-import { SRGB_LUMINANCE } from './space'
+import { LUMINANCE } from './space'
 import { halvings, warp } from './warp'
 
 /** A photo or a part of it, in any size. */
@@ -121,7 +121,7 @@ uniform vec2 ranges[${MAX_MASKS}];
 uniform vec4 added[${MAX_MASKS}];
 out vec4 result;
 
-const vec3 LUMINANCE = vec3(${SRGB_LUMINANCE.join()});
+const vec3 LUMINANCE = vec3(${LUMINANCE.srgb.join()});
 
 float shape(float channel, int row) {
   float place = channel * ${SHAPER}.0;
