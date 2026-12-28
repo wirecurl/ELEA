@@ -5,7 +5,7 @@ use std::time::UNIX_EPOCH;
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use elea_protocol::{
     Asset, AssetLabels, AssetMove, AssetResource, AssetSelection, EditHistory, ErrorBody, LibraryKind,
 };
@@ -415,19 +415,54 @@ pub(super) async fn unedited(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    let resource = state
-        .store()
-        .read(move |conn| {
-            if !db::assets::is_visible(conn, auth.user, asset)? {
-                return Err(Error::not_found("asset_not_found"));
-            }
-            db::assets::shown_photo(conn, asset)?.ok_or_else(|| Error::not_found("resource_not_found"))
-        })
-        .await?;
+    let resource = shown_photo(&state, auth, asset).await?;
     let path = state.derived().unedited_path(asset, resource);
     match serve_derived(&path, request).await {
         Some(response) => Ok(response),
-        None => Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource })).await?),
+        None => Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource, preview: false })).await?),
+    }
+}
+
+/// The file that the photo shows, or would without its edit.
+async fn shown_photo(state: &AppState, auth: Auth, asset: Uuid) -> Result<Uuid, Error> {
+    let find = move |conn: &Connection| {
+        if !db::assets::is_visible(conn, auth.user, asset)? {
+            return Err(Error::not_found("asset_not_found"));
+        }
+        db::assets::shown_photo(conn, asset)?.ok_or_else(|| Error::not_found("resource_not_found"))
+    };
+    state.store().read(find).await
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "asset_unedited_preview",
+    path = "/api/assets/{id}/unedited/preview",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The asset")),
+    responses(
+        (status = OK, description = "The photo without its edit as an upright JPEG that fits 2048 x 2048 pixels, in Display P3 with its profile, for editors: the server draws an edit from these colours. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored", content_type = "image/jpeg"),
+        (status = NO_CONTENT, description = "The photo is edited in sRGB, so `GET /api/assets/{id}/preview?unedited=true` has all its colours"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+    )
+)]
+pub(super) async fn unedited_preview(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(asset): Path<Uuid>,
+    request: Request,
+) -> Result<Response, Error> {
+    let resource = shown_photo(&state, auth, asset).await?;
+    let path = state.derived().wide_preview_path(asset, resource);
+    if tokio::fs::metadata(&path).await.is_ok_and(|file| file.len() == 0) {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    match serve_derived(&path, request).await {
+        Some(response) => Ok(response),
+        None => Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource, preview: true })).await?),
     }
 }
 

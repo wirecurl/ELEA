@@ -24,6 +24,7 @@ const TRANSCODE_PREFIX: &str = "transcode-";
 const LIGHT_VERSION: u32 = 2;
 const EDITED_PREFIX: &str = "edited-";
 const RESOURCE_PREFIX: &str = "resource-";
+const WIDE_PREVIEW_SUFFIX: &str = "-wide";
 /// Probes are small; this many cover the videos a household watches at once.
 const MAX_PROBES: usize = 1024;
 
@@ -149,7 +150,14 @@ impl Derived {
         self.unedited_dir().join(format!("{asset}_{resource}.jpg"))
     }
 
-    /// Removes the full-size photos that `which` picks by their asset and the time they were made. Blocks.
+    /// Its preview in the colours of its file, which goes like the one in full size. An empty file says that its other
+    /// preview has all of them.
+    #[must_use]
+    pub fn wide_preview_path(&self, asset: Uuid, resource: Uuid) -> PathBuf {
+        self.unedited_dir().join(format!("{asset}_{resource}{WIDE_PREVIEW_SUFFIX}.jpg"))
+    }
+
+    /// Removes the photos made without their edits that `which` picks by their asset and the time they were made. Blocks.
     pub fn remove_unedited(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
         let entries = match std::fs::read_dir(self.unedited_dir()) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -262,10 +270,10 @@ impl Derived {
     }
 }
 
-/// The asset of a file named as [`Derived::unedited_path`] does.
+/// The asset of a file named as [`Derived::unedited_path`] or [`Derived::wide_preview_path`] does.
 fn unedited_asset(name: &str) -> Option<Uuid> {
     let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
-    resource.parse::<Uuid>().ok()?;
+    resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
     asset.parse().ok()
 }
 

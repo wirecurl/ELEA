@@ -447,6 +447,65 @@ async fn light_and_colour_are_those_of_the_settings_whatever_the_file_holds() {
 }
 
 #[tokio::test]
+async fn editors_get_a_preview_in_the_colours_that_edits_are_drawn_in() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (png, _) = fields(dir.path());
+    let path = |name: &str| dir.path().join(name);
+    let vips = |operation: &str, output: &str, rest: &[&str]| {
+        let files = [OsStr::new(operation), png.as_os_str()];
+        let output = path(output);
+        tool("vips", files.into_iter().chain([output.as_os_str()]).chain(rest.iter().map(OsStr::new)));
+    };
+    vips("icc_transform", "p3.png", &["p3", "--input-profile=srgb"]);
+    vips("icc_transform", "deep.tif", &["p3", "--input-profile=srgb", "--depth=16"]);
+    vips("icc_transform", "srgb.png", &["srgb", "--input-profile=srgb"]);
+    vips("icc_transform", "print.tif", &["cmyk", "--input-profile=srgb"]);
+    vips("colourspace", "grey.png", &["b-w"]);
+    // The same space under a name nobody knows, as phones have them.
+    let icc = path("p3.icc");
+    tool(
+        "sh",
+        [OsStr::new("-c"), OsStr::new("exiftool -b -ICC_Profile \"$1\" > \"$2\""), OsStr::new("sh")]
+            .into_iter()
+            .chain([path("p3.png").as_os_str(), icc.as_os_str()]),
+    );
+    let mut profile = std::fs::read(&icc).expect("readable");
+    let name = b"sP3C".map(|letter| [0, letter]).concat();
+    let at = profile.windows(name.len()).position(|part| part == name).expect("the name of the profile");
+    profile[at + 1] = b'X';
+    std::fs::write(&icc, profile).expect("writable");
+    std::fs::copy(path("p3.png"), path("other.png")).expect("a copy");
+    let mut tag = std::ffi::OsString::from("-ICC_Profile<=");
+    tag.push(&icc);
+    tool("exiftool", [OsStr::new("-q"), OsStr::new("-overwrite_original"), &tag, path("other.png").as_os_str()]);
+    let (media, there) = (media(), Pixels::read(&path("p3.png")));
+
+    for (photo, is_wide) in [
+        ("p3.png", true),
+        ("deep.tif", true),
+        ("other.png", true),
+        ("fields.png", false),
+        ("srgb.png", false),
+        ("print.tif", false),
+        ("grey.png", false),
+    ] {
+        let (out, photo) = (Out::new(), path(photo));
+        let metadata = media.read(&photo).await.expect("metadata");
+        let made = media.render_wide_preview(&photo, &metadata, &out.preview).await.expect("drawn");
+        assert_eq!((made, out.files()), (is_wide, usize::from(is_wide)), "{photo:?}");
+        if is_wide {
+            let raw = media.read(&out.preview).await.expect("readable").raw;
+            assert!(raw.values().any(|value| value.as_str() == Some("sP3C")), "{photo:?}: {raw:?}");
+            let made = Pixels::read(&out.preview);
+            for middle in (16..512).step_by(32) {
+                let (made, there) = (made.at((middle, 16)), there.at((middle, 16)));
+                assert!(made.iter().zip(there).all(|(a, b)| a.abs_diff(b) < 10), "{photo:?}: {there:?} is {made:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn photos_in_other_spaces_are_brought_into_one_that_holds_them() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (png, _) = fields(dir.path());

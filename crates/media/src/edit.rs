@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::files::{persist, private, regular_file, vips_input};
 use crate::metadata::Metadata;
 use crate::raster::{Depth, Kind, Profile, Raster};
-use crate::render::{Renditions, VIPS_TIMEOUT, strings};
+use crate::render::{PREVIEW, Renditions, VIPS_TIMEOUT, strings};
 
 /// The full-size JPEG is what an edited photo is downloaded as: colour in full resolution and no loss one can see.
 const FULL_QUALITY: u8 = 92;
@@ -105,7 +105,7 @@ impl Media {
             }
         }
         let (step, args) = last.unwrap_or(("copy", Vec::new()));
-        steps.save(step, &args, &full).await?;
+        steps.save(step, &args, &full, FULL_QUALITY).await?;
         let rendered = self.render_from(&full, out.renditions).await?;
         persist(&full, out.full, private()).await?;
         Ok(EditedPicture {
@@ -122,8 +122,24 @@ impl Media {
     pub async fn render_unedited(&self, source: &Path, metadata: &Metadata, out: &Path) -> Result<(), Error> {
         let work = self.work_dir()?;
         let full = work.path().join("full.jpg");
-        Steps::of(self, source, metadata, work.path()).await?.save("autorot", &[], &full).await?;
+        Steps::of(self, source, metadata, work.path()).await?.save("autorot", &[], &full, FULL_QUALITY).await?;
         persist(&full, out, private()).await
+    }
+
+    /// Makes a preview of an image in Display P3, in which [`Media::render_edit`] draws it. An image that is drawn in
+    /// sRGB gets none, as its other preview has all its colours. Returns whether it made one. `out` is as
+    /// [`EditedFiles::full`] is.
+    pub async fn render_wide_preview(&self, source: &Path, metadata: &Metadata, out: &Path) -> Result<bool, Error> {
+        let work = self.work_dir()?;
+        let mut steps = Steps::of(self, source, metadata, work.path()).await?;
+        steps.run("thumbnail", &["--size=down", &PREVIEW.edge.to_string()]).await?;
+        if steps.bring_into_known_space().await? == Space::Srgb {
+            return Ok(false);
+        }
+        let preview = work.path().join("preview.jpg");
+        steps.save("copy", &[], &preview, PREVIEW.quality).await?;
+        persist(&preview, out, private()).await?;
+        Ok(true)
     }
 }
 
@@ -357,10 +373,10 @@ impl<'a> Steps<'a> {
         .await
     }
 
-    async fn save(&self, operation: &str, args: &[String], output: &Path) -> Result<(), Error> {
+    async fn save(&self, operation: &str, args: &[String], output: &Path, quality: u8) -> Result<(), Error> {
         let mut target = output.as_os_str().to_owned();
         // Without `optimize_coding`, for which libjpeg holds the whole picture in memory.
-        target.push(format!("[Q={FULL_QUALITY},keep=icc,background=255]"));
+        target.push(format!("[Q={quality},keep=icc,background=255]"));
         self.apply(operation, &args.iter().map(OsString::from).collect::<Vec<_>>(), target).await
     }
 

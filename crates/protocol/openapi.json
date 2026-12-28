@@ -4949,6 +4949,75 @@
         ]
       }
     },
+    "/api/assets/{id}/unedited/preview": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_unedited_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo without its edit as an upright JPEG that fits 2048 x 2048 pixels, in Display P3 with its profile, for editors: the server draws an edit from these colours. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "204": {
+            "description": "The photo is edited in sRGB, so `GET /api/assets/{id}/preview?unedited=true` has all its colours"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/video": {
       "get": {
         "tags": [

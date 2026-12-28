@@ -25,12 +25,12 @@ const RAW_DECODE_TIMEOUT: Duration = Duration::from_secs(600);
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(60);
 const POSTER_TIMEOUT: Duration = Duration::from_secs(120);
 
-struct Size {
-    edge: u32,
-    quality: u8,
+pub(crate) struct Size {
+    pub edge: u32,
+    pub quality: u8,
 }
 
-const PREVIEW: Size = Size { edge: 2048, quality: 85 };
+pub(crate) const PREVIEW: Size = Size { edge: 2048, quality: 85 };
 const THUMBNAIL: Size = Size { edge: 512, quality: 80 };
 /// thumbhash takes at most 100 x 100 pixels.
 const THUMBHASH_EDGE: u32 = 100;

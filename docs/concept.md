@@ -612,6 +612,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   too large for the chip of the phone. It is made once however many ask, turned upright, with the colour profile of the
   file and no other metadata, and lies in `unedited/` of the derived directory for a week, or until its photo is deleted
   for good. The storage page counts it among thumbnails and previews.
+- **For editors** the server makes a preview of such a file in the colours it draws edits from:
+  `GET /api/assets/{id}/unedited/preview`, in Display P3, made and kept as the one in full size. The other preview is
+  always in sRGB, and what it has lost of a strong colour no setting brings back. A photo that is edited in sRGB
+  answers with 204, as that one has all its colours.
 - **What goes by the photo as taken:** faces and their boxes and recognised text, which only move along for display,
   search vectors, the finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
   face or has one detected anew; one cut away altogether has an empty box at the rim. When duplicates are merged, the

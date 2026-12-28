@@ -583,10 +583,9 @@ pub mod fixtures {
     use rxing::Writer;
 
     fn tool<S: AsRef<OsStr>>(program: &str, args: impl IntoIterator<Item = S>) {
-        let output = Command::new(program)
-            .args(args)
-            .output()
-            .unwrap_or_else(|error| panic!("{program} could not run ({error}); the tests need exiftool and ffmpeg"));
+        let output = Command::new(program).args(args).output().unwrap_or_else(|error| {
+            panic!("{program} could not run ({error}); the tests need exiftool, ffmpeg and vips")
+        });
         assert!(output.status.success(), "{program} failed: {}", String::from_utf8_lossy(&output.stderr));
     }
 
@@ -614,6 +613,14 @@ pub mod fixtures {
         let source = format!("testsrc2=size=320x240,hue=h={seed}");
         let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-frames:v", "1", "-update", "1"];
         tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
+        path
+    }
+
+    /// A test picture in Display P3 that has its profile.
+    pub fn wide(dir: &Path, name: &str) -> PathBuf {
+        let (source, path) = (picture(dir, "source.png", 0), dir.join(name));
+        let args = [OsStr::new("icc_transform"), source.as_os_str(), path.as_os_str(), OsStr::new("p3")];
+        tool("vips", args.into_iter().chain([OsStr::new("--input-profile=srgb")]));
         path
     }
 

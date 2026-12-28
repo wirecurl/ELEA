@@ -391,6 +391,7 @@ pub(crate) fn route(house: &House, path: &str) -> Route {
         "/api/assets/{id}/resources/{resourceId}/original" => of_asset(&format!("/resources/{guess}/original")),
         "/api/assets/{id}/resources/{resourceId}/preview" => of_asset(&format!("/resources/{guess}/preview")),
         "/api/assets/{id}/unedited" => of_asset("/unedited"),
+        "/api/assets/{id}/unedited/preview" => of_asset("/unedited/preview"),
         "/api/assets/{id}/edits" => of_asset("/edits"),
         "/api/assets/{id}/text" => of_asset("/text"),
         "/api/assets/{id}/codes" => of_asset("/codes"),

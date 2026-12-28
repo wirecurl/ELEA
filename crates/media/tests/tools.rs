@@ -737,6 +737,15 @@ async fn photos_that_browsers_cannot_read_become_jpegs_in_full_size() {
         let metadata = media.read(path).await.expect("readable");
         media.render_unedited(path, &metadata, &out.preview).await.expect("made");
 
+        let preview = out.preview.with_file_name("wide.jpg");
+        assert_eq!(media.render_wide_preview(path, &metadata, &preview).await.expect("made"), has_profile, "{path:?}");
+        if has_profile {
+            let made = media.read(&preview).await.expect("readable").parsed;
+            let fits = |side: Option<u32>| side.map(|side| if side == 3000 { 2048 } else { 1365 });
+            assert_eq!((made.width, made.height), (fits(expected.0), fits(expected.1)), "{path:?}");
+            std::fs::remove_file(&preview).expect("removed");
+        }
+
         let made = media.read(&out.preview).await.expect("readable");
         assert_eq!(
             (made.parsed.mime_type.as_str(), made.parsed.width, made.parsed.height),

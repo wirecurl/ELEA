@@ -102,7 +102,7 @@ pub enum Job {
     Derive(Derive),
     /// Render the preview of a photo among an asset's resources that the asset does not show.
     PreviewResource(PreviewResource),
-    /// Make a photo of an asset a JPEG in full size, for clients that cannot read its file.
+    /// Make a photo of an asset a JPEG in full size, for clients that cannot read its file, or a preview for editors.
     DrawUnedited(DrawUnedited),
     /// Draw the edit of a photo, or remove what was drawn once it has none.
     DrawEdit(DrawEdit),
@@ -184,6 +184,9 @@ pub struct PreviewResource {
 pub struct DrawUnedited {
     pub asset: Uuid,
     pub resource: Uuid,
+    /// Only its preview, in the colours of its file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preview: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -470,7 +473,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
     match job {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
         Job::PreviewResource(PreviewResource { asset, resource }) => preview::run(&state, asset, resource).await,
-        Job::DrawUnedited(DrawUnedited { asset, resource }) => unedited::run(&state, asset, resource).await,
+        Job::DrawUnedited(draw) => unedited::run(&state, draw).await,
         Job::DrawEdit(DrawEdit { asset }) => edit::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::Import(Import { import }) => crate::imports::work(&state, import).await,
@@ -1346,7 +1349,8 @@ mod tests {
     #[test]
     fn payloads_round_trip_and_unknown_fields_are_refused() {
         let preview = Job::PreviewResource(PreviewResource { asset: Uuid::now_v7(), resource: Uuid::now_v7() });
-        let unedited = Job::DrawUnedited(DrawUnedited { asset: Uuid::now_v7(), resource: Uuid::now_v7() });
+        let unedited =
+            Job::DrawUnedited(DrawUnedited { asset: Uuid::now_v7(), resource: Uuid::now_v7(), preview: true });
         for job in [derive(Uuid::now_v7()), preview, unedited, Job::Snapshot, Job::Scrub] {
             let payload = job.payload().expect("JSON");
             assert_eq!(Job::parse(job.kind(), &payload).expect("parsed"), job);
