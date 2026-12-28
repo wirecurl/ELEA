@@ -5296,11 +5296,16 @@ export interface components {
             newBytes: number;
             /**
              * Format: int64
-             * @description Files that are neither photos nor videos.
+             * @description Files that are neither photos nor videos, and `.xmp` files that go with none.
              */
             otherFiles: number;
             /** Format: int64 */
             photos: number;
+            /**
+             * Format: int64
+             * @description The `.xmp` files that go with one of them.
+             */
+            sidecars: number;
             /** @description Whether it is a Google Takeout. */
             takeout: boolean;
             /**
@@ -5367,9 +5372,14 @@ export interface components {
              * @description Those taken back.
              */
             undone: number;
+            /**
+             * Format: int64
+             * @description Photos and videos from before that got stars, keywords or a caption from an `.xmp` file.
+             */
+            updated: number;
         };
         /** @enum {string} */
-        ImportReason: "notMedia" | "archiveInside" | "otherService" | "empty" | "broken" | "encrypted" | "unsupportedCompression" | "unsafePath" | "link" | "tooLarge" | "unsupportedMedia" | "googleTrash" | "googleLocked" | "archivedLeftOut" | "othersLeftOut" | "deletedBefore" | "inTrash" | "motionIncluded" | "internal" | "dateDiffers" | "captionCut";
+        ImportReason: "notMedia" | "archiveInside" | "otherService" | "empty" | "broken" | "encrypted" | "unsupportedCompression" | "unsafePath" | "link" | "tooLarge" | "unsupportedMedia" | "googleTrash" | "googleLocked" | "archivedLeftOut" | "othersLeftOut" | "deletedBefore" | "inTrash" | "motionIncluded" | "sidecarAlone" | "sidecarAmbiguous" | "sidecarElsewhere" | "internal" | "dateDiffers" | "captionCut";
         /** @description A file that did not come in, or came in with something to know about it. */
         ImportRemark: {
             /** @description The file or archive it was in, by name. */

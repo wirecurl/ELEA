@@ -20,11 +20,12 @@ use super::place::{Place, locate};
 use super::server_folder::Met;
 use super::sidecar::{self, Facts, Sidecar};
 use super::sniff::{self, MovieDate};
-use super::{MAX_ORIGINAL, Stop, is_opened};
+use super::{MAX_ORIGINAL, Stop, is_opened, xmp};
 use crate::db;
 use crate::db::import_entries::{EntryKind, NewEntry, Outcome};
 use crate::db::imports::{FileKind, FoundArchive, Source};
 use crate::error::Error;
+use crate::ingest::MAX_SIDECAR;
 use crate::state::AppState;
 use crate::storage::Sha256;
 
@@ -246,6 +247,7 @@ impl Reader {
             modified_at: head.modified_at,
             sha256: None,
             facts: None,
+            beside: None,
             dated: None,
             end: obstacle.map(|reason| (ended(reason, named), reason)),
         };
@@ -257,6 +259,13 @@ impl Reader {
             entry.end = end(ImportReason::Empty);
         } else if head.size > MAX_ORIGINAL {
             entry.end = end(ImportReason::TooLarge);
+        } else if named == EntryKind::Xmp {
+            self.head.clear();
+            match content.take(MAX_SIDECAR + 1).read_to_end(&mut self.head) {
+                Ok(read) if read as u64 > MAX_SIDECAR => entry.end = end(ImportReason::TooLarge),
+                Ok(_) => (entry.sha256, entry.beside) = (Some(Sha256::of(&self.head)), xmp::beside(&self.head)),
+                Err(_) => entry.end = end(ImportReason::Broken),
+            }
         } else if entry.name.to_ascii_lowercase().ends_with(".json") && head.size <= sidecar::MAX_BYTES {
             match self.describe(content) {
                 Ok(Some((kind, facts))) => (entry.kind, entry.facts) = (kind, Some(facts)),

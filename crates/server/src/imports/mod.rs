@@ -33,6 +33,7 @@ mod tar;
 #[cfg(test)]
 pub mod tests;
 mod undo;
+pub mod xmp;
 
 pub use archive::is_opened;
 pub use files::{checked_folder, folder_error, server_folder};

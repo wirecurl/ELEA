@@ -367,7 +367,7 @@ pub fn archives_left(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<(U
     let mut statement = conn.prepare(
         "SELECT id, name FROM import_files f WHERE import_id = ?1 AND kind = 'archive' AND state = 'scanned' \
            AND EXISTS (SELECT 1 FROM import_entries e WHERE e.file_id = f.id AND e.outcome IS NULL \
-             AND e.kind IN ('photo', 'video')) ORDER BY name",
+             AND e.kind IN ('photo', 'video', 'xmp')) ORDER BY name",
     )?;
     statement.query_map([import.to_string()], |row| Ok((uuid(row, 0)?, row.get(1)?)))?.collect()
 }
@@ -377,7 +377,7 @@ pub fn archives_left(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<(U
 pub fn finished_files(conn: &Connection, import: Uuid, limit: u32) -> rusqlite::Result<Vec<Uuid>> {
     let mut statement = conn.prepare(
         "SELECT id FROM import_files f WHERE import_id = ?1 AND kind <> 'folder' AND state = 'scanned' \
-           AND NOT EXISTS (SELECT 1 FROM import_entries e WHERE e.file_id = f.id AND e.kind IN ('photo', 'video') \
+           AND NOT EXISTS (SELECT 1 FROM import_entries e WHERE e.file_id = f.id AND e.kind IN ('photo', 'video', 'xmp') \
              AND (e.outcome IS NULL OR e.reason = 'internal')) LIMIT ?2",
     )?;
     statement.query_map((import.to_string(), limit), |row| uuid(row, 0))?.collect()
@@ -505,6 +505,11 @@ fn progress(conn: &Connection, id: Uuid) -> rusqlite::Result<ImportProgress> {
             _ => {}
         }
     }
+    progress.updated = conn.query_row(
+        "SELECT count(DISTINCT asset_id) FROM import_entries WHERE import_id = ?1 AND told = 1",
+        [id.to_string()],
+        |row| unsigned(0, row.get(0)?),
+    )?;
     Ok(progress)
 }
 

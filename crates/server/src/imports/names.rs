@@ -73,6 +73,8 @@ pub enum Part {
     Edited,
     /// The moving part of the photo.
     Motion,
+    /// What an `.xmp` file beside it says.
+    Xmp,
 }
 
 /// Relates the photos and videos of one folder to its descriptions and to each other. Names are compared without

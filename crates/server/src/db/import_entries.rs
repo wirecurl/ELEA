@@ -13,6 +13,7 @@ use crate::imports::folders::Purpose;
 use crate::imports::is_takeout;
 use crate::imports::names::Part;
 use crate::imports::sidecar::Facts;
+use crate::imports::xmp::{Media, Xmp};
 use crate::storage::Sha256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub enum EntryKind {
     Sidecar,
     /// What Google says about the album its folder is.
     Album,
+    /// What a program for photos says about one, in a file beside it.
+    Xmp,
     Other,
 }
 
@@ -33,6 +36,7 @@ impl EntryKind {
             Self::Video => "video",
             Self::Sidecar => "sidecar",
             Self::Album => "album",
+            Self::Xmp => "xmp",
             Self::Other => "other",
         }
     }
@@ -76,6 +80,8 @@ pub struct NewEntry {
     pub modified_at: Option<i64>,
     pub sha256: Option<Sha256>,
     pub facts: Option<Facts>,
+    /// The extension of the photo an `.xmp` file names.
+    pub beside: Option<String>,
     /// Whether a photo or video says itself when it was taken.
     pub dated: Option<bool>,
     /// What keeps it out already.
@@ -114,8 +120,8 @@ pub fn count(conn: &Connection, import: Uuid) -> rusqlite::Result<u64> {
 pub fn insert(conn: &Connection, import: Uuid, entries: &[(Uuid, NewEntry)]) -> rusqlite::Result<()> {
     let mut statement = conn.prepare(
         "INSERT INTO import_entries (import_id, file_id, position, path, raw_path, directory, name, kind, size, modified_at, \
-           sha256, facts, dated, outcome, reason) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+           sha256, facts, beside, dated, outcome, reason) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
     )?;
     for (file, entry) in entries {
         statement.execute(params![
@@ -131,6 +137,7 @@ pub fn insert(conn: &Connection, import: Uuid, entries: &[(Uuid, NewEntry)]) -> 
             entry.modified_at,
             entry.sha256.map(|sha256| sha256.to_string()),
             entry.facts.as_ref().map(text).transpose()?,
+            entry.beside,
             entry.dated,
             entry.end.map(|(outcome, _)| outcome.name()),
             entry.end.map(|(_, reason)| text(reason)).transpose()?,
@@ -143,7 +150,7 @@ pub fn insert(conn: &Connection, import: Uuid, entries: &[(Uuid, NewEntry)]) -> 
 /// are there now; returns the last of them.
 pub fn unmatch(conn: &Connection, import: Uuid, after: i64, limit: u32) -> rusqlite::Result<Option<i64>> {
     let mut statement = conn.prepare(
-        "SELECT id FROM import_entries WHERE import_id = ?1 AND id > ?2 AND kind IN ('photo', 'video') \
+        "SELECT id FROM import_entries WHERE import_id = ?1 AND id > ?2 AND kind IN ('photo', 'video', 'xmp') \
            AND (facts IS NOT NULL OR known IS NOT NULL OR same_as IS NOT NULL OR part_of IS NOT NULL \
              OR (outcome = 'skipped' AND sha256 IS NOT NULL)) ORDER BY id LIMIT ?3",
     )?;
@@ -258,6 +265,7 @@ pub fn record_matches(conn: &Connection, matches: &[Match]) -> rusqlite::Result<
         let role = role.map(|role| match role {
             Part::Edited => "edited",
             Part::Motion => "motion",
+            Part::Xmp => "xmp",
         });
         statement.execute((found.id, told.as_ref().map(text).transpose()?, part_of, role))?;
     }
@@ -332,6 +340,52 @@ pub fn follow(
         follow.execute((copy, leader))?;
     }
     Ok(others)
+}
+
+/// The folders with `.xmp` files that could be read.
+pub fn xmp_folders(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT directory FROM import_entries \
+         WHERE import_id = ?1 AND kind = 'xmp' AND sha256 IS NOT NULL ORDER BY directory",
+    )?;
+    statement.query_map([import.to_string()], |row| row.get(0))?.collect()
+}
+
+/// The photos and videos of a folder, readable or not, and its `.xmp` files that could be read.
+pub fn xmp_folder(conn: &Connection, import: Uuid, directory: &str) -> rusqlite::Result<(Vec<Media>, Vec<Xmp>)> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, kind, sha256, beside FROM import_entries WHERE import_id = ?1 AND directory = ?2 \
+           AND (kind IN ('photo', 'video') OR kind = 'xmp' AND sha256 IS NOT NULL) ORDER BY id",
+    )?;
+    let (mut media, mut xmp) = (Vec::new(), Vec::new());
+    let mut rows = statement.query((import.to_string(), directory))?;
+    while let Some(row) = rows.next()? {
+        let (id, name) = (row.get(0)?, row.get(1)?);
+        let kind = match row.get_ref(2)?.as_str()? {
+            "xmp" => {
+                xmp.push(Xmp { id, name, beside: row.get(4)? });
+                continue;
+            }
+            "video" => EntryKind::Video,
+            _ => EntryKind::Photo,
+        };
+        media.push(Media { id, name, kind, sha256: row.get(3)? });
+    }
+    Ok((media, xmp))
+}
+
+/// Records which photo each of the `.xmp` files goes with, or leaves out those that go with none.
+pub fn record_xmp(conn: &Connection, related: &[(i64, Result<i64, ImportReason>)]) -> rusqlite::Result<()> {
+    let mut statement = conn.prepare("UPDATE import_entries SET part_of = ?2, part_role = 'xmp' WHERE id = ?1")?;
+    for (xmp, photo) in related {
+        match photo {
+            Ok(photo) => {
+                statement.execute((xmp, photo))?;
+            }
+            Err(reason) => end(conn, *xmp, Outcome::Skipped, Some(*reason), None)?,
+        }
+    }
+    Ok(())
 }
 
 /// Leaves out what Google has in its trash or locked folder.
@@ -469,9 +523,16 @@ pub fn preview(conn: &Connection, import: Uuid, takeout: bool) -> rusqlite::Resu
         locked: ended(&hidden(ImportReason::GoogleLocked)?)?,
         unreadable: ended("outcome = 'failed'")?,
         other_files: ended(&format!(
-            "(kind = 'other' OR reason = '{}') AND outcome = 'skipped'",
+            "(kind IN ('other', 'xmp') OR reason = '{}') AND outcome = 'skipped'",
             text(ImportReason::OtherService)?
         ))?,
+        sidecars: conn.query_row(
+            "SELECT count(*) FROM import_entries e JOIN import_entries p ON p.id = e.part_of \
+               JOIN import_entries l ON l.id = coalesce(p.same_as, p.id) \
+             WHERE e.import_id = ?1 AND e.kind = 'xmp' AND l.outcome IS NULL AND coalesce(l.known, 'present') = 'present'",
+            [&id],
+            |row| unsigned(0, row.get(0)?),
+        )?,
         albums: conn.query_row("SELECT count(*) FROM import_albums WHERE import_id = ?1", [&id], |row| {
             unsigned(0, row.get(0)?)
         })?,
@@ -479,7 +540,7 @@ pub fn preview(conn: &Connection, import: Uuid, takeout: bool) -> rusqlite::Resu
     })
 }
 
-/// A photo or video that is being brought in.
+/// A file that is being brought in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: i64,
@@ -517,6 +578,7 @@ pub fn entry(conn: &Connection, id: i64) -> rusqlite::Result<Entry> {
             let role = match row.get::<_, Option<String>>(6)?.as_deref() {
                 Some("edited") => Some(Part::Edited),
                 Some("motion") => Some(Part::Motion),
+                Some("xmp") => Some(Part::Xmp),
                 Some(other) => return Err(super::unknown(6, other)),
                 None => None,
             };
@@ -533,10 +595,10 @@ pub fn entry(conn: &Connection, id: i64) -> rusqlite::Result<Entry> {
     )
 }
 
-/// Which photos and videos have no outcome yet.
-const PENDING: &str = "e.kind IN ('photo', 'video') AND e.outcome IS NULL";
+/// Which files that come in have no outcome yet.
+const PENDING: &str = "e.kind IN ('photo', 'video', 'xmp') AND e.outcome IS NULL";
 /// Which of them can be read now: not the copies of others, nor what waits for the photo it belongs to.
-const READY: &str = "e.kind IN ('photo', 'video') AND e.outcome IS NULL AND e.same_as IS NULL \
+const READY: &str = "e.kind IN ('photo', 'video', 'xmp') AND e.outcome IS NULL AND e.same_as IS NULL \
     AND (e.part_of IS NULL OR EXISTS (SELECT 1 FROM import_entries o WHERE o.id = e.part_of AND o.outcome IS NOT NULL))";
 
 pub fn pending(conn: &Connection, import: Uuid) -> rusqlite::Result<u64> {
@@ -593,6 +655,28 @@ pub fn end(
     Ok(())
 }
 
+/// Records that the `.xmp` file gave the asset stars, keywords or a caption, unless the import brought that itself.
+pub fn record_told(conn: &Connection, import: Uuid, id: i64, asset: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE import_entries SET told = 1 WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM import_entries \
+           WHERE import_id = ?2 AND asset_id = ?3 AND outcome = 'created')",
+        (id, import.to_string(), asset.to_string()),
+    )?;
+    Ok(())
+}
+
+/// The asset in `library` with the bytes of the file, and whether it is in the trash, which one that is not goes before.
+pub fn asset_in(conn: &Connection, id: i64, library: Uuid) -> rusqlite::Result<Option<(Uuid, bool)>> {
+    conn.query_row(
+        "SELECT a.id, a.trashed_at IS NOT NULL FROM import_entries e JOIN resources r ON r.blob_sha256 = e.sha256 \
+           JOIN assets a ON a.id = r.asset_id WHERE e.id = ?1 AND a.library_id = ?2 \
+         ORDER BY a.trashed_at IS NOT NULL, a.id LIMIT 1",
+        (id, library.to_string()),
+        |row| Ok((uuid(row, 0)?, row.get(1)?)),
+    )
+    .optional()
+}
+
 /// What became of a file others wait for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ended {
@@ -640,10 +724,11 @@ pub fn copy_outcome(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Lets everything that still waits for another file come in on its own.
+/// Lets every photo and video that still waits for another file come in on its own.
 pub fn part_all(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE import_entries SET part_of = NULL, part_role = NULL WHERE import_id = ?1 AND outcome IS NULL",
+        "UPDATE import_entries SET part_of = NULL, part_role = NULL \
+         WHERE import_id = ?1 AND outcome IS NULL AND kind <> 'xmp'",
         [import.to_string()],
     )?;
     Ok(())

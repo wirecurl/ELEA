@@ -5,10 +5,13 @@ use crate::db::import_entries::EntryKind;
 /// How much of a file's beginning is kept to look into. Cameras write their metadata there.
 pub const HEAD: usize = 256 * 1024;
 
-const PHOTOS: [&str; 34] = [
+const PHOTOS: [&str; 16] = [
     "jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "heic", "heif", "hif", "avif", "jxl", "bmp", "tif", "tiff",
+    "insp",
+];
+const RAWS: [&str; 18] = [
     "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "raw", "3fr",
-    "erf", "mrw", "insp",
+    "erf", "mrw",
 ];
 const VIDEOS: [&str; 19] = [
     "mp4", "mov", "m4v", "3gp", "3g2", "avi", "mkv", "webm", "mpg", "mpeg", "mts", "m2ts", "wmv", "asf", "flv", "mod",
@@ -63,13 +66,20 @@ fn by_bytes(head: &[u8]) -> Option<EntryKind> {
 pub fn by_name(name: &str) -> EntryKind {
     let extension = extension(name);
     let is = |known: &[&str]| known.contains(&extension.as_str());
-    if is(&PHOTOS) {
+    if is(&PHOTOS) || is(&RAWS) {
         EntryKind::Photo
     } else if is(&VIDEOS) {
         EntryKind::Video
+    } else if extension == "xmp" {
+        EntryKind::Xmp
     } else {
         EntryKind::Other
     }
+}
+
+/// Whether a file of this name is what a camera's sensor recorded.
+pub fn is_raw(name: &str) -> bool {
+    RAWS.contains(&extension(name).as_str())
 }
 
 pub fn is_archive(name: &str) -> bool {

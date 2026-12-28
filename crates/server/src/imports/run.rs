@@ -1,4 +1,4 @@
-//! Bringing in the photos and videos of an import, once its user started it.
+//! Bringing in the photos and videos of an import, and the `.xmp` files beside them, once its user started it.
 //!
 //! Every file goes through [`ingest_into`], so duplicates, pairs and contribution rules work as for an upload, and
 //! what became of it is written in the same transaction. The run goes over what has no outcome yet, which makes it the
@@ -28,10 +28,10 @@ use super::{MAX_ORIGINAL, Stop};
 use crate::db;
 use crate::db::import_entries::{Entry, Known, Outcome};
 use crate::error::Error;
-use crate::ingest::{self, ClientFacts, Ingested, Uploader, ingest_into};
+use crate::ingest::{self, ClientFacts, Ingested, MAX_SIDECAR, Uploader, ingest_into};
 use crate::jobs::Priority;
 use crate::state::AppState;
-use crate::storage::{StageError, StagedFile, Storage};
+use crate::storage::{Sha256, StageError, StagedFile, Storage};
 
 /// How many rows one transaction changes, and how many single files are read at a time.
 const BATCH: u32 = 200;
@@ -351,8 +351,15 @@ impl AsyncRead for Blocking<'_> {
 
 /// Where a file goes.
 enum Plan {
-    Place { role: ResourceRole, to: Option<Uuid> },
+    Place {
+        role: ResourceRole,
+        to: Option<Uuid>,
+    },
+    /// The asset has the file already.
+    Present(Uuid),
     Skip(ImportReason),
+    /// To be tried again with the photo it belongs to.
+    Fail,
 }
 
 /// Places one file and writes what became of it. Only what keeps every other file from coming in as well is an error.
@@ -371,17 +378,29 @@ async fn place(
         Err(Unread::Staging(StageError::Full)) => return Err(Error::InsufficientStorage),
         Err(Unread::Staging(StageError::Io(error))) => return Err(Error::internal(error)),
     };
+    let (sha256, size) = (staged.sha256(), staged.size());
     let (entry, plan) = state
         .store()
         .read(move |conn| {
             let entry = db::import_entries::entry(conn, entry)?;
-            let plan = plan(conn, bringing.user, &entry)?;
+            let plan = match entry.part_of {
+                Some((Part::Xmp, _)) if size > MAX_SIDECAR => Plan::Skip(ImportReason::TooLarge),
+                Some((Part::Xmp, photo)) => plan_xmp(conn, bringing.user, options.library, photo, sha256)?,
+                _ => plan(conn, bringing.user, &entry)?,
+            };
             Ok::<_, Error>((entry, plan))
         })
         .await?;
-    let id = entry.id;
+    let (id, is_xmp) = (entry.id, matches!(entry.part_of, Some((Part::Xmp, _))));
     let (role, to) = match plan {
         Plan::Place { role, to } => (role, to),
+        Plan::Present(asset) => {
+            let ended = move |tx: &rusqlite::Transaction<'_>| {
+                Ok(db::import_entries::end(tx, id, Outcome::Present, None, Some(asset))?)
+            };
+            return state.store().write(ended).await;
+        }
+        Plan::Fail => return fail(&state, id, ImportReason::Internal).await,
         Plan::Skip(reason) => {
             return state.store().write(move |tx| skip(tx, id, reason)).await;
         }
@@ -403,10 +422,17 @@ async fn place(
             ingest::Outcome::Extended => Outcome::Extended,
             ingest::Outcome::AlreadyPresent => Outcome::Present,
         };
-        bringing.arrived(conn, &entry, placed.asset, outcome)
+        if is_xmp {
+            bringing.told(conn, &entry, placed, outcome)
+        } else {
+            bringing.arrived(conn, &entry, placed.asset, outcome)
+        }
     };
     match ingest_into(&state, staged, uploader, facts, to, Priority::Backlog, record).await {
         Ok(_) => Ok(()),
+        Err(Error::Client { code: "unsupported_media", .. }) if is_xmp => {
+            state.store().write(move |tx| skip(tx, id, ImportReason::Broken)).await
+        }
         Err(Error::Client { code: "unsupported_media" | "role_mismatch", .. }) => {
             fail(&state, id, ImportReason::UnsupportedMedia).await
         }
@@ -445,6 +471,49 @@ fn plan(conn: &Connection, user: Uuid, entry: &Entry) -> Result<Plan, Error> {
             let joins = db::import_entries::brought(conn, user, asset)? && !db::resources::has_role(conn, asset, role)?;
             Ok(if joins { Plan::Place { role, to: Some(asset) } } else { alone })
         }
+        Part::Xmp => Ok(Plan::Skip(ImportReason::SidecarAlone)),
+    }
+}
+
+/// Decides which asset an `.xmp` file with the hash `sha256` goes to: the one with the bytes of its `photo` in the
+/// library the import is for. Of the same photo in another library it says nothing.
+fn plan_xmp(
+    conn: &Connection,
+    user: Uuid,
+    library: Option<LibraryKind>,
+    photo: i64,
+    sha256: Sha256,
+) -> Result<Plan, Error> {
+    let of = db::import_entries::ended(conn, photo)?;
+    let Some(asset) = of.asset else {
+        return Ok(match of.reason {
+            Some(ImportReason::Internal) => Plan::Fail,
+            Some(reason) if of.skipped => Plan::Skip(reason),
+            _ => Plan::Skip(ImportReason::SidecarAlone),
+        });
+    };
+    let target = match library {
+        Some(kind) => library_of(conn, user, kind)?,
+        None => db::assets::target_library_of(conn, user, asset)?,
+    };
+    let to = match db::import_entries::asset_in(conn, photo, target)? {
+        Some((found, false)) => found,
+        // Without a choice the photo counts as there wherever it is.
+        _ if library.is_none() => asset,
+        Some((_, true)) => return Ok(Plan::Skip(ImportReason::InTrash)),
+        None => return Ok(Plan::Skip(ImportReason::SidecarElsewhere)),
+    };
+    if db::assets::location(conn, user, to)?.is_none_or(|location| location.trashed) {
+        return Ok(Plan::Skip(ImportReason::InTrash));
+    }
+    let has = db::resources::has_blob(conn, to, sha256)?;
+    Ok(if has { Plan::Present(to) } else { Plan::Place { role: ResourceRole::Sidecar, to: Some(to) } })
+}
+
+fn library_of(conn: &Connection, user: Uuid, kind: LibraryKind) -> Result<Uuid, Error> {
+    match kind {
+        LibraryKind::Personal => Ok(db::libraries::personal(conn, user)?),
+        LibraryKind::Shared => db::libraries::shared_of_member(conn, user),
     }
 }
 
@@ -452,11 +521,10 @@ fn plan(conn: &Connection, user: Uuid, entry: &Entry) -> Result<Plan, Error> {
 fn restore(conn: &Connection, user: Uuid, asset: Uuid, library: Option<LibraryKind>) -> Result<(), Error> {
     let now = db::now();
     db::trash::restore(conn, user, &[asset], now)?;
-    let target = match library {
-        Some(LibraryKind::Personal) => db::libraries::personal(conn, user)?,
-        Some(LibraryKind::Shared) => db::libraries::shared_of_member(conn, user)?,
-        None => return Ok(()),
+    let Some(library) = library else {
+        return Ok(());
     };
+    let target = library_of(conn, user, library)?;
     if db::assets::location(conn, user, asset)?.is_some_and(|location| location.contributor == user) {
         db::assets::move_into(conn, &[asset], target, now)?;
     }

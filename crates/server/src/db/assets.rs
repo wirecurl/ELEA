@@ -215,6 +215,15 @@ pub fn target_library(
     }
 }
 
+/// The library the contribution rules of `user` choose for a photo or video such as `asset`.
+pub fn target_library_of(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Uuid> {
+    let (captured, camera_photo) =
+        conn.query_row("SELECT captured_local, camera_photo FROM assets WHERE id = ?1", [asset.to_string()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    target_library(conn, user, captured, camera_photo)
+}
+
 /// Inserts a blob's row unless it exists. Its file must be in place.
 pub fn insert_blob(conn: &Connection, sha256: Sha256, size: u64, now: i64) -> rusqlite::Result<()> {
     conn.execute(

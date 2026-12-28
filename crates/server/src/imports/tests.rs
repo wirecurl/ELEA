@@ -13,6 +13,8 @@ use crate::db;
 use crate::jobs::{self, Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
+mod xmp;
+
 /// A file of an archive: its path and its bytes.
 type File = (String, Vec<u8>);
 

@@ -20,6 +20,7 @@ use crate::db::corrections::{self, Moment};
 use crate::db::import_entries::{Entry, Outcome};
 use crate::db::imported::{self, Field};
 use crate::error::Error;
+use crate::ingest::Ingested;
 use crate::jobs::{self, Job, Priority};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -45,6 +46,16 @@ impl Bringing {
             self.add_to_album(conn, &entry.directory, asset, now)?;
         }
         Ok(db::import_entries::end(conn, entry.id, outcome, remark, Some(asset))?)
+    }
+
+    /// Records that the `.xmp` file is with the photo or video it is for, and whether that was news for one from before.
+    pub fn told(self, conn: &Connection, entry: &Entry, placed: Ingested, outcome: Outcome) -> Result<(), Error> {
+        let remark = placed.told.caption_cut.then_some(ImportReason::CaptionCut);
+        db::import_entries::end(conn, entry.id, outcome, remark, Some(placed.asset))?;
+        if placed.told.news {
+            db::import_entries::record_told(conn, self.import, entry.id, placed.asset)?;
+        }
+        Ok(())
     }
 
     fn add_to_album(self, conn: &Connection, directory: &str, asset: Uuid, now: i64) -> Result<(), Error> {

@@ -1,6 +1,6 @@
 //! Bringing together what belongs together among the files of an import, once all of them were looked through, and
 //! counting it for the preview: photos with what Google says about them, edited versions with their originals, copies
-//! of a photo in several folders, and what is in Elea already.
+//! of a photo in several folders, `.xmp` files with their photos, and what is in Elea already.
 //!
 //! Everything here can be done again: a matching that was interrupted starts over.
 
@@ -11,10 +11,10 @@ use elea_protocol::{ImportPreview, ImportReason, ImportState};
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::Stop;
 use super::folders::{self, Purpose};
 use super::names::{self, Description, Media};
 use super::place::{TAKEOUT, is_takeout};
+use super::{Stop, xmp};
 use crate::db;
 use crate::db::import_entries::{Folder, Found, Match};
 use crate::error::Error;
@@ -45,6 +45,7 @@ pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<ImportPre
         without_file = describe(state, import, &folders).await?;
     }
     unite(state, import).await?;
+    pair_xmp(state, import).await?;
     write(state, import, move |tx| Ok(db::import_entries::skip_hidden(tx, import)?)).await?;
     recognise(state, import, user).await?;
     for batch in albums(&folders, takeout).chunks(BATCH) {
@@ -211,6 +212,27 @@ fn unite_some(
         next += 1;
     }
     Ok((next, None))
+}
+
+/// Finds the photo or video each `.xmp` file goes with, folder by folder.
+async fn pair_xmp(state: &AppState, import: Uuid) -> Result<(), Stop> {
+    let folders =
+        state.store().read(move |conn| Ok::<_, Error>(db::import_entries::xmp_folders(conn, import)?)).await?;
+    for folder in folders {
+        let related: Vec<_> = state
+            .store()
+            .read(move |conn| {
+                let (media, files) = db::import_entries::xmp_folder(conn, import, &folder)?;
+                let related = xmp::relate(&media, &files);
+                Ok::<_, Error>(files.iter().map(|file| file.id).zip(related).collect())
+            })
+            .await?;
+        for batch in related.chunks(BATCH) {
+            let batch = batch.to_vec();
+            write(state, import, move |tx| Ok(db::import_entries::record_xmp(tx, &batch)?)).await?;
+        }
+    }
+    Ok(())
 }
 
 async fn recognise(state: &AppState, import: Uuid, user: Uuid) -> Result<(), Stop> {

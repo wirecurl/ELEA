@@ -23833,6 +23833,7 @@
           "takeout",
           "photos",
           "videos",
+          "sidecars",
           "albums",
           "newBytes",
           "alreadyThere",
@@ -23905,12 +23906,18 @@
           "otherFiles": {
             "type": "integer",
             "format": "int64",
-            "description": "Files that are neither photos nor videos.",
+            "description": "Files that are neither photos nor videos, and `.xmp` files that go with none.",
             "minimum": 0
           },
           "photos": {
             "type": "integer",
             "format": "int64",
+            "minimum": 0
+          },
+          "sidecars": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `.xmp` files that go with one of them.",
             "minimum": 0
           },
           "takeout": {
@@ -23961,6 +23968,7 @@
           "created",
           "extended",
           "present",
+          "updated",
           "repeated",
           "skipped",
           "failed",
@@ -24013,6 +24021,12 @@
             "format": "int64",
             "description": "Those taken back.",
             "minimum": 0
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos and videos from before that got stars, keywords or a caption from an `.xmp` file.",
+            "minimum": 0
           }
         }
       },
@@ -24037,6 +24051,9 @@
           "deletedBefore",
           "inTrash",
           "motionIncluded",
+          "sidecarAlone",
+          "sidecarAmbiguous",
+          "sidecarElsewhere",
           "internal",
           "dateDiffers",
           "captionCut"

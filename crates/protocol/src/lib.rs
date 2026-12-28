@@ -1883,6 +1883,8 @@ pub struct ImportPreview {
     pub takeout: bool,
     pub photos: u64,
     pub videos: u64,
+    /// The `.xmp` files that go with one of them.
+    pub sidecars: u64,
     /// The albums of a Takeout, or the folders that hold photos.
     pub albums: u64,
     /// The size of the photos and videos that are not in Elea yet.
@@ -1898,7 +1900,7 @@ pub struct ImportPreview {
     pub trashed: u64,
     pub locked: u64,
     pub unreadable: u64,
-    /// Files that are neither photos nor videos.
+    /// Files that are neither photos nor videos, and `.xmp` files that go with none.
     pub other_files: u64,
     /// Photos and videos of a Takeout that Google's data is missing for.
     pub without_data: u64,
@@ -1934,6 +1936,8 @@ pub struct ImportProgress {
     pub extended: u64,
     /// Those that were there already.
     pub present: u64,
+    /// Photos and videos from before that got stars, keywords or a caption from an `.xmp` file.
+    pub updated: u64,
     /// Further copies of photos and videos in the import, such as those in the folders of a Takeout's albums.
     pub repeated: u64,
     /// Those left out on purpose; the report says why.
@@ -2050,6 +2054,12 @@ pub enum ImportReason {
     InTrash,
     /// The photo has its moving part already.
     MotionIncluded,
+    /// An `.xmp` file without the photo it is for.
+    SidecarAlone,
+    /// An `.xmp` file that may be that of several photos.
+    SidecarAmbiguous,
+    /// The photo of the `.xmp` file is only in the library that was not chosen.
+    SidecarElsewhere,
     /// The server failed; trying again may help.
     Internal,
     /// It came in, but Google has another date for it than the file, which counts.
