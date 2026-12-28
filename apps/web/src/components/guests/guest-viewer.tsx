@@ -14,6 +14,7 @@ import { formatWallClock } from '@/lib/format'
 import { batchText, duplicateText, type SentFile } from '@/lib/guests/owner'
 import { asksForShortcuts, HELP_KEY } from '@/lib/shortcuts'
 import { thumbhashUrl } from '@/lib/thumbhash'
+import { TOGGLE_KEY } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { DecisionButton } from './decision-button'
@@ -26,7 +27,7 @@ const viewerShortcuts: ShortcutsOf = () => [
       { keys: [DECISION_KEYS.accept], label: m.guests_accept() },
       { keys: [DECISION_KEYS.refuse], label: m.guests_refuse() },
       { keys: ['ArrowLeft', 'ArrowRight'], label: m.shortcuts_step() },
-      { keys: ['+', '-', '0'], label: m.zoom_keys() },
+      { keys: ['+', '-', '0', TOGGLE_KEY], label: m.zoom_keys() },
       { keys: ['Shift+F10'], label: m.shortcuts_menu() },
       { keys: [HELP_KEY], label: m.shortcuts_title() },
       { keys: ['Escape'], label: m.ui_close() },

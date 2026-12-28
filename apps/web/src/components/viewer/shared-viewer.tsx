@@ -6,6 +6,7 @@ import { useMediaUrls } from '@/components/media-urls'
 import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import type { PublicAsset } from '@/lib/api/schema.gen'
+import { type ActionEntry, runShortcut } from '@/lib/entries'
 import { formatWallClock } from '@/lib/format'
 import { isShortcut } from '@/lib/shortcuts'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
@@ -32,6 +33,7 @@ export function SharedViewer({
   next,
   download,
   addedBy,
+  keys = [],
   onShow,
   onClose,
 }: {
@@ -46,6 +48,8 @@ export function SharedViewer({
   download?: string
   /** Who added it to the album; a visitor of a link is not told. */
   addedBy?: string
+  /** What other keys do there. */
+  keys?: readonly ActionEntry[]
   onShow: (id: string) => void
   onClose: () => void
 }) {
@@ -79,7 +83,7 @@ export function SharedViewer({
       onShow={onShow}
       onClose={onClose}
       onKey={(event) => {
-        if (!isShortcut(event, SLIDESHOW_KEY)) return false
+        if (!isShortcut(event, SLIDESHOW_KEY)) return runShortcut([keys], event)
         play()
         return true
       }}

@@ -25,6 +25,8 @@ import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { IconButton, IconLink } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
+import { MenuShortcuts } from '@/components/grid/menu-keys'
+import { blockedStarKeys } from '@/components/labels/use-star-keys'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { AssetMenu } from '@/components/selection/asset-menu'
@@ -257,7 +259,7 @@ function AlbumGrid({
                     count={picked.length}
                     onClear={clear}
                     onKey={(event) => {
-                      if (runShortcut([[play(ids)]], event)) event.preventDefault()
+                      if (runShortcut([[play(ids)], blockedStarKeys(m.stars_not_own())], event)) event.preventDefault()
                     }}
                   >
                     <EntryButton entry={play(ids)} />
@@ -300,15 +302,18 @@ function AlbumGrid({
                 ]
               : []
           return (
-            <ContextMenuContent className={MENU_WIDTH}>
-              <MenuEntries
-                kind="context"
-                groups={[
-                  [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }, play(target.ids)],
-                  [...here, ...downloads],
-                ]}
-              />
-            </ContextMenuContent>
+            <>
+              <MenuShortcuts entries={blockedStarKeys(m.stars_not_own())} />
+              <ContextMenuContent className={MENU_WIDTH}>
+                <MenuEntries
+                  kind="context"
+                  groups={[
+                    [{ key: 'open', label: m.menu_open(), icon: MaximizeIcon, run: onOpen }, play(target.ids)],
+                    [...here, ...downloads],
+                  ]}
+                />
+              </ContextMenuContent>
+            </>
           )
         }}
       />

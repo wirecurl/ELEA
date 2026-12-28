@@ -171,6 +171,9 @@ describe('shared albums', () => {
     await user.keyboard('ferRcvtl{Delete}')
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.queryByText(m.stars_not_own())).toBeNull()
+    await user.keyboard('4')
+    expect(await screen.findByText(m.stars_not_own())).toBeTruthy()
     await user.pointer({ keys: '[MouseRight]', target: foreign })
     const entries = await screen.findAllByRole('menuitem')
     expect(entries.map((entry) => entry.textContent)).toEqual([
@@ -189,6 +192,19 @@ describe('shared albums', () => {
     await user.click(within(await toolbar()).getByRole('button', { name: m.album_remove() }))
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
     expect(commandsIn(calls)[0]).toEqual({ type: 'removeFromAlbum', albumId: bens.id, assetIds: ['a', 'x'] })
+  })
+
+  it('says that a selection with somebody else’s gets no stars', async () => {
+    const calls = albumsApi({
+      [`GET /api/albums/${bens.id}/assets`]: () =>
+        json(200, { items: [ownItem(summary(own)), sharedItem('x', ben, { canRemove: true })], hasMore: false }),
+    })
+    const { user } = renderApp(`/albums/${bens.id}`)
+    await pick(user, 'a')
+    await pick(user, 'x')
+    await user.keyboard('4')
+    expect(await screen.findByText(m.stars_not_own())).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([])
   })
 
   it('takes a removal back from its toast', async () => {
@@ -239,6 +255,9 @@ describe('shared albums', () => {
     for (const name of [m.viewer_info(), m.action_trash(), m.action_favourite()]) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }
+    await user.keyboard('0')
+    expect(await screen.findByText(m.stars_not_own())).toBeTruthy()
+    expect(commandsIn(calls)).toEqual([])
     await user.keyboard('{ArrowLeft}')
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${bens.id}/a`))
     expect(await screen.findByRole('button', { name: m.action_trash() })).toBeTruthy()

@@ -26,8 +26,9 @@ FocusScope {
     signal edited(string text, string undo)
     // It was corrected what photos were recognised as; undo is what Library.undoContents takes.
     signal recognised(string text, string undo)
-    // The stars and keywords of photos were changed; undo is what Library.undoLabels takes.
-    signal relabelled(string text, string undo)
+    // The stars and keywords of photos were changed, to which stars where it is about them alone, and what
+    // Library.undoLabels takes.
+    signal relabelled(string text, string details, string undo)
     // The time or place of photos was corrected, what went wrong with the rest, and what Corrections.undo takes.
     signal corrected(string text, string details, string undo)
 

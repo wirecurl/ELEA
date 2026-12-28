@@ -18,7 +18,7 @@ export interface MenuTarget {
 
 /** The keys that may be a shortcut of a tile's menu; the others are the grid's or the browser's. */
 const mayBeShortcut = (event: KeyboardEvent) =>
-  !event.altKey && (event.ctrlKey || event.metaKey ? /^[cv]$/i.test(event.key) : /^([a-z]|delete)$/i.test(event.key))
+  !event.altKey && (event.ctrlKey || event.metaKey ? /^[cv]$/i.test(event.key) : /^([a-z0-5]|delete)$/i.test(event.key))
 
 /** The tile a menu was opened on, with the order of the tiles then, to find a neighbour once it is gone. */
 interface Anchor {

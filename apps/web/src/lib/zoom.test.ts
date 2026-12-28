@@ -35,12 +35,25 @@ describe('zoom', () => {
   })
 
   it('knows its keys', () => {
+    const press = (key: string, held = {}) => ({
+      key,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      ...held,
+    })
     const view = { scale: 2, x: 0.5, y: 0.5 }
-    expect(zoomOfKey('+')?.(view, pane)).toEqual({ ...view, scale: 4 })
-    expect(zoomOfKey('=')?.(view, pane)).toEqual({ ...view, scale: 4 })
-    expect(zoomOfKey('-')?.(view, pane)).toEqual(FIT)
-    expect(zoomOfKey('0')?.(view, pane)).toEqual(FIT)
-    expect(zoomOfKey('1')).toBeUndefined()
+    expect(zoomOfKey(press('+', { shiftKey: true }))?.(view, pane)).toEqual({ ...view, scale: 4 })
+    expect(zoomOfKey(press('='))?.(view, pane)).toEqual({ ...view, scale: 4 })
+    expect(zoomOfKey(press('-'))?.(view, pane)).toEqual(FIT)
+    expect(zoomOfKey(press('0'))?.(view, pane)).toEqual(FIT)
+    expect(zoomOfKey(press('z'))?.(view, pane)).toEqual(FIT)
+    expect(zoomOfKey(press('Z'))?.(FIT, pane)).toEqual({ ...view, scale: CLOSE_UP })
+    expect(zoomOfKey(press('z'), 5)?.(FIT, pane)).toEqual({ ...view, scale: 5 })
+    expect(zoomOfKey(press('1'))).toBeUndefined()
+    for (const held of ['ctrlKey', 'metaKey', 'altKey'])
+      for (const key of ['+', '-', '0', 'z']) expect(zoomOfKey(press(key, { [held]: true }))).toBeUndefined()
   })
 
   it('fits a photo by its width or its height', () => {

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { DuplicateAsset, DuplicateGroup, DuplicatePage } from '@/lib/api/schema.gen'
@@ -6,9 +6,11 @@ import { facts } from '@/lib/duplicates/facts'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { withResizeObserver, withWindowLayout } from '@/test/layout'
 import { personal, shared } from '@/test/timeline'
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -320,6 +322,22 @@ describe('comparison', () => {
     await waitFor(() => expect(document.activeElement).toBe(dialog))
     await rendered.user.keyboard('2')
     expect(within(dialog).getByRole('region', { name: pane(2, 'JPEG', m.duplicates_keeping()) })).toBeTruthy()
+  })
+
+  it('zooms close up and back with Z, and fits with 0', async () => {
+    withWindowLayout()
+    const resize = withResizeObserver()
+    const rendered = await openDuplicates([similar])
+    const dialog = await open(rendered)
+    act(resize)
+    const scale = () => within(dialog).getByRole('button', { name: m.zoom_reset() }).textContent
+    expect(scale()).toBe(m.zoom_fit())
+    for (const back of ['z', '0']) {
+      await rendered.user.keyboard('z')
+      expect(scale()).toMatch(/%$/)
+      await rendered.user.keyboard(back)
+      expect(scale()).toBe(m.zoom_fit())
+    }
   })
 
   it('takes its keys again after its list of shortcuts', async () => {

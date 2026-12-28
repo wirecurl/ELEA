@@ -54,12 +54,16 @@ export type EntryGroup = readonly MenuEntry[] | { title: string; entries: readon
 
 export const entriesOf = (group: EntryGroup) => ('title' in group ? group.entries : group)
 
-/** Does what the shortcut among the entries says, or says why it cannot be done; whether there was one. */
+/**
+ * Does what the shortcut among the entries says, or says why it cannot be done; whether there was one. Held, the key does
+ * it once.
+ */
 export function runShortcut(groups: EntryGroups, event: KeyboardEvent | ReactKeyboardEvent): boolean {
   if (isForText(event)) return false
   return groups.flatMap(entriesOf).some((entry) => {
     if ('groups' in entry) return runShortcut(entry.groups, event)
     if (!('run' in entry) || !entry.shortcut || !isShortcut(event, entry.shortcut)) return false
+    if (event.repeat) return true
     if (entry.blocked === undefined) entry.run()
     else toast.info(entry.label, { description: entry.blocked })
     return true

@@ -9,7 +9,7 @@ import { useSize } from '@/hooks/use-size'
 import { changeView, lead, type LinkedView, viewOf, WHOLE } from '@/lib/linked-zoom'
 import type { Cut, Placed } from '@/lib/picture-cut'
 import { isShortcut } from '@/lib/shortcuts'
-import { actualScale, FIT, fitsStacked, type Frame, type View, zoomBy, zoomOfKey } from '@/lib/zoom'
+import { actualScale, closeUpOf, FIT, fitsStacked, type Frame, type View, zoomBy, zoomOfKey } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { ToolbarButton } from './toolbar-button'
@@ -28,11 +28,17 @@ interface Compared {
   failed: boolean
 }
 
+interface Handlers {
+  onClose: () => void
+  /** Keys of the viewer that hold here too, before those that zoom; says whether it took the key. */
+  onKey: (event: KeyboardEvent) => boolean
+}
+
 /**
  * A photo as it was taken beside the same photo edited, on the whole screen: zoomed and panned together, both show the
  * same part. They are above each other where that shows them larger, as on a phone.
  */
-export function SideBySide({ open, onClose, ...pictures }: Compared & { open: boolean; onClose: () => void }) {
+export function SideBySide({ open, onClose, onKey, ...pictures }: Compared & Handlers & { open: boolean }) {
   const content = useRef<HTMLDivElement>(null)
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -41,20 +47,14 @@ export function SideBySide({ open, onClose, ...pictures }: Compared & { open: bo
           initialFocus={content}
           className="fixed inset-0 z-50 bg-background text-foreground outline-none motion-safe:animate-in motion-safe:fade-in-0"
         >
-          <Panes ref={content} onClose={onClose} {...pictures} />
+          <Panes ref={content} onClose={onClose} onKey={onKey} {...pictures} />
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   )
 }
 
-function Panes({
-  ref,
-  original,
-  edited,
-  failed,
-  onClose,
-}: Compared & { ref: Ref<HTMLDivElement>; onClose: () => void }) {
+function Panes({ ref, original, edited, failed, onClose, onKey }: Compared & Handlers & { ref: Ref<HTMLDivElement> }) {
   const panes = useRef<HTMLDivElement>(null)
   const room = useSize(panes)
   const [frames, setFrames] = useState<{ original?: Frame; edited?: Frame }>({})
@@ -86,12 +86,16 @@ function Panes({
     if (larger && smaller) change(larger, smaller, (view) => next(view, larger.frame))
   }
 
+  const actual = larger ? actualScale(larger.frame, larger.cut.width, window.devicePixelRatio || 1) : 1
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return
-    const next = zoomOfKey(event.key)
-    if (next) zoom(next)
-    else if (isShortcut(event, SIDE_BY_SIDE_KEY)) onClose()
-    else return
+    if (!onKey(event)) {
+      const next = zoomOfKey(event, closeUpOf(actual))
+      if (next) zoom(next)
+      else if (isShortcut(event, SIDE_BY_SIDE_KEY)) onClose()
+      else return
+    }
     event.preventDefault()
   }
 
@@ -110,7 +114,7 @@ function Panes({
         {larger && smaller && (
           <ZoomControls
             scale={viewOf(linked, larger, smaller).scale}
-            actual={actualScale(larger.frame, larger.cut.width, window.devicePixelRatio || 1)}
+            actual={actual}
             onZoom={(factor) => zoom((view, frame) => zoomBy(view, frame, factor))}
             onReset={() => setLinked(WHOLE)}
           />

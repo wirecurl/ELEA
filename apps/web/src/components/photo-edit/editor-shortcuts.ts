@@ -1,6 +1,7 @@
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
 import { ASSET_KEYS } from '@/components/selection/asset-keys'
 import { HELP_KEY } from '@/lib/shortcuts'
+import { TOGGLE_KEY } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { PEEK_KEY } from './use-peek'
@@ -40,7 +41,7 @@ export const editorShortcuts = (): ShortcutSection => ({
     { keys: [EDITOR_KEYS.undo], label: m.edit_undo() },
     { keys: [EDITOR_KEYS.redo], label: m.edit_redo() },
     { keys: [EDITOR_KEYS.history], label: m.history_title() },
-    { keys: ['+', '-', '0'], label: m.zoom_keys() },
+    { keys: ['+', '-', '0', TOGGLE_KEY], label: m.zoom_keys() },
     { keys: [HELP_KEY], label: m.shortcuts_title() },
     { keys: ['Escape'], label: m.ui_cancel() },
   ],

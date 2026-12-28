@@ -3,6 +3,7 @@ import { cn } from 'cn'
 
 import { IconLink } from '@/components/icon-button'
 import { useMediaUrls } from '@/components/media-urls'
+import { blockedStarKeys } from '@/components/labels/use-star-keys'
 import { EntryButton } from '@/components/selection/entry-buttons'
 import { LiveBadge, Media } from '@/components/viewer/media'
 import { PictureNote } from '@/components/viewer/picture-note'
@@ -60,7 +61,7 @@ export function HiddenViewer({
       next={next}
       onShow={onShow}
       onClose={onClose}
-      onKey={(event) => runShortcut([entries], event)}
+      onKey={(event) => runShortcut([entries, blockedStarKeys(m.stars_hidden())], event)}
       menu={[
         entries,
         [

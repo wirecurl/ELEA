@@ -139,7 +139,7 @@ describe('names on a photo', () => {
     expect(tags().getAllByRole('button')).toHaveLength(2)
     await user.keyboard('++')
     expect(tags().getAllByRole('button')).toHaveLength(1)
-    await user.keyboard('0')
+    await user.keyboard('z')
     expect(tags().getAllByRole('button')).toHaveLength(2)
   })
 

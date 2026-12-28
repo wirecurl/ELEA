@@ -449,7 +449,8 @@
   "duplicates_key_keep": "Keep that version",
   "duplicates_key_flip": "Flip between the two",
   "duplicates_key_mode": "Side by side or flip",
-  "zoom_keys": "Zoom in, out, fit",
+  "zoom_keys": "Zoom in, out, fit, close up and back",
+  "zoom_keys_close": "Zoom in, out, close up and back",
   "duplicates_key_facts": "Show or hide the fields",
   "duplicates_preferred": "preferred: {reason}",
   "duplicates_facts_caption": "The two versions field by field",
@@ -1134,6 +1135,7 @@
   "shortcuts_jump": "{seconds} seconds back or forward",
   "shortcuts_speed": "Slower or faster",
   "shortcuts_favourite": "Add to or remove from favourites",
+  "shortcuts_stars": "Give stars, take them away",
   "shortcuts_turn": "Turn right or left",
   "shortcuts_spot_source": "Move the source of a spot",
   "shortcuts_viewer": "In the viewer",
@@ -3460,6 +3462,9 @@
   "chip_create": "Add “{name}”",
   "smart_rating": "At least so many stars",
   "rating_none": "Without stars",
+  "stars_not_own": "Only photos and videos in your libraries can get stars.",
+  "stars_hidden": "What is hidden can't get stars. Show it again first.",
+  "stars_trashed": "What is in the trash can't get stars. Restore it first.",
   "rating_from": [
     {
       "declarations": ["input count", "local category = count: plural"],

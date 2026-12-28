@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { AssetResource } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
-import { apiError, empty } from '@/test/api'
+import { apiError, commandsIn, empty, json } from '@/test/api'
 import { renderApp } from '@/test/app'
 import { withResizeObserver } from '@/test/layout'
 import { api, edited, editorEnvironment, viewer } from '@/test/photo-editor'
@@ -107,9 +107,34 @@ describe('the comparison with the original', () => {
     fireEvent.wheel(original, { deltaY: -100, clientX: 200, clientY: 200 })
     expect(width(original)).toBeCloseTo(2 * width(edit))
 
-    await user.keyboard('0')
+    await user.keyboard('z')
     expect(width(original)).toBeCloseTo(width(edit))
     expect(within(compared).getByRole('button', { name: m.zoom_reset() }).textContent).toBe(m.zoom_fit())
+    const whole = width(edit)
+    await user.keyboard('z')
+    // Every pixel shows sooner, but it goes to twice the size at least.
+    expect(width(edit)).toBeCloseTo(2 * whole)
+    expect(within(compared).getByRole('button', { name: m.zoom_reset() }).textContent).toBe('133 %')
+  })
+
+  it('gives stars and takes them away as the viewer does, without a change of the zoom', async () => {
+    const { user, calls, laidOut } = await open(cropped, {
+      'POST /api/assets/labels': () => json(200, [{ assetId: 'a', rating: 2, keywords: [] }]),
+    })
+    await load()
+    await user.keyboard('{Shift>}O{/Shift}')
+    const edit = pane(await comparison(), m.viewer_edited())
+    laidOut()
+    await user.keyboard('+')
+    const zoomed = width(edit)
+    await user.keyboard('04')
+    await waitFor(() =>
+      expect(commandsIn(calls)).toEqual([
+        { type: 'setRating', assetIds: ['a'], rating: null },
+        { type: 'setRating', assetIds: ['a'], rating: 4 },
+      ]),
+    )
+    expect(width(edit)).toBe(zoomed)
   })
 
   it('waits for the original beside the edited photo, and says when there is none', async () => {

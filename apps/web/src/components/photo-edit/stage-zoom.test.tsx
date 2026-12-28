@@ -95,6 +95,12 @@ describe('zoom in the editor', () => {
     expect(widthOf(editor)).toBe(4 * FITS)
     await user.keyboard('0')
     expect(widthOf(editor)).toBe(FITS)
+    await user.keyboard('z')
+    expect(widthOf(editor)).toBe(3000)
+    await user.keyboard('{Control>}z{/Control}')
+    expect(widthOf(editor)).toBe(3000)
+    await user.keyboard('z')
+    expect(widthOf(editor)).toBe(FITS)
   })
 
   it('follows the wheel with Ctrl, and without it the photo moves', async () => {

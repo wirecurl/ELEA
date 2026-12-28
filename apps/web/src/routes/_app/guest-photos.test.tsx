@@ -6,6 +6,7 @@ import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
 import { me, noGuests, renderApp, shellApi } from '@/test/app'
+import { withWindowLayout } from '@/test/layout'
 import { personal, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -16,6 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   restoreWidth()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -230,6 +232,19 @@ describe('what guests sent', () => {
 })
 
 describe('the viewer over what guests sent', () => {
+  it('fits with 0 and goes close up with Z in the viewer', async () => {
+    guestsApi(files.slice(0, 1))
+    withWindowLayout()
+    const { user } = renderApp('/guest-photos/l1')
+    const viewer = await screen.findByRole('dialog')
+    const zoomed = () => viewer.querySelector('[data-viewer-stage]')?.hasAttribute('data-zoomed')
+    await waitFor(() => expect(viewer.querySelector('[data-viewer-zoom]')).toBeTruthy())
+    await user.keyboard('z')
+    expect(zoomed()).toBe(true)
+    await user.keyboard('0')
+    expect(zoomed()).toBe(false)
+  })
+
   it('goes on to the next after a decision and closes after the last', async () => {
     const calls = guestsApi(files.slice(0, 2))
     const { router, user } = renderApp('/guest-photos')

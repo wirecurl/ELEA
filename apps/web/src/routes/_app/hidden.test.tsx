@@ -104,6 +104,23 @@ describe('what the user hides', () => {
     expect(screen.queryByText(m.hidden_locked_title())).toBeNull()
   })
 
+  it('gets no stars, in the grid and in the viewer, and says why', async () => {
+    areaApi([hidden('a')], { open: true })
+    const { user } = renderApp('/hidden')
+    await pick(user, 'a')
+    await user.keyboard('3')
+    expect(await screen.findByText(m.stars_hidden())).toBeTruthy()
+    await user.keyboard('{Escape}')
+    const focused = await shownTile('a')
+    focused.focus()
+    await user.keyboard('0')
+    await waitFor(() => expect(screen.getAllByText(m.stars_hidden())).toHaveLength(2))
+    await user.keyboard('{Enter}')
+    await screen.findByRole('dialog')
+    await user.keyboard('5')
+    await waitFor(() => expect(screen.getAllByText(m.stars_hidden())).toHaveLength(3))
+  })
+
   it('is no different while it is closed, whether anything is hidden or not', async () => {
     areaApi([])
     renderApp('/hidden')

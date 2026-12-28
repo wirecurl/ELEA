@@ -13,6 +13,8 @@ import { useIdleLock } from '@/components/hidden/use-idle-lock'
 import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
+import { MenuShortcuts } from '@/components/grid/menu-keys'
+import { blockedStarKeys } from '@/components/labels/use-star-keys'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { EntryButton } from '@/components/selection/entry-buttons'
@@ -28,6 +30,7 @@ import { hiddenMediaUrls, hiddenQuery, meQuery } from '@/lib/api/endpoints'
 import { codeMessage } from '@/lib/api/errors'
 import type { HiddenAsset, TimelineAsset } from '@/lib/api/schema.gen'
 import { errorCode } from '@/lib/error-code'
+import { runShortcut } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { forgetHidden, lockHidden } from '@/lib/hidden-area'
 import { m } from '@/paraglide/messages'
@@ -189,28 +192,37 @@ function Grid({
         reveal={reveal}
         shortcuts={hiddenGridShortcuts}
         selectionBar={(ids, clear) => (
-          <SelectionBar count={ids.length} onClear={clear}>
+          <SelectionBar
+            count={ids.length}
+            onClear={clear}
+            onKey={(event) => {
+              if (runShortcut([blockedStarKeys(m.stars_hidden())], event)) event.preventDefault()
+            }}
+          >
             {actions(entriesOf(ids), clear).map((entry) => (
               <EntryButton key={entry.key} entry={entry} />
             ))}
           </SelectionBar>
         )}
         menu={(target, clear) => (
-          <ContextMenuContent className={MENU_WIDTH}>
-            {target.selection && target.ids.length > 1 && (
-              <ContextMenuGroup>
-                <ContextMenuLabel>{m.selection_count({ shown: formatCount(target.ids.length) })}</ContextMenuLabel>
-              </ContextMenuGroup>
-            )}
-            <MenuEntries
-              kind="context"
-              groups={[
-                actions(entriesOf(target.ids), () => {
-                  if (target.selection) clear()
-                }),
-              ]}
-            />
-          </ContextMenuContent>
+          <>
+            <MenuShortcuts entries={blockedStarKeys(m.stars_hidden())} />
+            <ContextMenuContent className={MENU_WIDTH}>
+              {target.selection && target.ids.length > 1 && (
+                <ContextMenuGroup>
+                  <ContextMenuLabel>{m.selection_count({ shown: formatCount(target.ids.length) })}</ContextMenuLabel>
+                </ContextMenuGroup>
+              )}
+              <MenuEntries
+                kind="context"
+                groups={[
+                  actions(entriesOf(target.ids), () => {
+                    if (target.selection) clear()
+                  }),
+                ]}
+              />
+            </ContextMenuContent>
+          </>
         )}
       />
       {dialog}

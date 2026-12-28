@@ -31,8 +31,8 @@ export interface OtherPicture {
 
 /**
  * The zoom of a photo in the stage: the wheel zooms at the pointer, a pinch with two fingers or on a trackpad too, a
- * double click or tap goes close up and back, a drag pans while zoomed, and `+`, `-` and `0` zoom at the centre and
- * back to fitting. Each asset starts fitting; `frame` is the stage and the photo's proportions, `undefined` while
+ * double click or tap goes close up and back, a drag pans while zoomed, and the keys zoom at the centre and back to
+ * fitting. Each asset starts fitting; `frame` is the stage and the photo's proportions, `undefined` while
  * they are unknown or the asset cannot zoom. The stage is there once `present`. While something `drawsOn` the photo,
  * a single pointer is its own, and only two fingers move the photo. Switching to the photo's `other` picture keeps the
  * part of it that shows.
@@ -115,7 +115,7 @@ export function useZoom(
     },
     /** Takes the zoom keys; says whether it took the key. */
     onKey: (event: KeyboardEvent) => {
-      const next = zoomOfKey(event.key)
+      const next = zoomOfKey(event)
       if (!latest.current.frame || !next) return false
       change(next, true)
       return true

@@ -1125,6 +1125,14 @@ QVariant PhotoLibrary::relabel(const QList<qint64> &keys, const elea::bridge::La
     return reportEdited(m_bridge->relabel(toRust(toKeys(keys)), change));
 }
 
+QVariant PhotoLibrary::giveStars(const QList<qint64> &keys, int stars)
+{
+    elea::bridge::LabelChange change{};
+    change.rates = true;
+    change.stars = std::uint8_t(stars);
+    return relabel(keys, change);
+}
+
 QVariant PhotoLibrary::undoLabels(const QString &undo)
 {
     const elea::bridge::LabelsRestored restored = m_bridge->undo_labels(toRust(undo.toUtf8()));

@@ -32,6 +32,13 @@ describe('shortcuts', () => {
       expect(isShortcut(press('r', { [modifier]: true }), 'R')).toBe(false)
   })
 
+  it('take a digit as the keyboard writes it, which may be with Shift', () => {
+    expect(isShortcut(press('3'), '3')).toBe(true)
+    expect(isShortcut(press('3', { shiftKey: true }), '3')).toBe(true)
+    expect(isShortcut(press('#', { shiftKey: true }), '3')).toBe(false)
+    expect(isShortcut(press('3', { ctrlKey: true }), '3')).toBe(false)
+  })
+
   it('may have alternatives, and take the command key of a Mac for Control', () => {
     for (const event of [press('c'), press('c', { ctrlKey: true }), press('c', { metaKey: true })])
       expect(isShortcut(event, 'C Control+C')).toBe(true)

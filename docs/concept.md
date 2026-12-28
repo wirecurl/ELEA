@@ -419,8 +419,8 @@ For who has sorted photos with another program, or likes to. Nobody has to: a ph
   that is not touched. Of a stack it takes the photo shown. Undoing gives each photo back what it had, except those
   changed since, and says how many these are. The list of a timeline has neither stars nor keywords, so
   `POST /api/assets/labels` tells the web app those of up to 1,000 photos; it compares and then changes, so what somebody
-  changes within the same moment is lost. The apps for Android and the desktop take them from their store and do without
-  the server.
+  changes within the same moment is lost. The apps for Android and the desktop compare with their store and do without
+  the server, so they overwrite whatever somebody else changed since they last heard from it.
 - **Merging duplicates:** the kept photo takes over the keywords of the others and the most stars where it has none,
   except what somebody took away from it.
 
@@ -1233,6 +1233,10 @@ app too.
   so does what arrives in the trash while the question is open.
 - **The same keys everywhere:** they act on the photo in the viewer, on a selection and, without one, on the focused
   tile. `?` lists those of the place one is in. A key that can turn, copy or paste nothing says why.
+- **Stars** come with 1 to 5 and go with 0, with undo as after the dialog. The digit a photo has already leaves it as it
+  is. In an album photos may not be the user's to change; there, as in the trash and in the hidden area, the keys say so.
+- **Z** goes in close and back, as a double click does. 0 fits the photo only where no stars are given: in the editor,
+  for photos from guests and in the comparison of duplicates.
 - **Select all** (Ctrl or Cmd+A, or the button in the bar of a selection) means every photo of the grid. What is not
   loaded yet is loaded first, and only then, all at once, is anything picked: when something cannot be loaded nothing is,
   so an action never touches less than the bar says. Escape stops the loading and clears the selection. In fields,

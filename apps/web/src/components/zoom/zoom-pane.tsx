@@ -11,14 +11,15 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import type { Size } from '@/lib/photo-edit'
 import {
-  FIT,
   type Frame,
   type View,
   actualScale,
+  closeUpOf,
   needsOriginal,
   pan,
   placement,
   previewWidth,
+  toggleAt,
   zoomAt,
 } from '@/lib/zoom'
 import { thumbhashUrl } from '@/lib/thumbhash'
@@ -137,9 +138,7 @@ export function ZoomPane({
   const onDoubleClick = (event: { clientX: number; clientY: number }) => {
     const point = at(event)
     const actual = actualScale(frameRef.current, pixels.width, devicePixelRatio)
-    setView((current) =>
-      current.scale > 1 ? FIT : zoomAt(current, frameRef.current, Math.max(2, actual) / current.scale, point),
-    )
+    setView((current) => toggleAt(current, frameRef.current, point, closeUpOf(actual)))
   }
 
   const box = placement(view, frame)

@@ -3,6 +3,7 @@ import { assetShortcuts } from '@/components/selection/asset-keys'
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
 import { HELP_KEY } from '@/lib/shortcuts'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
+import { TOGGLE_KEY } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { playerShortcuts } from './player'
@@ -20,7 +21,7 @@ export const viewerShortcuts = (): ShortcutSection[] => [
       { keys: ['ArrowLeft', 'ArrowRight'], label: m.shortcuts_step() },
       { keys: [PEEK_KEY], label: m.shortcuts_original() },
       { keys: [SIDE_BY_SIDE_KEY], label: m.viewer_side_by_side() },
-      { keys: ['+', '-', '0'], label: m.zoom_keys() },
+      { keys: ['+', '-', TOGGLE_KEY], label: m.zoom_keys_close() },
       { keys: [SLIDESHOW_KEY], label: m.slideshow() },
       { keys: [INFO_KEY], label: m.viewer_info() },
       { keys: [TEXT_KEY], label: m.viewer_text() },

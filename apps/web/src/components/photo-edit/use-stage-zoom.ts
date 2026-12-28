@@ -59,6 +59,7 @@ export function useStageZoom(
   const [wanted, setWanted] = useState(FIT)
   const [holds, setHolds] = useState(false)
   const view = frame ? wanted : FIT
+  const closeUp = Math.min(actual < WORTH ? CLOSE_UP : actual, MAX_SCALE)
   const latest = useRef({ frame, view, margin })
   useEffect(() => {
     latest.current = { frame, view, margin }
@@ -145,7 +146,7 @@ export function useStageZoom(
     reset: () => glideTo(() => FIT),
     /** Takes the zoom keys; says whether it took the key. */
     onKey: (event: KeyboardEvent) => {
-      const next = event.ctrlKey || event.metaKey || event.altKey ? undefined : zoomOfKey(event.key)
+      const next = zoomOfKey(event, closeUp)
       if (!next || !latest.current.frame) return false
       glideTo(next)
       return true
@@ -231,8 +232,7 @@ export function useStageZoom(
       onPointerCancel: letGo,
       onDoubleClick: (event: MouseEvent) => {
         const point = at(event)
-        const scale = Math.min(actual < WORTH ? CLOSE_UP : actual, MAX_SCALE)
-        glideTo((current, room) => toggleAt(current, room, point, scale))
+        glideTo((current, room) => toggleAt(current, room, point, closeUp))
       },
     },
   }

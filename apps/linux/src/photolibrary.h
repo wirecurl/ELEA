@@ -394,6 +394,8 @@ public:
     Q_INVOKABLE void label(qint64 key, const QString &keyword, bool belongs);
     // Changes the stars and keywords of assets; returns the same as turn(), for undoLabels().
     QVariant relabel(const QList<qint64> &keys, const elea::bridge::LabelChange &change);
+    // As relabel(), for 1 to 5 stars or 0 for none.
+    Q_INVOKABLE QVariant giveStars(const QList<qint64> &keys, int stars);
     // {back, kept}: how many assets have again what they had, and how many were changed since or are gone, and stay as
     // they are; undefined when it failed.
     Q_INVOKABLE QVariant undoLabels(const QString &undo);

@@ -338,9 +338,12 @@ As in the [concept](concept.md#stars-and-keywords): one photo gets them in the i
 search for it, and several, or one in the timeline, by a dialog in their menu.
 
 - **Offline.** The store knows them of every photo, and changes wait in the queue in parts of 1,000 photos.
-- **Several photos** are changed in one step with what the dialog says they have, so nothing is lost in between. Undo
-  compares each photo with what it got, gives back the former stars and keywords where that is still the same, and the
-  message says how many were changed since or are gone.
+- **Several photos** are changed in one step of the store, so nothing that changes on this computer is lost in between.
+  What somebody else changed since the last sync is overwritten. Undo compares each photo with what it got, gives back the
+  former stars and keywords where that is still the same in the store, and the message says how many were changed since or
+  are gone.
+- **By key,** as on the web: 1 to 5 give stars to the photo in the viewer or those picked, 0 takes them away. `Z` goes in
+  close in the viewer and back, as a double click does.
 
 ## Corrections
 

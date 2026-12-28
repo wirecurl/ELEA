@@ -278,6 +278,14 @@ Item {
         clampPan()
     }
 
+    // In close at a point of the frame, or back to the whole photo.
+    function toggleZoom(x = frame.width / 2, y = frame.height / 2) {
+        if (zoomed)
+            resetZoom()
+        else
+            zoomAt(2.5, x, y)
+    }
+
     function clampPan() {
         photo.x = Math.min(0, Math.max(frame.width - photo.width, photo.x))
         photo.y = Math.min(0, Math.max(frame.height - photo.height, photo.y))
@@ -621,12 +629,8 @@ Item {
         TapHandler {
             onTapped: if (root.video) root.togglePlayback()
             onDoubleTapped: (point) => {
-                if (root.video)
-                    return
-                if (root.zoomed)
-                    root.resetZoom()
-                else
-                    root.zoomAt(2.5, point.position.x, point.position.y)
+                if (!root.video)
+                    root.toggleZoom(point.position.x, point.position.y)
             }
         }
     }

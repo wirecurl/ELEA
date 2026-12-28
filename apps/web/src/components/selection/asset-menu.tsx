@@ -1,5 +1,6 @@
 import { useMenuKeys } from '@/components/grid/menu-keys'
 import type { MenuTarget } from '@/components/grid/tile-context-menu'
+import { useStarKeys } from '@/components/labels/use-star-keys'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
@@ -38,6 +39,7 @@ export function AssetMenu({
   here?: readonly ActionEntry[]
 }) {
   const slideshow = useSlideshow(place)
+  const stars = useStarKeys(target.ids)
   const { groups, keys, dialogs } = useAssetEntries({
     assets,
     stacks,
@@ -49,7 +51,7 @@ export function AssetMenu({
     slideshow: () => slideshow.start(target.ids.length > 1 ? { only: target.ids } : { from: target.id }),
     here,
   })
-  useMenuKeys((event) => runShortcut(keys, event))
+  useMenuKeys((event) => runShortcut([...keys, stars], event))
 
   return (
     <>

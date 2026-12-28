@@ -13,11 +13,15 @@ export const ASSET_KEYS = {
   trash: 'Delete',
 }
 
-/** What each of {@link ASSET_KEYS} does, for the overview of the shortcuts. */
+/** The digits that give stars, and the one that takes them away. */
+const STARS = ['1–5', '0']
+
+/** What the keys that act on them do, for the overview of the shortcuts. */
 export const assetShortcuts = () => ({
   title: m.shortcuts_photos(),
   items: [
     { keys: [ASSET_KEYS.favourite], label: m.shortcuts_favourite() },
+    { keys: STARS, label: m.shortcuts_stars() },
     { keys: [ASSET_KEYS.edit], label: m.action_edit() },
     { keys: [ASSET_KEYS.turnRight, ASSET_KEYS.turnLeft], label: m.shortcuts_turn() },
     { keys: [ASSET_KEYS.copyColour], label: m.action_colour_copy() },

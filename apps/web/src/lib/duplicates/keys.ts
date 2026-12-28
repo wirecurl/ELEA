@@ -10,6 +10,7 @@ export type Action =
   | { type: 'zoomIn' }
   | { type: 'zoomOut' }
   | { type: 'zoomReset' }
+  | { type: 'zoomToggle' }
   | { type: 'toggleFacts' }
   | { type: 'merge' }
   | { type: 'dismiss' }
@@ -51,6 +52,9 @@ export function actionOf(press: Press): Action | undefined {
       return { type: 'zoomOut' }
     case '0':
       return { type: 'zoomReset' }
+    case 'z':
+    case 'Z':
+      return { type: 'zoomToggle' }
     case 'i':
     case 'I':
       return { type: 'toggleFacts' }

@@ -760,6 +760,16 @@
     </message>
 </context>
 <context>
+    <name>StarKeys</name>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln star</numerusform>
+            <numerusform>%Ln stars</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>StarPicker</name>
     <message numerus="yes">
         <source>%Ln star(s)</source>

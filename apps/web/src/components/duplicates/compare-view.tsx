@@ -37,7 +37,18 @@ import { facts, formatName } from '@/lib/duplicates/facts'
 import { isMenuKey, openContextMenu } from '@/lib/context-menu'
 import { type Action, actionOf, stepCompared } from '@/lib/duplicates/keys'
 import { HELP_KEY } from '@/lib/shortcuts'
-import { DECODED, FIT, type Frame, STEP, type View, actualScale, zoomBy } from '@/lib/zoom'
+import {
+  DECODED,
+  FIT,
+  type Frame,
+  STEP,
+  TOGGLE_KEY,
+  type View,
+  actualScale,
+  closeUpOf,
+  toggle,
+  zoomBy,
+} from '@/lib/zoom'
 import { formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -139,6 +150,8 @@ export function CompareView({
     if (frame) setView((current) => zoomBy(current, frame, factor))
   }
 
+  const actual = frame ? actualScale(frame, left.shown.width ?? left.width ?? 0, window.devicePixelRatio || 1) : 1
+
   const run = (action: Action) => {
     switch (action.type) {
       case 'previousGroup':
@@ -174,6 +187,9 @@ export function CompareView({
         return
       case 'zoomReset':
         setView(FIT)
+        return
+      case 'zoomToggle':
+        if (frame) setView((current) => toggle(current, frame, closeUpOf(actual)))
         return
       case 'merge':
         if (decision.canMerge) decision.merge()
@@ -216,7 +232,6 @@ export function CompareView({
     m.duplicates_asset_number({ number: number(left) }),
     m.duplicates_asset_number({ number: number(right) }),
   ]
-  const actual = frame ? actualScale(frame, left.shown.width ?? left.width ?? 0, window.devicePixelRatio || 1) : 1
 
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
@@ -280,7 +295,15 @@ export function CompareView({
                 </ToggleGroupItem>
               </ToggleGroup>
             )}
-            {zoomable && <ZoomControls scale={view.scale} actual={actual} onZoom={zoom} onReset={() => setView(FIT)} />}
+            {zoomable && (
+              <ZoomControls
+                scale={view.scale}
+                actual={actual}
+                onZoom={zoom}
+                onReset={() => setView(FIT)}
+                resetKey="0"
+              />
+            )}
             <ToolbarButton label={m.duplicates_facts_toggle()} shortcut="I" pressed={factsShown} onClick={toggleFacts}>
               <PanelBottomIcon />
             </ToolbarButton>
@@ -582,7 +605,7 @@ const shortcuts = (): ShortcutSection => ({
     { keys: ['1–9'], label: m.duplicates_key_keep() },
     { keys: ['Space'], label: m.duplicates_key_flip() },
     { keys: ['F'], label: m.duplicates_key_mode() },
-    { keys: ['+', '-', '0'], label: m.zoom_keys() },
+    { keys: ['+', '-', '0', TOGGLE_KEY], label: m.zoom_keys() },
     { keys: ['I'], label: m.duplicates_key_facts() },
     { keys: ['M'], label: m.duplicates_merge() },
     { keys: ['D'], label: m.duplicates_dismiss() },

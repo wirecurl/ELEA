@@ -90,8 +90,8 @@ FocusScope {
         message.show(text, "", qsTr("Undo"), () => Library.undoContents(undo))
     }
 
-    function tellRelabelled(text, undo) {
-        message.show(text, "", qsTr("Undo"), () => {
+    function tellRelabelled(text, details, undo) {
+        message.show(text, details, qsTr("Undo"), () => {
             const restored = Library.undoLabels(undo)
             if (restored === undefined)
                 return
@@ -529,7 +529,7 @@ FocusScope {
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
-            onRelabelled: (text, undo) => root.tellRelabelled(text, undo)
+            onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
         }
     }
 
@@ -545,7 +545,7 @@ FocusScope {
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
-            onRelabelled: (text, undo) => root.tellRelabelled(text, undo)
+            onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
         }
     }
 

@@ -850,7 +850,7 @@ describe('zooming', () => {
     await waitFor(() => expect(within(viewer).getByRole('button', { name: m.menu_more() })).toBeTruthy())
   }
 
-  it('zooms in and out at the centre with the keys and back to fitting with 0', async () => {
+  it('zooms in and out at the centre with the keys', async () => {
     viewerApi()
     const { user } = renderApp('/photos/b')
     const viewer = await dialog()
@@ -864,9 +864,23 @@ describe('zooming', () => {
     expect(zoomOf(viewer)).toMatch(/scale\(4\)$/)
     await user.keyboard('-')
     expect(zoomOf(viewer)).toMatch(/scale\(2\)$/)
-    await user.keyboard('0')
+    await user.keyboard('-')
     expect(zoomOf(viewer)).toBeUndefined()
     expect(stageOf(viewer).hasAttribute('data-zoomed')).toBe(false)
+  })
+
+  it('goes close up and back with Z, but not with another key held', async () => {
+    viewerApi()
+    const { user } = renderApp('/photos/b')
+    const viewer = await dialog()
+    await ready(viewer)
+
+    await user.keyboard('{Control>}z{/Control}{Meta>}z{/Meta}{Alt>}z{/Alt}{Shift>}Z{/Shift}')
+    expect(zoomOf(viewer)).toBeUndefined()
+    await user.keyboard('z')
+    expect(zoomOf(viewer)).toMatch(/^translate\(-750px, -(500|499\.9+\d*)px\) scale\(2\.5\)$/)
+    await user.keyboard('-+z')
+    expect(zoomOf(viewer)).toBeUndefined()
   })
 
   it('goes close up at a double click and back with another', async () => {
@@ -1042,7 +1056,7 @@ describe('zooming', () => {
     expect(original(viewer)).toBeUndefined()
     await user.keyboard('+')
     expect(original(viewer)).toBe('/api/assets/b/resources/b-r/original')
-    await user.keyboard('0')
+    await user.keyboard('z')
     expect(original(viewer)).toBe('/api/assets/b/resources/b-r/original')
   })
 

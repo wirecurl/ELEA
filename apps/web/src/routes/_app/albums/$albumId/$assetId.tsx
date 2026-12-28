@@ -3,6 +3,7 @@ import { createFileRoute, useLocation, useNavigate, useRouter } from '@tanstack/
 import { useEffect, useMemo, useState } from 'react'
 
 import { useAlbumCover } from '@/components/albums/use-album-cover'
+import { blockedStarKeys } from '@/components/labels/use-star-keys'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { SharedViewer } from '@/components/viewer/shared-viewer'
 import { ViewerFrame } from '@/components/viewer/viewer-frame'
@@ -12,6 +13,7 @@ import { pictureOf } from '@/lib/albums'
 import { albumItemsQuery, albumMediaUrls, albumOriginalUrl } from '@/lib/api/endpoints'
 import type { AlbumItem } from '@/lib/api/schema.gen'
 import { tileOf } from '@/lib/assets'
+import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/albums/$albumId/$assetId')({
   component: AlbumViewer,
@@ -91,6 +93,7 @@ function AlbumViewer() {
         asset={shared?.picture}
         download={shared?.canDownload ? albumOriginalUrl(albumId, assetId) : undefined}
         addedBy={current?.addedBy.name}
+        keys={blockedStarKeys(m.stars_not_own())}
       />
     </MediaUrlsContext>
   )

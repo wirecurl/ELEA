@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TrashedAsset } from '@/lib/api/schema.gen'
@@ -65,6 +65,19 @@ describe('trash', () => {
     expect(
       screen.getByText(`${m.trash_days_left({ count: 3, shown: '3' })} · ${m.trash_deleted_by({ name: ben.name })}`),
     ).toBeTruthy()
+  })
+
+  it('says that nothing gets stars there, on a selection and on the focused tile', async () => {
+    const calls = trashApi([mine])
+    const { user } = renderApp('/trash')
+    const focused = await tile('mine')
+    act(() => focused.focus())
+    await user.keyboard('3')
+    expect(await screen.findByText(m.stars_trashed())).toBeTruthy()
+    await pick(user, 'mine')
+    await user.keyboard('0')
+    await waitFor(() => expect(screen.getAllByText(m.stars_trashed())).toHaveLength(2))
+    expect(commandsIn(calls)).toEqual([])
   })
 
   it('is emptied after saying how much goes and what stays', async () => {

@@ -1,11 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { AssetLabels } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
-import { type ApiCall, apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
-import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
+import { type ApiCall, apiError, commandsIn, json } from '@/test/api'
+import { renderApp } from '@/test/app'
+import { IDS, labelsApi, setLabels, threePhotos } from '@/test/labels'
+import { withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
 
@@ -17,59 +17,6 @@ afterEach(() => {
   restoreWidth()
   vi.unstubAllGlobals()
 })
-
-const IDS = ['a', 'b', 'c']
-const june = IDS.map((id, index) => entry(id, '2024-06', 20 - index))
-
-/** A server that keeps the labels of three photos; `labels` may be changed as by somebody else. */
-function labelsApi(labels: Map<string, AssetLabels>, overrides: Parameters<typeof mockApi>[0] = {}) {
-  return mockApi({
-    ...shellApi(),
-    'GET /api/me': () => json(200, me),
-    'GET /api/libraries': () => json(200, [personal]),
-    'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3)]),
-    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, june),
-    'GET /api/assets/a': () => json(200, detail(entry('a', '2024-06', 20))),
-    'GET /api/keywords?scope=all': () => json(200, [{ name: 'Strand', assetCount: 9 }]),
-    'POST /api/assets/labels': (call) => {
-      const { assetIds } = call.body as { assetIds: string[] }
-      const gone = assetIds.filter((id) => !labels.has(id))
-      return gone.length > 0
-        ? apiError(404, 'assets_not_found', gone)
-        : json(
-            200,
-            assetIds.map((id) => labels.get(id)),
-          )
-    },
-    'POST /api/commands': (call) => {
-      const [command] = commandsIn([call])
-      if (command?.type === 'setRating') {
-        for (const id of command.assetIds) set(labels, id, { rating: command.rating ?? null })
-      }
-      if (command?.type === 'changeKeywords') {
-        const { add = [], remove = [] } = command
-        for (const id of command.assetIds) {
-          const kept = (labels.get(id)?.keywords ?? []).filter((name) => !remove.includes(name))
-          set(labels, id, { keywords: [...new Set([...kept, ...add])] })
-        }
-      }
-      return applied(call)
-    },
-    ...overrides,
-  })
-}
-
-function set(labels: Map<string, AssetLabels>, id: string, change: Partial<AssetLabels>) {
-  const asset = labels.get(id)
-  if (asset) labels.set(id, { ...asset, ...change })
-}
-
-const threePhotos = () =>
-  new Map<string, AssetLabels>([
-    ['a', { assetId: 'a', rating: 3, keywords: ['Boot', 'Zoo'] }],
-    ['b', { assetId: 'b', rating: null, keywords: ['Zoo'] }],
-    ['c', { assetId: 'c', rating: 3, keywords: ['Zoo'] }],
-  ])
 
 const circle = (id: string) =>
   within(document.querySelector<HTMLElement>(`[data-asset-id="${id}"]`)?.parentElement ?? document.body).getByRole(
@@ -156,7 +103,7 @@ describe('the stars and keywords of a selection', () => {
     await user.click(box(dialog, 'Boot'))
     await user.click(save(dialog))
     const undo = await screen.findByRole('button', { name: m.action_undo() })
-    set(labels, 'b', { rating: 1 })
+    setLabels(labels, 'b', { rating: 1 })
     labels.delete('c')
     await user.click(undo)
 

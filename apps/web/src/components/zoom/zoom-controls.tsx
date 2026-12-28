@@ -11,11 +11,14 @@ export function ZoomControls({
   actual,
   onZoom,
   onReset,
+  resetKey,
 }: {
   scale: number
   actual: number
   onZoom: (factor: number) => void
   onReset: () => void
+  /** The key that resets as well, where there is one. */
+  resetKey?: string
 }) {
   return (
     <div className="flex items-center max-sm:hidden" role="group" aria-label={m.zoom_controls()}>
@@ -26,7 +29,7 @@ export function ZoomControls({
         variant="ghost"
         size="sm"
         aria-label={m.zoom_reset()}
-        aria-keyshortcuts="0"
+        aria-keyshortcuts={resetKey}
         onClick={onReset}
         className="min-w-16 tabular-nums"
       >

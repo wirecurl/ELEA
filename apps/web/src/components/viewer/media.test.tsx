@@ -365,7 +365,7 @@ describe('a Live Photo in the viewer', () => {
     })
     fireEvent.load(original)
     await waitFor(() => expect(original.hasAttribute('data-shown')).toBe(true))
-    await user.keyboard('0')
+    await user.keyboard('z')
     await user.click(badge)
 
     await waitFor(() => expect(document.querySelector('video')).toBeTruthy())

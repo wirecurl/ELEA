@@ -149,6 +149,7 @@ qt_add_qml_module(eleaui
         qml/LabelsDialog.qml
         qml/ManyLabelsDialog.qml
         qml/KeywordField.qml
+        qml/StarKeys.qml
         qml/StarPicker.qml
         qml/StarsFilter.qml
         qml/Stars.qml

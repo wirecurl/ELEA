@@ -8,6 +8,8 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { LeadingText } from '@/components/leading-text'
 import { LoadError } from '@/components/load-error'
+import { MenuShortcuts } from '@/components/grid/menu-keys'
+import { blockedStarKeys } from '@/components/labels/use-star-keys'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { useEmptyTrash } from '@/components/use-empty-trash'
@@ -22,6 +24,7 @@ import { trashQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TrashedAsset } from '@/lib/api/schema.gen'
 import { tileOf } from '@/lib/assets'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
+import { runShortcut } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { mayDeletePermanently, type Viewer } from '@/lib/permissions'
 import { m } from '@/paraglide/messages'
@@ -151,7 +154,13 @@ function TrashGrid({
         pages={pages}
         note={note}
         selectionBar={(ids, clear) => (
-          <SelectionBar count={ids.length} onClear={clear}>
+          <SelectionBar
+            count={ids.length}
+            onClear={clear}
+            onKey={(event) => {
+              if (runShortcut([blockedStarKeys(m.stars_trashed())], event)) event.preventDefault()
+            }}
+          >
             <ActionButton label={m.trash_restore()} icon={RotateCcwIcon} onClick={() => void restore(ids, clear)} />
             <ActionButton
               label={m.trash_delete()}
@@ -166,36 +175,39 @@ function TrashGrid({
             if (target.selection) clear()
           }
           return (
-            <ContextMenuContent className={MENU_WIDTH}>
-              {target.selection && target.ids.length > 1 && (
-                <ContextMenuGroup>
-                  <ContextMenuLabel>{m.selection_count({ shown: formatCount(target.ids.length) })}</ContextMenuLabel>
-                </ContextMenuGroup>
-              )}
-              <MenuEntries
-                kind="context"
-                groups={[
-                  [
-                    {
-                      key: 'restore',
-                      label: m.trash_restore(),
-                      icon: RotateCcwIcon,
-                      run: () => void restore(target.ids, done),
-                    },
-                  ],
-                  [
-                    {
-                      key: 'delete',
-                      label: m.menu_delete_permanently(),
-                      icon: Trash2Icon,
-                      destructive: true,
-                      blocked: deletable(target.ids) ? undefined : m.trash_delete_forbidden(),
-                      run: () => askDelete(target.ids, done),
-                    },
-                  ],
-                ]}
-              />
-            </ContextMenuContent>
+            <>
+              <MenuShortcuts entries={blockedStarKeys(m.stars_trashed())} />
+              <ContextMenuContent className={MENU_WIDTH}>
+                {target.selection && target.ids.length > 1 && (
+                  <ContextMenuGroup>
+                    <ContextMenuLabel>{m.selection_count({ shown: formatCount(target.ids.length) })}</ContextMenuLabel>
+                  </ContextMenuGroup>
+                )}
+                <MenuEntries
+                  kind="context"
+                  groups={[
+                    [
+                      {
+                        key: 'restore',
+                        label: m.trash_restore(),
+                        icon: RotateCcwIcon,
+                        run: () => void restore(target.ids, done),
+                      },
+                    ],
+                    [
+                      {
+                        key: 'delete',
+                        label: m.menu_delete_permanently(),
+                        icon: Trash2Icon,
+                        destructive: true,
+                        blocked: deletable(target.ids) ? undefined : m.trash_delete_forbidden(),
+                        run: () => askDelete(target.ids, done),
+                      },
+                    ],
+                  ]}
+                />
+              </ContextMenuContent>
+            </>
           )
         }}
       />

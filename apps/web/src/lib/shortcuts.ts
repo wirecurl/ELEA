@@ -1,6 +1,7 @@
 import { m } from '@/paraglide/messages'
 
-interface Key {
+/** A key press. */
+export interface Key {
   key: string
   shiftKey: boolean
   altKey: boolean
@@ -26,7 +27,8 @@ function isPressed(event: Key, shortcut: string): boolean {
   const key = modifiers.pop() ?? ''
   return (
     event.key.toLowerCase() === key.toLowerCase() &&
-    event.shiftKey === modifiers.includes('Shift') &&
+    // Some keyboards write digits with Shift.
+    (/^\d$/.test(key) || event.shiftKey === modifiers.includes('Shift')) &&
     isCommand(event) === modifiers.includes('Control') &&
     !event.altKey
   )

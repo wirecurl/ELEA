@@ -422,6 +422,21 @@ private slots:
         QVERIFY(!m_viewer->property("originalShown").toBool());
     }
 
+    void goesCloseUpAndBack()
+    {
+        m_view->show({single(5)});
+        open(0);
+        const auto photo = [this] { return m_viewer->property("photoRect").toRectF(); };
+        const QRectF whole = m_viewer->property("target").toRectF();
+        QTRY_COMPARE(photo(), whole);
+        QVERIFY(QMetaObject::invokeMethod(m_viewer, "toggleZoom", Q_ARG(QVariant, {}), Q_ARG(QVariant, {})));
+        QVERIFY(m_viewer->property("zoomed").toBool());
+        QVERIFY(qAbs(photo().width() - 2.5 * whole.width()) < 0.5);
+        QVERIFY2((photo().center() - whole.center()).manhattanLength() < 0.5, "the middle stays");
+        QVERIFY(QMetaObject::invokeMethod(m_viewer, "toggleZoom", Q_ARG(QVariant, {}), Q_ARG(QVariant, {})));
+        QCOMPARE(photo(), whole);
+    }
+
     void theOriginalShowsTheSamePartOfAZoomedPhoto()
     {
         m_view->show({single(5)});

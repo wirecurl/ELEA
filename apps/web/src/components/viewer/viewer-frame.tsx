@@ -11,6 +11,7 @@ import type { AssetChange } from '@/components/selection/action-asset'
 import { ActionButton } from '@/components/selection/action-button'
 import { EntryButton, MoreButton } from '@/components/selection/entry-buttons'
 import { slideshowEntry, useAssetEntries } from '@/components/selection/use-asset-entries'
+import { useStarKeys } from '@/components/labels/use-star-keys'
 import { ShortcutsDialog } from '@/components/shortcuts'
 import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
@@ -149,6 +150,7 @@ export function ViewerFrame({
   }
 
   const slideshow = useSlideshow(place, onShow)
+  const stars = useStarKeys([assetId])
 
   const showOriginal = () => {
     original.toggle()
@@ -225,7 +227,7 @@ export function ViewerFrame({
     else if (text.onKey(event)) return true
     else if (isShortcut(event, INFO_KEY)) setInfoOpen((open) => !open)
     else if (asksForShortcuts(event)) setHelpOpen(true)
-    else return runShortcut(asset.data ? keys : menu, event)
+    else return runShortcut([...(asset.data ? keys : menu), stars], event)
     return true
   }
 
@@ -312,6 +314,7 @@ export function ViewerFrame({
                 }}
                 failed={original.failed}
                 onClose={() => setCompared(undefined)}
+                onKey={(event) => runShortcut([stars], event)}
               />
             )}
             <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={viewerShortcuts()} />

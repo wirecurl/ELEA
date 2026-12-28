@@ -1,3 +1,5 @@
+import { isShortcut, type Key, writes } from './shortcuts'
+
 /**
  * The zoom and pan of a photo in a pane, as the viewer and the comparison of duplicates show it. A view is relative
  * to the photo, not to a pane: how many times larger than fitting it is shown, and which point of it (0 to 1 across
@@ -21,6 +23,9 @@ export const FIT: View = { scale: 1, x: 0.5, y: 0.5 }
 
 /** The most a photo is enlarged beyond fitting: an 8000 pixel wide photo still shows each pixel as a few. */
 export const MAX_SCALE = 32
+
+/** The key that zooms in close and back, as a double click does. */
+export const TOGGLE_KEY = 'Z'
 
 /** How much one press of a zoom key enlarges or shrinks. */
 export const STEP = 2
@@ -86,16 +91,25 @@ export function zoomAt(view: View, frame: Frame, factor: number, point: { x: num
 export const zoomBy = (view: View, frame: Frame, factor: number) =>
   zoomAt(view, frame, factor, { x: frame.width / 2, y: frame.height / 2 })
 
-/** What a zoom key does to a view, if the key is one. */
-export function zoomOfKey(key: string): ((view: View, frame: Frame) => View) | undefined {
-  if (key === '+' || key === '=') return (view, frame) => zoomBy(view, frame, STEP)
-  if (key === '-') return (view, frame) => zoomBy(view, frame, 1 / STEP)
-  return key === '0' ? () => FIT : undefined
-}
-
 /** A double click or tap at `point`: in to `scale` there, or back out to fitting when zoomed in already. */
 export const toggleAt = (view: View, frame: Frame, point: { x: number; y: number }, scale = CLOSE_UP) =>
   view.scale > 1 ? FIT : zoomAt(view, frame, scale / view.scale, point)
+
+/** {@link toggleAt} at the pane's centre, as the key does it. */
+export const toggle = (view: View, frame: Frame, scale?: number) =>
+  toggleAt(view, frame, { x: frame.width / 2, y: frame.height / 2 }, scale)
+
+/** How far a double click goes in where photos are compared, of which `actual` times is every pixel. */
+export const closeUpOf = (actual: number) => Math.max(2, actual)
+
+/** What a zoom key does to a view, if the key is one; `closeUp` is how far a double click goes in there. */
+export function zoomOfKey(event: Key, closeUp?: number): ((view: View, frame: Frame) => View) | undefined {
+  if (event.altKey) return undefined
+  if (writes(event, '+') || writes(event, '=')) return (view, frame) => zoomBy(view, frame, STEP)
+  if (writes(event, '-')) return (view, frame) => zoomBy(view, frame, 1 / STEP)
+  if (writes(event, '0')) return () => FIT
+  return isShortcut(event, TOGGLE_KEY) ? (view, frame) => toggle(view, frame, closeUp) : undefined
+}
 
 /** Two fingers around `middle` that went on by `x` and `y` and are `factor` times as far apart. */
 export const pinched = (

@@ -334,6 +334,10 @@ LibraryPage {
         (manyLabelsDialog.item as ManyLabelsDialog).ask(target.keys)
     }
 
+    function labelled(count: int, stars: string, undo: string) {
+        root.relabelled(qsTr("Changed the stars and keywords of %Ln item(s).", "", count), stars, undo)
+    }
+
     function readPerson() {
         root.person = root.ofPerson ? personActions.people.find(root.scopeId) ?? null : null
         if (root.person !== null)
@@ -469,9 +473,20 @@ LibraryPage {
             objectName: "manyLabelsDialog"
             onRelabelled: (count, undo) => {
                 root.finish(manyLabelsDialog.target)
-                root.relabelled(qsTr("Changed the stars and keywords of %Ln item(s).", "", count), undo)
+                root.labelled(count, "", undo)
             }
         }
+    }
+
+    StarKeys {
+        active: root.takesKeys && Library.tellsLabels && (viewer.active || picked.count > 0)
+        blocked: Library.readOnly ? qsTr("This account is read-only.")
+                 : root.targetTrashed ? qsTr("What is in the trash can’t get stars. Restore it first.")
+                 : root.inHidden ? qsTr("What is hidden can’t get stars. Show it again first.")
+                 : !root.ownsTarget ? qsTr("Only photos and videos in your libraries can get stars.") : ""
+        keys: () => root.target().keys
+        onTold: text => root.told(text, "")
+        onRelabelled: (count, stars, undo) => root.labelled(count, stars, undo)
     }
 
     Recognition {
@@ -2255,6 +2270,7 @@ LibraryPage {
     Shortcut { id: copyColourKey; sequences: textLayer.selectable ? ["C"] : ["C", StandardKey.Copy]; enabled: root.takesKeys && root.canEdit && (viewer.active ? !viewer.albumOnly : picked.count > 0 && !picked.allAlbumOnly); onActivated: root.copyColour() }
     Shortcut { id: pasteColourKey; sequences: ["V", StandardKey.Paste]; enabled: copyColourKey.enabled; onActivated: root.pasteColour() }
     Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.knowsOriginal && !root.inHidden; onActivated: viewer.original.peek.press() }
+    Shortcut { sequence: "Z"; autoRepeat: false; enabled: root.takesKeys && viewer.active && !viewer.video; onActivated: viewer.toggleZoom() }
     Shortcut { id: textKey; sequence: "W"; enabled: root.takesKeys && textLayer.offered; onActivated: textLayer.toggle() }
     // While the text shows, these are for it.
     Shortcut { id: copyTextKey; sequences: [StandardKey.Copy]; enabled: root.takesKeys && textLayer.selectable; onActivated: textLayer.copy() }

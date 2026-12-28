@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { useStarKeys } from '@/components/labels/use-star-keys'
 import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import { type ActionEntry, runShortcut } from '@/lib/entries'
@@ -33,6 +34,7 @@ export function GridSelectionBar({
   const [menuOpen, setMenuOpen] = useState(false)
   const slideshow = useSlideshow(place)
   const ids = assets.map((asset) => asset.id)
+  const stars = useStarKeys(ids)
   const { entries, groups, keys, dialogs } = useAssetEntries({
     assets,
     stacks,
@@ -46,7 +48,7 @@ export function GridSelectionBar({
       count={assets.length}
       onClear={onClear}
       onKey={(event) => {
-        if (runShortcut(keys, event)) event.preventDefault()
+        if (runShortcut([...keys, stars], event)) event.preventDefault()
       }}
     >
       {[...(here.length > 0 ? here : [entries.favourite]), entries.album, entries.trash].map((entry) => (

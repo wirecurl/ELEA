@@ -5356,6 +5356,24 @@
     </message>
 </context>
 <context>
+    <name>StarKeys</name>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln Stern</numerusform>
+            <numerusform>%Ln Sterne</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Without stars</source>
+        <translation>Ohne Sterne</translation>
+    </message>
+    <message>
+        <source>It was like that everywhere already.</source>
+        <translation>Das war schon überall so.</translation>
+    </message>
+</context>
+<context>
     <name>StarPicker</name>
     <message numerus="yes">
         <source>%Ln star(s)</source>
@@ -5512,6 +5530,18 @@
             <numerusform>Sterne und Schlagwörter von %Ln Objekt geändert.</numerusform>
             <numerusform>Sterne und Schlagwörter von %Ln Objekten geändert.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>What is in the trash can’t get stars. Restore it first.</source>
+        <translation>Was im Papierkorb liegt, kann keine Sterne bekommen. Stelle es zuerst wieder her.</translation>
+    </message>
+    <message>
+        <source>What is hidden can’t get stars. Show it again first.</source>
+        <translation>Ausgeblendetes kann keine Sterne bekommen. Blende es zuerst wieder ein.</translation>
+    </message>
+    <message>
+        <source>Only photos and videos in your libraries can get stars.</source>
+        <translation>Sterne bekommen nur Fotos und Videos in deinen Mediatheken.</translation>
     </message>
     <message>
         <source>The album may not be up to date.</source>

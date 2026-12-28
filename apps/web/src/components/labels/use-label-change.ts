@@ -104,8 +104,9 @@ export function useLabelChange() {
     if (unfinished.length > 0) offer(unfinished)
   }
 
-  const offer = (made: readonly ChangedLabels[]) =>
+  const offer = (made: readonly ChangedLabels[], description?: string) =>
     toast.success(m.labels_done({ count: made.length, shown: formatCount(made.length) }), {
+      description,
       duration: UNDO_MS,
       action: {
         label: m.action_undo(),
@@ -117,24 +118,43 @@ export function useLabelChange() {
       },
     })
 
+  /** Answers whether the change was made everywhere. `onSame` hears that all had it already. */
+  const change = async (
+    ids: readonly string[],
+    wanted: LabelChange,
+    onSame: () => void,
+    description?: string,
+  ): Promise<boolean> => {
+    // What they have now, not when the dialog opened: this is what undoing gives back.
+    const before = await read(ids)
+    if (!before) return false
+    const gone = ids.length - before.length
+    if (gone > 0) toast.warning(m.batch_gone({ count: gone, shown: formatCount(gone) }))
+    if (before.length === 0) return true
+    if (before.every((asset) => areSame(changed(asset, wanted), asset))) {
+      onSame()
+      return true
+    }
+    const { after, complete } = await make(before, wanted)
+    const made = before.flatMap((asset) => {
+      const now = after.get(asset.assetId)
+      return now && !areSame(now, asset) ? [{ before: asset, after: now }] : []
+    })
+    if (made.length > 0) offer(made, description)
+    return complete
+  }
+
   return {
     pending: command.pending || reading,
     /** Answers whether the change was made everywhere. */
-    change: async (ids: readonly string[], change: LabelChange): Promise<boolean> => {
-      // What they have now, not when the dialog opened: this is what undoing gives back.
-      const before = await read(ids)
-      if (!before) return false
-      const gone = ids.length - before.length
-      if (gone > 0) toast.warning(m.batch_gone({ count: gone, shown: formatCount(gone) }))
-      if (before.length === 0) return true
-      const { after, complete } = await make(before, change)
-      const made = before.flatMap((asset) => {
-        const now = after.get(asset.assetId)
-        return now && !areSame(now, asset) ? [{ before: asset, after: now }] : []
-      })
-      if (made.length > 0) offer(made)
-      else if (complete) toast.success(m.labels_same())
-      return complete
+    change: (ids: readonly string[], wanted: LabelChange) => change(ids, wanted, () => toast.success(m.labels_same())),
+    /** Gives stars, or with `null` takes them away, which says nothing where there are none. */
+    rate: (ids: readonly string[], rating: number | null) => {
+      const stars = rating === null ? m.rating_none() : m.rating_stars({ count: rating })
+      const onSame = () => {
+        if (rating !== null) toast.success(m.labels_same(), { description: stars })
+      }
+      return change(ids, { rating, add: [], remove: [] }, onSame, stars)
     },
   }
 }

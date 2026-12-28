@@ -118,7 +118,7 @@ export function ViewerSurface({
   next?: Neighbour
   onShow: (id: string) => void
   onClose: () => void
-  /** Keys of the viewer around the surface; says whether it took the key. */
+  /** Keys of the viewer around the surface, which come before those that zoom; says whether it took the key. */
   onKey?: (event: KeyboardEvent) => boolean
   /** What the asset is, such as a Live Photo, beside the close button. */
   badges?: ReactNode
@@ -325,7 +325,7 @@ export function ViewerSurface({
       return
     if (event.key === 'ArrowLeft') step('previous')
     else if (event.key === 'ArrowRight') step('next')
-    else if (!zoom.onKey(event) && !onKey?.(event)) return
+    else if (!onKey?.(event) && !zoom.onKey(event)) return
     event.preventDefault()
   }
 
