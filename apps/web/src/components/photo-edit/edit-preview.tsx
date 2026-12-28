@@ -15,7 +15,7 @@ const TILE_SIDE = 224
 /** How long a preview has to stay in sight to be drawn, so that a long list can be scrolled past. */
 const GLANCE_MS = 80
 
-/** A small picture of the photo with an edit, drawn once it is in sight. */
+/** A small picture of the photo with an edit, drawn once it is in sight. Noise and sharpness are not to be seen in it. */
 export function EditPreview({
   source,
   edit,

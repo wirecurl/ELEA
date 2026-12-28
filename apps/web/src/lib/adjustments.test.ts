@@ -4,6 +4,7 @@ import cases from '../../../../crates/protocol/style-cases.json'
 import ways from '../../../../crates/protocol/towards-cases.json'
 import {
   atStrength,
+  detailOf,
   isAdjustments,
   isNeutral,
   sameAdjustments,
@@ -23,6 +24,9 @@ describe('settings', () => {
       exposure: 0,
       contrast: -0,
       clarity: 0,
+      noise: 0,
+      colorNoise: 0,
+      sharpness: { amount: 0, radius: 1, protection: 30 },
       vignette: { amount: 0, midpoint: 50, feather: 50, roundness: 0 },
       grain: { amount: 0, size: 25, roughness: 50 },
       curves: { master: straight, red: [] },
@@ -40,6 +44,9 @@ describe('settings', () => {
     // It is dragged over 0 and back, and its shape stays.
     expect(tidy({ vignette: { amount: 0, midpoint: 0, feather: 50 } })).toEqual({ vignette: { midpoint: 0 } })
     expect(tidy({ grain: { amount: 0, size: 0, roughness: 50 } })).toEqual({ grain: { size: 0 } })
+    expect(tidy({ sharpness: { amount: 0, radius: 2, protection: 0 } })).toEqual({
+      sharpness: { radius: 2, protection: 0 },
+    })
   })
 
   it('are the same whatever the order of their fields', () => {
@@ -61,6 +68,9 @@ describe('settings', () => {
       texture: -100,
       clarity: 100,
       dehaze: -3,
+      noise: 100,
+      colorNoise: 0.5,
+      sharpness: { amount: 100, radius: 0.5, protection: 0 },
       vignette: { amount: -100, midpoint: 0, feather: 100, roundness: -100 },
       grain: { amount: 100, size: 0, roughness: 100 },
       curves: { master: ends },
@@ -78,6 +88,14 @@ describe('settings', () => {
       { evenLight: -1 },
       { contrast: '20' },
       { dehaze: 101 },
+      { noise: -1 },
+      { colorNoise: 101 },
+      { sharpness: { amount: -1 } },
+      { sharpness: { amount: 20, radius: 0.4 } },
+      { sharpness: { amount: 20, radius: 3.1 } },
+      { sharpness: { amount: 20, protection: 101 } },
+      { sharpness: { amount: 20, detail: 5 } },
+      { sharpness: 20 },
       { vignette: { amount: 20, midpoint: -1 } },
       { vignette: { amount: 20, feather: Infinity } },
       { vignette: { style: 1 } },
@@ -104,6 +122,8 @@ describe('settings', () => {
     const settings = {
       exposure: 1,
       dehaze: 20,
+      noise: 60,
+      sharpness: { amount: 50, radius: 2 },
       vignette: { amount: -40, midpoint: 20 },
       grain: { amount: 30, size: 80 },
       curves: {
@@ -117,8 +137,30 @@ describe('settings', () => {
     expect(atStrength(settings, 0)).toEqual({})
     expect(atStrength(settings, 50)).toMatchObject({
       dehaze: 10,
+      noise: 30,
+      sharpness: { amount: 25, radius: 2 },
       vignette: { amount: -20, midpoint: 20 },
       grain: { amount: 15, size: 80 },
+    })
+  })
+})
+
+describe('noise reduction and sharpness', () => {
+  it('are nothing without an amount, and have the usual shape where none is said', () => {
+    expect(detailOf({ exposure: 1, texture: 50, sharpness: { radius: 2, protection: 0 } })).toBeUndefined()
+    expect(detailOf({ colorNoise: 5 })).toEqual({
+      sharpness: 0,
+      radius: 1,
+      protection: 30,
+      noise: 0,
+      colorNoise: 5,
+    })
+    expect(detailOf({ noise: 7, sharpness: { amount: 40, protection: 0 } })).toEqual({
+      sharpness: 40,
+      radius: 1,
+      protection: 0,
+      noise: 7,
+      colorNoise: 0,
     })
   })
 })
@@ -144,6 +186,7 @@ describe('changes', () => {
     const before = {
       exposure: 1,
       contrast: 10,
+      sharpness: { amount: 20, radius: 2 },
       vignette: { amount: -20 },
       grain: { amount: 10, size: 40 },
       curves: { red: line(5), blue: line(7) },
@@ -154,6 +197,8 @@ describe('changes', () => {
       exposure: 1,
       tint: 4,
       clarity: 6,
+      noise: 15,
+      sharpness: { amount: 20, protection: 10 },
       vignette: { amount: -20, feather: 80 },
       grain: { amount: 10, roughness: 0 },
       curves: { red: line(5), blue: line(9) },
@@ -163,6 +208,8 @@ describe('changes', () => {
     expect(withChanges({}, before, after)).toEqual({
       tint: 4,
       clarity: 6,
+      noise: 15,
+      sharpness: { protection: 10 },
       vignette: { feather: 80 },
       grain: { roughness: 0 },
       curves: { blue: line(9) },
@@ -173,6 +220,10 @@ describe('changes', () => {
     expect(withChanges({ contrast: 3 }, before, after).contrast).toBeUndefined()
     expect(withChanges({ vignette: { amount: 5 } }, before, after).vignette).toEqual({ amount: 5, feather: 80 })
     expect(withChanges({ grain: { amount: 5, size: 60 } }, before, after).grain).toEqual({ amount: 5, roughness: 0 })
+    expect(withChanges({ sharpness: { amount: 5, radius: 3 } }, before, after).sharpness).toEqual({
+      amount: 5,
+      protection: 10,
+    })
     expect(withChanges({ contrast: 3 }, before, { ...before, tint: 0 })).toEqual({ contrast: 3 })
   })
 })

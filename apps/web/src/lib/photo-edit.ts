@@ -9,7 +9,7 @@ import type {
   RetouchSpot,
 } from '@/lib/api/schema.gen'
 
-import { isAdjustments, isNeutral, sameAdjustments, tidy } from './adjustments'
+import { isAdjustments, isNeutral, sameAdjustments, tidy, withoutDetail } from './adjustments'
 import { sameStyle, tidyStyle } from './edit-style'
 import { activeMasks, areMasks, sameMasks, tidyMask } from './masks'
 import { affine, enlargement, pointOf, type Point, type Projection, projectionOf, followedBy } from './projection'
@@ -355,7 +355,7 @@ export const sameEdit = (a: PhotoEdit, b: PhotoEdit): boolean =>
 
 /** Whether an edit leaves light and colour as they are. */
 export const isPlain = ({ adjustments, masks }: Pick<PhotoEdit, 'adjustments' | 'masks'>): boolean =>
-  isNeutral(adjustments) && activeMasks(masks).length === 0
+  isNeutral(withoutDetail(adjustments)) && activeMasks(masks).length === 0
 
 /** Whether two states are the same. A style that leaves the photo as its file is none. */
 export const sameState = (a: EditState, b: EditState): boolean =>

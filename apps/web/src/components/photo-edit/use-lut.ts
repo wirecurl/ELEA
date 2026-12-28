@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { withoutDetail } from '@/lib/adjustments'
 import { FAST_LUT_SIZE, type Lut, LUT_SIZE } from '@/lib/color/lut'
 import { type Lane, requestLut } from '@/lib/color/luts'
 import { findMaps, sizeOf, type Source } from '@/lib/color/painter'
@@ -29,8 +30,9 @@ const make = ({ settings, picture }: Wanted, size: number, lane: Lane) =>
  * their look cannot be drawn.
  */
 export function useLut({ adjustments, masks }: Colours, picture: Source | undefined): Made | undefined {
-  // What comes last is no part of it.
-  const settings = JSON.stringify({ adjustments: { ...adjustments, vignette: undefined, grain: undefined }, masks })
+  // What comes last is no part of it, and what comes first is in the picture.
+  const developed = { ...withoutDetail(adjustments), vignette: undefined, grain: undefined }
+  const settings = JSON.stringify({ adjustments: developed, masks })
   const [shown, setShown] = useState<Made>()
   const wanted = useRef<Wanted>(undefined)
   const busy = useRef(false)

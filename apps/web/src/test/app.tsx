@@ -35,6 +35,11 @@ export const shellApi = () => ({
   'GET /api/pins': () => json(200, []),
 })
 
+/** What the photo editor asks as well. */
+export const serverApi = {
+  'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false, editing: 6 }),
+}
+
 /** What the server tells of guests while no admin lets them add anything. */
 export const noGuests: GuestFilePage = {
   enabled: false,

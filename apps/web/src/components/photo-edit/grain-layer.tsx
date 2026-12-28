@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import type { PhotoEdit } from '@/lib/api/schema.gen'
 import type { Sight } from '@/lib/close-up'
 import { finish } from '@/lib/color/finish'
+import type { Values } from '@/lib/color/grid'
 import { cutOut, type Piece } from '@/lib/color/painter'
 import { cropOf, type Draft, type Rect, sameShape, settingsOf, type Size } from '@/lib/photo-edit'
 
@@ -17,6 +18,9 @@ interface Part {
   edit: PhotoEdit
   rect: Rect
   canvas: HTMLCanvasElement | undefined
+  /** The vignette and grain it was shown with last. */
+  finishing?: string
+  moves?: Values | undefined
 }
 
 const sameRect = (a: Rect, b: Rect) =>
@@ -67,9 +71,13 @@ export function GrainLayer({
     if (!isSame || last.current?.photo !== photo || !sameRect(last.current.rect, rect)) {
       last.current = { photo, edit, rect, canvas: cutOut(photo, draft, size, rect, Math.max(width, height)) }
     }
+    const { vignette, grain: wanted } = draft.adjustments
+    const finishing = JSON.stringify([vignette, wanted])
+    // Most of what changes in a draft shows in the photo, if at all.
+    if (last.current.finishing === finishing && last.current.moves === moves) return
+    Object.assign(last.current, { finishing, moves })
     const picture = last.current.canvas?.getContext('2d')?.getImageData(0, 0, width, height)
     if (!picture) return
-    const { vignette } = draft.adjustments
     finish(picture, moves ? draft.adjustments : { vignette }, moves, { left, top, width: across, height: down })
     canvas.current.width = width
     canvas.current.height = height

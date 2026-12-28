@@ -1,6 +1,17 @@
-import type { Adjustments, ColorRange, CurvePoint, EditStyle, Grain, Look, Tone, Vignette } from '@/lib/api/schema.gen'
+import type {
+  Adjustments,
+  ColorRange,
+  CurvePoint,
+  EditStyle,
+  Grain,
+  Look,
+  Sharpness,
+  Tone,
+  Vignette,
+} from '@/lib/api/schema.gen'
 import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName } from '@/lib/color/color'
 import { CURVE_END } from '@/lib/color/curve'
+import type { Amounts } from '@/lib/detail/module'
 
 import { all, between, type Check, fields, text } from './checks'
 
@@ -9,12 +20,22 @@ import { all, between, type Check, fields, text } from './checks'
  * protocol crate (`adjustments.rs`).
  */
 
-/** The sliders that are a number of their own: exposure in stops, even light from 0 to 100, the others from -100. */
+/**
+ * The sliders that are a number of their own: exposure in stops, even light and what is taken out of noise from 0 to 100,
+ * the others from -100.
+ */
 export const LIGHT = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'evenLight'] as const
 export const COLOUR = ['temperature', 'tint', 'vibrance', 'saturation'] as const
 export const DETAIL = ['texture', 'clarity', 'dehaze'] as const
-export const AMOUNTS = [...LIGHT, ...COLOUR, ...DETAIL] as const
+export const NOISE = ['noise', 'colorNoise'] as const
+export const AMOUNTS = [...LIGHT, ...COLOUR, ...DETAIL, ...NOISE] as const
 export type Amount = (typeof AMOUNTS)[number]
+export const SHARPNESS_PARTS = ['amount', 'radius', 'protection'] as const
+export type SharpnessPart = (typeof SHARPNESS_PARTS)[number]
+/** What each part of the sharpness is when it is left out. */
+export const SHARPNESS: Required<Sharpness> = { amount: 0, radius: 1, protection: 30 }
+/** The ends of its radius, in pixels of the file. */
+export const RADII = [0.5, 3] as const
 export const VIGNETTE_PARTS = ['amount', 'midpoint', 'feather', 'roundness'] as const
 export type VignettePart = (typeof VIGNETTE_PARTS)[number]
 /** What each part of a vignette is when it is left out. */
@@ -52,6 +73,11 @@ const tidyRange = ({ hue, saturation, luminance }: ColorRange) =>
 /** The hue of a tone without a colour is kept: the slider beside it still stands there. */
 const tidyTone = ({ hue, saturation, luminance }: Tone) => tidyRange({ hue, saturation, luminance })
 
+const tidySharpness = (sharpness: Sharpness) =>
+  withoutGaps<Sharpness>(
+    Object.fromEntries(SHARPNESS_PARTS.map((part) => [part, orNothing(sharpness[part], SHARPNESS[part])])),
+  )
+
 const tidyVignette = (vignette: Vignette) =>
   withoutGaps<Vignette>(
     Object.fromEntries(VIGNETTE_PARTS.map((part) => [part, orNothing(vignette[part], VIGNETTE[part])])),
@@ -62,7 +88,7 @@ const tidyGrain = (grain: Grain) =>
 
 /** The settings without anything that is neutral, their fields always in the same order. */
 export function tidy(settings: Adjustments): Adjustments {
-  const { vignette, grain, curves, ranges, grading, look } = settings
+  const { sharpness, vignette, grain, curves, ranges, grading, look } = settings
   const curve = (name: CurveName) => {
     const points = curves?.[name]
     return points && points.length > 0 && !isStraight(points) ? points : undefined
@@ -72,6 +98,7 @@ export function tidy(settings: Adjustments): Adjustments {
   return (
     withoutGaps<Adjustments>({
       ...Object.fromEntries(AMOUNTS.map((name) => [name, orNothing(settings[name])])),
+      sharpness: sharpness && tidySharpness(sharpness),
       vignette: vignette && tidyVignette(vignette),
       grain: grain && tidyGrain(grain),
       curves: withoutGaps(Object.fromEntries(CURVES.map((name) => [name, curve(name)]))),
@@ -97,7 +124,7 @@ export function atStrength(settings: Adjustments, strength: number): Adjustments
   if (strength === 0) return {}
   const part = strength / 100
   const times = (value: number | undefined) => value && value * part
-  const { vignette, grain, curves, ranges, grading, look } = settings
+  const { sharpness, vignette, grain, curves, ranges, grading, look } = settings
   const scaledRange = ({ hue, saturation, luminance }: ColorRange): ColorRange => ({
     hue: times(hue),
     saturation: times(saturation),
@@ -107,6 +134,7 @@ export function atStrength(settings: Adjustments, strength: number): Adjustments
   const scaledCurve = (points: readonly CurvePoint[]) => points.map(({ x, y }) => ({ x, y: x + (y - x) * part }))
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, times(settings[name])])),
+    sharpness: sharpness && { ...sharpness, amount: times(sharpness.amount) },
     vignette: vignette && { ...vignette, amount: times(vignette.amount) },
     grain: grain && { ...grain, amount: times(grain.amount) },
     curves: curves && mapped(CURVES, curves, scaledCurve),
@@ -134,13 +162,27 @@ function mapped<Name extends string, T>(
   return result
 }
 
+/** What settings take out of noise and how sharp they make a photo; `undefined` when that is nothing. */
+export function detailOf({ sharpness, noise = 0, colorNoise = 0 }: Adjustments): Amounts | undefined {
+  const { amount, ...shape } = { ...SHARPNESS, ...sharpness }
+  return amount || noise || colorNoise ? { sharpness: amount, ...shape, noise, colorNoise } : undefined
+}
+
+/** Only what is done to a photo after its noise was taken away and it was sharpened. */
+export const withoutDetail = (settings: Adjustments = {}): Adjustments => ({
+  ...settings,
+  sharpness: undefined,
+  noise: undefined,
+  colorNoise: undefined,
+})
+
 /** Whether settings are nothing but a look. */
 export const isOnlyLook = ({ look, ...rest }: Adjustments): boolean => look !== undefined && isNeutral(rest)
 
 /**
  * Settings as a style for a photo that has `current`. They replace its light and colour, except that exposure, even
- * light, white balance and dehazing, which are right for that one photo, stay where the style has none of its own. A
- * style that is nothing but a look replaces only the look.
+ * light, white balance, dehazing, sharpness and noise reduction, which are right for that one photo, stay where the style
+ * has none of its own. A style that is nothing but a look replaces only the look.
  */
 export function styled(settings: Adjustments, current: Adjustments): Adjustments {
   if (isOnlyLook(settings)) return tidy({ ...current, look: settings.look })
@@ -148,7 +190,10 @@ export function styled(settings: Adjustments, current: Adjustments): Adjustments
   const evenLight = settings.evenLight || current.evenLight
   const dehaze = settings.dehaze || current.dehaze
   const { temperature, tint } = settings.temperature || settings.tint ? settings : current
-  return tidy({ ...settings, exposure, evenLight, temperature, tint, dehaze })
+  const sharpness = settings.sharpness?.amount ? settings.sharpness : current.sharpness
+  const noise = settings.noise || current.noise
+  const colorNoise = settings.colorNoise || current.colorNoise
+  return tidy({ ...settings, exposure, evenLight, temperature, tint, dehaze, sharpness, noise, colorNoise })
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -177,6 +222,7 @@ export function towards(own: Adjustments, fitted: Adjustments, strength: number)
   const sameLook = from.look && to.look && from.look.name === to.look.name && from.look.lut === to.look.lut
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, mix(from[name], to[name])])),
+    sharpness: shaped(from.sharpness, to.sharpness),
     vignette: shaped(from.vignette, to.vignette),
     grain: shaped(from.grain, to.grain),
     curves: Object.fromEntries(
@@ -209,6 +255,12 @@ export function withChanges(settings: Adjustments, earlier: Adjustments, later: 
   const [held, old, next] = [settings, before, after].map(({ grading }) => grading ?? {})
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, pick(settings[name], before[name], after[name])])),
+    sharpness: Object.fromEntries(
+      SHARPNESS_PARTS.map((part) => [
+        part,
+        pick(settings.sharpness?.[part], before.sharpness?.[part], after.sharpness?.[part]),
+      ]),
+    ),
     vignette: Object.fromEntries(
       VIGNETTE_PARTS.map((part) => [
         part,
@@ -246,6 +298,8 @@ const settingsFields = fields({
   ...all(AMOUNTS, amount),
   exposure: between(-MAX_EXPOSURE, MAX_EXPOSURE),
   evenLight: between(0, MAX_AMOUNT),
+  ...all(NOISE, between(0, MAX_AMOUNT)),
+  sharpness: fields({ ...all(SHARPNESS_PARTS, between(0, MAX_AMOUNT)), radius: between(...RADII) }),
   vignette: fields({
     ...all(['amount', 'roundness'], amount),
     ...all(['midpoint', 'feather'], between(0, MAX_AMOUNT)),
@@ -282,6 +336,9 @@ export const withLook = (settings: Adjustments, look: Look | undefined): Adjustm
 
 export const withAmount = (settings: Adjustments, name: Amount, value: number): Adjustments =>
   tidy({ ...settings, [name]: value })
+
+export const withSharpness = (settings: Adjustments, change: Sharpness): Adjustments =>
+  tidy({ ...settings, sharpness: { ...settings.sharpness, ...change } })
 
 export const withVignette = (settings: Adjustments, change: Vignette): Adjustments =>
   tidy({ ...settings, vignette: { ...settings.vignette, ...change } })

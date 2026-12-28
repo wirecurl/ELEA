@@ -7,7 +7,7 @@ import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
 import { type ApiCall, applied, empty, json, mockApi } from './api'
-import { me, type renderApp, shellApi } from './app'
+import { me, type renderApp, serverApi, shellApi } from './app'
 import { withWindowLayout } from './layout'
 import { bucket, detail, entry, personal, withLayoutWidth } from './timeline'
 import { withMotionTokens } from './tokens'
@@ -71,6 +71,7 @@ export function api(
 ) {
   return mockApi({
     ...shellApi(),
+    ...serverApi,
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),

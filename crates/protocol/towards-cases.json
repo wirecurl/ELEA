@@ -13,5 +13,7 @@
   {"name": "detail goes part of the way and a vignette in the shape of the style", "own": {"texture": 10, "dehaze": -20, "vignette": {"amount": -20, "midpoint": 30}}, "fitted": {"clarity": 30, "dehaze": 20, "vignette": {"amount": -60, "feather": 80}}, "strength": 50, "result": {"texture": 5, "clarity": 15, "vignette": {"amount": -40, "feather": 80}}},
   {"name": "a vignette that goes keeps its shape", "own": {"vignette": {"amount": -20, "midpoint": 30}}, "fitted": {"contrast": 10}, "strength": 50, "result": {"contrast": 5, "vignette": {"amount": -10, "midpoint": 30}}},
   {"name": "grain goes part of the way with the size of the style", "own": {"grain": {"amount": 20, "size": 70}}, "fitted": {"grain": {"amount": 60, "roughness": 90}}, "strength": 50, "result": {"grain": {"amount": 40, "roughness": 90}}},
-  {"name": "grain that goes keeps its size", "own": {"grain": {"amount": 20, "size": 70}}, "fitted": {"contrast": 10}, "strength": 50, "result": {"contrast": 5, "grain": {"amount": 10, "size": 70}}}
+  {"name": "grain that goes keeps its size", "own": {"grain": {"amount": 20, "size": 70}}, "fitted": {"contrast": 10}, "strength": 50, "result": {"contrast": 5, "grain": {"amount": 10, "size": 70}}},
+  {"name": "sharpness goes part of the way in the shape of the style, and so does noise", "own": {"sharpness": {"amount": 20, "radius": 2}, "noise": 10}, "fitted": {"sharpness": {"amount": 60, "protection": 5}, "colorNoise": 40}, "strength": 50, "result": {"sharpness": {"amount": 40, "protection": 5}, "noise": 5, "colorNoise": 20}},
+  {"name": "sharpness that goes keeps its shape", "own": {"sharpness": {"amount": 20, "radius": 2}}, "fitted": {"contrast": 10}, "strength": 50, "result": {"contrast": 5, "sharpness": {"amount": 10, "radius": 2}}}
 ]

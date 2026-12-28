@@ -44,7 +44,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { assetQuery } from '@/lib/api/endpoints'
+import { assetQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import type { Adjustments, BrushStroke, EditStyle, Mask } from '@/lib/api/schema.gen'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { useCopiedColour } from '@/lib/copied-colour'
@@ -100,6 +100,7 @@ import { MaskControls } from './mask-controls'
 import { SpotControls } from './spot-controls'
 import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
+import { useDetailed } from './use-detailed'
 import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
 import { useLevel } from './use-level'
@@ -205,6 +206,7 @@ function Editor({
   ref: RefObject<HTMLDivElement | null>
 }) {
   const asset = useQuery(assetQuery(assetId))
+  const server = useQuery(serverInfoQuery)
   const canvas = useRef<CanvasKeys>(null)
   const [preview, setPreview] = useState<Preview | 'failed'>()
   const [session, setSession] = useState<Session>()
@@ -248,7 +250,9 @@ function Editor({
   // Where they are set it is only the spots that are left out.
   const isSpotless = comparing && part === 'retouch'
   const seen = isSpotless && draft ? { ...draft, retouch: NO_SPOTS } : draft
-  const made = useLut(colours, useWithSpots(image, seen?.retouch ?? NO_SPOTS))
+  const healed = useWithSpots(image, seen?.retouch ?? NO_SPOTS)
+  const isReduced = image !== undefined && size !== undefined && image.naturalWidth < size.width
+  const made = useLut(colours, useDetailed(healed, adjustments, size?.width, isReduced))
   const lut = made?.lut
   const photo = made?.picture ?? image
   const picture = useMemo(() => photo && smallPicture(photo, COUNTED_PIXELS), [photo])
@@ -572,6 +576,7 @@ function Editor({
               cropping={part === 'crop'}
               comparing={comparing && !isSpotless}
               photo={photo}
+              healed={healed}
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
               lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
               mask={
@@ -640,7 +645,13 @@ function Editor({
             </TabsContent>
             <TabsContent value="detail" className={PANEL}>
               {counted}
-              <DetailControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
+              <DetailControls
+                adjustments={adjustments}
+                disabled={disabled}
+                hasSharpness={(server.data?.editing ?? 0) >= SHARPENING}
+                onAdjust={adjust}
+                onSettle={settle}
+              />
             </TabsContent>
             <TabsContent value="masks" className={PANEL}>
               <MaskControls
@@ -683,6 +694,8 @@ function Editor({
 }
 
 const NEUTRAL: Adjustments = {}
+/** From which `editing` of its server on a photo can be sharpened and lose noise. */
+const SHARPENING = 6
 /** How much a key makes the brush larger. */
 const SIZE_STEP = 5
 // The part that is left goes at once, or both would share the height for a moment and the new one scroll.

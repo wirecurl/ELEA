@@ -88,6 +88,8 @@ test('cuts the photo again only when it, the crop or the size on the page change
   rerender(layer({ grain: { amount: 30 }, vignette: { amount: -50 }, exposure: 1 }))
   await waitFor(() => expect(shown).toHaveLength(3))
   expect(drawImage).toHaveBeenCalledTimes(1)
+  rerender(layer({ grain: { amount: 30 }, vignette: { amount: -50 }, exposure: 1, noise: 20 }))
+  expect(shown).toHaveLength(3)
 
   const cropped = { ...UNEDITED, crop: { left: 0, top: 0, width: 0.5, height: 0.5 }, adjustments: settings }
   const other = (photo: Piece, edit: PhotoEdit) => over(photo, draftOf(edit, SIZE), 60)

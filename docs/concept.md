@@ -728,7 +728,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 ### Sharpness and noise
 
 - **Three amounts:** sharpness, noise and noise in colour, from 0 to 100. Sharpness has a radius in pixels of the file
-  and a protection of smooth areas beside it. The server draws them; the editors have no sliders for them yet.
+  and a protection of smooth areas beside it. The server and the web app draw them; the editors of the other apps have
+  no sliders for them yet, and a web app on an older server shows none.
 - **One definition:** `crates/detail` has it, without dependencies, for every client and the server. `cases.json` in it
   holds a picture and what becomes of it.
 - **Before light and colour, after retouching:** the noise is that of the file there, and lifting shadows does not
@@ -740,6 +741,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   darkest neighbour, so they get no halo, and spares areas with little contrast, such as skin and sky.
 - **In parts:** the server draws tiles from what is around each, the same bits as the whole. 50 megapixels take 2.7 s
   with four threads and 170 MB, 6.5 s and 50 MB with one, and those without these settings nothing.
+- **The web app has the crate as WebAssembly,** 34 KB, read with the first of these amounts. Up to four workers of its own
+  draw tiles of 768 pixels: 55 ms each in Chromium, 65 ms in Firefox. The preview of a larger photo follows once a
+  slider rests; what was read of the file for a close look follows at once.
 - **Strong amounts cost fine structure:** hairs and pores go once they are weaker than the noise, and at the highest
   sensitivities edges get small steps.
 

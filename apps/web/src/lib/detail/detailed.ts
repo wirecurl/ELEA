@@ -1,3 +1,6 @@
+import { detailOf } from '@/lib/adjustments'
+import type { Adjustments } from '@/lib/api/schema.gen'
+import { drawnIn, sizeOf, type Source } from '@/lib/color/painter'
 import type { Rect } from '@/lib/photo-edit'
 import { COLOURS } from '@/lib/retouch/retouched'
 
@@ -53,4 +56,21 @@ export async function drawDetailed(
     }),
   )
   return drawn
+}
+
+/** Pictures whose pixels can be read again and again. */
+const readable = new WeakMap<Source, HTMLCanvasElement>()
+
+/** The photo in a picture of all of it with less noise and sharper, if `settings` have that; `width` is that of its file. */
+export async function withDetail<S extends Source>(
+  source: S,
+  settings: Adjustments,
+  width: number,
+): Promise<S | HTMLCanvasElement> {
+  const amounts = detailOf(settings)
+  if (!amounts) return source
+  const size = sizeOf(source)
+  const picture = readable.get(source) ?? drawnIn(source, size, COLOURS)
+  readable.set(source, picture)
+  return drawDetailed(picture, { left: 0, top: 0, ...size }, amounts, size.width / width)
 }

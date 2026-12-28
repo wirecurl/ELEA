@@ -65,10 +65,10 @@ export interface Cut {
   area: CropArea
 }
 
-/** What to read of a photo for a sight of it; nothing while its `preview` of so many pixels will do. */
-export function cutFor({ rect, scale }: Sight, draft: Draft, size: Size, preview: Size): Cut | undefined {
+/** What to read of a photo for a sight of it; nothing if there is a `preview` of so many pixels and that will do. */
+export function cutFor({ rect, scale }: Sight, draft: Draft, size: Size, preview?: Size): Cut | undefined {
   const wanted = scale * mostEnlarged(draft, size, rect)
-  if (size.width <= preview.width || wanted * size.width <= preview.width * ENLARGED) return undefined
+  if (preview && (size.width <= preview.width || wanted * size.width <= preview.width * ENLARGED)) return undefined
   const back = wayBackOf(draft, size)
   const corners = [rect.left, rect.left + rect.width].flatMap((x) =>
     [rect.top, rect.top + rect.height].map((y) => pointOf(back, { x, y })),
@@ -99,7 +99,8 @@ export function cutFor({ rect, scale }: Sight, draft: Draft, size: Size, preview
   return { whole, pixels, area: partOf(whole, pixels) }
 }
 
-const partOf = (whole: Size, { left, top, width, height }: Rect): CropArea => ({
+/** A part of a photo with the sides of that from 0 to 1. */
+export const partOf = (whole: Size, { left, top, width, height }: Rect): CropArea => ({
   left: left / whole.width,
   top: top / whole.height,
   width: width / whole.width,

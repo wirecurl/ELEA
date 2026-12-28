@@ -643,5 +643,6 @@ describe('masks', () => {
     expect(isPlain({ masks })).toBe(false)
     expect(isPlain({ masks: [{ gradient: masks[0].gradient }] })).toBe(true)
     expect(isPlain({ adjustments: { exposure: 1 } })).toBe(false)
+    expect(isPlain({ adjustments: { sharpness: { amount: 40 }, noise: 20, colorNoise: 5 } })).toBe(true)
   })
 })

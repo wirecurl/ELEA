@@ -360,6 +360,60 @@ describe('the photo editor', () => {
     ])
   })
 
+  it('sharpens and takes noise away, with the radius behind a button and one step for each', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const { findByRole, getByRole, getByText, queryByRole } = within(editor)
+    await user.click(getByRole('tab', { name: m.edit_detail() }))
+    const sharpness = await findByRole('textbox', { name: m.edit_sharpness() })
+    expect(queryByRole('slider', { name: m.edit_sharpness_radius() })).toBeNull()
+    await user.click(getByRole('button', { name: m.edit_sharpness_shape() }))
+    const radius = await findByRole('textbox', { name: m.edit_sharpness_radius() })
+    expect(radius.hasAttribute('disabled')).toBe(true)
+    await user.clear(sharpness)
+    await user.type(sharpness, '40{Enter}')
+    await user.clear(radius)
+    await user.type(radius, '9{Enter}')
+    expect(getByRole('slider', { name: m.edit_sharpness_radius() }).getAttribute('aria-valuenow')).toBe('3')
+    for (const name of [m.edit_noise(), m.edit_noise_colour()]) {
+      getByRole('slider', { name }).focus()
+      await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+    }
+    await user.dblClick(getByText(m.edit_noise()))
+    await save(user, editor)
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    const [command] = commandsIn(calls)
+    if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
+    const sharp = { sharpness: { amount: 40, radius: 3 } }
+    expect(command.steps?.map(({ edit }) => edit.adjustments)).toEqual([
+      { sharpness: { amount: 40 } },
+      sharp,
+      { ...sharp, noise: 10 },
+      { ...sharp, noise: 10, colorNoise: 10 },
+      { ...sharp, colorNoise: 10 },
+    ])
+  })
+
+  it('has no sharpness and noise with a server that does not know them, but keeps those of the photo', async () => {
+    const adjustments = { noise: 20, sharpness: { amount: 30 } }
+    const calls = api(edited({ settings: { ...UNEDITED, adjustments } }), {
+      'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false, editing: 5 }),
+    })
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const { findByRole, getByRole, queryByRole } = within(editor)
+    await user.click(getByRole('tab', { name: m.edit_detail() }))
+    ;(await findByRole('slider', { name: m.edit_texture() })).focus()
+    for (const name of [m.edit_sharpness(), m.edit_noise(), m.edit_noise_colour()])
+      expect(queryByRole('slider', { name })).toBeNull()
+    await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+    await save(user, editor)
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    expect(commandsIn(calls)[0]).toMatchObject({ edit: { adjustments: { ...adjustments, texture: 10 } } })
+  })
+
   it('changes the grain, whose size waits for it behind a button', async () => {
     const calls = api()
     const { user } = renderApp('/photos/a')

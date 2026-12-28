@@ -32,7 +32,8 @@ import { GrainLayer } from './grain-layer'
 import { MaskArea, type ShowCells } from './mask-area'
 import { MaskFrame } from './mask-frame'
 import { SpotLayer } from './spot-layer'
-import { useCloseUp } from './use-close-up'
+import { useCloseUp, useCut } from './use-close-up'
+import { useFullPhoto } from './use-full-photo'
 import type { Spots } from './use-spots'
 import { useStageZoom } from './use-stage-zoom'
 import { VignetteLayer } from './vignette-layer'
@@ -71,6 +72,7 @@ export function EditorCanvas({
   cropping,
   comparing,
   photo,
+  healed,
   lut,
   mask,
   spots,
@@ -88,8 +90,10 @@ export function EditorCanvas({
   size: Size | undefined
   cropping: boolean
   comparing: boolean
-  /** Its preview with the spots of the draft, once these are drawn. */
+  /** Its preview with the spots and the detail of the draft, once these are drawn. */
   photo: Source | undefined
+  /** The same with nothing but its spots. */
+  healed: Source | undefined
   /** Light and colour, unless they are neutral. */
   lut: Lut | undefined
   /** The mask whose shape can be moved. */
@@ -128,6 +132,8 @@ export function EditorCanvas({
       height: size.height * scale,
       transform: photoTransform(shown, size, scale),
     }
+  /** What shows as it is, unless that is the file itself. */
+  const bare = comparing ? (cropping ? undefined : healed) : lut ? undefined : photo
   const vignette = lut && !comparing ? draft?.adjustments.vignette : undefined
   const cut = draft && size && cropOf(draft, size)
   // It belongs to what the crop leaves, so there is none while that changes.
@@ -137,11 +143,12 @@ export function EditorCanvas({
   const [closer, setCloser] = useState<Piece>()
   const enlarged = room && view && !cropping && zoom.view.scale > 1 && scale > 0
   const seen = enlarged ? sightOf(zoom.view, room, view, scale * window.devicePixelRatio) : undefined
-  const closeUp = useCloseUp(file, seen, view, draft, size, photo && sizeOf(photo))
-  const { piece } = closeUp
+  const { sight: held, cut: part } = useCut(seen, view, draft, size, photo && sizeOf(photo))
+  const closeUp = useCloseUp(useFullPhoto(file, part !== undefined, size), part, draft, size)
+  const piece = comparing ? closeUp.healed : closeUp.piece
   // At rest all of it shows; the size it has on the way to a close-up does not matter.
   const sight: Sight | undefined =
-    closeUp.sight ?? (view && { rect: view, scale: (scale / zoom.view.scale) * window.devicePixelRatio })
+    held ?? (view && { rect: view, scale: (scale / zoom.view.scale) * window.devicePixelRatio })
   return (
     <>
       <div
@@ -163,9 +170,7 @@ export function EditorCanvas({
               className={cn('absolute top-0 left-0 max-w-none origin-top-left', !frame && 'invisible')}
               style={place}
             />
-            {photo instanceof HTMLCanvasElement && place && (
-              <CanvasHost canvas={photo} hidden={comparing ? cropping : lut !== undefined} style={place} />
-            )}
+            {bare instanceof HTMLCanvasElement && place && <CanvasHost canvas={bare} hidden={false} style={place} />}
             {photo && place && (lut || !cropping) && (
               <DevelopedPhoto
                 image={photo}

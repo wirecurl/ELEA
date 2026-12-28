@@ -5,6 +5,7 @@ import { finish } from '@/lib/color/finish'
 import { type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
 import { cut, findMaps, painterFor, type Source } from '@/lib/color/painter'
+import { withDetail } from '@/lib/detail/detailed'
 import { draftOf, isKnown, isPlain, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
 import { withSpots } from '@/lib/retouch/retouched'
 
@@ -39,7 +40,7 @@ function lay(adjustments: Adjustments, canvas: HTMLCanvasElement): void {
 
 /**
  * Draws a photo with an edit from the preview of its file, or from the thumbnail when it is only to be shown as `small`
- * as that; `undefined` when its picture, its look or its spots are not to be had, or this version does not know what the
+ * as that; `undefined` when its picture, its look, its spots or its detail are not to be had, or this version does not know what the
  * edit does.
  */
 export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): Promise<Drawing | undefined> {
@@ -52,16 +53,19 @@ export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): P
     () => false,
   )
   if (!loaded) return undefined
-  const photo = await withSpots(image, edit.retouch).catch(() => undefined)
-  if (!photo) return undefined
   const natural = { width: image.naturalWidth, height: image.naturalHeight }
+  const size = photoSize(shownResource(asset), natural)
+  const photo = await withSpots(image, edit.retouch)
+    // Neither is to be seen in a small picture.
+    .then((healed) => (small ? healed : withDetail(healed, adjustments, size.width)))
+    .catch(() => undefined)
+  if (!photo) return undefined
   const plain = isPlain(edit)
   const lut = plain
     ? undefined
     : await requestLut(edit, small ? SMALL_LUT_SIZE : LUT_SIZE, natural, small ? 'previews' : 'rest')
   if (!plain && !lut) return undefined
   if (lut) await findMaps(photo, lut)
-  const size = photoSize(shownResource(asset), natural)
   const crop = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))
   const source = lut && developed(photo, lut)
   if (lut && !source) return undefined

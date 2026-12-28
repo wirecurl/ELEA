@@ -1,22 +1,24 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { drawDetailed } from './detailed'
+import { drawDetailed, withDetail } from './detailed'
 import { requestDetail } from './requests'
 
 vi.mock('./requests')
 
 const amounts = { sharpness: 50, radius: 1, protection: 30, noise: 20, colorNoise: 0 }
 const putImageData = vi.fn()
+const drawImage = vi.fn()
 const getImageData = vi.fn((_left: number, _top: number, width: number, height: number) => new ImageData(width, height))
 
 beforeEach(() => {
   putImageData.mockReset()
+  drawImage.mockReset()
   getImageData.mockClear()
   vi.mocked(requestDetail)
     .mockReset()
     .mockImplementation(async ({ picture }) => new Uint8ClampedArray(picture.data.length))
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () => ({ putImageData, getImageData }) as never,
+    () => ({ putImageData, getImageData, drawImage }) as never,
   )
 })
 afterEach(() => vi.restoreAllMocks())
@@ -52,4 +54,19 @@ it('fails when a part does', async () => {
   vi.mocked(requestDetail).mockRejectedValueOnce(new Error('gone'))
   const within = { left: 0, top: 0, width: 1000, height: 10 }
   await expect(drawDetailed(picture(1000, 10), within, amounts, 1)).rejects.toThrow('gone')
+})
+
+it('leaves a photo without any of it as it is', async () => {
+  const source = picture(10, 10)
+  await expect(withDetail(source, { exposure: 1, sharpness: { radius: 2 } }, 40)).resolves.toBe(source)
+  expect(drawImage).not.toHaveBeenCalled()
+})
+
+it('draws all of a photo as large as it is beside its file, and reads it into memory only once', async () => {
+  const source = picture(100, 50)
+  const drawn = await withDetail(source, { noise: 20, sharpness: { amount: 50 } }, 400)
+  expect([drawn.width, drawn.height]).toEqual([100, 50])
+  expect(requestDetail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...amounts, scale: 0.25 }))
+  await withDetail(source, { colorNoise: 5 }, 400)
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(source, 0, 0, 100, 50)
 })

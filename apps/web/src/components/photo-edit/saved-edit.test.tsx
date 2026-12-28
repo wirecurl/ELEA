@@ -7,7 +7,7 @@ import { drawnEdits } from '@/lib/drawn-edits'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, renderApp, serverApi, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { editorEnvironment, openEditor, photo, save, viewer } from '@/test/photo-editor'
 import { bucket, detail, entry, personal } from '@/test/timeline'
@@ -52,6 +52,7 @@ function slowServer(assets: TimelineAsset[] = [photo, other], extra: Partial<Ass
   }
   const calls = mockApi({
     ...shellApi(),
+    ...serverApi,
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/assets/a/preview': () => empty(),

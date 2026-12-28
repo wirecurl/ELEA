@@ -13,7 +13,8 @@ import { commandsIn } from '@/test/api'
 import { renderApp } from '@/test/app'
 import { api, edited, editorEnvironment, openEditor, save } from '@/test/photo-editor'
 
-import { useCloseUp } from './use-close-up'
+import { useCloseUp, useCut } from './use-close-up'
+import { useFullPhoto } from './use-full-photo'
 
 vi.mock('@/lib/retouch/retouched')
 
@@ -43,14 +44,12 @@ describe('the spots of a photo in the editor', () => {
     expect(editor.contains(picture)).toBe(false)
     await act(async () => drawn(picture))
     await waitFor(() => expect(editor.contains(picture)).toBe(true))
-    const isHidden = () => picture.parentElement?.classList.contains('invisible')
-    expect(isHidden()).toBe(false)
 
     // The original has none, but without its light and colour the photo still has them.
     await user.click(within(editor).getByRole('button', { name: m.edit_compare() }))
-    expect(isHidden()).toBe(true)
+    expect(editor.contains(picture)).toBe(false)
     await user.click(within(editor).getByRole('tab', { name: m.edit_light() }))
-    expect(isHidden()).toBe(false)
+    expect(editor.contains(picture)).toBe(true)
   })
 
   it('stay as they are when something else is changed', async () => {
@@ -94,8 +93,11 @@ describe('the spots of an enlarged photo', () => {
 
   const closeUp = (retouch: RetouchSpot[]) =>
     renderHook(
-      ({ sight, spots }) =>
-        useCloseUp(FILE, sight, view, draftOf({ ...UNEDITED, retouch: spots }, SIZE), SIZE, PREVIEW),
+      ({ sight, spots }) => {
+        const draft = draftOf({ ...UNEDITED, retouch: spots }, SIZE)
+        const { cut } = useCut(sight, view, draft, SIZE, PREVIEW)
+        return useCloseUp(useFullPhoto(FILE, cut !== undefined, SIZE), cut, draft, SIZE)
+      },
       { initialProps: { sight: sightAt(0), spots: retouch }, wrapper },
     )
 
@@ -139,7 +141,7 @@ describe('the spots of an enlarged photo', () => {
     await act(async () => done[0](picture))
     await waitFor(() => expect(done).toHaveLength(2))
     const [first, second] = vi.mocked(drawSpots).mock.calls
-    expect(second).toEqual([first[0], lists[2], { spots: lists[0], picture }])
+    expect(second).toEqual([first[0], lists[2], expect.objectContaining({ spots: lists[0], picture })])
   })
 
   it('leave the preview when they cannot be drawn', async () => {

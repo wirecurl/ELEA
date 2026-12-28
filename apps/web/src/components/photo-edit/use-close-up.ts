@@ -1,111 +1,126 @@
-import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
-import type { UneditedFile } from '@/components/viewer/resource'
 import type { Load } from '@/components/zoom/resolution'
-import type { CropArea, RetouchSpot } from '@/lib/api/schema.gen'
-import { type Cut, cutFor, grown, serves, type Sight } from '@/lib/close-up'
+import { detailOf } from '@/lib/adjustments'
+import type { RetouchSpot } from '@/lib/api/schema.gen'
+import { type Cut, cutFor, grown, partOf, serves, type Sight } from '@/lib/close-up'
 import type { Piece } from '@/lib/color/painter'
-import { readsHeic } from '@/lib/heic'
-import { useMadePicture } from '@/lib/made-picture'
+import { readFor } from '@/lib/detail/area'
+import { drawDetailed } from '@/lib/detail/detailed'
+import type { Amounts } from '@/lib/detail/module'
 import type { Draft, Rect, Size } from '@/lib/photo-edit'
-import { COLOURS, drawSpots, type Ground } from '@/lib/retouch/retouched'
+import { COLOURS, type Drawn, drawSpots, type Ground } from '@/lib/retouch/retouched'
 import { NO_SPOTS } from '@/lib/retouch/spots'
-import { DECODED } from '@/lib/zoom'
 
 import { useFollowing } from './use-following'
+import type { FullPhoto } from './use-full-photo'
 
 /** How long an enlarged photo has to rest before more of its pixels are read. */
 const REST_MS = 120
-/** How much the shape of a file may differ from that of the photo by rounding. */
-const CROOKED = 0.02
-const HEIC = new Set(['image/heic', 'image/heif'])
+
+type Picture = Piece & { picture: HTMLCanvasElement }
 
 /** What an editor shows of a photo beyond its preview. */
 export interface CloseUp {
-  /** What the last things were found for, some more than shows. */
-  sight?: Sight
-  /** The photo there in the pixels of its file. */
-  piece?: Piece & { picture: HTMLCanvasElement }
+  /** The photo there in the pixels of its file, with its spots, less noise and sharper. */
+  piece?: Picture
+  /** The same with nothing but its spots. */
+  healed?: Picture
   state: Load | 'unsupported'
 }
 
-/** The pixels of the photo in `file` that `sight` shows of what `crop` leaves, once that rests; without one, none. */
-export function useCloseUp(
-  file: UneditedFile | undefined,
+/**
+ * What to read of a photo that shows `sight` of what `crop` leaves, once that rests; nothing without one or while its
+ * preview will do. `sight` is what the last things were found for, some more than shows.
+ */
+export function useCut(
   sight: Sight | undefined,
   crop: Rect | undefined,
   draft: Draft | undefined,
   size: Size | undefined,
   preview: Size | undefined,
-): CloseUp {
+): { sight?: Sight; cut?: Cut } {
   const held = useRested(sight, crop)
-  const cut = held && draft && size && preview && cutFor(held, draft, size, preview)
-  const { url, failed } = useReadable(file, cut !== undefined)
-  const loaded = useFullSize(url)
-  const full = failed ? 'failed' : loaded
-  const image = full !== 'failed' && size && full && isAlike(full, size) ? full : undefined
-  const wanted = cut && JSON.stringify(cut)
-  const { piece, state } = usePiece(image, wanted, draft?.retouch ?? NO_SPOTS)
-  if (!cut) return { sight: held, state: 'idle' }
-  if (!file || (full && full !== 'failed' && !image)) return { sight: held, state: 'unsupported' }
-  return { sight: held, piece, state: full === 'failed' ? full : state }
+  return { sight: held, cut: held && draft && size && preview && cutFor(held, draft, size, preview) }
 }
 
-/** What a cut, as JSON, has of a photo with its spots; for as long as these are being drawn, what the last one had. */
-function usePiece(
-  image: HTMLImageElement | undefined,
-  cut: string | undefined,
-  spots: readonly RetouchSpot[],
-): Pick<CloseUp, 'piece'> & { state: Load } {
-  const hasSpots = spots.length > 0
+/** What a cut has of a photo with the spots and the detail of the draft. While these are drawn, what the last one had. */
+export function useCloseUp(
+  photo: FullPhoto,
+  cut: Cut | undefined,
+  draft: Draft | undefined,
+  size: Size | undefined,
+): CloseUp {
+  const { image } = photo
+  const spots = draft?.retouch ?? NO_SPOTS
+  const amounts = JSON.stringify(detailOf(draft?.adjustments ?? {}))
+  const wantedCut = JSON.stringify(cut)
+  const width = size?.width
+  const [isDrawn, hasDetail] = [spots.length > 0 || amounts !== undefined, amounts !== undefined]
   const bare = useMemo(
-    () => (image && cut ? groundOf(image, JSON.parse(cut), hasSpots) : undefined),
-    [image, cut, hasSpots],
+    () => (image && wantedCut && width ? groundOf(image, JSON.parse(wantedCut), width, isDrawn, hasDetail) : undefined),
+    [image, wantedCut, width, isDrawn, hasDetail],
   )
-  const wanted = useMemo(() => (bare && hasSpots ? { ...bare, spots } : undefined), [bare, spots, hasSpots])
+  const wanted = useMemo<Wanted | undefined>(
+    () => (bare && isDrawn ? { ...bare, spots, amounts: amounts && JSON.parse(amounts) } : undefined),
+    [bare, isDrawn, spots, amounts],
+  )
   const drawn = useFollowing(wanted, drawPiece)
-  if (!bare) return { state: 'loading' }
-  if (!wanted) return { piece: { picture: bare.ground.picture, area: bare.area }, state: 'loaded' }
-  const { piece } = drawn?.result ?? {}
-  const isDrawn = drawn !== undefined && drawn.wanted === wanted
-  return { piece, state: !isDrawn ? 'loading' : drawn.result.failed ? 'failed' : 'loaded' }
+  if (!cut) return { state: 'idle' }
+  if (!bare) return { state: photo.state === 'loaded' ? 'failed' : photo.state }
+  if (!wanted) {
+    const piece = { picture: bare.ground.picture, area: bare.area }
+    return { piece, healed: piece, state: 'loaded' }
+  }
+  const { piece, healed, failed } = drawn?.result ?? {}
+  // That amounts are followed goes without saying.
+  const isThere = drawn?.wanted.ground === wanted.ground && drawn.wanted.spots === spots
+  return {
+    piece,
+    healed,
+    state: !isThere ? 'loading' : failed ? 'failed' : 'loaded',
+  }
 }
 
-/** A cut of a photo as its file has it. */
+/** A cut of a photo as its file has it, with what is around it if drawing that takes it. */
 interface Bare {
   ground: Ground
-  area: CropArea
+  area: Piece['area']
+  cut: Cut
+  /** How large the photo is there beside its file. */
+  scale: number
 }
 
-interface WithSpots extends Bare {
+interface Wanted extends Bare {
   spots: readonly RetouchSpot[]
+  amounts: Amounts | undefined
 }
 
-interface Drawn {
-  piece: CloseUp['piece']
+interface Result {
+  piece?: Picture
+  healed?: Drawn & Picture
   /** Whether it is still the one before. */
   failed?: boolean
 }
 
 async function drawPiece(
-  { ground, area, spots }: WithSpots,
-  last: { wanted: WithSpots; result: Drawn } | undefined,
-): Promise<Drawn> {
-  const { piece, failed } = last?.result ?? {}
-  const before =
-    piece && !failed && last?.wanted.ground === ground
-      ? { spots: last.wanted.spots, picture: piece.picture }
-      : undefined
+  { ground, area, cut, scale, spots, amounts }: Wanted,
+  last: { wanted: Wanted; result: Result } | undefined,
+): Promise<Result> {
+  const before = last?.wanted.ground === ground && !last.result.failed ? last.result.healed : undefined
   try {
-    return { piece: { picture: await drawSpots(ground, spots, before), area } }
+    const isHealed = before?.spots === spots
+    const healed = isHealed
+      ? before
+      : { spots, picture: spots.length > 0 ? await drawSpots(ground, spots, before) : ground.picture, area }
+    if (!amounts) return { piece: healed, healed }
+    const { pixels } = cut
+    const within = { ...pixels, left: pixels.left - ground.within.left, top: pixels.top - ground.within.top }
+    return { piece: { picture: await drawDetailed(healed.picture, within, amounts, scale), area: cut.area }, healed }
   } catch {
-    return { piece, failed: true }
+    return { ...last?.result, failed: true }
   }
 }
-
-const isAlike = (image: HTMLImageElement, size: Size) =>
-  Math.abs(image.naturalWidth / image.naturalHeight / (size.width / size.height) - 1) < CROOKED
 
 /** What a photo that is moved and zoomed shows once it rests, which stays for as long as it will do. */
 function useRested(sight: Sight | undefined, crop: Rect | undefined): Sight | undefined {
@@ -122,53 +137,6 @@ function useRested(sight: Sight | undefined, crop: Rect | undefined): Sight | un
   return held
 }
 
-/**
- * What the browser reads of a photo, from when it is `needed` on: its file, or the JPEG of the server once that is made.
- * The server makes one only for those who come close.
- */
-function useReadable(file: UneditedFile | undefined, needed: boolean): { url?: string; failed?: boolean } {
-  const isDecoded = file !== undefined && DECODED.has(file.mimeType)
-  const isHeic = file !== undefined && HEIC.has(file.mimeType)
-  const heic = useQuery({
-    queryKey: ['reads-heic'],
-    queryFn: readsHeic,
-    enabled: needed && isHeic,
-    staleTime: Infinity,
-  })
-  const reads = isDecoded || (isHeic && heic.data)
-  const jpeg = needed && file && reads === false ? file.jpeg : undefined
-  const made = useMadePicture(jpeg)
-  if (needed && file && reads) return { url: file.url }
-  return { url: made.isSuccess ? jpeg : undefined, failed: made.isError && !made.isFetching }
-}
-
-/** The photo at `url`, once there is one; what failed is tried again when that is so another time. */
-function useFullSize(url: string | undefined): HTMLImageElement | 'failed' | undefined {
-  const [full, setFull] = useState<HTMLImageElement | 'failed'>()
-  const isThere = full !== undefined && full !== 'failed'
-  useEffect(() => {
-    if (!url || isThere) return
-    const image = new Image()
-    let ends = false
-    const end = (result: HTMLImageElement | 'failed') => {
-      if (ends) return
-      ends = true
-      setFull(result)
-    }
-    image.src = url
-    // Some browsers do not decode a very large one ahead, but show it.
-    image.decode().then(
-      () => end(image),
-      () => end(image.naturalWidth > 0 ? image : 'failed'),
-    )
-    return () => {
-      if (!ends) image.src = ''
-      ends = true
-    }
-  }, [url, isThere])
-  return full
-}
-
 /** Some pixels of a photo that would have those of `whole`. */
 function read(image: HTMLImageElement, whole: Size, { left, top, width, height }: Rect, isForReading: boolean) {
   const picture = document.createElement('canvas')
@@ -183,12 +151,25 @@ function read(image: HTMLImageElement, whole: Size, { left, top, width, height }
   return context
 }
 
-function groundOf(image: HTMLImageElement, { whole, pixels, area }: Cut, isForReading: boolean): Bare | undefined {
-  const context = read(image, whole, pixels, isForReading)
+/** `fileWidth` is how many pixels wide the photo is in its file. `hasMore` tells whether drawing takes what is around the cut. */
+function groundOf(
+  image: HTMLImageElement,
+  cut: Cut,
+  fileWidth: number,
+  isForReading: boolean,
+  hasMore: boolean,
+): Bare | undefined {
+  const { whole, pixels } = cut
+  const [left, width] = readFor(pixels.left, pixels.width, whole.width)
+  const [top, height] = readFor(pixels.top, pixels.height, whole.height)
+  const within = hasMore ? { left, top, width, height } : pixels
+  const context = read(image, whole, within, isForReading)
   const readBeyond = (beyond: Rect) => {
     const part = read(image, whole, beyond, true)
     if (!part) throw new Error('no canvas for the photo')
     return part.getImageData(0, 0, beyond.width, beyond.height)
   }
-  return context && { ground: { size: whole, within: pixels, picture: context.canvas, readBeyond }, area }
+  if (!context) return undefined
+  const ground = { size: whole, within, picture: context.canvas, readBeyond }
+  return { ground, area: partOf(whole, within), cut, scale: whole.width / fileWidth }
 }

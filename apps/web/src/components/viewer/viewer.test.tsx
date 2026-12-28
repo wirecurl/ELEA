@@ -5,7 +5,7 @@ import { IDLE_MS } from '@/components/viewer/controls'
 import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, renderApp, serverApi, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { withWindowLayout } from '@/test/layout'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
@@ -56,6 +56,7 @@ const rawPair = detail(may[0] ?? entry('c', '2024-05'), {
 function viewerApi(overrides: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
     ...shellApi(),
+    ...serverApi,
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2), bucket('2024-05', 1)]),

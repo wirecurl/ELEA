@@ -126,6 +126,9 @@ function colourWords(before: EditState, after: EditState): string[] {
     ...AMOUNTS.filter(differs).map((name) =>
       m.history_amount({ name: AMOUNT_NAMES[name](), value: signed(shown[name] ?? 0) }),
     ),
+    ...(differs('sharpness')
+      ? [m.history_amount({ name: m.edit_sharpness(), value: signed(shown.sharpness?.amount ?? 0) })]
+      : []),
     ...(differs('vignette')
       ? [m.history_amount({ name: m.edit_vignette(), value: signed(shown.vignette?.amount ?? 0) })]
       : []),
