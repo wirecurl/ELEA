@@ -11,6 +11,7 @@ mod history;
 mod level;
 mod looks;
 mod masks;
+mod pick;
 mod refine;
 mod retouch;
 mod spots;

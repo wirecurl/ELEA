@@ -124,6 +124,8 @@ internal class Offered(
     val settings: List<Setting>,
     val sections: List<Section>,
     chosen: Enum<*>?,
+    /** What finds the temperature and the tint, where those are offered. */
+    val white: WhitePicker? = null,
 ) {
     val chosen: Enum<*> = chosen?.takeIf { it in settings || it in sections } ?: settings.first()
 }
@@ -146,8 +148,20 @@ internal fun ChosenAmount(
         // What is chosen among stays in sight, however large the text makes the controls.
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (chosen) {
-                is Section -> SectionControls(state, chosen, labels, scrolls = false)
-                is Setting -> Amounts(state, chosen, labels, Modifier.padding(horizontal = 24.dp), isInLine)
+                is Section -> {
+                    SectionControls(state, chosen, labels, scrolls = false)
+                }
+
+                is Setting -> {
+                    Amounts(
+                        state,
+                        chosen,
+                        labels,
+                        Modifier.padding(horizontal = 24.dp),
+                        isInLine,
+                        white = offered.white,
+                    )
+                }
             }
         }
         Row(
@@ -205,7 +219,7 @@ internal fun Amounts(
                             choose(setting)
                         }
                     }
-                Amounts(state, setting, labels, touched, isInLine, isChosen = setting == offered.chosen)
+                Amounts(state, setting, labels, touched, isInLine, isChosen = setting == offered.chosen, offered.white)
             }
         }
         offered.sections.forEach { section ->
@@ -219,7 +233,10 @@ internal fun Amounts(
     }
 }
 
-/** The slider of a [setting], and behind a small icon what shape it has if it has one. */
+/**
+ * The slider of a [setting], and behind a small icon what shape it has if it has one, or beside the temperature what
+ * takes that from the photo, too.
+ */
 @Composable
 internal fun Amounts(
     state: EditorState,
@@ -228,8 +245,19 @@ internal fun Amounts(
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
     isChosen: Boolean = false,
+    white: WhitePicker? = null,
 ) {
-    val shape = SHAPES[setting] ?: return Amount(state, setting, labels, modifier, isInLine, isChosen = isChosen)
+    val shape =
+        SHAPES[setting] ?: return Amount(state, setting, labels, modifier, isInLine, isChosen = isChosen) {
+            if (white != null && setting == Setting.TEMPERATURE) {
+                IconSwitch(
+                    R.drawable.lucide_pipette,
+                    stringResource(R.string.edit_white_pick),
+                    white.isOn,
+                    onChange = white::turn,
+                )
+            }
+        }
     Column(modifier) {
         var showsShape by rememberSaveable(setting) { mutableStateOf(false) }
         Amount(state, setting, labels, isInLine = isInLine, isChosen = isChosen) {

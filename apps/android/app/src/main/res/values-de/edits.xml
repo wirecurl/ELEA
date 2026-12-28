@@ -49,6 +49,11 @@
     <string name="edit_even_light">Lichtausgleich</string>
     <string name="edit_temperature">Temperatur</string>
     <string name="edit_tint">Tönung</string>
+    <string name="edit_white_pick">Weißabgleich aus dem Foto nehmen</string>
+    <string name="edit_white_about">Tippe auf etwas, das grau sein soll.</string>
+    <string name="edit_white_bright">Dort ist es zu hell, die Farbe ist verloren. Versuch eine dunklere Stelle.</string>
+    <string name="edit_white_dark">Dort ist es zu dunkel, um die Farbe zu erkennen. Versuch eine hellere Stelle.</string>
+    <string name="edit_white_colourful">Dort ist es zu farbig. Versuch etwas Graues oder Weißes.</string>
     <string name="edit_vibrance">Dynamik</string>
     <string name="edit_saturation">Sättigung</string>
     <string name="edit_texture">Struktur</string>

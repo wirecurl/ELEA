@@ -764,6 +764,22 @@ internal object Native {
     ): DoubleArray
 
     @JvmStatic
+    external fun patch(
+        x: Double,
+        y: Double,
+        width: Int,
+        height: Int,
+    ): IntArray
+
+    @JvmStatic
+    external fun white(
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        isDisplayP3: Boolean,
+    ): DoubleArray
+
+    @JvmStatic
     external fun retouching(
         spots: String,
         before: String?,

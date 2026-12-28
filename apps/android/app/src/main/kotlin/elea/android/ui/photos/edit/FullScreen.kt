@@ -288,6 +288,7 @@ internal fun AmountList(
                         .clip(MaterialTheme.shapes.medium)
                         .background(MaterialTheme.colorScheme.secondaryContainer)
                         .padding(horizontal = 12.dp),
+                    white = offered.white,
                 )
             } else {
                 Item(

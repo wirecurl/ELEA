@@ -49,6 +49,11 @@
     <string name="edit_even_light">Even light</string>
     <string name="edit_temperature">Temperature</string>
     <string name="edit_tint">Tint</string>
+    <string name="edit_white_pick">Take the white balance from the photo</string>
+    <string name="edit_white_about">Tap something that should be grey.</string>
+    <string name="edit_white_bright">Too bright there: its colour is lost. Try somewhere darker.</string>
+    <string name="edit_white_dark">Too dark there to tell its colour. Try somewhere brighter.</string>
+    <string name="edit_white_colourful">Too colourful there. Try something grey or white.</string>
     <string name="edit_vibrance">Vibrance</string>
     <string name="edit_saturation">Saturation</string>
     <string name="edit_texture">Texture</string>

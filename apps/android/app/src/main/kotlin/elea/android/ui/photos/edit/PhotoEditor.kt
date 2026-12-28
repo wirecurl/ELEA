@@ -165,6 +165,8 @@ internal fun PhotoEditor(
                 val masks = rememberSaveable(asset.key, saver = MaskTool.saver(state)) { MaskTool(state) }
                 val spots = rememberSaveable(asset.key, saver = SpotTool.saver(state)) { SpotTool(state) }
                 LaunchedEffect(photo, spots) { spots.search { photo.image.toFinder(photo.size) } }
+                val white = remember(state) { WhitePicker(state) }
+                LaunchedEffect(photo, white) { white.follow { photo.retouched.whiteAt(it) } }
                 val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
                 val magnifier = rememberMagnifier(state, zoom)
                 val darkroom = rememberDarkroom(photo, state, library, masks::area, magnifier::excerpt)
@@ -188,6 +190,7 @@ internal fun PhotoEditor(
                         masks,
                         spots,
                         magnifier,
+                        white,
                         darkroom,
                         looks,
                         history,
@@ -385,6 +388,7 @@ internal class Desk(
     val masks: MaskTool,
     val spots: SpotTool,
     val magnifier: Magnifier,
+    val white: WhitePicker,
     val darkroom: Darkroom,
     val looks: Looks,
     val history: EditHistory,
@@ -399,7 +403,7 @@ internal class Desk(
         when (tab) {
             EditorTab.CROP, EditorTab.LOOKS, EditorTab.MASKS, EditorTab.RETOUCH -> null
             EditorTab.LIGHT -> Offered(LIGHT, LIGHT_SECTIONS, chose)
-            EditorTab.COLOUR -> Offered(COLOUR, COLOUR_SECTIONS, chose)
+            EditorTab.COLOUR -> Offered(COLOUR, COLOUR_SECTIONS, chose, white)
             EditorTab.DETAIL -> Offered(detail, emptyList(), chose)
         }
 }
@@ -454,6 +458,9 @@ private fun Editor(
     var chosen by rememberSaveable { mutableStateOf(emptyMap<EditorTab, Enum<*>>()) }
     val offered = desk.offered(tab, chosen[tab])
     SideEffect { desk.magnifier.setting = if (showsHistory) null else offered?.chosen as? Setting }
+    val white = desk.white
+    LaunchedEffect(white, showsHistory, offered?.chosen) { white.turn(false) }
+    BackHandler(white.isOn) { white.turn(false) }
     val dial = if (showsHistory) null else dialOn(tab, offered, desk)
     var turns by remember { mutableStateOf(false) }
     // What the finger looks at is the photo.
@@ -477,8 +484,9 @@ private fun Editor(
             Stage(tab.takeUnless { showsHistory }, desk, zoom, dial, onTurn, messages)
             if (isFull) {
                 TurnSign(dial, turns)
-                HintSign(isShown = hint.isNew && dial != null && !turns)
+                HintSign(isShown = hint.isNew && dial != null && !turns && !white.isOn)
             }
+            WhiteSign(white, isShown = white.isOn && !turns)
         }
     }
     val choose = { control: Enum<*> -> chosen = chosen + (tab to control) }
@@ -688,6 +696,7 @@ private fun Stage(
                 EditorTab.MASKS -> desk.masks
                 EditorTab.RETOUCH -> desk.spots
                 EditorTab.DETAIL -> desk.magnifier
+                EditorTab.COLOUR -> desk.white
                 else -> null
             }
         PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, tool, onTurn)
