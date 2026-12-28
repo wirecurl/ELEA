@@ -24,7 +24,8 @@
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
 //! another implementation against.
 //!
-//! [`fitted`] and [`corrected`] choose settings for one photo by what this function would make of it.
+//! [`fitted`] and [`corrected`] choose settings for one photo by what this function would make of it, and a [`Patch`] of it
+//! tells what somebody tapped.
 
 mod brightness;
 mod color;
@@ -40,6 +41,7 @@ mod local;
 mod looks;
 mod lut;
 mod mask;
+mod pick;
 mod share;
 mod space;
 mod vignette;
@@ -56,6 +58,7 @@ pub use local::{LocalLight, Maps, Needs};
 pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
 pub use mask::{Coverage, MaskLayer};
+pub use pick::{Patch, Unpicked};
 pub use share::shared;
 pub use space::Space;
 pub use vignette::{Corners, Shape};

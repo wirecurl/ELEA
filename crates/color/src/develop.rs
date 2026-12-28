@@ -171,15 +171,29 @@ fn gain(adjustments: &Adjustments) -> Option<Matrix> {
     Some(balance.map(|row| row.map(|value| value * factor)))
 }
 
+/// The temperature and tint that turn a colour of linear light into a grey, however far that is.
+pub fn balancing(color: Rgb) -> [f64; 2] {
+    let [long, middle, short] = apply(&WORKING_TO_CONES, color).map(|cone| cone.max(f64::MIN_POSITIVE).ln());
+    // For grey all cones are alike, and `gain` adds to the logarithm of each something in proportion to both.
+    let warmth = (short - long) / (1.0 / CONES[2] - 1.0 / CONES[0]);
+    let green = middle - long - warmth * (1.0 / CONES[1] - 1.0 / CONES[0]);
+    [warmth / (TEMPERATURE * RADIATION) * MAX_AMOUNT, green / TINT * MAX_AMOUNT]
+}
+
+/// A colour of linear light with a temperature and a tint.
+pub fn balanced(color: Rgb, [temperature, tint]: [f64; 2]) -> Rgb {
+    let settings = Adjustments { temperature, tint, ..Adjustments::default() };
+    gain(&settings).map_or(color, |gain| apply(&gain, color))
+}
+
 /// The temperature and tint that turn a grey in light of colour `from` into one of colour `to`, both the axes of Oklab
 /// over lightness and no further apart than those of common lamps.
 pub fn whitened(from: [f64; 2], to: [f64; 2]) -> [f64; 2] {
     /// About what one step of a slider changes.
     const STEP: f64 = 1.0;
     let grey = from_oklab([1.0, from[0], from[1]]);
-    let miss = |[temperature, tint]: [f64; 2]| {
-        let settings = Adjustments { temperature, tint, ..Adjustments::default() };
-        let [lightness, a, b] = oklab(gain(&settings).map_or(grey, |gain| apply(&gain, grey)));
+    let miss = |amounts: [f64; 2]| {
+        let [lightness, a, b] = oklab(balanced(grey, amounts));
         [a / lightness - to[0], b / lightness - to[1]]
     };
     let mut found = [0.0; 2];
