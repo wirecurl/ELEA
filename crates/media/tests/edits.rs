@@ -384,6 +384,26 @@ fn fields(dir: &Path) -> (PathBuf, Vec<[u8; 3]>) {
     (png, colors)
 }
 
+/// Has the numbers of a picture without a profile mean Display P3.
+fn mean_display_p3(picture: &Path) {
+    let (with_profile, icc) = (picture.with_extension("profile.png"), picture.with_extension("icc"));
+    let files = [OsStr::new("icc_transform"), picture.as_os_str(), with_profile.as_os_str()];
+    tool("vips", files.into_iter().chain(["p3", "--input-profile=srgb"].map(OsStr::new)));
+    take_profile(&with_profile, &icc);
+    give_profile(picture, &icc);
+}
+
+fn take_profile(picture: &Path, icc: &Path) {
+    let read = ["-c", "exiftool -b -ICC_Profile \"$1\" > \"$2\"", "sh"].map(OsStr::new);
+    tool("sh", read.into_iter().chain([picture.as_os_str(), icc.as_os_str()]));
+}
+
+fn give_profile(picture: &Path, icc: &Path) {
+    let mut profile = std::ffi::OsString::from("-ICC_Profile<=");
+    profile.push(icc);
+    tool("exiftool", [OsStr::new("-q"), OsStr::new("-overwrite_original"), &profile, picture.as_os_str()]);
+}
+
 fn adjusted() -> PhotoEdit {
     let adjustments = serde_json::from_value(serde_json::json!({
         "exposure": 0.4, "contrast": 20, "temperature": 15, "vibrance": 25,
@@ -422,19 +442,8 @@ async fn light_and_colour_are_those_of_the_settings_whatever_the_file_holds() {
     vips("bandjoin_const", &png, &alpha, &["255"]);
     vips("linear", &png, &path("deep.v"), &["257", "0"]);
     vips("cast", &path("deep.v"), &deep, &["ushort"]);
-    // The same numbers, meant as Display P3.
-    vips("icc_transform", &png, &path("profile.png"), &["p3", "--input-profile=srgb"]);
     std::fs::copy(&png, &wide).expect("a copy");
-    let mut profile = std::ffi::OsString::from("-ICC_Profile<=");
-    tool(
-        "sh",
-        ["-c", "exiftool -b -ICC_Profile \"$1\" > \"$2\"", "sh"]
-            .map(OsStr::new)
-            .into_iter()
-            .chain([path("profile.png").as_os_str(), path("p3.icc").as_os_str()]),
-    );
-    profile.push(path("p3.icc"));
-    tool("exiftool", [OsStr::new("-q"), OsStr::new("-overwrite_original"), &profile, wide.as_os_str()]);
+    mean_display_p3(&wide);
     let (media, out, edit) = (media(), Out::new(), adjusted());
 
     for (photo, space) in [(&png, Space::Srgb), (&alpha, Space::Srgb), (&deep, Space::Srgb), (&wide, Space::DisplayP3)]
@@ -443,6 +452,41 @@ async fn light_and_colour_are_those_of_the_settings_whatever_the_file_holds() {
         assert_fields(&out.full, &colors, &edit.adjustments, space);
         let profile = media.read(&out.full).await.expect("readable").raw.keys().any(|key| key.starts_with("ICC_"));
         assert_eq!(profile, space == Space::DisplayP3, "the file keeps the profile it had");
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Shown {
+    display_p3: [f64; 3],
+    srgb: [f64; 3],
+}
+
+/// Colours in 8 bits, as `crates/color` and every editor turn them into sRGB, and as vips does.
+#[tokio::test]
+async fn previews_of_wide_photos_are_what_editors_make_of_them() {
+    let cases: Vec<Shown> =
+        serde_json::from_str(include_str!("../../color/shown-cases.json")).expect("the cases are readable");
+    let levels = |color: [f64; 3]| color.map(|channel| (channel * 255.0).round());
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (ppm, wide) = (dir.path().join("cases.ppm"), dir.path().join("cases.png"));
+    let mut pixels = format!("P6\n{} 32\n255\n", 32 * cases.len()).into_bytes();
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 255")]
+    let line = cases.iter().flat_map(|case| levels(case.display_p3).map(|level| level as u8).repeat(32));
+    pixels.extend(line.collect::<Vec<_>>().repeat(32));
+    std::fs::write(&ppm, pixels).expect("writable");
+    tool("vips", [OsStr::new("copy"), ppm.as_os_str(), wide.as_os_str()]);
+    mean_display_p3(&wide);
+    let (media, preview) = (media(), dir.path().join("preview.jpg"));
+    let metadata = media.read(&wide).await.expect("metadata");
+    media.render_preview(&wide, &metadata, &preview).await.expect("drawn");
+
+    let made = Pixels::read(&preview);
+    for (field, case) in (0..).zip(&cases) {
+        let made = made.at((field * 32 + 16, 16)).map(f64::from);
+        let apart = made.iter().zip(levels(case.srgb)).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        // JPEG alone moves pure blue by two.
+        assert!(apart < 3.0, "{case:?} is {made:?}");
     }
 }
 
@@ -463,21 +507,14 @@ async fn editors_get_a_preview_in_the_colours_that_edits_are_drawn_in() {
     vips("colourspace", "grey.png", &["b-w"]);
     // The same space under a name nobody knows, as phones have them.
     let icc = path("p3.icc");
-    tool(
-        "sh",
-        [OsStr::new("-c"), OsStr::new("exiftool -b -ICC_Profile \"$1\" > \"$2\""), OsStr::new("sh")]
-            .into_iter()
-            .chain([path("p3.png").as_os_str(), icc.as_os_str()]),
-    );
+    take_profile(&path("p3.png"), &icc);
     let mut profile = std::fs::read(&icc).expect("readable");
     let name = b"sP3C".map(|letter| [0, letter]).concat();
     let at = profile.windows(name.len()).position(|part| part == name).expect("the name of the profile");
     profile[at + 1] = b'X';
     std::fs::write(&icc, profile).expect("writable");
     std::fs::copy(path("p3.png"), path("other.png")).expect("a copy");
-    let mut tag = std::ffi::OsString::from("-ICC_Profile<=");
-    tag.push(&icc);
-    tool("exiftool", [OsStr::new("-q"), OsStr::new("-overwrite_original"), &tag, path("other.png").as_os_str()]);
+    give_profile(&path("other.png"), &icc);
     let (media, there) = (media(), Pixels::read(&path("p3.png")));
 
     for (photo, is_wide) in [

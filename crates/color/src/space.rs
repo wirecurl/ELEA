@@ -51,6 +51,19 @@ impl Space {
         }
     }
 
+    /// What an encoded colour of this space is in sRGB: the server's previews are, and so is the picture an editor shows. A
+    /// channel sRGB has not is cut off, as libvips does.
+    #[must_use]
+    pub fn shown_in_srgb(self, color: Rgb) -> Rgb {
+        match self {
+            Self::Srgb => color,
+            Self::DisplayP3 => {
+                let light = apply(&product(&inverse(&SRGB_TO_WORKING), &P3_TO_WORKING), color.map(decode));
+                light.map(|channel| encode(channel.clamp(0.0, 1.0)))
+            }
+        }
+    }
+
     /// The part of the way from the grey of the same brightness to a colour, in linear light, at which this space can
     /// still show it, with that grey: 1 when it shows the colour itself.
     pub fn reach(self, color: Rgb) -> (f64, f64) {
