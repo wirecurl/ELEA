@@ -38,7 +38,7 @@ describe('what an edit changed', () => {
     expect(words(adjusted({ grain }), adjusted({ grain: { ...grain, size: 10 } }))).toBe('Grain +25')
     expect(words(adjusted({ grain, tint: 3 }), adjusted({ tint: 3 }))).toBe('Grain 0')
     const sharpness = { amount: 40 }
-    expect(words(UNEDITED, adjusted({ sharpness, noise: 30 }))).toBe('Noise +30, Sharpness +40')
+    expect(words(UNEDITED, adjusted({ sharpness, noise: 30 }))).toBe('Denoise +30, Sharpness +40')
     expect(words(adjusted({ sharpness }), adjusted({ sharpness: { ...sharpness, radius: 2 } }))).toBe('Sharpness +40')
     overwriteGetLocale(() => 'de')
     expect(words(UNEDITED, adjusted({ exposure: -1.25 }))).toBe('Belichtung -1,25')
