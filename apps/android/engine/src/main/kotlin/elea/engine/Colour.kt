@@ -27,6 +27,15 @@ public enum class Setting(
     TEXTURE,
     CLARITY,
     DEHAZE,
+    SHARPNESS(0.0..100.0),
+
+    /** How wide the edges are that get sharper, in pixels of the file, and how much contrast an area needs for that. */
+    SHARPNESS_RADIUS(0.5..3.0, step = 0.1, neutral = 1.0),
+    SHARPNESS_PROTECTION(0.0..100.0, neutral = 30.0),
+
+    /** How much noise goes, from the light and from the colour. */
+    NOISE(0.0..100.0),
+    COLOUR_NOISE(0.0..100.0),
 
     /** How dark or bright it makes the corners. */
     VIGNETTE,
@@ -243,8 +252,11 @@ public class Colour private constructor(
     /** What is left to show of it where its look cannot be drawn. */
     public fun withoutLook(): Colour = Colour(Native.withoutLook(text))
 
-    /** What of it is drawn before a photo is cropped, which is all but the vignette and the grain. */
-    public fun withoutFinish(): Colour = Colour(Native.withoutFinish(text))
+    /**
+     * What of it a [Development] draws: neither sharpness and noise, which come before, nor the [Vignette] and the
+     * [Grain], which come last.
+     */
+    public fun developing(): Colour = Colour(Native.developing(text))
 
     override fun equals(other: Any?): Boolean = other is Colour && text == other.text
 

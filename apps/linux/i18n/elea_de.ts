@@ -1809,6 +1809,18 @@
         <translation>Dunst entfernen</translation>
     </message>
     <message>
+        <source>Sharpness</source>
+        <translation>Schärfe</translation>
+    </message>
+    <message>
+        <source>Denoise</source>
+        <translation>Entrauschen</translation>
+    </message>
+    <message>
+        <source>Colour noise</source>
+        <translation>Farbrauschen</translation>
+    </message>
+    <message>
         <source>Vignette</source>
         <translation>Vignette</translation>
     </message>

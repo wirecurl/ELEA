@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 elea-color.workspace = true
+elea-detail.workspace = true
 elea-level.workspace = true
 elea-protocol.workspace = true
 elea-retouch.workspace = true

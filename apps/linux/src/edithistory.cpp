@@ -53,6 +53,12 @@ QString nameOf(LightSetting setting)
         return EditHistory::tr("Clarity");
     case LightSetting::Dehaze:
         return EditHistory::tr("Dehaze");
+    case LightSetting::Sharpness:
+        return EditHistory::tr("Sharpness");
+    case LightSetting::Noise:
+        return EditHistory::tr("Denoise");
+    case LightSetting::ColorNoise:
+        return EditHistory::tr("Colour noise");
     case LightSetting::Vignette:
         return EditHistory::tr("Vignette");
     case LightSetting::Grain:

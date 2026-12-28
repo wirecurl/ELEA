@@ -12,7 +12,7 @@ use crate::Error;
 use crate::export::exported;
 
 /// In the order of `elea.engine.Setting`. After them come the parts of the ranges and then those of the tones.
-pub(crate) const SETTINGS: [Setting; 23] = [
+pub(crate) const SETTINGS: [Setting; 28] = [
     Setting::Exposure,
     Setting::Contrast,
     Setting::Highlights,
@@ -27,6 +27,11 @@ pub(crate) const SETTINGS: [Setting; 23] = [
     Setting::Texture,
     Setting::Clarity,
     Setting::Dehaze,
+    Setting::Sharpness,
+    Setting::SharpnessRadius,
+    Setting::SharpnessProtection,
+    Setting::Noise,
+    Setting::ColorNoise,
     Setting::Vignette,
     Setting::VignetteMidpoint,
     Setting::VignetteFeather,
@@ -107,9 +112,10 @@ exported! { "elea.engine.Native"
         Ok(env.new_string(written(&without))?)
     }
 
-    /// What of it changes a photo before it is cropped: all but the vignette and the grain.
-    fn without_finish<'local>(env, colour: JString<'local>) -> JString<'local> {
-        let adjustments = read(&text(env, &colour)?).adjustments;
+    /// What of it changes light and colour: neither what comes before, sharpness and noise reduction, nor what comes last,
+    /// the vignette and the grain.
+    fn developing<'local>(env, colour: JString<'local>) -> JString<'local> {
+        let adjustments = read(&text(env, &colour)?).adjustments.without_detail();
         let adjustments = Adjustments { vignette: Vignette::default(), grain: Grain::default(), ..adjustments };
         Ok(env.new_string(written(&Colour::of_json([json!(adjustments), Value::Null])))?)
     }

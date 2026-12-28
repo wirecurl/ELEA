@@ -486,7 +486,7 @@ internal object Native {
     external fun withoutLook(colour: String): String
 
     @JvmStatic
-    external fun withoutFinish(colour: String): String
+    external fun developing(colour: String): String
 
     @JvmStatic
     external fun withoutExposure(adjustments: String): String

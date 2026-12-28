@@ -54,6 +54,11 @@
     <string name="edit_texture">Texture</string>
     <string name="edit_clarity">Clarity</string>
     <string name="edit_dehaze">Dehaze</string>
+    <string name="edit_sharpness">Sharpness</string>
+    <string name="edit_sharpness_radius">Radius</string>
+    <string name="edit_sharpness_protection">Protect smooth</string>
+    <string name="edit_noise">Denoise</string>
+    <string name="edit_noise_colour">Colour noise</string>
     <string name="edit_vignette">Vignette</string>
     <string name="edit_vignette_shape">Shape of the vignette</string>
     <string name="edit_vignette_midpoint">Midpoint</string>

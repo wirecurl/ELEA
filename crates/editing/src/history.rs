@@ -24,7 +24,7 @@ const RATIOS: [(u8, u8); 4] = [(1, 1), (4, 3), (3, 2), (16, 9)];
 const NEAR_RATIO: f64 = 0.005;
 /// So many phrases say what a change was about; more would only be long.
 const PHRASES: usize = 2;
-const AMOUNTS: [Setting; 16] = [
+const AMOUNTS: [Setting; 19] = [
     Setting::Exposure,
     Setting::Contrast,
     Setting::Highlights,
@@ -39,6 +39,9 @@ const AMOUNTS: [Setting; 16] = [
     Setting::Texture,
     Setting::Clarity,
     Setting::Dehaze,
+    Setting::Sharpness,
+    Setting::Noise,
+    Setting::ColorNoise,
     Setting::Vignette,
     Setting::Grain,
 ];
@@ -370,6 +373,7 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
     };
     let differs = |setting: &Setting| match setting {
         // Its shape is told with it.
+        Setting::Sharpness => old.sharpness != new.sharpness,
         Setting::Vignette => old.vignette != new.vignette,
         Setting::Grain => old.grain != new.grain,
         _ => (setting.of(&old) - setting.of(&new)).abs() > 0.0,
@@ -586,6 +590,13 @@ mod tests {
         let rough = adjusted(&json!({ "grain": { "amount": 30, "roughness": 80 } }));
         assert_eq!(words(&original, &rough), [Phrase::Amount(Setting::Grain, 30.0)]);
         assert_eq!(words(&rough, &adjusted(&json!({ "grain": { "amount": 30 } }))), words(&original, &rough));
+        let clean = adjusted(&json!({ "sharpness": { "amount": 40 }, "noise": 20 }));
+        let wide = adjusted(&json!({ "sharpness": { "amount": 40, "radius": 2 }, "noise": 20 }));
+        let sharpness = Phrase::Amount(Setting::Sharpness, 40.0);
+        assert_eq!(words(&original, &clean), [sharpness.clone(), Phrase::Amount(Setting::Noise, 20.0)]);
+        assert_eq!(words(&clean, &wide), [sharpness]);
+        let colour = adjusted(&json!({ "colorNoise": 25 }));
+        assert_eq!(words(&original, &colour), [Phrase::Amount(Setting::ColorNoise, 25.0)]);
         let bent = adjusted(&json!({ "curves": { "red": [{ "x": 0, "y": 9 }, { "x": 255, "y": 255 }] } }));
         assert_eq!(words(&original, &bent), [Phrase::Curve]);
         assert_eq!(words(&adjusted(&json!({ "exposure": 1 })), &original), [Phrase::Reset]);

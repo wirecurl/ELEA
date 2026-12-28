@@ -540,6 +540,11 @@ internal val Adjustable.label: Int
             Setting.TEXTURE -> R.string.edit_texture
             Setting.CLARITY -> R.string.edit_clarity
             Setting.DEHAZE -> R.string.edit_dehaze
+            Setting.SHARPNESS -> R.string.edit_sharpness
+            Setting.SHARPNESS_RADIUS -> R.string.edit_sharpness_radius
+            Setting.SHARPNESS_PROTECTION -> R.string.edit_sharpness_protection
+            Setting.NOISE -> R.string.edit_noise
+            Setting.COLOUR_NOISE -> R.string.edit_noise_colour
             Setting.VIGNETTE -> R.string.edit_vignette
             Setting.VIGNETTE_MIDPOINT -> R.string.edit_vignette_midpoint
             Setting.VIGNETTE_FEATHER -> R.string.edit_vignette_feather

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use elea_detail::RADII;
 use elea_protocol::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, EditStyle, Grading, MAX_AMOUNT,
     MAX_CURVE_POINTS, MAX_EXPOSURE, PhotoEdit, Tone,
@@ -34,6 +35,14 @@ pub enum Setting {
     Texture,
     Clarity,
     Dehaze,
+    Sharpness,
+    /// How wide the edges are that get sharper, in pixels of the file.
+    SharpnessRadius,
+    /// How much contrast an area needs to get sharper.
+    SharpnessProtection,
+    /// How much noise goes, from the light and from the colour.
+    Noise,
+    ColorNoise,
     /// How dark or bright it makes the corners.
     Vignette,
     /// How far from the middle of the photo it begins.
@@ -85,7 +94,12 @@ impl Setting {
         match self {
             Self::Exposure => (-MAX_EXPOSURE, MAX_EXPOSURE),
             Self::Tone(_, ColorPart::Hue) => (0.0, 360.0),
+            Self::SharpnessRadius => (RADII[0], RADII[1]),
             Self::EvenLight
+            | Self::Sharpness
+            | Self::SharpnessProtection
+            | Self::Noise
+            | Self::ColorNoise
             | Self::VignetteMidpoint
             | Self::VignetteFeather
             | Self::Grain
@@ -133,6 +147,11 @@ impl Setting {
             Self::Texture => &mut adjustments.texture,
             Self::Clarity => &mut adjustments.clarity,
             Self::Dehaze => &mut adjustments.dehaze,
+            Self::Sharpness => &mut adjustments.sharpness.amount,
+            Self::SharpnessRadius => &mut adjustments.sharpness.radius,
+            Self::SharpnessProtection => &mut adjustments.sharpness.protection,
+            Self::Noise => &mut adjustments.noise,
+            Self::ColorNoise => &mut adjustments.color_noise,
             Self::Vignette => &mut adjustments.vignette.amount,
             Self::VignetteMidpoint => &mut adjustments.vignette.midpoint,
             Self::VignetteFeather => &mut adjustments.vignette.feather,
@@ -611,6 +630,12 @@ mod tests {
         let ends = [
             (Setting::Exposure, 9.0, 5.0),
             (Setting::EvenLight, -4.0, 0.0),
+            (Setting::Sharpness, -4.0, 0.0),
+            (Setting::SharpnessRadius, 0.0, 0.5),
+            (Setting::SharpnessRadius, f64::NAN, 1.0),
+            (Setting::SharpnessProtection, 400.0, 100.0),
+            (Setting::Noise, 400.0, 100.0),
+            (Setting::ColorNoise, -4.0, 0.0),
             (Setting::Tone(3, ColorPart::Hue), 400.0, 360.0),
             (Setting::Balance, f64::NAN, 0.0),
             (Setting::Blending, f64::NAN, 50.0),

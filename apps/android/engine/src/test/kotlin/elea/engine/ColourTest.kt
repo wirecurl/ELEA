@@ -23,6 +23,7 @@ class ColourTest {
         val plain =
             fields("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "evenLight") +
                 fields("temperature", "tint", "vibrance", "saturation", "texture", "clarity", "dehaze") +
+                fields("amount", "radius", "protection").map { "{\"sharpness\":$it}" } + fields("noise", "colorNoise") +
                 fields("amount", "midpoint", "feather", "roundness").map { "{\"vignette\":$it}" } +
                 fields("amount", "size", "roughness").map { "{\"grain\":$it}" }
         val parts = fields("hue", "saturation", "luminance")
@@ -42,11 +43,15 @@ class ColourTest {
     }
 
     @Test
-    fun `what comes last is no part of what is drawn before a photo is cropped`() {
+    fun `what comes before and last is no part of what changes light and colour`() {
         val brighter = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
         val finished = brighter.with(Setting.VIGNETTE, -20.0).with(Setting.GRAIN, 30.0).with(Setting.GRAIN_SIZE, 60.0)
-        assertEquals(brighter, finished.withoutFinish())
-        assertEquals(Colour.PLAIN, Colour.PLAIN.with(Setting.GRAIN, 30.0).withoutFinish())
+        assertEquals(brighter, finished.developing())
+        val refined = finished.with(Setting.SHARPNESS, 40.0).with(Setting.SHARPNESS_RADIUS, 2.0)
+        assertEquals(brighter, refined.with(Setting.NOISE, 20.0).with(Setting.COLOUR_NOISE, 5.0).developing())
+        for (setting in listOf(Setting.GRAIN, Setting.SHARPNESS_RADIUS, Setting.NOISE)) {
+            assertEquals(Colour.PLAIN, Colour.PLAIN.with(setting, 3.0).developing())
+        }
     }
 
     @Test

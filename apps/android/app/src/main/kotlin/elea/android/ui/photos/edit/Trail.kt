@@ -31,8 +31,8 @@ internal data class Step(
 
     val stage: Stage get() = Stage(EDITS.encodeToString(draft.edit), colour.text, masks, spots, isKnown = true)
 
-    /** What its light and colour are drawn by, without what comes last. */
-    val recipe: Recipe get() = Recipe(colour.withoutFinish(), masks.filterNot { it.isNeutral })
+    /** What its light and colour are drawn by, without what comes before and last. */
+    val recipe: Recipe get() = Recipe(colour.developing(), masks.filterNot { it.isNeutral })
 
     /** Whether the photo shows the same in both. The ratio and the like are no part of it yet. */
     fun isLike(other: Step): Boolean =
