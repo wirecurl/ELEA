@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.RetainObserver
 import androidx.compose.runtime.retain.retain
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -142,6 +143,8 @@ private fun ProgressDialog(
     content: @Composable () -> Unit,
 ) = AlertDialog(
     onDismissRequest = onCancel,
+    // With the screen off Android stops the app before long, and the server gives the copies up.
+    modifier = Modifier.keepScreenOn(),
     // A touch beside it is no reason to give up what took long.
     properties = DialogProperties(dismissOnClickOutside = false),
     title = { Text(title) },
