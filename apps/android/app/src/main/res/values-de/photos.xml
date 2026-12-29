@@ -139,7 +139,7 @@
     <string name="unsaved_off">Sicherung ist aus</string>
     <string name="unsaved_sending">Wird hochgeladen</string>
     <string name="unsaved_gone">Dein Server hatte das, aber es ist nicht in deiner Mediathek</string>
-    <string name="share_fetching">Originale werden vom Server geholt</string>
+    <string name="share_fetching">Dateien werden vom Server geholt</string>
     <string name="share_fetching_progress">%1$s von %2$s · %3$s von %4$s</string>
     <string name="share_failed">Nicht geteilt</string>
     <string name="share_failed_offline">Das Original liegt auf deinem Server, und der ist gerade nicht erreichbar.</string>

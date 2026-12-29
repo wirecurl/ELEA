@@ -29,7 +29,7 @@ internal sealed interface Handed {
         val file: PhoneFile,
     ) : Handed
 
-    /** An original of the server, saved for this. */
+    /** A file of the server, saved for this. */
     data class Saved(
         val file: File,
         val mimeType: String,
@@ -49,20 +49,32 @@ internal interface Originals {
         onBytes: (Long) -> Unit,
     ): Boolean
 
+    /**
+     * Saves only the part that shows of a trimmed video. While the server is still making that, it waits and says so to
+     * [onWaiting]. Null when the server no longer has it.
+     */
+    suspend fun savePart(
+        asset: Asset,
+        target: (mimeType: String) -> File,
+        onWaiting: () -> Unit,
+        onBytes: (Long) -> Unit,
+    ): SavedFile?
+
     /** Whether it is seen through an album of others alone. */
     suspend fun isInAlbum(key: Long): Boolean
 
-    /** Null when the album no longer shows it. */
+    /** Waits as [savePart] does. Null when the album no longer shows it. */
     suspend fun saveShared(
         key: Long,
         directory: File,
+        onWaiting: () -> Unit,
         onBytes: (Long) -> Unit,
     ): SavedFile?
 }
 
 internal fun originalsOf(library: Library) =
     object : Originals {
-        override suspend fun onPhone(key: Long) = library.phone.picture(key)
+        override suspend fun onPhone(key: Long) = library.phone.toHandOut(key)
 
         override suspend fun onServer(key: Long) = library.asset(key).first()
 
@@ -72,13 +84,21 @@ internal fun originalsOf(library: Library) =
             onBytes: (Long) -> Unit,
         ) = library.save(asset, target, onBytes)
 
+        override suspend fun savePart(
+            asset: Asset,
+            target: (mimeType: String) -> File,
+            onWaiting: () -> Unit,
+            onBytes: (Long) -> Unit,
+        ) = library.savePart(asset, target, onWaiting, onBytes)
+
         override suspend fun isInAlbum(key: Long) = library.sharedPicture(key).first() != null
 
         override suspend fun saveShared(
             key: Long,
             directory: File,
+            onWaiting: () -> Unit,
             onBytes: (Long) -> Unit,
-        ) = library.saveShared(key, directory, onWaiting = {}, onBytes)
+        ) = library.saveShared(key, directory, onWaiting, onBytes)
     }
 
 /** Gets the files of photos ready for another app: the phone's own at once, the others from the server first. */
@@ -90,11 +110,23 @@ internal class Sharing(
     private val directory: File,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    enum class Problem { TOO_MANY, OFFLINE, SERVER, STORAGE, GONE, NOT_DRAWN, NOT_ALLOWED }
+    enum class Problem {
+        TOO_MANY,
+        OFFLINE,
+        SERVER,
+        STORAGE,
+        GONE,
+        NOT_DRAWN,
+        NOT_ALLOWED,
+
+        /** The part of a trimmed video, of which the phone may well have the whole. */
+        PART_OFFLINE,
+        PART_NOT_MADE,
+    }
 
     sealed interface State {
         /**
-         * The originals come from the server: the one numbered [item] of [items], and how much of all is there, of
+         * The files come from the server: the one numbered [item] of [items], and how much of all is there, of
          * the [total] if it is known.
          */
         @Stable
@@ -103,6 +135,10 @@ internal class Sharing(
             val total: Long?,
         ) : State {
             var item by mutableIntStateOf(1)
+                internal set
+
+            /** Whether the server is still making this one. */
+            var isWaiting by mutableStateOf(false)
                 internal set
 
             /** Told by the thread that writes, which may do so once more after all was given up. */
@@ -125,6 +161,9 @@ internal class Sharing(
 
     private var job: Job? = null
     private var keys = emptyList<Long>()
+
+    /** Whether what it saves is the part of a trimmed video. */
+    private var isPart = false
 
     init {
         // Not only when something is shared again: the photo may be from an album that is no longer shared.
@@ -154,16 +193,22 @@ internal class Sharing(
     private suspend fun prepare(keys: List<Long>): State {
         val target = directory.resolve(UUID.randomUUID().toString())
         var ready = false
+        isPart = false
         try {
             deleteOld()
             val files = files(keys, target)
             ready = files.isNotEmpty()
             return if (ready) State.Ready(files) else State.Failed(Problem.GONE)
         } catch (_: ApiException.Unreachable) {
-            return State.Failed(Problem.OFFLINE)
+            return State.Failed(if (isPart) Problem.PART_OFFLINE else Problem.OFFLINE)
         } catch (e: ApiException) {
-            val isForbidden = e is ApiException.Refused && e.code == "downloads_not_allowed"
-            return State.Failed(if (isForbidden) Problem.NOT_ALLOWED else Problem.SERVER)
+            return State.Failed(
+                when ((e as? ApiException.Refused)?.code) {
+                    "downloads_not_allowed" -> Problem.NOT_ALLOWED
+                    "rendition_unavailable" -> if (isPart) Problem.PART_NOT_MADE else Problem.SERVER
+                    else -> Problem.SERVER
+                },
+            )
         } catch (_: NotDrawn) {
             return State.Failed(Problem.NOT_DRAWN)
         } catch (_: NoRoom) {
@@ -189,7 +234,9 @@ internal class Sharing(
         // The server's file still shows what an edit is to take away.
         if (assets.any { it.isRedrawn }) throw NotDrawn()
         val fetched = sources.filter { it !is Source.Phone }
-        val total = if (assets.size == fetched.size) assets.sumOf { it.shown.size } else null
+        // How large a part is nobody knows before it is there.
+        val isKnown = assets.size == fetched.size && assets.all { it.trim == null }
+        val total = if (isKnown) assets.sumOf { it.shown.size } else null
         val fetching = State.Fetching(fetched.size, total)
         if (fetched.isNotEmpty()) state = fetching
         var before = 0L
@@ -199,7 +246,12 @@ internal class Sharing(
             val directory = target.resolve("${item++}")
             fetching.item = item
             withContext(Dispatchers.IO) { directory.mkdirs() }
-            val saved = save(source, directory) { fetching.bytes = before + it } ?: return emptyList()
+            val saved =
+                save(source, directory, onWaiting = { fetching.isWaiting = true }) {
+                    fetching.isWaiting = false
+                    fetching.bytes = before + it
+                } ?: return emptyList()
+            fetching.isWaiting = false
             before = fetching.bytes
             saved
         }
@@ -208,6 +260,7 @@ internal class Sharing(
     private suspend fun save(
         source: Source,
         directory: File,
+        onWaiting: () -> Unit,
         onBytes: (Long) -> Unit,
     ): Handed? =
         when (source) {
@@ -217,13 +270,21 @@ internal class Sharing(
 
             is Source.Server -> {
                 val asset = source.asset
-                val file = directory.resolve(fileName(asset))
-                val type = asset.shown.mimeType ?: if (asset.isVideo) "video/*" else "image/*"
-                if (originals.save(asset, file, onBytes)) Handed.Saved(file, type) else null
+                isPart = asset.trim != null
+                if (isPart) {
+                    originals
+                        .savePart(asset, { directory.resolve(partName(asset, it)) }, onWaiting, onBytes)
+                        ?.let { Handed.Saved(it.file, it.mimeType ?: "video/*") }
+                } else {
+                    val file = directory.resolve(fileName(asset))
+                    val type = asset.shown.mimeType ?: if (asset.isVideo) "video/*" else "image/*"
+                    if (originals.save(asset, file, onBytes)) Handed.Saved(file, type) else null
+                }
             }
 
             is Source.Album -> {
-                originals.saveShared(source.key, directory, onBytes)?.let {
+                isPart = false
+                originals.saveShared(source.key, directory, onWaiting, onBytes)?.let {
                     Handed.Saved(it.file, it.mimeType ?: "*/*")
                 }
             }
@@ -271,6 +332,15 @@ internal fun fileName(asset: Asset): String {
             .trim('.', ' ')
             .takeLast(80)
     return name.ifEmpty { if (asset.isVideo) "video" else "photo" }
+}
+
+/** The name of the part of a trimmed video of this type, as the server names it in a download. */
+internal fun partName(
+    asset: Asset,
+    mimeType: String,
+): String {
+    val name = fileName(asset).let { it.substringBeforeLast('.', it) }
+    return "$name-trimmed.${if (mimeType == "video/quicktime") "mov" else "mp4"}"
 }
 
 /** The most precise type that all of [types] are of. */

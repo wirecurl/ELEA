@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_waiting">The trimmed video is being made</string>
+    <string name="share_waiting_text">Your server is still making it. It will be shared as soon as it is there.</string>
+    <string name="share_failed_part_offline">The trimmed video is on your server, which can’t be reached right now.</string>
+    <string name="share_failed_part_not_made">Your server could not make the trimmed video. Save the trim again, or show the whole video to share that.</string>
+</resources>

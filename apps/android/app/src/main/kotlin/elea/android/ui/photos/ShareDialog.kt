@@ -98,11 +98,11 @@ private fun Fetching(
         onDismissRequest = onCancel,
         // A touch beside it is no reason to begin a long download anew.
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(stringResource(R.string.share_fetching)) },
+        title = { Text(stringResource(if (state.isWaiting) R.string.share_waiting else R.string.share_fetching)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val total = state.total
-                if (total == null) {
+                if (total == null || state.isWaiting) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else {
                     LinearProgressIndicator(
@@ -110,6 +110,7 @@ private fun Fetching(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (state.isWaiting) return@Column Text(stringResource(R.string.share_waiting_text))
                 Text(
                     stringResource(
                         if (total == null) R.string.share_fetching_unknown else R.string.share_fetching_progress,
@@ -141,6 +142,8 @@ private fun Failed(
             Sharing.Problem.GONE -> stringResource(R.string.share_failed_gone)
             Sharing.Problem.NOT_DRAWN -> stringResource(R.string.share_failed_not_drawn)
             Sharing.Problem.NOT_ALLOWED -> stringResource(R.string.share_failed_downloads)
+            Sharing.Problem.PART_OFFLINE -> stringResource(R.string.share_failed_part_offline)
+            Sharing.Problem.PART_NOT_MADE -> stringResource(R.string.share_failed_part_not_made)
         }
     val mayHelp = problem !in setOf(Sharing.Problem.TOO_MANY, Sharing.Problem.GONE, Sharing.Problem.NOT_ALLOWED)
     AlertDialog(

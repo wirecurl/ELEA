@@ -36,23 +36,29 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ClippingMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import elea.core.VideoTrim
 import elea.media.Clip
 import elea.media.MediaStoreIndex
 import elea.store.Library
 import elea.store.VideoAnswer
 import elea.store.VideoCodec
+import elea.store.VideoExtent
 import elea.store.VideoFile
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import kotlin.time.Duration
 
 /**
  * Plays the video of one asset, or the motion of a photo. That begins only with [replay] and has no sound: a finger on a
- * photo must not end the music that plays. To be used from the main thread.
+ * photo must not end the music that plays. With [standsAt] it stands still there until it is told to play. To be used
+ * from the main thread.
  */
 @Stable
 @OptIn(UnstableApi::class)
@@ -61,6 +67,7 @@ internal class Playback(
     private val source: VideoSource,
     isMotion: Boolean = false,
     original: Boolean = false,
+    standsAt: Long? = null,
 ) : RetainObserver {
     enum class Phase { LOADING, PREPARING, READY, FAILED }
 
@@ -68,7 +75,7 @@ internal class Playback(
         private set
 
     /** Whether it plays, or will as soon as it can. */
-    var isPlaying by mutableStateOf(!isMotion)
+    var isPlaying by mutableStateOf(!isMotion && standsAt == null)
         private set
 
     /** Whether it stands still because the next part is not there yet. */
@@ -88,7 +95,7 @@ internal class Playback(
         private set
     var isMuted by mutableStateOf(false)
         private set
-    var position by mutableLongStateOf(0)
+    var position by mutableLongStateOf(standsAt ?: 0)
         private set
     var duration by mutableLongStateOf(0)
         private set
@@ -108,6 +115,9 @@ internal class Playback(
     private var playsOwn = false
     private var originalFails = false
 
+    /** What of the video shows; null until the source has told. */
+    private var extent: VideoExtent? = null
+
     /** What it plays of the server's. */
     private var video: VideoFile? = null
 
@@ -126,7 +136,7 @@ internal class Playback(
             .build()
 
     init {
-        player.playWhenReady = !isMotion
+        player.playWhenReady = isPlaying
         player.trackSelectionParameters =
             player.trackSelectionParameters
                 .buildUpon()
@@ -201,24 +211,37 @@ internal class Playback(
         tries += 1
     }
 
+    /** Goes on at the same picture whenever another part of the video shows, or a file of its own has that part. */
+    suspend fun followExtents() =
+        source.extents.collect { next ->
+            val before = extent
+            extent = next
+            // The phone's own copy stays the same.
+            if (before == null || before == next || (playsOwn && before.part == next.part)) return@collect
+            if (hasEnded) player.pause()
+            position = next.placeOf(now, before)
+            tries += 1
+        }
+
     /** Begins to play the phone's own copy or else the server's. */
     suspend fun load() {
         // Another version of the video begins below the last picture of the one before.
         if (!isVisible) phase = Phase.LOADING
         val own = if (ownFails) null else source.own()
         playsOwn = own != null
+        val extent = extent ?: source.extents.first().also { extent = it }
         val media =
             if (own != null) {
                 val source = own.clip?.let { clip -> ResolvingDataSource.Factory(files, clip::within) } ?: files
-                mediaSources(source).createMediaSource(
-                    MediaItem.fromUri(MediaStoreIndex.uriOf(own.media, own.kind)),
-                )
+                mediaSources(source)
+                    .createMediaSource(MediaItem.fromUri(MediaStoreIndex.uriOf(own.media, own.kind)))
+                    .clippedTo(extent.part)
             } else {
-                val served = source.served(codecs, playsOriginal)
+                val served = source.served(codecs, playsOriginal, extent)
                 video = served
                 served?.let {
                     val source = DataSource.Factory { ServedVideo(server.createDataSource(), it) { prepares() } }
-                    mediaSources(source).createMediaSource(MediaItem.fromUri(it.best.toString()))
+                    mediaSources(source).createMediaSource(MediaItem.fromUri(it.best.toString())).clippedTo(extent.left)
                 }
             }
         if (media == null) {
@@ -236,6 +259,9 @@ internal class Playback(
 
     private fun mediaSources(source: DataSource.Factory) =
         ProgressiveMediaSource.Factory(source).setLoadErrorHandlingPolicy(Tries)
+
+    /** The place it is at now, which [position] follows. */
+    val now: Long get() = if (player.mediaItemCount == 0) position else player.currentPosition
 
     /** Keeps [position] up to date for as long as it runs. */
     suspend fun follow() {
@@ -281,6 +307,13 @@ internal class Playback(
         player.volume = if (muted) 0f else 1f
     }
 
+    /** Stands still at [position]. */
+    fun standAt(position: Long) {
+        player.pause()
+        this.position = position
+        player.seekTo(position)
+    }
+
     /** Goes to [position] while a finger is still looking for the place. */
     fun scrubTo(position: Long) {
         player.isScrubbingModeEnabled = true
@@ -310,30 +343,50 @@ internal class Playback(
 
         /** What Android requires every phone to decode. */
         val EVERY_PHONE = setOf(VideoCodec.H264, VideoCodec.AAC)
-
-        fun phoneCodecs(): Set<VideoCodec> {
-            val decoded =
-                MediaCodecList(MediaCodecList.REGULAR_CODECS)
-                    .codecInfos
-                    .filterNot { it.isEncoder }
-                    .flatMap { it.supportedTypes.asList() }
-                    .map { it.lowercase() }
-                    .toSet()
-            return VideoCodec.entries.filterTo(mutableSetOf()) { MIME_TYPES[it] in decoded }
-        }
-
-        val MIME_TYPES =
-            mapOf(
-                VideoCodec.H264 to "video/avc",
-                VideoCodec.HEVC to "video/hevc",
-                VideoCodec.VP9 to "video/x-vnd.on2.vp9",
-                VideoCodec.AV1 to "video/av01",
-                VideoCodec.AAC to "audio/mp4a-latm",
-                VideoCodec.MP3 to "audio/mpeg",
-                VideoCodec.OPUS to "audio/opus",
-            )
     }
 }
+
+private val MIME_TYPES =
+    mapOf(
+        VideoCodec.H264 to "video/avc",
+        VideoCodec.HEVC to "video/hevc",
+        VideoCodec.VP9 to "video/x-vnd.on2.vp9",
+        VideoCodec.AV1 to "video/av01",
+        VideoCodec.AAC to "audio/mp4a-latm",
+        VideoCodec.MP3 to "audio/mpeg",
+        VideoCodec.OPUS to "audio/opus",
+    )
+
+/** What this phone decodes. */
+internal fun phoneCodecs(): Set<VideoCodec> {
+    val decoded =
+        MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            .codecInfos
+            .filterNot { it.isEncoder }
+            .flatMap { it.supportedTypes.asList() }
+            .map { it.lowercase() }
+            .toSet()
+    return VideoCodec.entries.filterTo(mutableSetOf()) { MIME_TYPES[it] in decoded }
+}
+
+/** Where in this extent the picture is that is at [position] of the one [before]; 0 when it does not show any more. */
+internal fun VideoExtent.placeOf(
+    position: Long,
+    before: VideoExtent,
+): Long = (position + before.startMs - startMs).takeIf { it in 0..(part?.lengthMs ?: Long.MAX_VALUE) } ?: 0
+
+/** Only the [part] of the video, which begins at 0 then; all of it for null. */
+@OptIn(UnstableApi::class)
+private fun MediaSource.clippedTo(part: VideoTrim?): MediaSource =
+    if (part == null) {
+        this
+    } else {
+        ClippingMediaSource
+            .Builder(this)
+            .setStartPositionMs(part.startMs)
+            .setEndPositionMs(part.endMs)
+            .build()
+    }
 
 /** A refusal stays one; only a broken connection is worth another try. */
 @OptIn(UnstableApi::class)
@@ -428,10 +481,12 @@ internal fun rememberPlayback(
     source: VideoSource,
     isMotion: Boolean = false,
     original: Boolean = false,
+    standsAt: Long? = null,
 ): Playback {
     val context = LocalContext.current.applicationContext
     val activity = LocalActivity.current
-    val playback = retain(source) { Playback(context, source, isMotion, original) }
+    val playback = retain(source) { Playback(context, source, isMotion, original, standsAt) }
+    LaunchedEffect(playback) { playback.followExtents() }
     LaunchedEffect(playback, playback.tries) { playback.load() }
     if (!isMotion) LaunchedEffect(playback) { playback.follow() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) playback.pause() }

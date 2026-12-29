@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_waiting">Das gekürzte Video wird erstellt</string>
+    <string name="share_waiting_text">Dein Server erstellt es noch. Es wird geteilt, sobald es da ist.</string>
+    <string name="share_failed_part_offline">Das gekürzte Video liegt auf deinem Server, und der ist gerade nicht erreichbar.</string>
+    <string name="share_failed_part_not_made">Dein Server konnte das gekürzte Video nicht erstellen. Speichere die Kürzung erneut, oder zeig wieder das ganze Video, um das zu teilen.</string>
+</resources>

@@ -1,9 +1,12 @@
 package elea.android.ui.photos
 
 import elea.core.ApiException
+import elea.core.VideoTrim
 import elea.media.MediaKey
 import elea.media.MediaKind
 import elea.store.Asset
+import elea.store.AssetTrim
+import elea.store.EditState
 import elea.store.NoRoom
 import elea.store.PhoneFile
 import elea.store.Resource
@@ -35,6 +38,11 @@ class SharingTest {
     /** What albums of others show, and what saves it. */
     private val shared = mutableMapOf<Long, (File) -> SavedFile?>()
 
+    /** Saves the part of a trimmed video, and says that it waits. */
+    private var savePart: suspend ((String) -> File, () -> Unit) -> SavedFile? = { target, _ ->
+        SavedFile(target("video/mp4").apply { writeText("part") }, "video/mp4")
+    }
+
     private var save: suspend (Asset, File, (Long) -> Unit) -> Boolean = { asset, target, onBytes ->
         target.writeText("original ${asset.key}")
         onBytes(asset.shown.size)
@@ -52,11 +60,19 @@ class SharingTest {
                 onBytes: (Long) -> Unit,
             ) = this@SharingTest.save(asset, target, onBytes)
 
+            override suspend fun savePart(
+                asset: Asset,
+                target: (mimeType: String) -> File,
+                onWaiting: () -> Unit,
+                onBytes: (Long) -> Unit,
+            ) = this@SharingTest.savePart(target, onWaiting).also { onBytes(30) }
+
             override suspend fun isInAlbum(key: Long) = key in shared
 
             override suspend fun saveShared(
                 key: Long,
                 directory: File,
+                onWaiting: () -> Unit,
                 onBytes: (Long) -> Unit,
             ) = shared.getValue(key)(directory).also { onBytes(70) }
         }
@@ -287,6 +303,90 @@ class SharingTest {
             sharing.retry()
             assertEquals(Sharing.Problem.GONE, sharing.reach<Sharing.State.Failed>().problem)
         }
+
+    private fun trimmed(key: Long) =
+        asset(key, "MVI_1.MOV", isVideo = true)
+            .copy(trim = AssetTrim(VideoTrim(1_000, 5_000), EditState.PENDING, 0), wholeMs = 10_000)
+
+    @Test
+    fun `of a trimmed video only the part goes out, once the server has made it`() =
+        test { sharing ->
+            server[1] = trimmed(1)
+            server[2] = asset(2, "b.jpg")
+            val made = CompletableDeferred<Unit>()
+            val saves = savePart
+            savePart = { target, onWaiting ->
+                onWaiting()
+                made.await()
+                saves(target, onWaiting)
+            }
+            save = { asset, target, _ ->
+                assertEquals("never the whole", 2, asset.key)
+                target.writeText("photo")
+                true
+            }
+            sharing.start(listOf(1, 2))
+            val state = sharing.reach<Sharing.State.Fetching>()
+            while (!state.isWaiting) yield()
+            assertNull("how large it gets nobody knows", state.total)
+            made.complete(Unit)
+
+            val (part, photo) = sharing.reach<Sharing.State.Ready>().files.map { it as Handed.Saved }
+            assertEquals(
+                Triple("part", "MVI_1-trimmed.mp4", "video/mp4"),
+                part.run { Triple(file.readText(), file.name, mimeType) },
+            )
+            assertEquals("photo", photo.file.readText())
+            assertFalse(state.isWaiting)
+        }
+
+    @Test
+    fun `says why the part of a video cannot be had, and nobody has to wait for it`() =
+        test { sharing ->
+            server[1] = trimmed(1)
+            val failures =
+                mapOf(
+                    ApiException.Unreachable(IOException()) to Sharing.Problem.PART_OFFLINE,
+                    refused("rendition_unavailable") to Sharing.Problem.PART_NOT_MADE,
+                    refused("not_trimmed") to Sharing.Problem.SERVER,
+                    NoRoom(IOException()) to Sharing.Problem.STORAGE,
+                )
+            for ((failure, problem) in failures) {
+                savePart = { _, _ -> throw failure }
+                sharing.start(listOf(1))
+                assertEquals(problem, sharing.reach<Sharing.State.Failed>().problem)
+            }
+            savePart = { _, _ -> null }
+            sharing.start(listOf(1))
+            assertEquals(Sharing.Problem.GONE, sharing.reach<Sharing.State.Failed>().problem)
+
+            savePart = { _, onWaiting ->
+                onWaiting()
+                CompletableDeferred<SavedFile>().await()
+            }
+            sharing.start(listOf(1))
+            while (!sharing.reach<Sharing.State.Fetching>().isWaiting) yield()
+            sharing.dismiss()
+            assertNull(sharing.state)
+
+            server[1] = asset(1, "a.jpg")
+            save = { _, _, _ -> throw ApiException.Unreachable(IOException()) }
+            sharing.start(listOf(1))
+            assertEquals(
+                "no longer about a part",
+                Sharing.Problem.OFFLINE,
+                sharing.reach<Sharing.State.Failed>().problem,
+            )
+        }
+
+    private fun refused(code: String) = ApiException.Refused(404, code, emptyList(), null, "no")
+
+    @Test
+    fun `names the part after the video`() {
+        assertEquals("MVI_1-trimmed.mov", partName(trimmed(1), "video/quicktime"))
+        assertEquals("a.b-trimmed.mp4", partName(asset(1, "a.b.avi", isVideo = true), "video/mp4"))
+        assertEquals("video-trimmed.mp4", partName(asset(1, null, isVideo = true), "video/mp4"))
+    }
 
     @Test
     fun `lets go of files after a day`() =

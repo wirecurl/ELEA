@@ -25,6 +25,7 @@ import elea.store.HiddenArea
 import elea.store.HiddenPhoto
 import elea.store.PhoneFile
 import elea.store.VideoCodec
+import elea.store.VideoExtent
 import elea.store.VideoFile
 import elea.store.timeline
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import okhttp3.Call
@@ -197,11 +200,15 @@ internal data class HiddenVideo(
 ) : VideoSource {
     override val calls: Call.Factory get() = area.calls
 
+    // The server gives no more than the part that shows.
+    override val extents: Flow<VideoExtent> get() = flowOf(VideoExtent())
+
     override suspend fun own(): PhoneFile? = null
 
     override suspend fun served(
         codecs: Set<VideoCodec>,
         original: Boolean,
+        extent: VideoExtent,
     ) = area.video(id, codecs, original)
 
     override suspend fun standsInForOriginal(video: VideoFile) = false
