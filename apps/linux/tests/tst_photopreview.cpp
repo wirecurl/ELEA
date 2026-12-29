@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
 
@@ -49,7 +50,29 @@ struct Masked
     bool inverted = false;
     qreal low = 0;
     qreal high = 100;
+    // Where the colour lies that it is left in, and how different others may be.
+    std::optional<QPointF> tint = std::nullopt;
+    qreal tolerance = 0;
 };
+
+// Every hue from dark to bright, beside a dark area with something in it and one without.
+rust::Box<elea::bridge::Darkroom> room(bool isWide = false)
+{
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(kWidth) * kHeight * 4);
+    for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+            QColor color = QColor::fromHsv(x * 359 / kWidth, y % 256, 20 + (x * 7 + y * 3) % 236);
+            if (y > 120)
+                color = x < kWidth / 2 ? QColor(12, 14, 18) : QColor(8 + x % 24, 10 + y % 16, 12);
+            pixels.push_back(std::uint8_t(color.red()));
+            pixels.push_back(std::uint8_t(color.green()));
+            pixels.push_back(std::uint8_t(color.blue()));
+            pixels.push_back(255);
+        }
+    }
+    return elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels), isWide);
+}
 
 void add(elea::bridge::Editor &settings, const Masked &masked)
 {
@@ -70,25 +93,11 @@ void add(elea::bridge::Editor &settings, const Masked &masked)
     if (masked.inverted)
         settings.invert_mask(index);
     settings.set_mask_range(index, masked.low, masked.high);
-}
-
-// Every hue from dark to bright, beside a dark area with something in it and one without.
-rust::Box<elea::bridge::Darkroom> room(bool isWide = false)
-{
-    rust::Vec<std::uint8_t> pixels;
-    pixels.reserve(size_t(kWidth) * kHeight * 4);
-    for (int y = 0; y < kHeight; ++y) {
-        for (int x = 0; x < kWidth; ++x) {
-            QColor color = QColor::fromHsv(x * 359 / kWidth, y % 256, 20 + (x * 7 + y * 3) % 236);
-            if (y > 120)
-                color = x < kWidth / 2 ? QColor(12, 14, 18) : QColor(8 + x % 24, 10 + y % 16, 12);
-            pixels.push_back(std::uint8_t(color.red()));
-            pixels.push_back(std::uint8_t(color.green()));
-            pixels.push_back(std::uint8_t(color.blue()));
-            pixels.push_back(255);
-        }
+    if (masked.tint) {
+        const auto pick = settings.pick_mask_colour(*room(), index, masked.tint->x(), masked.tint->y());
+        QCOMPARE(pick, elea::bridge::Pick::Done);
+        settings.set_mask_tolerance(index, masked.tolerance);
     }
-    return elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels), isWide);
 }
 
 // Something else in every pixel.
@@ -200,6 +209,17 @@ private slots:
             << QList<Masked>{{MaskKind::Circle, {{LightSetting::Exposure, 0, 1.5}}, false, 0, 40},
                              {MaskKind::Gradient, {{LightSetting::Texture, 0, 90}, {LightSetting::Saturation, 0, -60}},
                               true, 60, 100}};
+        QTest::newRow("a colour")
+            << QList<Amount>{}
+            << QList<Masked>{{MaskKind::Brush, {{LightSetting::Saturation, 0, -80}}, true, 0, 100, QPointF(250, 60), 60}};
+        QTest::newRow("colours, brightness and none, on both planes")
+            << QList<Amount>{{LightSetting::Clarity, 0, 40}}
+            << QList<Masked>{{MaskKind::Circle, {{LightSetting::Exposure, 0, 1}}, true, 0, 100, QPointF(40, 90), 30},
+                             {MaskKind::Gradient, {{LightSetting::Tint, 0, 40}}},
+                             {MaskKind::Gradient, {{LightSetting::Exposure, 0, -1}}, false, 30, 80, QPointF(160, 60), 100},
+                             {MaskKind::Circle, {{LightSetting::Contrast, 0, -40}}, false, 30, 60},
+                             {MaskKind::Circle, {{LightSetting::Whites, 0, -50}}, true},
+                             {MaskKind::Brush, {{LightSetting::Temperature, 0, 90}}, true, 0, 100, QPointF(280, 100), 80}};
         QTest::newRow("as many as there may be")
             << QList<Amount>{{LightSetting::Exposure, 0, 0.4}}
             << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, -2}}},

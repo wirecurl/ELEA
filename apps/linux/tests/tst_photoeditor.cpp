@@ -1516,13 +1516,13 @@ private slots:
         const auto picks = [this] { return m_view->property("picking").toBool(); };
         // In parts of the photo.
         const auto pick = [this](qreal x, qreal y) {
-            const QQuickItem *layer = part("whitePhoto");
+            const QQuickItem *layer = part("pickedPhoto");
             const QPointF at(x * layer->width(), y * layer->height());
             QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, layer->mapToScene(at).toPoint());
         };
         show(lamplit());
         open(Part::Colour);
-        QVERIFY(!part("whitePhoto")->isVisible() && note().isEmpty());
+        QVERIFY(!part("pickedPhoto")->isVisible() && note().isEmpty());
         click("pickWhite");
         QVERIFY(picks());
         QCOMPARE(note(), u"Click something that should be grey."_s);
@@ -1537,7 +1537,7 @@ private slots:
         const double temperature = value(LightSetting::Temperature);
         const double tint = value(LightSetting::Tint);
         QVERIFY2(temperature < -20, qPrintable(QString::number(temperature)));
-        QVERIFY(!picks() && note().isEmpty() && !part("whitePhoto")->isVisible());
+        QVERIFY(!picks() && note().isEmpty() && !part("pickedPhoto")->isVisible());
         editor()->undo();
         QVERIFY(editor()->isPlain() && !editor()->canUndo());
 
@@ -1560,7 +1560,7 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_W);
         QVERIFY(picks());
         QCOMPARE(m_view->property("part").toInt(), int(Part::Colour));
-        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(part("whitePhoto")));
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(part("pickedPhoto")));
         const auto note = [this] { return part("originalNote")->property("text").toString(); };
         QVERIFY(picks() && note() != u"Click something that should be grey."_s);
         QTest::keyClick(m_window.get(), Qt::Key_W);
@@ -1576,6 +1576,64 @@ private slots:
         QVERIFY(!picks() && m_view->property("historyShown").toBool());
         QTest::keyClick(m_window.get(), Qt::Key_Escape);
         QCOMPARE(closed.count(), 1);
+    }
+
+    void aMaskIsLeftInAColourOfThePhoto()
+    {
+        const auto note = [this] { return part("originalNote")->property("text").toString(); };
+        const auto picks = [this] { return m_view->property("tinting").toBool(); };
+        const auto pickAt = [this](qreal x) {
+            const QQuickItem *layer = part("pickedPhoto");
+            const QPointF at(x * layer->width(), layer->height() / 2);
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, layer->mapToScene(at).toPoint());
+        };
+        show(lamplit());
+        openMasks();
+        const auto *masks = tool();
+        pick("addMask", "addMaskMenu", "addCircle");
+        QVERIFY2(!part("pickTint")->isVisible(), "an older server refuses it");
+        QVERIFY(m_view->setProperty("maskColours", true));
+        settleLayout();
+        QVERIFY(!part("tintControls")->isVisible());
+        tool()->setShowsArea(false);
+        click("pickTint");
+        QVERIFY(picks() && !part("maskFrame")->isVisible() && !part("maskArea")->isVisible());
+        QCOMPARE(note(), u"Click the colour in the photo that the mask is to be left in."_s);
+        pickAt(0.875);
+        QCOMPARE(note(), u"Too dark there to tell its colour. Try somewhere brighter."_s);
+        QVERIFY(picks() && !masks->hasColour());
+
+        pickAt(0.375);
+        QVERIFY(!picks() && note().isEmpty() && masks->hasColour());
+        QVERIFY(part("maskFrame")->isVisible() && part("tintControls")->isVisible() && masks->showsArea());
+        const QColor colour = masks->colour();
+        QVERIFY2(colour.saturation() > 100, qPrintable(colour.name()));
+        QCOMPARE(masks->tolerance(), masks->usualTolerance());
+
+        // As one step, also with keys.
+        auto *slider = find(part("tolerance"), u"slider"_s);
+        slider->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(masks->tolerance(), masks->usualTolerance() + 10);
+        QVERIFY(!masks->isReshaping());
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(masks->tolerance(), masks->usualTolerance());
+        settleLayout();
+        click("clearTint");
+        QVERIFY(!masks->hasColour() && !part("tintControls")->isVisible());
+        editor()->undo();
+        QCOMPARE(masks->colour(), colour);
+
+        // Beyond the mask that it was for, nothing is picked any more.
+        click("pickTint");
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QVERIFY(!picks());
+        click("pickTint");
+        pick("addMask", "addMaskMenu", "addGradient");
+        QVERIFY(!picks() && !masks->hasColour());
+        click("pickTint");
+        open(Part::Light);
+        QVERIFY(!picks());
     }
 
     void aDragOverThePhotoChangesTheColourItBeginsOn()

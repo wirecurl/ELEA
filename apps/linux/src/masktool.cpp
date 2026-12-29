@@ -229,6 +229,36 @@ qreal MaskTool::high() const
     return has() ? m_masks[size_t(chosen())].high : 100;
 }
 
+bool MaskTool::hasColour() const
+{
+    return has() && m_masks[size_t(chosen())].has_colour;
+}
+
+QColor MaskTool::colour() const
+{
+    if (!hasColour())
+        return {};
+    const auto &[red, green, blue] = m_masks[size_t(chosen())].colour;
+    return {red, green, blue};
+}
+
+qreal MaskTool::tolerance() const
+{
+    return hasColour() ? m_masks[size_t(chosen())].tolerance : usualTolerance();
+}
+
+void MaskTool::setTolerance(qreal tolerance)
+{
+    if (hasColour())
+        m_editor->change(
+            [&](elea::bridge::Editor &editor) { editor.set_mask_tolerance(std::uint32_t(chosen()), tolerance); });
+}
+
+qreal MaskTool::usualTolerance()
+{
+    return elea::bridge::new_tolerance();
+}
+
 qreal MaskTool::angle() const
 {
     return has() ? m_masks[size_t(chosen())].angle : 0;
@@ -396,6 +426,23 @@ void MaskTool::setRange(qreal low, qreal high)
     if (has())
         m_editor->change(
             [&](elea::bridge::Editor &editor) { editor.set_mask_range(std::uint32_t(chosen()), low, high); });
+}
+
+PhotoEditor::Picked MaskTool::pickColour(QPointF at)
+{
+    const auto room = has() ? m_editor->darkroom()->room() : nullptr;
+    if (!room)
+        return PhotoEditor::Picked::Beside;
+    const auto pick = m_editor->change([&](elea::bridge::Editor &editor) {
+        return editor.pick_mask_colour(**room, std::uint32_t(chosen()), at.x(), at.y());
+    });
+    return PhotoEditor::toPicked(pick);
+}
+
+void MaskTool::clearColour()
+{
+    if (has())
+        m_editor->change([this](elea::bridge::Editor &editor) { editor.clear_mask_colour(std::uint32_t(chosen())); });
 }
 
 MaskTool::Grip MaskTool::lineAt(QPointF at, qreal reach) const

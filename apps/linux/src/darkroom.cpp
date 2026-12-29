@@ -205,6 +205,7 @@ void Darkroom::develop(bool fine)
                 photo->fine = known->fine;
                 photo->haze = known->haze;
                 photo->brightness = known->brightness;
+                photo->tints = known->tints;
             }
             if (photo->evenLight > 0 && photo->lightMap.isNull())
                 photo->lightMap = toImage((*shown)->light_map());
@@ -217,6 +218,8 @@ void Darkroom::develop(bool fine)
             }
             if (development->needs_brightness() && photo->brightness.isNull())
                 photo->brightness = toImage((*shown)->brightness_map());
+            if (development->needs_tints() && photo->tints.isNull())
+                photo->tints = toImage((*shown)->tint_map());
             // Of a slider only the numbers change.
             if (known && !known->coverage.isNull() && development->covers_as(**known->development)) {
                 photo->coverage = known->coverage;
@@ -227,6 +230,8 @@ void Darkroom::develop(bool fine)
             }
             const rust::Vec<float> ranges = development->mask_ranges();
             photo->maskRanges.assign(ranges.begin(), ranges.end());
+            const rust::Vec<float> tints = development->mask_tints();
+            photo->maskTints.assign(tints.begin(), tints.end());
             const rust::Vec<float> amounts = development->mask_amounts();
             photo->maskAmounts.assign(amounts.begin(), amounts.end());
         }

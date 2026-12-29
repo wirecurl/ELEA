@@ -20,14 +20,16 @@ using namespace Qt::StringLiterals;
 namespace {
 
 // In the order of their bindings in develop.frag, which begin with 1.
-enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, PictureCount };
+enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints, PictureCount };
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
-constexpr int kUniformSize = 320;
+constexpr int kUniformSize = 512;
 // As many masks as the shader has room for: a channel of a texel for each.
 constexpr size_t kChannels = 4;
 constexpr size_t kMostMasks = 8;
+// What takes a colour to where those of a range are.
+constexpr size_t kTintNumbers = 6;
 
 const QImage &nothing()
 {
@@ -67,6 +69,8 @@ public:
     std::array<float, kMostMasks> high{};
     // Four for each.
     std::array<float, kMostMasks * 4> more{};
+    // For every four masks the first number of each, then the second.
+    std::array<float, kMostMasks * kTintNumbers> tinted{};
 };
 
 class DevelopShader final : public QSGMaterialShader
@@ -91,7 +95,7 @@ public:
                                  texture, clarity, dehaze, material->planes, red, green, blue, lost,
                                  redLight, greenLight, blueLight, material->isWide ? 1.0f : 0.0f};
         static_assert(kMatrixSize + sizeof(numbers) + sizeof(material->low) + sizeof(material->high)
-                          + sizeof(material->more)
+                          + sizeof(material->more) + sizeof(material->tinted)
                       == kUniformSize);
         buffer += kMatrixSize;
         const auto write = [&buffer](const auto &values) {
@@ -102,6 +106,7 @@ public:
         write(material->low);
         write(material->high);
         write(material->more);
+        write(material->tinted);
         return true;
     }
 
@@ -188,6 +193,7 @@ private:
             bring(Areas, photo.areas.isNull() ? nothing() : photo.areas);
             bring(Fine, photo.fine.isNull() ? nothing() : photo.fine);
             bring(Brightness, photo.brightness.isNull() ? nothing() : photo.brightness);
+            bring(Tints, photo.tints.isNull() ? nothing() : photo.tints);
             bring(Coverage, photo.coverage.isNull() ? nothing() : photo.coverage);
             material->tableSize = float(photo.tableSize);
             material->evenLight = photo.evenLight;
@@ -201,6 +207,9 @@ private:
             for (size_t mask = 0; mask < masks; ++mask) {
                 material->low[mask] = photo.maskRanges[2 * mask];
                 material->high[mask] = photo.maskRanges[2 * mask + 1];
+                const size_t first = mask / kChannels * kChannels * kTintNumbers + mask % kChannels;
+                for (size_t number = 0; number < kTintNumbers; ++number)
+                    material->tinted[first + kChannels * number] = photo.maskTints[kTintNumbers * mask + number];
             }
             std::copy_n(photo.maskAmounts.begin(), std::min(photo.maskAmounts.size(), material->more.size()),
                         material->more.begin());

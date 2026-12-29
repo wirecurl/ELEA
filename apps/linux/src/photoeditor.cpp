@@ -358,22 +358,26 @@ PhotoEditor::Levelling PhotoEditor::level(bool tilts)
     }
 }
 
-PhotoEditor::White PhotoEditor::pickWhite(QPointF at)
+PhotoEditor::Picked PhotoEditor::pickWhite(QPointF at)
 {
     const auto room = m_darkroom.room();
-    if (!room)
-        return White::Beside;
-    switch (change([&](elea::bridge::Editor &editor) { return editor.pick_white(**room, at.x(), at.y()); })) {
-    case elea::bridge::WhitePick::Done:
-        return White::Done;
-    case elea::bridge::WhitePick::TooBright:
-        return White::TooBright;
-    case elea::bridge::WhitePick::TooDark:
-        return White::TooDark;
-    case elea::bridge::WhitePick::TooColourful:
-        return White::TooColourful;
+    return room ? toPicked(change([&](elea::bridge::Editor &editor) { return editor.pick_white(**room, at.x(), at.y()); }))
+                : Picked::Beside;
+}
+
+PhotoEditor::Picked PhotoEditor::toPicked(elea::bridge::Pick pick)
+{
+    switch (pick) {
+    case elea::bridge::Pick::Done:
+        return Picked::Done;
+    case elea::bridge::Pick::TooBright:
+        return Picked::TooBright;
+    case elea::bridge::Pick::TooDark:
+        return Picked::TooDark;
+    case elea::bridge::Pick::TooColourful:
+        return Picked::TooColourful;
     default:
-        return White::Beside;
+        return Picked::Beside;
     }
 }
 

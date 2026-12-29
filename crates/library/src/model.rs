@@ -2,8 +2,8 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess, MASKS_SINCE,
-    PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TimelineScope,
+    Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess, MASK_COLORS_SINCE,
+    MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TimelineScope,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -925,6 +925,12 @@ impl Account {
     #[must_use]
     pub fn draws_masks(&self) -> bool {
         self.editing >= MASKS_SINCE
+    }
+
+    /// The same for the colour ranges of masks.
+    #[must_use]
+    pub fn draws_mask_colours(&self) -> bool {
+        self.editing >= MASK_COLORS_SINCE
     }
 
     /// The same for spots.

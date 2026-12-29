@@ -11,7 +11,7 @@ use elea_library::{
 };
 
 use criteria::{criteria_are_set, new_criteria};
-use masks::{MaskArea, Stroke, brush_radius, most_masks, number};
+use masks::{MaskArea, Stroke, brush_radius, most_masks, new_tolerance, number};
 use spots::{SpotAnswer, SpotSearch, SpotTool, most_spots, new_spot_tool};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
 
@@ -85,6 +85,8 @@ mod ffi {
         editing: u32,
         draws_perspective: bool,
         draws_masks: bool,
+        /// Whether it draws the colour ranges of masks.
+        draws_mask_colours: bool,
         draws_spots: bool,
         /// It searches by stars and keywords, and takes no stars and all of several keywords as criteria.
         filters_labels: bool,
@@ -815,8 +817,8 @@ mod ffi {
         Unclear,
     }
 
-    /// What came of making something in a photo grey.
-    enum WhitePick {
+    /// What came of picking something in a photo.
+    enum Pick {
         Done,
         TooBright,
         TooDark,
@@ -905,6 +907,11 @@ mod ffi {
         /// How bright the photo is where the mask is, from 0 to 100, which is all of it.
         low: f64,
         high: f64,
+        /// Whether it is only where the photo has a colour.
+        has_colour: bool,
+        /// What that looks like, red, green and blue, and how different others may be, from 0 to 100.
+        colour: [u8; 3],
+        tolerance: f64,
         /// How far its circle is turned, clockwise in degrees.
         angle: f64,
     }
@@ -2013,7 +2020,7 @@ mod ffi {
         fn set_amount(self: &mut Editor, setting: LightSetting, index: u8, value: f64);
         /// Sets the temperature and the tint so that what lies at a point of the frame becomes grey, whose picture is in
         /// `room`.
-        fn pick_white(self: &mut Editor, room: &Darkroom, x: f64, y: f64) -> WhitePick;
+        fn pick_white(self: &mut Editor, room: &Darkroom, x: f64, y: f64) -> Pick;
         /// Takes hold of a part of the colour ranges, one of the three settings of them, that change what lies at a point
         /// of the frame, whose picture is in `room`.
         fn aim(self: &mut Editor, room: &Darkroom, x: f64, y: f64, part: LightSetting) -> AimedRanges;
@@ -2052,6 +2059,13 @@ mod ffi {
         fn mask_amount(self: &Editor, index: u32, setting: LightSetting) -> f64;
         fn set_mask_amount(self: &mut Editor, index: u32, setting: LightSetting, value: f64);
         fn set_mask_range(self: &mut Editor, index: u32, low: f64, high: f64);
+        /// Leaves the mask only where the photo has the colour of what lies at a point of the frame, whose picture is in
+        /// `room`.
+        fn pick_mask_colour(self: &mut Editor, room: &Darkroom, index: u32, x: f64, y: f64) -> Pick;
+        /// How different other colours may be from one that was just picked.
+        fn new_tolerance() -> f64;
+        fn set_mask_tolerance(self: &mut Editor, index: u32, tolerance: f64);
+        fn clear_mask_colour(self: &mut Editor, index: u32);
         /// The lines of a gradient are `reach` pixels of the photo long to either side.
         fn mask_outline(self: &Editor, index: u32, reach: f64) -> MaskOutline;
         /// The point on the edge of its circle on the way from the middle to a point of the frame.
@@ -2178,6 +2192,10 @@ mod ffi {
         fn mask_ranges(self: &Development) -> Vec<f32>;
         /// Whether one of them has such ends.
         fn needs_brightness(self: &Development) -> bool;
+        /// For each of them two rows of three numbers, which take the tint of the photo and 1 to where the colours it is left in
+        /// are within 1 of the middle; it fades up to 2. All of them are 0 without such a range.
+        fn mask_tints(self: &Development) -> Vec<f32>;
+        fn needs_tints(self: &Development) -> bool;
         /// Whether these masks lie where those of another development of the photo do.
         fn covers_as(self: &Development, other: &Development) -> bool;
         /// How much of them is where: four in the channels of a picture, and the next four below it.
@@ -2210,6 +2228,9 @@ mod ffi {
         fn detail_map(self: &Darkroom) -> DetailMap;
         /// The same for how bright it is: that is the root of the light of a pixel times the first number plus the second.
         fn brightness_map(self: &Darkroom) -> Texels;
+        /// The same for its colours: what the roots of the light of a pixel are multiplied with and what is added, for how red
+        /// it is, and as many rows again for how yellow.
+        fn tint_map(self: &Darkroom) -> Texels;
         /// Finds out what the one of its detail tells, which takes a while, before it is needed.
         fn survey_detail(self: &Darkroom);
         /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
@@ -3838,14 +3859,8 @@ impl Editor {
         }
     }
 
-    fn pick_white(&mut self, room: &Darkroom, x: f64, y: f64) -> ffi::WhitePick {
-        match self.0.pick_white(&room.0, [x, y]) {
-            Some(Ok(())) => ffi::WhitePick::Done,
-            Some(Err(elea_library::Unpicked::TooBright)) => ffi::WhitePick::TooBright,
-            Some(Err(elea_library::Unpicked::TooDark)) => ffi::WhitePick::TooDark,
-            Some(Err(elea_library::Unpicked::TooColourful)) => ffi::WhitePick::TooColourful,
-            None => ffi::WhitePick::Beside,
-        }
+    fn pick_white(&mut self, room: &Darkroom, x: f64, y: f64) -> ffi::Pick {
+        picked(self.0.pick_white(&room.0, [x, y]))
     }
 
     fn aim(&mut self, room: &Darkroom, x: f64, y: f64, part: ffi::LightSetting) -> ffi::AimedRanges {
@@ -4043,6 +4058,16 @@ const fn opaque([red, green, blue]: [f32; 3]) -> [f32; 4] {
     [red, green, blue, 1.0]
 }
 
+fn picked(found: Option<Result<(), elea_library::Unpicked>>) -> ffi::Pick {
+    match found {
+        Some(Ok(())) => ffi::Pick::Done,
+        Some(Err(elea_library::Unpicked::TooBright)) => ffi::Pick::TooBright,
+        Some(Err(elea_library::Unpicked::TooDark)) => ffi::Pick::TooDark,
+        Some(Err(elea_library::Unpicked::TooColourful)) => ffi::Pick::TooColourful,
+        None => ffi::Pick::Beside,
+    }
+}
+
 #[expect(clippy::cast_possible_truncation, reason = "sides of tables and maps, all small")]
 fn texels(width: usize, texels: impl Iterator<Item = [f32; 4]>) -> ffi::Texels {
     let mut values: Vec<f32> = texels.flatten().collect();
@@ -4097,6 +4122,11 @@ impl Darkroom {
     fn brightness_map(&self) -> ffi::Texels {
         let map = self.0.brightness();
         texels(map.size().0, map.cells().iter().map(|[slope, offset]| [*slope, *offset, 0.0, 1.0]))
+    }
+
+    fn tint_map(&self) -> ffi::Texels {
+        let map = self.0.tints();
+        texels(map.size().0, map.texels())
     }
 
     fn survey_detail(&self) {
@@ -4453,6 +4483,10 @@ impl Development {
     fn needs_brightness(&self) -> bool {
         self.0.needs().brightness
     }
+
+    fn needs_tints(&self) -> bool {
+        self.0.needs().tints
+    }
 }
 
 impl From<ffi::CropRatio> for elea_library::Ratio {
@@ -4669,6 +4703,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             signed_in: true,
             draws_perspective: account.draws_perspective(),
             draws_masks: account.draws_masks(),
+            draws_mask_colours: account.draws_mask_colours(),
             draws_spots: account.draws_spots(),
             filters_labels: account.filters_labels(),
             kind: match account.kind {
@@ -4698,6 +4733,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             editing: 0,
             draws_perspective: false,
             draws_masks: false,
+            draws_mask_colours: false,
             draws_spots: false,
             filters_labels: false,
             expired: false,

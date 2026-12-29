@@ -76,8 +76,8 @@ public:
     Q_ENUM(Levelling)
 
     // What came of making something in a photo grey: it is, or why nothing there can be; Beside where there is no photo.
-    enum class White { Done, TooBright, TooDark, TooColourful, Beside };
-    Q_ENUM(White)
+    enum class Picked { Done, TooBright, TooDark, TooColourful, Beside };
+    Q_ENUM(Picked)
 
     // What of a colour range there is to change.
     enum class ColourPart { Hue, Saturation, Luminance };
@@ -135,7 +135,7 @@ public:
     // The end of a drag or of a key press; what follows soon still belongs to the same step.
     Q_INVOKABLE void settle();
     // Sets the temperature and the tint in one step so that what lies at a point of the frame becomes grey.
-    Q_INVOKABLE PhotoEditor::White pickWhite(QPointF at);
+    Q_INVOKABLE PhotoEditor::Picked pickWhite(QPointF at);
     // Takes hold of a part of the colour ranges that change what lies at a point of the frame, for moveAimed(). Their
     // indices, from the one that does so the most; none where there is no colour.
     Q_INVOKABLE QList<int> aim(QPointF at, PhotoEditor::ColourPart part);
@@ -161,6 +161,7 @@ public:
     // Goes on with what the library has of the photo in more colours. Without it nothing changes.
     void setWide(elea::bridge::WideRoom wide);
     const elea::bridge::Editor &settings() const;
+    static Picked toPicked(elea::bridge::Pick pick);
     // Changes the settings and tells of it.
     template<typename Change>
     auto change(Change make)

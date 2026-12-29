@@ -21,6 +21,7 @@ FocusScope {
     property bool refining: Library.drawsNoise
     property bool tilting: Library.drawsPerspective
     property bool masking: Library.drawsMasks
+    property bool maskColours: Library.drawsMaskColours
     property bool retouching: Library.drawsSpots
     // In the place of the controls.
     property bool historyShown: false
@@ -28,6 +29,9 @@ FocusScope {
     readonly property bool spotting: root.part === PhotoEditorView.Part.Retouch && !root.historyShown
     // Whether the next click on the photo says what is grey in it.
     property bool picking: false
+    // The same for the colour that the chosen mask is to be left in.
+    property bool tinting: false
+    readonly property int chosenMask: maskTool.chosen
     // Whether a drag over the photo changes the colour ranges of what it begins on, and the names of those it last did.
     property bool aiming: false
     property string aimedAt: ""
@@ -35,6 +39,7 @@ FocusScope {
     readonly property int aimingStep: 2
     readonly property string told: note.said !== "" ? note.said
                                  : root.picking ? qsTr("Click something that should be grey.")
+                                 : root.tinting ? qsTr("Click the colour in the photo that the mask is to be left in.")
                                  : !root.aiming ? ""
                                  : root.aimedAt !== "" ? root.aimedAt : qsTr("Drag a colour in the photo up or down.")
     // Whether it is to be saved as soon as something was found for what was set last.
@@ -91,17 +96,21 @@ FocusScope {
         root.picking = !wasPicking
     }
 
-    function pickWhite(at: point) {
-        const white = draft.pickWhite(at)
+    // At a point of the frame.
+    function pick(at: point) {
+        const picked = root.tinting ? maskTool.pickColour(at) : draft.pickWhite(at)
         // Another place may do.
-        if (white === PhotoEditor.White.TooBright)
+        if (picked === PhotoEditor.Picked.TooBright)
             note.say(qsTr("Too bright there: its colour is lost. Try somewhere darker."))
-        else if (white === PhotoEditor.White.TooDark)
+        else if (picked === PhotoEditor.Picked.TooDark)
             note.say(qsTr("Too dark there to tell its colour. Try somewhere brighter."))
-        else if (white === PhotoEditor.White.TooColourful)
+        else if (picked === PhotoEditor.Picked.TooColourful)
             note.say(qsTr("Too colourful there. Try something grey or white."))
-        else if (white === PhotoEditor.White.Done)
-            root.picking = false
+        if (picked !== PhotoEditor.Picked.Done)
+            return
+        if (root.tinting)
+            maskTool.showsArea = true
+        root.stopPicking()
     }
 
     // Whether there is a colour at a point of the frame, whose ranges are then held.
@@ -115,6 +124,7 @@ FocusScope {
     }
 
     function removeMask() {
+        root.tinting = false
         maskTool.remove()
         // Its handles and buttons may go with it, and the keys with the focus on them.
         canvas.forceActiveFocus()
@@ -199,10 +209,8 @@ FocusScope {
         const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
         const shift = Boolean(event.modifiers & Qt.ShiftModifier)
         const letter = !shift && (plain || event.modifiers === Qt.ControlModifier)
-        if (event.key === Qt.Key_Escape && root.picking)
-            root.picking = false
-        else if (event.key === Qt.Key_Escape && root.aiming)
-            root.aiming = false
+        if (event.key === Qt.Key_Escape && (root.picking || root.aiming || root.tinting))
+            root.stopPicking()
         else if (event.key === Qt.Key_Escape)
             root.leave()
         else if (!root.ready)
@@ -244,7 +252,10 @@ FocusScope {
     function stopPicking() {
         root.picking = false
         root.aiming = false
+        root.tinting = false
     }
+
+    onChosenMaskChanged: root.tinting = false
 
     onPickingChanged: {
         note.say("")
@@ -257,6 +268,7 @@ FocusScope {
         if (root.aiming)
             root.picking = false
     }
+    onTintingChanged: note.say("")
     onPartChanged: root.stopPicking()
     onHistoryShownChanged: root.stopPicking()
 
@@ -471,6 +483,8 @@ FocusScope {
 
                 MaskAreaLayer {
                     objectName: "maskArea"
+                    // Its red would hide the colours to choose from.
+                    visible: !root.tinting
                     x: -draft.crop.x * canvas.scaling
                     y: -draft.crop.y * canvas.scaling
                     width: draft.photo.width * canvas.scaling
@@ -486,7 +500,7 @@ FocusScope {
                 y: -draft.crop.y * canvas.scaling
                 width: draft.frame.width * canvas.scaling
                 height: draft.frame.height * canvas.scaling
-                visible: root.ready && maskTool.active && maskTool.grips.length > 0 && !maskTool.painting
+                visible: root.ready && maskTool.active && maskTool.grips.length > 0 && !maskTool.painting && !root.tinting
                 editor: draft
                 tool: maskTool
                 scaling: canvas.scaling
@@ -504,7 +518,7 @@ FocusScope {
         BrushLayer {
             objectName: "brushLayer"
             anchors.fill: parent
-            visible: root.ready && maskTool.active && maskTool.painting
+            visible: root.ready && maskTool.active && maskTool.painting && !root.tinting
             tool: maskTool
             scaling: canvas.scaling
             corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
@@ -532,15 +546,15 @@ FocusScope {
         }
 
         MouseArea {
-            objectName: "whitePhoto"
+            objectName: "pickedPhoto"
             x: stage.x
             y: stage.y
             width: stage.width
             height: stage.height
-            visible: root.ready && root.picking
+            visible: root.ready && (root.picking || root.tinting)
             cursorShape: Qt.CrossCursor
             onPressed: canvas.forceActiveFocus()
-            onClicked: mouse => root.pickWhite(Qt.point(draft.crop.x + mouse.x / canvas.scaling, draft.crop.y + mouse.y / canvas.scaling))
+            onClicked: mouse => root.pick(Qt.point(draft.crop.x + mouse.x / canvas.scaling, draft.crop.y + mouse.y / canvas.scaling))
         }
 
         MouseArea {
@@ -811,6 +825,9 @@ FocusScope {
                     tool: maskTool
                     brushKey: paintKey.nativeText
                     removeKey: deleteKey.nativeText
+                    colours: root.maskColours
+                    tinting: root.tinting
+                    onTintingToggled: root.tinting = !root.tinting
                     onRemoved: root.removeMask()
                 }
             }

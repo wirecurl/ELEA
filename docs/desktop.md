@@ -404,8 +404,9 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   there.
 - **Masks** (see [Concept](concept.md#masks)) are a part of the editor. A gradient or circle is dragged by its lines and
   handles, or with the arrow keys, which go further with Shift. `B` takes the brush, `X` switches between painting and
-  erasing, `,` and `.` make it smaller and larger, `Delete` removes the mask. The area shows in red while it changes
-  and on demand, and goes when a slider changes light or colour. The tables of the masks lie one after another in the
+  erasing, `,` and `.` make it smaller and larger, `Delete` removes the mask. A pipette beside the brightness has the
+  next click on the photo choose the colour it is left in; `Esc` ends that. The area shows in red while it changes and
+  on demand, and goes when a slider changes light or colour. The tables of the masks lie one after another in the
   texture of that of the photo, and where they are is in the channels of another: of a slider only one table is new.
   With masks the tables have 17 steps a side while something moves and 65 at rest. The test that compares the shader
   with the crate has eight masks at once as well.
@@ -420,7 +421,7 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   over the picture in it. While it is there the photo follows these amounts once they rest, so that the workers have
   time for it. It shows no grain. When the full size cannot be had, it says so. The original shows noise and sharpness
   as in the file.
-- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks, spots, sharpness
+- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks or their colours, spots, sharpness
   or noise reduction and refuses them. The app keeps what the server last said of that, so offline too it hides them in
   the editor. A photo that has them already is drawn with them and keeps them.
 - **A refused edit** is told: when the photo was changed elsewhere meanwhile, the app says that the edit was not saved,

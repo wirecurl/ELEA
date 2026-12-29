@@ -28,6 +28,9 @@ layout(std140, binding = 0) uniform buf {
     vec4 low[2];
     vec4 high[2];
     mat4 more[2];
+    // What takes a tint to where the colours of their ranges are within 1 of the middle: for every four masks the first
+    // number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
+    vec4 tinted[12];
 };
 
 layout(binding = 1) uniform highp sampler2D photo;
@@ -39,6 +42,8 @@ layout(binding = 5) uniform highp sampler2D fine;
 layout(binding = 6) uniform highp sampler2D brightness;
 // Four masks in the channels, and the next ones below them.
 layout(binding = 7) uniform highp sampler2D coverage;
+// How red a pixel is, and as many rows again for how yellow; a single one while no mask has a range of colours.
+layout(binding = 8) uniform highp sampler2D tints;
 
 const int SHAPER = 256;
 // Of the light of Display P3 to that of sRGB, column by column.
@@ -174,6 +179,15 @@ vec4 left(int plane, float bright)
         * (1.0 - smoothstep(0.0, 1.0, (bright - high[plane]) / FADING));
 }
 
+// How much of four masks there is where the photo has such a tint.
+vec4 leftIn(int plane, vec2 tint)
+{
+    int first = 6 * plane;
+    vec4 along = tinted[first] * tint.x + tinted[first + 1] * tint.y + tinted[first + 2];
+    vec4 across = tinted[first + 3] * tint.x + tinted[first + 4] * tint.y + tinted[first + 5];
+    return 1.0 - smoothstep(0.0, 1.0, sqrt(along * along + across * across) - 1.0);
+}
+
 // Between the four corners of the tetrahedron of a cell that a colour lies in.
 vec3 lookedUp(vec3 color, int first)
 {
@@ -227,8 +241,16 @@ void main()
     if (planeCount > 0) {
         vec2 cell = between(brightness, pixel).rg;
         float bright = clamp(cell.r * sqrt(whole) + cell.g, 0.0, 1.0);
+        bool hasTints = textureSize(tints, 0).y > 1;
+        vec2 tint = vec2(0.0);
+        if (hasTints) {
+            vec4 roots = vec4(sqrt(light), 1.0);
+            tint = vec2(dot(between(tints, pixel, 0, 2), roots), dot(between(tints, pixel, 1, 2), roots));
+        }
         for (int plane = 0; plane < planeCount; ++plane) {
             parts[plane] = between(coverage, pixel, plane, planeCount) * left(plane, bright);
+            if (hasTints)
+                parts[plane] *= leftIn(plane, tint);
             here += more[plane] * parts[plane];
         }
         here = clamp(here, vec4(-1.0, -1.0, -1.0, -MAX_EXPOSURE), vec4(1.0, 1.0, 1.0, MAX_EXPOSURE));

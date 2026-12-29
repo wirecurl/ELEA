@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use elea_library::masks::{self, GradientEnd, MaskGrip, MaskKind, MaskMap, MaskName, Radius};
 use elea_library::stroke::{Brush, room_in};
-use elea_library::{BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, Mask, MaskPart, Setting};
+use elea_library::{BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, Mask, MaskPart, NEW_TOLERANCE, Setting};
 
-use crate::{Darkroom, Development, Editor, at, empty_image, ffi, of_index, place};
+use crate::{Darkroom, Development, Editor, at, empty_image, ffi, of_index, picked, place};
 
 /// How many masks share a picture: one in each of its channels.
 const CHANNELS: usize = 4;
@@ -43,6 +43,10 @@ pub(crate) fn most_masks() -> usize {
     MAX_MASKS
 }
 
+pub(crate) const fn new_tolerance() -> f64 {
+    NEW_TOLERANCE
+}
+
 pub(crate) fn number(name: &MaskName) -> u32 {
     u32::try_from(name.number).unwrap_or(u32::MAX)
 }
@@ -75,6 +79,9 @@ impl Editor {
                 inverted: mask.inverted,
                 low: mask.brightness.map_or(0.0, |range| range.low),
                 high: mask.brightness.map_or(MAX_AMOUNT, |range| range.high),
+                has_colour: mask.color.is_some(),
+                colour: mask.color.map_or([0; 3], elea_library::swatch),
+                tolerance: mask.color.map_or(0.0, |range| range.tolerance),
                 angle: mask.circle.map_or(0.0, |circle| circle.angle),
             })
         };
@@ -126,6 +133,18 @@ impl Editor {
 
     pub(crate) fn set_mask_range(&mut self, index: u32, low: f64, high: f64) {
         self.0.change_mask(at(index), Some(MaskPart::Brightness), |mask| masks::with_brightness(mask, low, high));
+    }
+
+    pub(crate) fn pick_mask_colour(&mut self, room: &Darkroom, index: u32, x: f64, y: f64) -> ffi::Pick {
+        picked(self.0.pick_tint(&room.0, at(index), [x, y]))
+    }
+
+    pub(crate) fn set_mask_tolerance(&mut self, index: u32, tolerance: f64) {
+        self.0.change_mask(at(index), Some(MaskPart::Tolerance), |mask| masks::with_tolerance(mask, tolerance));
+    }
+
+    pub(crate) fn clear_mask_colour(&mut self, index: u32) {
+        self.0.change_mask(at(index), None, |mask| Mask { color: None, ..mask });
     }
 
     pub(crate) fn mask_outline(&self, index: u32, reach: f64) -> ffi::MaskOutline {
@@ -238,6 +257,10 @@ impl Development {
 
     pub(crate) fn mask_ranges(&self) -> Vec<f32> {
         self.0.masks().iter().flat_map(elea_library::MaskLayer::range).collect()
+    }
+
+    pub(crate) fn mask_tints(&self) -> Vec<f32> {
+        self.0.masks().iter().flat_map(|mask| mask.tints().into_iter().flatten()).collect()
     }
 
     pub(crate) fn covers_as(&self, other: &Self) -> bool {

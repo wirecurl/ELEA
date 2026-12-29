@@ -64,6 +64,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool drawsPerspective READ drawsPerspective NOTIFY accountChanged)
     // The same of masks.
     Q_PROPERTY(bool drawsMasks READ drawsMasks NOTIFY accountChanged)
+    // The same of their colour ranges.
+    Q_PROPERTY(bool drawsMaskColours READ drawsMaskColours NOTIFY accountChanged)
     // The same of spots.
     Q_PROPERTY(bool drawsSpots READ drawsSpots NOTIFY accountChanged)
     // The server searches by stars and keywords, and takes no stars and all of several keywords as criteria.
@@ -282,6 +284,7 @@ public:
     bool drawsNoise() const;
     bool drawsPerspective() const;
     bool drawsMasks() const;
+    bool drawsMaskColours() const;
     bool drawsSpots() const;
     bool filtersLabels() const;
     QString avatarColor() const;

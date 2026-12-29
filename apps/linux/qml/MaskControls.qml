@@ -12,9 +12,10 @@ ColumnLayout {
     required property MaskTool tool
     required property string brushKey
     required property string removeKey
+    // Whether the server takes a range of colours, and whether the next click on the photo says which.
+    required property bool colours
+    required property bool tinting
     readonly property bool has: root.tool.chosen >= 0 && !root.tool.begins
-    // Room for "Helligkeitsbereich" on one line.
-    readonly property real labelWidth: 122
     readonly property var amounts: [
         { value: EditAmount.Setting.Exposure, label: qsTr("Exposure"), step: 0.05 },
         { value: EditAmount.Setting.Contrast, label: qsTr("Contrast") },
@@ -32,6 +33,7 @@ ColumnLayout {
 
     // The user wants to be rid of the chosen one.
     signal removed()
+    signal tintingToggled()
 
     function kindName(kind: int): string {
         switch (kind) {
@@ -232,7 +234,6 @@ ColumnLayout {
         }
         ValueSlider {
             objectName: "brushSize"
-            labelWidth: root.labelWidth
             Layout.fillWidth: true
             label: qsTr("Size")
             value: root.tool.brushSize
@@ -243,7 +244,6 @@ ColumnLayout {
         }
         ValueSlider {
             objectName: "brushSoftness"
-            labelWidth: root.labelWidth
             Layout.fillWidth: true
             label: qsTr("Soft edge")
             value: root.tool.softness
@@ -270,10 +270,9 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         visible: root.has
-        spacing: 10
+        spacing: 4
 
         AppLabel {
-            Layout.preferredWidth: root.labelWidth
             text: qsTr("Brightness range")
             elide: Text.ElideRight
             color: Theme.text
@@ -282,48 +281,16 @@ ColumnLayout {
 
             TapHandler { onDoubleTapped: range.reset() }
         }
-        AppRangeSlider {
-            id: range
-            objectName: "brightnessRange"
-
-            readonly property real low: root.tool.low
-            readonly property real high: root.tool.high
-
-            // Both at once, since neither goes beyond the other.
-            function follow() {
-                range.setValues(range.low, range.high)
-            }
-
-            function take() {
-                root.tool.reshaping = true
-                root.tool.setRange(range.first.value, range.second.value)
-                if (!range.first.pressed && !range.second.pressed)
-                    root.tool.release()
-            }
-
-            Layout.fillWidth: true
-            from: 0
-            to: 100
-            stepSize: 1
-            firstName: qsTr("Brightness range, from")
-            secondName: qsTr("Brightness range, up to")
-            Component.onCompleted: range.follow()
-            onLowChanged: range.follow()
-            onHighChanged: range.follow()
-            onReset: {
-                root.tool.setRange(range.from, range.to)
-                root.tool.release()
-            }
-            first.onMoved: range.take()
-            second.onMoved: range.take()
-            first.onPressedChanged: if (!range.first.pressed) root.tool.release()
-            second.onPressedChanged: if (!range.second.pressed) root.tool.release()
-
-            Connections {
-                target: root.editor
-                function onLeapt() { range.letGo() }
-            }
+        Toggle {
+            objectName: "pickTint"
+            Layout.preferredHeight: 32
+            visible: root.colours
+            on: root.tinting
+            iconName: "pipette"
+            tip: qsTr("Choose a colour in the photo for the mask")
+            onClicked: root.tintingToggled()
         }
+        Item { Layout.fillWidth: true }
         AppLabel {
             objectName: "rangeText"
             Layout.preferredWidth: 54
@@ -335,9 +302,114 @@ ColumnLayout {
             Accessible.ignored: true
         }
     }
+    AppRangeSlider {
+        id: range
+        objectName: "brightnessRange"
+
+        readonly property real low: root.tool.low
+        readonly property real high: root.tool.high
+
+        // Both at once, since neither goes beyond the other.
+        function follow() {
+            range.setValues(range.low, range.high)
+        }
+
+        function take() {
+            root.tool.reshaping = true
+            root.tool.setRange(range.first.value, range.second.value)
+            if (!range.first.pressed && !range.second.pressed)
+                root.tool.release()
+        }
+
+        Layout.fillWidth: true
+        visible: root.has
+        from: 0
+        to: 100
+        stepSize: 1
+        firstName: qsTr("Brightness range, from")
+        secondName: qsTr("Brightness range, up to")
+        Component.onCompleted: range.follow()
+        onLowChanged: range.follow()
+        onHighChanged: range.follow()
+        onReset: {
+            root.tool.setRange(range.from, range.to)
+            root.tool.release()
+        }
+        first.onMoved: range.take()
+        second.onMoved: range.take()
+        first.onPressedChanged: if (!range.first.pressed) root.tool.release()
+        second.onPressedChanged: if (!range.second.pressed) root.tool.release()
+
+        Connections {
+            target: root.editor
+            function onLeapt() { range.letGo() }
+        }
+    }
+    ColumnLayout {
+        objectName: "tintControls"
+        Layout.fillWidth: true
+        visible: root.tool.hasColour
+        spacing: root.spacing
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.hairline
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            Rectangle {
+                implicitWidth: 20
+                implicitHeight: 20
+                radius: 10
+                color: root.tool.colour
+                border.width: 1
+                border.color: Theme.outline
+            }
+            AppLabel {
+                Layout.fillWidth: true
+                text: qsTr("Only this colour")
+                elide: Text.ElideRight
+                color: Theme.text
+                font.pixelSize: 14
+            }
+            IconButton {
+                objectName: "clearTint"
+                implicitHeight: 32
+                text: qsTr("Remove")
+                onClicked: root.tool.clearColour()
+            }
+        }
+        ValueSlider {
+            id: tolerance
+            objectName: "tolerance"
+            Layout.fillWidth: true
+            label: qsTr("Tolerance")
+            value: root.tool.tolerance
+            least: 0
+            greatest: 100
+            neutral: root.tool.usualTolerance
+            onMoved: value => {
+                root.tool.reshaping = true
+                root.tool.tolerance = value
+            }
+            onSettled: root.tool.release()
+
+            Connections {
+                target: root.editor
+                function onLeapt() { tolerance.letGo() }
+            }
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.hairline
+        }
+    }
     AmountSlider {
         objectName: "amount" + setting
-        labelWidth: root.labelWidth
         Layout.fillWidth: true
         visible: root.has && root.tool.kind === MaskTool.Kind.Circle
         editor: root.editor
@@ -353,7 +425,6 @@ ColumnLayout {
         AmountSlider {
             required property var modelData
             objectName: "maskAmount" + modelData.value
-            labelWidth: root.labelWidth
             Layout.fillWidth: true
             visible: root.has
             editor: root.editor

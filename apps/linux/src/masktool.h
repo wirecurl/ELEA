@@ -37,6 +37,12 @@ class MaskTool : public QObject
     Q_PROPERTY(bool inverted READ isInverted NOTIFY changed)
     Q_PROPERTY(qreal low READ low NOTIFY changed)
     Q_PROPERTY(qreal high READ high NOTIFY changed)
+    // Whether it is only where the photo has a colour, what that looks like, and how different others may be: from 0 to
+    // 100, and at first as `usualTolerance` has it.
+    Q_PROPERTY(bool hasColour READ hasColour NOTIFY changed)
+    Q_PROPERTY(QColor colour READ colour NOTIFY changed)
+    Q_PROPERTY(qreal tolerance READ tolerance WRITE setTolerance NOTIFY changed)
+    Q_PROPERTY(qreal usualTolerance READ usualTolerance CONSTANT)
     // Clockwise in degrees.
     Q_PROPERTY(qreal angle READ angle NOTIFY changed)
     // The points of a shape that can be held, as elea::bridge::MaskOutline has them, and its lines.
@@ -75,6 +81,11 @@ public:
     bool isInverted() const;
     qreal low() const;
     qreal high() const;
+    bool hasColour() const;
+    QColor colour() const;
+    qreal tolerance() const;
+    void setTolerance(qreal tolerance);
+    static qreal usualTolerance();
     qreal angle() const;
     QList<QPointF> grips() const;
     QList<QPointF> lines() const;
@@ -103,6 +114,9 @@ public:
     Q_INVOKABLE void invert();
     // From 0 to 100; all of it is no range.
     Q_INVOKABLE void setRange(qreal low, qreal high);
+    // Leaves the chosen mask only where the photo has the colour of what lies at a point of the frame.
+    Q_INVOKABLE PhotoEditor::Picked pickColour(QPointF at);
+    Q_INVOKABLE void clearColour();
 
     // What of the lines of the shape is within `reach` of a point.
     Q_INVOKABLE MaskTool::Grip lineAt(QPointF at, qreal reach) const;

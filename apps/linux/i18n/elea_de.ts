@@ -3490,12 +3490,28 @@
         <translation>Helligkeitsbereich</translation>
     </message>
     <message>
+        <source>Choose a colour in the photo for the mask</source>
+        <translation>Farbe für die Maske im Foto wählen</translation>
+    </message>
+    <message>
         <source>Brightness range, from</source>
         <translation>Helligkeitsbereich, ab</translation>
     </message>
     <message>
         <source>Brightness range, up to</source>
         <translation>Helligkeitsbereich, bis</translation>
+    </message>
+    <message>
+        <source>Only this colour</source>
+        <translation>Nur diese Farbe</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation>Toleranz</translation>
     </message>
 </context>
 <context>
@@ -4165,6 +4181,10 @@
     <message>
         <source>Click something that should be grey.</source>
         <translation>Klicke auf etwas, das grau sein soll.</translation>
+    </message>
+    <message>
+        <source>Click the colour in the photo that the mask is to be left in.</source>
+        <translation>Klicke im Foto auf die Farbe, auf der die Maske bleiben soll.</translation>
     </message>
     <message>
         <source>Drag a colour in the photo up or down.</source>
