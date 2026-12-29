@@ -185,7 +185,8 @@ async fn a_copy_tells_when_it_was_recorded_and_nothing_else() {
     assert!(media.copy_part(&rotated, &probe, cut(1000, 6000), Some(when), &copy).await.expect("copied"));
 
     assert_eq!(
-        listed(&copy, "stream=codec_type").split_whitespace().collect::<Vec<_>>(),
+        // Older versions of ffprobe end a line with a bar where more could follow.
+        listed(&copy, "stream=codec_type").lines().map(|line| line.trim_end_matches('|')).collect::<Vec<_>>(),
         ["codec_type=video", "codec_type=audio"]
     );
     let tags = listed(&copy, "format_tags:stream_tags");
