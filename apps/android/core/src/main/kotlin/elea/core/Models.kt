@@ -15,6 +15,8 @@ public data class ServerInfo(
     val editing: Int = 0,
     /** By what the server narrows a search: from 1 on stars and keywords. One too old to say is at 0. */
     val searching: Int = 0,
+    /** Whether the server copies photos and videos to pass on: from 1 on. One too old to say is at 0. */
+    val copying: Int = 0,
 )
 
 /** The signed-in user: `GET api/me`. */

@@ -914,6 +914,28 @@ class LibraryTest {
         }
 
     @Test
+    fun `copies are ordered only after the server has heard of every edit`() =
+        test { library ->
+            val key = library.with(asset(1))
+            val sent = CopyOnWriteArrayList<String>()
+            media = { refusal(503, "unavailable") }
+            library.change(Change.FAVOURITE, longArrayOf(key))
+            posted = { path, _ ->
+                sent += path
+                answer(if (path == "/api/commands") "{}" else """{"id":"c"}""")
+            }
+            val wish = CopyWish(2048, keepsPlace = false, text = null)
+            assertEquals("c", library.copies.order(listOf(key), wish)?.id)
+            assertEquals(listOf("/api/commands", "/api/copies"), sent)
+
+            server.close()
+            library.change(Change.UNFAVOURITE, longArrayOf(key))
+            assertThrows(ApiException.Unreachable::class.java) {
+                runBlocking { library.copies.order(listOf(key), wish) }
+            }
+        }
+
+    @Test
     fun `tells how a video was trimmed over time`() =
         test { library ->
             val key = library.with(video())

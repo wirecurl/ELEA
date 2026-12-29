@@ -32,6 +32,9 @@ public const val MASK_COLOURS_SINCE: Int = 8
  */
 public const val LABEL_FILTERS_SINCE: Int = 1
 
+/** From which level of [Library.serverCopying] on a server makes copies to pass on. */
+public const val COPYING_SINCE: Int = 1
+
 /** How much of something the server can do. What it last said is kept in a [file], and so there without it, too. */
 public class ServerLevel internal constructor(
     private val api: ApiClient,

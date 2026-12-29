@@ -8,7 +8,6 @@ import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.ServerInfo
 import elea.core.VideoTrim
-import elea.media.BUFFER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,7 +50,6 @@ import okio.Buffer
 import okio.BufferedSource
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.time.LocalDate
 import java.util.UUID
@@ -86,17 +84,6 @@ public data class SyncStatus(
     /** Changes that have not reached the server yet. */
     val waiting: Int = 0,
 )
-
-/** A file from the server, and what it is if the server knows. */
-public class SavedFile(
-    public val file: File,
-    public val mimeType: String?,
-)
-
-/** The phone cannot keep a file, most likely because it is full. */
-public class NoRoom(
-    cause: IOException,
-) : Exception(cause)
 
 /**
  * What a signed-in user sees of the server, kept on the phone. The interface reads only from here; [follow] keeps it
@@ -211,6 +198,9 @@ public class Library private constructor(
 
     /** By what the server narrows a search. */
     public val serverSearching: ServerLevel = ServerLevel(api, directory.resolve("searching"), ServerInfo::searching)
+
+    /** Whether it copies photos and videos to pass on. */
+    public val serverCopying: ServerLevel = ServerLevel(api, directory.resolve("copying"), ServerInfo::copying)
 
     init {
         scope.launch { send() }
@@ -870,32 +860,6 @@ public class Library private constructor(
             }
         }
 
-    private fun copy(
-        from: InputStream,
-        target: File,
-        onBytes: (Long) -> Unit,
-    ) {
-        val buffer = ByteArray(BUFFER)
-        var written = 0L
-        written { target.outputStream() }.use { to ->
-            while (true) {
-                val read = from.read(buffer)
-                if (read < 0) break
-                written { to.write(buffer, 0, read) }
-                written += read
-                onBytes(written)
-            }
-        }
-    }
-
-    /** Tells what goes wrong with the phone's storage from what goes wrong with the connection. */
-    private fun <T> written(write: () -> T): T =
-        try {
-            write()
-        } catch (e: IOException) {
-            throw NoRoom(e)
-        }
-
     /** The links to an album, the newest first. The phone keeps none, so all about them needs the server. */
     public suspend fun albumLinks(album: String): List<AlbumLink> = answered { api.albumLinks(album) }
 
@@ -940,6 +904,9 @@ public class Library private constructor(
 
     /** What the user's smart albums show. */
     public val albumRules: AlbumRules = AlbumRules(api, requests, database) { command(it) }
+
+    /** Copies of photos and videos to pass on. */
+    public val copies: Copies = Copies(api, requests, database, directory.resolve("copies.json"), ::deliver)
 
     /** Asks the server for what the files of an asset say beyond what is synced; null when it has no such asset. */
     public suspend fun metadata(key: Long): Metadata? {

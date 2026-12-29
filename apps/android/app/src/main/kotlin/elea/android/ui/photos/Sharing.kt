@@ -12,6 +12,7 @@ import elea.store.Library
 import elea.store.NoRoom
 import elea.store.PhoneFile
 import elea.store.SavedFile
+import elea.store.safeFileName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -322,17 +323,8 @@ internal class Sharing(
     }
 }
 
-/** A name the file system takes, whatever the server says. */
-internal fun fileName(asset: Asset): String {
-    val name =
-        asset.shown.name
-            .orEmpty()
-            .map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }
-            .joinToString("")
-            .trim('.', ' ')
-            .takeLast(80)
-    return name.ifEmpty { if (asset.isVideo) "video" else "photo" }
-}
+internal fun fileName(asset: Asset): String =
+    safeFileName(asset.shown.name.orEmpty()).ifEmpty { if (asset.isVideo) "video" else "photo" }
 
 /** The name of the part of a trimmed video of this type, as the server names it in a download. */
 internal fun partName(
