@@ -274,7 +274,7 @@ internal fun AmountList(
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
-            SectionControls(state, chosen, labels, scrolls = true)
+            SectionControls(state, chosen, labels, scrolls = true, offered.ranges)
         }
     }
     Column(modifier.verticalScroll(rememberScrollState()).padding(4.dp).selectableGroup()) {

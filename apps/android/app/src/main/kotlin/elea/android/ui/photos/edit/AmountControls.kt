@@ -124,6 +124,8 @@ internal class Offered(
     chosen: Enum<*>?,
     /** What finds the temperature and the tint, where those are offered. */
     val white: WhitePicker? = null,
+    /** What changes the colour ranges by the photo, where those are offered. */
+    val ranges: RangeTool? = null,
 ) {
     val chosen: Enum<*> = chosen?.takeIf { it in settings || it in sections } ?: settings.first()
 }
@@ -147,7 +149,7 @@ internal fun ChosenAmount(
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (chosen) {
                 is Section -> {
-                    SectionControls(state, chosen, labels, scrolls = false)
+                    SectionControls(state, chosen, labels, scrolls = false, offered.ranges)
                 }
 
                 is Setting -> {
@@ -226,7 +228,7 @@ internal fun Amounts(
                 Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleSmall,
             )
-            SectionControls(state, section, labels, scrolls = true)
+            SectionControls(state, section, labels, scrolls = true, offered.ranges)
         }
     }
 }
@@ -550,7 +552,7 @@ internal fun Setting.track(): List<Color>? =
         else -> null
     }
 
-private val ColourPart.label: Int
+internal val ColourPart.label: Int
     @StringRes
     get() =
         when (this) {

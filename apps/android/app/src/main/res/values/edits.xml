@@ -54,6 +54,9 @@
     <string name="edit_white_bright">Too bright there: its colour is lost. Try somewhere darker.</string>
     <string name="edit_white_dark">Too dark there to tell its colour. Try somewhere brighter.</string>
     <string name="edit_white_colourful">Too colourful there. Try something grey or white.</string>
+    <string name="edit_aim">Change a colour in the photo</string>
+    <string name="edit_aim_about">Drag a colour in the photo up or down.</string>
+    <string name="edit_aim_colourless">There is too little colour there.</string>
     <string name="edit_vibrance">Vibrance</string>
     <string name="edit_saturation">Saturation</string>
     <string name="edit_texture">Texture</string>

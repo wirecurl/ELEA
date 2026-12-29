@@ -39,3 +39,24 @@ public fun whiteOf(
     val numbers = Native.white(pixels, part.width, part.height, space.isDisplayP3)
     return if (numbers.size == 1) Unpicked.entries[numbers[0].toInt()] else Balance(numbers[0], numbers[1])
 }
+
+/** A range that changes a colour, and how far it goes along with the one that does so the most: up to 1. */
+public data class AimedRange(
+    val range: ColourRange,
+    val share: Double,
+)
+
+/**
+ * The ranges that change what the [pixels] at a [part] of a photo show under this [colour], from the one that does so the
+ * most; none for a grey. The pixels are in RGBA with 8 bits each in this [space].
+ */
+public fun rangesOf(
+    pixels: ByteArray,
+    part: Part,
+    space: Space,
+    colour: Colour,
+): List<AimedRange> =
+    Native
+        .aim(pixels, part.width, part.height, space.isDisplayP3, colour.text)
+        .asList()
+        .chunked(2) { (range, share) -> AimedRange(ColourRange.entries[range.toInt()], share) }

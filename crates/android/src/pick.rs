@@ -1,9 +1,10 @@
 //! What a tap on a photo picks from it.
 
-use elea_color::{Patch, Unpicked};
-use jni::objects::{JByteArray, JDoubleArray, JIntArray};
+use elea_color::{Aim, Patch, Unpicked};
+use jni::objects::{JByteArray, JDoubleArray, JIntArray, JString};
 use jni::sys::{jboolean, jdouble, jint};
 
+use crate::colour::{read, text};
 use crate::export::exported;
 use crate::{Rows, space};
 
@@ -37,6 +38,29 @@ exported! { "elea.engine.Native"
         let numbers = found.as_ref().map_or_else(|reason| &reason[..], |white| white);
         let array = env.new_double_array(numbers.len())?;
         array.set_region(env, 0, numbers)?;
+        Ok(array)
+    }
+
+    /// The numbers of the colour ranges that change what these pixels show under this light and colour, each with how far
+    /// it goes along: first the one that changes it the most, and maybe one beside it. Empty for a grey.
+    fn aim<'local>(
+        env,
+        pixels: JByteArray<'local>,
+        width: jint,
+        height: jint,
+        is_display_p3: jboolean,
+        colour: JString<'local>,
+    ) -> JDoubleArray<'local> {
+        let pixels = Rows::new(0..height, width, height)?.read(env, &pixels)?;
+        let colour = read(&text(env, &colour)?);
+        let mut numbers = Vec::new();
+        if let Some(Aim { range, beside }) = Patch::aim(&pixels, space(is_display_p3), &colour.adjustments) {
+            for (range, share) in [(range, 1.0)].into_iter().chain(beside) {
+                numbers.extend([f64::from(u8::try_from(range).unwrap_or(u8::MAX)), share]);
+            }
+        }
+        let array = env.new_double_array(numbers.len())?;
+        array.set_region(env, 0, &numbers)?;
         Ok(array)
     }
 }

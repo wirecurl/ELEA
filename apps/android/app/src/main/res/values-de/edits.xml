@@ -54,6 +54,9 @@
     <string name="edit_white_bright">Dort ist es zu hell, die Farbe ist verloren. Versuch eine dunklere Stelle.</string>
     <string name="edit_white_dark">Dort ist es zu dunkel, um die Farbe zu erkennen. Versuch eine hellere Stelle.</string>
     <string name="edit_white_colourful">Dort ist es zu farbig. Versuch etwas Graues oder Weißes.</string>
+    <string name="edit_aim">Eine Farbe im Foto ändern</string>
+    <string name="edit_aim_about">Zieh eine Farbe im Foto nach oben oder unten.</string>
+    <string name="edit_aim_colourless">Dort ist zu wenig Farbe.</string>
     <string name="edit_vibrance">Dynamik</string>
     <string name="edit_saturation">Sättigung</string>
     <string name="edit_texture">Struktur</string>

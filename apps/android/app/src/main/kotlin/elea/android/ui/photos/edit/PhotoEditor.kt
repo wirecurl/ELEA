@@ -100,6 +100,7 @@ import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.photoSizeOf
 import elea.engine.Colour
+import elea.engine.RangePart
 import elea.engine.Setting
 import elea.store.Asset
 import elea.store.EditState
@@ -167,6 +168,8 @@ internal fun PhotoEditor(
                 LaunchedEffect(photo, spots) { spots.search { photo.image.toFinder(photo.size) } }
                 val white = remember(state) { WhitePicker(state) }
                 LaunchedEffect(photo, white) { white.follow { photo.retouched.whiteAt(it) } }
+                val ranges = rememberRangeTool(state)
+                LaunchedEffect(photo, ranges) { ranges.follow { at, colour -> photo.retouched.rangesAt(at, colour) } }
                 val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
                 val magnifier = rememberMagnifier(state, zoom)
                 val darkroom = rememberDarkroom(photo, state, library, masks::area, magnifier::excerpt)
@@ -191,6 +194,7 @@ internal fun PhotoEditor(
                         spots,
                         magnifier,
                         white,
+                        ranges,
                         darkroom,
                         looks,
                         history,
@@ -389,6 +393,7 @@ internal class Desk(
     val spots: SpotTool,
     val magnifier: Magnifier,
     val white: WhitePicker,
+    val ranges: RangeTool,
     val darkroom: Darkroom,
     val looks: Looks,
     val history: EditHistory,
@@ -403,7 +408,7 @@ internal class Desk(
         when (tab) {
             EditorTab.CROP, EditorTab.LOOKS, EditorTab.MASKS, EditorTab.RETOUCH -> null
             EditorTab.LIGHT -> Offered(LIGHT, LIGHT_SECTIONS, chose)
-            EditorTab.COLOUR -> Offered(COLOUR, COLOUR_SECTIONS, chose, white)
+            EditorTab.COLOUR -> Offered(COLOUR, COLOUR_SECTIONS, chose, white, ranges)
             EditorTab.DETAIL -> Offered(detail, emptyList(), chose)
         }
 }
@@ -458,13 +463,25 @@ private fun Editor(
     var chosen by rememberSaveable { mutableStateOf(emptyMap<EditorTab, Enum<*>>()) }
     val offered = desk.offered(tab, chosen[tab])
     SideEffect { desk.magnifier.setting = if (showsHistory) null else offered?.chosen as? Setting }
-    val white = desk.white
-    LaunchedEffect(white, showsHistory, offered?.chosen) { white.turn(false) }
+    val (white, ranges) = desk.white to desk.ranges
+    LaunchedEffect(white, ranges, showsHistory, offered?.chosen) {
+        white.turn(false)
+        ranges.turn(false)
+    }
+    LaunchedEffect(white.isOn) { if (white.isOn) ranges.turn(false) }
+    LaunchedEffect(ranges.isOn) { if (ranges.isOn) white.turn(false) }
     BackHandler(white.isOn) { white.turn(false) }
+    BackHandler(ranges.isOn) { ranges.turn(false) }
+    val sign =
+        when {
+            ranges.isOn -> ranges.told()
+            white.isOn -> stringResource(white.unpicked?.text ?: R.string.edit_white_about)
+            else -> null
+        }
     val dial = if (showsHistory) null else dialOn(tab, offered, desk)
     var turns by remember { mutableStateOf(false) }
     // What the finger looks at is the photo.
-    val controls = Modifier.fading(turns && isFull)
+    val controls = Modifier.fading((turns || ranges.isPulling) && isFull)
     val hint = rememberSwipeHint()
     var begun by remember { mutableStateOf(state.trail) }
     val onTurn = { isTurning: Boolean ->
@@ -483,10 +500,10 @@ private fun Editor(
         Box(modifier) {
             Stage(tab.takeUnless { showsHistory }, desk, zoom, dial, onTurn, messages)
             if (isFull) {
-                TurnSign(dial, turns)
-                HintSign(isShown = hint.isNew && dial != null && !turns && !white.isOn)
+                TurnSign(dial, turns || ranges.isPulling)
+                HintSign(isShown = hint.isNew && dial != null && !turns && sign == null)
             }
-            WhiteSign(white, isShown = white.isOn && !turns)
+            PickSign(sign.takeUnless { turns || (isFull && ranges.isPulling) })
         }
     }
     val choose = { control: Enum<*> -> chosen = chosen + (tab to control) }
@@ -580,11 +597,28 @@ private fun dialOn(
 ): Dial? {
     val (state, labels) = desk.state to desk.labels
     val setting = offered?.chosen as? Setting
+    val aimed = desk.ranges.aimed?.firstOrNull()
     return when {
-        setting != null -> dialOf(state, setting, labels)
-        tab == EditorTab.LOOKS && state.colour.style?.isMixable == true -> strengthOf(state, labels)
-        tab == EditorTab.MASKS -> dialOf(desk.masks, labels)
-        else -> null
+        aimed != null -> {
+            dialOf(state, RangePart(aimed, desk.ranges.part), labels)
+                .run { Dial("${desk.ranges.told()}: $name", amount, change) }
+        }
+
+        setting != null -> {
+            dialOf(state, setting, labels)
+        }
+
+        tab == EditorTab.LOOKS && state.colour.style?.isMixable == true -> {
+            strengthOf(state, labels)
+        }
+
+        tab == EditorTab.MASKS -> {
+            dialOf(desk.masks, labels)
+        }
+
+        else -> {
+            null
+        }
     }
 }
 
@@ -696,7 +730,7 @@ private fun Stage(
                 EditorTab.MASKS -> desk.masks
                 EditorTab.RETOUCH -> desk.spots
                 EditorTab.DETAIL -> desk.magnifier
-                EditorTab.COLOUR -> desk.white
+                EditorTab.COLOUR -> if (desk.ranges.isOn) desk.ranges else desk.white
                 else -> null
             }
         PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, tool, onTurn)

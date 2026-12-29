@@ -35,4 +35,16 @@ class PickTest {
         assertEquals(Unpicked.TOO_COLOURFUL, whiteOf(pixels(220, 30, 20), part, Space.SRGB))
         assertThrows(RuntimeException::class.java) { whiteOf(ByteArray(8), part, Space.SRGB) }
     }
+
+    @Test
+    fun `the ranges of a colour are found by the light it is in`() {
+        val shirt = rangesOf(pixels(190, 30, 40), part, Space.SRGB, Colour.PLAIN)
+        assertEquals(listOf(AimedRange(ColourRange.RED, 1.0)), shirt)
+        val sea = rangesOf(pixels(40, 140, 170), part, Space.SRGB, Colour.PLAIN)
+        assertEquals(listOf(ColourRange.AQUA, ColourRange.BLUE), sea.map { it.range })
+        assert(sea[1].share > 0.3 && sea[1].share < 1) { "$sea" }
+        val warm = Colour.PLAIN.with(Setting.TEMPERATURE, 100.0)
+        assertEquals(ColourRange.ORANGE, rangesOf(pixels(200, 180, 150), part, Space.SRGB, warm).first().range)
+        assertEquals(emptyList<AimedRange>(), rangesOf(pixels(128, 128, 128), part, Space.SRGB, Colour.PLAIN))
+    }
 }

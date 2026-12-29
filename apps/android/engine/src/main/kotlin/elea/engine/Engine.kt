@@ -780,6 +780,15 @@ internal object Native {
     ): DoubleArray
 
     @JvmStatic
+    external fun aim(
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        isDisplayP3: Boolean,
+        colour: String,
+    ): DoubleArray
+
+    @JvmStatic
     external fun retouching(
         spots: String,
         before: String?,
