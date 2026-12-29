@@ -134,6 +134,7 @@ class SelectionTest {
             setOf(
                 Action.SLIDESHOW,
                 Action.COMPARE,
+                Action.COMPARE_NEARBY,
                 Action.COPY_COLOUR,
                 Action.PASTE_COLOUR,
                 Action.HIDE,

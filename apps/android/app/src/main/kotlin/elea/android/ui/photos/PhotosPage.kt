@@ -611,6 +611,10 @@ internal fun PhotosPage(
                     comparisons.start(shown, keys.toSet())
                 }
 
+                action == Action.COMPARE_NEARBY -> {
+                    comparisons.startNearby(keys.single())
+                }
+
                 action == Action.CORRECT_TIME -> {
                     corrections.ask(CorrectionQuestion.Time(keys))
                 }
@@ -931,6 +935,7 @@ private val KeepsPicked =
         Action.SEND,
         Action.SLIDESHOW,
         Action.COMPARE,
+        Action.COMPARE_NEARBY,
         Action.DELETE_FROM_PHONE,
         Action.HIDE,
         Action.LABELS,

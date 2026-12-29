@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_compare">Vergleichen</string>
+    <string name="action_compare_nearby">Mit ähnlichen vergleichen</string>
     <string name="comparison_too_few">Wähle dafür 2 bis 12 Fotos aus.</string>
     <string name="comparison_too_many">Mehr als 12 Fotos lassen sich nicht auf einmal vergleichen.</string>
+    <string name="comparison_nearby_not_backed_up">Nur zu dem, was gesichert ist, lassen sich ähnliche finden.</string>
+    <string name="comparison_nearby_none">Rund um dieses Foto gibt es keine ähnlichen.</string>
+    <string name="comparison_nearby_offline">Ähnliche Fotos findet dein Server, der gerade nicht erreichbar ist.</string>
+    <string name="comparison_nearby_outdated">Dein Server ist zu alt, um ähnliche Fotos zu finden.</string>
+    <string name="comparison_nearby_failed">Ähnliche Fotos ließen sich nicht suchen. Versuche es später noch einmal.</string>
     <plurals name="comparison_videos">
         <item quantity="one">Verglichen werden nur Fotos: %1$s Video fehlt.</item>
         <item quantity="other">Verglichen werden nur Fotos: %1$s Videos fehlen.</item>

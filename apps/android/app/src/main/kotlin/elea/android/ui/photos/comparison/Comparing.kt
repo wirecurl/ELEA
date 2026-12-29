@@ -5,14 +5,38 @@ import elea.android.R
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.Offer
 import elea.android.ui.photos.Picked
+import elea.core.ApiException
 import elea.core.Comparison
 import elea.store.Stack
 import elea.store.Timeline
 
-/** How the [picked] photos can be compared with each other; null for a single one and without any photo among them. */
+/**
+ * How the [picked] photos can be compared: with each other, or a single one with similar ones that the server finds. Null
+ * without any photo among them, and for a single one that the server does not know of the user's libraries.
+ */
 internal fun comparisonOf(picked: Picked): Offer? {
     val photos = picked.photos - picked.videos
-    return if (photos == 0 || picked.photos == 1) null else Offer(Action.COMPARE, obstacleFor(photos))
+    return when {
+        photos == 0 -> {
+            null
+        }
+
+        picked.photos == 1 && picked.onlyInAlbum > 0 -> {
+            null
+        }
+
+        picked.photos == 1 && picked.onlyOnPhone > 0 -> {
+            Offer(Action.COMPARE_NEARBY, R.string.comparison_nearby_not_backed_up)
+        }
+
+        picked.photos == 1 -> {
+            Offer(Action.COMPARE_NEARBY)
+        }
+
+        else -> {
+            Offer(Action.COMPARE, obstacleFor(photos))
+        }
+    }
 }
 
 /** What keeps so many [photos] from being compared. */
@@ -47,3 +71,29 @@ internal suspend fun toCompare(
     }
     return ToCompare(photos.toList(), videos)
 }
+
+/** What came of looking for photos similar to one. */
+internal sealed interface Nearby {
+    class Found(
+        val keys: List<Long>,
+    ) : Nearby
+
+    /** There is nothing to compare, for the reason [text] tells. */
+    class Nothing(
+        @StringRes val text: Int,
+    ) : Nearby
+}
+
+/** What comes of asking the server by [find] for a photo and those similar to it. */
+internal suspend fun nearbyOf(find: suspend () -> List<Long>?): Nearby =
+    try {
+        val found = find()
+        when {
+            found == null -> Nearby.Nothing(R.string.comparison_nearby_outdated)
+            found.size < Comparison.LEAST -> Nearby.Nothing(R.string.comparison_nearby_none)
+            else -> Nearby.Found(found)
+        }
+    } catch (e: ApiException) {
+        val isOffline = e is ApiException.Unreachable
+        Nearby.Nothing(if (isOffline) R.string.comparison_nearby_offline else R.string.comparison_nearby_failed)
+    }

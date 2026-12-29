@@ -30,7 +30,7 @@ internal data class MenuAt(
 /** What belongs together in the menu of a photo, in the order of the web app. */
 private val Groups =
     listOf(
-        listOf(Action.SLIDESHOW, Action.COMPARE),
+        listOf(Action.SLIDESHOW, Action.COMPARE, Action.COMPARE_NEARBY),
         listOf(
             Action.FAVOURITE,
             Action.UNFAVOURITE,

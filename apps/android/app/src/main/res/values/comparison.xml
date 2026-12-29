@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_compare">Compare</string>
+    <string name="action_compare_nearby">Compare with similar ones</string>
     <string name="comparison_too_few">Choose 2 to 12 photos for this.</string>
     <string name="comparison_too_many">No more than 12 photos can be compared at once.</string>
+    <string name="comparison_nearby_not_backed_up">Only for what is backed up can similar ones be found.</string>
+    <string name="comparison_nearby_none">No similar photos were taken around this one.</string>
+    <string name="comparison_nearby_offline">Your server finds similar photos, but can’t be reached right now.</string>
+    <string name="comparison_nearby_outdated">Your server is too old to find similar photos.</string>
+    <string name="comparison_nearby_failed">Similar photos could not be looked for. Try again later.</string>
     <plurals name="comparison_videos">
         <item quantity="one">Only photos are compared: %1$s video is left out.</item>
         <item quantity="other">Only photos are compared: %1$s videos are left out.</item>

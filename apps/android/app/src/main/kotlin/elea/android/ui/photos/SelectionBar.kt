@@ -162,6 +162,7 @@ internal enum class Action(
     RESET_EDIT(R.drawable.lucide_undo_2, R.string.action_reset_edit, onlyInMenu = true),
     SLIDESHOW(R.drawable.lucide_monitor_play, R.string.slideshow, onlyInMenu = true),
     COMPARE(R.drawable.lucide_grid_2x2, R.string.action_compare, onlyInMenu = true),
+    COMPARE_NEARBY(R.drawable.lucide_grid_2x2, R.string.action_compare_nearby, onlyInMenu = true),
     CORRECT_TIME(R.drawable.lucide_calendar_clock, R.string.action_correct_time, onlyInMenu = true),
     CORRECT_LOCATION(R.drawable.lucide_map_pin, R.string.action_correct_location, onlyInMenu = true),
     CORRECT_CONTENT(R.drawable.lucide_scan_search, R.string.action_correct_content, onlyInMenu = true),

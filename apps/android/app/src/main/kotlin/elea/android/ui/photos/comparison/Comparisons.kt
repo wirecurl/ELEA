@@ -49,6 +49,20 @@ internal class Comparisons(
         }
     }
 
+    /** Compares the photo with this [key] with those the server finds around it. */
+    fun startNearby(key: Long) {
+        val (open, picked) = state.viewer.key to state.selection.keys
+        scope.launch {
+            val nearby = nearbyOf { library.nearby(key) }
+            // The user has gone on to something else meanwhile.
+            if (state.viewer.key != open || state.selection.keys != picked) return@launch
+            when (nearby) {
+                is Nearby.Found -> state.comparison = Comparison.of(nearby.keys, from = key)
+                is Nearby.Nothing -> say(resources.getString(nearby.text))
+            }
+        }
+    }
+
     override fun change(next: (Comparison) -> Comparison) {
         state.comparison = state.comparison?.let(next)
     }

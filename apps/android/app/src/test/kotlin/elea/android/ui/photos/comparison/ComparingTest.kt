@@ -7,14 +7,17 @@ import elea.android.ui.photos.Offer
 import elea.android.ui.photos.daily
 import elea.android.ui.photos.pickedOf
 import elea.android.ui.photos.timelineOf
+import elea.core.ApiException
 import elea.core.Comparison
 import elea.store.Stack
 import elea.store.Timeline
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class ComparingTest {
     private fun library(
@@ -56,10 +59,13 @@ class ComparingTest {
     }
 
     @Test
-    fun `a single photo has nothing to be compared with, but what is only on the phone can be compared`() {
+    fun `similar ones are found for a single photo that is backed up`() {
         val some = library(3, flags = mapOf(2L to Timeline.PHONE))
-        assertNull(offerFor(some, 1))
-        assertEquals(Offer(Action.COMPARE), offerFor(some, 1, 2))
+        assertEquals(Offer(Action.COMPARE_NEARBY), offerFor(some, 1))
+        assertEquals(Offer(Action.COMPARE_NEARBY, R.string.comparison_nearby_not_backed_up), offerFor(some, 2))
+        assertEquals("what is only on the phone can be compared", Offer(Action.COMPARE), offerFor(some, 1, 2))
+        val picked = checkNotNull(pickedOf(some) { it == 0 })
+        assertNull("the server says nothing about a photo of others", comparisonOf(picked.copy(onlyInAlbum = 1)))
     }
 
     @Test
@@ -83,6 +89,30 @@ class ComparingTest {
             assertEquals(ToCompare(listOf(2), videos = 0), toCompare(library(3), setOf(2, 9)) { null })
             assertEquals(R.string.comparison_too_few, obstacleFor(1))
         }
+
+    private suspend fun reasonFor(find: suspend () -> List<Long>?) = (nearbyOf(find) as Nearby.Nothing).text
+
+    @Test
+    fun `without similar photos it says why`() =
+        runTest {
+            assertEquals(listOf(1L, 2L), (nearbyOf { listOf(1, 2) } as Nearby.Found).keys)
+            assertEquals("only itself", R.string.comparison_nearby_none, reasonFor { listOf(1) })
+            assertEquals(R.string.comparison_nearby_none, reasonFor { emptyList() })
+            assertEquals("an older server", R.string.comparison_nearby_outdated, reasonFor { null })
+            assertEquals(
+                R.string.comparison_nearby_offline,
+                reasonFor { throw ApiException.Unreachable(IOException("no route")) },
+            )
+            assertEquals(
+                R.string.comparison_nearby_failed,
+                reasonFor { throw ApiException.Refused(404, "asset_not_found", emptyList(), null, "gone") },
+            )
+        }
+
+    @Test
+    fun `anything else that goes wrong is not taken for an answer`() {
+        assertThrows(IllegalStateException::class.java) { runTest { nearbyOf { error("broken") } } }
+    }
 
     @Test
     fun `a comparison outlasts the end of the process`() {

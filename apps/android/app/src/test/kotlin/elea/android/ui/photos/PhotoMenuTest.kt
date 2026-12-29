@@ -32,7 +32,7 @@ class PhotoMenuTest {
     fun `has what the bar has and the editor, in the order of the web app`() {
         assertEquals(
             listOf(
-                listOf(Action.SLIDESHOW),
+                listOf(Action.SLIDESHOW, Action.COMPARE_NEARBY),
                 listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM),
                 listOf(
                     Action.EDIT,
