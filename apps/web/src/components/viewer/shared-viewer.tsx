@@ -45,8 +45,8 @@ export function SharedViewer({
   asset: PublicAsset | undefined
   previous?: Neighbour
   next?: Neighbour
-  /** The address of the original, when it may be downloaded. */
-  download?: string
+  /** The address of the file and what the button is called, when it may be downloaded. */
+  download?: { url: string; label: string }
   /** Who added it to the album; a visitor of a link is not told. */
   addedBy?: string
   /** What other keys do there. */
@@ -116,8 +116,8 @@ export function SharedViewer({
           {download !== undefined && asset && (
             <IconLink
               size="icon-lg"
-              label={m.viewer_download()}
-              render={<a href={download} download onClick={savingClick(asset.kind, download)} />}
+              label={download.label}
+              render={<a href={download.url} download onClick={savingClick(download.url)} />}
               className={cn(TOOLBAR_BUTTON, GLASS)}
             >
               <DownloadIcon />

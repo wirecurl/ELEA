@@ -78,6 +78,12 @@ describe('probeVideo', () => {
     expect(await probeVideo(URL, new AbortController().signal)).toEqual({ status: 'preparing', retryAfterMs: 7_000 })
   })
 
+  it('waits while the server has too many others to make for the guests of a link', async () => {
+    mockApi({ [`GET ${URL}`]: () => apiError(429, 'too_many_files') })
+    const answer = await probeVideo(URL, new AbortController().signal)
+    expect(answer).toEqual({ status: 'preparing', retryAfterMs: DEFAULT_RETRY_AFTER_MS })
+  })
+
   it('rejects with the error the server names, or a network error', async () => {
     mockApi({ [`GET ${URL}`]: () => apiError(404, 'rendition_unavailable') })
     await expect(probeVideo(URL, new AbortController().signal)).rejects.toMatchObject({

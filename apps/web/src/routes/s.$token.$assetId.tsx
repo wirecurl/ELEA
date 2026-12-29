@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 
 import { SharedViewer } from '@/components/viewer/shared-viewer'
 import { linkAlbumQuery, linkAssetsQuery, linkOriginalUrl } from '@/lib/api/endpoints'
+import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/s/$token/$assetId')({
   component: LinkAssetViewer,
@@ -33,7 +34,11 @@ function LinkAssetViewer() {
       asset={list[index]}
       previous={index > 0 ? list[index - 1] : undefined}
       next={index >= 0 ? list[index + 1] : undefined}
-      download={album.data?.allowDownloads ? linkOriginalUrl(token, assetId) : undefined}
+      download={
+        album.data?.allowDownloads
+          ? { url: linkOriginalUrl(token, assetId), label: m.viewer_download_menu() }
+          : undefined
+      }
       onShow={(id) =>
         void navigate({
           to: '/s/$token/$assetId',

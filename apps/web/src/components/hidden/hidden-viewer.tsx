@@ -96,7 +96,7 @@ export function HiddenViewer({
           <IconLink
             size="icon-lg"
             label={m.viewer_download()}
-            render={<a href={original} download onClick={savingClick(asset.kind, original)} />}
+            render={<a href={original} download onClick={savingClick(original)} />}
             className={cn(TOOLBAR_BUTTON, 'max-sm:size-11')}
           >
             <DownloadIcon />

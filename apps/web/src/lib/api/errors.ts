@@ -151,6 +151,7 @@ const messages = new Map<string, () => string>([
   ['asset_not_stacked', m.error_asset_not_stacked],
   ['download_too_large', m.error_download_too_large],
   ['download_not_found', m.error_download_not_found],
+  ['too_many_files', m.error_too_many_files],
   ['too_many_downloads', m.error_too_many_downloads],
   ['copy_too_large', m.error_copy_too_large],
   ['copy_not_found', m.error_copy_not_found],

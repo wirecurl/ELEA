@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { probe } from '@/lib/api/client'
+import { isApiError, probe } from '@/lib/api/client'
 
 /** The codecs the server can be told about in `GET /api/assets/{id}/video`. */
 export type Codec = 'h264' | 'hevc' | 'vp9' | 'av1' | 'aac' | 'mp3' | 'opus'
@@ -68,13 +68,17 @@ export type VideoState =
 
 /**
  * Asks whether the light version at `url` can play now, for its first byte only: `ready`, or `preparing` with the wait
- * before asking again while the server makes it. Failures reject with an `ApiError`.
+ * before asking again while the server makes it, or has too many others to make first. Failures reject with an `ApiError`.
  */
 export async function probeVideo(
   url: string,
   signal: AbortSignal,
 ): Promise<{ status: 'ready' } | { status: 'preparing'; retryAfterMs: number }> {
-  const response = await probe(url, signal)
+  const response = await probe(url, signal).catch((error: unknown) => {
+    if (isApiError(error, 'too_many_files')) return undefined
+    throw error
+  })
+  if (!response) return { status: 'preparing', retryAfterMs: DEFAULT_RETRY_AFTER_MS }
   if (response.status === 202) {
     return { status: 'preparing', retryAfterMs: retryAfterMs(response.headers.get('Retry-After')) }
   }

@@ -37,7 +37,7 @@ describe('a download the server has to make first', () => {
   })
 
   it('is saved once it is made, and asked for only once at a time', async () => {
-    const answers = [apiError(404, 'not_ready'), apiError(404, 'not_ready')]
+    const answers = [apiError(429, 'too_many_files'), apiError(404, 'not_ready')]
     const calls = mockApi({ [`GET ${URL}`]: () => answers.shift() ?? made() })
     const [first, second] = [saveOnceMade(URL), saveOnceMade(URL)]
     await vi.runAllTimersAsync()

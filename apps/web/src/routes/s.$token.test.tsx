@@ -16,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   restoreWidth()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   localStorage.clear()
 })
@@ -120,7 +121,7 @@ describe('an album link', () => {
     await user.click(await tile('b'))
     await waitFor(() => expect(router.state.location.pathname).toBe(`/s/${TOKEN}/b`))
     const viewer = await screen.findByRole('dialog')
-    expect(within(viewer).queryByRole('link', { name: m.viewer_download() })).toBeNull()
+    expect(within(viewer).queryByRole('link', { name: m.viewer_download_menu() })).toBeNull()
     // Who is in a photo is not for visitors.
     expect(within(viewer).queryByRole('button', { name: m.menu_more() })).toBeNull()
     expect(within(viewer).queryByRole('button', { name: m.face_add() })).toBeNull()
@@ -140,15 +141,25 @@ describe('an album link', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/s/${TOKEN}`))
   })
 
-  it('offers the original for download when the link allows it', async () => {
-    linkApi(() => json(200, { ...summer, allowDownloads: true }))
+  it('offers a download when the link allows it, and waits for the server to make the file', async () => {
+    const saved: (string | null)[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.getAttribute('href'))
+    })
+    const file = `${BASE}/assets/c/original`
+    const answers = [apiError(404, 'not_ready')]
+    linkApi(() => json(200, { ...summer, allowDownloads: true }), {
+      [`GET ${file}`]: () => answers.shift() ?? new Response('x', { status: 206 }),
+    })
     renderApp(`/s/${TOKEN}/c`)
 
     const download = await within(await screen.findByRole('dialog')).findByRole('link', {
-      name: m.viewer_download(),
+      name: m.viewer_download_menu(),
     })
-    expect(download.getAttribute('href')).toBe(`${BASE}/assets/c/original`)
+    expect(download.getAttribute('href')).toBe(file)
     expect(download.hasAttribute('download')).toBe(true)
+    expect(fireEvent.click(download), 'not to a page with an error').toBe(false)
+    await waitFor(() => expect(saved).toEqual([file]), { timeout: 2_000 })
   })
 })
 

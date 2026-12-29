@@ -153,6 +153,7 @@
   "error_download_too_large": "Ein Download umfasst höchstens 32 GB. Wähle weniger Fotos und Videos aus.",
   "error_download_not_found": "Dieser Download ist abgelaufen. Starte ihn noch einmal.",
   "error_too_many_downloads": "Es laufen zu viele Downloads. Warte, bis einer fertig ist, und versuche es noch einmal.",
+  "error_too_many_files": "Für diesen Link werden gerade viele Dateien vorbereitet. Versuche es gleich noch einmal.",
   "error_copy_too_large": "Kopien umfassen zusammen höchstens 4 GB. Wähle weniger Fotos und Videos aus.",
   "error_copy_not_found": "Diese Kopien gibt es nicht mehr. Erstelle sie noch einmal.",
   "error_too_many_copies": "Es werden schon zu viele Kopien erstellt. Warte, bis welche fertig sind, und versuche es noch einmal.",

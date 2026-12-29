@@ -91,7 +91,9 @@ function AlbumViewer() {
       <SharedViewer
         {...viewer}
         asset={shared?.picture}
-        download={shared?.canDownload ? albumOriginalUrl(albumId, assetId) : undefined}
+        download={
+          shared?.canDownload ? { url: albumOriginalUrl(albumId, assetId), label: m.viewer_download() } : undefined
+        }
         addedBy={current?.addedBy.name}
         keys={blockedStarKeys(m.stars_not_own())}
       />

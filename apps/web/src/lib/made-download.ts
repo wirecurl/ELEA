@@ -57,7 +57,8 @@ export async function saveOnceMade(url: string): Promise<void> {
         await probe(url, signal)
         return true
       } catch (error) {
-        if (isApiError(error, 'not_ready')) return undefined
+        // With too many others under way, the server does not begin with this one yet.
+        if (isApiError(error, 'not_ready') || isApiError(error, 'too_many_files')) return undefined
         throw error
       }
     })
@@ -73,11 +74,8 @@ export async function saveOnceMade(url: string): Promise<void> {
 export const savingOf = (kind: AssetKind, url: string): Pick<ActionEntry, 'run'> | Pick<DownloadEntry, 'href'> =>
   kind === 'video' ? { run: () => void saveOnceMade(url) } : { href: url }
 
-/** The same for a link to it. */
-export const savingClick = (kind: AssetKind, url: string) =>
-  kind === 'video'
-    ? (event: MouseEvent) => {
-        event.preventDefault()
-        void saveOnceMade(url)
-      }
-    : undefined
+/** What a click on a link to a file does that the server may have to make first. */
+export const savingClick = (url: string) => (event: MouseEvent) => {
+  event.preventDefault()
+  void saveOnceMade(url)
+}
