@@ -10,6 +10,7 @@ import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.decodeWithin
 import elea.android.ui.photos.decoding
 import elea.android.ui.photos.memoryOf
+import elea.android.ui.photos.opened
 import elea.core.ApiException
 import elea.core.PhotoSize
 import elea.core.RetouchSpot
@@ -111,8 +112,7 @@ internal class CloseUpFile(
         return library.fullSize(asset.key)?.let { partsOf(it) }
     }
 
-    private suspend fun partsOf(file: File) =
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { partsOf(it) }
+    private suspend fun partsOf(file: File) = opened(file)?.use { partsOf(it) }
 
     private suspend fun partsOf(file: ParcelFileDescriptor) = withContext(decoding) { PhotoParts.of(file, preview) }
 

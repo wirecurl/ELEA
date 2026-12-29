@@ -17,6 +17,7 @@ import elea.store.Phone
 import elea.store.PhoneFile
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
 /** Images made from the phone's own files, for the entries of the timeline that have one. */
@@ -139,6 +140,10 @@ internal class PhoneImages(
         }
     }
 }
+
+/** A [file] from the server, which others or Android may have deleted since it was asked for; null then. */
+internal fun opened(file: File): ParcelFileDescriptor? =
+    unlessUnreadable { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
 
 /** What [read] gets from a file; null when that is gone, damaged or no longer allowed to be read. */
 internal inline fun <T> unlessUnreadable(read: () -> T): T? =

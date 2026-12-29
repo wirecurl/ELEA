@@ -15,6 +15,7 @@ import elea.android.ui.photos.edit.Cut
 import elea.android.ui.photos.edit.Lie
 import elea.android.ui.photos.edit.PhotoParts
 import elea.android.ui.photos.oneByOne
+import elea.android.ui.photos.opened
 import elea.android.ui.photos.viewer.PREVIEW_SIDE
 import elea.android.ui.photos.viewer.inFull
 import elea.android.ui.photos.viewer.isReadable
@@ -92,7 +93,7 @@ internal sealed interface ShownFile : AutoCloseable {
             most: Int,
         ): ShownFile? {
             suspend fun read(file: suspend () -> File?): ShownFile? =
-                inParts(preview) { file()?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) } }
+                inParts(preview) { file()?.let(::opened) }
                     ?: file()?.let { decodeWithin(ImageDecoder.createSource(it), most * BYTES) }?.let(::Whole)
 
             val asset = library.asset(key).first()
