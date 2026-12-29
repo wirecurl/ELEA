@@ -83,7 +83,7 @@ internal data class FullSize(
 }
 
 /** From this side on a photo has more to show than its preview. */
-private const val PREVIEW_SIDE = 2048
+internal const val PREVIEW_SIDE = 2048
 
 /**
  * What the asset shows with more detail than its preview has, once [wanted]: its file, or what the server makes of one that

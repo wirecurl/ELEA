@@ -67,12 +67,15 @@ import elea.android.ui.components.StarPicker
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.OnScrim
 import elea.android.ui.photos.PhoneImages
+import elea.android.ui.photos.Pill
 import elea.android.ui.photos.Scrim
 import elea.android.ui.photos.memoryOf
 import elea.android.ui.photos.placeholder
 import elea.android.ui.photos.thumbnailOf
+import elea.android.ui.photos.viewer.FullSize
 import elea.android.ui.photos.viewer.isLate
 import elea.android.ui.photos.viewer.rememberPreview
+import elea.android.ui.photos.viewer.rememberSaid
 import elea.core.Comparison
 import elea.store.Change
 import elea.store.Compared
@@ -295,6 +298,7 @@ private fun ColumnScope.Photos(
         key(key) { photos[key] = rememberPhoto(comparison, timeline, index, library, previews, online) }
     }
 
+    var note by remember(focused) { mutableStateOf<FullSize.Note?>(null) }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = GAP)) {
         val gap = with(LocalDensity.current) { GAP.roundToPx() }
         SideEffect { stage.width = constraints.maxWidth + gap.toFloat() }
@@ -303,6 +307,7 @@ private fun ColumnScope.Photos(
             val there = keys.mapNotNull(photos::get)
             return there.zip(panesIn(constraints.maxWidth, constraints.maxHeight, there.map { it.ratio }, gap), ::Pane)
         }
+        val most = pixelsEach(memoryOf(LocalContext.current), onScreen.size)
         ComparisonStage(
             stage,
             panesOf(onScreen),
@@ -310,6 +315,17 @@ private fun ColumnScope.Photos(
             focused,
             labels,
             touches,
+        ) {
+            val (key, version, preview) = it.photo.run { Triple(key, version, preview) }
+            val detail by rememberDetail(library, key, version, preview, it.frame, stage, most, online)
+            if (key == focused) LaunchedEffect(detail.note) { note = detail.note }
+            detail
+        }
+        val said = rememberSaid(note)
+        Pill(
+            said?.let { stringResource(it.text) },
+            Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            fails = said != null && said != FullSize.Note.LOADING,
         )
     }
     val out = comparison.out - gone
@@ -354,10 +370,12 @@ private fun rememberPhoto(
         number = comparison.keys.indexOf(key) + 1,
         origin = timeline.originOf(key),
         ratio = timeline.ratio(index),
+        version = timeline.version(index),
         takenAt = timeline.takenAt(index),
         isFavourite = timeline.isFavourite(index),
         labels = asset?.labels,
         image = picture.image ?: small ?: rememberStand(timeline, index),
+        preview = picture.image?.takeIf { picture.isPreview },
         isSmall = picture.isSmall || (picture.isMissing && small != null),
         isMissing = picture.isMissing && small == null,
     )

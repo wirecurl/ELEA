@@ -4,11 +4,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import elea.android.ui.photos.viewer.Frame
 import elea.android.ui.photos.viewer.Zoom
+import elea.core.PhotoSize
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.float
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -95,6 +98,48 @@ class PanesTest {
                 }
             }
         }
+    }
+
+    private val size = PhotoSize(8000, 6000)
+    private val frame = Frame(800f, 600f, 8 / 6f)
+
+    @Test
+    fun `the file is read once the screen shows more than the preview has`() {
+        for ((scale, isRead) in listOf(1f to false, 2.8f to false, 2.9f to true)) {
+            assertEquals("$scale", isRead, frame.outgrows(Zoom(scale), wide = 2048))
+            assertEquals("$scale", isRead, frame.cutOf(Zoom(scale), size, wide = 2048) != null)
+        }
+        val half = frame.cutOf(Zoom(5f), size, wide = 2048)
+        assertEquals("only every other pixel shows", 2, half?.every)
+        assertEquals("only what is seen", 0.2f, checkNotNull(half).area.width, 1e-5f)
+        assertEquals(1, frame.cutOf(Zoom(10f), size, wide = 2048)?.every)
+    }
+
+    @Test
+    fun `a photo no larger than its preview has no more to show`() {
+        assertTrue(frame.outgrows(Zoom(8f), wide = 2048))
+        assertNull(frame.cutOf(Zoom(8f), PhotoSize(2048, 1536), wide = 2048))
+    }
+
+    @Test
+    fun `without room there is nothing to read`() {
+        val none = Frame(0f, 0f, 1f)
+        assertFalse(none.outgrows(Zoom(8f), wide = 2048))
+        assertNull(none.cutOf(Zoom(8f), size, wide = 2048))
+    }
+
+    @Test
+    fun `the memory is shared by the photos on the screen`() {
+        fun megabytes(
+            gigabytes: Int,
+            many: Int,
+        ) = (pixelsEach((gigabytes * 1024L) shl 20, many) * 4L) shr 20
+        assertEquals(16, megabytes(2, many = 2))
+        assertEquals("no more for one than a large screen shows", 32, megabytes(12, many = 1))
+        assertEquals("on a phone with much of it", 32, megabytes(12, many = 4))
+        assertEquals(10, megabytes(12, many = 12))
+        assertEquals(2, megabytes(2, many = 12))
+        assertTrue("none on the screen", pixelsEach(1L shl 31, many = 0) > 0)
     }
 
     @Test

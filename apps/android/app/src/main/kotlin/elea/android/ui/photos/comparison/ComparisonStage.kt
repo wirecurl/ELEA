@@ -62,6 +62,7 @@ import elea.android.ui.photos.Labels
 import elea.android.ui.photos.OnScrim
 import elea.android.ui.photos.Pill
 import elea.android.ui.photos.Scrim
+import elea.android.ui.photos.edit.CloseUp
 import elea.android.ui.photos.viewer.Frame
 import elea.android.ui.photos.viewer.drawPhoto
 import elea.store.PhotoLabels
@@ -75,12 +76,14 @@ internal class ComparedPhoto(
     val number: Int,
     val origin: Origin,
     val ratio: Float,
+    val version: Int,
     val takenAt: Long,
     val isFavourite: Boolean,
     /** Null where the server knows none. */
     val labels: PhotoLabels?,
     /** The preview or, until that is there, what stands in for it. */
     val image: Bitmap?,
+    val preview: Bitmap?,
     /** There is no more than a small picture to compare, as without the server. */
     val isSmall: Boolean,
     /** There is not even that; a blur of its colours may stand in for it. */
@@ -113,7 +116,7 @@ internal interface StageActions {
 
 /**
  * The [panes] on the screen, which show the same part of each photo, and those [beside] them by the side they are on. The
- * photo with the key [focused] is the one that something is done to.
+ * photo with the key [focused] is the one that something is done to; [detailOf] has what its pane shows of its file.
  */
 @Composable
 internal fun ComparisonStage(
@@ -123,6 +126,7 @@ internal fun ComparisonStage(
     focused: Long?,
     labels: Labels,
     actions: StageActions,
+    detailOf: @Composable (Pane) -> Detail,
 ) {
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(Touched(panes, actions))
@@ -156,7 +160,7 @@ internal fun ComparisonStage(
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = stage.push }) {
             panes.forEach { pane ->
                 key(pane.photo.key) {
-                    PaneOf(pane, stage, pane.photo.key == focused, labels, actions)
+                    PaneOf(pane, stage, pane.photo.key == focused, labels, actions, detailOf(pane))
                 }
             }
         }
@@ -170,6 +174,7 @@ private fun PaneOf(
     isFocused: Boolean,
     labels: Labels,
     actions: StageActions,
+    detail: Detail,
 ) {
     val photo = pane.photo
     val scope = rememberCoroutineScope()
@@ -207,7 +212,7 @@ private fun PaneOf(
                     } + zooms
             },
     ) {
-        Picture(pane, stage)
+        Picture(pane, stage) { detail.closeUp }
         Badge(photo, labels, Modifier.align(Alignment.TopStart).padding(8.dp))
         Pill(
             lackOf(photo),
@@ -248,17 +253,20 @@ private fun Modifier.at(pane: Pane): Modifier =
         }
     }
 
-/** The photo in its [pane]. */
+/** The photo in its [pane], and over its preview what is read of its file. */
 @Composable
 private fun Picture(
     pane: Pane,
     stage: StageState,
+    closeUp: () -> CloseUp? = { null },
 ) {
+    val place = { pane.frame.placeIn(stage.zoom) }
     Spacer(
         Modifier
             .fillMaxSize()
             .clipToBounds()
-            .drawPhoto({ pane.frame.placeIn(stage.zoom) }) { pane.photo.image },
+            .drawPhoto(place) { pane.photo.image }
+            .drawCloseUp(place, closeUp),
     )
 }
 

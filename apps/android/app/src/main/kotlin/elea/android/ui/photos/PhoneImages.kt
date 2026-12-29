@@ -68,10 +68,13 @@ internal class PhoneImages(
     suspend fun isWide(key: Long): Boolean? = phone.unedited(key)?.let { isWide(resolver, it) }
 
     /** The file of the photo without its edit; null without one or if it cannot be read. */
-    suspend fun uneditedFile(key: Long): ParcelFileDescriptor? =
-        phone.unedited(key)?.let { file ->
-            withContext(decoding) { unlessUnreadable { resolver.openFileDescriptor(uri(file), "r") } }
-        }
+    suspend fun uneditedFile(key: Long): ParcelFileDescriptor? = phone.unedited(key)?.let { open(it) }
+
+    /** The file with the photo as it shows; null without one or if it cannot be read. */
+    suspend fun pictureFile(key: Long): ParcelFileDescriptor? = phone.picture(key)?.let { open(it) }
+
+    private suspend fun open(file: PhoneFile): ParcelFileDescriptor? =
+        withContext(decoding) { unlessUnreadable { resolver.openFileDescriptor(uri(file), "r") } }
 
     /** The photo as it was taken in at most [bytes]; null without a file or if it cannot be read. */
     suspend fun original(
@@ -86,7 +89,8 @@ internal class PhoneImages(
     ): Bitmap? {
         val type = file.mimeType
         if (type != null && !ImageDecoder.isMimeTypeSupported(type)) return null
-        return unlessUnreadable { decodeWithin(source(file), bytes, space) }
+        val dispatcher = if (type in HELD_WHOLE) oneByOne else decoding
+        return unlessUnreadable { decodeWithin(source(file), bytes, space, dispatcher) }
     }
 
     private suspend fun thumbnail(

@@ -18,11 +18,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,7 +46,6 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.Labels
 import elea.store.Library
 import elea.store.Timeline
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -138,21 +139,32 @@ internal fun Page(
     }
 }
 
-/** Has the bars tell [note] while the photo is shown. That it loads is said only once it takes longer. */
+/** Has the bars tell [note] while the photo is shown. */
 @Composable
 private fun FullSizeSays(
     state: ViewerState,
     note: FullSize.Note?,
 ) {
-    LaunchedEffect(state, note) {
-        try {
-            if (note == FullSize.Note.LOADING) delay(PATIENCE)
-            state.fullSize = note
-            if (note != null && note != FullSize.Note.LOADING) delay(TELLS) else awaitCancellation()
-        } finally {
-            state.fullSize = null
+    val said = rememberSaid(note)
+    DisposableEffect(state, said) {
+        state.fullSize = said
+        onDispose { state.fullSize = null }
+    }
+}
+
+/** What to say of [note] now: that it loads only once it takes longer, and what is wrong only for a moment. */
+@Composable
+internal fun rememberSaid(note: FullSize.Note?): FullSize.Note? {
+    val said by produceState<FullSize.Note?>(null, note) {
+        value = null
+        if (note == FullSize.Note.LOADING) delay(PATIENCE)
+        value = note
+        if (note != null && note != FullSize.Note.LOADING) {
+            delay(TELLS)
+            value = null
         }
     }
+    return said
 }
 
 @Composable
