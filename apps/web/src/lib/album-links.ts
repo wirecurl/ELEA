@@ -12,8 +12,13 @@ export interface LinkDraft {
   /** Empty while editing a link that keeps its password. */
   password: string
   allowDownloads: boolean
+  /** Downloads are the originals, with the place and all else they tell. */
+  originals: boolean
   access: LinkAccess
 }
+
+/** The level of `linking` from which on a link can give files that tell nothing. */
+export const LINKING = 1
 
 export type LinkErrors = Partial<Record<'label' | 'expiryDay' | 'password', string>>
 
@@ -59,6 +64,8 @@ export const draftOf = (link: AlbumLink | undefined, now: Date): LinkDraft => ({
   protect: link?.hasPassword ?? false,
   password: '',
   allowDownloads: link?.allowDownloads ?? false,
+  // A server from before the choice does not name it, and then nothing is sent of it either.
+  originals: link ? link.originals : false,
   access: link?.access ?? 'view',
 })
 
@@ -75,7 +82,8 @@ function expiryError(draft: LinkDraft, today: string, unchanged: boolean): strin
 
 const hasErrors = (errors: LinkErrors) => Object.values(errors).some((error) => error !== undefined)
 
-export function createRequest(draft: LinkDraft, today: string): Validation<AlbumLinkCreate> {
+/** `linking` is what the server says of itself; one from before the choice refuses to hear of it. */
+export function createRequest(draft: LinkDraft, today: string, linking: number): Validation<AlbumLinkCreate> {
   const label = draft.label.trim()
   const errors: LinkErrors = {
     label: labelError(label),
@@ -83,13 +91,15 @@ export function createRequest(draft: LinkDraft, today: string): Validation<Album
     password: draft.protect ? passwordError(draft.password) : undefined,
   }
   if (hasErrors(errors)) return { errors }
+  const allowDownloads = draft.allowDownloads && draft.access !== 'add'
   return {
     request: {
       label: label === '' ? null : label,
       expiresAt: draft.expires ? expiryOf(draft.expiryDay) : null,
       password: draft.protect ? draft.password : null,
-      allowDownloads: draft.allowDownloads && draft.access !== 'add',
+      allowDownloads,
       access: draft.access,
+      ...(linking >= LINKING && { originals: allowDownloads && draft.originals }),
     },
   }
 }
@@ -116,6 +126,7 @@ export function updateRequest(draft: LinkDraft, link: AlbumLink, today: string):
   // Not allowed unseen for a link that shows nothing now and may later.
   const allowDownloads = draft.allowDownloads && (draft.access !== 'add' || link.allowDownloads)
   if (allowDownloads !== link.allowDownloads) request.allowDownloads = allowDownloads
+  if (draft.originals !== link.originals) request.originals = draft.originals
   return { request }
 }
 

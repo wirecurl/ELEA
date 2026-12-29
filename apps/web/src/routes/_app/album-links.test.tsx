@@ -44,7 +44,7 @@ const open: AlbumLink = {
   expiresAt: null,
   hasPassword: false,
   allowDownloads: true,
-  originals: true,
+  originals: false,
   access: 'view',
 }
 const TOKEN = 'k3J9q0bW6yLx2Pz5Rt8Uv1Hs4Dg7Fj0Ac3Eb6Ni9Ml2'
@@ -102,6 +102,62 @@ describe('album links', () => {
     expect(within(second).getByText(m.link_unnamed({ date: formatDate(open.createdAt) }))).toBeTruthy()
     expect(within(second).getByText(new RegExp(m.link_never_expires()))).toBeTruthy()
     expect(within(second).getByText(m.link_has_downloads())).toBeTruthy()
+  })
+
+  it('says of a link that gives originals that they tell the place', async () => {
+    linksApi(() => [{ ...open, originals: true }])
+    const { dialog } = await openLinks()
+    expect(await within(dialog).findByText(m.link_has_originals())).toBeTruthy()
+    expect(within(dialog).queryByText(m.link_has_downloads())).toBeNull()
+  })
+
+  it('gives files without the place unless the owner chooses the originals', async () => {
+    const calls = linksApi(() => [], {
+      [`POST ${LINKS}`]: () => json(201, { link: open, token: TOKEN, url: null }),
+    })
+    const { user, dialog } = await openLinks()
+    for (const chosen of [m.link_files_bare(), m.link_files_originals()]) {
+      await askNew(user, dialog)
+      expect(within(dialog).queryByRole('radio', { name: chosen })).toBeNull()
+      await user.click(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() }))
+      const bare = await within(dialog).findByRole('radio', { name: m.link_files_bare() })
+      expect(bare.getAttribute('aria-checked')).toBe('true')
+      await user.click(within(dialog).getByRole('radio', { name: chosen }))
+      await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+      await user.click(await within(dialog).findByRole('button', { name: m.invitation_done() }))
+    }
+    expect(callsTo(calls, 'POST').map((call) => call.body)).toMatchObject([
+      { allowDownloads: true, originals: false },
+      { allowDownloads: true, originals: true },
+    ])
+  })
+
+  it('takes the originals from a link', async () => {
+    const calls = linksApi(() => [{ ...open, originals: true }], {
+      [`PATCH ${LINKS}/${open.id}`]: () => json(200, open),
+    })
+    const { user, dialog } = await openLinks()
+    await choose(user, dialog, m.link_unnamed({ date: formatDate(open.createdAt) }), m.link_edit())
+    const originals = await within(dialog).findByRole('radio', { name: m.link_files_originals() })
+    expect(originals.getAttribute('aria-checked')).toBe('true')
+    await user.click(within(dialog).getByRole('radio', { name: m.link_files_bare() }))
+    await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
+    await waitFor(() => expect(callsTo(calls, 'PATCH').map((call) => call.body)).toEqual([{ originals: false }]))
+  })
+
+  it('offers no choice of the files where the server only gives originals', async () => {
+    const calls = linksApi(() => [], {
+      'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false, editing: 8 }),
+      [`POST ${LINKS}`]: () => json(201, { link: open, token: TOKEN, url: null }),
+    })
+    const { user, dialog } = await openLinks()
+    await askNew(user, dialog)
+    await user.click(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() }))
+    expect(within(dialog).getByText(m.link_downloads_description())).toBeTruthy()
+    expect(within(dialog).queryByRole('radio', { name: m.link_files_bare() })).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+    await waitFor(() => expect(callsTo(calls, 'POST')).toHaveLength(1))
+    expect(callsTo(calls, 'POST')[0]?.body).not.toHaveProperty('originals')
   })
 
   it('tells on the page of the album how many there are and how many have expired, and leads to them', async () => {
@@ -199,6 +255,7 @@ describe('album links', () => {
           expiresAt: null,
           password: 'short but longer',
           allowDownloads: false,
+          originals: false,
           access: 'view',
         },
       },

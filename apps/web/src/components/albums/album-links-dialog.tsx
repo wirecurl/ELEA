@@ -5,6 +5,7 @@ import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 
 import { GuestsDisabled, LinkAccessField } from '@/components/albums/link-access-field'
+import { LinkFilesField } from '@/components/albums/link-files-field'
 import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
 import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -36,6 +37,7 @@ import {
   createRequest,
   draftOf,
   expiryState,
+  LINKING,
   type LinkDraft,
   type LinkErrors,
   linkUrl,
@@ -43,7 +45,13 @@ import {
   updateRequest,
 } from '@/lib/album-links'
 import { isApiError } from '@/lib/api/client'
-import { albumLinksQuery, createAlbumLink, revokeAlbumLink, updateAlbumLink } from '@/lib/api/endpoints'
+import {
+  albumLinksQuery,
+  createAlbumLink,
+  revokeAlbumLink,
+  serverInfoQuery,
+  updateAlbumLink,
+} from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Album, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate } from '@/lib/api/schema.gen'
 import type { EntryGroups } from '@/lib/entries'
@@ -241,7 +249,9 @@ function LinkList({
                     )}
                     {link.hasPassword && <Badge variant="secondary">{m.link_has_password()}</Badge>}
                     {link.allowDownloads && link.access !== 'add' && (
-                      <Badge variant="secondary">{m.link_has_downloads()}</Badge>
+                      <Badge variant="secondary">
+                        {link.originals ? m.link_has_originals() : m.link_has_downloads()}
+                      </Badge>
                     )}
                   </div>
                 )}
@@ -321,6 +331,7 @@ function LinkForm({
   const [draft, setDraft] = useState<LinkDraft>(() => draftOf(link, now))
   const [errors, setErrors] = useState<LinkErrors>({})
   const change = (next: Partial<LinkDraft>) => setDraft((current) => ({ ...current, ...next }))
+  const linking = useQuery(serverInfoQuery).data?.linking ?? 0
   const keepsPassword = link?.hasPassword === true
   const hasEnded =
     link?.expiresAt != null &&
@@ -339,7 +350,7 @@ function LinkForm({
       setErrors(result.errors ?? {})
       if (result.request) onUpdate(link, result.request)
     } else {
-      const result = createRequest(draft, today)
+      const result = createRequest(draft, today, linking)
       setErrors(result.errors ?? {})
       if (result.request) onCreate(result.request)
     }
@@ -425,10 +436,14 @@ function LinkForm({
           <Toggle
             id={`${id}-downloads`}
             label={m.link_downloads_toggle()}
-            description={m.link_downloads_description()}
+            description={linking >= LINKING ? undefined : m.link_downloads_description()}
             checked={draft.allowDownloads}
             onChange={(allowDownloads) => change({ allowDownloads })}
-          />
+          >
+            {draft.allowDownloads && linking >= LINKING && (
+              <LinkFilesField originals={draft.originals} onChange={(originals) => change({ originals })} />
+            )}
+          </Toggle>
         )}
       </FieldGroup>
       <DialogFooter>

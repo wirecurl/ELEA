@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest'
 import type { AlbumLink } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
-import { createRequest, draftOf, expiryOf, expiryState, type LinkDraft, localDay, updateRequest } from './album-links'
+import {
+  createRequest,
+  draftOf,
+  expiryOf,
+  expiryState,
+  LINKING,
+  type LinkDraft,
+  localDay,
+  updateRequest,
+} from './album-links'
 
 const TODAY = '2026-12-22'
 
@@ -25,13 +34,20 @@ const saved: AlbumLink = {
 
 describe('a new link', () => {
   it('expires in 30 days unless its owner decides otherwise', () => {
-    expect(createRequest(fresh, TODAY).request?.expiresAt).toBe(expiryOf('2027-01-21'))
-    expect(createRequest({ ...fresh, expires: false }, TODAY).request?.expiresAt).toBeNull()
+    expect(createRequest(fresh, TODAY, LINKING).request?.expiresAt).toBe(expiryOf('2027-01-21'))
+    expect(createRequest({ ...fresh, expires: false }, TODAY, LINKING).request?.expiresAt).toBeNull()
   })
 
   it('leaves out what was not filled in', () => {
-    expect(createRequest(blank, TODAY)).toEqual({
-      request: { label: null, expiresAt: null, password: null, allowDownloads: false, access: 'view' },
+    expect(createRequest(blank, TODAY, LINKING)).toEqual({
+      request: {
+        label: null,
+        expiresAt: null,
+        password: null,
+        allowDownloads: false,
+        originals: false,
+        access: 'view',
+      },
     })
   })
 
@@ -43,32 +59,43 @@ describe('a new link', () => {
       protect: true,
       password: 'a long secret',
       allowDownloads: true,
+      originals: true,
       access: 'viewAndAdd' as const,
     }
-    expect(createRequest(draft, TODAY).request).toEqual({
+    expect(createRequest(draft, TODAY, LINKING).request).toEqual({
       label: 'Grandma',
       expiresAt: expiryOf(TODAY),
       password: 'a long secret',
       allowDownloads: true,
+      originals: true,
       access: 'viewAndAdd',
     })
   })
 
+  it('gives originals only when its owner chose them, and says nothing of it to a server that does not know', () => {
+    const downloads = { ...blank, allowDownloads: true }
+    expect(createRequest(downloads, TODAY, LINKING).request?.originals).toBe(false)
+    expect(createRequest({ ...downloads, originals: true }, TODAY, 0).request).not.toHaveProperty('originals')
+    expect(createRequest({ ...blank, originals: true }, TODAY, LINKING).request?.originals).toBe(false)
+  })
+
   it('allows no downloads where nothing is shown', () => {
     const draft: LinkDraft = { ...blank, allowDownloads: true, access: 'add' }
-    expect(createRequest(draft, TODAY).request).toMatchObject({ access: 'add', allowDownloads: false })
+    expect(createRequest(draft, TODAY, LINKING).request).toMatchObject({ access: 'add', allowDownloads: false })
   })
 
   it('refuses a past day, a short password and a long label', () => {
-    expect(createRequest({ ...blank, expires: true, expiryDay: '2026-12-21' }, TODAY).errors?.expiryDay).toBe(
+    expect(createRequest({ ...blank, expires: true, expiryDay: '2026-12-21' }, TODAY, LINKING).errors?.expiryDay).toBe(
       m.link_expiry_past(),
     )
-    expect(createRequest({ ...blank, protect: true, password: 'short' }, TODAY).errors?.password).toBe(
+    expect(createRequest({ ...blank, protect: true, password: 'short' }, TODAY, LINKING).errors?.password).toBe(
       m.account_password_too_short({ min: '10' }),
     )
-    expect(createRequest({ ...blank, label: 'x'.repeat(101) }, TODAY).errors?.label).toBe(m.link_label_invalid())
-    expect(createRequest({ ...blank, label: 'a\u0007b' }, TODAY).errors?.label).toBe(m.link_label_invalid())
-    expect(createRequest({ ...blank, label: 'x'.repeat(100) }, TODAY).errors).toBeUndefined()
+    expect(createRequest({ ...blank, label: 'x'.repeat(101) }, TODAY, LINKING).errors?.label).toBe(
+      m.link_label_invalid(),
+    )
+    expect(createRequest({ ...blank, label: 'a\u0007b' }, TODAY, LINKING).errors?.label).toBe(m.link_label_invalid())
+    expect(createRequest({ ...blank, label: 'x'.repeat(100) }, TODAY, LINKING).errors).toBeUndefined()
   })
 })
 
@@ -85,6 +112,15 @@ describe('a changed link', () => {
       password: null,
       allowDownloads: true,
     })
+  })
+
+  it('sends the choice of the files alone, and nothing of it to a server that never named it', () => {
+    const draft = draftOf(saved, NOW)
+    expect(updateRequest({ ...draft, originals: true }, saved, TODAY).request).toEqual({ originals: true })
+    const { originals: _, ...unnamed } = saved
+    // What such a server sends lacks the field.
+    const old = unnamed as AlbumLink
+    expect(updateRequest({ ...draftOf(old, NOW), label: 'Ben' }, old, TODAY).request).toEqual({ label: 'Ben' })
   })
 
   it('can take the downloads from a link that no longer shows the album, but not allow them', () => {
