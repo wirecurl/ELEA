@@ -1998,6 +1998,12 @@ Choices made when building stage 1, with the reason for each.
     far it is and cancels it, and the browser asks before the page is left. The page asks at least every 5 seconds, which
     a tab in the background stretches to a minute. One copy is saved as a file, several as a ZIP, and what is made stays
     on the server until it runs out, so that it can be saved again.
+  - **On Android** the copies go to another app like what is shared, only of what is backed up. The phone first sends
+    what waits for the server, or a copy could show what an edit took away. It remembers the size and the text with the
+    account. A dialog shows how far it is; cancelling it lets go of the order. Connection errors are bridged for 2
+    minutes. Android stops an app nobody looks at, and the server then gives the order up: the app orders again when it
+    is back. Once all copies are on the phone, those on the server go. If some could not be made, it says how many
+    before it shares the others.
 - **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
