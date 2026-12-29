@@ -74,6 +74,11 @@ void PhotoQuery::setText(const QString &text)
     emit changed();
 }
 
+bool PhotoQuery::takesFilters() const
+{
+    return m_takesCollections || m_takesLabels;
+}
+
 QString PhotoQuery::collection() const
 {
     return m_collection;

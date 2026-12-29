@@ -78,9 +78,12 @@ private slots:
         query.setKeywords({u"Zoo"_s});
         query.setProperty("takesLabels", false);
         QCOMPARE(query.filters(), QStringList{u"Selfies"_s});
+        QVERIFY(query.takesFilters());
         query.setProperty("takesCollections", false);
+        QVERIFY(!query.takesFilters());
         QCOMPARE(query.id(), QString());
         query.setProperty("takesLabels", true);
+        QVERIFY(query.takesFilters());
         QCOMPARE(query.filters(), (QStringList{u"At least 3 star(s)"_s, u"Zoo"_s}));
     }
 

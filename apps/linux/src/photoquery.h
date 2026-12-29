@@ -23,6 +23,8 @@ class PhotoQuery : public QObject
     // What the server does not know is neither searched by nor told, and comes back once it does.
     Q_PROPERTY(bool takesCollections MEMBER m_takesCollections NOTIFY changed)
     Q_PROPERTY(bool takesLabels MEMBER m_takesLabels NOTIFY changed)
+    // Any of these. Read one by one in a binding, the second may still have to be set and set off that binding again.
+    Q_PROPERTY(bool takesFilters READ takesFilters NOTIFY changed)
     // The id of the collection the search stays within; empty for everything.
     Q_PROPERTY(QString collection READ collection WRITE setCollection NOTIFY changed)
     // At least so many, 0 for any.
@@ -45,6 +47,7 @@ public:
 
     QString text() const;
     void setText(const QString &text);
+    bool takesFilters() const;
     QString collection() const;
     void setCollection(const QString &id);
     int stars() const;

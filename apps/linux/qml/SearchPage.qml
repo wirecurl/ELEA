@@ -240,7 +240,7 @@ LibraryPage {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 36
                 height: 36
-                visible: search.takesCollections || search.takesLabels
+                visible: search.takesFilters
                 iconName: "filter"
                 fill: search.filters.length > 0 ? Theme.accent : "transparent"
                 tip: qsTr("Filters")
