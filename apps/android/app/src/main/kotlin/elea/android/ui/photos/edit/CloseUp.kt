@@ -40,8 +40,8 @@ internal const val ENLARGED = 1.1f
 private const val AROUND = 2.25f
 
 /** How long the fingers have to rest before it is read, and how long it stays for a photo that is whole again. */
-private const val RESTED = 120L
-private const val KEPT = 10_000L
+internal const val FINGERS_REST = 120L
+internal const val DETAIL_STAYS = 10_000L
 
 /** An [area] of a photo, which goes from 0 to 1 across and down, by every so many of its pixels. */
 internal data class Cut(
@@ -99,9 +99,12 @@ internal fun cutOf(
             Offset((x / size.width).toFloat().coerceIn(0f, 1f), (y / size.height).toFloat().coerceIn(0f, 1f))
         }
     val area = Rect(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x }, corners.maxOf { it.y })
-    val every = generateSequence(1) { it * 2 }.takeWhile { it * placement.scale <= ENLARGED }.lastOrNull() ?: 1
-    return Cut(area, every).takeUnless { area.isEmpty }
+    return Cut(area, everyAt(placement.scale)).takeUnless { area.isEmpty }
 }
+
+/** By every how many of its pixels a photo that is shown [scale] times as large is read. */
+internal fun everyAt(scale: Float): Int =
+    generateSequence(1) { it * 2 }.takeWhile { it * scale <= ENLARGED }.lastOrNull() ?: 1
 
 /**
  * Where the pixels of an image lie on a photo that goes from 0 to 1: its first [corner], and how far one pixel goes on
@@ -300,15 +303,16 @@ private suspend fun Source.Ready.enlarge(
     file: CloseUpFile,
 ) = snapshotFlow { cutOf(state, zoom, negative.preview.width)?.within(file.most, size) }.collectLatest { cut ->
     if (cut == null) {
-        delay(KEPT)
+        delay(DETAIL_STAYS)
         negative.closeUp = null
     } else if (negative.closeUp?.cut?.serves(cut) != true) {
-        delay(RESTED)
+        delay(FINGERS_REST)
         file.read(cut, size) { negative.closeUp = it }
     }
 }
 
-private class OnLittleMemory(
+/** Lets go of what can be read again. */
+internal class OnLittleMemory(
     private val act: () -> Unit,
 ) : ComponentCallbacks2 {
     override fun onTrimMemory(level: Int) = act()

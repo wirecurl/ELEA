@@ -46,11 +46,16 @@ internal fun bitmaps(
     scope: CoroutineScope,
     most: Long = 256L shl 20,
 ): ImageLoader<Bitmap> {
-    val memory = ActivityManager.MemoryInfo()
-    context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-    val limit = (memory.totalMem / 32).coerceIn(64L shl 20, most)
+    val limit = (memoryOf(context) / 32).coerceIn(64L shl 20, most)
     return ImageLoader(scope, source, limit) { it.allocationByteCount }
 }
+
+/** All the memory of the phone, in bytes: bitmaps are not part of what Android gives an app by its class. */
+internal fun memoryOf(context: Context): Long =
+    ActivityManager
+        .MemoryInfo()
+        .also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        .totalMem
 
 private class ThumbnailSource(
     private val library: Library,
