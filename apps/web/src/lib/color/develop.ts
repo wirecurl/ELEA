@@ -1,6 +1,6 @@
 import type { Adjustments } from '@/lib/api/schema.gen'
 
-import { color } from './color'
+import { type Aim, color, rangesAt } from './color'
 import { type Cube, through } from './cube'
 import { light, spline } from './curve'
 import { BUILT_IN_LOOKS } from './looks'
@@ -71,12 +71,18 @@ export function develop(adjustments: Adjustments, space: Space, imported?: Cube)
 
 /** Settings without their look, in linear light of the working space. */
 function stage(adjustments: Adjustments): Develop {
+  const lit = beforeColors(adjustments)
+  const colors = color(adjustments)
+  return colors ? (given) => notNegative(colors(lit(given))) : lit
+}
+
+/** What they do before they change colours. */
+function beforeColors(adjustments: Adjustments): Develop {
   const gain = gainOf(adjustments)
   const bend = light(adjustments, gain ? Math.max(...apply(gain, [1, 1, 1])) : 1)
   const { red, green, blue } = adjustments.curves ?? {}
   const channels = [spline(red), spline(green), spline(blue)] as const
   const hasChannels = channels.some(Boolean)
-  const colors = color(adjustments)
   const along = (channel: 0 | 1 | 2, value: number) => {
     const curve = channels[channel]
     return curve ? decode(curve(encode(value))) : value
@@ -86,9 +92,13 @@ function stage(adjustments: Adjustments): Develop {
     if (gain) working = notNegative(apply(gain, working))
     if (bend) working = keepingHue(working, bend)
     if (hasChannels) working = [along(0, working[0]), along(1, working[1]), along(2, working[2])]
-    return colors ? notNegative(colors(working)) : working
+    return working
   }
 }
+
+/** The ranges that change a colour of linear light under these settings; `undefined` for a grey. */
+export const aimAt = (adjustments: Adjustments, working: Rgb): Aim | undefined =>
+  rangesAt(beforeColors(adjustments)(working))
 
 /** What exposure and white balance multiply light by, or `undefined` when they are neutral. */
 function gainOf({ exposure = 0, temperature = 0, tint = 0 }: Adjustments): Matrix | undefined {

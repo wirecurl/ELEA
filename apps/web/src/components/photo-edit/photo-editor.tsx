@@ -83,6 +83,7 @@ import {
   UNEDITED,
 } from '@/lib/photo-edit'
 import { NO_SPOTS } from '@/lib/retouch/spots'
+import { RANGE_NAMES } from '@/lib/setting-names'
 import { asksForShortcuts, isForText, isShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { BRUSH_SIZES, NEW_BRUSH, roomIn } from '@/lib/stroke'
 import { m } from '@/paraglide/messages'
@@ -99,6 +100,7 @@ import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
 import { MaskControls } from './mask-controls'
 import { SpotControls } from './spot-controls'
+import { useAim } from './use-aim'
 import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
 import { useDetailed } from './use-detailed'
@@ -304,8 +306,13 @@ function Editor({
     adjust(tidy({ ...adjustments, ...found }), 'white')
     settle()
   })
-  const show = (next: Part) => {
+  const aim = useAim({ photo: healed, adjustments, onAdjust: adjust, onSettle: settle })
+  const stopPicking = () => {
     white.stop()
+    aim.stop()
+  }
+  const show = (next: Part) => {
+    stopPicking()
     setPart(next)
   }
   const level = useLevel(image, draft, (found) => {
@@ -408,7 +415,7 @@ function Editor({
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
     if (!isOwn(event)) return
     // Not the whole editor.
-    if (white.isOn && event.key === 'Escape') white.stop()
+    if ((white.isOn || aim.isOn) && event.key === 'Escape') stopPicking()
     else if (!canvas.current?.onHoldKey(event)) return
     event.preventDefault()
     event.stopPropagation()
@@ -453,6 +460,7 @@ function Editor({
     else if (isShortcut(event, EDITOR_KEYS.level)) level()
     else if (isShortcut(event, EDITOR_KEYS.white)) {
       if (part !== 'colour') show('colour')
+      aim.stop()
       if (draft) white.toggle()
     } else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
     else if (!onPartKey(event)) return
@@ -460,6 +468,12 @@ function Editor({
   }
 
   const isOriginal = size !== undefined && draft !== undefined && sameState(stateOf(draft, size), { edit: UNEDITED })
+  const pickingNote = white.isOn
+    ? m.edit_white_about()
+    : aim.isOn &&
+      (!aim.aimed
+        ? m.edit_aim_about()
+        : aim.aimed.map((name) => RANGE_NAMES[name]()).join(', ') || m.edit_aim_colourless())
   const counted = picture && (
     <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} vignette={adjustments.vignette} />
   )
@@ -586,9 +600,7 @@ function Editor({
           </Sheet>
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
-              <PictureNote>
-                {comparing ? (COMPARED[part]?.note() ?? m.edit_without_colour()) : white.isOn && m.edit_white_about()}
-              </PictureNote>
+              <PictureNote>{comparing ? (COMPARED[part]?.note() ?? m.edit_without_colour()) : pickingNote}</PictureNote>
             </div>
             <EditorCanvas
               ref={canvas}
@@ -617,6 +629,7 @@ function Editor({
               spots={part === 'retouch' && !comparing ? spots : undefined}
               image={image}
               onPick={white.isOn ? white.pick : undefined}
+              aim={aim.isOn ? aim : undefined}
               magnifier={part === 'detail' && !comparing ? magnifier : undefined}
               caption={
                 <p role="status" className="min-h-5 text-center text-xs text-muted-foreground tabular-nums">
@@ -671,7 +684,20 @@ function Editor({
               <ColourControls
                 adjustments={adjustments}
                 disabled={disabled}
-                white={white}
+                white={{
+                  isOn: white.isOn,
+                  toggle: () => {
+                    aim.stop()
+                    white.toggle()
+                  },
+                }}
+                aim={{
+                  ...aim,
+                  toggle: () => {
+                    white.stop()
+                    aim.toggle()
+                  },
+                }}
                 onAdjust={adjust}
                 onSettle={settle}
               />

@@ -1,4 +1,4 @@
-import { PipetteIcon } from 'lucide-react'
+import { MoveVerticalIcon, PipetteIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { IconButton } from '@/components/icon-button'
@@ -12,6 +12,7 @@ import { EditSection } from './edit-section'
 import { EDITOR_KEYS } from './editor-shortcuts'
 import type { AdjustProps } from './light-controls'
 import { css, gradient, TRACKS } from './slider-ranges'
+import { type AimTool, RANGE_PARTS, type RangePart } from './use-aim'
 import type { WhitePicker } from './use-white-picker'
 import { AMOUNT_NAMES, RANGE_NAMES, TONE_NAMES } from '@/lib/setting-names'
 
@@ -25,6 +26,12 @@ const RANGE_DEGREES: Record<RangeName, number> = {
   blue: 240,
   purple: 270,
   magenta: 300,
+}
+
+const RANGE_PART_NAMES: Record<RangePart, () => string> = {
+  hue: m.edit_hue,
+  saturation: m.edit_saturation,
+  luminance: m.edit_luminance,
 }
 
 const WHEEL = gradient(...[0, 60, 120, 180, 240, 300, 360].map((degrees) => css(wheelColor(degrees), 0.8)))
@@ -42,10 +49,14 @@ export function ColourControls({
   adjustments,
   disabled,
   white,
+  aim,
   onAdjust,
   onSettle,
-}: AdjustProps & { white: Pick<WhitePicker, 'isOn' | 'toggle'> }) {
-  const [range, setRange] = useState<RangeName>('red')
+}: AdjustProps & {
+  white: Pick<WhitePicker, 'isOn' | 'toggle'>
+  aim: Omit<AimTool, 'begin' | 'move' | 'end' | 'stop' | 'aimed'>
+}) {
+  const { range, setRange } = aim
   const [tone, setTone] = useState<ToneName>('shadows')
   const { ranges, grading } = adjustments
   const { hue = 0, saturation = 0, luminance = 0 } = ranges?.[range] ?? {}
@@ -87,7 +98,22 @@ export function ColourControls({
           {...common}
         />
       ))}
-      <EditSection name={m.edit_ranges()} changed={ranges !== undefined} onReset={reset('ranges')}>
+      <EditSection
+        name={m.edit_ranges()}
+        changed={ranges !== undefined}
+        onReset={reset('ranges')}
+        beside={
+          <IconButton
+            label={m.edit_aim()}
+            aria-pressed={aim.isOn}
+            disabled={disabled}
+            className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+            onClick={aim.toggle}
+          >
+            <MoveVerticalIcon />
+          </IconButton>
+        }
+      >
         <ToggleGroup
           aria-label={m.edit_ranges()}
           value={[range]}
@@ -114,6 +140,25 @@ export function ColourControls({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        {aim.isOn && (
+          <ToggleGroup
+            aria-label={m.edit_aim()}
+            value={[aim.part]}
+            onValueChange={([picked]) => {
+              const next = RANGE_PARTS.find((name) => name === picked)
+              if (next) aim.setPart(next)
+            }}
+            spacing={0}
+            size="sm"
+            className="max-w-full overflow-x-auto p-0.5"
+          >
+            {RANGE_PARTS.map((name) => (
+              <ToggleGroupItem key={name} value={name}>
+                {RANGE_PART_NAMES[name]()}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
         <AmountSlider
           label={m.edit_hue()}
           value={hue}

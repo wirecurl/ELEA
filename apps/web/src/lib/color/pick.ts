@@ -1,13 +1,15 @@
-import { oklab } from './color'
-import { balanced, balancing } from './develop'
+import type { Adjustments } from '@/lib/api/schema.gen'
+
+import { type Aim, oklab } from './color'
+import { aimAt, balanced, balancing } from './develop'
 import { LEVELS } from './grid'
 import { apply, luminance, type Rgb, type Space, TO_WORKING } from './space'
 
 /** How far a patch reaches around the place that was tapped, as a part of the longer side. */
 const REACH = 1 / 150
 const LEAST_REACH = 2
-/** From here on a channel may have been brighter than the file can say. */
-const BLOWN = 253
+/** Above this a channel may have been brighter than the file can say. */
+const BLOWN = 252
 /** Pixels further from the middle one than so many times what half of them are belong to something else. */
 const APART = 2.5
 /** The light of a patch below which its colour is more that of the JPEG than of what is there. */
@@ -48,31 +50,44 @@ export function whiteOf(
   pixels: Uint8ClampedArray,
   space: Space,
 ): { temperature: number; tint: number } | { unpicked: Unpicked } {
-  const color = colorOf(pixels, space)
-  if (typeof color === 'string') return { unpicked: color }
+  const color = colorOf(pixels, space, BLOWN)
+  if (!color) return { unpicked: 'tooBright' }
+  if (luminance(color) < DARK) return { unpicked: 'tooDark' }
   const [temperature, tint] = balancing(color).map((amount) => away(Math.min(Math.max(amount, -100), 100)))
   const [lightness, a, b] = oklab(balanced(color, temperature, tint))
   return Math.hypot(a, b) > LEFT * lightness ? { unpicked: 'tooColourful' } : { temperature, tint }
 }
 
+/**
+ * The colour ranges that change what lies in a patch of a photo with these settings; `undefined` where that is grey.
+ * `pixels` are those of the patch, RGBA in `space`.
+ */
+export function aimOf(pixels: Uint8ClampedArray, space: Space, adjustments: Adjustments): Aim | undefined {
+  // What is as vivid as the file can be still has its hue.
+  const color = colorOf(pixels, space, 255)
+  return color && aimAt(adjustments, color)
+}
+
 /** The nearest whole number, of two the one further from 0, and never -0. */
 const away = (value: number) => Math.sign(value) * Math.round(Math.abs(value)) + 0
 
-/** The colour of most of a patch, in linear light of the working space. */
-function colorOf(pixels: Uint8ClampedArray, space: Space): Rgb | Unpicked {
+/**
+ * The colour of most of a patch, in linear light of the working space, by its pixels with no channel above `most`;
+ * `undefined` when half of them have one.
+ */
+function colorOf(pixels: Uint8ClampedArray, space: Space, most: number): Rgb | undefined {
   const known: Rgb[] = []
   for (let at = 0; at < pixels.length; at += 4) {
     const [red, green, blue] = [pixels[at], pixels[at + 1], pixels[at + 2]]
-    if (Math.max(red, green, blue) < BLOWN) known.push([red, green, blue])
+    if (Math.max(red, green, blue) <= most) known.push([red, green, blue])
   }
-  if (known.length * 2 <= pixels.length / 4) return 'tooBright'
+  if (known.length * 2 <= pixels.length / 4) return undefined
   const [red, green, blue] = [0, 1, 2].map((channel) => middleOf(known.map((pixel) => pixel[channel])))
   const off = known.map(([r, g, b]) => Math.abs(r - red) + Math.abs(g - green) + Math.abs(b - blue))
-  const most = Math.max(middleOf(off), 1) * APART
-  const near = known.filter((_, index) => off[index] <= most)
+  const apart = Math.max(middleOf(off), 1) * APART
+  const near = known.filter((_, index) => off[index] <= apart)
   const mean = (channel: 0 | 1 | 2) => near.reduce((sum, pixel) => sum + LEVELS[pixel[channel]], 0) / near.length
-  const color = apply(TO_WORKING[space], [mean(0), mean(1), mean(2)])
-  return luminance(color) < DARK ? 'tooDark' : color
+  return apply(TO_WORKING[space], [mean(0), mean(1), mean(2)])
 }
 
 /** The value in the middle of some, of which there is one at least. */

@@ -30,6 +30,10 @@ const HUE_SHIFT = 0.5
 const RANGE_LUMINANCE = 0.25
 /** Below this chroma a colour is more and more a grey, whose brightness no range changes. */
 const GREY = 0.06
+/** Below this chroma a colour is grey to the eye, and its hue is one of chance. */
+const COLOURLESS = 0.008
+/** The part of a colour from which on a range counts for it beside the one that has the most of it. */
+const SHARED = 0.15
 /** Above this chroma vibrance no longer adds any. */
 const VIVID = 0.25
 /** The hue of skin, and how far from it vibrance is still held back. */
@@ -110,6 +114,26 @@ function rangeShift(ranges: NonNullable<Adjustments['ranges']>) {
       chroma * (1 + mix(one.saturation, two.saturation)),
       hue + mix(one.hue, two.hue) * HUE_SHIFT,
     ]
+  }
+}
+
+/** The ranges that change a colour. */
+export interface Aim {
+  /** The one that changes it the most. */
+  range: RangeName
+  /** Another one that has a say in it, and how far that goes along with the first: 0 to 1. */
+  beside?: { range: RangeName; share: number }
+}
+
+/** The ranges at a colour as it comes to them; `undefined` for a grey. */
+export function rangesAt(working: Rgb): Aim | undefined {
+  const [, a, b] = oklab(working)
+  if (Math.hypot(a, b) < COLOURLESS) return undefined
+  const { first, second, part } = neighbours(mod((Math.atan2(b, a) * 180) / Math.PI, 360))
+  const [range, other, less] = part > 0.5 ? [second, first, 1 - part] : [first, second, part]
+  return {
+    range: RANGES[range],
+    ...(less >= SHARED && { beside: { range: RANGES[other], share: less / (1 - less) } }),
   }
 }
 

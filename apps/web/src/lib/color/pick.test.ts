@@ -1,8 +1,17 @@
 import { expect, it } from 'vitest'
 
+import type { Adjustments } from '@/lib/api/schema.gen'
+
 import cases from '../../../../../crates/color/pick-cases.json'
 
-import { patchAround, whiteOf } from './pick'
+import { RANGES } from './color'
+import { aimOf, patchAround, whiteOf } from './pick'
+
+const patchOf = (pixels: number[][]) =>
+  new Uint8ClampedArray(
+    pixels.flatMap(([red, green, blue, count]) => Array.from({ length: count }, () => [red, green, blue, 255]).flat()),
+  )
+const spaceOf = (name: string) => (name === 'srgb' ? 'srgb' : 'display-p3')
 
 it.each(cases.patches)('takes what is around $place of $size', ({ size: [width, height], place, patch }) => {
   const found = patchAround(place, { width, height })
@@ -10,10 +19,17 @@ it.each(cases.patches)('takes what is around $place of $size', ({ size: [width, 
 })
 
 it.each(cases.whites)('finds the same white as the crate: $name in $space', ({ space, pixels, white }) => {
-  const patch = new Uint8ClampedArray(
-    pixels.flatMap(([red, green, blue, count]) => Array.from({ length: count }, () => [red, green, blue, 255]).flat()),
-  )
-  const found = whiteOf(patch, space === 'srgb' ? 'srgb' : 'display-p3')
+  const found = whiteOf(patchOf(pixels), spaceOf(space))
   if (typeof white === 'string') expect(found).toEqual({ unpicked: white })
   else expect(found).toEqual({ temperature: white.found[0], tint: white.found[1] })
+})
+
+it.each(cases.aims)('aims at the same ranges as the crate: $name in $space', ({ space, pixels, adjustments, aim }) => {
+  const settings: Adjustments = adjustments
+  const found = aimOf(patchOf(pixels), spaceOf(space), settings)
+  const [range, beside] = aim ?? []
+  expect(found?.range).toBe(typeof range === 'number' ? RANGES[range] : undefined)
+  if (!Array.isArray(beside)) return expect(found?.beside).toBeUndefined()
+  expect(found?.beside?.range).toBe(RANGES[beside[0]])
+  expect(found?.beside?.share).toBeCloseTo(beside[1], 9)
 })

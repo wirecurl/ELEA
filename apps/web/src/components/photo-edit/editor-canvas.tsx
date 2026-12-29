@@ -26,6 +26,7 @@ import type { PhotoFile } from '@/lib/readable'
 import type { Brush } from '@/lib/stroke'
 import { actualScale, type Frame, placement } from '@/lib/zoom'
 
+import { AimLayer } from './aim-layer'
 import { BrushLayer } from './brush-layer'
 import { CanvasHost } from './canvas-host'
 import { CloseUpLayer } from './close-up-layer'
@@ -36,6 +37,7 @@ import { Magnifier } from './magnifier'
 import { MaskArea, type ShowCells } from './mask-area'
 import { MaskFrame } from './mask-frame'
 import { SpotLayer } from './spot-layer'
+import type { AimTool } from './use-aim'
 import { useCloseUp, useCut } from './use-close-up'
 import { useFullPhoto } from './use-full-photo'
 import type { MagnifierTool } from './use-magnifier'
@@ -90,6 +92,7 @@ export function EditorCanvas({
   spots,
   image,
   onPick,
+  aim,
   magnifier,
   caption,
   onLoad,
@@ -121,6 +124,8 @@ export function EditorCanvas({
   image: HTMLImageElement | undefined
   /** Gets the place in the photo that is tapped, in parts of its longer side, while something is to be picked there. */
   onPick: ((place: readonly number[]) => void) | undefined
+  /** What a drag over the photo changes the colours by, while it does. */
+  aim: AimTool | undefined
   /** What shows a part of the photo in its own pixels, where that can be. */
   magnifier: MagnifierTool | undefined
   /** Below the photo. */
@@ -203,6 +208,7 @@ export function EditorCanvas({
           'relative min-h-0 flex-1 overflow-hidden bg-viewer select-none',
           !cropping && 'touch-none',
           onPick && 'cursor-crosshair',
+          aim && 'cursor-ns-resize',
         )}
       >
         <div
@@ -303,6 +309,9 @@ export function EditorCanvas({
             scale={scale}
             corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
           />
+        )}
+        {aim && draft && size && view && corner && scale > 0 && !comparing && (
+          <AimLayer tool={aim} draft={draft} size={size} view={view} scale={scale} corner={corner} />
         )}
         {magnifies && magnifier && image && photo && draft && size && room && view && corner && (
           <Magnifier
