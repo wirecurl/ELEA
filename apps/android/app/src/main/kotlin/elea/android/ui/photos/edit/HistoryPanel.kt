@@ -68,37 +68,43 @@ internal fun HistoryPanel(
     val steps = (rows.firstOrNull()?.place as? EditHistory.Place.Since)?.step ?: 0
     LaunchedEffect(steps) { if (steps > 0) list.animateScrollToItem(1) }
     Column(modifier) {
-        Row(Modifier.padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.history_title),
-                Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-            )
-            IconAction(R.drawable.lucide_chevron_down, stringResource(R.string.history_close), onClick = onClose)
-        }
+        HistoryTitle(onClose)
         LazyColumn(
             Modifier.fillMaxWidth().selectableGroup(),
             list,
             contentPadding = PaddingValues(bottom = 8.dp),
         ) {
-            item {
-                Text(
-                    stringResource(R.string.history_description),
-                    Modifier.padding(horizontal = 24.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            item { HistoryDescription() }
             val (saved, since) = rows.partition { it.isSaved }
             if (since.isNotEmpty()) section(R.string.history_now, since, history, labels)
             when (history.reading) {
-                EditHistory.Reading.ASKED -> item { Waiting() }
-                EditHistory.Reading.FAILED -> item { Missing { scope.launch { history.read() } } }
+                EditHistory.Reading.ASKED -> item { HistoryWaiting() }
+                EditHistory.Reading.FAILED -> item { HistoryMissing { scope.launch { history.read() } } }
                 EditHistory.Reading.DONE -> section(R.string.history_saved, saved, history, labels)
             }
         }
     }
 }
+
+@Composable
+internal fun HistoryTitle(onClose: () -> Unit) =
+    Row(Modifier.padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.history_title),
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        IconAction(R.drawable.lucide_chevron_down, stringResource(R.string.history_close), onClick = onClose)
+    }
+
+@Composable
+internal fun HistoryDescription() =
+    Text(
+        stringResource(R.string.history_description),
+        Modifier.padding(horizontal = 24.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 
 private fun LazyListScope.section(
     title: Int,
@@ -118,11 +124,11 @@ private fun LazyListScope.section(
 }
 
 @Composable
-private fun Waiting() =
+internal fun HistoryWaiting() =
     Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
 
 @Composable
-private fun Missing(onRetry: () -> Unit) =
+internal fun HistoryMissing(onRetry: () -> Unit) =
     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
         Text(
             stringResource(R.string.history_missing),

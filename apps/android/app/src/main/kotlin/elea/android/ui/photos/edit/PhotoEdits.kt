@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.RetainObserver
@@ -116,6 +117,10 @@ internal class PhotoEdits(
     var isSaving by mutableStateOf(false)
         private set
 
+    /** How many edits were saved here. One may be done before anybody sees that it [isSaving]. */
+    var saves by mutableIntStateOf(0)
+        private set
+
     private val told = Channel<EditMade>(Channel.UNLIMITED)
     val made = told.receiveAsFlow()
 
@@ -163,6 +168,7 @@ internal class PhotoEdits(
                 made?.let(told::trySend)
             } finally {
                 isSaving = false
+                saves += 1
             }
         }
     }

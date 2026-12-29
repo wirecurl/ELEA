@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
@@ -38,11 +37,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,7 +48,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,15 +60,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -117,7 +110,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 
 /** The controls stand beside the photo where there is less height than this for both, or more width than height. */
@@ -151,19 +143,7 @@ internal fun PhotoEditor(
         source = Source.Loading
         source = sourceOf(context, library, asset)
     }
-    val title = stringResource(R.string.edit_title)
-    var back by remember { mutableFloatStateOf(0f) }
-    Surface(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val scale = 1 - 0.1f * back
-                scaleX = scale
-                scaleY = scale
-                alpha = 1 - 0.5f * back
-            }.semantics { paneTitle = title },
-        color = MaterialTheme.colorScheme.background,
-    ) {
+    EditorFrame(stringResource(R.string.edit_title)) { onBack ->
         when (val photo = source) {
             is Source.Ready -> {
                 val state = rememberEditorState(asset, photo)
@@ -219,7 +199,7 @@ internal fun PhotoEditor(
                     zoom,
                     edit?.state,
                     edits.isSaving,
-                    { back = it },
+                    onBack,
                     onClose,
                 ) {
                     state.end()
@@ -228,7 +208,7 @@ internal fun PhotoEditor(
             }
 
             Source.Loading, Source.Missing -> {
-                FollowBack({ back = it }, onClose)
+                FollowBack(onBack, onClose)
                 Absent(photo is Source.Missing, onRetry = { attempt += 1 }, onClose)
             }
         }
@@ -332,22 +312,6 @@ internal fun sourceOf(
 private val Resource.pixels: PhotoSize?
     get() = width?.let { width -> height?.let { PhotoSize(width, it) } }
 
-/** Saving goes on while the phone is turned, and the editor that comes back must know it when it is done. */
-@Composable
-private fun CloseOnceSaved(
-    edits: PhotoEdits,
-    onClose: () -> Unit,
-) {
-    var saves by retain { mutableStateOf(false) }
-    LaunchedEffect(edits.isSaving) {
-        if (edits.isSaving) {
-            saves = true
-        } else if (saves) {
-            onClose()
-        }
-    }
-}
-
 /** The photo of [asset] as it is shown, for changes that start there. */
 @Composable
 internal fun rememberEditorState(
@@ -359,21 +323,6 @@ internal fun rememberEditorState(
         val colour = asset.edit?.colour?.let(Colour::of) ?: Colour.PLAIN
         EditorState(Step(draft, colour, asset.edit?.masks.orEmpty(), asset.edit?.spots.orEmpty()))
     }
-
-/** Follows the finger on its way back with [onMove], from 0 to 1, and ends with [onBack] unless that is called off. */
-@Composable
-private fun FollowBack(
-    onMove: (Float) -> Unit,
-    onBack: () -> Unit,
-) = PredictiveBackHandler { events ->
-    try {
-        events.collect { onMove(it.progress) }
-        onBack()
-    } catch (e: CancellationException) {
-        onMove(0f)
-        throw e
-    }
-}
 
 /** What can be changed, each with its own controls, on servers that draw it. */
 internal enum class EditorTab(
@@ -596,6 +545,7 @@ private fun Editor(
     }
     if (asks) {
         DiscardDialog(
+            stringResource(R.string.edit_discard_text),
             onDiscard = {
                 asks = false
                 onClose()
@@ -839,15 +789,7 @@ private fun Bar(
             IconAction(icon, stringResource(name)) { onFull(!isFull) }
             MoreMenu(state, onHistory)
         }
-        // With less at the sides than usual, all of it has room in one line on a narrow phone, in German too.
-        val sides = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-        Button(onSave, Modifier.padding(end = 8.dp), enabled = canSave, contentPadding = sides) {
-            if (isSaving) {
-                CircularProgressIndicator(Modifier.size(18.dp), LocalContentColor.current, 2.dp)
-            } else {
-                Text(stringResource(R.string.save), maxLines = 1)
-            }
-        }
+        SaveButton(canSave, isSaving, onSave)
     }
 }
 
@@ -878,29 +820,6 @@ private fun MoreMenu(
                 enabled = !state.isOriginal,
                 leadingIcon = { EleaIcon(R.drawable.lucide_rotate_ccw, null, size = 20.dp) },
             )
-        }
-    }
-}
-
-/** What closes, the tools and what saves in one line. Where that is too narrow, the tools get the one below. */
-@Composable
-private fun BarLayout(
-    modifier: Modifier,
-    content: @Composable () -> Unit,
-) = Layout(content, modifier) { parts, room ->
-    val (close, tools, save) = parts.map { it.measure(room.copy(minWidth = 0, minHeight = 0)) }
-    val width = room.maxWidth
-    val top = max(close.height, save.height)
-    val fits = close.width + tools.width + save.width <= width
-    layout(width, if (fits) max(top, tools.height) else top + tools.height) {
-        val line = if (fits) max(top, tools.height) else top
-        close.placeRelative(0, (line - close.height) / 2)
-        save.placeRelative(width - save.width, (line - save.height) / 2)
-        if (fits) {
-            val space = width - close.width - tools.width - save.width
-            tools.placeRelative(close.width + space / 2, (line - tools.height) / 2)
-        } else {
-            tools.placeRelative((width - tools.width) / 2, line)
         }
     }
 }
@@ -981,20 +900,6 @@ internal fun Absent(
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
-}
-
-@Composable
-private fun DiscardDialog(
-    onDiscard: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.edit_discard_title)) },
-        text = { Text(stringResource(R.string.edit_discard_text)) },
-        confirmButton = { TextButton(onDiscard) { Text(stringResource(R.string.edit_discard)) } },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.edit_go_on)) } },
-    )
 }
 
 /** An edit of a newer app, of which this one would lose what it does not know. */
