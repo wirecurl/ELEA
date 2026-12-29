@@ -17,6 +17,8 @@ public data class ServerInfo(
     val searching: Int = 0,
     /** Whether the server copies photos and videos to pass on: from 1 on. One too old to say is at 0. */
     val copying: Int = 0,
+    /** What links to albums can do: from 1 on give files without the place. One too old to say is at 0. */
+    val linking: Int = 0,
 )
 
 /** The signed-in user: `GET api/me`. */

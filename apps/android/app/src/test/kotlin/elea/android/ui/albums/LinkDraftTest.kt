@@ -24,7 +24,8 @@ class LinkDraftTest {
         protects: Boolean = password != "",
         allowDownloads: Boolean = false,
         access: LinkAccess = LinkAccess.VIEW,
-    ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads, access)
+        originals: Boolean? = false,
+    ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads, access, originals)
 
     @Test
     fun `a new link works for thirty days without a password`() {
@@ -43,6 +44,20 @@ class LinkDraftTest {
         assertTrue(link(LinkAccess.VIEW_AND_ADD).allowDownloads)
         assertFalse(link(LinkAccess.ADD).allowDownloads)
         assertEquals(LinkAccess.ADD, link(LinkAccess.ADD).access)
+    }
+
+    @Test
+    fun `gives the originals only when told so, and an older server is not told anything`() {
+        fun originals(
+            chosen: Boolean?,
+            allowDownloads: Boolean = true,
+            access: LinkAccess = LinkAccess.VIEW,
+        ) = draft(allowDownloads = allowDownloads, access = access, originals = chosen).link(berlin).originals
+        assertEquals(false, originals(false))
+        assertEquals(true, originals(true))
+        assertEquals("nothing can be downloaded", false, originals(true, allowDownloads = false))
+        assertEquals(false, originals(true, access = LinkAccess.ADD))
+        assertNull(originals(null))
     }
 
     @Test
@@ -105,6 +120,7 @@ class LinkDraftTest {
             protects = link.hasPassword,
             allowDownloads = link.allowDownloads,
             access = link.access,
+            originals = link.originals,
         )
 
     private fun LinkDraft.with(
@@ -115,7 +131,8 @@ class LinkDraftTest {
         password: CharSequence = this.password,
         allowDownloads: Boolean = this.allowDownloads,
         access: LinkAccess = this.access,
-    ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads, access)
+        originals: Boolean? = this.originals,
+    ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads, access, originals)
 
     /** The fields that change, by their names on the server. */
     private fun changes(
@@ -130,6 +147,7 @@ class LinkDraftTest {
             change.password?.let { put("password", it.value) }
             change.allowDownloads?.let { put("allowDownloads", it) }
             change.access?.let { put("access", it) }
+            change.originals?.let { put("originals", it) }
             assertEquals(isEmpty(), change.isEmpty)
         }
     }
@@ -145,6 +163,7 @@ class LinkDraftTest {
                 saved.copy(expiresAt = millis("2026-04-05T09:30:00Z")),
                 saved.copy(access = LinkAccess.VIEW_AND_ADD),
                 saved.copy(access = LinkAccess.ADD),
+                saved.copy(originals = false),
             )
         for (link in links) assertEquals(emptyMap<String, Any?>(), changes(untouched(link), link))
     }
@@ -163,6 +182,15 @@ class LinkDraftTest {
             mapOf("label" to null, "expiresAt" to null, "password" to null),
             changes(draft.with(label = "  ", expires = false, protects = false)),
         )
+    }
+
+    @Test
+    fun `another choice of files goes to the server unless it knows none`() {
+        val draft = untouched(saved)
+        assertEquals(mapOf("originals" to false), changes(draft.with(originals = false)))
+        val bare = saved.copy(originals = false)
+        assertEquals(mapOf("originals" to true), changes(untouched(bare).with(originals = true), bare))
+        assertEquals(mapOf("label" to "Ben"), changes(draft.with(label = "Ben", originals = null)))
     }
 
     @Test

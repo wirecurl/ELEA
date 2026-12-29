@@ -35,6 +35,9 @@ public const val LABEL_FILTERS_SINCE: Int = 1
 /** From which level of [Library.serverCopying] on a server makes copies to pass on. */
 public const val COPYING_SINCE: Int = 1
 
+/** From which level of [Library.serverLinking] on a link gives the originals only if it is told to. */
+public const val LINK_FILES_SINCE: Int = 1
+
 /** How much of something the server can do. What it last said is kept in a [file], and so there without it, too. */
 public class ServerLevel internal constructor(
     private val api: ApiClient,

@@ -47,6 +47,7 @@
     <string name="link_expires_soon">Expires soon</string>
     <string name="link_has_password">Password</string>
     <string name="link_has_downloads">Downloads</string>
+    <string name="link_has_originals">Originals with place</string>
     <string name="link_adds">Guests can add</string>
     <string name="link_only_adds">Only for adding</string>
     <string name="link_actions">Actions for %1$s</string>
@@ -81,6 +82,11 @@
     <string name="link_password_long">This password is too long.</string>
     <string name="link_downloads_toggle">Allow downloads</string>
     <string name="link_downloads_text">Visitors can download the originals. Downloaded files keep all their metadata, including where they were taken.</string>
+    <string name="link_files">Downloaded files</string>
+    <string name="link_files_bare">Without place and camera data</string>
+    <string name="link_files_bare_text">The files tell only the capture time, artist and copyright. Photos come as JPEG, videos in their light version.</string>
+    <string name="link_files_originals">Originals with all their metadata, also the place</string>
+    <string name="link_files_originals_text">Whoever has the link can see where you were.</string>
     <string name="link_create">Create link</string>
     <string name="link_created_title">Link created</string>
     <string name="link_created_once">This link is shown only now. Send it on or copy it. Later you can change or revoke it, but not see it again.</string>

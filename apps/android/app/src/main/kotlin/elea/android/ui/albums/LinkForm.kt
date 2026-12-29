@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -42,10 +43,12 @@ import elea.android.ui.components.Form
 import elea.android.ui.components.MainButton
 import elea.android.ui.components.Toggle
 import elea.android.ui.components.announced
+import elea.android.ui.components.currentLevel
 import elea.android.ui.components.toEpochMillis
 import elea.android.ui.household.Asked
 import elea.android.ui.photos.rememberLabels
 import elea.store.AlbumLink
+import elea.store.LINK_FILES_SINCE
 import elea.store.Library
 import elea.store.LinkAccess
 import java.time.LocalDate
@@ -59,6 +62,7 @@ internal fun LinkForm(
     saved: AlbumLink?,
     isSmart: Boolean,
     guestsMayAdd: Boolean?,
+    choosesFiles: Boolean,
     nav: Nav,
     onSubmit: (LinkDraft) -> Unit,
 ) {
@@ -70,11 +74,22 @@ internal fun LinkForm(
     var lastDay by rememberSaveable { mutableStateOf(savedDay ?: suggestedLastDay(LocalDate.now())) }
     var protects by rememberSaveable { mutableStateOf(saved?.hasPassword == true) }
     var allowsDownloads by rememberSaveable { mutableStateOf(saved?.allowDownloads == true) }
+    var originals by rememberSaveable { mutableStateOf(saved?.originals == true) }
     // Nothing is wrong yet before the user is done.
     var tried by rememberSaveable { mutableStateOf(false) }
     var confirms by rememberSaveable { mutableStateOf(false) }
 
-    val draft = LinkDraft(label.text, expires, lastDay, protects, form.password.text, allowsDownloads, access)
+    val draft =
+        LinkDraft(
+            label.text,
+            expires,
+            lastDay,
+            protects,
+            form.password.text,
+            allowsDownloads,
+            access,
+            originals.takeIf { choosesFiles },
+        )
     val errors = if (tried) draft.errors(LocalDate.now(), zone, saved) else LinkErrors()
     val submit = {
         tried = true
@@ -138,8 +153,10 @@ internal fun LinkForm(
                 allowsDownloads,
                 { allowsDownloads = it },
                 enabled,
-                text = stringResource(R.string.link_downloads_text),
-            )
+                text = if (choosesFiles) null else stringResource(R.string.link_downloads_text),
+            ) {
+                if (choosesFiles) Files(originals, enabled) { originals = it }
+            }
         }
         form.failure?.let { LinkProblem(it) }
         val action = stringResource(if (saved == null) R.string.link_create else R.string.save)
@@ -178,6 +195,30 @@ private fun Access(
         if (guestsMayAdd == false) GuestsDisabled()
     }
 }
+
+/** What the files tell that somebody downloads by the link. */
+@Composable
+private fun Files(
+    originals: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val title = stringResource(R.string.link_files)
+    val choices =
+        listOf(
+            Choice(false, stringResource(R.string.link_files_bare), stringResource(R.string.link_files_bare_text)),
+            Choice(
+                true,
+                stringResource(R.string.link_files_originals),
+                stringResource(R.string.link_files_originals_text),
+            ),
+        )
+    ChoiceRows(choices, originals, Modifier.semantics { contentDescription = title }, enabled, onChange)
+}
+
+/** Whether a link on the server gives the originals only if it is told to. */
+@Composable
+internal fun canChooseLinkFiles(library: Library): Boolean = currentLevel(library.serverLinking) >= LINK_FILES_SINCE
 
 /** Whether the server lets guests add photos through links; null as long as it has not said so. */
 @Composable

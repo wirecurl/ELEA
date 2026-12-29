@@ -202,6 +202,9 @@ public class Library private constructor(
     /** Whether it copies photos and videos to pass on. */
     public val serverCopying: ServerLevel = ServerLevel(api, directory.resolve("copying"), ServerInfo::copying)
 
+    /** What links to albums can do on the server. */
+    public val serverLinking: ServerLevel = ServerLevel(api, directory.resolve("linking"), ServerInfo::linking)
+
     init {
         scope.launch { send() }
         scope.launch { pictures.dropGone() }

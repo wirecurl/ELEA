@@ -47,6 +47,7 @@
     <string name="link_expires_soon">Läuft bald ab</string>
     <string name="link_has_password">Passwort</string>
     <string name="link_has_downloads">Downloads</string>
+    <string name="link_has_originals">Originale mit Ort</string>
     <string name="link_adds">Gäste können hinzufügen</string>
     <string name="link_only_adds">Nur zum Hinzufügen</string>
     <string name="link_actions">Aktionen für %1$s</string>
@@ -81,6 +82,11 @@
     <string name="link_password_long">Dieses Passwort ist zu lang.</string>
     <string name="link_downloads_toggle">Downloads erlauben</string>
     <string name="link_downloads_text">Wer den Link öffnet, kann die Originale herunterladen. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort.</string>
+    <string name="link_files">Heruntergeladene Dateien</string>
+    <string name="link_files_bare">Ohne Ort und Kameradaten</string>
+    <string name="link_files_bare_text">Die Dateien verraten nur Aufnahmezeit, Urheber und Copyright. Fotos kommen als JPEG, Videos in ihrer leichten Fassung.</string>
+    <string name="link_files_originals">Originale mit allen Metadaten, auch dem Ort</string>
+    <string name="link_files_originals_text">Wer den Link hat, kann sehen, wo du warst.</string>
     <string name="link_create">Link erstellen</string>
     <string name="link_created_title">Link erstellt</string>
     <string name="link_created_once">Dieser Link wird nur jetzt angezeigt. Schicke oder kopiere ihn. Später kannst du ihn ändern oder widerrufen, aber nicht mehr ansehen.</string>

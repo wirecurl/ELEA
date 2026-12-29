@@ -15,8 +15,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,15 +22,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.albums.Chips
 import elea.android.ui.albums.KeywordsRow
 import elea.android.ui.albums.Section
 import elea.android.ui.components.Choice
 import elea.android.ui.components.StarPicker
+import elea.android.ui.components.currentLevel
 import elea.android.ui.photos.Labels
-import elea.core.ApiException
 import elea.store.KeywordsMatch
 import elea.store.LABEL_FILTERS_SINCE
 import elea.store.LabelFilter
@@ -41,17 +38,7 @@ import elea.store.SearchQuery
 
 /** Whether the server narrows a search by stars and keywords; one from before would refuse it. */
 @Composable
-internal fun canFilterLabels(library: Library): Boolean {
-    LaunchedEffect(library) {
-        try {
-            library.serverSearching.refresh()
-        } catch (_: ApiException) {
-            // What it said last still holds.
-        }
-    }
-    val level by library.serverSearching.level.collectAsStateWithLifecycle()
-    return level >= LABEL_FILTERS_SINCE
-}
+internal fun canFilterLabels(library: Library): Boolean = currentLevel(library.serverSearching) >= LABEL_FILTERS_SINCE
 
 /** Shows what has a keyword, for photos wherever they are shown; null where the server could not. */
 internal val LocalFindKeyword = staticCompositionLocalOf<((String) -> Unit)?> { error("only for who is signed in") }

@@ -27,6 +27,8 @@ internal class LinkDraft(
     val password: CharSequence,
     val allowDownloads: Boolean,
     val access: LinkAccess,
+    /** Whether downloads are the originals; null for a server where they always are. */
+    val originals: Boolean?,
 ) {
     /** What is wrong, except with what the [saved] link has already. */
     fun errors(
@@ -46,15 +48,18 @@ internal class LinkDraft(
     fun link(
         zone: ZoneId,
         acceptsFuturePhotos: Boolean = false,
-    ): NewAlbumLink =
-        NewAlbumLink(
+    ): NewAlbumLink {
+        val allowDownloads = allowDownloads && access.shows
+        return NewAlbumLink(
             label = nameOf(label).ifEmpty { null },
             expiresAt = if (expires) endOf(lastDay, zone) else null,
             password = if (protects) password.toString() else null,
-            allowDownloads = allowDownloads && access.shows,
+            allowDownloads = allowDownloads,
             access = access,
             acceptsFuturePhotos = acceptsFuturePhotos,
+            originals = originals?.let { it && allowDownloads },
         )
+    }
 
     /** What this changes about the [saved] link, from a draft without errors. */
     fun changeOf(
@@ -71,6 +76,7 @@ internal class LinkDraft(
             password = Becomes(if (protects) password.toString() else null).takeIf { changesPassword(saved) },
             allowDownloads = allowDownloads.takeIf { it != saved.allowDownloads },
             access = access.takeIf { it != saved.access },
+            originals = originals.takeIf { it != saved.originals },
         )
     }
 

@@ -51,7 +51,7 @@ fun NewAlbumLinkPage(
     val isSmart = all?.firstOrNull { it.id == album }?.isSmart == true
     val address = form.answer
     if (address != null) return CreatedLink(address, nav)
-    LinkForm(form, null, isSmart, rememberGuestsMayAdd(library), nav) {
+    LinkForm(form, null, isSmart, rememberGuestsMayAdd(library), canChooseLinkFiles(library), nav) {
         // The form asked about that before.
         form.send(it.link(ZoneId.systemDefault(), acceptsFuturePhotos = isSmart))
     }

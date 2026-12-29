@@ -170,7 +170,8 @@ private fun LinkRow(
                         stringResource(R.string.link_created, day(link.createdAt)),
                         expiry(link, state).takeIf { state != LinkState.EXPIRED },
                         stringResource(R.string.link_has_password).takeIf { link.hasPassword },
-                        stringResource(R.string.link_has_downloads).takeIf { link.allowDownloads && link.access.shows },
+                        stringResource(if (link.originals) R.string.link_has_originals else R.string.link_has_downloads)
+                            .takeIf { link.allowDownloads && link.access.shows },
                     ).joinToString(" · "),
                 )
                 if (link.access.adds) {

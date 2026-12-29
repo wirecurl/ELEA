@@ -23,6 +23,11 @@ public data class AlbumLink(
     val allowDownloads: Boolean,
     /** A server from before guests could add photos says nothing about it. */
     val access: LinkAccess = LinkAccess.VIEW,
+    /**
+     * Downloads are the originals, which also tell the place; else files without it. Links of a server from before the
+     * choice always give the originals.
+     */
+    val originals: Boolean = true,
 )
 
 /** What a link is for. While the server lets no guests add photos, one that only adds shows nothing. */
@@ -54,6 +59,8 @@ public class NewAlbumLink(
     public val access: LinkAccess = LinkAccess.VIEW,
     /** Needed for a smart album: the user knows that the link goes on to show whatever matches it later. */
     public val acceptsFuturePhotos: Boolean = false,
+    /** Null for a server below [LINK_FILES_SINCE], which refuses to hear of it. */
+    public val originals: Boolean? = null,
 )
 
 /** What is to change about a link; the rest is null. Not a data class, whose text would show the password. */
@@ -65,9 +72,11 @@ public class AlbumLinkChange(
     public val password: Becomes<String>? = null,
     public val allowDownloads: Boolean? = null,
     public val access: LinkAccess? = null,
+    /** Not for a server below [LINK_FILES_SINCE]. */
+    public val originals: Boolean? = null,
 ) {
     public val isEmpty: Boolean
-        get() = listOfNotNull(label, expiresAt, password, allowDownloads, access).isEmpty()
+        get() = listOfNotNull(label, expiresAt, password, allowDownloads, access, originals).isEmpty()
 }
 
 /** The new [value] of something a link can also be without; null takes it away. */
@@ -96,6 +105,7 @@ internal suspend fun ApiClient.createAlbumLink(
             put("allowDownloads", link.allowDownloads)
             put("access", Json.encodeToJsonElement(link.access))
             put("acceptsFuturePhotos", link.acceptsFuturePhotos)
+            link.originals?.let { put("originals", it) }
         }
     val created = send<JsonObject, CreatedLink>("POST", "api/albums/$album/links", request)
     // Without a public address of its own the server is reached by others as it is from here.
@@ -114,6 +124,7 @@ internal suspend fun ApiClient.changeAlbumLink(
             change.password?.let { put("password", it.value) }
             change.allowDownloads?.let { put("allowDownloads", it) }
             change.access?.let { put("access", Json.encodeToJsonElement(it)) }
+            change.originals?.let { put("originals", it) }
         }
     send<JsonObject, AlbumLink>("PATCH", "api/albums/$album/links/$link", request)
 }

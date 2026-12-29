@@ -43,7 +43,7 @@ fun EditAlbumLinkPage(
     LaunchedEffect(isSaved) { if (isSaved) nav.back() }
     val all by albums.all.collectAsStateWithLifecycle()
     val isSmart = all?.firstOrNull { it.id == album }?.isSmart == true
-    LinkForm(form, saved, isSmart, rememberGuestsMayAdd(library), nav) {
+    LinkForm(form, saved, isSmart, rememberGuestsMayAdd(library), canChooseLinkFiles(library), nav) {
         val change = it.changeOf(saved, ZoneId.systemDefault())
         if (change.isEmpty) nav.back() else form.send(change)
     }

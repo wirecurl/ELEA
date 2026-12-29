@@ -56,7 +56,7 @@ class AlbumLinksTest {
             [{"id":"${id(1)}","label":"Grandma","createdAt":"2026-01-01T00:00:00Z",
               "expiresAt":"2026-02-01T22:59:59Z","hasPassword":true,"allowDownloads":true},
              {"id":"${id(2)}","label":null,"createdAt":"2026-01-01T00:00:00Z","expiresAt":null,"hasPassword":false,
-              "allowDownloads":false,"access":"viewAndAdd"},
+              "allowDownloads":true,"access":"viewAndAdd","originals":false},
              {"id":"${id(3)}","label":null,"createdAt":"2026-01-01T00:00:00Z","expiresAt":null,"hasPassword":false,
               "allowDownloads":false,"access":"add"}]
             """,
@@ -68,7 +68,7 @@ class AlbumLinksTest {
         assertEquals(
             listOf(
                 AlbumLink(id(1), "Grandma", made, ends, hasPassword = true, allowDownloads = true),
-                AlbumLink(id(2), null, made, null, false, allowDownloads = false, LinkAccess.VIEW_AND_ADD),
+                AlbumLink(id(2), null, made, null, false, allowDownloads = true, LinkAccess.VIEW_AND_ADD, false),
                 AlbumLink(id(3), null, made, null, false, allowDownloads = false, LinkAccess.ADD),
             ),
             links,
@@ -92,6 +92,7 @@ class AlbumLinksTest {
                             true,
                             LinkAccess.VIEW_AND_ADD,
                             acceptsFuturePhotos = true,
+                            originals = false,
                         ),
                     )
             }
@@ -103,7 +104,7 @@ class AlbumLinksTest {
             Json.parseToJsonElement(
                 """
                 {"label":"Grandma","expiresAt":"2026-02-01T22:59:59Z","password":"correct horse",
-                 "allowDownloads":true,"access":"viewAndAdd","acceptsFuturePhotos":true}
+                 "allowDownloads":true,"access":"viewAndAdd","acceptsFuturePhotos":true,"originals":false}
                 """,
             ),
             Json.parseToJsonElement(request.body?.utf8().orEmpty()),
@@ -154,6 +155,7 @@ class AlbumLinksTest {
             return request.body?.utf8()
         }
         assertEquals("""{"access":"add"}""", sent(AlbumLinkChange(access = LinkAccess.ADD)))
+        assertEquals("""{"originals":true}""", sent(AlbumLinkChange(originals = true)))
         assertEquals(
             """{"label":null,"expiresAt":null,"password":null}""",
             sent(AlbumLinkChange(Becomes(null), Becomes(null), Becomes(null))),
