@@ -1380,9 +1380,10 @@ app too.
 
 ### Comparing photos
 
-The web app and the desktop app show 2 to 12 selected photos beside each other on the whole screen, to choose the best of
-several similar ones. "Compare" is in the menus of a selection, and K does the same. Of a stack it takes every photo, as
-the timeline shows only one of them. Videos are left out, and it says so; of a Live Photo it shows the photo.
+The web app, the desktop app and the [Android app](#comparing-photos-on-android) show 2 to 12 selected photos beside each
+other on the whole screen, to choose the best of several similar ones. "Compare" is in the menus of a selection, and K
+does the same. Of a stack it takes every photo, as the timeline shows only one of them. Videos are left out, and it says
+so; of a Live Photo it shows the photo.
 
 - **As large as possible:** as many in a row as makes the photos largest, whatever their shapes. On a phone two are on
   screen, and a swipe or the arrows below lead to the next two.
@@ -1606,6 +1607,33 @@ are shown before saving, and the message after it offers the undo.
 - **Only on the phone:** what is not backed up cannot be corrected, and the app says why. A correction that waited for
   the backup would leave the phone showing another time than its file for as long as the backup is off. No file on the
   phone is ever written to, and a copy of a corrected photo on the phone does not bring its old time back.
+
+### Comparing photos on Android
+
+The [rules](#comparing-photos) are those of the web app, in `core` and tested with the cases of
+`crates/protocol/comparison-cases.json`. "Compare" is in the menu of picked photos, "Compare with similar ones" in that
+of a single photo and in the viewer.
+
+- **Upright on a phone two photos show at a time.** A swipe or the arrows below lead to the next two. From 600 dp of
+  width on, and on a phone held sideways, all of them show at once.
+- **One finger turns to the next photos** while all of each shows, and moves them once they are enlarged. Two fingers
+  enlarge and move all of them together, two taps enlarge what is below them or show all again. A tap chooses the photo
+  that favourites and stars are for. A screen reader has actions for all of this.
+- **Full size:** once a photo has more pixels on the screen than its preview, only the part that shows is read from its
+  file, in no more detail than the screen has, when the fingers rest. The file on the phone comes before that of the
+  server. Of a HEIC Android decodes everything to give a part, so these are read one after the other. What it cannot read
+  in parts is read whole, in as many pixels as the memory allows.
+- **Memory** goes by all that the phone has. The previews together take at most a sixteenth of it and never more than
+  192 MB, what is read of the files a sixty-fourth and never more than 128 MB, 32 MB for one photo. It is let go of when
+  Android wants memory back.
+- **What is only on the phone** is compared like the others. It gets no favourites and stars before it is backed up, and
+  the app says so. It is never part of the question at the end, which says how many stay: deleting from the phone is for
+  good or goes to the trash of the phone, so it stays a step of its own.
+- **Moving to the trash** is followed by a message with "Undo", which brings all of them back.
+- **Without the server** the photos are compared as far as they are on the phone, and each that has only a small picture
+  says so. Similar ones cannot be looked for then, which the app says, as it does when the server is too old.
+- **Back** closes the comparison and changes nothing; what was picked stays picked. Turning the phone or coming back
+  after Android ended the app leads on where one was.
 
 ### Editing on Android
 
