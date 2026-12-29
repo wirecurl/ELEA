@@ -1536,6 +1536,10 @@ mod ffi {
         NotAPhoto,
         LaterEdit,
         InvalidEdit,
+        NotAVideo,
+        InvalidTrim,
+        /// The server could not make what is asked for.
+        RenditionUnavailable,
         TooManyPresets,
         TooManyPins,
         ImplausibleTime,
@@ -3695,7 +3699,7 @@ impl Library {
     }
 
     fn video_url(&self, key: i64, original: bool) -> elea_library::Result<String> {
-        self.0.video_url(key, original)
+        self.0.video_url(key, original, elea_library::VideoExtent::default())
     }
 
     fn stands_in_for_original(&self, url: &str) -> bool {
@@ -3712,7 +3716,7 @@ impl Library {
     }
 
     fn export_original(&self, key: i64, directory: &str) -> ffi::ExportResult {
-        match self.0.export_original(key, &PathBuf::from(directory)) {
+        match self.0.export_original(key, &PathBuf::from(directory), &elea_library::ExportControl::default()) {
             Ok(path) => ffi::ExportResult {
                 error: ffi::ErrorKind::None,
                 message: String::new(),
@@ -5078,6 +5082,9 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::NotAPhoto => ffi::ErrorKind::NotAPhoto,
         elea_library::ErrorKind::LaterEdit => ffi::ErrorKind::LaterEdit,
         elea_library::ErrorKind::InvalidEdit => ffi::ErrorKind::InvalidEdit,
+        elea_library::ErrorKind::NotAVideo => ffi::ErrorKind::NotAVideo,
+        elea_library::ErrorKind::InvalidTrim => ffi::ErrorKind::InvalidTrim,
+        elea_library::ErrorKind::RenditionUnavailable => ffi::ErrorKind::RenditionUnavailable,
         elea_library::ErrorKind::TooManyPresets => ffi::ErrorKind::TooManyPresets,
         elea_library::ErrorKind::TooManyPins => ffi::ErrorKind::TooManyPins,
         elea_library::ErrorKind::ImplausibleTime => ffi::ErrorKind::ImplausibleTime,

@@ -4570,6 +4570,18 @@
         <translation>Diese Einstellungen passen nicht zum Foto.</translation>
     </message>
     <message>
+        <source>Only videos can be trimmed.</source>
+        <translation>Nur Videos lassen sich kürzen.</translation>
+    </message>
+    <message>
+        <source>At least a second of the video has to be left.</source>
+        <translation>Vom Video muss mindestens eine Sekunde übrig bleiben.</translation>
+    </message>
+    <message>
+        <source>The server could not make this file.</source>
+        <translation>Der Server konnte diese Datei nicht erstellen.</translation>
+    </message>
+    <message>
         <source>You have as many presets as there may be. Delete some in the web app first.</source>
         <translation>Mehr Presets gehen nicht. Lösche zuerst einige in der Web-App.</translation>
     </message>

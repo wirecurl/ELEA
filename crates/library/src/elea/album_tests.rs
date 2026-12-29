@@ -14,7 +14,10 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::server_tests::{DEVICE, holding_back, one_user, quit, set, settle, shown, signed_in, walk};
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, eventually, open, paths, wait_for, wait_until};
 use crate::changes::Change;
-use crate::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ImageSize, Library, Scope, flags};
+use crate::{
+    AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ExportControl, ImageSize, Library, Scope,
+    VideoExtent, flags,
+};
 
 fn listed(library: &Library, album: Uuid) -> Option<AlbumSummary> {
     library.albums().expect("albums").into_iter().find(|summary| summary.id == album.to_string())
@@ -90,7 +93,7 @@ fn shows_what_others_share_and_keeps_it_for_offline() {
     assert_eq!(added.added_by.as_deref(), Some("BEN"));
 
     let clip = shared.iter().find(|row| row.flags & flags::VIDEO != 0).expect("the video").key;
-    let url = library.video_url(clip, false).expect("url");
+    let url = library.video_url(clip, false, VideoExtent::default()).expect("url");
     let answer = server.runtime.block_on(async {
         let answer = reqwest::get(url).await.expect("the proxy answers");
         (answer.status().as_u16(), answer.bytes().await.expect("body"))
@@ -144,7 +147,7 @@ fn an_album_that_ends_while_it_is_open_goes_with_its_pictures() {
         assert_eq!(rows(&library, album), []);
         assert!(matches!(library.image(shared[0].key, ImageSize::Regular), Err(Error::UnknownAsset)));
         assert!(matches!(library.kept_image(shared[0].key, ImageSize::Full), Err(Error::UnknownAsset)));
-        assert!(matches!(library.video_url(shared[0].key, false), Err(Error::UnknownAsset)));
+        assert!(matches!(library.video_url(shared[0].key, false, VideoExtent::default()), Err(Error::UnknownAsset)));
         assert_eq!(library.version(shared[0].key).expect("version"), 0);
     }
 }
@@ -345,15 +348,15 @@ fn saves_what_the_album_lets_go() {
     let savable = |library: &Library| rows(library, album).iter().all(|row| row.flags & flags::SAVABLE != 0);
 
     server.allow_downloads(&ben, album, false);
-    let refused = library.export_original(key, target.path()).expect_err("no downloads");
+    let refused = library.export_original(key, target.path(), &ExportControl::default()).expect_err("no downloads");
     assert_eq!(refused.kind(), ErrorKind::DownloadsForbidden);
     assert_eq!(walk(target.path()), Vec::<PathBuf>::new());
     wait_until(&events, || !savable(&library));
 
     server.allow_downloads(&ben, album, true);
     wait_until(&events, || savable(&library));
-    let first = library.export_original(key, target.path()).expect("saved");
-    let second = library.export_original(key, target.path()).expect("saved again");
+    let first = library.export_original(key, target.path(), &ExportControl::default()).expect("saved");
+    let second = library.export_original(key, target.path(), &ExportControl::default()).expect("saved again");
     assert_eq!(first, target.path().join(format!("{}.jpg", photos[0])));
     assert_ne!(first, second);
     assert_eq!(std::fs::read(first).expect("the first"), std::fs::read(second).expect("the second"));

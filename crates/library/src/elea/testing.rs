@@ -255,12 +255,17 @@ impl TestServer {
 
     /// Uploads a second of H.264 video without sound and returns its asset.
     pub fn upload_video(&self, user: &User) -> Uuid {
-        self.upload_file(user, video(), "video", "CLIP.mp4", "video/mp4", None)
+        self.upload_clip(user, 1)
+    }
+
+    /// Uploads a video of so many seconds.
+    pub fn upload_clip(&self, user: &User, seconds: u8) -> Uuid {
+        self.upload_file(user, video(seconds), "video", "CLIP.mp4", "video/mp4", None)
     }
 
     /// Uploads a motion photo, a JPEG with an MP4 behind it, and returns its asset and the MP4.
     pub fn upload_motion_photo(&self, user: &User, seed: u8) -> (Uuid, Vec<u8>) {
-        let clip = video();
+        let clip = video(1);
         let offset = format!("-XMP-GCamera:MicroVideoOffset={}", clip.len());
         let bytes = [tagged(seed, &["-XMP-GCamera:MicroVideo=1", &offset]), clip.clone()].concat();
         (self.upload_file(user, bytes, "photo", &format!("MVIMG_{seed:04}.jpg"), "image/jpeg", None), clip)
@@ -671,12 +676,13 @@ fn tagged(seed: u8, tags: &[&str]) -> Vec<u8> {
     std::fs::read(&path).expect("the photo")
 }
 
-/// A second of video from ffmpeg, which the server needs as well.
-fn video() -> Vec<u8> {
+/// So many seconds of video from ffmpeg, which the server needs as well.
+fn video(seconds: u8) -> Vec<u8> {
     let directory = tempfile::tempdir().expect("temp dir");
     let path = directory.path().join("clip.mp4");
     let status = std::process::Command::new("ffmpeg")
-        .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=64x48:rate=10"])
+        .args(["-loglevel", "error", "-f", "lavfi", "-i"])
+        .arg(format!("testsrc=duration={seconds}:size=64x48:rate=10"))
         .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
         .arg(&path)
         .status()

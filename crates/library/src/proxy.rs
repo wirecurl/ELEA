@@ -22,7 +22,7 @@ use crate::backend::Backend;
 use crate::elea::{Sight, VideoRequest};
 use crate::error::Result;
 use crate::map::{self, Style, Tile};
-use crate::{Inner, elea, lock};
+use crate::{Inner, VideoExtent, elea, lock};
 
 /// The headers a player needs to know what it gets and to seek.
 const FORWARDED: [header::HeaderName; 4] =
@@ -44,6 +44,7 @@ pub(crate) struct Video {
     pub sight: Sight,
     /// The original is asked for, although a light version may stand in for it.
     pub original: bool,
+    pub extent: VideoExtent,
 }
 
 /// The file a player got first. All its later requests are for this one, or it would mix the bytes of two.
@@ -196,8 +197,9 @@ async fn play(
             let Ok(asset) = Uuid::parse_str(&video.asset) else {
                 return status(StatusCode::NOT_FOUND);
             };
-            let source =
-                Source { client: &client, asset, sight: video.sight, original: video.original, codecs: &codecs, range };
+            let Video { sight, original, extent, .. } = &video;
+            let (sight, original) = (*sight, *original);
+            let source = Source { client: &client, asset, sight, original, extent, codecs: &codecs, range };
             if let Some(playing) = playing {
                 return source.go_on(&playing).await;
             }
@@ -225,6 +227,7 @@ struct Source<'a> {
     asset: Uuid,
     sight: Sight,
     original: bool,
+    extent: &'a VideoExtent,
     codecs: &'a str,
     range: Option<&'a str>,
 }
@@ -269,7 +272,7 @@ impl Source<'_> {
     }
 
     async fn ask(&self, light: bool, etag: Option<&str>) -> std::result::Result<reqwest::Response, elea::Error> {
-        let request = VideoRequest { light, range: self.range, etag };
+        let request = VideoRequest { light, extent: self.extent.query(), range: self.range, etag };
         self.client.video(self.asset, self.sight, self.codecs, request).await
     }
 }
@@ -333,11 +336,14 @@ fn random_token() -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::{MAX_VIDEOS, Playing, Video, Videos};
+    use crate::VideoExtent;
+    use crate::elea::Sight;
 
     #[test]
     fn remembers_the_latest_videos() {
         let mut videos = Videos::default();
-        let video = Video { asset: "a".to_owned(), sight: crate::elea::Sight::Library, original: false };
+        let extent = VideoExtent::default();
+        let video = Video { asset: "a".to_owned(), sight: Sight::Library, original: false, extent };
         let numbers: Vec<_> = (0..=MAX_VIDEOS).map(|_| videos.add(video.clone())).collect();
         assert_eq!(numbers, (0..=MAX_VIDEOS).collect::<Vec<_>>());
         for number in [0, 1, MAX_VIDEOS] {

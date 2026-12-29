@@ -3,7 +3,7 @@ use std::fmt;
 use elea_editing::Image;
 use elea_protocol::{
     Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess, MASK_COLORS_SINCE,
-    MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TimelineScope,
+    MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -937,6 +937,12 @@ impl Account {
     #[must_use]
     pub fn draws_spots(&self) -> bool {
         self.editing >= RETOUCH_SINCE
+    }
+
+    /// Whether the server shows only a part of a video that is trimmed.
+    #[must_use]
+    pub fn trims_videos(&self) -> bool {
+        self.editing >= TRIMMING_SINCE
     }
 
     /// Whether the server searches by stars and keywords, and takes no stars and all of several keywords as criteria.

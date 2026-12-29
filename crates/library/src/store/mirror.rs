@@ -15,6 +15,7 @@ use super::collections::Trait;
 use super::edits::{EDIT_COLUMNS, made, read_edits};
 use super::entries::count_others;
 use super::people::{put_face, put_person};
+use super::trims::put_trim;
 use super::{FIRST_KEY, List, Store, average_color, drop_changes, forget_deleted, json_list, lock, people, replay};
 use crate::changes::Json;
 use crate::elea::sync::SyncedPage;
@@ -379,12 +380,17 @@ fn taken(asset: &AssetSummary) -> (i64, i64, u32) {
     }
 }
 
-fn state_name(state: EditState) -> &'static str {
+pub(super) fn state_name(state: EditState) -> &'static str {
     match state {
         EditState::Pending => "pending",
         EditState::Ready => "ready",
         EditState::Failed => "failed",
     }
+}
+
+/// How long all of a video is, whose part is cut from `file`.
+fn whole_ms(asset: &AssetSummary, file: Option<&AssetResource>) -> Option<u64> {
+    if asset.trim.is_none() { asset.duration_ms } else { file?.duration_ms }
 }
 
 /// Writes an asset with its resources, keeping the local key of an asset the store has or had until this sync.
@@ -491,6 +497,7 @@ fn put_asset(
             asset.rating,
             json_list(&asset.keywords),
         ])?;
+    put_trim(transaction, &id, asset, whole_ms(asset, file))?;
     put_resources(transaction, &id, &asset.resources)
 }
 

@@ -11,7 +11,8 @@ use elea_protocol::{
     DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview, LeaveKeep, Library,
     LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
     Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope, TrimHistory,
+    TrimHistoryEntry,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -55,6 +56,8 @@ pub(crate) mod testing;
 #[cfg(test)]
 mod text_tests;
 #[cfg(test)]
+mod trim_tests;
+#[cfg(test)]
 mod trip_tests;
 
 /// The codes of errors that come from the server's answer, as the API names them.
@@ -92,6 +95,11 @@ pub(crate) mod code {
     pub const NOT_A_PHOTO: &str = "not_a_photo";
     pub const INVALID_EDIT: &str = "invalid_edit";
     pub const NOT_READY: &str = "not_ready";
+    pub const RENDITION_UNAVAILABLE: &str = "rendition_unavailable";
+    pub const NOT_TRIMMED: &str = "not_trimmed";
+    pub const NOT_A_VIDEO: &str = "not_a_video";
+    pub const INVALID_TRIM: &str = "invalid_trim";
+    pub const VIDEO_TRIM_NOT_FOUND: &str = "video_trim_not_found";
     pub const PHOTOS_NOT_READY: &str = "photos_not_ready";
     pub const PHOTOS_CHANGED: &str = "photos_changed";
     pub const TOO_MANY_PRESETS: &str = "too_many_presets";
@@ -130,6 +138,8 @@ pub(crate) const HAS_LIGHT_VERSION: &str = "elea-has-light-version";
 pub(crate) struct VideoRequest<'a> {
     /// Only one that starts at once will do.
     pub light: bool,
+    /// How much of a trimmed one, as [`VideoExtent::query`](crate::VideoExtent::query) tells.
+    pub extent: Option<(&'a str, &'a str)>,
     /// Its `Range` header.
     pub range: Option<&'a str>,
     /// The `ETag` of the file it plays already; another one is refused.
@@ -524,6 +534,18 @@ impl Client {
         Ok(history.entries)
     }
 
+    /// Every trim a video ever had, the oldest first.
+    pub async fn trims(&self, id: Uuid) -> Result<Vec<TrimHistoryEntry>> {
+        let request = self.request(Method::GET, &format!("assets/{id}/trims"));
+        let history: TrimHistory = json(self.send(request).await?).await?;
+        Ok(history.entries)
+    }
+
+    /// The part that a trimmed video shows, once the server has made it.
+    pub async fn trimmed(&self, id: Uuid) -> Result<Response> {
+        self.send(self.request(Method::GET, &format!("assets/{id}/trimmed"))).await
+    }
+
     /// The table of an imported look.
     pub async fn look(&self, sha256: &str) -> Result<Vec<u8>> {
         let response = self.send(self.request(Method::GET, &format!("luts/{sha256}"))).await?;
@@ -698,11 +720,14 @@ impl Client {
         id: Uuid,
         sight: Sight,
         codecs: &str,
-        VideoRequest { light, range, etag }: VideoRequest<'_>,
+        VideoRequest { light, extent, range, etag }: VideoRequest<'_>,
     ) -> Result<Response> {
         let mut request = self.request(Method::GET, &sight.path(id, "video")).query(&[("codecs", codecs)]);
         if light {
             request = request.query(&[("quality", "light")]);
+        }
+        if let Some(extent) = extent {
+            request = request.query(&[extent]);
         }
         for (name, value) in [(RANGE, range), (IF_MATCH, etag)] {
             if let Some(value) = value {

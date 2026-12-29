@@ -187,6 +187,10 @@ public:
         NotAPhoto,
         LaterEdit,
         InvalidEdit,
+        NotAVideo,
+        InvalidTrim,
+        // The server could not make what is asked for.
+        RenditionUnavailable,
         TooManyPresets,
         TooManyPins,
         ImplausibleTime,

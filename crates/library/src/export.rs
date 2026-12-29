@@ -3,11 +3,58 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use reqwest::header::HeaderValue;
+use tokio::sync::Notify;
 
 use crate::backend::Download;
-use crate::error::Result;
+use crate::error::{Error, Result};
+
+/// How long to wait before the server is asked again for a file it is making.
+const FILE_WAIT: Duration = Duration::from_secs(1);
+
+/// Follows an export and ends it, also before it begins.
+#[derive(Debug, Default)]
+pub struct ExportControl {
+    stop: Notify,
+    waits: AtomicBool,
+    is_impatient: AtomicBool,
+}
+
+impl ExportControl {
+    /// Ends the export; it fails with [`crate::ErrorKind::Cancelled`] and leaves no file.
+    pub fn stop(&self) {
+        self.stop.notify_one();
+    }
+
+    /// The same, but only if it has to wait for the server to make the file. What is downloaded already goes on.
+    pub fn stop_waiting(&self) {
+        self.is_impatient.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the server is still making the file.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        self.waits.load(Ordering::Relaxed)
+    }
+
+    pub(crate) async fn stopped(&self) {
+        self.stop.notified().await;
+    }
+
+    /// Lets a while pass before the server is asked again.
+    pub(crate) async fn wait(&self) -> Result<()> {
+        self.waits.store(true, Ordering::Relaxed);
+        tokio::time::sleep(FILE_WAIT).await;
+        if self.is_impatient.load(Ordering::Relaxed) { Err(Error::ExportCancelled) } else { Ok(()) }
+    }
+
+    pub(crate) fn goes_on(&self) {
+        self.waits.store(false, Ordering::Relaxed);
+    }
+}
 
 /// The name to save an asset under: the last part of its original name, or its id when the
 /// server sent nothing usable.
@@ -56,12 +103,26 @@ pub(crate) async fn save(
     download: impl Future<Output = Result<Download>>,
 ) -> Result<PathBuf> {
     let (path, file) = create_unique(directory, name)?;
-    let written = async { write(download.await?, file).await }.await;
-    if written.is_err() {
-        // No half-written file is left behind.
-        let _ = std::fs::remove_file(&path);
+    let begun = Begun(Some(path));
+    write(download.await?, file).await?;
+    begun.finish()
+}
+
+/// A file that is deleted unless it is finished, also when whoever writes it is dropped.
+struct Begun(Option<PathBuf>);
+
+impl Begun {
+    fn finish(mut self) -> Result<PathBuf> {
+        self.0.take().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound).into())
     }
-    written.map(|()| path)
+}
+
+impl Drop for Begun {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Writes the download into the file.

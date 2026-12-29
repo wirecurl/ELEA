@@ -6,7 +6,7 @@ use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
     AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumSelection, ArchiveChange, AssetMove, AssetSelection,
     CaptionChange, Command, CommandRequest, ContentChange, FavouriteChange, HidingUndo, KeywordChange, LibraryKind,
-    PhotoContent, RatingChange, StackKeyChange,
+    PhotoContent, RatingChange, StackKeyChange, VideoTrim,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -20,12 +20,14 @@ mod edits;
 mod frames;
 mod people;
 mod pins;
+mod trims;
 mod trips;
 
 pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto};
 pub(crate) use frames::{FACE_COLUMNS, read_place};
 pub(crate) use people::{Answered, Faces, PeopleChange};
 pub(crate) use pins::{ListedPin, PinChange};
+pub(crate) use trims::{TrimChange, TrimUndo, TrimmedVideo};
 pub(crate) use trips::TripChange;
 
 /// One change to the library, naming assets by their server id.
@@ -118,6 +120,7 @@ pub(crate) enum Change {
     },
     People(PeopleChange),
     Edit(EditChange),
+    Trim(TrimChange),
     Pin(PinChange),
     Trip(TripChange),
 }
@@ -202,7 +205,7 @@ impl Undo {
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
                 ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46,
-                ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54)"
+                ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -262,6 +265,14 @@ impl Undo {
                 row.server_rating,
                 row.keywords,
                 row.server_keywords,
+                // Queued before anybody could trim it.
+                row.whole_ms.or(row.duration_ms),
+                row.trim.map(Json),
+                row.server_trim.map(Json),
+                row.trim_state,
+                row.trim_id,
+                row.trim_delay_ms,
+                row.is_trimmed_here,
             ])?;
         }
         Ok(())
@@ -366,6 +377,20 @@ struct StoredAsset {
     keywords: String,
     #[serde(default = "no_keywords")]
     server_keywords: String,
+    #[serde(default)]
+    whole_ms: Option<i64>,
+    #[serde(default)]
+    trim: Option<VideoTrim>,
+    #[serde(default)]
+    server_trim: Option<VideoTrim>,
+    #[serde(default)]
+    trim_state: Option<String>,
+    #[serde(default)]
+    trim_id: Option<String>,
+    #[serde(default)]
+    trim_delay_ms: Option<i64>,
+    #[serde(default)]
+    is_trimmed_here: bool,
 }
 
 fn dated() -> bool {
@@ -382,7 +407,7 @@ const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_a
     server_is_trashed, geometry_id, server_ratio, edit, server_edit, drawn_edit, rendering_id, edit_state, file_width,
     file_height, file_thumbhash, made, file_id, untouched_id, untouched_type, region, city_de, region_de,
     traits, own_edit_at, server_own_edit_at, server_traits, place_id, rating, server_rating, keywords,
-    server_keywords";
+    server_keywords, whole_ms, trim, server_trim, trim_state, trim_id, trim_delay_ms, is_trimmed_here";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -410,6 +435,7 @@ impl Change {
             | Self::KeyPhoto { .. }
             | Self::People(_)
             | Self::Edit(_)
+            | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_) => false,
         }
@@ -486,6 +512,7 @@ impl Change {
             | Self::KeyPhoto { .. }
             | Self::People(_)
             | Self::Edit(_)
+            | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_) => None,
         }
@@ -531,6 +558,7 @@ impl Change {
             | Self::Describe { .. }
             | Self::KeyPhoto { .. }
             | Self::Edit(_)
+            | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_)) => vec![single],
         }
@@ -598,6 +626,7 @@ impl Change {
             }
             Self::People(change) => change.command()?,
             Self::Edit(change) => return change.request(id, editing),
+            Self::Trim(change) => change.command()?,
             Self::Pin(change) => change.command(),
             Self::Trip(change) => change.command(),
         };
@@ -644,6 +673,7 @@ impl Change {
             | Self::Label { .. }
             | Self::People(_)
             | Self::Edit(_)
+            | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_) => return Err(Error::Unsupported),
         };
@@ -748,6 +778,7 @@ impl Change {
             Self::Label { ids, keyword, belongs } => show_keyword(transaction, ids, keyword, *belongs)?,
             Self::People(change) => change.apply(transaction)?,
             Self::Edit(change) => change.apply(transaction)?,
+            Self::Trim(change) => change.apply(transaction)?,
         }
         Ok(undo)
     }
@@ -889,6 +920,13 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         server_rating: row.get(51)?,
         keywords: row.get(52)?,
         server_keywords: row.get(53)?,
+        whole_ms: row.get(54)?,
+        trim: read_trim(row, 55)?,
+        server_trim: read_trim(row, 56)?,
+        trim_state: row.get(57)?,
+        trim_id: row.get(58)?,
+        trim_delay_ms: row.get(59)?,
+        is_trimmed_here: row.get(60)?,
     })
 }
 
@@ -906,6 +944,11 @@ pub(crate) fn from_json<T: for<'de> Deserialize<'de>>(value: ValueRef<'_>) -> Fr
 /// An edit from a column that holds [`Json`]; none where the file shows as it is.
 pub(crate) fn read_edit(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Option<Settings>> {
     Ok(row.get::<_, Option<Json<_>>>(column)?.map(|Json(edit)| edit))
+}
+
+/// The part of a video from a column that holds [`Json`]; none where all of it shows.
+pub(crate) fn read_trim(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Option<VideoTrim>> {
+    Ok(row.get::<_, Option<Json<_>>>(column)?.map(|Json(trim)| trim))
 }
 
 /// Keeps a type of another crate as JSON.

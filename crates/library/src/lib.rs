@@ -34,6 +34,7 @@ mod stay;
 mod store;
 mod sync;
 mod texts;
+mod trims;
 mod trips;
 
 use std::collections::HashSet;
@@ -70,7 +71,8 @@ pub use elea_protocol::{
     Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow,
     Keyword, KeywordsMatch, LinkAccess, MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint,
     PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
-    RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+    RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope, TrimAction,
+    TrimHistoryEntry, VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use hidden::HiddenAction;
@@ -86,8 +88,10 @@ pub use model::{
     collection_with, flags,
 };
 
+pub use export::ExportControl;
 pub use people::PeopleUndo;
 pub use search::{PhotoSearch, SearchFilters};
+pub use store::{TrimStatus, Trimming, VideoExtent};
 pub use texts::{SheetLink, Spot, Strip, TextSheet};
 
 use account::AccountFile;
@@ -951,17 +955,19 @@ impl Library {
     }
 
     /// Saves the original file of an asset in `directory` under its original name, numbered when
-    /// that name is taken, and returns where it went. Blocks; call it from a worker thread.
-    pub fn export_original(&self, key: i64, directory: &Path) -> Result<PathBuf> {
+    /// that name is taken, and returns where it went. Of a trimmed video that is the part it shows, never more: it
+    /// waits until the server has made it, unless `control` ends it. Blocks; call it from a worker thread.
+    pub fn export_original(&self, key: i64, directory: &Path, control: &ExportControl) -> Result<PathBuf> {
         if let Some(hidden) = self.hidden_asset(key) {
-            return self.export_hidden(&hidden, directory);
+            return self.export_hidden(&hidden, directory, control);
         }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
-            return self.export_seen(&seen, directory);
+            return self.export_seen(&seen, directory, control);
         }
         let id = self.asset_id(key)?;
         let backend = self.backend()?;
-        let exported = self.inner.runtime.block_on(async {
+        let exported = self.exporting(control, async {
+            self.inner.trim_sent(key, control).await?;
             // The original of an Elea asset is its primary resource.
             let (name, resource) = match &backend {
                 Backend::Immich(client) => (client.asset(&id).await?.file_name, None),
@@ -969,6 +975,12 @@ impl Library {
                     let asset = client.asset(elea_id(&id)?).await?;
                     let primary = asset.resources.into_iter().find(|resource| resource.id == asset.primary_resource_id);
                     let name = primary.and_then(|resource| resource.original_filename).unwrap_or_default();
+                    let whole = export::file_name(&name, &id);
+                    if asset.trim.is_some()
+                        && let Some(saved) = trims::export_part(client, asset.id, &whole, directory, control).await?
+                    {
+                        return Ok(saved);
+                    }
                     (name, Some((asset.id, asset.primary_resource_id)))
                 }
             };
@@ -987,6 +999,16 @@ impl Library {
             Backend::Immich(_) => exported,
             Backend::Elea(client) => self.inner.noting(client, exported),
         }
+    }
+
+    /// Runs an export until it is done or stopped.
+    fn exporting(&self, control: &ExportControl, export: impl Future<Output = Result<PathBuf>>) -> Result<PathBuf> {
+        self.inner.runtime.block_on(async {
+            tokio::select! {
+                exported = export => exported,
+                () = control.stopped() => Err(Error::ExportCancelled),
+            }
+        })
     }
 
     /// Asks the server for the assets of the [`PhotoSearch`] with an `id` and keeps which they are for
@@ -1018,15 +1040,16 @@ impl Library {
     }
 
     /// Where a media player streams the video of an asset from: the light version, which starts at once, unless there is
-    /// none or the `original` is asked for. Each player needs an address of its own, which gives it the same file for as
-    /// long as it plays. Valid while the library is open; call it outside the library's threads.
-    pub fn video_url(&self, key: i64, original: bool) -> Result<String> {
+    /// none or the `original` is asked for, and of it what the `extent` says, as [`Library::video_extent`] has it. Each
+    /// player needs an address of its own, which gives it the same file for as long as it plays. Valid while the
+    /// library is open; call it outside the library's threads.
+    pub fn video_url(&self, key: i64, original: bool, extent: VideoExtent) -> Result<String> {
         let (asset, sight) = match (self.hidden_asset(key), self.inner.store.seen_asset(key)?) {
             (Some(hidden), _) => (hidden.asset.id.to_string(), Sight::Hidden),
             (None, Some(seen)) => (seen.id, Sight::Album(elea_id(&seen.album)?)),
             (None, None) => (self.asset_id(key)?, Sight::Library),
         };
-        Ok(self.proxy()?.video_url(Video { asset, sight, original }))
+        Ok(self.proxy()?.video_url(Video { asset, sight, original, extent }))
     }
 
     /// Whether what a player got from this `url` is the light version of an original it decodes as well. Blocks; call it
@@ -1040,7 +1063,8 @@ impl Library {
         };
         let asset = elea_id(&video.asset)?;
         let codecs = lock(&self.inner.codecs).clone();
-        let request = elea::VideoRequest { range: Some("bytes=0-0"), ..elea::VideoRequest::default() };
+        let extent = video.extent.query();
+        let request = elea::VideoRequest { extent, range: Some("bytes=0-0"), ..elea::VideoRequest::default() };
         let best = self.inner.runtime.block_on(client.video(asset, video.sight, &codecs, request))?;
         Ok(best.headers().contains_key(elea::HAS_LIGHT_VERSION))
     }
@@ -1049,16 +1073,25 @@ impl Library {
     /// Valid while the library is open; call it outside the library's threads.
     pub fn live_video_url(&self, key: i64) -> Result<Option<String>> {
         if let Some(hidden) = self.hidden_asset(key) {
-            return if hidden.asset.live_photo { self.video_url(key, false).map(Some) } else { Ok(None) };
+            return if hidden.asset.live_photo {
+                self.video_url(key, false, VideoExtent::default()).map(Some)
+            } else {
+                Ok(None)
+            };
         }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
-            return if seen.is_live { self.video_url(key, false).map(Some) } else { Ok(None) };
+            return if seen.is_live { self.video_url(key, false, VideoExtent::default()).map(Some) } else { Ok(None) };
         }
         self.asset_id(key)?;
         let Some(asset) = self.inner.store.live_video_id(key)? else {
             return Ok(None);
         };
-        Ok(Some(self.proxy()?.video_url(Video { asset, sight: Sight::Library, original: false })))
+        Ok(Some(self.proxy()?.video_url(Video {
+            asset,
+            sight: Sight::Library,
+            original: false,
+            extent: VideoExtent::default(),
+        })))
     }
 
     /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`. The server draws those of an Elea account, dark, with

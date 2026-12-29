@@ -37,6 +37,8 @@ pub(crate) struct PhotoSource {
     pub rendering: Option<String>,
     /// The file as it was taken, where the photo came with an edit made of it elsewhere, and its MIME type.
     pub untouched: Option<(String, String)>,
+    /// Whether the server shows a part of the video, and with it a picture of its own.
+    pub is_trimmed: bool,
 }
 
 /// Whether an asset shows another picture than its file and how far that is.
@@ -76,7 +78,8 @@ impl Store {
         let connection = lock(&self.reader);
         let sql = format!(
             "SELECT a.id, a.thumbhash, a.made, a.file_thumbhash, a.rendering_id, a.file_id,
-                a.untouched_id, a.untouched_type, {EDIT_COLUMNS} FROM assets a WHERE a.key = ?1"
+                a.untouched_id, a.untouched_type, a.server_trim IS NOT NULL, {EDIT_COLUMNS}
+             FROM assets a WHERE a.key = ?1"
         );
         Ok(connection
             .prepare_cached(&sql)?
@@ -93,7 +96,7 @@ impl Store {
                 };
                 Ok(PhotoSource {
                     id: row.get(0)?,
-                    edits: read_edits(row, 8)?,
+                    edits: read_edits(row, 9)?,
                     version: shown_version(thumbhash.as_deref(), made),
                     drawn_version: rendition_version(thumbhash.as_deref()),
                     file_version,
@@ -102,6 +105,7 @@ impl Store {
                     file,
                     rendering,
                     untouched: row.get::<_, Option<String>>(6)?.zip(row.get(7)?),
+                    is_trimmed: row.get(8)?,
                 })
             })
             .optional()?)

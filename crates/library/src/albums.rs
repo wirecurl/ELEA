@@ -8,21 +8,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use reqwest::header::CONTENT_DISPOSITION;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-use crate::backend::{Backend, Download, elea_id};
+use crate::backend::{Backend, elea_id};
 use crate::changes::{AlbumUndo, Change};
 use crate::edits::{Source, bound};
 use crate::elea::{self, Sight, code};
 use crate::error::{Error, Result};
-use crate::export;
+use crate::export::ExportControl;
 use crate::media::{self, MediaKind};
 use crate::model::{AlbumChanged, AlbumEntry, AlbumOrder, ImageSize, Rendition};
 use crate::stay::Stay;
 use crate::store::{Kept, Reading, SeenAsset, rendition_version};
-use crate::{Event, Inner, Library, MAX_COMMAND_ASSETS, Scope, ServerKind, Session, lock};
+use crate::{Event, Inner, Library, MAX_COMMAND_ASSETS, Scope, ServerKind, Session, lock, trims};
 
 /// Assets per request, the most the server gives.
 pub(crate) const PAGE: u32 = 500;
@@ -198,9 +197,9 @@ impl Library {
     }
 
     /// Saves the file of an asset the user sees through an album alone, which has to allow that.
-    pub(crate) fn export_seen(&self, seen: &SeenAsset, directory: &Path) -> Result<PathBuf> {
+    pub(crate) fn export_seen(&self, seen: &SeenAsset, directory: &Path, control: &ExportControl) -> Result<PathBuf> {
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
-        self.export_attachment(&client, Sight::Album(elea_id(&seen.album)?), elea_id(&seen.id)?, directory)
+        self.export_attachment(&client, Sight::Album(elea_id(&seen.album)?), elea_id(&seen.id)?, directory, control)
     }
 
     /// Saves the file of an asset that is in none of the user's libraries as they see them.
@@ -210,15 +209,11 @@ impl Library {
         sight: Sight,
         asset: Uuid,
         directory: &Path,
+        control: &ExportControl,
     ) -> Result<PathBuf> {
-        let exported = self.inner.runtime.block_on(async {
-            let response = client.original_in(sight, asset).await?;
-            // What a hotel's sign-in page answers is not the file.
-            let Some(name) = response.headers().get(CONTENT_DISPOSITION).and_then(export::attachment_name) else {
-                return Err(elea::Error::Malformed("no file for a download".to_owned()).into());
-            };
-            let name = export::file_name(&name, &asset.to_string());
-            export::save(directory, &name, async { Ok(Download::Elea(response)) }).await
+        let exported = self.exporting(control, async {
+            let response = trims::once_made(control, || client.original_in(sight, asset)).await?;
+            trims::save_attachment(response, directory, &asset.to_string()).await
         });
         self.inner.noting(client, exported)
     }

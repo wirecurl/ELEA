@@ -106,7 +106,10 @@ pub const MASKS_SINCE: u32 = 4;
 /// The same for spots of retouching.
 pub const RETOUCH_SINCE: u32 = 5;
 
-/// The same for the colour ranges of masks.
+/// From which [`ServerInfo::editing`] on a server trims videos.
+pub const TRIMMING_SINCE: u32 = 7;
+
+/// The same as [`PERSPECTIVE_SINCE`] for the colour ranges of masks.
 pub const MASK_COLORS_SINCE: u32 = 8;
 
 /// The signed-in user.

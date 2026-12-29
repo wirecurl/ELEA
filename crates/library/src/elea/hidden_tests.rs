@@ -5,7 +5,10 @@ use elea_protocol::AlbumMemberRole;
 use super::server_tests::{set, shown, signed_in, walk};
 use super::testing::{PASSWORD, TestServer, paths, queue, wait_for, wait_until};
 use crate::backend::Backend;
-use crate::{Error, ErrorKind, Event, HiddenAction, HidingFacts, ImageSize, Library, LibraryFilter, Scope, flags};
+use crate::{
+    Error, ErrorKind, Event, ExportControl, HiddenAction, HidingFacts, ImageSize, Library, LibraryFilter, Scope,
+    VideoExtent, flags,
+};
 
 fn hidden(library: &Library) -> Vec<i64> {
     library.timeline(&Scope::Hidden).expect("the area").iter().map(|row| row.key).collect()
@@ -97,14 +100,14 @@ fn the_area_opens_with_the_password_alone_and_forgets_all_when_it_closes() {
     assert_eq!(image.version, still.version);
     assert!(library.placeholder(still.key).expect("placeholder").is_some());
     assert!(matches!(library.kept_image(still.key, ImageSize::Regular), Err(Error::NotKept)));
-    let url = library.video_url(clip, false).expect("url");
+    let url = library.video_url(clip, false, VideoExtent::default()).expect("url");
     let play = |url: &str| {
         let answer = async { reqwest::get(url).await.expect("the proxy answers").status().as_u16() };
         server.runtime.block_on(answer)
     };
     assert_eq!(play(&url), 200);
     let exports = tempfile::tempdir().expect("temp dir");
-    assert!(library.export_original(still.key, exports.path()).expect("export").exists());
+    assert!(library.export_original(still.key, exports.path(), &ExportControl::default()).expect("export").exists());
     library.keep_hidden_open().expect("still there");
 
     // Nothing else knows them, and nothing of them is on the disk.

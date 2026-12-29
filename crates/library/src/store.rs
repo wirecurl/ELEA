@@ -33,6 +33,7 @@ mod mirror;
 mod people;
 mod pins;
 mod stacks;
+mod trims;
 mod trips;
 
 pub(crate) use contents::{Said, show_content};
@@ -41,6 +42,8 @@ pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use entries::{Kept, NOT_SYNCED, Reading, SeenAsset};
 pub(crate) use labels::{Relabelled, Relabelling, keyword_key, show_keyword};
 pub(crate) use people::FacePicture;
+pub(crate) use trims::show_trim;
+pub use trims::{TrimStatus, Trimming, VideoExtent};
 pub(crate) use trips::ToldTrip;
 
 use stacks::STACK_COLUMNS;
@@ -555,6 +558,24 @@ const MIGRATIONS: &[&str] = &[
     -- since the two tell different things before. Below zero until a change is settled that the list knows of already.
     ALTER TABLE online_albums ADD COLUMN others INTEGER;
     ALTER TABLE online_albums ADD COLUMN others_as_of INTEGER;
+",
+    r"
+    -- The part of a video that shows, as JSON in milliseconds of the whole and null for all of it; server_trim is that
+    -- of the server, which trim_state, trim_id and trim_delay_ms tell of. As long as a queued change says what shows,
+    -- is_trimmed_here is set. duration_ms is that of what shows, whole_ms that of the file.
+    ALTER TABLE assets ADD COLUMN whole_ms INTEGER;
+    ALTER TABLE assets ADD COLUMN trim TEXT;
+    ALTER TABLE assets ADD COLUMN server_trim TEXT;
+    ALTER TABLE assets ADD COLUMN trim_state TEXT;
+    ALTER TABLE assets ADD COLUMN trim_id TEXT;
+    ALTER TABLE assets ADD COLUMN trim_delay_ms INTEGER;
+    ALTER TABLE assets ADD COLUMN is_trimmed_here INTEGER NOT NULL DEFAULT 0;
+    UPDATE assets SET whole_ms = duration_ms WHERE is_video = 1;
+    CREATE INDEX assets_trimmed_here ON assets (id) WHERE is_trimmed_here = 1;
+
+    -- The sync left them out until now, so the next one brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1 WHERE cursor IS NOT NULL;
 ",
 ];
 
@@ -1465,6 +1486,7 @@ fn show_as_on_the_server(transaction: &Transaction<'_>, condition: &str, paramet
     transaction.execute("UPDATE online_entries SET is_shown = 1 WHERE is_shown = 0", [])?;
     people::show_as_on_the_server(transaction)?;
     edits::show_as_on_the_server(transaction)?;
+    trims::show_as_on_the_server(transaction)?;
     Ok(())
 }
 
@@ -2146,7 +2168,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22] {
+        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 26] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{MemorySecrets, open, paths, wait_for, wait_for_queue};
-use elea_library::{Event, ImageSize, Library, Scope};
+use elea_library::{Event, ExportControl, ImageSize, Library, Scope};
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -224,10 +224,13 @@ fn streams_videos_with_the_key_and_byte_ranges() {
     let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
 
     assert_eq!(library.live_video_url(key).expect("not a live photo"), None);
-    let url = library.video_url(key, false).expect("url");
+    let url = library.video_url(key, false, elea_library::VideoExtent::default()).expect("url");
     assert!(url.starts_with("http://127.0.0.1:"));
     assert!(!url.contains("the-key"));
-    assert_ne!(library.video_url(key, false).expect("a url for another player"), url);
+    assert_ne!(
+        library.video_url(key, false, elea_library::VideoExtent::default()).expect("a url for another player"),
+        url
+    );
 
     let http = reqwest::Client::new();
     runtime.block_on(async {
@@ -312,15 +315,18 @@ fn exports_originals_without_replacing_files() {
     wait_for(&events, |event| matches!(event, Event::RefreshFinished | Event::RefreshFailed(..)));
     let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
 
-    let first = library.export_original(key, target.path()).expect("export");
-    let second = library.export_original(key, target.path()).expect("export again");
+    let first = library.export_original(key, target.path(), &ExportControl::default()).expect("export");
+    let second = library.export_original(key, target.path(), &ExportControl::default()).expect("export again");
     assert_eq!(first, target.path().join("IMG_0001.HEIC"));
     assert_eq!(second, target.path().join("IMG_0001 (2).HEIC"));
     assert_eq!(std::fs::read(&first).expect("read"), b"original bytes");
 
     let missing = target.path().join("missing");
-    assert!(library.export_original(key, &missing).is_err());
-    assert!(matches!(library.export_original(-1, target.path()), Err(elea_library::Error::UnknownAsset)));
+    assert!(library.export_original(key, &missing, &ExportControl::default()).is_err());
+    assert!(matches!(
+        library.export_original(-1, target.path(), &ExportControl::default()),
+        Err(elea_library::Error::UnknownAsset)
+    ));
 
     runtime.block_on(
         Mock::given(path(format!("/api/assets/{ASSET}/original")))
@@ -328,7 +334,7 @@ fn exports_originals_without_replacing_files() {
             .with_priority(1)
             .mount(&server),
     );
-    assert!(library.export_original(key, target.path()).is_err());
+    assert!(library.export_original(key, target.path(), &ExportControl::default()).is_err());
     assert_eq!(std::fs::read_dir(target.path()).expect("list").count(), 2, "a failed export leaves no file");
     runtime.block_on(server.verify());
 }

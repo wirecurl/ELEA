@@ -14,6 +14,7 @@ use crate::changes::Change;
 use crate::edits::bound;
 use crate::elea::{self, Sight, code};
 use crate::error::{Error, Result};
+use crate::export::ExportControl;
 use crate::model::{AssetRow, HidingFacts, ImageSize, Rendition, flags};
 use crate::store::{average_color, rendition_version};
 use crate::{Event, Inner, Library, MAX_COMMAND_ASSETS, ServerKind, lock, media, refresh};
@@ -327,9 +328,14 @@ impl Library {
     }
 
     /// Saves the file of a hidden photo, which the user asked for.
-    pub(crate) fn export_hidden(&self, hidden: &HiddenAsset, directory: &Path) -> Result<PathBuf> {
+    pub(crate) fn export_hidden(
+        &self,
+        hidden: &HiddenAsset,
+        directory: &Path,
+        control: &ExportControl,
+    ) -> Result<PathBuf> {
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
-        self.export_attachment(&client, Sight::Hidden, hidden.asset.id, directory)
+        self.export_attachment(&client, Sight::Hidden, hidden.asset.id, directory, control)
     }
 }
 

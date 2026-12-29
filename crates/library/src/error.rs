@@ -27,6 +27,14 @@ pub enum Error {
     NotAPhoto,
     #[error("a later version edited the photo")]
     LaterEdit,
+    #[error("only videos can be trimmed")]
+    NotAVideo,
+    #[error("the video has no such part")]
+    InvalidTrim,
+    #[error("the server has yet to hear what is to be exported")]
+    HeldUp(ErrorKind),
+    #[error("the export was cancelled")]
+    ExportCancelled,
     #[error("the user is not in a shared library")]
     NotMember,
     #[error("the user is not on the server any more")]
@@ -111,6 +119,12 @@ pub enum ErrorKind {
     LaterEdit,
     /// The settings of an edit do not fit the photo.
     InvalidEdit,
+    /// Only videos can be trimmed.
+    NotAVideo,
+    /// The video is not as long as the part that was to be left of it, or less than a second would be left.
+    InvalidTrim,
+    /// The server cannot make the file of what an asset shows, such as the part of a trimmed video.
+    RenditionUnavailable,
     /// The user has as many presets as there may be.
     TooManyPresets,
     /// The user has as many pins as there may be.
@@ -174,7 +188,7 @@ pub enum ErrorKind {
     NoCaptureTime,
     /// The server does not offer this.
     Unsupported,
-    /// The sign-in through the browser was cancelled there or in the app.
+    /// The sign-in through the browser was cancelled there or in the app, or an export in the app.
     Cancelled,
     /// The browser did not bring the sign-in back in time.
     TimedOut,
@@ -210,6 +224,9 @@ impl Error {
                 Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
                 Some(code::NOT_A_PHOTO) => ErrorKind::NotAPhoto,
                 Some(code::INVALID_EDIT) => ErrorKind::InvalidEdit,
+                Some(code::NOT_A_VIDEO) => ErrorKind::NotAVideo,
+                Some(code::INVALID_TRIM) => ErrorKind::InvalidTrim,
+                Some(code::RENDITION_UNAVAILABLE) => ErrorKind::RenditionUnavailable,
                 Some(code::TOO_MANY_PRESETS) => ErrorKind::TooManyPresets,
                 Some(code::TOO_MANY_PINS) => ErrorKind::TooManyPins,
                 Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
@@ -229,6 +246,7 @@ impl Error {
                     code::EDIT_NOT_FOUND
                     | code::CORRECTION_NOT_FOUND
                     | code::PHOTO_EDIT_NOT_FOUND
+                    | code::VIDEO_TRIM_NOT_FOUND
                     | code::ALBUM_CHANGE_NOT_FOUND
                     | code::HIDING_NOT_FOUND,
                 ) => ErrorKind::UndoGone,
@@ -259,6 +277,9 @@ impl Error {
             Self::Trashed => ErrorKind::AssetTrashed,
             Self::NotAPhoto => ErrorKind::NotAPhoto,
             Self::LaterEdit => ErrorKind::LaterEdit,
+            Self::NotAVideo => ErrorKind::NotAVideo,
+            Self::InvalidTrim => ErrorKind::InvalidTrim,
+            Self::HeldUp(reason) => *reason,
             Self::NotMember => ErrorKind::NotMember,
             Self::UnknownUser => ErrorKind::UnknownUser,
             Self::UnknownLink => ErrorKind::LinkGone,
@@ -269,7 +290,7 @@ impl Error {
             Self::PictureChanged => ErrorKind::PictureChanged,
             Self::PlaceTaken => ErrorKind::PlaceTaken,
             Self::Unsupported => ErrorKind::Unsupported,
-            Self::SignInCancelled => ErrorKind::Cancelled,
+            Self::SignInCancelled | Self::ExportCancelled => ErrorKind::Cancelled,
             Self::SignInTimedOut => ErrorKind::TimedOut,
             _ => ErrorKind::Other,
         }
@@ -325,7 +346,11 @@ mod tests {
         assert_eq!(Error::UnknownFace.kind(), ErrorKind::FacesGone);
         assert_eq!(Error::PictureChanged.kind(), ErrorKind::PictureChanged);
         assert_eq!(Error::PlaceTaken.kind(), ErrorKind::PlaceTaken);
+        assert_eq!(Error::NotAVideo.kind(), ErrorKind::NotAVideo);
+        assert_eq!(Error::InvalidTrim.kind(), ErrorKind::InvalidTrim);
+        assert_eq!(Error::HeldUp(ErrorKind::Offline).kind(), ErrorKind::Offline);
         assert_eq!(Error::SignInCancelled.kind(), ErrorKind::Cancelled);
+        assert_eq!(Error::ExportCancelled.kind(), ErrorKind::Cancelled);
         assert_eq!(Error::SignInTimedOut.kind(), ErrorKind::TimedOut);
     }
 
@@ -366,6 +391,10 @@ mod tests {
         assert_eq!(api(404, code::PLACE_NOT_FOUND).kind(), ErrorKind::AssetsGone);
         assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::PHOTO_EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
+        assert_eq!(api(404, code::VIDEO_TRIM_NOT_FOUND).kind(), ErrorKind::UndoGone);
+        assert_eq!(api(409, code::NOT_A_VIDEO).kind(), ErrorKind::NotAVideo);
+        assert_eq!(api(400, code::INVALID_TRIM).kind(), ErrorKind::InvalidTrim);
+        assert_eq!(api(404, code::RENDITION_UNAVAILABLE).kind(), ErrorKind::RenditionUnavailable);
         assert_eq!(api(404, code::ALBUM_CHANGE_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(403, code::WRONG_PASSWORD).kind(), ErrorKind::WrongPassword);
         assert_eq!(api(403, code::CONFIRMATION_REQUIRED).kind(), ErrorKind::HiddenClosed);

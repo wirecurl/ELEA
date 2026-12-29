@@ -26,7 +26,7 @@ use crate::store::{Store, rendition_version};
 use crate::{
     BrowserPages, CityNames, Darkroom, EditStatus, Edited, Error, ErrorKind, Event, FaceChoice, FacePlace,
     FittingProblem, FullSize, ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting,
-    Space, Stage, Styled, Styling, Tilt, Whose, WideRoom, flags,
+    Space, Stage, Styled, Styling, Tilt, VideoExtent, Whose, WideRoom, flags,
 };
 
 pub(super) const DEVICE: &str = "test-host";
@@ -59,7 +59,7 @@ pub(super) fn shown(library: &Library, scope: &Scope) -> HashSet<String> {
     rows.into_iter().map(|row| library.asset_id(row.key).expect("id")).collect()
 }
 
-fn key_of(library: &Library, scope: &Scope, id: Uuid) -> i64 {
+pub(super) fn key_of(library: &Library, scope: &Scope, id: Uuid) -> i64 {
     let rows = library.timeline(scope).expect("timeline");
     rows.into_iter().find(|row| library.asset_id(row.key).expect("id") == id.to_string()).expect("the asset").key
 }
@@ -594,7 +594,7 @@ fn plays_videos_through_the_local_proxy() {
     let key = key_of(&library, &Scope::Library, video);
     assert_ne!(library.timeline(&Scope::Collection(Collection::Videos)).expect("videos")[0].flags & flags::VIDEO, 0);
     let fetch = |range: Option<&str>| {
-        let url = library.video_url(key, false).expect("a video url");
+        let url = library.video_url(key, false, VideoExtent::default()).expect("a video url");
         server.runtime.block_on(async {
             let request = reqwest::Client::new().get(url);
             let request = match range {
@@ -674,7 +674,7 @@ impl Screening {
     }
 
     fn url(&self, original: bool) -> String {
-        self.library.video_url(self.key, original).expect("a video url")
+        self.library.video_url(self.key, original, VideoExtent::default()).expect("a video url")
     }
 
     fn change(&self, files: Files) {

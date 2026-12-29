@@ -364,7 +364,8 @@ impl Library {
         size: ImageSize,
     ) -> Result<Image> {
         // The server may have an edit by now that is not known here. Its picture must not pass for the file's.
-        let drawn = || self.rendition(source, &photo.id, of, photo.drawn_version, photo.rendering.is_none());
+        let unedited = photo.rendering.is_none() && !photo.is_trimmed;
+        let drawn = || self.rendition(source, &photo.id, of, photo.drawn_version, unedited);
         let image = match picture {
             Picture::Drawn => drawn()?,
             Picture::Turned(quarters) => draw::turned(drawn()?, *quarters)?,
@@ -432,7 +433,7 @@ impl Library {
     }
 
     fn file_picture(&self, source: Source, photo: &PhotoSource, size: ImageSize) -> Result<Image> {
-        self.rendition(source, &photo.id, size, photo.file_version, true)
+        self.rendition(source, &photo.id, size, photo.file_version, !photo.is_trimmed)
     }
 
     /// A picture the server made.
