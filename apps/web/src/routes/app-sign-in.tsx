@@ -16,6 +16,7 @@ import { appSignInQuery, approveAppSignIn, cancelAppSignIn, meQuery, signOut } f
 import { codeMessage, errorMessage } from '@/lib/api/errors'
 import type { AppSignInAnswer } from '@/lib/api/schema.gen'
 import { forgetCopiedColour } from '@/lib/copied-colour'
+import { forgetChoice } from '@/lib/copies'
 import { errorCode } from '@/lib/error-code'
 import { PLATFORMS } from '@/lib/platforms'
 import { PRODUCT_NAME } from '@/lib/product'
@@ -85,6 +86,7 @@ function Waiting({ id }: { id: string }) {
       await navigate({ to: '/sign-in', search: { redirect: here } })
       queryClient.clear()
       forgetCopiedColour()
+      forgetChoice()
     },
   })
 

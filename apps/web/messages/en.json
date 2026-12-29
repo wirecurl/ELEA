@@ -3766,5 +3766,106 @@
   "export_include_hidden_hint": "Otherwise what you hid is missing in the parts.",
   "export_confirm_reason": "The parts also hold what you hid, so confirm it's you first.",
   "export_locked": "“{name}” with hidden photos is locked",
-  "export_locked_hint": "Unlock it to see and download the parts."
+  "export_locked_hint": "Unlock it to see and download the parts.",
+  "menu_copies": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Copy to pass on …",
+        "category=*": "Copies to pass on …"
+      }
+    }
+  ],
+  "copies_too_many": "Select at most {shown} to make copies of them.",
+  "copies_title": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Copy to pass on",
+        "category=*": "Copies to pass on"
+      }
+    }
+  ],
+  "copies_description": "Without camera, caption and other details of the file. Only the time taken, artist and copyright stay.",
+  "copies_size": "Size",
+  "copies_side": "{pixels} pixels",
+  "copies_side_full": "Full size",
+  "copies_side_light": "Light version",
+  "copies_videos_light": "Videos come in their light version.",
+  "copies_video_light": "The light version is smaller and plays everywhere.",
+  "copies_live_photos": "Of Live Photos only the still picture is copied.",
+  "copies_place": "Keep the place",
+  "copies_place_hint": "Whoever gets the copy then sees where you were, and the time zone.",
+  "copies_text": "Text on photos",
+  "copies_text_hint": "Small in the lower right corner, such as your name.",
+  "copies_text_hint_videos": "Small in the lower right corner, such as your name. Videos get no text.",
+  "copies_text_label": "Text",
+  "copies_text_missing": "Enter a text.",
+  "copies_text_long": "The text can have at most {shown} characters.",
+  "copies_names": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "The file name stays, even if it tells a place or a name.",
+        "category=*": "The file names stay, even if they tell a place or a name."
+      }
+    }
+  ],
+  "copies_make": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Make copy",
+        "category=*": "Make copies"
+      }
+    }
+  ],
+  "copies_making": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Making the copy …",
+        "category=*": "Making the copies …"
+      }
+    }
+  ],
+  "copies_progress": "{made} of {total}",
+  "copies_percent": "{percent} percent done",
+  "copies_done": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "The copy is ready",
+        "category=*": "The copies are ready"
+      }
+    }
+  ],
+  "copies_again": "Download again",
+  "copies_some": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} copy could not be made. All others are in the download.",
+        "category=*": "{shown} copies could not be made. All others are in the download."
+      }
+    }
+  ],
+  "copies_none": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "The copy could not be made.",
+        "category=*": "None of the copies could be made."
+      }
+    }
+  ],
+  "copies_smaller": "Or choose a smaller size. It takes far less space."
 }

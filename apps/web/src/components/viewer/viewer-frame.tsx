@@ -55,6 +55,7 @@ const actionAsset = (asset: Asset) => ({
   contributorId: asset.contributor.id,
   favourite: asset.favourite,
   archived: asset.archived,
+  livePhoto: asset.livePhoto,
   capture: asset.capture,
   edit: asset.edit ?? null,
   trim: asset.trim ?? null,

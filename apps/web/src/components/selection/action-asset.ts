@@ -7,6 +7,7 @@ export interface ActionAsset extends Placed, Dated {
   kind: AssetKind
   favourite: boolean
   archived: boolean
+  livePhoto: boolean
   /** Missing where a list does not say whether it is edited. */
   edit?: AssetEdit | null
   /** The same for a trimmed video. */

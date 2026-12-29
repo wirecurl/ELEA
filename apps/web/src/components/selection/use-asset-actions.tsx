@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { AddToAlbumDialog } from '@/components/albums/add-to-album-dialog'
 import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { CopiesDialog } from '@/components/copies/copies-dialog'
 import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
 import { ContentDialog } from '@/components/corrections/content-dialog'
 import { LocationDialog } from '@/components/corrections/location-dialog'
@@ -22,6 +23,7 @@ import type { Album, LibraryKind } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
 import { sendAndReport, useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { useCopiedColour } from '@/lib/copied-colour'
+import { COPYING } from '@/lib/copies'
 import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock } from '@/lib/permissions'
 import { shortcutLabel } from '@/lib/shortcuts'
@@ -93,6 +95,7 @@ export function useAssetActions({
   })
   // The photos a look is chosen for, kept while the dialog is open.
   const [styling, setStyling] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
+  const [copying, setCopying] = useState<{ open: boolean; assets: readonly ActionAsset[] }>({ open: false, assets: [] })
   const copied = useCopiedColour()
   const copyColour = useCopyColour()
   const ids = idsOf(assets)
@@ -100,8 +103,8 @@ export function useAssetActions({
   const count = assets.length
   const [photo] = count === 1 && photos.length === 1 ? assets : []
   const [film] = count === 1 && photos.length === 0 ? assets : []
-  // An older server would not know the command.
-  const server = useQuery({ ...serverInfoQuery, enabled: film !== undefined })
+  // An older server would know neither the command nor copies.
+  const server = useQuery({ ...serverInfoQuery, enabled: count > 0 })
   const video = (server.data?.editing ?? 0) >= TRIMMING ? film : undefined
   // The timeline says neither whether a photo is edited nor whether a video is trimmed.
   const unknown =
@@ -250,6 +253,8 @@ export function useAssetActions({
         if (copied && photos.length > 0) void edits.paste(photos, copied)
       },
     },
+    /** Asks how copies to pass on are to be, when the server makes them. */
+    askCopies: (server.data?.copying ?? 0) >= COPYING ? () => setCopying({ open: true, assets }) : undefined,
     /** Moving between the libraries, when the user has a shared one. */
     move:
       access?.sharedLibraryId === undefined
@@ -317,6 +322,11 @@ export function useAssetActions({
             onOpenChange={(open) => setTrimming((current) => ({ ...current, open }))}
           />
         )}
+        <CopiesDialog
+          open={copying.open}
+          onOpenChange={(open) => setCopying((current) => ({ ...current, open }))}
+          assets={copying.assets}
+        />
         <StyleDialog
           open={styling.open}
           onOpenChange={(open) => setStyling((current) => ({ ...current, open }))}

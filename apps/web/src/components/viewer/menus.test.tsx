@@ -45,7 +45,7 @@ describe('the menus of the viewer', () => {
 
     await user.click(within(dialog).getByRole('button', { name: m.menu_more() }))
     expect(items(await screen.findByRole('menu'))).toEqual(byMouse)
-    expect(byMouse.length).toBeLessThanOrEqual(11)
+    expect(byMouse.length).toBeLessThanOrEqual(12)
     expect(byMouse.at(0)).toContain(m.action_favourite())
     expect(byMouse.at(-1)).toContain(m.menu_trash())
   })

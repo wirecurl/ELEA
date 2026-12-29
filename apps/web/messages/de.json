@@ -3781,5 +3781,106 @@
   "export_include_hidden_hint": "Sonst fehlt in den Teilen, was du ausgeblendet hast.",
   "export_confirm_reason": "Die Teile enthalten auch, was du ausgeblendet hast. Bestätige darum zuerst, dass du es bist.",
   "export_locked": "„{name}“ mit Ausgeblendetem ist gesperrt",
-  "export_locked_hint": "Entsperre es, um die Teile zu sehen und herunterzuladen."
+  "export_locked_hint": "Entsperre es, um die Teile zu sehen und herunterzuladen.",
+  "menu_copies": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Kopie zum Weitergeben …",
+        "category=*": "Kopien zum Weitergeben …"
+      }
+    }
+  ],
+  "copies_too_many": "Wähle höchstens {shown} aus, um Kopien davon zu erstellen.",
+  "copies_title": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Kopie zum Weitergeben",
+        "category=*": "Kopien zum Weitergeben"
+      }
+    }
+  ],
+  "copies_description": "Ohne Kamera, Beschreibung und andere Angaben aus der Datei. Nur Aufnahmezeit, Urheber und Copyright bleiben.",
+  "copies_size": "Größe",
+  "copies_side": "{pixels} Pixel",
+  "copies_side_full": "Volle Größe",
+  "copies_side_light": "Leichte Fassung",
+  "copies_videos_light": "Videos kommen in ihrer leichten Fassung.",
+  "copies_video_light": "Die leichte Fassung ist kleiner und spielt überall.",
+  "copies_live_photos": "Von Live Photos kommt nur das Standbild.",
+  "copies_place": "Ort mitgeben",
+  "copies_place_hint": "Wer die Kopie bekommt, sieht dann, wo du warst, und die Zeitzone.",
+  "copies_text": "Text auf Fotos",
+  "copies_text_hint": "Klein unten rechts, zum Beispiel dein Name.",
+  "copies_text_hint_videos": "Klein unten rechts, zum Beispiel dein Name. Videos bekommen keinen Text.",
+  "copies_text_label": "Text",
+  "copies_text_missing": "Gib einen Text ein.",
+  "copies_text_long": "Der Text darf höchstens {shown} Zeichen haben.",
+  "copies_names": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Der Dateiname bleibt, auch wenn er einen Ort oder Namen nennt.",
+        "category=*": "Die Dateinamen bleiben, auch wenn sie einen Ort oder Namen nennen."
+      }
+    }
+  ],
+  "copies_make": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Kopie erstellen",
+        "category=*": "Kopien erstellen"
+      }
+    }
+  ],
+  "copies_making": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Kopie wird erstellt …",
+        "category=*": "Kopien werden erstellt …"
+      }
+    }
+  ],
+  "copies_progress": "{made} von {total}",
+  "copies_percent": "{percent} Prozent fertig",
+  "copies_done": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Die Kopie ist fertig",
+        "category=*": "Die Kopien sind fertig"
+      }
+    }
+  ],
+  "copies_again": "Noch einmal laden",
+  "copies_some": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Kopie ließ sich nicht erstellen. Alle anderen sind im Download.",
+        "category=*": "{shown} Kopien ließen sich nicht erstellen. Alle anderen sind im Download."
+      }
+    }
+  ],
+  "copies_none": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Die Kopie ließ sich nicht erstellen.",
+        "category=*": "Es ließ sich keine der Kopien erstellen."
+      }
+    }
+  ],
+  "copies_smaller": "Oder nimm eine kleinere Größe. Sie braucht viel weniger Platz."
 }

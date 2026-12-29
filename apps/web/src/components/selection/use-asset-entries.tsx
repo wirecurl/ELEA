@@ -10,6 +10,7 @@ import {
   FolderInputIcon,
   HeartIcon,
   HeartOffIcon,
+  ImageDownIcon,
   ListIcon,
   MapPinIcon,
   MaximizeIcon,
@@ -32,8 +33,9 @@ import {
 } from 'lucide-react'
 
 import { canAddTo } from '@/lib/albums'
-import { albumsQuery } from '@/lib/api/endpoints'
+import { albumsQuery, MAX_COPIES } from '@/lib/api/endpoints'
 import type { ActionEntry, EntryGroups, MenuEntry, SubmenuEntry } from '@/lib/entries'
+import { formatCount } from '@/lib/format'
 import { LIBRARY_KINDS } from '@/lib/permissions'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -239,6 +241,17 @@ export function useAssetEntries({
     blocked: archive.blocked,
     run: archive.start,
   }
+  const copies: ActionEntry[] = actions.askCopies
+    ? [
+        {
+          key: 'copies',
+          label: m.menu_copies({ count: assets.length }),
+          icon: ImageDownIcon,
+          blocked: assets.length > MAX_COPIES ? m.copies_too_many({ shown: formatCount(MAX_COPIES) }) : undefined,
+          run: actions.askCopies,
+        },
+      ]
+    : []
   const trash: ActionEntry = {
     key: 'trash',
     label: m.menu_trash(),
@@ -279,6 +292,7 @@ export function useAssetEntries({
           ]
         : []),
       files ?? zip,
+      ...copies,
     ],
     [trash],
   ]

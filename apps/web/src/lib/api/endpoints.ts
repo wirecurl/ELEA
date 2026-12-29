@@ -12,6 +12,7 @@ import type {
   BackupRestoreRequest,
   ConfirmationPurpose,
   ContributionRules,
+  CopyRequest,
   DeviceUse,
   DownloadRequest,
   Export,
@@ -676,6 +677,25 @@ export const createDownload = (body: DownloadRequest, signal: AbortSignal) =>
 
 /** A ZIP archive of the originals the download's assets show. */
 export const downloadUrl = (id: string) => `/api/downloads/${encodeURIComponent(id)}`
+
+/** The most assets one order of copies holds. */
+export const MAX_COPIES = 500
+
+/** Has copies to pass on made. The server gives them up when nobody asks {@link copiesProgress} for 2 minutes. */
+export const createCopies = (body: CopyRequest) => request('post', '/api/copies', { body })
+
+export const copiesProgress = (id: string, signal: AbortSignal) =>
+  request('get', '/api/copies/{id}', { params: { id }, signal })
+
+export const deleteCopies = (id: string) => request('delete', '/api/copies/{id}', { params: { id } })
+
+const copiesPath = (id: string) => `/api/copies/${encodeURIComponent(id)}`
+
+/** A ZIP archive of all the copies, once they are made. */
+export const copiesUrl = (id: string) => `${copiesPath(id)}/archive`
+
+/** One of them. */
+export const copyUrl = (id: string, assetId: string) => `${copiesPath(id)}/files/${encodeURIComponent(assetId)}`
 
 /** Assets already in the target stay as they are; the move happens for all of them or none. */
 export const moveAssets = (body: AssetMove) => request('post', '/api/assets/move', { body })

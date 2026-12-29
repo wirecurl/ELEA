@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 
 import { AppSidebar } from '@/components/app-sidebar'
 import { ComparisonProvider } from '@/components/comparison/comparison-provider'
+import { CopiesSync } from '@/components/copies/copies-sync'
 import { HeaderSlotsContext } from '@/components/header-slots'
 import { NoticesMenu } from '@/components/notices/notices-menu'
 import { DrawnHandover } from '@/components/photo-edit/drawn-handover'
@@ -74,6 +75,7 @@ function AppShell() {
         </a>
         <UploadSync user={me.id} />
         <AlbumUploads />
+        <CopiesSync />
         <DrawnHandover />
         <AppSidebar isAdmin={me.isAdmin} />
         <SidebarInset id="main" tabIndex={-1} className="outline-none">
