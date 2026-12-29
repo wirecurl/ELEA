@@ -5907,6 +5907,14 @@
         <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche wird noch eingerichtet.</translation>
     </message>
     <message>
+        <source>Looking for similar photos…</source>
+        <translation>Suche nach ähnlichen Fotos …</translation>
+    </message>
+    <message>
+        <source>No similar photos were taken around this one.</source>
+        <translation>Rund um dieses Foto gibt es keine ähnlichen.</translation>
+    </message>
+    <message>
         <source>This is missing for you everywhere else: in the library, in albums and in search. The page locks when you leave it or do nothing for five minutes.</source>
         <translation>Das hier fehlt dir überall sonst: in der Mediathek, in Alben und in der Suche. Die Seite sperrt sich, wenn du sie verlässt oder fünf Minuten lang nichts tust.</translation>
     </message>
@@ -6258,6 +6266,10 @@
     <message>
         <source>Compare</source>
         <translation>Vergleichen</translation>
+    </message>
+    <message>
+        <source>Compare with similar ones</source>
+        <translation>Mit ähnlichen vergleichen</translation>
     </message>
     <message>
         <source>Recognised as…</source>

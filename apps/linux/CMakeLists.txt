@@ -83,6 +83,7 @@ qt_add_qml_module(eleaui
         src/masktool.cpp src/masktool.h
         src/memorydays.cpp src/memorydays.h
         src/mousebackbutton.cpp src/mousebackbutton.h
+        src/nearbyphotos.cpp src/nearbyphotos.h
         src/people.cpp src/people.h
         src/photoeditor.cpp src/photoeditor.h
         src/photolibrary.cpp src/photolibrary.h

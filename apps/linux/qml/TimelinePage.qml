@@ -74,6 +74,7 @@ LibraryPage {
 
     readonly property bool canChange: !Library.readOnly && root.hiddenPane?.busy !== true
     property bool keepsTrash: Library.keepsTrash
+    property bool onElea: Library.backend === Library.Backend.Elea
     readonly property bool inTrash: root.scope === Assets.Trash || root.inNotice
     // The trash, narrowed to what one notice names.
     readonly property bool inNotice: root.scope === Assets.Notice
@@ -323,10 +324,22 @@ LibraryPage {
         return keys.filter(key => !libraryAssets.isVideo(libraryAssets.indexOfKey(key)))
     }
 
+    // Whether it is a single photo that only others around it can be compared with, which the server finds.
+    function standsAlone(target): bool {
+        const index = libraryAssets.indexOfKey(target.keys[0] ?? -1)
+        return target.keys.length === 1 && root.onElea && index >= 0 && !libraryAssets.isVideo(index)
+                && !libraryAssets.isAlbumOnly(index) && root.comparable(target).length === 1
+    }
+
     function compare(target = root.target()) {
+        if (root.standsAlone(target)) {
+            nearbyPhotos.find(target.keys[0])
+            return
+        }
         const keys = root.comparable(target)
+        const tooFew = () => root.told(qsTr("Choose %L1 to %L2 photos to compare.").arg(Comparison.Least).arg(Comparison.Most), "")
         if (keys.length < Comparison.Least) {
-            root.told(qsTr("Choose %L1 to %L2 photos to compare.").arg(Comparison.Least).arg(Comparison.Most), "")
+            tooFew()
             return
         }
         if (keys.length > Comparison.Most) {
@@ -336,7 +349,8 @@ LibraryPage {
         const videos = target.keys.filter(key => libraryAssets.isVideo(libraryAssets.indexOfKey(key))).length
         if (videos > 0)
             root.told(qsTr("Only photos are compared: %Ln video(s) are left out.", "", videos), "")
-        comparison.open(keys)
+        if (!comparison.open(keys, -1))
+            tooFew()
     }
 
     // Of a stack all photos that are shown, as they were taken together.
@@ -658,6 +672,20 @@ LibraryPage {
             return qsTr("Only texts, file names and cameras were searched. Smart search cannot run right now.")
         }
         return ""
+    }
+
+    NearbyPhotos {
+        id: nearbyPhotos
+        library: Library
+        onWaiting: root.told(qsTr("Looking for similar photos…"), "")
+        onFound: (key, keys) => {
+            // The user went on meanwhile.
+            if (!root.takesKeys || root.target().keys[0] !== key)
+                return
+            if (keys.length < Comparison.Least || !comparison.open(keys, key))
+                root.told(qsTr("No similar photos were taken around this one."), "")
+        }
+        onFailed: (problem, details) => root.told(problem === Library.Problem.Other ? details : Library.describeLive(problem), "")
     }
 
     ContentSearch {
@@ -1363,9 +1391,10 @@ LibraryPage {
                     }
                     AppMenuItem {
                         objectName: "viewerCompareItem"
-                        visible: !root.setApart && viewer.stack.count >= Comparison.Least
+                        readonly property bool alone: viewer.active && root.standsAlone(root.target())
+                        visible: !root.setApart && (alone || viewer.stack.count >= Comparison.Least)
                         iconName: "grid"
-                        text: qsTr("Compare")
+                        text: alone ? qsTr("Compare with similar ones") : qsTr("Compare")
                         hint: compareKey.nativeText
                         onTriggered: root.compare()
                     }
@@ -1968,10 +1997,11 @@ LibraryPage {
         }
         AppMenuItem {
             objectName: "compareItem"
-            visible: !root.setApart && (photoMenu.target.keys.length > 1
+            readonly property bool alone: root.standsAlone(photoMenu.target)
+            visible: !root.setApart && (alone || photoMenu.target.keys.length > 1
                                         || libraryAssets.stackSize(libraryAssets.indexOfKey(photoMenu.target.keys[0] ?? -1)) > 1)
             iconName: "grid"
-            text: qsTr("Compare")
+            text: alone ? qsTr("Compare with similar ones") : qsTr("Compare")
             hint: compareKey.nativeText
             onTriggered: root.compare(photoMenu.target)
         }
@@ -2307,12 +2337,15 @@ LibraryPage {
         active: false
         focus: active
 
-        // Untyped for the same reason as target().
-        function open(keys) {
+        // Whether there is enough to compare. Untyped for the same reason as target().
+        function open(keys, from): bool {
             viewer.original.peek.end()
             viewer.player.pause()
-            comparison.active = true;
-            (comparison.item as ComparisonView).start(libraryAssets, keys)
+            comparison.active = true
+            if ((comparison.item as ComparisonView).start(libraryAssets, keys, from))
+                return true
+            comparison.close()
+            return false
         }
 
         function close() {

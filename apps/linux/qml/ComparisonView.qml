@@ -31,10 +31,11 @@ FocusScope {
     // The stars and keywords of a photo are to be changed. Untyped, as QML has no type for the 64-bit keys.
     signal labelsRequested(var key)
 
-    // Untyped for the same reason.
-    function start(assets: Assets, keys) {
-        compared.start(assets, keys)
+    // Whether there are enough photos. Untyped for the same reason.
+    function start(assets: Assets, keys, from): bool {
+        const enough = compared.start(assets, keys, from)
         root.focusPane()
+        return enough
     }
 
     function focusedPane(): ComparisonPane {

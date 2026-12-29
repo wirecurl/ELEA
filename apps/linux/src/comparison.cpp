@@ -173,7 +173,7 @@ QPointF Comparison::centre() const
     return m_view.centre;
 }
 
-void Comparison::start(Assets *view, const QList<qint64> &keys)
+bool Comparison::start(Assets *view, const QList<qint64> &keys, qint64 from)
 {
     if (library())
         library()->disconnect(this);
@@ -181,31 +181,33 @@ void Comparison::start(Assets *view, const QList<qint64> &keys)
     if (library())
         connect(library(), &PhotoLibrary::changed, this, &Comparison::reread);
 
-    rust::Vec<elea::bridge::AssetRow> rows;
-    QHash<qint64, elea::bridge::AssetRow> stacked;
-    for (const qint64 key : keys) {
-        if (const int index = view->indexOfKey(key); index >= 0) {
-            rows.push_back(view->row(index));
-            continue;
-        }
-        if (!stacked.contains(key)) {
-            for (const elea::bridge::AssetRow &row : view->stackOf(key).photos)
-                stacked.insert(row.key, row);
-        }
-        if (const auto row = stacked.constFind(key); row != stacked.cend())
-            rows.push_back(*row);
-    }
     m_keys.clear();
-    for (const elea::bridge::AssetRow &row : rows)
-        m_keys.append(row.key);
+    m_shown.clear();
     m_out.clear();
     m_recent.clear();
-    m_shown = m_keys;
-    m_focusedAt = 0;
-    m_focused = m_keys.value(0, -1);
     setView({});
-    show(rows);
+    rust::Vec<elea::bridge::AssetRow> rows;
+    for (const qint64 key : keys) {
+        if (const int index = view->indexOfKey(key); index >= 0)
+            rows.push_back(view->row(index));
+    }
+    if (qsizetype(rows.size()) == keys.size() || !library()) {
+        show(rows);
+    } else {
+        m_keys = keys;
+        reread();
+    }
+    // Of what is gone meanwhile nothing is told.
+    m_keys.clear();
+    for (int index = 0; index < count(); ++index) {
+        if (!isVideo(index))
+            m_keys.append(assetKey(index));
+    }
+    m_shown.clear();
+    m_focused = m_keys.contains(from) ? from : m_keys.value(0, -1);
+    follow();
     emit keysChanged();
+    return m_keys.size() >= Least;
 }
 
 void Comparison::focusOn(qint64 key)

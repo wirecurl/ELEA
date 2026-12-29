@@ -1,5 +1,6 @@
 #include "assets.h"
 #include "comparison.h"
+#include "nearbyphotos.h"
 #include "photolibrary.h"
 #include "selection.h"
 
@@ -138,6 +139,38 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_K);
         QVERIFY(!view());
         QCOMPARE(told(), u"Choose 2 to 12 photos to compare."_s);
+    }
+
+    void aSinglePhotoIsComparedWithThoseTheServerFinds()
+    {
+        m_page->setProperty("onElea", true);
+        auto *nearby = m_page->findChild<NearbyPhotos *>();
+        QVERIFY(nearby);
+        QSignalSpy failed(nearby, &NearbyPhotos::failed);
+        pick({3});
+        QTest::keyClick(m_window.get(), Qt::Key_K);
+        // Nobody is signed in, and that is said instead of finding nothing.
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(!view());
+        QVERIFY(!told().contains(u"similar"_s));
+
+        emit nearby->failed(PhotoLibrary::Problem::Offline, {});
+        QCOMPARE(told(), u"This needs the server, which can’t be reached right now."_s);
+        emit nearby->failed(PhotoLibrary::Problem::Unsupported, {});
+        QCOMPARE(told(), u"This server doesn’t offer that."_s);
+        emit nearby->found(3, {3});
+        QCOMPARE(told(), u"No similar photos were taken around this one."_s);
+        QVERIFY(!view());
+        // The user picked another one meanwhile.
+        emit nearby->found(5, {4, 5, 6});
+        QVERIFY(!view());
+        QCOMPARE(m_told->count(), 0);
+
+        emit nearby->found(3, {2, 3, 4});
+        QVERIFY(view());
+        QCOMPARE(comparison()->keys(), QList<qint64>({2, 3, 4}));
+        QCOMPARE(comparison()->focused(), 3);
+        QTRY_VERIFY(pane(2)->hasActiveFocus());
     }
 
     void nothingIsComparedInTheTrash()

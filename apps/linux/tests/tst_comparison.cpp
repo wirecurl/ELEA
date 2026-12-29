@@ -16,11 +16,12 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+constexpr quint32 kVideo = 1 << 1;
 constexpr quint32 kAlbumOnly = 1 << 7;
 
-elea::bridge::AssetRow row(qint64 key, float ratio = 1.5F, quint32 stack = 0)
+elea::bridge::AssetRow row(qint64 key)
 {
-    return {key, 1'797'681'600 - key * 60, 1'797'681'600 - key * 60, ratio, 0x808080, 0, 0, 0, stack};
+    return {key, 1'797'681'600 - key * 60, 1'797'681'600 - key * 60, 1.5F, 0x808080, 0, 0, 0, 0};
 }
 
 rust::Vec<elea::bridge::AssetRow> rows(const QList<qint64> &keys)
@@ -31,26 +32,10 @@ rust::Vec<elea::bridge::AssetRow> rows(const QList<qint64> &keys)
     return rows;
 }
 
-// A view of single photos and a stack, which it shows as its first photo.
 class View : public Assets
 {
 public:
-    View()
-    {
-        rust::Vec<elea::bridge::AssetRow> shown = rows({1, 2, 3, 4, 5});
-        shown.push_back(::row(10, 0.75F, 3));
-        setRows(shown);
-    }
-
-    elea::bridge::Stack stackOf(qint64 key) const override
-    {
-        if (key < 10 || key > 12)
-            return {{}, -1};
-        rust::Vec<elea::bridge::AssetRow> photos;
-        for (const qint64 photo : {10, 11, 12})
-            photos.push_back(::row(photo, 0.75F));
-        return {photos, 10};
-    }
+    View() { setRows(rows({1, 2, 3, 4, 5})); }
 };
 
 QSizeF size(const QJsonValue &value)
@@ -180,18 +165,34 @@ private slots:
         }
     }
 
-    void takesThePhotosOfAStackAsWell()
+    void beginsWithThePhotosOfAView()
     {
         View view;
         Comparison comparison;
-        // Of what is gone meanwhile it knows nothing.
-        comparison.start(&view, {2, 10, 11, 12, 99});
-        QCOMPARE(comparison.keys(), QList<qint64>({2, 10, 11, 12}));
+        QVERIFY(comparison.start(&view, {2, 3, 4}));
+        QCOMPARE(comparison.keys(), QList<qint64>({2, 3, 4}));
         QCOMPARE(comparison.shown(), comparison.keys());
         QCOMPARE(comparison.focused(), 2);
-        QCOMPARE(comparison.aspectRatio(comparison.indexOfKey(12)), 0.75);
         QCOMPARE(comparison.longDateText(0), view.longDateText(view.indexOfKey(2)));
-        QCOMPARE(comparison.monthKey(0), view.monthKey(view.indexOfKey(2)));
+        QVERIFY(comparison.start(&view, {2, 3, 4}, 3));
+        QCOMPARE(comparison.focused(), 3);
+        QVERIFY(comparison.start(&view, {2, 3, 4}, 99));
+        QCOMPARE(comparison.focused(), 2);
+    }
+
+    void fewerThanTwoPhotosAreNotEnough()
+    {
+        Assets view;
+        rust::Vec<elea::bridge::AssetRow> given = rows({1, 2, 3});
+        given[1].flags = kVideo;
+        view.setRows(given);
+        Comparison comparison;
+        QVERIFY(!comparison.start(&view, {1, 2}));
+        QCOMPARE(comparison.keys(), QList<qint64>({1}));
+        QVERIFY(comparison.start(&view, {1, 2, 3}));
+        QCOMPARE(comparison.shown(), QList<qint64>({1, 3}));
+        QVERIFY(!comparison.start(&view, {}));
+        QCOMPARE(comparison.focused(), -1);
     }
 
     void startsAnewWithoutWhatWasBefore()

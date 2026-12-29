@@ -71,8 +71,9 @@ public:
     qreal zoom() const;
     QPointF centre() const;
 
-    // Begins with these photos of a view, among them those of its stacks.
-    Q_INVOKABLE void start(Assets *view, const QList<qint64> &keys);
+    // Begins with these photos, those the view does not show itself among them, as of a stack; tells whether there are
+    // enough. The focus is on `from`, or else on the first.
+    Q_INVOKABLE bool start(Assets *view, const QList<qint64> &keys, qint64 from = -1);
 
     Q_INVOKABLE void focusOn(qint64 key);
     // The last one stays. The next one takes its place, and the focus it had.
