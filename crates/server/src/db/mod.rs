@@ -43,6 +43,7 @@ pub mod libraries;
 pub mod luts;
 pub mod memories;
 pub mod navigation;
+pub mod nearby;
 pub mod nightly;
 pub mod notices;
 pub mod oidc;

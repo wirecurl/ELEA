@@ -50,6 +50,7 @@ mod map;
 mod me;
 mod memories;
 mod navigation;
+mod nearby;
 mod notices;
 mod oidc;
 mod passkeys;
@@ -233,6 +234,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::move_assets))
         .routes(routes!(assets::labels))
         .routes(routes!(assets::show))
+        .routes(routes!(nearby::nearby))
         .routes(routes!(assets::edits))
         .routes(routes!(trims::history))
         .routes(routes!(trims::download))

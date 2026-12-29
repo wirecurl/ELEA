@@ -69,7 +69,12 @@ const SHOWN: &str = "a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL 
     AND (a.library_id = g.library_id OR g.kind = 'personal_copy')";
 
 fn phash(row: &Row<'_>, index: usize) -> rusqlite::Result<PerceptualHash> {
-    Ok(PerceptualHash(u64::from_be_bytes(row.get::<_, i64>(index)?.to_be_bytes())))
+    row.get(index).map(phash_of)
+}
+
+/// The hash that [`stored`] gave as `value`.
+pub(super) fn phash_of(value: i64) -> PerceptualHash {
+    PerceptualHash(u64::from_be_bytes(value.to_be_bytes()))
 }
 
 /// The capture time from the columns local seconds, nanoseconds and offset, starting at `index`.

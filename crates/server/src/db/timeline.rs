@@ -64,7 +64,7 @@ impl Filter {
     }
 
     /// The parameters of its conditions and those of `libraries`.
-    fn params(&self, libraries: Libraries) -> rusqlite::Result<Params> {
+    pub(super) fn params(&self, libraries: Libraries) -> rusqlite::Result<Params> {
         let mut params = vec![
             (":personal", libraries.personal().into()),
             (":shared", libraries.shared().into()),
@@ -128,7 +128,7 @@ impl View for Filter {
 /// Whether `view` would show asset `x` if it were not in a stack. Takes `:personal`, `:shared` and what the view does.
 /// Give an asset that is looked up from another one as `+x`: a column behind a plus chooses no index, or SQLite would
 /// go through all that the view takes in for each asset instead.
-fn eligible(x: &str, view: &impl View) -> String {
+pub(super) fn eligible(x: &str, view: &impl View) -> String {
     // CROSS JOIN keeps SQLite to this order: file, its other uses, their assets. Left to choose, it goes through the
     // whole shared library for every personal asset.
     format!(
