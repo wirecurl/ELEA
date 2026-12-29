@@ -531,6 +531,10 @@ pub struct Bounds {
     pub before: Option<i64>,
 }
 
+/// The assets whose ids are given. CROSS JOIN keeps SQLite to this order: left to choose, it goes through the whole
+/// library and looks for each of its assets among the ids.
+const BY_ID: &str = "json_each(:given) j CROSS JOIN assets a ON a.id = j.value";
+
 /// Which of `assets` the timeline would take in with `filter` if they were not in a stack, the newest first.
 pub fn matching(
     conn: &Connection,
@@ -540,8 +544,7 @@ pub fn matching(
     assets: &[Uuid],
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
     let limit = i64::try_from(assets.len()).unwrap_or(i64::MAX);
-    let source = Source { sql: "assets a JOIN json_each(:given) j ON j.value = a.id", given: json(assets)?, limit };
-    narrowed(conn, libraries, filter, bounds, &source)
+    narrowed(conn, libraries, filter, bounds, &Source { sql: BY_ID, given: json(assets)?, limit })
 }
 
 /// The newest `limit` assets whose words meet the full-text query `expression`, as [`matching`] takes them in.
@@ -566,6 +569,16 @@ struct Source {
     limit: i64,
 }
 
+fn narrowed_sql(filter: &Filter, source: &str) -> String {
+    format!(
+        "SELECT {columns} FROM {source} WHERE {eligible} \
+         AND (:kind IS NULL OR a.kind = :kind) AND (:from IS NULL OR {PLACED} >= :from) \
+         AND (:before IS NULL OR {PLACED} < :before) ORDER BY {PLACED} DESC, a.id DESC LIMIT :limit",
+        columns = columns(filter),
+        eligible = eligible("a", filter),
+    )
+}
+
 fn narrowed(
     conn: &Connection,
     libraries: Libraries,
@@ -573,14 +586,6 @@ fn narrowed(
     bounds: Bounds,
     source: &Source,
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
-    let sql = format!(
-        "SELECT {columns} FROM {source} WHERE {eligible} \
-         AND (:kind IS NULL OR a.kind = :kind) AND (:from IS NULL OR {PLACED} >= :from) \
-         AND (:before IS NULL OR {PLACED} < :before) ORDER BY {PLACED} DESC, a.id DESC LIMIT :limit",
-        columns = columns(filter),
-        source = source.sql,
-        eligible = eligible("a", filter),
-    );
     let kind = bounds.kind.map(kind_name);
     let mut params = filter.params(libraries)?;
     params.extend([
@@ -590,7 +595,7 @@ fn narrowed(
         (":before", bounds.before.into()),
         (":limit", source.limit.into()),
     ]);
-    conn.prepare(&sql)?.query_map(&*params, timeline_asset)?.collect()
+    conn.prepare(&narrowed_sql(filter, source.sql))?.query_map(&*params, timeline_asset)?.collect()
 }
 
 fn kind_name(kind: MediaKind) -> &'static str {
@@ -712,7 +717,7 @@ mod tests {
     use elea_protocol::{Collection, TimelineOrder, TimelineView};
     use uuid::Uuid;
 
-    use super::{Filter, Members, aspect_code, aspect_ratio, month_sql, places_sql, shown};
+    use super::{BY_ID, Filter, Members, aspect_code, aspect_ratio, month_sql, narrowed_sql, places_sql, shown};
     use crate::testing::TestApp;
 
     #[tokio::test]
@@ -727,6 +732,15 @@ mod tests {
             assert_eq!(of("SEARCH s "), ["SEARCH s USING INDEX sqlite_autoindex_assets_1 (id=?)"; 2], "{plan:#?}");
             assert_eq!(of("SEARCH o "), ["SEARCH o USING INDEX assets_stack (stack_id=?)"], "{plan:#?}");
         }
+    }
+
+    #[tokio::test]
+    async fn looks_up_given_assets_by_id_not_through_the_whole_library() {
+        let filter = Filter::view(TimelineView::Library, None, None, None);
+
+        let plan = TestApp::new().query_plan(narrowed_sql(&filter, BY_ID)).await;
+
+        assert!(plan.contains(&"SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?)".to_owned()), "{plan:#?}");
     }
 
     #[tokio::test]
