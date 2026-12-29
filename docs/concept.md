@@ -2050,6 +2050,12 @@ Choices made when building stage 1, with the reason for each.
     minutes. Android stops an app nobody looks at, and the server then gives the order up: the app orders again when it
     is back. Once all copies are on the phone, those on the server go. If some could not be made, it says how many
     before it shares the others.
+  - **On the desktop** a dialog asks as on the web, and the computer first sends what waits for the server. It remembers
+    the size and the text with the account. A single copy goes where the user saves it, several into a folder they
+    choose, as files and not as a ZIP. A file that is there is never replaced: the new one gets a number. It has another
+    name until it is whole, so that a full disk or a cancel leaves nothing half. Connection errors are bridged for 2
+    minutes, and copies the server gave up are ordered again. In the end it says how many are there and how many are not,
+    and goes on with those when asked.
 - **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
