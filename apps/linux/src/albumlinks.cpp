@@ -143,7 +143,7 @@ void AlbumLinks::start(Call call, Done done)
 }
 
 elea::bridge::NewAlbumLink AlbumLinks::newLink(const QString &label, const QString &lastDay, const QString &password,
-                                               bool allowDownloads, bool acceptsFuturePhotos)
+                                               bool allowDownloads, bool originals, bool acceptsFuturePhotos)
 {
     const QDate day = QDate::fromString(lastDay, Qt::ISODate);
     elea::bridge::NewAlbumLink link{};
@@ -152,14 +152,15 @@ elea::bridge::NewAlbumLink AlbumLinks::newLink(const QString &label, const QStri
     link.expires_at = link.expires ? day.endOfDay().toSecsSinceEpoch() : 0;
     link.password = rust::String(password.toStdString());
     link.allows_downloads = allowDownloads;
+    link.gives_originals = allowDownloads && originals;
     link.accepts_future_photos = acceptsFuturePhotos;
     return link;
 }
 
 void AlbumLinks::create(const QString &label, const QString &lastDay, const QString &password, bool allowDownloads,
-                        bool acceptsFuturePhotos)
+                        bool originals, bool acceptsFuturePhotos)
 {
-    start([link = newLink(label, lastDay, password, allowDownloads, acceptsFuturePhotos)](
+    start([link = newLink(label, lastDay, password, allowDownloads, originals, acceptsFuturePhotos)](
               const elea::bridge::Library &library, rust::Str album) { return library.create_album_link(album, link); },
           [](AlbumLinks *self, const elea::bridge::CreatedLink &created) { self->setCreated(created); });
 }
@@ -220,6 +221,7 @@ void AlbumLinks::setLinks(const elea::bridge::AlbumLinksResult &result)
                                    {u"expired"_s, link.expires && link.expires_at <= now},
                                    {u"password"_s, link.has_password},
                                    {u"downloads"_s, link.allows_downloads},
+                                   {u"originals"_s, link.gives_originals},
                                    {u"access"_s, QVariant::fromValue(toAccess(link.access))}});
     }
     m_shareable = result.shareable;

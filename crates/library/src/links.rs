@@ -32,7 +32,7 @@ impl Library {
             expires_at: expires_at.map_err(|_| Error::InvalidDay)?,
             password: link.password,
             allow_downloads: link.allows_downloads,
-            originals: false,
+            originals: link.gives_originals,
             accepts_future_photos: link.accepts_future_photos,
             access: LinkAccess::View,
         };
@@ -59,6 +59,7 @@ impl From<elea_protocol::AlbumLink> for AlbumLink {
             expires_at: link.expires_at.map(OffsetDateTime::unix_timestamp),
             has_password: link.has_password,
             allows_downloads: link.allow_downloads,
+            gives_originals: link.originals,
             access: link.access,
         }
     }

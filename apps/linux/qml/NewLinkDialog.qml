@@ -8,6 +8,8 @@ AppDialog {
     required property AlbumLinks links
     // What the album shows later is not known yet, so the user is asked first.
     property bool smart: false
+    // Whether a link of this server can keep the place to itself.
+    property bool choosesFiles: Library.choosesLinkFiles
     // Why the last try failed; empty while nothing did.
     property string failure
 
@@ -17,7 +19,7 @@ AppDialog {
     function create(acceptsFuturePhotos: bool) {
         root.failure = ""
         root.links.create(label.text.trim(), expires.checked ? lastDay.day : "", protects.checked ? password.text : "",
-                          downloads.checked, acceptsFuturePhotos)
+                          downloads.checked, root.choosesFiles && originals.checked, acceptsFuturePhotos)
     }
 
     title: qsTr("New link")
@@ -34,6 +36,7 @@ AppDialog {
         expires.checked = true
         protects.checked = false
         downloads.checked = false
+        bare.checked = true
         label.forceActiveFocus()
     }
     onClosed: password.clear()
@@ -148,7 +151,31 @@ AppDialog {
                     text: qsTr("Allow downloads")
                 }
                 Hint {
+                    visible: !root.choosesFiles
                     text: qsTr("Visitors can download the originals. Downloaded files keep all their metadata, including where they were taken.")
+                }
+                Column {
+                    width: parent.width
+                    topPadding: 4
+                    spacing: 10
+                    visible: root.choosesFiles && downloads.checked
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: qsTr("Downloaded files")
+
+                    DescribedRadioButton {
+                        id: bare
+                        objectName: "bare"
+                        width: parent.width
+                        text: qsTr("Without place and camera data")
+                        description: qsTr("The files tell only the capture time, artist and copyright. Photos come as JPEG, videos in their light version.")
+                    }
+                    DescribedRadioButton {
+                        id: originals
+                        objectName: "originals"
+                        width: parent.width
+                        text: qsTr("Originals with all their metadata, also the place")
+                        description: qsTr("Whoever has the link can see where you were.")
+                    }
                 }
             }
             Paragraph {

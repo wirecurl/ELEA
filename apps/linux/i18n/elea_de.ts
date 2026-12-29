@@ -233,6 +233,10 @@
         <translation>Downloads</translation>
     </message>
     <message>
+        <source>Originals with place</source>
+        <translation>Originale mit Ort</translation>
+    </message>
+    <message>
         <source>Revoke…</source>
         <translation>Widerrufen …</translation>
     </message>
@@ -3859,6 +3863,26 @@
     <message>
         <source>Visitors can download the originals. Downloaded files keep all their metadata, including where they were taken.</source>
         <translation>Wer den Link öffnet, kann die Originale herunterladen. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort.</translation>
+    </message>
+    <message>
+        <source>Downloaded files</source>
+        <translation>Heruntergeladene Dateien</translation>
+    </message>
+    <message>
+        <source>Without place and camera data</source>
+        <translation>Ohne Ort und Kameradaten</translation>
+    </message>
+    <message>
+        <source>The files tell only the capture time, artist and copyright. Photos come as JPEG, videos in their light version.</source>
+        <translation>Die Dateien verraten nur Aufnahmezeit, Urheber und Copyright. Fotos kommen als JPEG, Videos in ihrer leichten Fassung.</translation>
+    </message>
+    <message>
+        <source>Originals with all their metadata, also the place</source>
+        <translation>Originale mit allen Metadaten, auch dem Ort</translation>
+    </message>
+    <message>
+        <source>Whoever has the link can see where you were.</source>
+        <translation>Wer den Link hat, kann sehen, wo du warst.</translation>
     </message>
 </context>
 <context>

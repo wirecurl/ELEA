@@ -8,15 +8,15 @@ use std::time::Duration;
 use elea_protocol::{AlbumAssets, AlbumMemberRole, AlbumSelection, Command};
 use serde_json::{Value, json};
 use uuid::Uuid;
-use wiremock::matchers::path;
+use wiremock::matchers::{self, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{DEVICE, holding_back, one_user, quit, set, settle, shown, signed_in, walk};
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, eventually, open, paths, wait_for, wait_until};
 use crate::changes::Change;
 use crate::{
-    AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ExportControl, ImageSize, Library, Scope,
-    VideoExtent, flags,
+    AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ExportControl, ImageSize, Library,
+    NewAlbumLink, Scope, VideoExtent, flags,
 };
 
 fn listed(library: &Library, album: Uuid) -> Option<AlbumSummary> {
@@ -617,4 +617,43 @@ fn asks_for_the_list_once_more_when_the_sync_has_outrun_it() {
     wait_for(&events, |event| *event == Event::RefreshFinished);
 
     assert_eq!(listed(&library, album).map(|summary| summary.count), Some(2));
+}
+
+/// Links of a server from before there was a choice give the originals, and it refuses to hear of anything else.
+#[test]
+fn an_older_server_gives_the_originals_by_every_link() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let album = Uuid::now_v7();
+    let address = format!("/api/albums/{album}/links");
+    let link = json!({
+        "id": Uuid::now_v7(), "label": null, "createdAt": "2026-12-20T10:00:00Z", "expiresAt": null,
+        "hasPassword": false, "allowDownloads": true,
+    });
+    let server = runtime.block_on(async {
+        let server = one_user().await;
+        let created = json!({ "link": link, "token": "token", "url": null });
+        for (method, answer) in [("POST", created), ("GET", json!([link]))] {
+            Mock::given(matchers::method(method))
+                .and(path(&address))
+                .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+                .mount(&server)
+                .await;
+        }
+        server
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    assert!(!library.account().expect("account").chooses_link_files());
+
+    let wished = NewAlbumLink { allows_downloads: true, ..NewAlbumLink::default() };
+    library.create_album_link(&album.to_string(), wished).expect("create");
+    let asked = runtime.block_on(server.received_requests()).expect("recorded");
+    let request = asked.iter().find(|request| request.url.path() == address).expect("asked for a link");
+    let body: Value = request.body_json().expect("json");
+    assert_eq!((&body["allowDownloads"], body.get("originals")), (&json!(true), None));
+
+    let links = library.album_links(&album.to_string()).expect("links").links;
+    assert!(links[0].allows_downloads && links[0].gives_originals);
 }

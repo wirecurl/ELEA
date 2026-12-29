@@ -107,18 +107,23 @@ private slots:
         open.expires_at = today.addDays(3).endOfDay().toSecsSinceEpoch();
         open.has_password = true;
         open.allows_downloads = true;
+        auto exact = link("Ben", today);
+        exact.allows_downloads = true;
+        exact.gives_originals = true;
         auto over = link("", today.addDays(-9));
         over.expires = true;
         over.expires_at = today.addDays(-1).endOfDay().toSecsSinceEpoch();
         over.access = elea::bridge::LinkAccess::ViewAndAdd;
         auto adding = link("Party", today);
         adding.allows_downloads = true;
+        adding.gives_originals = true;
         adding.access = elea::bridge::LinkAccess::Add;
-        show(lake(), links({open, over, adding}));
+        show(lake(), links({open, exact, over, adding}));
 
         const QString created = u"Created "_s + text(today);
         QVERIFY(shows(u"Grandma"_s));
         QVERIFY(shows(created + u"  ·  Expires "_s + text(today.addDays(3)) + u"  ·  Password  ·  Downloads"_s));
+        QVERIFY(shows(created + u"  ·  Never expires  ·  Originals with place"_s));
         QVERIFY(shows(u"Link from "_s + text(today.addDays(-9))));
         QVERIFY(shows(u"Created "_s + text(today.addDays(-9)) + u"  ·  Expired "_s + text(today.addDays(-1))
                       + u"  ·  Guests can add"_s));
@@ -262,6 +267,42 @@ private slots:
         QTRY_VERIFY(button(u"Create link"_s)->isEnabled());
     }
 
+    void downloadsTellNoPlaceUnlessTheUserWantsIt()
+    {
+        const QString warning =
+            u"Visitors can download the originals. Downloaded files keep all their metadata, including where they were taken."_s;
+        askNew(lake());
+        QVERIFY2(shows(warning), "a server that has to be asked, or is older, gives nothing else");
+        click(named(u"downloads"_s));
+        QTRY_VERIFY(named(u"downloads"_s)->property("checked").toBool());
+        QVERIFY(!named(u"bare"_s)->isVisible());
+
+        QObject *dialog = newLinkDialog();
+        QVERIFY(dialog);
+        dialog->setProperty("choosesFiles", true);
+        QTRY_VERIFY(named(u"bare"_s)->isVisible());
+        QVERIFY(!shows(warning));
+        QVERIFY(shows(u"Whoever has the link can see where you were."_s));
+        QVERIFY(named(u"bare"_s)->property("checked").toBool());
+        click(named(u"originals"_s));
+        QTRY_VERIFY(named(u"originals"_s)->property("checked").toBool());
+        QVERIFY(!named(u"bare"_s)->property("checked").toBool());
+        // The last control of a dialog that has room for all of them.
+        QVERIFY(named(u"originals"_s)->hasActiveFocus());
+        QTRY_COMPARE(scrolled(named(u"originals"_s)), 0.0);
+        click(named(u"downloads"_s));
+        QTRY_VERIFY(!named(u"originals"_s)->isVisible());
+
+        // The next link does not take on what this one was to be.
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!shows(u"Allow downloads"_s));
+        click(button(u"New link…"_s));
+        QTRY_VERIFY(shows(u"Allow downloads"_s));
+        click(named(u"downloads"_s));
+        QTRY_VERIFY(named(u"bare"_s)->isVisible());
+        QVERIFY(named(u"bare"_s)->property("checked").toBool());
+    }
+
     void aLinkThatWasNotMadeKeepsTheForm()
     {
         askNew(lake());
@@ -322,19 +363,20 @@ private slots:
 
     void asksForWhatWasChosen()
     {
-        const auto plain = AlbumLinks::newLink({}, {}, {}, false, false);
+        const auto plain = AlbumLinks::newLink({}, {}, {}, false, true, false);
         QVERIFY(!plain.expires);
         QVERIFY(plain.label.empty() && plain.password.empty());
-        QVERIFY(!plain.allows_downloads && !plain.accepts_future_photos);
+        QVERIFY(!plain.allows_downloads && !plain.gives_originals && !plain.accepts_future_photos);
 
-        const auto link = AlbumLinks::newLink(u"Oma"_s, u"2030-05-04"_s, u"open sesame"_s, true, true);
+        const auto link = AlbumLinks::newLink(u"Oma"_s, u"2030-05-04"_s, u"open sesame"_s, true, false, true);
         QVERIFY(link.expires);
         const QDateTime end = QDateTime::fromSecsSinceEpoch(link.expires_at);
         QCOMPARE(end.date(), QDate(2030, 5, 4));
         QCOMPARE(end.addSecs(1).date(), QDate(2030, 5, 5));
         QCOMPARE(toQString(link.label), u"Oma"_s);
         QCOMPARE(toQString(link.password), u"open sesame"_s);
-        QVERIFY(link.allows_downloads && link.accepts_future_photos);
+        QVERIFY(link.allows_downloads && !link.gives_originals && link.accepts_future_photos);
+        QVERIFY(AlbumLinks::newLink({}, {}, {}, true, true, false).gives_originals);
     }
 
     void forgetsWhatAnotherAlbumWas()
@@ -366,7 +408,7 @@ private slots:
             gone.setProperty("library", QVariant::fromValue(m_library.get()));
             gone.setAlbum(lakeId);
             gone.load();
-            gone.create({}, {}, {}, false, false);
+            gone.create({}, {}, {}, false, false, false);
         }
         settle();
         QCOMPARE(links.status(), AlbumLinks::Status::None);
@@ -398,6 +440,15 @@ private:
         QTRY_VERIFY(shows(u"Allow downloads"_s));
     }
 
+    // Nobody is signed in, so the test has to say what the server can do.
+    QObject *newLinkDialog() const
+    {
+        const auto children = m_root->property("dialog").value<QObject *>()->findChildren<QObject *>();
+        const auto dialog =
+            std::ranges::find_if(children, [](const QObject *child) { return child->property("choosesFiles").isValid(); });
+        return dialog == children.end() ? nullptr : *dialog;
+    }
+
     static QList<QQuickItem *> below(QQuickItem *root)
     {
         QList<QQuickItem *> found;
@@ -417,6 +468,14 @@ private:
     bool shows(const QString &text) const
     {
         return showsText([&text](const QString &shown) { return shown == text; });
+    }
+
+    // How far down the view around an item is.
+    static qreal scrolled(const QQuickItem *item)
+    {
+        while (item && !item->inherits("QQuickFlickable"))
+            item = item->parentItem();
+        return item ? item->property("contentY").toReal() : -1;
     }
 
     bool hasScrollBar() const

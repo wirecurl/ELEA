@@ -92,6 +92,8 @@ mod ffi {
         trims_videos: bool,
         /// It searches by stars and keywords, and takes no stars and all of several keywords as criteria.
         filters_labels: bool,
+        /// Links to albums give the originals only if they are told to.
+        chooses_link_files: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -209,6 +211,7 @@ mod ffi {
         expires_at: i64,
         has_password: bool,
         allows_downloads: bool,
+        gives_originals: bool,
         access: LinkAccess,
     }
 
@@ -232,6 +235,8 @@ mod ffi {
         /// Empty for none.
         password: String,
         allows_downloads: bool,
+        /// Only where the account `chooses_link_files`.
+        gives_originals: bool,
         /// Needed for a smart album.
         accepts_future_photos: bool,
     }
@@ -4728,6 +4733,7 @@ impl From<elea_library::AlbumLink> for ffi::AlbumLink {
             expires_at: link.expires_at.unwrap_or_default(),
             has_password: link.has_password,
             allows_downloads: link.allows_downloads,
+            gives_originals: link.gives_originals,
             access: match link.access {
                 elea_library::LinkAccess::View => ffi::LinkAccess::View,
                 elea_library::LinkAccess::ViewAndAdd => ffi::LinkAccess::ViewAndAdd,
@@ -4745,6 +4751,7 @@ impl From<ffi::NewAlbumLink> for elea_library::NewAlbumLink {
             expires_at: link.expires.then_some(link.expires_at),
             password: given(link.password),
             allows_downloads: link.allows_downloads,
+            gives_originals: link.gives_originals,
             accepts_future_photos: link.accepts_future_photos,
         }
     }
@@ -4871,6 +4878,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_spots: account.draws_spots(),
             trims_videos: account.trims_videos(),
             filters_labels: account.filters_labels(),
+            chooses_link_files: account.chooses_link_files(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -4902,6 +4910,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_spots: false,
             trims_videos: false,
             filters_labels: false,
+            chooses_link_files: false,
             expired: false,
         },
     }

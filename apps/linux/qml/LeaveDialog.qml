@@ -8,31 +8,6 @@ AppDialog {
     required property Household household
     readonly property bool last: household.members.length < 2
 
-    component Choice: AppRadioButton {
-        id: choice
-        property string description
-        width: 420
-
-        contentItem: Column {
-            leftPadding: choice.indicator.width + choice.spacing
-            spacing: 2
-
-            AppLabel {
-                text: choice.text
-                color: Theme.text
-                font.pixelSize: 14
-                font.weight: Font.Medium
-            }
-            AppLabel {
-                width: choice.availableWidth - parent.leftPadding
-                text: choice.description
-                wrapMode: Text.Wrap
-                color: Theme.secondaryText
-                font.pixelSize: 13
-            }
-        }
-    }
-
     title: last ? qsTr("Dissolve %1?").arg(household.name) : qsTr("Leave %1?").arg(household.name)
     acceptText: last ? qsTr("Dissolve") : qsTr("Leave")
     destructive: true
@@ -62,12 +37,14 @@ AppDialog {
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
             }
-            Choice {
+            DescribedRadioButton {
                 id: everything
+                width: 420
                 text: qsTr("Everything")
                 description: qsTr("Every photo and video in the shared library, whoever added it.")
             }
-            Choice {
+            DescribedRadioButton {
+                width: 420
                 text: qsTr("Only what I added")
                 description: qsTr("The photos and videos you brought into the shared library.")
             }

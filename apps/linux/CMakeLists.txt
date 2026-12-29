@@ -248,6 +248,7 @@ qt_add_qml_module(eleaui
         qml/AppBusyIndicator.qml
         qml/AppComboBox.qml
         qml/AppRadioButton.qml
+        qml/DescribedRadioButton.qml
         qml/AppSpinBox.qml
         qml/AppSwitch.qml
         qml/AppTextField.qml

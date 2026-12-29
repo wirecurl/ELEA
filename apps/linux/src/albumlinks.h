@@ -21,8 +21,8 @@ class AlbumLinks : public QObject
     // How the last load() went; the rest holds something only once it is Ready.
     Q_PROPERTY(Status status READ status NOTIFY changed)
     Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY changed)
-    // [{id, label, created, expires, expired, password, downloads, access}], the newest first. label may be empty, created
-    // and expires are days as text, and expires is empty for a link that always works.
+    // [{id, label, created, expires, expired, password, downloads, originals, access}], the newest first. label may be
+    // empty, created and expires are days as text, and expires is empty for a link that always works.
     Q_PROPERTY(QVariantList links READ links NOTIFY changed)
     // Whether the user can make more links.
     Q_PROPERTY(bool shareable READ shareable NOTIFY changed)
@@ -50,8 +50,9 @@ public:
 
     Q_INVOKABLE void load();
     // The link works until `lastDay`, an ISO date, ends here; label, day and password are empty for none.
+    // Without `originals` downloads tell no place; only for a library that choosesLinkFiles.
     Q_INVOKABLE void create(const QString &label, const QString &lastDay, const QString &password, bool allowDownloads,
-                            bool acceptsFuturePhotos);
+                            bool originals, bool acceptsFuturePhotos);
     Q_INVOKABLE void revoke(const QString &link);
     Q_INVOKABLE void copyAddress() const;
     Q_INVOKABLE void forgetAddress();
@@ -62,7 +63,7 @@ public:
 
     // What create() asks for.
     static elea::bridge::NewAlbumLink newLink(const QString &label, const QString &lastDay, const QString &password,
-                                              bool allowDownloads, bool acceptsFuturePhotos);
+                                              bool allowDownloads, bool originals, bool acceptsFuturePhotos);
     // What the library answered.
     void setLinks(const elea::bridge::AlbumLinksResult &result);
     void setCreated(const elea::bridge::CreatedLink &created);

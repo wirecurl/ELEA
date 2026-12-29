@@ -318,6 +318,8 @@ pub struct AlbumLink {
     pub expires_at: Option<i64>,
     pub has_password: bool,
     pub allows_downloads: bool,
+    /// Downloads are the originals, which also tell the place; else files without it.
+    pub gives_originals: bool,
     pub access: LinkAccess,
 }
 
@@ -329,6 +331,8 @@ pub struct NewAlbumLink {
     pub expires_at: Option<i64>,
     pub password: Option<String>,
     pub allows_downloads: bool,
+    /// Only for a server that knows the choice, see [`Account::chooses_link_files`].
+    pub gives_originals: bool,
     /// Needed for a smart album.
     pub accepts_future_photos: bool,
 }
@@ -339,6 +343,7 @@ impl fmt::Debug for NewAlbumLink {
             .field("label", &self.label)
             .field("expires_at", &self.expires_at)
             .field("allows_downloads", &self.allows_downloads)
+            .field("gives_originals", &self.gives_originals)
             .field("accepts_future_photos", &self.accepts_future_photos)
             .finish_non_exhaustive()
     }
@@ -906,6 +911,8 @@ pub struct Account {
     pub editing: u32,
     /// What a search on an Elea server knows, as `ServerInfo::searching` counts it.
     pub searching: u32,
+    /// What the links to albums on an Elea server can do, as `ServerInfo::linking` counts it.
+    pub linking: u32,
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.
     pub expired: bool,
@@ -913,6 +920,9 @@ pub struct Account {
 
 /// From where on `ServerInfo::searching` stands for stars and keywords.
 const LABEL_FILTERS_SINCE: u32 = 1;
+
+/// From where on `ServerInfo::linking` stands for links that need not give the originals.
+const LINK_FILES_SINCE: u32 = 1;
 
 impl Account {
     /// Whether the server takes an edit with a perspective and draws it.
@@ -949,5 +959,12 @@ impl Account {
     #[must_use]
     pub fn filters_labels(&self) -> bool {
         self.searching >= LABEL_FILTERS_SINCE
+    }
+
+    /// Whether a link gives the originals only if it is told to. Those of an older server always do, and it refuses to
+    /// hear of the choice.
+    #[must_use]
+    pub fn chooses_link_files(&self) -> bool {
+        self.linking >= LINK_FILES_SINCE
     }
 }

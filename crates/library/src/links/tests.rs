@@ -46,6 +46,7 @@ fn a_link_shows_the_album_until_it_is_revoked() {
         expires_at: None,
         has_password: false,
         allows_downloads: false,
+        gives_originals: false,
         access: LinkAccess::View,
     };
     assert_eq!(found, plain);
@@ -70,6 +71,7 @@ fn a_link_is_made_as_wished() {
         expires_at: Some(expires_at),
         password: Some("open sesame".to_owned()),
         allows_downloads: true,
+        gives_originals: true,
         accepts_future_photos: false,
     };
     library.create_album_link(&album, NewAlbumLink::default()).expect("create");
@@ -82,6 +84,22 @@ fn a_link_is_made_as_wished() {
     assert_eq!(labels, [Some("Grandma"), None], "the newest comes first");
     let link = &links[0];
     assert_eq!((link.expires_at, link.has_password, link.allows_downloads), (Some(expires_at), true, true));
+    assert!(link.gives_originals);
+}
+
+#[test]
+fn downloads_tell_no_place_unless_the_user_wants_it() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let album = server.album(&anna, "Lake", &[]).to_string();
+    let (library, events, _directory) = signed_in(&server, &anna);
+    wait_until(&events, || library.account().is_some_and(|account| account.chooses_link_files()));
+
+    let link = NewAlbumLink { allows_downloads: true, ..NewAlbumLink::default() };
+    library.create_album_link(&album, link).expect("create");
+
+    let link = library.album_links(&album).expect("links").links.remove(0);
+    assert_eq!((link.allows_downloads, link.gives_originals), (true, false));
 }
 
 #[test]

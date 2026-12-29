@@ -73,6 +73,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool trimsVideos READ trimsVideos NOTIFY accountChanged)
     // The server searches by stars and keywords, and takes no stars and all of several keywords as criteria.
     Q_PROPERTY(bool filtersLabels READ filtersLabels NOTIFY accountChanged)
+    // Links to albums give the originals only if they are told to.
+    Q_PROPERTY(bool choosesLinkFiles READ choosesLinkFiles NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -300,6 +302,7 @@ public:
     bool drawsSpots() const;
     bool trimsVideos() const;
     bool filtersLabels() const;
+    bool choosesLinkFiles() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;

@@ -135,7 +135,7 @@ AppDialog {
                     else if (link.access === AlbumLinks.Access.ViewAndAdd)
                         parts.push(qsTr("Guests can add"))
                     if (link.downloads && link.access !== AlbumLinks.Access.Add)
-                        parts.push(qsTr("Downloads"))
+                        parts.push(link.originals ? qsTr("Originals with place") : qsTr("Downloads"))
                     return parts.join("  ·  ")
                 }
                 wrapMode: Text.Wrap

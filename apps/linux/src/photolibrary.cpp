@@ -652,6 +652,11 @@ bool PhotoLibrary::filtersLabels() const
     return m_account.filters_labels;
 }
 
+bool PhotoLibrary::choosesLinkFiles() const
+{
+    return m_account.chooses_link_files;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);
@@ -1786,7 +1791,8 @@ void PhotoLibrary::setAccount(const elea::bridge::Account &account)
         && account.user_name == m_account.user_name && account.login == m_account.login
         && account.read_only == m_account.read_only && account.avatar_color == m_account.avatar_color
         && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash
-        && account.editing == m_account.editing;
+        && account.editing == m_account.editing && account.filters_labels == m_account.filters_labels
+        && account.chooses_link_files == m_account.chooses_link_files;
     m_account = account;
     if (!same)
         emit accountChanged();

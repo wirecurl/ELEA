@@ -10,9 +10,13 @@ ScrollView {
     // What got the focus since the last frame. One that just appeared has its place only once that is laid out.
     property Item reached: null
 
-    // Scrolls no further than it takes to see all of an item.
+    // Scrolls no further than it takes to see all of an item, and not at all where everything has room.
     function show(item: Item) {
         const view = root.contentItem as Flickable
+        if (view.contentHeight <= view.height) {
+            view.contentY = 0
+            return
+        }
         const top = item.mapToItem(view.contentItem, 0, 0).y - root.slack
         const bottom = top + item.height + 2 * root.slack
         view.contentY = Math.max(0, Math.min(top, Math.max(view.contentY, bottom - view.height)))
