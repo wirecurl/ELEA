@@ -115,3 +115,16 @@ export const save = (user: User, editor: HTMLElement) =>
   user.click(within(editor).getByRole('button', { name: m.ui_save() }))
 export const pressed = (editor: HTMLElement, name: string) =>
   within(editor).getByRole('button', { name }).getAttribute('aria-pressed')
+
+/** Whether the window is wide enough for the history beside the photo. */
+export const wideWindow = (wide: boolean) =>
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    matches: wide && query === '(min-width: 1280px)',
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }))

@@ -1,4 +1,4 @@
-import { fireEvent, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { partOf } from '@/lib/color/painter'
@@ -6,7 +6,17 @@ import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { commandsIn } from '@/test/api'
 import { renderApp } from '@/test/app'
-import { api, edited, editorEnvironment, findEditor, openEditor, pressed, save, type User } from '@/test/photo-editor'
+import {
+  api,
+  edited,
+  editorEnvironment,
+  findEditor,
+  openEditor,
+  pressed,
+  save,
+  wideWindow,
+  type User,
+} from '@/test/photo-editor'
 
 vi.mock('@/lib/color/painter', async (load) => ({ ...(await load<object>()), partOf: vi.fn() }))
 
@@ -134,6 +144,38 @@ describe('a colour changed on the photo', () => {
     expect(amount(editor, m.edit_saturation())).toBe('0')
     move(300, { pointerType: 'touch' })
     expect(amount(editor, m.edit_saturation())).toBe('0')
+  })
+
+  it.each([
+    ['undo', (user: User) => user.keyboard('{Control>}z{/Control}')],
+    ['the button for it', (user: User) => user.click(screen.getByRole('button', { name: m.edit_undo() }))],
+    [
+      'a step of the history',
+      async (user: User) => {
+        const steps = within(screen.getByRole('region', { name: m.history_now() })).getAllByRole('listitem')
+        await user.click(within(steps[1]).getAllByRole('button')[0])
+      },
+    ],
+  ])('lets go in the middle of a drag when %s takes it back', async (_, takeBack) => {
+    wideWindow(true)
+    api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openRanges(user)
+    await user.keyboard('h')
+    drag(20)
+    await user.click(within(editor).getByRole('button', { name: m.edit_luminance() }))
+    const luminance = () => amount(editor, m.edit_luminance())
+    press()
+    move(300)
+    expect(luminance()).toBe('+50')
+    await takeBack(user)
+    expect(luminance()).toBe('0')
+    move(280)
+    letGo()
+    expect(luminance()).toBe('0')
+    expect(amount(editor, m.edit_saturation())).toBe('+20')
+    drag(10)
+    expect(luminance()).toBe('+10')
   })
 
   it('gives way to the white balance and the other way round, and is left by Escape', async () => {

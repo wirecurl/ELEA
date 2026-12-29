@@ -11,6 +11,7 @@ import { m } from '@/paraglide/messages'
 import { ARROWS } from './crop-frame'
 import { EDITOR_KEYS } from './editor-shortcuts'
 import { Line, SLOP, TOGETHER_MS } from './mask-frame'
+import { useLetGo } from './use-let-go'
 import type { Spots } from './use-spots'
 
 /** How close to a mark a pointer takes it, in pixels of the screen. */
@@ -76,6 +77,12 @@ export function SpotLayer({
   // The stroke while it is drawn, and where the chosen spot is while it is dragged.
   const [drawn, setDrawn] = useState<readonly Place[]>()
   const [moved, setMoved] = useState<number[][]>()
+  const letGo = () => {
+    drag.current = undefined
+    setDrawn(undefined)
+    setMoved(undefined)
+  }
+  useLetGo(letGo)
 
   const map = maskMap(draft, size)
   const crop = cropOf(draft, size)
@@ -145,11 +152,9 @@ export function SpotLayer({
   const end = (event: PointerEvent) => {
     const { grip, from, path, waits, since, pointer } = drag.current ?? {}
     if (!grip || !from || !path || pointer !== event.pointerId) return
-    drag.current = undefined
+    letGo()
     // It would lie on what was just set.
     if (ring.current) ring.current.style.visibility = 'hidden'
-    setDrawn(undefined)
-    setMoved(undefined)
     // A second finger took it away, which means that this was to be nothing unless it had long begun.
     const isTaken = event.type === 'lostpointercapture' && (waits || event.timeStamp - (since ?? 0) < TOGETHER_MS)
     if (grip.kind === 'source') {
@@ -167,8 +172,10 @@ export function SpotLayer({
     if (event.altKey || event.ctrlKey || event.metaKey) return
     const arrow = ARROWS.get(event.key)
     if (arrow) tool.nudge(...arrow, event.shiftKey)
-    else if (event.key === EDITOR_KEYS.removeSpot && index < spots.length - 1) tool.remove(index, true)
-    else return
+    else if (event.key === EDITOR_KEYS.removeSpot && index < spots.length - 1) {
+      letGo()
+      tool.remove(index, true)
+    } else return
     event.preventDefault()
     event.stopPropagation()
   }

@@ -5,6 +5,7 @@ import type { Draft, Rect, Size } from '@/lib/photo-edit'
 
 import { SLOP, TOGETHER_MS } from './mask-frame'
 import type { AimTool } from './use-aim'
+import { useLetGo } from './use-let-go'
 
 /** How far the pointer goes for one step, in pixels of the screen. */
 const STEP = 2
@@ -32,6 +33,9 @@ export function AimLayer({
     drag.current = undefined
     tool.end()
   }
+  useLetGo(() => {
+    if (drag.current) end()
+  })
   return (
     <div
       aria-hidden

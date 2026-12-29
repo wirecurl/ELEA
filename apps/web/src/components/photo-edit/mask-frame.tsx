@@ -20,6 +20,7 @@ import { type Point, svgPoints } from '@/lib/projection'
 import { m } from '@/paraglide/messages'
 
 import { ARROWS, LONG_STEP, STEP } from './crop-frame'
+import { useLetGo } from './use-let-go'
 
 /** How far the handle that turns a circle is from it, in pixels of the screen. */
 const TURN_GAP = 32
@@ -93,6 +94,9 @@ export function MaskFrame({
   const drag = useRef<{ pointer: number; x: number; y: number; grip: Grip; mask: Mask; since: number; waits: boolean }>(
     undefined,
   )
+  useLetGo(() => {
+    drag.current = undefined
+  })
   const drawing = useRef<SVGSVGElement>(null)
   const clip = useId()
   const crop = cropOf(draft, size)

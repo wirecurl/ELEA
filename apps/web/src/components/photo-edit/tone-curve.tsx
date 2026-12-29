@@ -11,6 +11,7 @@ import { m } from '@/paraglide/messages'
 
 import { EditSection } from './edit-section'
 import type { AdjustProps } from './light-controls'
+import { useLetGo } from './use-let-go'
 import { CURVE_NAMES } from '@/lib/setting-names'
 
 /** The least distance between two points, so that a new one can be taken apart from its neighbours. */
@@ -54,6 +55,9 @@ export function ToneCurve({ adjustments, disabled, onAdjust, onSettle }: AdjustP
   const [selected, setSelected] = useState(0)
   const area = useRef<SVGSVGElement>(null)
   const drag = useRef<{ pointer: number; index: number }>(undefined)
+  useLetGo(() => {
+    drag.current = undefined
+  })
   const given = adjustments.curves?.[name]
   const points = given && given.length > 1 ? given : STRAIGHT
   const bend = spline(points)

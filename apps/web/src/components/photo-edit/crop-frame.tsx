@@ -4,6 +4,8 @@ import { type KeyboardEvent, type PointerEvent, useRef } from 'react'
 import { cropOf, type Draft, dragged, type Grip, moved, type Size, turnedSize } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
+import { useLetGo } from './use-let-go'
+
 /** How far an arrow key goes, in parts of the photo, and with Shift. */
 export const STEP = 0.01
 export const LONG_STEP = 0.1
@@ -95,6 +97,9 @@ export function CropFrame({
   onSettle: () => void
 }) {
   const drag = useRef<{ pointer: number; x: number; y: number; draft: Draft }>(undefined)
+  useLetGo(() => {
+    drag.current = undefined
+  })
   const frame = turnedSize(size, draft.quarterTurns)
   const crop = cropOf(draft, size)
   const change = (from: Draft, grip: Grip | undefined, x: number, y: number) =>

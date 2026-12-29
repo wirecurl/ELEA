@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import type { EditHistoryEntry } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
@@ -16,6 +16,7 @@ import {
   save,
   type User,
   viewer,
+  wideWindow,
 } from '@/test/photo-editor'
 
 editorEnvironment()
@@ -43,18 +44,6 @@ const entries: EditHistoryEntry[] = [
 ]
 const withHistory = () =>
   api(edited({ settings: contrast(40) }), { 'GET /api/assets/a/edits': () => json(200, { entries }) })
-
-const wideWindow = (wide: boolean) =>
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-    matches: wide && query === '(min-width: 1280px)',
-    media: query,
-    onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-    dispatchEvent: () => false,
-  }))
 
 const states = (part: HTMLElement) =>
   within(part)

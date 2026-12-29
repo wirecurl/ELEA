@@ -96,6 +96,7 @@ import { useDetailed } from './use-detailed'
 import { useLut } from './use-lut'
 import { useMagnifier } from './use-magnifier'
 import { usePhotoEdits } from './use-photo-edits'
+import { LeapsContext } from './use-let-go'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSpots } from './use-spots'
@@ -136,9 +137,14 @@ export function PhotoEditor({
   history: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const [leaps, setLeaps] = useState(0)
   return (
     <EditorDialog open={open} onOpenChange={onOpenChange}>
-      {(dialog) => <Editor assetId={assetId} history={history} {...dialog} />}
+      {(dialog) => (
+        <LeapsContext value={leaps}>
+          <Editor assetId={assetId} history={history} onLeap={() => setLeaps((count) => count + 1)} {...dialog} />
+        </LeapsContext>
+      )}
     </EditorDialog>
   )
 }
@@ -151,6 +157,7 @@ interface Preview extends Size {
 function Editor({
   assetId,
   history,
+  onLeap,
   onUnsaved,
   onCancel,
   onSaved,
@@ -158,6 +165,8 @@ function Editor({
 }: {
   assetId: string
   history: boolean
+  /** The photo becomes something else than what a drag that goes on makes of it. */
+  onLeap: () => void
 } & InEditorDialog) {
   const asset = useQuery(assetQuery(assetId))
   const server = useQuery(serverInfoQuery)
@@ -234,6 +243,16 @@ function Editor({
     }
     update(changed(now, { draft: next, subject }, Date.now()))
   }
+  const letGo = () => {
+    onLeap()
+    // Nothing else tells so when a mask goes with the pointer or a key still down.
+    setMoving(false)
+  }
+  /** Changes it whatever is being dragged. */
+  const replace = (make: Parameters<typeof change>[0]) => {
+    letGo()
+    change(make)
+  }
   const settle = () => setSession((held) => held && settled(held, Date.now()))
   const adjust = (next: Adjustments, subject: string) =>
     change(
@@ -268,7 +287,7 @@ function Editor({
     const tell = (text: string) => toast.info(text, { id: 'level' })
     if (!next) tell(m.edit_automatic_unclear())
     else if (sameState(stateOf(next, size), stateOf(draft, size))) tell(m.edit_automatic_level())
-    else change(() => next)
+    else replace(() => next)
   })
   const spots = useSpots({
     image,
@@ -280,9 +299,11 @@ function Editor({
   const isSearching = spots.waiting.length > 0
   /** What is only being looked for goes first. */
   const undo = () => {
+    letGo()
     if (!spots.drop() && now) update(undone(now))
   }
   const redo = () => {
+    letGo()
     spots.hush()
     if (now) update(redone(now))
   }
@@ -316,15 +337,15 @@ function Editor({
   const resizeBrush = (steps: number) =>
     setBrush((held) => ({ ...held, size: Math.min(Math.max(held.size + steps, BRUSH_SIZES[0]), BRUSH_SIZES[1]) }))
   const removeMask = () => {
+    letGo()
     setMasks(masks.toSpliced(chosen, 1))
     choose(Math.max(chosen - 1, 0))
-    // Nothing tells that it was let go of when it goes with the pointer or a key still down.
-    setMoving(false)
     // Its handles and buttons may go with it, and the shortcuts with the focus on them.
     ref.current?.focus()
   }
 
   const removeSpot = () => {
+    letGo()
     spots.remove(spots.chosen)
     // Its button goes with it.
     ref.current?.focus()
@@ -332,7 +353,7 @@ function Editor({
 
   const copy = () => settings && copyColour(assetId, adjustments, draft.style)
   const paste = () => {
-    if (copied) change((held) => ({ ...held, ...copied }))
+    if (copied) replace((held) => ({ ...held, ...copied }))
     else
       toast.info(m.action_colour_paste(), {
         description: m.colour_paste_none({ key: shortcutLabel(ASSET_KEYS.copyColour) }),
@@ -402,9 +423,9 @@ function Editor({
     else if (isShortcut(event, ASSET_KEYS.copyColour) && !isForText(event)) copy()
     else if (isShortcut(event, ASSET_KEYS.pasteColour) && !isForText(event)) paste()
     else if (asksForShortcuts(event)) setHelpOpen(true)
-    else if (isShortcut(event, EDITOR_KEYS.turnRight)) change((held) => turn(held, 1))
-    else if (isShortcut(event, EDITOR_KEYS.turnLeft)) change((held) => turn(held, 3))
-    else if (isShortcut(event, EDITOR_KEYS.mirror)) change(mirror)
+    else if (isShortcut(event, EDITOR_KEYS.turnRight)) replace((held) => turn(held, 1))
+    else if (isShortcut(event, EDITOR_KEYS.turnLeft)) replace((held) => turn(held, 3))
+    else if (isShortcut(event, EDITOR_KEYS.mirror)) replace(mirror)
     else if (isShortcut(event, EDITOR_KEYS.level)) level()
     else if (isShortcut(event, EDITOR_KEYS.white)) {
       if (part !== 'colour') show('colour')
@@ -431,13 +452,14 @@ function Editor({
       source={source}
       session={now}
       onStep={(index) => {
+        letGo()
         spots.hush()
         update(wentTo(now, index))
         if (!wide) setShowsHistory(false)
       }}
       onEdit={({ edit, style }) => {
         spots.hush()
-        change((_, whole) => draftOf(edit, whole, style))
+        replace((_, whole) => draftOf(edit, whole, style))
         if (!wide) setShowsHistory(false)
       }}
     />
@@ -490,7 +512,7 @@ function Editor({
                 label: m.info_edit_reset(),
                 icon: Undo2Icon,
                 blocked: isOriginal ? m.edit_is_original() : undefined,
-                run: () => change((_, whole) => draftOf(UNEDITED, whole)),
+                run: () => replace((_, whole) => draftOf(UNEDITED, whole)),
               },
             ],
           ]}

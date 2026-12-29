@@ -9,6 +9,7 @@ import { type Brush, radiusOn, strokeAlong } from '@/lib/stroke'
 
 import type { ShowCells } from './mask-area'
 import { TOGETHER_MS } from './mask-frame'
+import { useLetGo } from './use-let-go'
 
 /** A stroke while the pointer draws it. */
 interface Drawing {
@@ -84,6 +85,7 @@ export function BrushLayer({
     else onCells(cellsOfMask(mask, photo), { left: 0, top: 0, ...coverageSize(photo) })
     onMoving(false)
   }
+  useLetGo(() => end(false))
 
   return (
     <div
