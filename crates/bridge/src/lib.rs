@@ -791,6 +791,13 @@ mod ffi {
         Failed,
     }
 
+    /// The keys mean something only when `error` is `None`.
+    struct NearbyPhotos {
+        error: ErrorKind,
+        message: String,
+        keys: Vec<i64>,
+    }
+
     /// In pixels; 0 when it is not known.
     struct PhotoSize {
         width: u32,
@@ -1903,6 +1910,9 @@ mod ffi {
         fn assets(self: &Library, keys: &[i64]) -> Result<Vec<AssetRow>>;
         /// How large a photo is in full size.
         fn photo_size(self: &Library, key: i64) -> Result<PhotoSize>;
+        /// A photo and those of the same subject the server finds around it, in the order they were taken. Blocks on
+        /// the network.
+        fn nearby(self: &Library, key: i64) -> NearbyPhotos;
         /// The stack an asset is in.
         fn stack(self: &Library, scope: &Scope, key: i64) -> Result<Stack>;
         /// The assets with what else the scope shows of their stacks.
@@ -2641,6 +2651,15 @@ impl Library {
     fn photo_size(&self, key: i64) -> elea_library::Result<ffi::PhotoSize> {
         let (width, height) = self.0.photo_size(key)?.unwrap_or_default();
         Ok(ffi::PhotoSize { width, height })
+    }
+
+    fn nearby(&self, key: i64) -> ffi::NearbyPhotos {
+        match self.0.nearby(key) {
+            Ok(keys) => ffi::NearbyPhotos { error: ffi::ErrorKind::None, message: String::new(), keys },
+            Err(error) => {
+                ffi::NearbyPhotos { error: error_kind(error.kind()), message: error.to_string(), keys: Vec::new() }
+            }
+        }
     }
 
     fn stack(&self, scope: &ffi::Scope, key: i64) -> elea_library::Result<ffi::Stack> {

@@ -11,7 +11,7 @@ use elea_protocol::{
     DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview, LeaveKeep, Library,
     LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
     Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -47,6 +47,8 @@ mod pin_tests;
 #[cfg(test)]
 mod server_tests;
 pub(crate) mod sharing;
+#[cfg(test)]
+mod similar_tests;
 pub(crate) mod sync;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -62,6 +64,9 @@ pub(crate) mod code {
     pub const CONFIRMATION_REQUIRED: &str = "confirmation_required";
     pub const TOO_MANY_ATTEMPTS: &str = "too_many_attempts";
     pub const RESYNC_REQUIRED: &str = "resync_required";
+    /// The server is older than what it was asked for.
+    pub const NOT_FOUND: &str = "not_found";
+    pub const ASSET_NOT_FOUND: &str = "asset_not_found";
     pub const ASSETS_NOT_FOUND: &str = "assets_not_found";
     pub const ASSET_TRASHED: &str = "asset_trashed";
     pub const ASSET_NOT_STACKED: &str = "asset_not_stacked";
@@ -401,6 +406,11 @@ impl Client {
     pub async fn set_contribution_rules(&self, rules: Vec<ContributionRule>) -> Result<()> {
         let body = ContributionRules { rules };
         self.send(self.request(Method::PUT, "me/contribution-rules").json(&body)).await.map(drop)
+    }
+
+    /// A photo and those of the same subject taken around it, in the order they were taken.
+    pub async fn nearby(&self, id: Uuid) -> Result<Vec<TimelineAsset>> {
+        json(self.send(self.request(Method::GET, &format!("assets/{id}/nearby"))).await?).await
     }
 
     /// The best matches of a description in both libraries, the best first.

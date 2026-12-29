@@ -203,7 +203,7 @@ impl Error {
                 Some(code::WRONG_PASSWORD) => ErrorKind::WrongPassword,
                 Some(code::CONFIRMATION_REQUIRED) => ErrorKind::HiddenClosed,
                 Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
-                Some(code::ASSETS_NOT_FOUND | code::PLACE_NOT_FOUND) => ErrorKind::AssetsGone,
+                Some(code::ASSET_NOT_FOUND | code::ASSETS_NOT_FOUND | code::PLACE_NOT_FOUND) => ErrorKind::AssetsGone,
                 Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
                 Some(code::ASSET_NOT_STACKED) => ErrorKind::NotStacked,
                 Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,

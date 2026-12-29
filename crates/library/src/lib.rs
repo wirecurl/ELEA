@@ -29,6 +29,7 @@ mod pins;
 mod proxy;
 mod runtime;
 mod search;
+mod similar;
 mod stay;
 mod store;
 mod sync;
