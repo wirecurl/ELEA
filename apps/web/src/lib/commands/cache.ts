@@ -130,6 +130,9 @@ function affected(command: Command): QueryKey[] {
         ...command.assetIds.map((id) => ['assets', id]),
       ]
     case 'setCaption':
+    case 'keepPhotoVersion':
+    case 'renamePhotoVersion':
+    case 'dropPhotoVersion':
       return [['assets', command.assetId]]
     case 'setDisplay':
       return command.assetIds.map((id) => ['assets', id])

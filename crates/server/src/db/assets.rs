@@ -738,6 +738,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     location: location_of(row, 21, in_file)?,
                     location_correction: location_fixed.then_some(LocationCorrection { original: in_file }),
                     edit: None,
+                    versions: Vec::new(),
                     trim: None,
                     place: place(row, 30)?,
                     width: row.get(8)?,
@@ -768,6 +769,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
         return Ok(None);
     };
     found.edit = super::edits::of_asset(conn, asset)?;
+    found.versions = super::edits::versions::of_asset(conn, asset)?;
     found.trim = super::trims::of_asset(conn, asset)?;
     found.resources = resources_of(conn, asset)?;
     found.keys = super::keys::own(conn, user, asset)?;
@@ -825,7 +827,7 @@ pub(super) fn known_place(row: &Row<'_>, index: usize) -> rusqlite::Result<Place
     })
 }
 
-/// An asset from the columns of [`SUMMARY`], without its edit, trim and resources; [`complete`] adds them.
+/// An asset from the columns of [`SUMMARY`], without its edit, versions, trim and resources; [`complete`] adds them.
 pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
     let (rating, keywords) = labels(row, 33)?;
     Ok(AssetSummary {
@@ -856,14 +858,16 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         created_at: time(row, 21)?,
         place: place(row, 22)?,
         edit: None,
+        versions: Vec::new(),
         trim: None,
         resources: Vec::new(),
     })
 }
 
-/// Adds the edit, the trim and the resources of the asset, for `user`.
+/// Adds the edit, the versions, the trim and the resources of the asset, for `user`.
 pub fn complete(conn: &Connection, user: Uuid, asset: &mut AssetSummary) -> rusqlite::Result<()> {
     asset.edit = super::edits::of_asset(conn, asset.id)?;
+    asset.versions = super::edits::versions::of_asset(conn, asset.id)?;
     asset.trim = super::trims::of_asset(conn, asset.id)?;
     if asset.edit.is_some() {
         asset.own_edit_at = super::collections::own_edit_at(conn, user, asset.id)?;

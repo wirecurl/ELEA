@@ -149,9 +149,9 @@ pub(super) fn is_empty(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool>
 /// Gives `copy`, which has none, the history of `asset`, without the commands: an undo is of the photo it was made for.
 pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO edit_history (asset_id, user_id, created_at, action, name, settings, style, steps, undone) \
-         SELECT ?2, user_id, created_at, action, name, settings, style, steps, undone FROM edit_history WHERE asset_id = ?1 \
-         ORDER BY id",
+        "INSERT INTO edit_history (asset_id, user_id, created_at, action, name, settings, style, steps, undone, version) \
+         SELECT ?2, user_id, created_at, action, name, settings, style, steps, undone, version FROM edit_history \
+         WHERE asset_id = ?1 ORDER BY id",
         (asset.to_string(), copy.to_string()),
     )?;
     conn.execute(
@@ -178,7 +178,7 @@ pub fn states_in(conn: &Connection, library: Uuid) -> rusqlite::Result<u64> {
 
 pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<EditHistory> {
     let mut statement = conn.prepare(
-        "SELECT h.id, h.action, h.name, u.id, u.name, h.created_at, h.settings, h.steps, h.undone, h.style \
+        "SELECT h.id, h.action, h.name, u.id, u.name, h.created_at, h.settings, h.steps, h.undone, h.style, h.version \
          FROM edit_history h LEFT JOIN users u ON u.id = h.user_id WHERE h.asset_id = ?1 ORDER BY h.id",
     )?;
     let entries = statement.query_map([asset.to_string()], |row| {
@@ -200,6 +200,7 @@ pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<EditHistory>
             style: optional(row, 9)?,
             steps,
             undone: row.get(8)?,
+            version: row.get(10)?,
         })
     })?;
     Ok(EditHistory { entries: entries.collect::<rusqlite::Result<_>>()? })

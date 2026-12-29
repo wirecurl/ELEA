@@ -195,6 +195,17 @@ impl EditStyle {
     }
 }
 
+/// A state of a photo that is kept under a name, to be shown again. It is one of the photo's history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoVersion {
+    /// No other version of the photo has it.
+    pub name: String,
+    pub edit: PhotoEdit,
+    /// The style that is in its light and colour.
+    pub style: Option<EditStyle>,
+}
+
 /// Whether an asset shows its edit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -265,6 +276,10 @@ pub struct EditHistoryEntry {
     pub steps: Vec<EditStep>,
     /// Whether it was undone since. The undo has an entry of its own unless a later edit stayed.
     pub undone: bool,
+    /// The name the photo is kept under as it was then, if it is a version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub version: Option<String>,
 }
 
 /// What made an entry of a photo's history.

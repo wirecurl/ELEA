@@ -55,7 +55,11 @@ impl Album {
         let live = app.live_photo_with(&device, &film(dir.path(), "live.mov", &H264)).await;
         assets.push(("Live Photo", live));
         let asset = |wanted| assets.iter().find(|(kind, _)| *kind == wanted).expect("there").1;
-        applied(&app, &anna, &set(asset("edited"), &turned(1))).await;
+        for (quarters, version) in [(2, "Secret draft"), (1, "Secret print")] {
+            let mut edit = set(asset("edited"), &turned(quarters));
+            edit["keep"] = json!({ "name": version });
+            applied(&app, &anna, &edit).await;
+        }
         applied(&app, &anna, &trim(asset("trimmed video"), (1000, 3000))).await;
         let id = album(&app, &anna, &assets.iter().map(|&(_, asset)| asset).collect::<Vec<_>>()).await;
         share(&app, &anna, id, &ben, "viewer").await;
@@ -88,6 +92,7 @@ impl Album {
         let response = self.app.send(asked.empty()).await;
         for (name, value) in &response.headers {
             assert_eq!(secrets(value.as_bytes()), [""; 0], "{uri}: {name}");
+            assert!(!names_a_version(value.as_bytes()), "{uri}: {name}");
         }
         if uri.starts_with("/api/public/") {
             assert_eq!(response.headers.get(header::LAST_MODIFIED), None, "{uri} tells when it came into the library");
@@ -175,6 +180,15 @@ fn is_of_ffmpeg(name: &str, value: &Value) -> bool {
     }
 }
 
+/// Whether `bytes` tell what somebody kept the edited photo as.
+fn names_a_version(bytes: &[u8]) -> bool {
+    ["Secret draft", "Secret print"].iter().any(|name| contains(bytes, name))
+}
+
+fn contains(bytes: &[u8], text: &str) -> bool {
+    bytes.windows(text.len()).any(|part| part == text.as_bytes())
+}
+
 /// Looks into every file once, however often it comes.
 #[derive(Default)]
 struct Reader {
@@ -187,6 +201,7 @@ impl Reader {
         if !self.known.insert(Sha256::of(&file.body)) {
             return;
         }
+        assert!(!names_a_version(&file.body), "{what}");
         let dir = tempfile::tempdir().expect("temporary directory");
         let path = dir.path().join("file");
         std::fs::write(&path, &file.body).expect("written");
@@ -214,6 +229,7 @@ async fn whoever_sees_an_album_gets_the_picture_and_the_sound_and_nothing_else()
         if matches!(gives, Gives::Words) {
             let words = album.ask(&album.uri(&path, Uuid::nil()), None).await;
             assert_eq!(secrets(&words.body), [""; 0], "{path}");
+            assert!(!names_a_version(&words.body) && !contains(&words.body, "\"versions\""), "{path}");
             continue;
         }
         for &(kind, asset) in &album.assets {

@@ -6337,7 +6337,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_version_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6367,7 +6367,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `version_not_found` when the photo has no version of this name, or never showed the state to keep; `place_not_found` when the user sees no photo from the place to pin. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6377,7 +6377,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already; `version_exists` when another version of the photo has the name and `too_many_versions` when it has 20. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -19420,6 +19420,13 @@
               }
             ]
           },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoVersion"
+            },
+            "description": "The states of a photo that are kept under names, in the order they came. Left out when there are none."
+          },
           "width": {
             "type": [
               "integer",
@@ -19946,6 +19953,13 @@
                 "type": "null"
               }
             ]
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoVersion"
+            },
+            "description": "The states of a photo that are kept under names, in the order they came. Left out when there are none."
           },
           "width": {
             "type": [
@@ -21671,7 +21685,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/PhotoEditUndo",
-                "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both. Photos the user no longer sees are left out, those in the trash are not."
+                "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both. The names of versions that came with it go, too, and those it took return. Photos the\nuser no longer sees are left out, those in the trash are not."
               },
               {
                 "type": "object",
@@ -21688,7 +21702,76 @@
                 }
               }
             ],
-            "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both. Photos the user no longer sees are left out, those in the trash are not."
+            "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both. The names of versions that came with it go, too, and those it took return. Photos the\nuser no longer sees are left out, those in the trash are not."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoVersionKeep",
+                "description": "Keep a state of a photo as a version, under a name, whether it shows now or did once. A state has one name, and\na name one state: the latest counts. Anybody who may edit the photo may name its versions, and what was\ncalled something else stays in the history."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "keepPhotoVersion"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Keep a state of a photo as a version, under a name, whether it shows now or did once. A state has one name, and\na name one state: the latest counts. Anybody who may edit the photo may name its versions, and what was\ncalled something else stays in the history."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoVersionRename",
+                "description": "Give a version of a photo another name, which no other version has."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "renamePhotoVersion"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Give a version of a photo another name, which no other version has."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoVersionDrop",
+                "description": "Take the name of a version away. The state stays in the history of the photo."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "dropPhotoVersion"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Take the name of a version away. The state stays in the history of the photo."
           },
           {
             "allOf": [
@@ -21918,6 +22001,10 @@
             ],
             "format": "int64",
             "description": "What is told as of this sequence number or a later one has what the command did. Missing from an older server and\nfor a command that one applied."
+          },
+          "versionRefused": {
+            "$ref": "#/components/schemas/VersionRefusal",
+            "description": "Why `setPhotoEdit` did not keep the edit as a version, which it saved."
           }
         }
       },
@@ -22977,6 +23064,10 @@
           "undone": {
             "type": "boolean",
             "description": "Whether it was undone since. The undo has an entry of its own unless a later edit stayed."
+          },
+          "version": {
+            "type": "string",
+            "description": "The name the photo is kept under as it was then, if it is a version."
           }
         }
       },
@@ -27272,6 +27363,10 @@
           "edit": {
             "$ref": "#/components/schemas/PhotoEdit"
           },
+          "keep": {
+            "$ref": "#/components/schemas/VersionNames",
+            "description": "Keeps `edit` as a version. Refused, the edit is saved all the same, and the result says why."
+          },
           "steps": {
             "type": "array",
             "items": {
@@ -27381,6 +27476,106 @@
             "description": "1 to 3, clockwise.",
             "maximum": 3,
             "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoVersion": {
+        "type": "object",
+        "description": "A state of a photo that is kept under a name, to be shown again. It is one of the photo's history.",
+        "required": [
+          "name",
+          "edit"
+        ],
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/PhotoEdit"
+          },
+          "name": {
+            "type": "string",
+            "description": "No other version of the photo has it."
+          },
+          "style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditStyle",
+                "description": "The style that is in its light and colour."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PhotoVersionDrop": {
+        "type": "object",
+        "required": [
+          "assetId",
+          "name"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoVersionKeep": {
+        "type": "object",
+        "required": [
+          "assetId",
+          "name",
+          "edit"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "edit": {
+            "$ref": "#/components/schemas/PhotoEdit",
+            "description": "A state the photo has or had."
+          },
+          "name": {
+            "type": "string",
+            "description": "As in `VersionNames`."
+          },
+          "style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoVersionRename": {
+        "type": "object",
+        "required": [
+          "assetId",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string",
+            "description": "As in `VersionNames`."
           }
         },
         "additionalProperties": false
@@ -30736,6 +30931,33 @@
           }
         },
         "additionalProperties": false
+      },
+      "VersionNames": {
+        "type": "object",
+        "description": "What a saved edit is kept as.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "earlier": {
+            "type": "string",
+            "description": "The same for the state the photo showed before, so that both are kept. The photo is only given a version more\nwhen that state has no name yet and no version has this one; the original needs none."
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 80 characters without control characters. A version that has the name already loses it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VersionRefusal": {
+        "type": "string",
+        "description": "Why a saved edit was not kept as a version.",
+        "enum": [
+          "invalidName",
+          "tooManyVersions",
+          "original"
+        ]
       },
       "VideoTrim": {
         "type": "object",

@@ -26,7 +26,7 @@ pub use adjustments::{
 };
 pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
-    EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
+    EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PhotoVersion, PixelArea,
 };
 pub use keyword::{Keyword, MAX_KEYWORD};
 pub use masks::{
@@ -102,7 +102,7 @@ pub const LINKING: u32 = 1;
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 8;
+pub const EDITING: u32 = 9;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;
@@ -1668,6 +1668,10 @@ pub struct Asset {
     /// Set while a photo is shown another way than its file, or will be. In the shared library an edit is the same for
     /// every member.
     pub edit: Option<AssetEdit>,
+    /// The states of a photo that are kept under names, in the order they came. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub versions: Vec<PhotoVersion>,
     /// Set while a part of a video is shown, or will be. In the shared library it is the same for every member.
     #[serde(default)]
     pub trim: Option<AssetTrim>,
@@ -2928,6 +2932,10 @@ pub struct AssetSummary {
     pub place: Option<Place>,
     /// Set while a photo is shown another way than its file, or will be.
     pub edit: Option<AssetEdit>,
+    /// The states of a photo that are kept under names, in the order they came. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub versions: Vec<PhotoVersion>,
     /// Set while a part of a video is shown, or will be.
     #[serde(default)]
     pub trim: Option<AssetTrim>,
@@ -3543,8 +3551,17 @@ pub enum Command {
     /// Show photos as their files are again.
     ResetPhotoEdit(AssetSelection),
     /// Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then
-    /// leads back to before both. Photos the user no longer sees are left out, those in the trash are not.
+    /// leads back to before both. The names of versions that came with it go, too, and those it took return. Photos the
+    /// user no longer sees are left out, those in the trash are not.
     UndoPhotoEdit(PhotoEditUndo),
+    /// Keep a state of a photo as a version, under a name, whether it shows now or did once. A state has one name, and
+    /// a name one state: the latest counts. Anybody who may edit the photo may name its versions, and what was
+    /// called something else stays in the history.
+    KeepPhotoVersion(Box<PhotoVersionKeep>),
+    /// Give a version of a photo another name, which no other version has.
+    RenamePhotoVersion(PhotoVersionRename),
+    /// Take the name of a version away. The state stays in the history of the photo.
+    DropPhotoVersion(PhotoVersionDrop),
     /// Show only a part of a video, at least a second of it, instead of any part before. The file stays as it is. A trim
     /// that leaves the whole video is none. Photos are refused with `not_a_video`, whether anything in them moves or
     /// not.
@@ -3851,6 +3868,68 @@ pub struct PhotoEditChange {
     /// What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "edit::strict_steps")]
     pub steps: Vec<EditStep>,
+    /// Keeps `edit` as a version. Refused, the edit is saved all the same, and the result says why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub keep: Option<VersionNames>,
+}
+
+/// The most characters the name of a version has.
+pub const MAX_VERSION_NAME: usize = 80;
+
+/// The most versions a photo has.
+pub const MAX_VERSIONS: usize = 20;
+
+/// What a saved edit is kept as.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VersionNames {
+    /// 1 to 80 characters without control characters. A version that has the name already loses it.
+    pub name: String,
+    /// The same for the state the photo showed before, so that both are kept. The photo is only given a version more
+    /// when that state has no name yet and no version has this one; the original needs none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub earlier: Option<String>,
+}
+
+/// Why a saved edit was not kept as a version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum VersionRefusal {
+    InvalidName,
+    TooManyVersions,
+    /// The photo shows its file, which is always there to go back to.
+    Original,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhotoVersionKeep {
+    pub asset_id: Uuid,
+    /// As in `VersionNames`.
+    pub name: String,
+    /// A state the photo has or had.
+    #[serde(with = "edit::StrictEdit")]
+    pub edit: PhotoEdit,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "edit::strict_style")]
+    pub style: Option<EditStyle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhotoVersionRename {
+    pub asset_id: Uuid,
+    pub from: String,
+    /// As in `VersionNames`.
+    pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhotoVersionDrop {
+    pub asset_id: Uuid,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -4401,6 +4480,10 @@ pub struct CommandResult {
     /// for a command that one applied.
     #[serde(default)]
     pub seq: Option<i64>,
+    /// Why `setPhotoEdit` did not keep the edit as a version, which it saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub version_refused: Option<VersionRefusal>,
 }
 
 /// The data of each `change` event on `/api/events`: the highest sequence number at which something the user sees

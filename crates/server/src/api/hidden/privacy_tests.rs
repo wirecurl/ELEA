@@ -306,12 +306,12 @@ fn names_no_photo(kind: &str) -> bool {
     match kind {
         "renamePerson" | "setPersonHidden" | "pin" | "createSmartAlbum" => true,
         "addFace" | "addToAlbum" | "adjustPhotos" | "assignFaces" | "changeKeywords" | "createPerson"
-        | "deletePermanently" | "dismissFace" | "hide" | "keepPeopleApart" | "mergeDuplicates" | "mergePeople"
-        | "moveFace" | "rejectFaces" | "removeLocation" | "resetCaptureTime" | "resetLocation" | "resetPhotoEdit"
-        | "resetVideoTrim" | "setVideoTrim" | "restore" | "setAlbumCover" | "setArchived" | "setCaption"
-        | "setCaptureOffset" | "setCaptureTime" | "setContent" | "setDisplay" | "setFavourite" | "setLocation"
-        | "setPersonCover" | "setPhotoEdit" | "setRating" | "setStackKey" | "shiftCaptureTime" | "trash"
-        | "turnPhotos" => false,
+        | "deletePermanently" | "dismissFace" | "dropPhotoVersion" | "hide" | "keepPeopleApart"
+        | "keepPhotoVersion" | "mergeDuplicates" | "mergePeople" | "moveFace" | "rejectFaces" | "removeLocation"
+        | "renamePhotoVersion" | "resetCaptureTime" | "resetLocation" | "resetPhotoEdit" | "resetVideoTrim"
+        | "setVideoTrim" | "restore" | "setAlbumCover" | "setArchived" | "setCaption" | "setCaptureOffset"
+        | "setCaptureTime" | "setContent" | "setDisplay" | "setFavourite" | "setLocation" | "setPersonCover"
+        | "setPhotoEdit" | "setRating" | "setStackKey" | "shiftCaptureTime" | "trash" | "turnPhotos" => false,
         _ => panic!("decide what the command {kind} is to a photo its user hides"),
     }
 }

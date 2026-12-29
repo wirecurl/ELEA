@@ -1977,7 +1977,7 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     };
     let edit = PhotoEdit { adjustments: light.clone(), ..PhotoEdit::none() };
     let style = EditStyle::exactly(light.clone(), Some("Mine".to_owned()), Adjustments::default());
-    let change = PhotoEditChange { asset_id: asset, edit, style: Some(style.clone()), steps: Vec::new() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: Some(style.clone()), steps: Vec::new(), keep: None };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
     drawn(&server, &anna, asset);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
@@ -2140,7 +2140,7 @@ fn spots_show_offline_as_the_server_draws_them() {
     ]);
     let spots: Vec<crate::RetouchSpot> = serde_json::from_value(spots).expect("spots");
     let edit = PhotoEdit { retouch: Some(spots.clone()), ..PhotoEdit::none() };
-    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new(), keep: None };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
     drawn(&server, &anna, asset);
     let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
@@ -2603,7 +2603,7 @@ fn a_photo_is_not_judged_by_a_thumbnail_that_shows_its_edit() {
     let asset = server.upload_quarters(&anna);
     let edit =
         PhotoEdit { adjustments: Adjustments { saturation: -100.0, ..Adjustments::default() }, ..PhotoEdit::none() };
-    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new(), keep: None };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
     drawn(&server, &anna, asset);
     let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
@@ -3027,7 +3027,7 @@ fn an_edit_that_cannot_be_drawn_offline_leaves_the_picture_of_before() {
     let left = CropArea { left: 0.0, top: 0.0, width: 0.5, height: 1.0 };
     for (asset_id, crop) in [(turned, CropArea::WHOLE), (cropped, left)] {
         let edit = PhotoEdit { crop, adjustments: dark.clone(), ..PhotoEdit::none() };
-        let change = PhotoEditChange { asset_id, edit, style: None, steps: Vec::new() };
+        let change = PhotoEditChange { asset_id, edit, style: None, steps: Vec::new(), keep: None };
         assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
         drawn(&server, &anna, asset_id);
     }
@@ -3117,7 +3117,7 @@ fn a_picture_loaded_before_an_edit_is_found_again_after_it() {
     for exposure in [-0.7, 0.6] {
         let adjustments = Adjustments { exposure, ..Adjustments::default() };
         let edit = PhotoEdit { adjustments, ..edit.clone() };
-        let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+        let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new(), keep: None };
         assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
         drawn(&server, &anna, asset);
     }
@@ -3140,7 +3140,7 @@ fn a_picture_of_an_edit_not_heard_of_does_not_pass_for_that_of_the_file() {
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
     let edit = PhotoEdit { quarter_turns: 1, ..PhotoEdit::none() };
-    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new(), keep: None };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
     drawn(&server, &anna, asset);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);

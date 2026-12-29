@@ -210,10 +210,14 @@ fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
              WHERE s.trashed_at IS NULL AND a.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND (\
                (s.library_id, s.caption, s.favourite, s.archived, s.captured_local, s.captured_offset, s.latitude, \
                 s.longitude, s.display, (SELECT settings FROM snapshot.edits WHERE asset_id = s.id), \
-                (SELECT start_ms || '-' || end_ms FROM snapshot.trims WHERE asset_id = s.id)) IS NOT \
+                (SELECT start_ms || '-' || end_ms FROM snapshot.trims WHERE asset_id = s.id), \
+                (SELECT group_concat(version || char(10) || settings, char(10)) FROM (SELECT version, settings FROM snapshot.edit_history \
+                   WHERE asset_id = s.id AND version IS NOT NULL ORDER BY version))) IS NOT \
                (a.library_id, a.caption, a.favourite, a.archived, a.captured_local, a.captured_offset, a.latitude, \
                 a.longitude, a.display, (SELECT settings FROM main.edits WHERE asset_id = a.id), \
-                (SELECT start_ms || '-' || end_ms FROM main.trims WHERE asset_id = a.id)) \
+                (SELECT start_ms || '-' || end_ms FROM main.trims WHERE asset_id = a.id), \
+                (SELECT group_concat(version || char(10) || settings, char(10)) FROM (SELECT version, settings FROM main.edit_history \
+                   WHERE asset_id = a.id AND version IS NOT NULL ORDER BY version))) \
              OR (s.id NOT IN (SELECT asset_id FROM snapshot.asset_labels_pending) AND \
                ((SELECT nullif(rating, 0) FROM snapshot.asset_ratings WHERE asset_id = s.id), \
                 (SELECT group_concat(key, char(10)) FROM snapshot.asset_keywords WHERE asset_id = s.id AND belongs = 1)) IS NOT \

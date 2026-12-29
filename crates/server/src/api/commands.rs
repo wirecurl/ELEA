@@ -11,8 +11,8 @@ use elea_protocol::{
     DuplicateMerge, EditStep, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection,
     FacesOfPerson, FavouriteChange, HidingUndo, Keyword, KeywordChange, LocationChange, PeopleEdit, PeopleMerge,
     PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo,
-    PhotoTurn, PinMove, PinSelection, RatingChange, SmartAlbum, StackKeyChange, TripHiding, TripName, VideoTrimChange,
-    VideoTrimUndo,
+    PhotoTurn, PhotoVersionDrop, PhotoVersionKeep, PhotoVersionRename, PinMove, PinSelection, RatingChange, SmartAlbum,
+    StackKeyChange, TripHiding, TripName, VersionRefusal, VideoTrimChange, VideoTrimUndo,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -59,11 +59,11 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_version_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
-        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `version_not_found` when the photo has no version of this name, or never showed the state to keep; `place_not_found` when the user sees no photo from the place to pin. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already; `version_exists` when another version of the photo has the name and `too_many_versions` when it has 20. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -99,8 +99,9 @@ pub(super) async fn apply(
                 let result = serde_json::from_str(&applied.result).map_err(Error::internal)?;
                 return Ok((result, false));
             }
-            let queued = execute(tx, user, id, &command, &fitted, applied_at.unix_timestamp())?;
-            let result = CommandResult { id, applied_at, seq: Some(db::current_seq(tx)?) };
+            let Done { queued, version_refused } =
+                execute(tx, user, id, &command, &fitted, applied_at.unix_timestamp())?;
+            let result = CommandResult { id, applied_at, seq: Some(db::current_seq(tx)?), version_refused };
             let stored = serde_json::to_string(&result).map_err(Error::internal)?;
             db::commands::record(tx, id, user, kind, &digest, &stored, applied_at.unix_timestamp())?;
             Ok((result, queued))
@@ -162,6 +163,9 @@ fn kind(command: &Command) -> &'static str {
         Command::AdjustPhotos(_) => "adjustPhotos",
         Command::ResetPhotoEdit(_) => "resetPhotoEdit",
         Command::UndoPhotoEdit(_) => "undoPhotoEdit",
+        Command::KeepPhotoVersion(_) => "keepPhotoVersion",
+        Command::RenamePhotoVersion(_) => "renamePhotoVersion",
+        Command::DropPhotoVersion(_) => "dropPhotoVersion",
         Command::SetVideoTrim(_) => "setVideoTrim",
         Command::ResetVideoTrim(_) => "resetVideoTrim",
         Command::UndoVideoTrim(_) => "undoVideoTrim",
@@ -322,6 +326,13 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::ResetPhotoEdit(AssetSelection { asset_ids }) => {
             Command::ResetPhotoEdit(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
         }
+        Command::KeepPhotoVersion(mut change) => {
+            change.name = validate::version_name(&change.name)?;
+            Command::KeepPhotoVersion(change)
+        }
+        Command::RenamePhotoVersion(PhotoVersionRename { asset_id, from, to }) => {
+            Command::RenamePhotoVersion(PhotoVersionRename { asset_id, from, to: validate::version_name(&to)? })
+        }
         Command::ResetVideoTrim(AssetSelection { asset_ids }) => {
             Command::ResetVideoTrim(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
         }
@@ -375,6 +386,7 @@ fn normalize(command: Command) -> Result<Command, Error> {
         | Command::UndoPeopleEdit(_)
         | Command::UndoCorrection(_)
         | Command::UndoPhotoEdit(_)
+        | Command::DropPhotoVersion(_)
         | Command::SetVideoTrim(_)
         | Command::UndoVideoTrim(_)
         | Command::Pin(_)
@@ -472,7 +484,19 @@ pub(super) fn keyword_of(text: &str) -> Result<Keyword, Error> {
     })
 }
 
-/// Applies a normalized command for `user`, sent under `id`; returns whether it queued jobs.
+/// What came of a command.
+#[derive(Debug, Default)]
+struct Done {
+    /// Whether it queued jobs.
+    queued: bool,
+    version_refused: Option<VersionRefusal>,
+}
+
+impl Done {
+    const QUEUED: Self = Self { queued: true, version_refused: None };
+}
+
+/// Applies a normalized command for `user`, sent under `id`.
 #[expect(clippy::too_many_lines, reason = "one arm per command")]
 fn execute(
     tx: &Transaction<'_>,
@@ -481,7 +505,7 @@ fn execute(
     command: &Command,
     fitted: &HashMap<Uuid, Fitted>,
     now: i64,
-) -> Result<bool, Error> {
+) -> Result<Done, Error> {
     let by = Author { user, command: id, now };
     match command {
         Command::SetFavourite(FavouriteChange { asset_ids, favourite }) => {
@@ -527,7 +551,7 @@ fn execute(
             for &asset in &changed {
                 jobs::enqueue_derived(tx, asset, Priority::Upload)?;
             }
-            return Ok(!changed.is_empty());
+            return Ok(Done { queued: !changed.is_empty(), ..Done::default() });
         }
         Command::SetContent(ContentChange { asset_ids, content, belongs }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
@@ -540,12 +564,12 @@ fn execute(
             for job in &AFTER_RESTORING {
                 jobs::enqueue(tx, job, Priority::Backlog)?;
             }
-            return Ok(true);
+            return Ok(Done::QUEUED);
         }
         Command::DeletePermanently(AssetSelection { asset_ids }) => {
             db::trash::delete_permanently(tx, user, asset_ids, now)?;
             jobs::enqueue(tx, &Job::RemoveFiles, Priority::Backlog)?;
-            return Ok(true);
+            return Ok(Done::QUEUED);
         }
         Command::Hide(AssetSelection { asset_ids }) => db::hidden::hide(tx, user, id, asset_ids, now)?,
         Command::UndoHide(HidingUndo { command_id }) => db::hidden::undo(tx, user, *command_id, now)?,
@@ -615,14 +639,14 @@ fn execute(
             execute_people(tx, user, id, command, now)?;
             // Who a face is tells who others may be.
             jobs::enqueue(tx, &Job::GroupFaces, Priority::Upload)?;
-            return Ok(true);
+            return Ok(Done::QUEUED);
         }
         Command::AddFace(_) | Command::MoveFace(_) | Command::DismissFace(_) | Command::UndoPeopleEdit(_) => {
             execute_people(tx, user, id, command, now)?;
             jobs::enqueue(tx, &Job::GroupFaces, Priority::Upload)?;
             // A photo whose frames changed is looked at again.
             jobs::enqueue(tx, &Job::FindFaces, Priority::Upload)?;
-            return Ok(true);
+            return Ok(Done::QUEUED);
         }
         Command::SetCaptureTime(CaptureTimeChange { asset_ids, local, offset_seconds }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
@@ -666,11 +690,12 @@ fn execute(
             }
         }
         Command::SetPhotoEdit(change) => {
-            let PhotoEditChange { asset_id, edit, style, steps } = change.as_ref();
+            let PhotoEditChange { asset_id, edit, style, steps, keep } = change.as_ref();
             db::assets::check_editable(tx, user, &[*asset_id])?;
-            let changed =
-                db::edits::set(tx, &by, *asset_id, Shown { settings: edit.clone(), style: style.clone() }, steps)?;
-            return draw_edits(tx, changed.then_some(*asset_id));
+            let edit = Shown { settings: edit.clone(), style: style.clone() };
+            let saved = db::edits::set(tx, &by, *asset_id, edit, steps, keep.as_ref())?;
+            let done = draw_edits(tx, saved.changed.then_some(*asset_id))?;
+            return Ok(Done { version_refused: saved.refused, ..done });
         }
         Command::AdjustPhotos(change) => {
             db::assets::check_editable(tx, user, &change.asset_ids)?;
@@ -686,6 +711,20 @@ fn execute(
         }
         Command::UndoPhotoEdit(PhotoEditUndo { command_id }) => {
             return draw_edits(tx, db::edits::undo(tx, &by, *command_id)?);
+        }
+        Command::KeepPhotoVersion(change) => {
+            let PhotoVersionKeep { asset_id, name, edit, style } = change.as_ref();
+            db::assets::check_editable(tx, user, &[*asset_id])?;
+            let state = Shown { settings: edit.clone(), style: style.clone() };
+            db::edits::versions::keep(tx, &by, *asset_id, name, &state)?;
+        }
+        Command::RenamePhotoVersion(PhotoVersionRename { asset_id, from, to }) => {
+            db::assets::check_editable(tx, user, &[*asset_id])?;
+            db::edits::versions::rename(tx, &by, *asset_id, from, to)?;
+        }
+        Command::DropPhotoVersion(PhotoVersionDrop { asset_id, name }) => {
+            db::assets::check_editable(tx, user, &[*asset_id])?;
+            db::edits::versions::drop(tx, &by, *asset_id, name)?;
         }
         Command::SetVideoTrim(VideoTrimChange { asset_id, trim }) => {
             db::assets::check_editable(tx, user, &[*asset_id])?;
@@ -705,32 +744,32 @@ fn execute(
         Command::RenameTrip(TripName { trip_id, name }) => db::trips::rename(tx, user, *trip_id, name.as_deref())?,
         Command::SetTripHidden(TripHiding { trip_id, hidden }) => db::trips::set_hidden(tx, user, *trip_id, *hidden)?,
     }
-    Ok(false)
+    Ok(Done::default())
 }
 
-/// Queues the drawing of the photos whose edits changed and returns whether there are any.
-fn draw_edits(tx: &Transaction<'_>, assets: impl IntoIterator<Item = Uuid>) -> Result<bool, Error> {
+/// Queues the drawing of the photos whose edits changed.
+fn draw_edits(tx: &Transaction<'_>, assets: impl IntoIterator<Item = Uuid>) -> Result<Done, Error> {
     let mut queued = false;
     for asset in assets {
         jobs::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Edit)?;
         queued = true;
     }
-    Ok(queued)
+    Ok(Done { queued, ..Done::default() })
 }
 
-/// Queues the cutting of the videos whose trims changed and returns whether there are any.
-fn cut_videos(tx: &Transaction<'_>, assets: impl IntoIterator<Item = Uuid>) -> Result<bool, Error> {
+/// Queues the cutting of the videos whose trims changed.
+fn cut_videos(tx: &Transaction<'_>, assets: impl IntoIterator<Item = Uuid>) -> Result<Done, Error> {
     let mut queued = false;
     for asset in assets {
         jobs::enqueue(tx, &Job::CutVideo(CutVideo { asset }), Priority::Edit)?;
         queued = true;
     }
-    Ok(queued)
+    Ok(Done { queued, ..Done::default() })
 }
 
-fn find_places(tx: &Transaction<'_>) -> Result<bool, Error> {
+fn find_places(tx: &Transaction<'_>) -> Result<Done, Error> {
     jobs::enqueue(tx, &Job::FindPlaces, Priority::Upload)?;
-    Ok(true)
+    Ok(Done::QUEUED)
 }
 
 fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i64) -> Result<(), Error> {
@@ -808,6 +847,9 @@ mod sidecar_tests;
 
 #[cfg(test)]
 mod style_tests;
+
+#[cfg(test)]
+mod version_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

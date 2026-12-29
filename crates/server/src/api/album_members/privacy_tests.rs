@@ -3,7 +3,7 @@
 //! come from the OpenAPI document, so a new one fails here until somebody decided what it is to a member. Without the
 //! album, no route tells of the photos at all: not that they exist, and not in a count either.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use axum::http::{Method, StatusCode};
@@ -29,8 +29,9 @@ use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request
 pub(crate) const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
 /// The table of a look both photos had once.
 pub(crate) const LUT: &str = "5ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2";
-/// Nothing of these may reach the member: what the owner wrote and named, and where the photos were taken.
-const PRIVATE: [&str; 5] = ["Secret", "5ec2e700", "47.5", "7.25", "Nikon"];
+/// Nothing of these may reach the member: what the owner wrote and named, where the photos were taken, and that a photo
+/// could have versions.
+const PRIVATE: [&str; 6] = ["Secret", "5ec2e700", "47.5", "7.25", "Nikon", "\"versions\""];
 /// The UTC offset of the photos, which tells where they were taken too.
 const OFFSET: &str = "3600";
 
@@ -205,7 +206,7 @@ impl House {
                  || (SELECT group_concat(album_id || asset_id || added_by, '|') FROM album_assets) \
                  || (SELECT count(*) FROM content_choices) \
                  || (SELECT group_concat(asset_id || rating, '|') FROM asset_ratings) \
-                 || (SELECT group_concat(asset_id || name || belongs, '|') FROM asset_keywords) || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs WHERE kind <> 'bare_photo')",
+                 || (SELECT group_concat(asset_id || name || belongs, '|') FROM asset_keywords) || (SELECT count(*) FROM edits) || (SELECT count(*) || group_concat(ifnull(version, '-'), '|') FROM edit_history) || (SELECT count(*) FROM jobs WHERE kind <> 'bare_photo')",
             )
             .await
     }
@@ -296,7 +297,7 @@ async fn send(app: &TestApp, token: &str, name: &str) -> Uuid {
 }
 
 /// A searchable photo with an `.xmp` file beside it, a caption, a place, a camera, a person, text and an edit with a
-/// look in its history.
+/// look and a version in its history.
 pub(crate) async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> Uuid {
     let asset = indexed(app, session, dir, colour).await;
     let id = asset.to_string();
@@ -348,6 +349,12 @@ pub(crate) async fn secret(app: &TestApp, session: &Session, dir: &Path, colour:
     )
     .await;
     app.sql("INSERT INTO asset_traits (trait, asset_id) VALUES ('receipt', ?1), ('qr_code', ?1)", [id.clone()]).await;
+    app.sql(
+        "INSERT INTO edit_history (asset_id, user_id, created_at, action, settings, version) \
+         SELECT id, contributor_id, 0, 'edited', ?2, 'Secret version' FROM assets WHERE id = ?1",
+        [id.clone(), turned(3).to_string()],
+    )
+    .await;
     app.sql(
         "INSERT INTO edit_history (asset_id, user_id, created_at, action, name) \
          SELECT id, contributor_id, 0, 'reset', 'Secret look' FROM assets WHERE id = ?1",
@@ -525,6 +532,10 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
     for (uri, told) in [
         ("/api/timeline?scope=all&month=2001-09".to_owned(), &*inside),
         (format!("/api/assets/{inside}/edits"), "Secret look"),
+        (format!("/api/assets/{inside}/edits"), "Secret version"),
+        (format!("/api/assets/{inside}"), "Secret version"),
+        ("/api/sync".to_owned(), "Secret version"),
+        (format!("/api/albums/{}/assets", house.album), "Secret version"),
         (format!("/api/assets/{inside}/text"), "Secret"),
         (format!("/api/assets/{inside}/codes"), "Secret code"),
         (format!("/api/luts/{LUT}"), "\0"),
@@ -958,6 +969,9 @@ pub(crate) fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others
         "setLocation" => json!({ "assetIds": [asset], "latitude": 1.0, "longitude": 1.0 }),
         "setPhotoEdit" => json!({ "assetId": asset, "edit": { "mirrored": true, "quarterTurns": 1,
             "straighten": 0.0, "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 } } }),
+        "keepPhotoVersion" => json!({ "assetId": asset, "name": "Mine", "edit": turned(3) }),
+        "renamePhotoVersion" => json!({ "assetId": asset, "from": "Secret version", "to": "Mine" }),
+        "dropPhotoVersion" => json!({ "assetId": asset, "name": "Secret version" }),
         "setVideoTrim" => json!({ "assetId": asset, "trim": { "startMs": 0, "endMs": 1000 } }),
         "adjustPhotos" => json!({ "assetIds": [asset], "adjustments": { "temperature": 20.0 }, "strength": 100.0,
             "mode": "replace" }),
@@ -1093,6 +1107,60 @@ async fn a_link_of_the_owner_gives_away_nothing_a_member_added() {
         assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
     }
     assert_eq!(albums(&house.app, &house.anna).await[0]["assetCount"], 2, "the owner sees both");
+}
+
+/// The schemas an answer may hold, those within others among them.
+fn schemas_in(value: &Value, schemas: &Value, found: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(fields) => {
+            if let Some(name) = fields.get("$ref").and_then(Value::as_str).and_then(|path| path.rsplit('/').next())
+                && found.insert(name.to_owned())
+            {
+                schemas_in(&schemas[name], schemas, found);
+            }
+            fields.values().for_each(|field| schemas_in(field, schemas, found));
+        }
+        Value::Array(items) => items.iter().for_each(|item| schemas_in(item, schemas, found)),
+        _ => {}
+    }
+}
+
+#[test]
+fn versions_are_told_only_by_routes_that_know_who_may_see_the_library() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let within = |value: &Value| {
+        let mut found = BTreeSet::new();
+        schemas_in(value, schemas, &mut found);
+        found
+    };
+    let mut telling = Vec::new();
+    for (path, item) in document["paths"].as_object().expect("paths") {
+        for (method, operation) in item.as_object().expect("methods") {
+            let answers = within(&operation["responses"]);
+            if answers.contains("PhotoVersion") || answers.contains("EditHistoryEntry") {
+                telling.push(format!("{method} {path}"));
+            }
+        }
+    }
+
+    // Another one needs a test that guests and members of a shared album get nothing of it.
+    assert_eq!(
+        telling,
+        [
+            "get /api/albums/{id}/assets",
+            "get /api/assets/{id}",
+            "get /api/assets/{id}/edits",
+            "get /api/me/notices",
+            "get /api/sync",
+            "get /api/trash",
+        ]
+    );
+    for shared in ["PublicAsset", "SharedAsset"] {
+        assert!(!schemas[shared].is_null(), "{shared}");
+        assert!(!within(&schemas[shared]).contains("PhotoVersion"), "{shared}");
+        assert!(schemas[shared]["properties"].get("versions").is_none(), "{shared}");
+    }
 }
 
 /// Every address of the API with `ids` in the places of its parameters, `token` in that of a link's.

@@ -767,6 +767,36 @@ async fn edits_are_as_they_were_and_drawn_anew() {
 }
 
 #[tokio::test]
+async fn versions_have_the_names_they_had() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = app.upload(&anna, "photo", &fixtures::picture(dir.path(), "a.jpg", 0)).await;
+    let full = json!({ "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 });
+    for (quarters, name) in [(1, "Print"), (2, "Card")] {
+        let edit = json!({ "mirrored": false, "quarterTurns": quarters, "straighten": 0.0, "crop": full });
+        let save = json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit, "keep": { "name": name } });
+        run(&app, &anna, save).await;
+    }
+    drawn(&app, &[asset]).await;
+    let then = shown(&app, &anna, asset).await["versions"].take();
+    assert_eq!(then.as_array().map(Vec::len), Some(2));
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "renamePhotoVersion", "assetId": asset, "from": "Print", "to": "Wall" })).await;
+    run(&app, &anna, json!({ "type": "dropPhotoVersion", "assetId": asset, "name": "Card" })).await;
+    let page = app.send(request(Method::GET, "/api/sync").session(&anna).empty()).await.json();
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(restore.changes.map(|changes| changes.photos_changed), Some(1), "nothing but names changed");
+    let now = shown(&app, &anna, asset).await;
+    assert_eq!((&now["versions"], &now["edit"]["state"]), (&then, &json!("ready")));
+    let cursor = page["cursor"].as_str().expect("a cursor");
+    let stale = app.send(request(Method::GET, &format!("/api/sync?after={cursor}")).session(&anna).empty()).await;
+    assert_eq!((stale.status, stale.error()), (StatusCode::GONE, "resync_required".to_owned()));
+}
+
+#[tokio::test]
 async fn trims_are_as_they_were_and_cut_anew() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;

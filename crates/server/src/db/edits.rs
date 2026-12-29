@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use axum::http::StatusCode;
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditAction, EditRendering, EditState, EditStep,
-    EditStyle, Look, PhotoEdit, PhotosAdjustment, ResourceRole,
+    EditStyle, Look, PhotoEdit, PhotosAdjustment, ResourceRole, VersionNames, VersionRefusal,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -25,6 +25,7 @@ use crate::storage::Sha256;
 
 pub mod history;
 mod steps;
+pub mod versions;
 
 use history::{Author, Change};
 
@@ -72,11 +73,27 @@ impl Shown {
     }
 }
 
-/// Sets the edit of a photo, which went through `steps`, and returns whether that changed it. Refuses with
+/// What came of an edit that was saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Saved {
+    /// Whether it changed the photo.
+    pub changed: bool,
+    /// Why it was not kept as a version, if it was meant to be.
+    pub refused: Option<VersionRefusal>,
+}
+
+/// Sets the edit of a photo, which went through `steps`, and keeps it under a name if there are any. Refuses with
 /// `picture_changed` to take away a perspective, masks or spots that the edit does not mention: it comes from an app
 /// from before there were any, or one that made it before it heard of these. Taking away the whole edit is no
 /// accident.
-pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[EditStep]) -> Result<bool, Error> {
+pub fn set(
+    conn: &Connection,
+    by: &Author,
+    asset: Uuid,
+    edit: Shown,
+    steps: &[EditStep],
+    keep: Option<&VersionNames>,
+) -> Result<Saved, Error> {
     check_photos(conn, &[asset])?;
     check_edits(conn, by.user, asset, steps.iter().map(|step| &step.edit).chain([&edit.settings]))?;
     for (style, edit) in steps.iter().map(|step| (&step.style, &step.edit)).chain([(&edit.style, &edit.settings)]) {
@@ -118,11 +135,17 @@ pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[Ed
         Some(style) => Some(style),
         // An app that does not know of styles turns and crops without losing them.
         None => before
+            .as_ref()
             .filter(|before| before.settings.adjustments == edit.settings.adjustments)
-            .and_then(|before| before.style),
+            .and_then(|before| before.style.clone()),
     };
     let edit = Shown { style, ..edit };
-    Ok(change(conn, by, asset, Change { action, name: None, steps: &steps }, Some(edit), next_seq(conn)?)?)
+    let changed = change(conn, by, asset, Change { action, name: None, steps: &steps }, Some(edit), next_seq(conn)?)?;
+    let refused = match keep {
+        Some(names) => versions::keep_saved(conn, by, asset, names, before.as_ref())?,
+        None => None,
+    };
+    Ok(Saved { changed, refused })
 }
 
 /// Refuses with `invalid_edit` when an edit does not fit the photo, and as [`check_look`] does.
@@ -247,6 +270,7 @@ pub fn undo(conn: &Connection, by: &Author, command: Uuid) -> Result<Vec<Uuid>, 
     if undone.is_empty() && !history::changed_nothing(conn, by.user, command)? {
         return Err(Error::not_found("photo_edit_not_found"));
     }
+    versions::undo(conn, by.user, command)?;
     let seq = next_seq(conn)?;
     let mut changed = Vec::new();
     for (asset, edit) in undone {

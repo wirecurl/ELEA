@@ -1,5 +1,7 @@
 //! Validation of account fields at the API boundary.
 
+use elea_protocol::MAX_VERSION_NAME;
+
 use crate::error::Error;
 
 /// 1 to 64 characters of `a-z`, `0-9`, `.`, `_` and `-` after trimming and lowering the case; returns the result.
@@ -22,6 +24,19 @@ pub fn display_name(value: &str, code: &'static str) -> Result<String, Error> {
         Ok(name.to_owned())
     } else {
         Err(Error::bad_request(code, "a name has 1 to 100 characters and no control characters"))
+    }
+}
+
+/// The name of a version of a photo, trimmed: 1 to 80 characters without control characters.
+pub fn version_name(value: &str) -> Result<String, Error> {
+    let name = value.trim();
+    if (1..=MAX_VERSION_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
+        Ok(name.to_owned())
+    } else {
+        Err(Error::bad_request(
+            "invalid_version_name",
+            "the name of a version has 1 to 80 characters and no control characters",
+        ))
     }
 }
 
@@ -64,7 +79,7 @@ pub fn password(value: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{display_name, guest_name, password, username};
+    use super::{display_name, guest_name, password, username, version_name};
 
     #[test]
     fn usernames_are_lowered_and_restricted() {
@@ -86,6 +101,15 @@ mod tests {
         assert!(display_name("   ", "invalid_name").is_err());
         assert!(display_name("Anna\nMüller", "invalid_name").is_err());
         assert!(display_name("Anna\u{0}", "invalid_name").is_err());
+    }
+
+    #[test]
+    fn versions_have_shorter_names() {
+        assert_eq!(version_name(" Schwarzweiß\n").ok(), Some("Schwarzweiß".to_owned()));
+        assert_eq!(version_name(&"ß".repeat(80)).ok(), Some("ß".repeat(80)));
+        for invalid in ["", " \t", "a\u{0}b", "a\nb", &"ß".repeat(81)] {
+            assert!(version_name(invalid).is_err(), "{invalid:?}");
+        }
     }
 
     #[test]

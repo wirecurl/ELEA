@@ -80,6 +80,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0049_sidecars"),
     migration!("0050_trims"),
     migration!("0051_link_originals"),
+    migration!("0052_versions"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
@@ -1014,6 +1015,44 @@ mod tests {
             assert!(conn.execute(&format!("UPDATE {table} SET style = '{{'"), []).is_err(), "{table}");
             conn.execute(&format!("UPDATE {table} SET style = '{{}}'"), []).expect("a style");
         }
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+    }
+
+    #[test]
+    fn histories_stay_when_versions_come_and_go() {
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_versions")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            r#"INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq)
+                 VALUES ('u', 'u', 'U', 'hash', 0, 0, 1);
+               INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1);
+               INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq)
+                 VALUES ('a', 'l', 'u', 'image', 0, 0, 1), ('b', 'l', 'u', 'image', 0, 0, 1);
+               INSERT INTO luts (sha256, content) VALUES (printf('%064d', 5), x'00');
+               INSERT INTO edit_history (id, asset_id, command_id, user_id, created_at, action, name, settings, style,
+                   steps, undone)
+                 VALUES (3, 'a', '1', 'u', 5, 'edited', 'Silver', '{"t":4}', '{}', '[]', 1),
+                   (4, 'a', NULL, NULL, 6, 'reset', NULL, NULL, NULL, NULL, 0),
+                   (5, 'b', '2', 'u', 7, 'edited', NULL, '{"t":4}', NULL, NULL, 0);
+               INSERT INTO edit_history_luts (entry_id, sha256) VALUES (3, printf('%064d', 5));"#,
+        )
+        .expect("rows");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+
+        let named: i64 = conn
+            .query_row("SELECT count(*) FROM edit_history WHERE version IS NOT NULL", [], |row| row.get(0))
+            .expect("a number");
+        assert_eq!(named, 0);
+        let name = |entry: i64, name: &str| {
+            conn.execute("UPDATE edit_history SET version = ?2 WHERE id = ?1", (entry, name)).is_ok()
+        };
+        assert_eq!([String::new(), "ß".repeat(81)].map(|odd| name(3, &odd)), [false, false]);
+        assert!(name(3, &"ß".repeat(80)), "characters count, not bytes");
+        assert!(name(3, "Print") && !name(4, "Print"), "a name is one entry's");
+        assert!(name(5, "Print"), "of each photo");
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
         assert_eq!(rows(&conn, after - 1), before);
     }

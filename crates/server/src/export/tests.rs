@@ -832,6 +832,25 @@ async fn an_edited_photo_goes_out_as_its_original_with_the_edited_picture_beside
 }
 
 #[tokio::test]
+async fn the_history_that_goes_out_says_what_is_kept_as_a_version() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
+    house.turn(asset).await;
+    house.turn(asset).await;
+    let edit = json!({
+        "mirrored": false, "quarterTurns": 1, "straighten": 0.0,
+        "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+    });
+    let keep = json!({ "type": "keepPhotoVersion", "assetId": asset, "name": "Print", "edit": edit });
+    assert_eq!(command(&house.app, &house.anna, &keep).await.status, StatusCode::OK);
+
+    house.export("personal:anna").await.expect("export");
+
+    let history = house.sidecar("undated/IMG_0001.JPG.json")["editHistory"].take();
+    assert_eq!((&history[0]["version"], history[1].get("version")), (&json!("Print"), None));
+}
+
+#[tokio::test]
 async fn masks_and_spots_go_out_with_the_other_settings() {
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::api::album_links::tests::{album, link, update};
 use crate::api::album_members::tests::share;
 use crate::api::assets::tests::asset;
-use crate::api::commands::edit_tests::applied;
+use crate::api::commands::edit_tests::{applied, draw, set, turned};
 use crate::auth::token::Token;
 use crate::db;
 use crate::db::album_links::Live;
@@ -127,6 +127,47 @@ async fn a_photo_is_drawn_once_for_all_links_and_kept_for_as_long_as_it_is_used(
     run_now(app.state(), Job::Prune).await.expect("pruned");
     assert_eq!(shared.files().len(), 0);
     assert_eq!(error(&shared.save(photo).await), not_ready(), "it is made again");
+}
+
+#[tokio::test]
+async fn only_the_version_that_shows_is_saved_and_no_name_reaches_who_saves_it() {
+    let shared = Shared::with(TestApp::new(), 1).await;
+    let (app, photo) = (&shared.app, shared.photos[0]);
+    let choose = async |quarters: u8, version: &str| {
+        let mut edit = set(photo, &turned(quarters));
+        edit["keep"] = json!({ "name": version });
+        applied(app, &shared.anna, &edit).await;
+    };
+    let size = |saved: &TestResponse| {
+        let picture = image::load_from_memory(&saved.body).expect("a picture");
+        (picture.width(), picture.height())
+    };
+    choose(2, "Secret draft").await;
+    choose(1, "Secret print").await;
+    assert_eq!(error(&shared.save(photo).await), not_ready());
+    draw(app, photo).await;
+    shared.make(photo).await;
+    let print = shared.save(photo).await;
+    assert_eq!((print.status, size(&print)), (StatusCode::OK, (240, 320)));
+
+    let draft = json!({ "type": "keepPhotoVersion", "assetId": photo, "name": "Secret other", "edit": turned(2) });
+    let renamed =
+        json!({ "type": "renamePhotoVersion", "assetId": photo, "from": "Secret print", "to": "Secret wall" });
+    let dropped = json!({ "type": "dropPhotoVersion", "assetId": photo, "name": "Secret wall" });
+    for change in [draft, renamed, dropped] {
+        applied(app, &shared.anna, &change).await;
+        let saved = shared.save(photo).await;
+        assert_eq!((saved.status, &saved.headers, &saved.body), (StatusCode::OK, &print.headers, &print.body));
+    }
+    assert_eq!(shared.queued().await, 0, "a name makes no file anew");
+    let told = format!("{:?} {}", print.headers, String::from_utf8_lossy(&print.body));
+    assert!(!told.contains("Secret"));
+
+    choose(2, "Secret draft").await;
+    assert_eq!(error(&shared.save(photo).await), not_ready(), "what it showed before does not stand in");
+    draw(app, photo).await;
+    shared.make(photo).await;
+    assert_eq!(size(&shared.save(photo).await), (320, 240));
 }
 
 #[tokio::test]

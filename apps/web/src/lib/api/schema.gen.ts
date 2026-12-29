@@ -3617,6 +3617,8 @@ export interface components {
             /** Format: date-time */
             trashedAt?: string | null;
             trim?: components["schemas"]["AssetTrim"] | null;
+            /** @description The states of a photo that are kept under names, in the order they came. Left out when there are none. */
+            versions?: components["schemas"]["PhotoVersion"][];
             /**
              * Format: int32
              * @description Of what the asset shows, as is `height`.
@@ -3788,6 +3790,8 @@ export interface components {
              */
             trashedBy?: string | null;
             trim?: components["schemas"]["AssetTrim"] | null;
+            /** @description The states of a photo that are kept under names, in the order they came. Left out when there are none. */
+            versions?: components["schemas"]["PhotoVersion"][];
             /**
              * Format: int32
              * @description Of what the asset shows, as is `height`.
@@ -4251,6 +4255,15 @@ export interface components {
         }) | (components["schemas"]["PhotoEditUndo"] & {
             /** @enum {string} */
             type: "undoPhotoEdit";
+        }) | (components["schemas"]["PhotoVersionKeep"] & {
+            /** @enum {string} */
+            type: "keepPhotoVersion";
+        }) | (components["schemas"]["PhotoVersionRename"] & {
+            /** @enum {string} */
+            type: "renamePhotoVersion";
+        }) | (components["schemas"]["PhotoVersionDrop"] & {
+            /** @enum {string} */
+            type: "dropPhotoVersion";
         }) | (components["schemas"]["VideoTrimChange"] & {
             /** @enum {string} */
             type: "setVideoTrim";
@@ -4298,6 +4311,8 @@ export interface components {
              *     for a command that one applied.
              */
             seq?: number | null;
+            /** @description Why `setPhotoEdit` did not keep the edit as a version, which it saved. */
+            versionRefused?: components["schemas"]["VersionRefusal"];
         };
         /**
          * @description What the user confirms who they are for. A confirmation for one does not stand in for the other.
@@ -4680,6 +4695,8 @@ export interface components {
             style?: components["schemas"]["EditStyle"] | null;
             /** @description Whether it was undone since. The undo has an entry of its own unless a later edit stayed. */
             undone: boolean;
+            /** @description The name the photo is kept under as it was then, if it is a version. */
+            version?: string;
         };
         /**
          * @description An edited photo in full size, a JPEG with the colour profile of the file it is made from and no other metadata.
@@ -6554,6 +6571,8 @@ export interface components {
             /** Format: uuid */
             assetId: string;
             edit: components["schemas"]["PhotoEdit"];
+            /** @description Keeps `edit` as a version. Refused, the edit is saved all the same, and the result says why. */
+            keep?: components["schemas"]["VersionNames"];
             /** @description What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`. */
             steps?: components["schemas"]["EditStep"][];
             style?: components["schemas"]["EditStyle"] | null;
@@ -6593,6 +6612,34 @@ export interface components {
              * @description 1 to 3, clockwise.
              */
             quarterTurns: number;
+        };
+        /** @description A state of a photo that is kept under a name, to be shown again. It is one of the photo's history. */
+        PhotoVersion: {
+            edit: components["schemas"]["PhotoEdit"];
+            /** @description No other version of the photo has it. */
+            name: string;
+            style?: components["schemas"]["EditStyle"] | null;
+        };
+        PhotoVersionDrop: {
+            /** Format: uuid */
+            assetId: string;
+            name: string;
+        };
+        PhotoVersionKeep: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description A state the photo has or had. */
+            edit: components["schemas"]["PhotoEdit"];
+            /** @description As in `VersionNames`. */
+            name: string;
+            style?: components["schemas"]["EditStyle"] | null;
+        };
+        PhotoVersionRename: {
+            /** Format: uuid */
+            assetId: string;
+            from: string;
+            /** @description As in `VersionNames`. */
+            to: string;
         };
         PhotosAdjustment: {
             adjustments: components["schemas"]["Adjustments"];
@@ -7888,6 +7935,21 @@ export interface components {
             disabled?: boolean | null;
             isAdmin?: boolean | null;
         };
+        /** @description What a saved edit is kept as. */
+        VersionNames: {
+            /**
+             * @description The same for the state the photo showed before, so that both are kept. The photo is only given a version more
+             *     when that state has no name yet and no version has this one; the original needs none.
+             */
+            earlier?: string;
+            /** @description 1 to 80 characters without control characters. A version that has the name already loses it. */
+            name: string;
+        };
+        /**
+         * @description Why a saved edit was not kept as a version.
+         * @enum {string}
+         */
+        VersionRefusal: "invalidName" | "tooManyVersions" | "original";
         /** @description From where to where a video is shown, in milliseconds from its beginning. */
         VideoTrim: {
             /** Format: int64 */
@@ -8227,6 +8289,10 @@ export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
 export type PhotoPoint = components['schemas']['PhotoPoint'];
 export type PhotoToHide = components['schemas']['PhotoToHide'];
 export type PhotoTurn = components['schemas']['PhotoTurn'];
+export type PhotoVersion = components['schemas']['PhotoVersion'];
+export type PhotoVersionDrop = components['schemas']['PhotoVersionDrop'];
+export type PhotoVersionKeep = components['schemas']['PhotoVersionKeep'];
+export type PhotoVersionRename = components['schemas']['PhotoVersionRename'];
 export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
 export type PictureSearch = components['schemas']['PictureSearch'];
 export type Pin = components['schemas']['Pin'];
@@ -8334,6 +8400,8 @@ export type UploadProblem = components['schemas']['UploadProblem'];
 export type Uploaded = components['schemas']['Uploaded'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
+export type VersionNames = components['schemas']['VersionNames'];
+export type VersionRefusal = components['schemas']['VersionRefusal'];
 export type VideoTrim = components['schemas']['VideoTrim'];
 export type VideoTrimChange = components['schemas']['VideoTrimChange'];
 export type VideoTrimUndo = components['schemas']['VideoTrimUndo'];
@@ -13116,7 +13184,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_version_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -13143,7 +13211,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `version_not_found` when the photo has no version of this name, or never showed the state to keep; `place_not_found` when the user sees no photo from the place to pin. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13152,7 +13220,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already; `version_exists` when another version of the photo has the name and `too_many_versions` when it has 20. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;
