@@ -7,7 +7,7 @@ import type { GuestFilePage } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { createAppRouter } from '@/router'
 
-import { json } from './api'
+import { json, type mockApi } from './api'
 
 export const me = {
   id: '01890a5d-ac96-774b-bcce-b302099a8057',
@@ -17,13 +17,18 @@ export const me = {
   personalLibraryId: '01890a5d-ac96-774b-bcce-b302099a8058',
 }
 
+/** What the server is able to do, which the menus of photos ask. */
+export const serverApi = {
+  'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false, editing: 8, copying: 1 }),
+}
+
 /**
  * Answers the requests the signed-in shell makes besides `/api/me` and `/api/libraries`, which tests set themselves:
  * no notices, no invitation into the shared library for who is not in it, no albums in the sidebar, nothing hidden from
  * it and no photos of guests.
  * The timeline of the library, where the app starts, has no memories, and the user no presets.
  */
-export const shellApi = () => ({
+export const shellApi = (): Parameters<typeof mockApi>[0] => ({
   'GET /api/albums': () => json(200, []),
   'GET /api/me/navigation': () => json(200, { hidden: [] }),
   'GET /api/me/notices?offset=0&limit=20': () =>
@@ -33,12 +38,8 @@ export const shellApi = () => ({
   'GET /api/memories': () => json(200, []),
   'GET /api/presets': () => json(200, []),
   'GET /api/pins': () => json(200, []),
+  ...serverApi,
 })
-
-/** What the photo editor asks as well. */
-export const serverApi = {
-  'GET /api/server': () => json(200, { version: '0.1.0', needsSetup: false, passkeys: false, editing: 8 }),
-}
 
 /** What the server tells of guests while no admin lets them add anything. */
 export const noGuests: GuestFilePage = {

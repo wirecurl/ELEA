@@ -39,6 +39,7 @@ describe('sign-in', () => {
   it('signs in with the lowercased username and returns to the kept path', async () => {
     let signedIn = false
     const calls = mockApi({
+      ...landing,
       'GET /api/server': ready,
       'GET /api/auth/oidc/providers': noProviders,
       'POST /api/auth/session': () => {
@@ -46,7 +47,6 @@ describe('sign-in', () => {
         return empty()
       },
       'GET /api/me': () => (signedIn ? json(200, me) : apiError(401, 'unauthenticated')),
-      ...landing,
     })
     const { router, user } = renderApp('/sign-in?redirect=%2F%3Fview%3Dall')
 
@@ -60,11 +60,11 @@ describe('sign-in', () => {
 
   it('goes to the start page instead of another site', async () => {
     mockApi({
+      ...landing,
       'GET /api/server': ready,
       'GET /api/auth/oidc/providers': noProviders,
       'POST /api/auth/session': () => empty(),
       'GET /api/me': () => json(200, me),
-      ...landing,
     })
     const { router, user } = renderApp('/sign-in?redirect=https%3A%2F%2Fevil.example%2F')
 
@@ -131,9 +131,9 @@ describe('signing in with a passkey', () => {
     let challenges = 0
     let signedIn = false
     const calls = mockApi({
+      ...landing,
       'GET /api/server': offered,
       'GET /api/auth/oidc/providers': noProviders,
-      ...landing,
       'POST /api/auth/passkey/challenge': () => challenge(++challenges),
       'POST /api/auth/passkey': () => {
         signedIn = true
