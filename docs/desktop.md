@@ -200,6 +200,26 @@ The store holds assets with their metadata, albums and their assets, people, mem
 - While it plays, it asks the desktop through `org.freedesktop.ScreenSaver` on the session bus to keep the screen on.
   Without that service the screen turns off as always.
 
+## Comparing photos
+
+What it does and its rules are in [concept.md](concept.md#comparing-photos); `K` starts it. The rules for arranging,
+zooming, taking out and full size are tested with the cases of the web app in `crates/protocol/comparison-cases.json`.
+
+- **Pictures.** Each photo is drawn from the server's preview, or offline from what is kept, and a note says so. It comes
+  in full size once the screen shows more pixels than that has, and stays until all of the photo shows again, so neither
+  moving nor zooming decodes anything.
+- **Memory.** All pictures together take the smaller of 800 MB and an eighth of the computer's memory. The photo with
+  the focus has its full size in any case, then those that had it last, then the others in their order. The rest keep
+  the preview and say so; choosing one brings its full size. The store knows the size of each photo before it is loaded;
+  one it does not know counts as 50 megapixels.
+- **Graphics card.** The photos share a budget of 512 MB and get 8 tiles with each frame, by the rules of the viewer
+  under [Design](#design).
+  Measured with twelve photos of 12 and of 48 megapixels: at most 8 tiles and 8.5 MB a frame, 209 MB of tiles and about
+  250 draw calls. A dedicated card keeps 240 frames a second at 3840 x 2160 through zooming, moving and taking out,
+  integrated graphics 60 at 1920 x 1080.
+- **Similar ones** are asked for at `GET /api/assets/{id}/nearby`. The app has no rule of its own for them. What the
+  store does not show, such as a photo that is not synchronised yet, is left out.
+
 ## Libraries
 
 On an Elea server the user has a personal library and may be a member of the shared library.
@@ -515,7 +535,7 @@ Direction "Canvas", structured the way Apple Photos structures a library, withou
   that zooms from a mosaic (some photos span two cells) to a dense overview.
 - The viewer shows a photo as large as the window allows over a blurred, colour-matched ground, with an info
   panel for date, place, camera and people. Below a photo of a stack lies a strip with all of them: Up and Down go
-  through it, `K` makes the photo shown the key photo.
+  through it, `Shift+K` makes the photo shown the key photo.
 - Enlarged beyond the picture it is shown by, a photo on an Elea server gets all its pixels: from its file, or from what
   the server makes of a RAW and of all that this computer cannot read, a HEIC without its decoder among them. An edited
   one gets the drawn edit, and never the photo without it. It is read and decoded beside the interface, in smaller sizes
