@@ -14,6 +14,10 @@ FocusScope {
     // What the pictures may take on the graphics card, however many there are.
     readonly property real graphicsMemory: 512 * 1024 * 1024
     readonly property alias photos: compared
+    property bool keepsTrash: Library.keepsTrash
+    // What of those taken out may go to the trash; what only an album shows is not the user's.
+    readonly property var deletable: !root.keepsTrash || Library.readOnly ? []
+                                     : compared.out.filter(key => !compared.isAlbumOnly(compared.indexOfKey(key)))
     // How far a double click goes in.
     readonly property real closeUp: 2.5
     readonly property real focusedAspect: compared.count > 0 ? compared.aspectRatio(compared.indexOfKey(compared.focused)) : 1.5
@@ -22,6 +26,8 @@ FocusScope {
 
     signal closed()
     signal told(string text)
+    // These are in the trash now.
+    signal trashed(var keys)
     // As StarKeys tells it.
     signal relabelled(int count, string stars, string undo)
     // The stars and keywords of a photo are to be changed. Untyped, as QML has no type for the 64-bit keys.
@@ -82,6 +88,18 @@ FocusScope {
             root.told(qsTr("This account is read-only."))
         else
             Library.setFavorite([compared.focused], !compared.isFavorite(compared.indexOfKey(compared.focused)))
+    }
+
+    // What was taken out only goes to the trash if the user says so.
+    function finish() {
+        if (root.deletable.length > 0) {
+            takenOutDialog.shared = Library.whereabouts(root.deletable).shared
+            takenOutDialog.open()
+            return
+        }
+        if (compared.out.length > 0)
+            root.told(qsTr("What you took out stays where it is."))
+        root.closed()
     }
 
     onActiveFocusChanged: Qt.callLater(root.keepFocus)
@@ -160,7 +178,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             height: 40
             text: qsTr("Keep these")
-            onClicked: root.closed()
+            onClicked: root.finish()
         }
     }
 
@@ -238,6 +256,24 @@ FocusScope {
             iconName: "star"
             text: qsTr("Stars and keywords…")
             onTriggered: root.labelsRequested(compared.focused)
+        }
+    }
+
+    TakenOutDialog {
+        id: takenOutDialog
+        objectName: "takenOutDialog"
+        keys: root.deletable
+        foreign: compared.out.length - root.deletable.length
+        onOtherwise: {
+            takenOutDialog.close()
+            root.closed()
+        }
+        onAccepted: {
+            const keys = root.deletable
+            if (!Library.trash(keys))
+                return
+            root.trashed(keys)
+            root.closed()
         }
     }
 

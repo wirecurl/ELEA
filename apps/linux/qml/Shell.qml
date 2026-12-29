@@ -101,6 +101,10 @@ FocusScope {
         })
     }
 
+    function tellTrashed(keys) {
+        message.show(qsTr("%Ln photo(s) are in the trash.", "", keys.length), "", qsTr("Undo"), () => Library.restore(keys), 12000)
+    }
+
     // Corrected photos may have moved away, so there is more time to look and take it back.
     function tellCorrected(text, details, undo) {
         message.show(text, details, qsTr("Undo"), () => corrections.undo(undo), 12000)
@@ -530,6 +534,7 @@ FocusScope {
             onEdited: (text, undo) => root.tellEdited(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
             onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
+            onTrashed: keys => root.tellTrashed(keys)
         }
     }
 
@@ -546,6 +551,7 @@ FocusScope {
             onEdited: (text, undo) => root.tellEdited(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
             onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
+            onTrashed: keys => root.tellTrashed(keys)
         }
     }
 

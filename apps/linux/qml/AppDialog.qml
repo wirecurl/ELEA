@@ -8,6 +8,8 @@ Dialog {
 
     property string acceptText
     property string rejectText: qsTr("Cancel")
+    // A third answer between the two, told by otherwise().
+    property string otherText
     property bool acceptable: true
     // Without it there is nothing to cancel, as what the dialog changes holds at once.
     property bool cancellable: true
@@ -21,6 +23,8 @@ Dialog {
     property bool leads: true
     // Icons at the right end of the title.
     property alias tools: tools.data
+
+    signal otherwise()
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -78,7 +82,7 @@ Dialog {
             width: parent.width
             alignment: Qt.AlignRight
             // Cancel first and the action last, on every desktop.
-            buttonLayout: DialogButtonBox.GnomeLayout
+            buttonLayout: DialogButtonBox.AndroidLayout
             spacing: 8
             leftPadding: 24
             rightPadding: 24
@@ -93,6 +97,16 @@ Dialog {
                 enabled: !root.busy
                 fill: Theme.control
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            IconButton {
+                objectName: "otherAnswer"
+                visible: root.otherText !== ""
+                text: root.otherText
+                enabled: !root.busy
+                fill: Theme.control
+                // Only for its place.
+                DialogButtonBox.buttonRole: DialogButtonBox.DestructiveRole
+                onClicked: root.otherwise()
             }
             IconButton {
                 text: root.acceptText

@@ -1196,6 +1196,10 @@
         <source>This account is read-only.</source>
         <translation>Dieses Konto ist nur lesend.</translation>
     </message>
+    <message>
+        <source>What you took out stays where it is.</source>
+        <translation>Was du herausgenommen hast, bleibt, wo es ist.</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln photo(s) are no longer there.</source>
         <translation>
@@ -5103,6 +5107,13 @@
             <numerusform>%Ln Objekte ließen sich nicht zurücksetzen: Sie wurden seither geändert oder sind nicht mehr da.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) are in the trash.</source>
+        <translation>
+            <numerusform>%Ln Foto liegt im Papierkorb.</numerusform>
+            <numerusform>%Ln Fotos liegen im Papierkorb.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Undone.</source>
         <translation>Rückgängig gemacht.</translation>
@@ -5635,6 +5646,49 @@
     <message>
         <source>Without stars</source>
         <translation>Ohne Sterne</translation>
+    </message>
+</context>
+<context>
+    <name>TakenOutDialog</name>
+    <message numerus="yes">
+        <source>What about the %Ln photo(s) you took out?</source>
+        <translation>
+            <numerusform>Was wird aus dem herausgenommenen Foto?</numerusform>
+            <numerusform>Was wird aus den %Ln herausgenommenen Fotos?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) are still in your library.</source>
+        <translation>
+            <numerusform>%Ln Foto liegt noch in deiner Mediathek.</numerusform>
+            <numerusform>%Ln Fotos liegen noch in deiner Mediathek.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.</source>
+        <translation>Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.</translation>
+    </message>
+    <message>
+        <source>Items in the trash can be restored until they are deleted for good.</source>
+        <translation>Was im Papierkorb liegt, lässt sich wiederherstellen, bis es endgültig gelöscht wird.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln more are not in your libraries and stay in the album.</source>
+        <translation>
+            <numerusform>%Ln weiteres ist nicht in deinen Mediatheken und bleibt im Album.</numerusform>
+            <numerusform>%Ln weitere sind nicht in deinen Mediatheken und bleiben im Album.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Leave in the library</source>
+        <translation>In der Mediathek lassen</translation>
+    </message>
+    <message numerus="yes">
+        <source>Move %Ln to the trash</source>
+        <translation>
+            <numerusform>%Ln in den Papierkorb legen</numerusform>
+            <numerusform>%Ln in den Papierkorb legen</numerusform>
+        </translation>
     </message>
 </context>
 <context>

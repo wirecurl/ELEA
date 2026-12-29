@@ -122,6 +122,8 @@ LibraryPage {
     signal back()
     // As TripActions tells it.
     signal toldOfTrip(string text, var undo)
+    // These were taken out of a comparison and are in the trash now.
+    signal trashed(var keys)
 
     function stepBack(): bool {
         if (root.showingSlides) {
@@ -2321,8 +2323,10 @@ LibraryPage {
 
         sourceComponent: ComparisonView {
             current: root.current
+            keepsTrash: root.keepsTrash
             onClosed: Qt.callLater(comparison.close)
             onTold: text => root.told(text, "")
+            onTrashed: keys => root.trashed(keys)
             onRelabelled: (count, stars, undo) => root.labelled(count, stars, undo)
             onLabelsRequested: key => root.changeLabels({ keys: [key], picked: false })
         }

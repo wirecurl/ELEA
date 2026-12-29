@@ -295,6 +295,79 @@ private slots:
         }
     }
 
+    void keepingAllAsksNothing()
+    {
+        m_page->setProperty("keepsTrash", true);
+        compare({1, 2});
+        keep();
+        QTRY_VERIFY(!view());
+        QCOMPARE(m_told->count(), 0);
+        QCOMPARE(m_picked->count(), 2);
+    }
+
+    void asksWhatBecomesOfThoseTakenOut()
+    {
+        m_page->setProperty("keepsTrash", true);
+        m_assets->setRows(photos(5, {{4, kAlbumOnly}}));
+        compare({1, 2, 3, 4});
+        takeOut({2, 3, 4});
+        keep();
+        QTRY_VERIFY(question()->property("opened").toBool());
+        QCOMPARE(question()->property("title").toString(), u"What about the 2 photo(s) you took out?"_s);
+        QVERIFY(question()->property("text").toString().contains(u"1 more are not in your libraries"_s));
+        QCOMPARE(question()->property("acceptText").toString(), u"Move 2 to the trash"_s);
+
+        // It is only a question.
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!question()->property("visible").toBool());
+        QVERIFY(view());
+        QCOMPARE(comparison()->out().size(), 3);
+
+        keep();
+        QTRY_VERIFY(question()->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(question(), "otherwise"));
+        QTRY_VERIFY(!view());
+        QCOMPARE(m_picked->count(), 4);
+    }
+
+    void whatCannotBeTrashedIsNotSaidToBe()
+    {
+        m_page->setProperty("keepsTrash", true);
+        QSignalSpy trashed(m_page, SIGNAL(trashed(QVariant)));
+        QSignalSpy failed(m_library.get(), &PhotoLibrary::changeFailed);
+        compare({1, 2});
+        takeOut({2});
+        keep();
+        QTRY_VERIFY(question()->property("opened").toBool());
+        // Nobody is signed in, so there is no library to change.
+        QVERIFY(QMetaObject::invokeMethod(question(), "accept"));
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(trashed.count(), 0);
+        QVERIFY(view());
+        QCOMPARE(comparison()->out(), QList<qint64>({2}));
+    }
+
+    void theQuestionGoesWithWhatItIsAbout()
+    {
+        m_page->setProperty("keepsTrash", true);
+        compare({1, 2});
+        takeOut({2});
+        keep();
+        QTRY_VERIFY(question()->property("opened").toBool());
+        comparison()->setRows(photos(1));
+        QTRY_VERIFY(!view());
+    }
+
+    void withoutATrashAllStays()
+    {
+        m_page->setProperty("keepsTrash", false);
+        compare({1, 2});
+        takeOut({2});
+        keep();
+        QTRY_VERIFY(!view());
+        QCOMPARE(told(), u"What you took out stays where it is."_s);
+    }
+
     void goingBackEndsIt()
     {
         compare({1, 2});
@@ -318,6 +391,16 @@ private:
         QTest::keyClick(m_window.get(), Qt::Key_K);
         QVERIFY(view());
     }
+
+    void takeOut(const QList<int> &keys)
+    {
+        for (const int key : keys)
+            comparison()->takeOut(key);
+    }
+
+    void keep() { QVERIFY(QMetaObject::invokeMethod(child(view(), u"keepThese"_s), "click")); }
+
+    QObject *question() const { return view()->findChild<QObject *>(u"takenOutDialog"_s); }
 
     void close()
     {

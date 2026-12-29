@@ -738,6 +738,13 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln photo(s) are in the trash.</source>
+        <translation>
+            <numerusform>%Ln photo is in the trash.</numerusform>
+            <numerusform>%Ln photos are in the trash.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%Ln item(s) moved to the shared library.</source>
         <translation>
             <numerusform>%Ln item moved to the shared library.</numerusform>
@@ -820,6 +827,37 @@
         <translation>
             <numerusform>%Ln star</numerusform>
             <numerusform>%Ln stars</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>TakenOutDialog</name>
+    <message numerus="yes">
+        <source>What about the %Ln photo(s) you took out?</source>
+        <translation>
+            <numerusform>What about the photo you took out?</numerusform>
+            <numerusform>What about the %Ln photos you took out?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) are still in your library.</source>
+        <translation>
+            <numerusform>%Ln photo is still in your library.</numerusform>
+            <numerusform>%Ln photos are still in your library.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln more are not in your libraries and stay in the album.</source>
+        <translation>
+            <numerusform>%Ln more is not in your libraries and stays in the album.</numerusform>
+            <numerusform>%Ln more are not in your libraries and stay in the album.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Move %Ln to the trash</source>
+        <translation>
+            <numerusform>Move %Ln to the trash</numerusform>
+            <numerusform>Move %Ln to the trash</numerusform>
         </translation>
     </message>
 </context>

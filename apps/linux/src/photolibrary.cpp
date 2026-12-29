@@ -1014,9 +1014,9 @@ void PhotoLibrary::setArchived(const QList<qint64> &keys, bool archived)
     report(m_bridge->set_archived(toRust(toKeys(keys)), archived));
 }
 
-void PhotoLibrary::trash(const QList<qint64> &keys)
+bool PhotoLibrary::trash(const QList<qint64> &keys)
 {
-    report(m_bridge->trash(toRust(toKeys(keys))));
+    return report(m_bridge->trash(toRust(toKeys(keys))));
 }
 
 void PhotoLibrary::restore(const QList<qint64> &keys)

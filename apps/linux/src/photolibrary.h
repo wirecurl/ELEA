@@ -360,7 +360,8 @@ public:
     // ends in changeFailed, at once or once the server refused it.
     Q_INVOKABLE void setFavorite(const QList<qint64> &keys, bool favorite);
     Q_INVOKABLE void setArchived(const QList<qint64> &keys, bool archived);
-    Q_INVOKABLE void trash(const QList<qint64> &keys);
+    // Whether they are there now.
+    Q_INVOKABLE bool trash(const QList<qint64> &keys);
     Q_INVOKABLE void restore(const QList<qint64> &keys);
     // Only once the user confirmed it.
     Q_INVOKABLE void deletePermanently(const QList<qint64> &keys);

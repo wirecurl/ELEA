@@ -274,6 +274,7 @@ qt_add_qml_module(eleaui
         qml/SegmentedControl.qml
         qml/SignOutDialog.qml
         qml/TrashDialog.qml
+        qml/TakenOutDialog.qml
         qml/HiddenPane.qml
         qml/HideDialog.qml
         qml/LibraryFilterButton.qml
