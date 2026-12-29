@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDownIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { BookmarkCheckIcon, BookmarkIcon, ChevronDownIcon } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 
 import { HistoryPart, HistoryState } from '@/components/history-list'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -11,26 +12,33 @@ import { editHistoryQuery } from '@/lib/api/endpoints'
 import type { Session } from '@/lib/edit-steps'
 import { changeWords, historyDetail, type HistoryStep, versionsOf } from '@/lib/edit-words'
 import { formatCount } from '@/lib/format'
-import { type EditState, sameState, stateOf, UNEDITED } from '@/lib/photo-edit'
+import type { PhotoVersion } from '@/lib/api/schema.gen'
+import { type EditState, sameEdit, sameState, stateOf, UNEDITED } from '@/lib/photo-edit'
+import { versionOf } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
 import { EditPreview } from './edit-preview'
+import { usePhotoVersions } from './use-photo-versions'
 import type { PreviewSource } from './use-preview-source'
+import { KeepVersionDialog } from './version-dialog'
 
 /**
  * Every state of the photo, the newest first: the steps since it was opened, how it was opened unless that was saved,
- * all that was ever saved with the steps that led to it, and the original.
+ * all that was ever saved with the steps that led to it, and the original. What was saved can be kept under a name.
  */
 export function EditHistory({
   assetId,
   source,
   session,
+  kept,
   onStep,
   onEdit,
 }: {
   assetId: string
   source: PreviewSource
   session: Session
+  /** The versions of the photo; missing when its server knows none. */
+  kept: readonly PhotoVersion[] | undefined
   /** Goes to a step since the photo was opened. */
   onStep: (index: number) => void
   /** Goes to a saved state. */
@@ -38,6 +46,8 @@ export function EditHistory({
 }) {
   const history = useQuery(editHistoryQuery(assetId))
   const { size } = source
+  const names = usePhotoVersions(assetId)
+  const [naming, setNaming] = useState<EditState>()
   const versions = versionsOf(history.data?.entries ?? [], size)
   const opened = stateOf(session.steps[0].draft, size)
   const steps = stepsOf(session, source)
@@ -82,18 +92,36 @@ export function EditHistory({
       ) : (
         <HistoryPart name={m.history_saved()}>
           {versions
-            .map((version) => (
-              <State
-                key={version.entry.id}
-                source={source}
-                step={version}
-                detail={historyDetail(version.entry)}
-                current={isCurrent(version, version === newest)}
-                onChoose={saved(version, version === newest)}
-              >
-                {version.steps.length > 0 && <Steps source={source} steps={version.steps} onEdit={onEdit} />}
-              </State>
-            ))
+            .map((version) => {
+              const named = kept && versionOf(kept, version)
+              const detail = historyDetail(version.entry)
+              return (
+                <State
+                  key={version.entry.id}
+                  source={source}
+                  step={named ? { ...version, title: named.name } : version}
+                  detail={named ? `${version.title} · ${detail}` : detail}
+                  current={isCurrent(version, version === newest)}
+                  onChoose={saved(version, version === newest)}
+                  action={
+                    kept &&
+                    !sameEdit(version.edit, UNEDITED) && (
+                      <IconButton
+                        label={named ? m.version_drop() : m.version_keep()}
+                        disabled={names.pending}
+                        focusableWhenDisabled
+                        className={named ? 'text-primary' : 'text-muted-foreground'}
+                        onClick={() => (named ? void names.drop(named) : setNaming(version))}
+                      >
+                        {named ? <BookmarkCheckIcon /> : <BookmarkIcon />}
+                      </IconButton>
+                    )
+                  }
+                >
+                  {version.steps.length > 0 && <Steps source={source} steps={version.steps} onEdit={onEdit} />}
+                </State>
+              )
+            })
             .toReversed()}
           <State
             source={source}
@@ -103,6 +131,14 @@ export function EditHistory({
           />
         </HistoryPart>
       )}
+      <KeepVersionDialog
+        state={naming}
+        versions={kept ?? []}
+        onClose={() => setNaming(undefined)}
+        onKeep={async (name) => {
+          if (naming) await names.keep(name, naming)
+        }}
+      />
     </div>
   )
 }
@@ -120,6 +156,7 @@ function State({
   detail,
   current,
   onChoose,
+  action,
   children,
 }: {
   source: PreviewSource
@@ -127,6 +164,7 @@ function State({
   detail?: string
   current: boolean
   onChoose: () => void
+  action?: ReactNode
   children?: ReactNode
 }) {
   return (
@@ -136,6 +174,7 @@ function State({
       picture={<EditPreview source={source} edit={edit} className="size-11 shrink-0 rounded-md" />}
       current={current}
       onChoose={onChoose}
+      action={action}
     >
       {children}
     </HistoryState>

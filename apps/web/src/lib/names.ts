@@ -4,9 +4,9 @@ import { m } from '@/paraglide/messages'
 export const NAME_MAX_LENGTH = 100
 
 /** What is wrong with a name, if anything. */
-export function nameError(name: string): string | undefined {
+export function nameError(name: string, max = NAME_MAX_LENGTH): string | undefined {
   const trimmed = name.trim()
   if (trimmed === '') return m.name_missing()
-  if ([...trimmed].length > NAME_MAX_LENGTH) return m.name_too_long({ max: NAME_MAX_LENGTH.toString() })
+  if ([...trimmed].length > max) return m.name_too_long({ max: max.toString() })
   return undefined
 }

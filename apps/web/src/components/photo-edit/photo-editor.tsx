@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   BandageIcon,
+  BookmarkPlusIcon,
   CircleDashedIcon,
   CropIcon,
   HistoryIcon,
@@ -35,7 +36,7 @@ import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
 import { assetQuery, serverInfoQuery } from '@/lib/api/endpoints'
-import type { Adjustments, BrushStroke, EditStyle, Mask } from '@/lib/api/schema.gen'
+import type { Adjustments, BrushStroke, EditStyle, Mask, VersionNames } from '@/lib/api/schema.gen'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { rangeOf, whiteOf } from '@/lib/color/pick'
 import { useCopiedColour } from '@/lib/copied-colour'
@@ -76,6 +77,7 @@ import { NO_SPOTS } from '@/lib/retouch/spots'
 import { RANGE_NAMES } from '@/lib/setting-names'
 import { asksForShortcuts, isForText, isShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { BRUSH_SIZES, NEW_BRUSH, roomIn } from '@/lib/stroke'
+import { versionOf, VERSIONS_SINCE } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
 import { ColourControls } from './colour-controls'
@@ -104,6 +106,7 @@ import { usePreviewSource } from './use-preview-source'
 import { useSpots } from './use-spots'
 import { useWidePreview } from './use-wide-preview'
 import { useWithSpots } from './use-with-spots'
+import { SaveVersionDialog } from './version-dialog'
 
 /** How many pixels of the photo the histogram counts. */
 const COUNTED_PIXELS = 20_000
@@ -185,8 +188,9 @@ function Editor({
   // Where the mask is shows when asked for, and for as long as that is being changed.
   const [showsArea, setShowsArea] = useState(false)
   const [moving, setMoving] = useState(false)
-  // Whether it is to be saved once all patches are found.
-  const [waits, setWaits] = useState(false)
+  // Whether it is to be saved once all patches are found, and as which version.
+  const [waits, setWaits] = useState<{ keep?: VersionNames }>()
+  const [names, setNames] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [showsHistory, setShowsHistory] = useState(history)
   const tabs = useRef<HTMLDivElement>(null)
@@ -378,23 +382,23 @@ function Editor({
       })
   }
 
-  /** Says whether it was done. */
-  const store = async (): Promise<boolean> => {
+  /** Says whether it was done. A name alone is worth saving, too. */
+  const store = async (keep?: VersionNames): Promise<boolean> => {
     if (!now || !size || !settings || edits.pending) return false
     // Saved again, an edit that could not be drawn is tried once more.
     const same = sameState({ edit: settings, style: draft.style }, before) && asset.data?.edit?.state !== 'failed'
     const { steps, ...state } = saved(now, size)
-    const isDone = same || (await edits.set(assetId, state, steps))
+    const isDone = (same && !keep) || (await edits.set(assetId, state, steps, keep))
     if (isDone) onSaved()
     return isDone
   }
   // Closed at once, it could not say that there is nothing for the last spot.
-  const storeNow = useEffectEvent(async () => spots.notice !== 'none' && spots.notice !== 'full' && store())
+  const storeNow = useEffectEvent(async () => spots.notice !== 'none' && spots.notice !== 'full' && store(waits?.keep))
   useEffect(() => {
-    if (waits && !isSearching) void storeNow().then((isDone) => !isDone && setWaits(false))
+    if (waits && !isSearching) void storeNow().then((isDone) => !isDone && setWaits(undefined))
   }, [waits, isSearching])
   // What was set last belongs to it.
-  const save = () => (isSearching ? setWaits(true) : void store())
+  const save = (keep?: VersionNames) => (isSearching ? setWaits({ keep }) : void store(keep))
 
   /** Not from a dialog over the editor. */
   const isOwn = ({ target, currentTarget }: SyntheticEvent<HTMLElement>) =>
@@ -454,6 +458,10 @@ function Editor({
     event.preventDefault()
   }
 
+  const versions = asset.data?.versions ?? []
+  const hasVersions = (server.data?.editing ?? 0) >= VERSIONS_SINCE
+  const edit: EditState | undefined = settings && { edit: settings, style: draft.style }
+  const named = edit && sameState(edit, before) ? versionOf(versions, edit)?.name : undefined
   const isOriginal = size !== undefined && draft !== undefined && sameState(stateOf(draft, size), { edit: UNEDITED })
   const pickingNote = white.isOn
     ? m.edit_white_about()
@@ -471,6 +479,7 @@ function Editor({
       assetId={assetId}
       source={source}
       session={now}
+      kept={hasVersions ? versions : undefined}
       onStep={(index) => {
         letGo()
         spots.hush()
@@ -526,6 +535,21 @@ function Editor({
                 run: () => setShowsHistory((shown) => !shown),
               },
             ],
+            hasVersions
+              ? [
+                  {
+                    key: 'save-version',
+                    label: m.version_save(),
+                    icon: BookmarkPlusIcon,
+                    blocked: isOriginal
+                      ? m.edit_is_original()
+                      : named === undefined
+                        ? undefined
+                        : m.version_kept_already({ name: named }),
+                    run: () => setNames(edit !== undefined && !waits && !edits.pending),
+                  },
+                ]
+              : [],
             [
               {
                 key: 'reset',
@@ -543,8 +567,22 @@ function Editor({
           sections={[editorShortcuts()]}
           note={m.edit_zoom_mouse()}
         />
-        <Button className="ml-auto max-[16rem]:px-2" onClick={save} disabled={!settings || waits || edits.pending}>
-          {(waits || edits.pending) && <Spinner data-icon="inline-start" />}
+        {edit && (
+          <SaveVersionDialog
+            open={names}
+            state={edit}
+            before={before}
+            versions={versions}
+            onOpenChange={setNames}
+            onSave={(name, earlier) => save({ name, earlier })}
+          />
+        )}
+        <Button
+          className="ml-auto max-[16rem]:px-2"
+          onClick={() => save()}
+          disabled={!settings || waits !== undefined || edits.pending}
+        >
+          {(waits !== undefined || edits.pending) && <Spinner data-icon="inline-start" />}
           {m.ui_save()}
         </Button>
       </header>

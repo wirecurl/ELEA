@@ -8,20 +8,20 @@ import { useCommand } from '@/lib/commands/use-command'
 import { m } from '@/paraglide/messages'
 
 export interface CorrectOptions extends SendOptions {
-  /** Says more below the message. */
-  description?: string
+  /** Says more below the message, which the answers of the server may decide. */
+  description?: string | ((answers: readonly CommandResult[]) => string | undefined)
   /** Hears of the assets that `leaveOut` left out. */
   onLeftOut?: (ids: readonly string[]) => void
 }
 
 /**
- * Sends what `make` builds for the ids, says `message` once it is done, which may count the assets it went to, and
- * answers whether anything changed.
+ * Sends what `make` builds for the ids, says `message` once it is done, which may count the assets it went to or depend on
+ * the answers, and tells whether anything changed.
  */
 export type Correct = (
   ids: readonly string[],
   make: (assetIds: string[]) => Command,
-  message: string | ((count: number) => string),
+  message: string | ((count: number, answers: readonly CommandResult[]) => string),
   options?: CorrectOptions,
 ) => Promise<boolean>
 
@@ -62,8 +62,8 @@ export function useUndoable(
       const { done, answers, leftOut } = await command.send(ids, make, options)
       if (leftOut.length > 0) onLeftOut?.(leftOut)
       if (done.length === 0) return false
-      toast.success(typeof message === 'string' ? message : message(done.length), {
-        description,
+      toast.success(typeof message === 'string' ? message : message(done.length, answers), {
+        description: typeof description === 'function' ? description(answers) : description,
         duration: UNDO_MS,
         action: {
           label: m.action_undo(),

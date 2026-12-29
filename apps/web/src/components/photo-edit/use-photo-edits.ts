@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 
 import { type CorrectOptions, useUndoable } from '@/components/corrections/use-correction'
-import type { EditStep, EditStyle } from '@/lib/api/schema.gen'
+import type { CommandResult, EditStep, EditStyle, VersionNames, VersionRefusal } from '@/lib/api/schema.gen'
 import type { CopiedColour } from '@/lib/copied-colour'
 import { styleWords } from '@/lib/edit-words'
 import { formatCount } from '@/lib/format'
 import { type EditState, sameEdit, UNEDITED } from '@/lib/photo-edit'
+import { MAX_VERSIONS } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
 import { showEdits } from './show-edits'
@@ -14,6 +15,15 @@ import { showEdits } from './show-edits'
 export const STYLED_AT_ONCE = 100
 
 const changedWords = (count: number) => m.style_applied({ count, shown: formatCount(count) })
+
+const REFUSALS: Record<VersionRefusal, () => string> = {
+  invalidName: m.version_refused_name,
+  tooManyVersions: () => m.version_refused_many({ max: formatCount(MAX_VERSIONS) }),
+  original: m.version_refused_original,
+}
+
+/** Why the server did not keep an edit as a version, which it saved all the same. */
+const refusalOf = ([answer]: readonly CommandResult[]) => answer?.versionRefused
 
 /** Edits photos, shows them as edited at once and offers to undo it; what fails shows as a toast. */
 export function usePhotoEdits() {
@@ -24,16 +34,25 @@ export function usePhotoEdits() {
   )
   return {
     pending,
-    /** Saves an edit with the steps that led to it. */
-    set: (assetId: string, { edit, style }: EditState, steps: EditStep[]) =>
+    /** Saves an edit with the steps that led to it, and keeps it as a version under a name of `keep`. */
+    set: (assetId: string, { edit, style }: EditState, steps: EditStep[], keep?: VersionNames) =>
       correct(
         [assetId],
         // Without a word about one of these the server takes it for the edit of an app that does not know them.
         () => {
           const told = { perspective: {}, masks: [], retouch: [], ...edit }
-          return { type: 'setPhotoEdit', assetId, edit: told, style, steps }
+          return { type: 'setPhotoEdit', assetId, edit: told, style, steps, keep }
         },
-        sameEdit(edit, UNEDITED) ? m.edit_reset_done() : m.edit_saved(),
+        (_, answers) => {
+          if (sameEdit(edit, UNEDITED)) return m.edit_reset_done()
+          return keep && !refusalOf(answers) ? m.version_saved({ name: keep.name }) : m.edit_saved()
+        },
+        {
+          description: (answers) => {
+            const refusal = refusalOf(answers)
+            return refusal && REFUSALS[refusal]()
+          },
+        },
       ),
     /** Turns photos clockwise by quarters. */
     turn: (ids: readonly string[], quarterTurns: 1 | 3) =>

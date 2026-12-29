@@ -7,9 +7,18 @@ import { Spinner } from '@/components/ui/spinner'
 import { NAME_MAX_LENGTH, nameError } from '@/lib/names'
 import { m } from '@/paraglide/messages'
 
+/** How names are taken where they are not as those of albums. */
+interface NameRules {
+  /** What is wrong with a name, if anything. */
+  check?: (name: string) => string | undefined
+  /** What comes of a name, in words below the field. */
+  describe?: (name: string) => string | undefined
+  maxLength?: number
+}
+
 /**
- * Asks for the name of an album or the shared library, to create or rename it. It stays open while `onSubmit` runs
- * and when it fails, which shows its own message.
+ * Asks for the name of an album, the shared library or the like, to create or rename it. It stays open while `onSubmit`
+ * runs and when it fails, which shows its own message.
  */
 export function NameDialog({
   open,
@@ -18,7 +27,8 @@ export function NameDialog({
   submit,
   initial = '',
   onSubmit,
-}: {
+  ...rules
+}: NameRules & {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
@@ -36,6 +46,7 @@ export function NameDialog({
             submit={submit}
             initial={initial}
             pending={pending}
+            {...rules}
             onSubmit={(name) => {
               setPending(true)
               onSubmit(name)
@@ -55,8 +66,11 @@ function NameForm({
   submit,
   initial,
   pending,
+  check = nameError,
+  describe,
+  maxLength = NAME_MAX_LENGTH,
   onSubmit,
-}: {
+}: NameRules & {
   title: string
   submit: string
   initial: string
@@ -67,7 +81,7 @@ function NameForm({
   const [error, setError] = useState<string>()
   const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const problem = nameError(name)
+    const problem = check(name)
     setError(problem)
     if (problem === undefined) onSubmit(name.trim())
   }
@@ -79,8 +93,9 @@ function NameForm({
       <TextField
         label={m.name()}
         value={name}
-        maxLength={NAME_MAX_LENGTH * 2}
+        maxLength={maxLength * 2}
         autoFocus
+        description={describe?.(name.trim())}
         error={error}
         onChange={(event) => {
           setName(event.target.value)
