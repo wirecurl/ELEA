@@ -196,7 +196,8 @@ impl Reader {
         let told = Value::Object(found.tags).to_string();
         assert!(!told.contains("Secret"), "{what}: {told}");
         if !what.contains("/original") {
-            assert!(!told.contains("2024"), "{what} tells when: {told}");
+            // Not just the year, which may be part of a size.
+            assert!(!["2024:", "2024-"].iter().any(|date| told.contains(date)), "{what} tells when: {told}");
         }
     }
 }
