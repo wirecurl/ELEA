@@ -10,6 +10,7 @@ import {
   type LucideIcon,
   MapPinIcon,
   PencilIcon,
+  ScissorsIcon,
   SlidersHorizontalIcon,
   SquareLibraryIcon,
   StarIcon,
@@ -26,8 +27,9 @@ import { ASSET_KEYS } from '@/components/selection/asset-keys'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useVideoTrims } from '@/components/video-trim/use-video-trims'
 import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
-import type { Asset, CaptureSource, EditState as EditStateName } from '@/lib/api/schema.gen'
+import type { Asset, AssetTrim, CaptureSource, EditState as EditStateName } from '@/lib/api/schema.gen'
 import { useDrawnEdit } from '@/lib/drawn-edits'
 import { cameraName, formatName } from '@/lib/duplicates/facts'
 import {
@@ -38,6 +40,7 @@ import {
   formatMoment,
   formatOffset,
   formatPlace,
+  formatTenths,
   formatWallClock,
 } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -255,6 +258,15 @@ function Details({
             <EditState asset={asset} state={asset.edit.state} onHistory={onHistory} />
           </Entry>
         )}
+        {asset.trim && (
+          <Entry
+            icon={ScissorsIcon}
+            term={m.info_trim()}
+            action={<EditButton label={m.action_trim()} shortcut={ASSET_KEYS.edit} onClick={onEdit} />}
+          >
+            <TrimState asset={asset} trim={asset.trim} onHistory={onHistory} />
+          </Entry>
+        )}
         {libraryName && (
           <Entry icon={SquareLibraryIcon} term={m.info_library()}>
             <span>{libraryName}</span>
@@ -352,8 +364,46 @@ function EditState({ asset, state, onHistory }: { asset: Asset; state: EditState
   // The photo shows as edited once this browser has drawn it.
   const drawn = useDrawnEdit(asset.id)
   return (
+    <WayBack pending={edits.pending} onReset={() => edits.reset(asset.id)} onHistory={onHistory}>
+      {EDIT_STATES[drawn ? 'ready' : state]()}
+    </WayBack>
+  )
+}
+
+const TRIM_STATES: Record<EditStateName, (inputs: { start: string; end: string; whole: string }) => string> = {
+  pending: m.info_trim_pending,
+  ready: m.info_trim_ready,
+  failed: m.info_trim_failed,
+}
+
+function TrimState({ asset, trim, onHistory }: { asset: Asset; trim: AssetTrim; onHistory: () => void }) {
+  const trims = useVideoTrims()
+  return (
+    <WayBack pending={trims.pending} onReset={() => trims.reset(asset.id)} onHistory={onHistory}>
+      {TRIM_STATES[trim.state]({
+        start: formatTenths(trim.startMs),
+        end: formatTenths(trim.endMs),
+        whole: formatTenths(shownResource(asset)?.durationMs ?? trim.endMs),
+      })}
+    </WayBack>
+  )
+}
+
+/** What an edit does, its history and how to take it off. */
+function WayBack({
+  pending,
+  onReset,
+  onHistory,
+  children,
+}: {
+  pending: boolean
+  onReset: () => Promise<boolean>
+  onHistory: () => void
+  children: string
+}) {
+  return (
     <>
-      <span>{EDIT_STATES[drawn ? 'ready' : state]()}</span>
+      <span className="text-pretty">{children}</span>
       <div className="flex flex-col items-start gap-1">
         <LeadingText icon={HistoryIcon} onClick={onHistory}>
           {m.history_title()}
@@ -362,11 +412,11 @@ function EditState({ asset, state, onHistory }: { asset: Asset; state: EditState
           variant="ghost"
           size="sm"
           className="-ml-2"
-          disabled={edits.pending}
+          disabled={pending}
           onClick={async ({ currentTarget }) => {
             // The button goes with the edit; the keys of the viewer need the focus to stay in it.
             const viewer = currentTarget.closest<HTMLElement>('[role="dialog"]')
-            if (await edits.reset(asset.id)) viewer?.focus()
+            if (await onReset()) viewer?.focus()
           }}
         >
           <Undo2Icon data-icon="inline-start" />

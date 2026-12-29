@@ -44,6 +44,7 @@ export interface Player {
   entry: SubmenuEntry
   /** The button with its speed. */
   button: ReactNode
+  pause: () => void
   /** What was just done to it. */
   note: string | undefined
   /** Whether it took the key. */
@@ -75,10 +76,10 @@ function pictureOf(video: HTMLVideoElement): string | undefined {
 }
 
 /**
- * The video of `assetId` that `ref` is put on, for as long as it is there. Its speed goes with it; whether it plays from
- * the original is kept until the viewer closes.
+ * The video that `ref` is put on, for as long as it is there. Its speed goes with it; whether what is `played`, an asset
+ * or the part of one, plays from the original is kept until the viewer closes.
  */
-export function usePlayer(assetId: string): {
+export function usePlayer(played: string): {
   ref: RefCallback<HTMLVideoElement>
   player: Player | undefined
   quality: Quality
@@ -86,8 +87,8 @@ export function usePlayer(assetId: string): {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   // The assets with an original to choose, and whether it is chosen.
   const [originals, setOriginals] = useState<ReadonlyMap<string, boolean>>(new Map())
-  const [resume, setResume] = useState<{ assetId: string } & NonNullable<Quality['resume']>>()
-  if (resume && resume.assetId !== assetId) setResume(undefined)
+  const [resume, setResume] = useState<{ played: string } & NonNullable<Quality['resume']>>()
+  if (resume && resume.played !== played) setResume(undefined)
   const [note, setNote] = useState<{ text: string }>()
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -114,13 +115,13 @@ export function usePlayer(assetId: string): {
     [video],
   )
 
-  const original = originals.get(assetId)
-  const setOriginal = (next: boolean) => setOriginals((current) => new Map(current).set(assetId, next))
+  const original = originals.get(played)
+  const setOriginal = (next: boolean) => setOriginals((current) => new Map(current).set(played, next))
   const quality: Quality = {
     original: original ?? false,
     resume,
     offerOriginal: () => setOriginal(false),
-    refuseOriginal: () => setOriginals((current) => new Map([...current].filter(([id]) => id !== assetId))),
+    refuseOriginal: () => setOriginals((current) => new Map([...current].filter(([id]) => id !== played))),
   }
   if (!video) return { ref: setVideo, player: undefined, quality }
 
@@ -140,7 +141,7 @@ export function usePlayer(assetId: string): {
 
   const playOriginal = (next: boolean) => {
     if (next === original) return
-    setResume({ assetId, at: video.currentTime, picture: pictureOf(video) })
+    setResume({ played, at: video.currentTime, picture: pictureOf(video) })
     setOriginal(next)
   }
 
@@ -222,6 +223,7 @@ export function usePlayer(assetId: string): {
           </DropdownMenuContent>
         </DropdownMenu>
       ),
+      pause: () => video.pause(),
       note: note?.text,
       onKey: (event) => {
         if (isShortcut(event, PLAYER_KEYS.back)) jump('back')

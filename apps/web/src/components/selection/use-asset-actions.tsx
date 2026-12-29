@@ -14,8 +14,10 @@ import { PhotoEditor } from '@/components/photo-edit/photo-editor'
 import { StyleDialog } from '@/components/photo-edit/style-dialog'
 import { useCopyColour } from '@/components/photo-edit/use-copy-colour'
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
+import { TrimEditor } from '@/components/video-trim/trim-editor'
+import { useVideoTrims } from '@/components/video-trim/use-video-trims'
 import { useAccess } from '@/hooks/use-access'
-import { assetQuery, moveAssets } from '@/lib/api/endpoints'
+import { assetQuery, moveAssets, serverInfoQuery } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
 import { sendAndReport, useBatchedCommand } from '@/lib/commands/use-batched-command'
@@ -25,6 +27,7 @@ import { type MoveBlock, moveBlock } from '@/lib/permissions'
 import { shortcutLabel } from '@/lib/shortcuts'
 import type { TimelineOf } from '@/lib/timeline/views'
 import { toastError } from '@/lib/toast-error'
+import { TRIMMING } from '@/lib/trim'
 import { m } from '@/paraglide/messages'
 
 import type { ActionAsset, AssetChange } from './action-asset'
@@ -52,12 +55,15 @@ export function useAssetActions({
   assets,
   stacks,
   asksEdit = false,
+  onTrim,
   onDone,
 }: {
   assets: readonly ActionAsset[]
   stacks?: TimelineOf
-  /** Asks the server whether a single photo is edited, where its list does not say. */
+  /** Asks the server whether a single photo is edited or a video trimmed, where its list does not say. */
   asksEdit?: boolean
+  /** Told when the editor of a video opens over it. */
+  onTrim?: () => void
   onDone: (change: AssetChange) => void
 }) {
   const queryClient = useQueryClient()
@@ -76,7 +82,12 @@ export function useAssetActions({
   const [location, setLocation] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
   const [recognised, setRecognised] = useState<{ open: boolean; id?: string }>({ open: false })
   const edits = usePhotoEdits()
+  const trims = useVideoTrims()
   const [editing, setEditing] = useState<{ open: boolean; history: boolean; id?: string }>({
+    open: false,
+    history: false,
+  })
+  const [trimming, setTrimming] = useState<{ open: boolean; history: boolean; id?: string }>({
     open: false,
     history: false,
   })
@@ -88,10 +99,16 @@ export function useAssetActions({
   const photos = idsOf(assets.filter((asset) => asset.kind === 'image'))
   const count = assets.length
   const [photo] = count === 1 && photos.length === 1 ? assets : []
-  // The timeline does not say whether a photo is edited.
-  const unknown = photo?.edit === undefined ? photo?.id : undefined
+  const [film] = count === 1 && photos.length === 0 ? assets : []
+  // An older server would not know the command.
+  const server = useQuery({ ...serverInfoQuery, enabled: film !== undefined })
+  const video = (server.data?.editing ?? 0) >= TRIMMING ? film : undefined
+  // The timeline says neither whether a photo is edited nor whether a video is trimmed.
+  const unknown =
+    photo && photo.edit === undefined ? photo.id : video && video.trim === undefined ? video.id : undefined
   const detail = useQuery({ ...assetQuery(unknown ?? ''), enabled: unknown !== undefined && asksEdit })
   const edited = (photo?.edit ?? detail.data?.edit) != null
+  const trimmed = (video?.trim ?? detail.data?.trim) != null
   const isStack = (asset: ActionAsset) => stacks !== undefined && standsForStack(asset)
   const expand = async (list: readonly ActionAsset[]): Promise<Dated[]> =>
     stacks ? withStacks(queryClient, stacks, list) : [...list]
@@ -193,6 +210,15 @@ export function useAssetActions({
     edit: photo && ((history = false) => setEditing({ open: true, history, id: photo.id })),
     /** Takes the edit off, when it is a single photo with one. */
     reset: photo && edited ? () => edits.reset(photo.id) : undefined,
+    /** Opens the editor that trims, with `history` that of the video in it, when it is a single video. */
+    trim:
+      video &&
+      ((history = false) => {
+        onTrim?.()
+        setTrimming({ open: true, history, id: video.id })
+      }),
+    /** Shows all of the video, when it is a single one that is trimmed. */
+    untrim: video && trimmed ? () => trims.reset(video.id) : undefined,
     /** Whether there is a photo to turn. */
     turnable: photos.length > 0,
     /** Turns the photos among the assets, of a stack the one shown. */
@@ -281,6 +307,14 @@ export function useAssetActions({
             open={editing.open}
             history={editing.history}
             onOpenChange={(open) => setEditing((current) => ({ ...current, open }))}
+          />
+        )}
+        {trimming.id !== undefined && (
+          <TrimEditor
+            assetId={trimming.id}
+            open={trimming.open}
+            history={trimming.history}
+            onOpenChange={(open) => setTrimming((current) => ({ ...current, open }))}
           />
         )}
         <StyleDialog

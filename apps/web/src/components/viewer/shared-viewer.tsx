@@ -8,6 +8,7 @@ import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import type { PublicAsset } from '@/lib/api/schema.gen'
 import { type ActionEntry, runShortcut } from '@/lib/entries'
 import { formatWallClock } from '@/lib/format'
+import { savingClick } from '@/lib/made-download'
 import { isShortcut } from '@/lib/shortcuts'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import { thumbhashUrl } from '@/lib/thumbhash'
@@ -116,7 +117,7 @@ export function SharedViewer({
             <IconLink
               size="icon-lg"
               label={m.viewer_download()}
-              render={<a href={download} download />}
+              render={<a href={download} download onClick={savingClick(asset.kind, download)} />}
               className={cn(TOOLBAR_BUTTON, GLASS)}
             >
               <DownloadIcon />

@@ -19,6 +19,7 @@ import {
   PlusIcon,
   RotateCcwSquareIcon,
   RotateCwSquareIcon,
+  ScissorsIcon,
   ScanSearchIcon,
   SlidersHorizontalIcon,
   SquareLibraryIcon,
@@ -66,6 +67,7 @@ export function useAssetEntries({
   assets,
   stacks,
   asksEdit,
+  onTrim,
   onDone,
   open,
   slideshow,
@@ -80,6 +82,8 @@ export function useAssetEntries({
   stacks?: TimelineOf
   /** Whether a menu shows them, for which the server is asked about the edit of a photo where its list does not say. */
   asksEdit?: boolean
+  /** Told when the editor of a video opens over it. */
+  onTrim?: () => void
   onDone: (change: AssetChange) => void
   /** Opens the asset, where it is not open already. */
   open?: () => void
@@ -96,10 +100,10 @@ export function useAssetEntries({
   /** The files of a single asset, instead of a ZIP archive. */
   download?: MenuEntry
 }) {
-  const actions = useAssetActions({ assets, stacks, asksEdit, onDone })
+  const actions = useAssetActions({ assets, stacks, asksEdit, onTrim, onDone })
   const archive = useDownload(assets.map((asset) => asset.id))
   const albums = useQuery(albumsQuery).data?.filter(canAddTo)
-  const { move, edit, reset } = actions
+  const { move, edit, reset, trim, untrim } = actions
 
   const favourite: ActionEntry = {
     key: 'favourite',
@@ -131,6 +135,17 @@ export function useAssetEntries({
     ],
   }
   const labels: ActionEntry = { key: 'labels', label: m.action_labels(), icon: TagsIcon, run: actions.askLabels }
+  const trimmer: ActionEntry | undefined = trim && {
+    key: 'trimmer',
+    label: m.menu_trim(),
+    icon: ScissorsIcon,
+    shortcut: ASSET_KEYS.edit,
+    run: () => trim(),
+  }
+  const trimming: ActionEntry[] = [
+    ...(trimmer ? [trimmer] : []),
+    ...(untrim ? [{ key: 'untrim', label: m.info_edit_reset(), icon: Undo2Icon, run: () => void untrim() }] : []),
+  ]
   const editor: ActionEntry | undefined = edit && {
     key: 'editor',
     label: m.menu_editor(),
@@ -239,7 +254,7 @@ export function useAssetEntries({
       ...(slideshow ? [slideshowEntry(slideshow)] : []),
     ],
     [favourite, album, ...only(!labelsBeside, labels), ...here],
-    [...only(actions.turnable, editing), correct],
+    [...only(actions.turnable, editing), ...trimming, correct],
     look,
     [
       archived,
@@ -273,7 +288,7 @@ export function useAssetEntries({
     entries: {
       favourite,
       album,
-      editor: editor && { ...editor, label: m.action_edit() },
+      editor: editor ? { ...editor, label: m.action_edit() } : trimmer && { ...trimmer, label: m.action_trim() },
       trash: { ...trash, label: m.action_trash() },
     },
     groups,

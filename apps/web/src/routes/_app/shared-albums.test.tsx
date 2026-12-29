@@ -156,6 +156,33 @@ describe('shared albums', () => {
     expect(download.getAttribute('href')).toBe(`/api/albums/${bens.id}/assets/x/original`)
   })
 
+  it('waits for the part of a video that its owner has just trimmed', async () => {
+    const saved: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.getAttribute('href') ?? '')
+    })
+    const original = `/api/albums/${bens.id}/assets/x/original`
+    const answers = [apiError(404, 'not_ready')]
+    const item = sharedItem('x', ben, { canDownload: true })
+    if (item.asset.source !== 'album') throw new Error('not somebody else’s')
+    item.asset.picture.kind = 'video'
+    const calls = albumsApi({
+      [`GET /api/albums/${bens.id}/assets`]: () => json(200, { items: [item], hasMore: false }),
+      [`GET ${original}`]: () => answers.shift() ?? new Response('x', { status: 206 }),
+    })
+    const { user } = renderApp(`/albums/${bens.id}`)
+    await user.pointer({ keys: '[MouseRight]', target: await tile('x') })
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.viewer_download_menu() }))
+    await waitFor(() => expect(saved).toEqual([original]), { timeout: 2_000 })
+
+    await user.keyboard('{Escape}')
+    await user.dblClick(await tile('x'))
+    const link = await within(await screen.findByRole('dialog')).findByRole('link', { name: m.viewer_download() })
+    fireEvent.click(link)
+    await waitFor(() => expect(saved).toEqual([original, original]))
+    expect(calls.filter(({ path }) => path === original)).toHaveLength(3)
+  })
+
   it('offers no key for what a photo seen through the album alone has no entry for', async () => {
     const calls = albumsApi({
       [`GET /api/albums/${bens.id}/assets`]: () =>

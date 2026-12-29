@@ -151,7 +151,7 @@ function GuestVideo({ file }: { file: SentFile }) {
   }
   return (
     <video
-      src={urls.video(file.id, [])}
+      src={urls.video(file.id, [], {})}
       poster={urls.preview(file.id, file.thumbhash)}
       controls
       playsInline

@@ -613,15 +613,33 @@ export const resourcePreviewUrl = (id: string, resourceId: string) =>
 /** `light` starts at once everywhere; without it comes the original, if the browser decodes it. */
 export type VideoQuality = 'light'
 
-const videoOf = (path: string, codecs: readonly string[], quality?: VideoQuality) =>
-  `${path}/video?codecs=${codecs.join(',')}${quality ? `&quality=${quality}` : ''}`
+/**
+ * How much of a video: what shows of it, whose address changes with `version`, the asset's thumbhash; the part made
+ * under the id `trim`; or all of it.
+ */
+export type VideoExtent = { version?: string | null } | { trim: string } | { whole: true }
+
+const videoOf = (path: string, codecs: readonly string[], extent: VideoExtent, quality?: VideoQuality) => {
+  const of =
+    'trim' in extent
+      ? `&trim=${encodeURIComponent(extent.trim)}`
+      : 'whole' in extent
+        ? '&whole=true'
+        : extent.version
+          ? `&v=${encodeURIComponent(extent.version)}`
+          : ''
+  return `${path}/video?codecs=${codecs.join(',')}${of}${quality ? `&quality=${quality}` : ''}`
+}
 
 /**
  * The video an asset plays, or the motion video of a Live Photo, for a browser that decodes `codecs`. Answers 202 while
  * the light version is made, unless the original will do.
  */
-export const videoUrl = (id: string, codecs: readonly string[], quality?: VideoQuality) =>
-  videoOf(assetPath(id), codecs, quality)
+export const videoUrl = (id: string, codecs: readonly string[], extent: VideoExtent, quality?: VideoQuality) =>
+  videoOf(assetPath(id), codecs, extent, quality)
+
+/** The part a trimmed video shows, as a download; `not_ready` while the server makes it. */
+export const trimmedUrl = (id: string) => `${assetPath(id)}/trimmed`
 
 /** Groups are read a page at a time, as each card of the list shows its assets. */
 const DUPLICATES_PAGE_SIZE = 50
@@ -782,7 +800,8 @@ export const unlockLink = (token: string, password: string) =>
 const mediaUrls = (pathOf: (id: string) => string) => ({
   thumbnail: (id: string, version?: string | null) => versioned(`${pathOf(id)}/thumbnail`, version),
   preview: (id: string, version?: string | null) => versioned(`${pathOf(id)}/preview`, version),
-  video: (id: string, codecs: readonly string[], quality?: VideoQuality) => videoOf(pathOf(id), codecs, quality),
+  video: (id: string, codecs: readonly string[], extent: VideoExtent, quality?: VideoQuality) =>
+    videoOf(pathOf(id), codecs, extent, quality),
 })
 
 /** Where the images and videos come from that the user sees through an album alone. */
@@ -995,6 +1014,13 @@ export const editHistoryQuery = (assetId: string) =>
   queryOptions({
     queryKey: ['assets', assetId, 'edits'],
     queryFn: ({ signal }) => request('get', '/api/assets/{id}/edits', { params: { id: assetId }, signal }),
+  })
+
+/** Every trim a video ever had. Under the asset, so what trims it refreshes it. */
+export const trimHistoryQuery = (assetId: string) =>
+  queryOptions({
+    queryKey: ['assets', assetId, 'trims'],
+    queryFn: ({ signal }) => request('get', '/api/assets/{id}/trims', { params: { id: assetId }, signal }),
   })
 
 /** The most presets the server fits at once. */

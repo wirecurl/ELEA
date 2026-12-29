@@ -1,4 +1,11 @@
-import { albumMediaUrls, previewUrl, thumbnailUrl, type VideoQuality, videoUrl } from '@/lib/api/endpoints'
+import {
+  albumMediaUrls,
+  previewUrl,
+  thumbnailUrl,
+  type VideoExtent,
+  type VideoQuality,
+  videoUrl,
+} from '@/lib/api/endpoints'
 import type { Album, AlbumItem, AssetSummary, PublicAsset } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -54,6 +61,7 @@ export function itemMediaUrls(album: string, items: readonly AlbumItem[]) {
   return {
     thumbnail: (id: string, version?: string | null) => of(id).thumbnail(id, version),
     preview: (id: string, version?: string | null) => of(id).preview(id, version),
-    video: (id: string, codecs: readonly string[], quality?: VideoQuality) => of(id).video(id, codecs, quality),
+    video: (id: string, codecs: readonly string[], extent: VideoExtent, quality?: VideoQuality) =>
+      of(id).video(id, codecs, extent, quality),
   }
 }

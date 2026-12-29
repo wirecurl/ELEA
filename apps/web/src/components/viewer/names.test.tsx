@@ -5,7 +5,7 @@ import type { Asset, AssetEdit, AssetFace } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, applied, commandOf, commandsIn, empty, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, renderApp, serverApi, shellApi } from '@/test/app'
 import { withResizeObserver, withWindowLayout } from '@/test/layout'
 import { cutAway, face, faceId, person } from '@/test/people'
 import { bucket, detail, entry, personal } from '@/test/timeline'
@@ -40,6 +40,7 @@ async function open(faces: AssetFace[], extra: Partial<Asset> = {}, answer = app
   let shown = detail(photo, { faces, ...extra })
   const calls = mockApi({
     ...shellApi(),
+    ...serverApi,
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),

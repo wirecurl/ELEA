@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatList, formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { chooseLibrary, libraryFilter, me, renderApp, shellApi } from '@/test/app'
+import { chooseLibrary, libraryFilter, me, renderApp, serverApi, shellApi } from '@/test/app'
 import { withResizeObserver } from '@/test/layout'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
@@ -419,6 +419,8 @@ describe('timeline', () => {
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal]),
       ...shellApi(),
+      ...serverApi,
+      'GET /api/assets/d': () => json(200, detail(may[0] ?? entry('d', '2024-05'))),
       'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, [bucket('2024-05', 2)]),
       'GET /api/timeline?scope=all&view=archive&month=2024-05&offset=0&limit=2000': () =>
         json(200, restored ? may.slice(1) : may),

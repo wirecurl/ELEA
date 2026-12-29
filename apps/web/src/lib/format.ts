@@ -82,6 +82,19 @@ export function formatDuration(milliseconds: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
 }
 
+/** The same to the tenth of a second, such as "0:05.3". */
+export function formatTenths(milliseconds: number): string {
+  const tenths = Math.round(milliseconds / 100)
+  const tenth = new Intl.NumberFormat(getLocale(), { minimumFractionDigits: 1 }).format((tenths % 10) / 10)
+  return `${formatDuration(Math.floor(tenths / 10) * 1000)}${tenth.slice(1)}`
+}
+
+/** A short time such as "0.4 s". */
+export const formatSeconds = (milliseconds: number): string =>
+  new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'second', maximumFractionDigits: 1 }).format(
+    milliseconds / 1000,
+  )
+
 const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const
 
 /** A file size in decimal units, such as "3.2 MB". */

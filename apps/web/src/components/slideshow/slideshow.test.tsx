@@ -7,7 +7,7 @@ import { PART_SIZE } from '@/lib/timeline/parts'
 import { m } from '@/paraglide/messages'
 import { albumOf, ownItem, sharedItem } from '@/test/albums'
 import { apiError, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, renderApp, serverApi, shellApi } from '@/test/app'
 import { person } from '@/test/people'
 import { ben, bucket, detail, entry, personal, summary, withLayoutWidth } from '@/test/timeline'
 
@@ -41,6 +41,7 @@ const may = [entry('d', '2024-05', 20), entry('e', '2024-05', 10)]
 const timelineApi = (months: Record<string, typeof june> = { '2024-06': june, '2024-05': may }, more: Handlers = {}) =>
   mockApi({
     ...shellApi(),
+    ...serverApi,
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/timeline/buckets': () =>

@@ -45,7 +45,11 @@ export function SlideLayer({
   const shown = role === 'shown'
   const isVideo = slide.kind === 'video'
   const moves = isVideo || (slide.livePhoto && !prefersReducedMotion())
-  const { src, fail } = useVideo(moves && (shown || prepares) ? videoSources(urls, slide.id) : undefined)
+  const { src, fail } = useVideo(
+    moves && (shown || prepares)
+      ? videoSources(urls, slide.id, isVideo ? { version: slide.thumbhash } : {})
+      : undefined,
+  )
   const video = useRef<HTMLVideoElement>(null)
   const [over, setOver] = useState(false)
   const [timeUp, setTimeUp] = useState(false)

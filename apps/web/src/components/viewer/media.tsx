@@ -5,12 +5,14 @@ import { useMediaUrls, videoSources } from '@/components/media-urls'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { errorMessage } from '@/lib/api/errors'
-import type { AssetKind } from '@/lib/api/schema.gen'
+import type { AssetKind, AssetTrim } from '@/lib/api/schema.gen'
+import { playedOf } from '@/lib/trim'
 import { hasOriginal, useLongWait, useVideo } from '@/lib/video'
 import { m } from '@/paraglide/messages'
 
 import { GLASS } from './toolbar-button'
 import type { LivePhoto } from './use-live-photo'
+import { usePart } from './use-part'
 import type { Quality } from './use-player'
 
 /**
@@ -20,6 +22,7 @@ import type { Quality } from './use-player'
 export function Media({
   assetId,
   version,
+  trim,
   kind,
   live,
   player,
@@ -29,6 +32,8 @@ export function Media({
   assetId: string
   /** The asset's thumbhash. */
   version?: string | null
+  /** How the video is trimmed, for somebody who may see all of it. */
+  trim?: AssetTrim | null
   kind: AssetKind | undefined
   live?: LivePhoto
   /** Gets the video once it can play. */
@@ -38,7 +43,9 @@ export function Media({
   still: ReactNode
 }) {
   if (kind === 'video')
-    return <VideoStage assetId={assetId} version={version} player={player} quality={quality} still={still} />
+    return (
+      <VideoStage assetId={assetId} version={version} trim={trim} player={player} quality={quality} still={still} />
+    )
   if (live) return <LiveStage live={live} still={still} />
   return still
 }
@@ -58,33 +65,41 @@ function isMetered(): boolean {
 function VideoStage({
   assetId,
   version,
+  trim,
   player,
   quality,
   still,
 }: {
   assetId: string
   version: string | null | undefined
+  trim: AssetTrim | null | undefined
   player: Ref<HTMLVideoElement> | undefined
   quality: Quality | undefined
   still: ReactNode
 }) {
   const urls = useMediaUrls()
-  const sources = videoSources(urls, assetId)
+  const { extent, offsetMs, part } = playedOf(trim, version)
+  const sources = videoSources(urls, assetId, extent)
   const { state, src, fail, retry } = useVideo(sources)
   const original = quality?.original ?? false
   const resume = quality?.resume
   // A version that takes over plays on if the other one did.
   const [playing, setPlaying] = useState(false)
   const [begun, setBegun] = useState<string>()
-  const looking = useRef<AbortController>(undefined)
-  useEffect(() => () => looking.current?.abort(), [])
+  const kept = usePart(part, true)
+  // Where in the whole video it was, for when another trim shows.
+  const place = useRef<{ light: string; seconds: number }>(undefined)
+  const looking = useRef<{ light: string; controller: AbortController }>(undefined)
+  useEffect(() => () => looking.current?.controller.abort(), [])
 
   const url = original ? sources.best : src
   const at = url && resume ? `${url}#t=${resume.at}` : url
   const lookForOriginal = () => {
-    if (!quality || state.status !== 'playable' || state.from !== 'light' || original || looking.current) return
+    if (!quality || state.status !== 'playable' || state.from !== 'light' || original) return
+    if (looking.current?.light === sources.light) return
+    looking.current?.controller.abort()
     const controller = new AbortController()
-    looking.current = controller
+    looking.current = { light: sources.light, controller }
     void hasOriginal(sources.best, controller.signal).then((has) => {
       if (has && !controller.signal.aborted) quality.offerOriginal()
     })
@@ -108,7 +123,24 @@ function VideoStage({
           onLoadStart={(event) => {
             if (playing) event.currentTarget.play().catch(() => undefined)
           }}
-          onPlay={() => setPlaying(true)}
+          onLoadedMetadata={({ currentTarget: video }) => {
+            const before = place.current
+            if (before && before.light !== sources.light)
+              video.currentTime = Math.max(0, before.seconds - offsetMs / 1000, (part?.startMs ?? 0) / 1000)
+            else if (part && !resume) video.currentTime = part.startMs / 1000
+          }}
+          onTimeUpdate={(event) => {
+            kept.onTimeUpdate(event)
+            const video = event.currentTarget
+            // It is put back to the beginning when it gets another address.
+            if (video.readyState === 0) return
+            place.current = { light: sources.light, seconds: video.currentTime + offsetMs / 1000 }
+          }}
+          onSeeking={kept.onSeeking}
+          onPlay={(event) => {
+            kept.onPlay(event)
+            setPlaying(true)
+          }}
           onPause={() => setPlaying(false)}
           onLoadedData={() => setBegun(at)}
           // Only now, so that nothing shares the line with the beginning.

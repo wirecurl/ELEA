@@ -1,4 +1,4 @@
-import type { AssetEdit, AssetKind, PhotoContent, TimelineStack } from '@/lib/api/schema.gen'
+import type { AssetEdit, AssetKind, AssetTrim, PhotoContent, TimelineStack } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
 import type { Placed } from '@/lib/permissions'
 
@@ -9,6 +9,8 @@ export interface ActionAsset extends Placed, Dated {
   archived: boolean
   /** Missing where a list does not say whether it is edited. */
   edit?: AssetEdit | null
+  /** The same for a trimmed video. */
+  trim?: AssetTrim | null
   /** The stack a grid shows it for. */
   stack?: TimelineStack | null
 }

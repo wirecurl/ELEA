@@ -55,6 +55,7 @@ const actionAsset = (asset: Asset) => ({
   archived: asset.archived,
   capture: asset.capture,
   edit: asset.edit ?? null,
+  trim: asset.trim ?? null,
 })
 
 /** Large enough for a finger on phones, where the bar is at the foot. */
@@ -134,7 +135,7 @@ export function ViewerFrame({
   const text = useTextTools(asset.data, { still: still && !drawn, compared: original.shown, find })
 
   const display = useDisplaySwitch(asset.data)
-  const { ref: video, player, quality } = usePlayer(assetId)
+  const { ref: video, player, quality } = usePlayer(asset.data?.trim?.renderingId ?? assetId)
 
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
   const placed = useRef({ previous, next })
@@ -165,6 +166,7 @@ export function ViewerFrame({
   }
   const { actions, entries, groups, keys, dialogs } = useAssetEntries({
     assets: asset.data ? [actionAsset(asset.data)] : [],
+    onTrim: player?.pause,
     onDone: (change) => leaveAfter.includes(change) && leave(change),
     here,
     people: faces.people,
@@ -329,8 +331,8 @@ export function ViewerFrame({
       panel={
         <InfoPanel
           asset={asset.data}
-          onEdit={() => actions.edit?.()}
-          onHistory={() => actions.edit?.(true)}
+          onEdit={() => (actions.edit ?? actions.trim)?.()}
+          onHistory={() => (actions.edit ?? actions.trim)?.(true)}
           onCorrectTime={actions.askCaptureTime}
           onCorrectLocation={actions.askLocation}
           onPlaceFace={faces.begin}
@@ -367,6 +369,7 @@ export function ViewerFrame({
           key={assetId}
           assetId={assetId}
           version={version}
+          trim={asset.data?.trim}
           kind={asset.data?.kind ?? listed?.kind}
           live={live}
           player={video}

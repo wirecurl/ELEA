@@ -55,6 +55,7 @@ import { useAlbumUndo } from '@/lib/commands/use-album-undo'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { type ActionEntry, type EntryGroups, runShortcut } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
+import { savingOf } from '@/lib/made-download'
 import { m } from '@/paraglide/messages'
 
 /** An album's photos and videos, which stay in place under the viewer. */
@@ -282,7 +283,7 @@ function AlbumGrid({
                     key: 'download',
                     label: m.viewer_download_menu(),
                     icon: DownloadIcon,
-                    href: albumOriginalUrl(album.id, target.id),
+                    ...savingOf(pictureOf(only).kind, albumOriginalUrl(album.id, target.id)),
                   },
                 ]
               : []

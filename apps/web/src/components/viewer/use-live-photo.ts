@@ -37,7 +37,7 @@ export function useLivePhoto(assetId: string, enabled: boolean): LivePhoto | und
     setMoving(false)
   }
   const video = useRef<HTMLVideoElement>(null)
-  const sources = videoSources(useMediaUrls(), assetId)
+  const sources = videoSources(useMediaUrls(), assetId, {})
   const { state, src, fail, retry } = useVideo(enabled && shown.wanted ? sources : undefined)
   const { motion } = shown
 

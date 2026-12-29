@@ -17,6 +17,8 @@ import {
   formatOffset,
   formatPlace,
   formatPlaceArea,
+  formatSeconds,
+  formatTenths,
   formatWallClock,
 } from './format'
 
@@ -148,5 +150,16 @@ describe('media formats', () => {
     overwriteGetLocale(() => 'de')
     expect(range('2024-02-28', '2024-02-28')).toBe('28. Februar 2024')
     expect(range('2024-02-28', '2024-02-29')).toBe('28.–29. Februar 2024')
+  })
+
+  it('writes times in a video to the tenth of a second', () => {
+    overwriteGetLocale(() => 'en')
+    expect(formatTenths(0)).toBe('0:00.0')
+    expect(formatTenths(5_260)).toBe('0:05.3')
+    expect(formatTenths(59_960)).toBe('1:00.0')
+    expect(formatTenths(3_723_900)).toBe('1:02:03.9')
+    expect(formatSeconds(420)).toBe('0.4 sec')
+    overwriteGetLocale(() => 'de')
+    expect(formatTenths(5_260)).toBe('0:05,3')
   })
 })

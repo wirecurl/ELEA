@@ -16,6 +16,7 @@ import { hiddenOriginalUrl } from '@/lib/api/endpoints'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { type ActionEntry, runShortcut } from '@/lib/entries'
 import { formatWallClock } from '@/lib/format'
+import { savingClick, savingOf } from '@/lib/made-download'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
@@ -42,6 +43,7 @@ export function HiddenViewer({
   const live = useLivePhoto(asset.id, asset.livePhoto)
   const { ref: video, player, quality } = usePlayer(asset.id)
   const isVideo = asset.kind === 'video'
+  const original = hiddenOriginalUrl(asset.id)
   const kind = isVideo ? m.tile_video() : m.tile_photo()
   const taken = asset.capture ? formatWallClock(asset.capture.local) : undefined
   const about = [taken, state].filter((text) => text !== undefined)
@@ -69,7 +71,7 @@ export function HiddenViewer({
             key: 'download',
             label: m.viewer_download(),
             icon: DownloadIcon,
-            href: hiddenOriginalUrl(asset.id),
+            ...savingOf(asset.kind, original),
           },
         ],
       ]}
@@ -94,7 +96,7 @@ export function HiddenViewer({
           <IconLink
             size="icon-lg"
             label={m.viewer_download()}
-            render={<a href={hiddenOriginalUrl(asset.id)} download />}
+            render={<a href={original} download onClick={savingClick(asset.kind, original)} />}
             className={cn(TOOLBAR_BUTTON, 'max-sm:size-11')}
           >
             <DownloadIcon />

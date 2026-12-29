@@ -5,7 +5,7 @@ import { errorMessage } from '@/lib/api/errors'
 import { ApiError } from '@/lib/api/client'
 import { m } from '@/paraglide/messages'
 import { apiError, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, renderApp, serverApi, shellApi } from '@/test/app'
 import { withResizeObserver, withWindowLayout } from '@/test/layout'
 import { bucket, detail, entry, personal, withLayoutWidth } from '@/test/timeline'
 
@@ -48,6 +48,7 @@ function mediaApi(overrides: Record<string, () => Response>) {
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
+    ...serverApi,
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3)]),
     'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [clip, live, still]),
     'GET /api/assets/v': () => json(200, detail(clip, { resources: [resource('v-r')] })),

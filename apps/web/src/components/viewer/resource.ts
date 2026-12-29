@@ -1,8 +1,9 @@
 import { DownloadIcon } from 'lucide-react'
 
-import { originalUrl, resourcePreviewUrl, uneditedPreviewUrl, uneditedUrl } from '@/lib/api/endpoints'
+import { originalUrl, resourcePreviewUrl, trimmedUrl, uneditedPreviewUrl, uneditedUrl } from '@/lib/api/endpoints'
 import type { Asset, AssetResource, ResourceRole } from '@/lib/api/schema.gen'
 import type { MenuEntry } from '@/lib/entries'
+import { saveOnceMade } from '@/lib/made-download'
 import type { PhotoFile } from '@/lib/readable'
 import { DECODED } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
@@ -122,8 +123,8 @@ export function originalPicture(asset: Asset, edited: boolean): OriginalPicture 
 }
 
 /**
- * The download of an asset: its file, or when there are several or an edit, a choice that says which is the edited
- * picture and which are originals.
+ * The download of an asset: its file, or when there are several, an edit or a trim, a choice that says which is as shown
+ * and which are originals.
  */
 export function downloadOf(asset: Asset): MenuEntry {
   const edited = asset.edit?.rendering
@@ -133,24 +134,22 @@ export function downloadOf(asset: Asset): MenuEntry {
     icon: DownloadIcon,
     href: originalUrl(asset.id, resource.id),
   }))
+  const shown: MenuEntry | undefined = edited
+    ? { key: 'edited', label: m.viewer_download_edited(), icon: DownloadIcon, href: originalUrl(asset.id, edited.id) }
+    : asset.trim
+      ? {
+          key: 'trimmed',
+          label: m.viewer_download_trimmed(),
+          icon: DownloadIcon,
+          run: () => void saveOnceMade(trimmedUrl(asset.id)),
+        }
+      : undefined
   const [only] = files
-  if (only && files.length === 1 && !edited) return { ...only, key: 'download', label: m.viewer_download() }
+  if (only && files.length === 1 && !shown) return { ...only, key: 'download', label: m.viewer_download() }
   return {
     key: 'download',
     label: m.viewer_download_menu(),
     icon: DownloadIcon,
-    groups: edited
-      ? [
-          [
-            {
-              key: 'edited',
-              label: m.viewer_download_edited(),
-              icon: DownloadIcon,
-              href: originalUrl(asset.id, edited.id),
-            },
-          ],
-          { title: m.viewer_download_originals(), entries: files },
-        ]
-      : [files],
+    groups: shown ? [[shown], { title: m.viewer_download_originals(), entries: files }] : [files],
   }
 }

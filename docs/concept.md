@@ -683,6 +683,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **Files:** a ZIP holds the part as `NAME-trimmed.mp4`. An export holds the original, the part as `NAME.trimmed.mp4`
   and the trim with its history in the sidecar.
 - Live Photos and motion photos are photos: a trim is refused with `not_a_video`.
+- **The web app** trims from the viewer and the context menu (E): two handles over pictures of the video, the arrow
+  keys for tenths of a second, I and O for a start and an end where it plays, and the history of all trims.
 
 ### Perspective
 
