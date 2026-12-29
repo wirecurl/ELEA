@@ -1953,6 +1953,11 @@ Choices made when building stage 1, with the reason for each.
     10 minutes after the last request. A user has at most 4. None outlasts the server.
   - **Who sees them:** whoever ordered them. That they see each photo is checked when it is ordered, before it is copied
     and when it is fetched.
+  - **On the web** the dialog says what applies to the photos and videos chosen. The browser remembers the size and the
+    text, but never that the place was kept. The order goes on after the dialog closes: a message on every page shows how
+    far it is and cancels it, and the browser asks before the page is left. The page asks at least every 5 seconds, which
+    a tab in the background stretches to a minute. One copy is saved as a file, several as a ZIP, and what is made stays
+    on the server until it runs out, so that it can be saved again.
 - **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
