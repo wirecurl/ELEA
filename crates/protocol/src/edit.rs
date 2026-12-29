@@ -1140,6 +1140,8 @@ mod tests {
             json!({ "quarterTurns": 2 }),
             json!({ "adjustments": { "contrast": 1.0 } }),
             json!({ "adjustments": { "curves": { "red": [{ "x": 0, "y": 1 }, { "x": 255, "y": 255 }] } } }),
+            json!({ "adjustments": { "curves": { "master": [{ "x": 30, "y": 30 }, { "x": 255, "y": 255 }] } } }),
+            json!({ "adjustments": { "curves": { "blue": [{ "x": 0, "y": 0 }, { "x": 200, "y": 200 }] } } }),
             json!({ "masks": [circle] }),
             json!({ "perspective": { "vertical": 1.0 } }),
         ] {

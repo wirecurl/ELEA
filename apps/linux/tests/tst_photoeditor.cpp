@@ -578,6 +578,13 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_Delete);
         QCOMPARE(points(CurveChannel::Green).size(), 2);
         QVERIFY(!part("removePoint")->isEnabled());
+
+        // Level before its first point, the diagonal does something.
+        QVERIFY(!editor()->isCurved());
+        for (const Qt::Key key : { Qt::Key_Right, Qt::Key_Up })
+            QTest::keyClick(m_window.get(), key, Qt::ShiftModifier);
+        QCOMPARE(points(CurveChannel::Green)[0], QPointF(10, 10));
+        QVERIFY(editor()->isCurved());
     }
 
     void lightAndColourAreTakenToAnotherPhoto()

@@ -323,6 +323,9 @@ impl Default for Grain {
 }
 
 impl CurvePoint {
+    /// The curve that does nothing. A curve is level outside its points, so between two others the diagonal does.
+    pub const STRAIGHT: [Self; 2] = [Self::new(0.0, 0.0), Self::new(CURVE_END, CURVE_END)];
+
     #[must_use]
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
@@ -415,8 +418,7 @@ impl Adjustments {
     pub fn tidied(mut self) -> Self {
         for curve in self.curves.all_mut() {
             // Points between the ends change nothing either, but somebody put them there to drag them next.
-            #[expect(clippy::float_cmp, reason = "a point is on the line or not")]
-            if curve.len() == 2 && curve.iter().all(|point| point.x == point.y) {
+            if *curve == CurvePoint::STRAIGHT {
                 curve.clear();
             }
         }

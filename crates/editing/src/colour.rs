@@ -193,7 +193,7 @@ impl Channel {
             Self::Green => &curves.green,
             Self::Blue => &curves.blue,
         };
-        if points.len() < 2 { straight() } else { points.clone() }
+        if points.len() < 2 { CurvePoint::STRAIGHT.to_vec() } else { points.clone() }
     }
 
     fn set(self, adjustments: &mut Adjustments, points: Vec<CurvePoint>) {
@@ -205,12 +205,8 @@ impl Channel {
             Self::Blue => &mut curves.blue,
         };
         // More points on the line do nothing either, but somebody put them there to drag them next.
-        *curve = if points == straight() { Vec::new() } else { points };
+        *curve = if points == CurvePoint::STRAIGHT { Vec::new() } else { points };
     }
-}
-
-fn straight() -> Vec<CurvePoint> {
-    vec![CurvePoint::new(0.0, 0.0), CurvePoint::new(CURVE_END, CURVE_END)]
 }
 
 /// The points with the one at `index` moved, between its neighbours.
@@ -663,7 +659,7 @@ mod tests {
     #[test]
     fn points_of_a_curve_stay_apart_and_in_order() {
         let line = Channel::Red.points(&Adjustments::default());
-        assert_eq!(line, straight());
+        assert_eq!(line, CurvePoint::STRAIGHT);
         let (points, index) = with_point(line.clone(), 100.0, None).expect("room");
         assert_eq!((points[1], index), (CurvePoint::new(100.0, 100.0), 1));
         assert_eq!(with_point(points.clone(), 103.0, None), None, "too close");
@@ -682,6 +678,12 @@ mod tests {
         assert_eq!(full.len(), MAX_CURVE_POINTS);
         let set = Colour::default().with_curve(Channel::Red, full);
         assert!(set.adjustments.is_valid());
-        assert_eq!(set.with_curve(Channel::Red, line).adjustments, Adjustments::default());
+        assert_eq!(set.with_curve(Channel::Red, line.clone()).adjustments, Adjustments::default());
+
+        for (index, to) in [(0, 30.0), (1, 200.0)] {
+            let shorter = moved(line.clone(), index, to, to);
+            let set = Colour::default().with_curve(Channel::All, shorter.clone());
+            assert_eq!(set.adjustments.curves.master, shorter, "level outside its points");
+        }
     }
 }

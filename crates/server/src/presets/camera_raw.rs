@@ -449,7 +449,7 @@ impl Settings {
         if points.len() < 2 || points.windows(2).any(|pair| pair[1].x - pair[0].x < 1.0) {
             return Err(damaged());
         }
-        if points == [CurvePoint::new(0.0, 0.0), CurvePoint::new(CURVE_END, CURVE_END)] {
+        if points == CurvePoint::STRAIGHT {
             return Ok(Vec::new());
         }
         match Spline::through(&points) {

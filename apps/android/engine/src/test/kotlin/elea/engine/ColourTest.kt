@@ -128,6 +128,11 @@ class ColourTest {
         assertEquals(bent, split.withoutPoint(Channel.ALL, 2))
         for (end in listOf(0, 2)) assertEquals(bent, bent.withoutPoint(Channel.ALL, end))
         assertEquals(Colour.PLAIN, bent.withoutPoint(Channel.ALL, 1))
+
+        val shorter = Colour.PLAIN.withPointMoved(Channel.ALL, 0, CurvePoint(30.0, 30.0))
+        assertTrue("level before its first point", shorter.has(Section.CURVES))
+        assertEquals(CurvePoint(30.0, 30.0), shorter.curve(Channel.ALL).first())
+        assertEquals(Colour.PLAIN, shorter.withPointMoved(Channel.ALL, 0, CurvePoint(0.0, 0.0)))
     }
 
     @Test

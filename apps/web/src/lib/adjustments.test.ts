@@ -38,6 +38,22 @@ describe('settings', () => {
     expect(isNeutral(undefined)).toBe(true)
     const dragged = { curves: { red: [straight[0], { x: 100, y: 100 }, straight[1]] } }
     expect(tidy(dragged)).toEqual(dragged)
+    // Level outside its points, so it does something.
+    for (const [from, to] of [
+      [30, 255],
+      [0, 200],
+    ]) {
+      const shorter = {
+        curves: {
+          master: [
+            { x: from, y: from },
+            { x: to, y: to },
+          ],
+        },
+      }
+      expect(tidy(shorter)).toEqual(shorter)
+      expect(sameAdjustments(shorter, undefined)).toBe(false)
+    }
     expect(tidy({ ...neutral, grading: { shadows: { hue: 40 }, blending: 0 } })).toEqual({
       grading: { shadows: { hue: 40 }, blending: 0 },
     })

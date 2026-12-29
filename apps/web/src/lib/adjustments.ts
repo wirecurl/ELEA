@@ -51,13 +51,16 @@ export const CURVES = ['master', 'red', 'green', 'blue'] as const
 export type CurveName = (typeof CURVES)[number]
 export const MAX_CURVE_POINTS = 32
 
+/** The curve that does nothing. A curve is level outside its points, so between two others the diagonal does. */
 export const STRAIGHT: readonly CurvePoint[] = [
   { x: 0, y: 0 },
   { x: CURVE_END, y: CURVE_END },
 ]
 
 /** More points on the straight line do nothing either, but somebody put them there to drag them next. */
-const isStraight = (points: readonly CurvePoint[]) => points.length === 2 && points.every(({ x, y }) => x === y)
+const isStraight = (points: readonly CurvePoint[]) =>
+  points.length === STRAIGHT.length &&
+  points.every(({ x, y }, index) => x === STRAIGHT[index].x && y === STRAIGHT[index].y)
 
 /** An object without its fields that are missing, or nothing when none is left. */
 export function withoutGaps<T extends object>(fields: T): T | undefined {
