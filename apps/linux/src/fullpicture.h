@@ -3,6 +3,7 @@
 #include "photolibrary.h"
 
 #include <QImage>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QSizeF>
@@ -34,6 +35,8 @@ class FullPicture : public QObject
     Q_PROPERTY(int most READ most WRITE setMost NOTIFY wantedChanged)
     // Whether it is in Display P3 instead of sRGB, to be drawn from.
     Q_PROPERTY(bool wide READ isWide WRITE setWide NOTIFY wantedChanged)
+    // Whether it is made in smaller sizes too, to be shown in any.
+    Q_PROPERTY(bool scalable READ isScalable WRITE setScalable NOTIFY wantedChanged)
     Q_PROPERTY(Status status READ status NOTIFY changed)
     // Of what came.
     Q_PROPERTY(QSize pixels READ pixels NOTIFY changed)
@@ -60,10 +63,14 @@ public:
     void setMost(int most);
     bool isWide() const;
     void setWide(bool wide);
+    bool isScalable() const;
+    void setScalable(bool scalable);
     Status status() const;
     QSize pixels() const;
     // RGBX, as the photo is displayed; null unless it is ready.
     QImage image() const;
+    // It and, if it is scalable, smaller ones, each half as large as the one before.
+    QList<QImage> levels() const;
 
     // Shows a picture as if it had come.
     void setImage(const QImage &image);
@@ -72,6 +79,8 @@ public:
     static std::optional<std::chrono::milliseconds> waitAfter(int tries);
     // The picture in a file with at most so many pixels in one of the two spaces, which it names, or null.
     static QImage decoded(const QByteArray &file, int most, bool wide = false);
+    // A picture and its halves, down to one that a small tile shows.
+    static QList<QImage> halved(const QImage &image);
 
 signals:
     void wantedChanged();
@@ -80,8 +89,8 @@ signals:
 private:
     void restart();
     void load();
-    void take(elea::bridge::FullSizeState state, elea::bridge::ErrorKind error, const QImage &image);
-    void setStatus(Status status, const QImage &image = {});
+    void take(elea::bridge::FullSizeState state, elea::bridge::ErrorKind error, const QList<QImage> &levels);
+    void setStatus(Status status, const QList<QImage> &levels = {});
 
     QPointer<PhotoLibrary> m_library;
     qint64 m_key = -1;
@@ -90,8 +99,10 @@ private:
     QSizeF m_shape;
     int m_most = 0;
     bool m_wide = false;
+    bool m_scalable = false;
     Status m_status = Status::None;
-    QImage m_image;
+    // The largest first; empty unless it is ready.
+    QList<QImage> m_levels;
     // What several properties changed is asked for once; later, when the server is to be asked again.
     QTimer m_ask;
     int m_tries = 0;

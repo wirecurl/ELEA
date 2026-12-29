@@ -20,6 +20,8 @@ constexpr auto kLongestWait = 10000ms;
 constexpr int kTries = 14;
 // How far the shape of a picture may be off, for the whole pixels it has.
 constexpr qreal kOff = 0.01;
+// How long the smallest one of a scalable picture is at most.
+constexpr int kSmallest = 256;
 
 struct Loaded
 {
@@ -166,6 +168,17 @@ void FullPicture::setWide(bool wide)
         emit wantedChanged();
 }
 
+bool FullPicture::isScalable() const
+{
+    return m_scalable;
+}
+
+void FullPicture::setScalable(bool scalable)
+{
+    if (std::exchange(m_scalable, scalable) != scalable)
+        emit wantedChanged();
+}
+
 FullPicture::Status FullPicture::status() const
 {
     return m_status;
@@ -173,12 +186,17 @@ FullPicture::Status FullPicture::status() const
 
 QSize FullPicture::pixels() const
 {
-    return m_image.size();
+    return image().size();
 }
 
 QImage FullPicture::image() const
 {
-    return m_image;
+    return m_levels.value(0);
+}
+
+QList<QImage> FullPicture::levels() const
+{
+    return m_levels;
 }
 
 void FullPicture::setImage(const QImage &image)
@@ -186,7 +204,8 @@ void FullPicture::setImage(const QImage &image)
     m_ask.stop();
     if (m_wanted)
         *m_wanted = false;
-    setStatus(Status::Ready, image.convertToFormat(QImage::Format_RGBX8888));
+    const QImage shown = image.convertToFormat(QImage::Format_RGBX8888);
+    setStatus(Status::Ready, m_scalable ? halved(shown) : QList<QImage>{shown});
 }
 
 std::optional<std::chrono::milliseconds> FullPicture::waitAfter(int tries)
@@ -218,6 +237,17 @@ QImage FullPicture::decoded(const QByteArray &file, int most, bool wide)
     return image;
 }
 
+QList<QImage> FullPicture::halved(const QImage &image)
+{
+    QList<QImage> levels{image};
+    while (std::max(levels.last().width(), levels.last().height()) > kSmallest) {
+        const QSize size = levels.last().size();
+        levels.append(levels.last().scaled((size.width() + 1) / 2, (size.height() + 1) / 2, Qt::IgnoreAspectRatio,
+                                           Qt::SmoothTransformation));
+    }
+    return levels;
+}
+
 void FullPicture::restart()
 {
     if (m_wanted)
@@ -239,7 +269,8 @@ void FullPicture::load()
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
     library->pictureWorker().start([bridge, library, self = QPointer<FullPicture>(this), wanted = m_wanted, key = m_key,
-                                    unedited = m_unedited, shape = m_shape, most = m_most, wide = m_wide] {
+                                    unedited = m_unedited, shape = m_shape, most = m_most, wide = m_wide,
+                                    scalable = m_scalable] {
         if (!*wanted)
             return;
         const rust::Vec<rust::String> &types = readTypes();
@@ -248,22 +279,25 @@ void FullPicture::load()
         if (*wanted && result.image.isNull() && result.state == elea::bridge::FullSizeState::Failed
             && result.error == elea::bridge::ErrorKind::None)
             result = loaded(*bridge, key, unedited, {}, shape, most, wide, *wanted);
+        QList<QImage> levels;
+        if (*wanted && !result.image.isNull())
+            levels = scalable ? halved(result.image) : QList<QImage>{result.image};
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
-            library, [self, wanted, result] {
+            library, [self, wanted, levels, state = result.state, error = result.error] {
                 if (self && *wanted)
-                    self->take(result.state, result.error, result.image);
+                    self->take(state, error, levels);
             },
             Qt::QueuedConnection);
     });
 }
 
-void FullPicture::take(elea::bridge::FullSizeState state, elea::bridge::ErrorKind error, const QImage &image)
+void FullPicture::take(elea::bridge::FullSizeState state, elea::bridge::ErrorKind error, const QList<QImage> &levels)
 {
     using State = elea::bridge::FullSizeState;
     switch (state) {
     case State::Ready:
-        setStatus(Status::Ready, image);
+        setStatus(Status::Ready, levels);
         return;
     case State::NotDrawn:
         setStatus(Status::Unmade);
@@ -280,11 +314,11 @@ void FullPicture::take(elea::bridge::FullSizeState state, elea::bridge::ErrorKin
     setStatus(error == elea::bridge::ErrorKind::Offline ? Status::Offline : Status::Failed);
 }
 
-void FullPicture::setStatus(Status status, const QImage &image)
+void FullPicture::setStatus(Status status, const QList<QImage> &levels)
 {
-    if (m_status == status && image.isNull() && m_image.isNull())
+    if (m_status == status && levels.isEmpty() && m_levels.isEmpty())
         return;
     m_status = status;
-    m_image = image;
+    m_levels = levels;
     emit changed();
 }

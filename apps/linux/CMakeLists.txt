@@ -103,6 +103,7 @@ qt_add_qml_module(eleaui
         src/thumbnailloader.cpp src/thumbnailloader.h
         src/stylepicture.cpp src/stylepicture.h
         src/tilemarks.cpp src/tilemarks.h
+        src/tileuploads.cpp src/tileuploads.h
         src/timelineitem.cpp src/timelineitem.h
         src/typeface.cpp src/typeface.h
     QML_FILES

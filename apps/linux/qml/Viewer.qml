@@ -467,8 +467,9 @@ Item {
         key: root.magnified ? Number(root.key) : -1
         version: root.sourceOf("full")
         shape: Qt.size(root.shape, 1)
-        // About 200 megabytes, once here and once on the graphics card.
+        // About 200 megabytes, and a third of that for its smaller sizes.
         most: 50000000
+        scalable: true
         onChanged: {
             if (status === FullPicture.Status.Offline || status === FullPicture.Status.Failed)
                 missing.restart()

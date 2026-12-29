@@ -90,6 +90,29 @@ private slots:
         QVERIFY2(turned.red() < 195 && turned.green() > 101, qPrintable(turned.name()));
     }
 
+    void aScalablePictureComesInSmallerSizesToo()
+    {
+        const auto sizes = [](const QList<QImage> &levels) {
+            QList<QSize> sizes;
+            for (const QImage &level : levels)
+                sizes.append(level.size());
+            return sizes;
+        };
+        FullPicture picture;
+        picture.setImage(halves(1201, 5));
+        QCOMPARE(sizes(picture.levels()), QList<QSize>({{1201, 5}}));
+        picture.setScalable(true);
+        QVERIFY(picture.levels().isEmpty());
+        picture.setImage(halves(1201, 5));
+        QCOMPARE(sizes(picture.levels()), QList<QSize>({{1201, 5}, {601, 3}, {301, 2}, {151, 1}}));
+        for (const QImage &level : picture.levels()) {
+            QCOMPARE(level.format(), QImage::Format_RGBX8888);
+            QCOMPARE(level.pixelColor(0, 0), picture.image().pixelColor(0, 0));
+        }
+        picture.setImage(halves(200, 100));
+        QCOMPARE(picture.levels().size(), 1);
+    }
+
     void aServerIsAskedLessAndLessOften()
     {
         QCOMPARE(FullPicture::waitAfter(1), 500ms);
