@@ -118,7 +118,7 @@ class StageZoomTest {
     fun `the controls get what the photo leaves in full height`() {
         assertEquals(915.dp - 64.dp - 536.dp, sideOf(state, isWide = false, 915.dp, 402.dp))
         state.change(state.draft.dragged(CropGrip(0, 1), 0.0, -1500.0))
-        assertEquals("but enough for their names", 192.dp, sideOf(state, isWide = false, 915.dp, 402.dp))
+        assertEquals("but enough for their names", 196.dp, sideOf(state, isWide = false, 915.dp, 402.dp))
         state.change(state.draft.dragged(CropGrip(1, 0), -3500.0, 0.0))
         assertEquals("and no more than half", 457.5.dp, sideOf(state, isWide = false, 915.dp, 402.dp))
         assertEquals("whatever the crop leaves", 264.dp, sideOf(state, isWide = true, 915.dp, 402.dp))

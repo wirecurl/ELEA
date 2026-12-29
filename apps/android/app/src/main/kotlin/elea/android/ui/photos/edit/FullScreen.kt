@@ -67,7 +67,7 @@ import elea.android.ui.theme.Motion
 import elea.engine.Section
 
 /** The least room beside a photo for the names of the controls and their values. */
-private val NarrowSide = 192.dp
+private val NarrowSide = 196.dp
 
 /** What controls need that are more than a list of numbers. */
 private val WideSide = 264.dp

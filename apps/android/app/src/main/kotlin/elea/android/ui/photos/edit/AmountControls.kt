@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -283,7 +281,7 @@ internal fun Amount(
     track: List<Color>? = (setting as? Setting)?.track(),
     enabled: Boolean = true,
     isChosen: Boolean = false,
-    beside: @Composable RowScope.() -> Unit = {},
+    beside: @Composable () -> Unit = {},
 ) = AmountSlider(state, dialOf(state, setting, labels), modifier, isInLine, enabled, track, isChosen, beside)
 
 /** Steps from one mark on a slider to the next: a finger feels that it moves, and no humming. */
@@ -336,7 +334,7 @@ internal fun AmountSlider(
     enabled: Boolean = true,
     track: List<Color>? = null,
     isChosen: Boolean = false,
-    beside: @Composable RowScope.() -> Unit = {},
+    beside: @Composable () -> Unit = {},
 ) {
     val (name, amount, change) = Triple(dial.name, dial.amount, dial.change)
     val back = stringResource(R.string.edit_neutral, name)
@@ -344,12 +342,7 @@ internal fun AmountSlider(
     val haptics = LocalHapticFeedback.current
     val finger = remember(state) { Finger() }
     val reset = { state.change(change(neutral)) }
-    val title: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SliderTitle(name, isChosen)
-            beside()
-        }
-    }
+    val title: @Composable () -> Unit = { SliderTitle(name, isChosen) }
     val number: @Composable () -> Unit = {
         SliderNumber(amount.told, back, enabled = enabled && value != neutral, reset)
     }
@@ -388,7 +381,7 @@ internal fun AmountSlider(
             track = { slider -> Track(track, slider, enabled) },
         )
     }
-    SliderLayout(title, number, slider, isInLine, modifier)
+    SliderLayout(title, number, slider, isInLine, modifier, beside)
 }
 
 /** The name of a slider, which that says itself to a screen reader. A swipe over the photo turns the chosen one. */
@@ -421,7 +414,10 @@ private val LineWidth = 320.dp
 /** By how much the text of a button stands back from its edge, which is where a slider ends. */
 private val ButtonInset = 12.dp
 
-/** A [slider] below its [title] and [number], or between them if it [is to be in line][isInLine] and there is room. */
+/**
+ * A [slider] below its [title] and [number], or between them if it [is to be in line][isInLine] and there is room. What
+ * is [beside] the title keeps its size: a long title breaks, and in one line the slider begins later.
+ */
 @Composable
 internal fun SliderLayout(
     title: @Composable () -> Unit,
@@ -429,36 +425,44 @@ internal fun SliderLayout(
     slider: @Composable () -> Unit,
     isInLine: Boolean,
     modifier: Modifier,
+    beside: @Composable () -> Unit = {},
 ) = Layout(
     {
         title()
+        Box { beside() }
         number()
         slider()
     },
     modifier,
-) { (title, number, slider), room ->
+) { (title, beside, number, slider), room ->
     val free = room.copy(minWidth = 0, minHeight = 0)
     val width = room.maxWidth
+    val icon = beside.measure(free)
     if (isInLine && width >= LineWidth.roundToPx()) {
-        val name = title.measure(free.copy(maxWidth = (104.dp * fontScale).roundToPx()))
+        val column = (104.dp * fontScale).roundToPx()
+        val name = title.measure(free.copy(maxWidth = column))
         val told = number.measure(Constraints.fixedWidth((72.dp * fontScale).roundToPx()))
-        val start = (104.dp * fontScale).roundToPx()
+        val start = maxOf(column, name.width + icon.width)
         val bar = slider.measure(Constraints.fixedWidth(width - start - told.width))
-        val height = maxOf(name.height, told.height, bar.height)
+        val height = maxOf(name.height, icon.height, told.height, bar.height)
         layout(width, height) {
             name.placeRelative(0, (height - name.height) / 2)
+            icon.placeRelative(name.width, (height - icon.height) / 2)
             bar.placeRelative(start, (height - bar.height) / 2)
             told.placeRelative(width - told.width, (height - told.height) / 2)
         }
     } else {
         val told = number.measure(free)
         val end = width - told.width + ButtonInset.roundToPx()
-        val name = title.measure(free.copy(maxWidth = end.coerceAtLeast(0)))
+        // It may reach as far into the button of the number as the text of that stands back.
+        val taken = (icon.width - ButtonInset.roundToPx()).coerceAtLeast(0)
+        val name = title.measure(free.copy(maxWidth = (end - taken).coerceAtLeast(0)))
         val bar = slider.measure(free.copy(minWidth = width))
-        val line = maxOf(name.height, told.height)
+        val line = maxOf(name.height, icon.height, told.height)
         layout(width, line + bar.height) {
             name.placeRelative(0, (line - name.height) / 2)
             told.placeRelative(end, (line - told.height) / 2)
+            icon.placeRelative(name.width, (line - icon.height) / 2)
             bar.placeRelative(0, line)
         }
     }
