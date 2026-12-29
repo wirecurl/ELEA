@@ -30,7 +30,7 @@ internal data class MenuAt(
 /** What belongs together in the menu of a photo, in the order of the web app. */
 private val Groups =
     listOf(
-        listOf(Action.SLIDESHOW),
+        listOf(Action.SLIDESHOW, Action.COMPARE),
         listOf(
             Action.FAVOURITE,
             Action.UNFAVOURITE,
@@ -121,7 +121,7 @@ internal fun PhotoMenu(
                 },
             )
             shown.forEach { group ->
-                // Another way to look at the photo, so it belongs to opening it.
+                // Other ways to look at the photo, so they belong to opening it.
                 if (group.first().action != Action.SLIDESHOW) HorizontalDivider()
                 group.forEach { offer ->
                     OfferItem(offer) {

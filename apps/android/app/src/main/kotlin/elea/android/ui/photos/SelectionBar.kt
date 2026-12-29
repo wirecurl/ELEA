@@ -34,6 +34,7 @@ import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.floatingGlass
+import elea.android.ui.photos.comparison.comparisonOf
 import elea.store.Change
 import elea.store.PhotoContent
 import elea.store.Timeline
@@ -160,6 +161,7 @@ internal enum class Action(
     PASTE_COLOUR(R.drawable.lucide_clipboard_paste, R.string.action_colour_paste, onlyInMenu = true),
     RESET_EDIT(R.drawable.lucide_undo_2, R.string.action_reset_edit, onlyInMenu = true),
     SLIDESHOW(R.drawable.lucide_monitor_play, R.string.slideshow, onlyInMenu = true),
+    COMPARE(R.drawable.lucide_grid_2x2, R.string.action_compare, onlyInMenu = true),
     CORRECT_TIME(R.drawable.lucide_calendar_clock, R.string.action_correct_time, onlyInMenu = true),
     CORRECT_LOCATION(R.drawable.lucide_map_pin, R.string.action_correct_location, onlyInMenu = true),
     CORRECT_CONTENT(R.drawable.lucide_scan_search, R.string.action_correct_content, onlyInMenu = true),
@@ -187,6 +189,9 @@ internal val Action.takesStacks: Boolean
 
             // It takes all there is of a stack, also what the page does not show, and says so before.
             Action.HIDE -> false
+
+            // It finds them itself, among them what is only on the phone.
+            Action.COMPARE -> false
 
             // As a collection shows only what belongs there.
             else -> denies != null
@@ -228,6 +233,7 @@ internal fun actionsFor(
     val removal =
         Offer(Action.REMOVE_FROM_ALBUM, R.string.album_remove_forbidden.takeUnless { picked.allRemovable })
             .takeIf { takenOut }
+    val comparison = comparisonOf(picked)
     val ofCover = cover?.takeIf { picked.count == 1 }?.let { Offer(it) }
     if (picked.onlyInAlbum > 0) {
         return listOfNotNull(
@@ -235,6 +241,7 @@ internal fun actionsFor(
             ofCover,
             removal,
             Offer(Action.SLIDESHOW),
+            comparison,
         )
     }
     // Videos among photos are left as they are.
@@ -247,6 +254,7 @@ internal fun actionsFor(
             Offer(Action.EDIT, R.string.edit_not_backed_up).takeIf { alone && !onlyVideos },
             trim,
             Offer(Action.SLIDESHOW),
+            comparison,
             Offer(Action.TURN_LEFT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.TURN_RIGHT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.LOOK, R.string.edit_not_backed_up).takeIf { !alone },
@@ -275,6 +283,7 @@ internal fun actionsFor(
         Offer(Action.SOMEBODY_ELSE).takeIf { ofPerson },
         Offer(Action.LABELS).takeIf { hasLabels && !alone },
         Offer(Action.SLIDESHOW),
+        comparison,
         Offer(Action.TURN_LEFT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
         Offer(Action.TURN_RIGHT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
         // The editor has the looks for the photo that is open.

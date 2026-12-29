@@ -8,6 +8,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import elea.android.R
+import elea.android.ui.photos.PREVIEW_BYTES
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.WHOLE
 import elea.android.ui.photos.decode
@@ -30,31 +31,38 @@ internal data class Picture(
     val image: Bitmap? = null,
     /** Neither the phone nor the server has one to show. */
     val isMissing: Boolean = false,
+    /** It is the preview, and not just the thumbnail in its place. */
+    val isPreview: Boolean = false,
+    /** There is no preview to be had now. */
+    val isSmall: Boolean = false,
 )
 
-/** The preview of an asset, with the thumbnail in its place as long as only that is there. */
+/** The preview of an asset in at most so many [bytes], with the thumbnail in its place as long as only that is there. */
 @Composable
 internal fun rememberPreview(
     library: Library,
     key: Long,
     version: Int,
     online: Boolean,
+    bytes: Int = PREVIEW_BYTES,
 ): State<Picture> {
     val context = LocalContext.current.applicationContext
     // An image outlasts a new version until that has arrived.
-    return produceState(Picture(), library, key, version, online) {
+    return produceState(Picture(), library, key, version, online, bytes) {
         if (value.image == null) {
             library.image(key, Rendition.THUMBNAIL, fetch = false)?.let { value = Picture(decode(it, WHOLE)) }
         }
         val preview =
             try {
-                previewOf(library, PhoneImages(context, library.phone), key)
+                previewOf(library, PhoneImages(context, library.phone), key, bytes = bytes)
             } catch (_: ApiException) {
                 null
             }
         // Without the server an edit made on the phone may be there as a thumbnail only.
         val image = preview ?: library.image(key, Rendition.THUMBNAIL, fetch = false)?.let { decode(it, WHOLE) }
-        value = Picture(image ?: value.image, isMissing = image == null && value.image == null)
+        val isPreview = preview != null || (image == null && value.isPreview)
+        val shown = image ?: value.image
+        value = Picture(shown, isMissing = shown == null, isPreview, isSmall = shown != null && !isPreview)
     }
 }
 

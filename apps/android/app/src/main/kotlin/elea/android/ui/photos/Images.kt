@@ -29,7 +29,7 @@ internal const val HARDWARE_FROM = 128
 internal const val WHOLE = Int.MAX_VALUE
 
 /** Enough for a preview that fills the screen of a phone. */
-private const val PREVIEW_BYTES = 16_000_000
+internal const val PREVIEW_BYTES = 16_000_000
 
 /** Thumbnails of the library's assets, as bitmaps, up to [most] bytes of them or what suits the phone. */
 internal fun thumbnails(
@@ -64,39 +64,59 @@ private class ThumbnailSource(
     override suspend fun find(
         key: Long,
         pixels: Int,
-    ) = load(key, pixels, fetch = false) ?: phone.thumbnail(key, pixels)
+    ) = keptThumbnail(library, phone, key, pixels)
 
     override suspend fun fetch(
         key: Long,
         pixels: Int,
-    ) = load(key, pixels, fetch = true)
-
-    private suspend fun load(
-        key: Long,
-        pixels: Int,
-        fetch: Boolean,
-    ): Bitmap? =
-        try {
-            library.image(key, Rendition.THUMBNAIL, fetch)?.let { decode(it, pixels) }
-        } catch (_: ApiException) {
-            // The timeline says when the server is out of reach; a tile keeps its placeholder.
-            null
-        }
+    ) = thumbnail(library, key, pixels, fetch = true)
 }
 
+/** The thumbnail of a photo about [pixels] wide and high at least; null while there is none to be had. */
+internal suspend fun thumbnailOf(
+    library: Library,
+    phone: PhoneImages,
+    key: Long,
+    pixels: Int,
+): Bitmap? = keptThumbnail(library, phone, key, pixels) ?: thumbnail(library, key, pixels, fetch = true)
+
+private suspend fun keptThumbnail(
+    library: Library,
+    phone: PhoneImages,
+    key: Long,
+    pixels: Int,
+) = thumbnail(library, key, pixels, fetch = false) ?: phone.thumbnail(key, pixels)
+
+private suspend fun thumbnail(
+    library: Library,
+    key: Long,
+    pixels: Int,
+    fetch: Boolean,
+): Bitmap? =
+    try {
+        library.image(key, Rendition.THUMBNAIL, fetch)?.let { decode(it, pixels) }
+    } catch (_: ApiException) {
+        // The timeline says when the server is out of reach; a tile keeps its placeholder.
+        null
+    }
+
 /**
- * The preview of an asset, for which the [phone]'s own file comes before what only the server has; null when there is
- * none. Fails with an [ApiException] when the server had to be asked and did not answer.
+ * The preview of an asset in at most so many [bytes], for which the [phone]'s own file comes before what only the server
+ * has; null when there is none. Fails with an [ApiException] when the server had to be asked and did not answer.
  */
 internal suspend fun previewOf(
     library: Library,
     phone: PhoneImages,
     key: Long,
     fetch: Boolean = true,
-): Bitmap? =
-    library.image(key, Rendition.PREVIEW, fetch = false)?.let { decode(it, WHOLE) }
-        ?: phone.picture(key, PREVIEW_BYTES)
-        ?: if (fetch) library.image(key, Rendition.PREVIEW)?.let { decode(it, WHOLE) } else null
+    bytes: Int = PREVIEW_BYTES,
+): Bitmap? {
+    suspend fun read(file: File) =
+        if (bytes < PREVIEW_BYTES) decodeWithin(ImageDecoder.createSource(file), bytes) else decode(file, WHOLE)
+    return library.image(key, Rendition.PREVIEW, fetch = false)?.let { read(it) }
+        ?: phone.picture(key, minOf(bytes, PREVIEW_BYTES))
+        ?: if (fetch) library.image(key, Rendition.PREVIEW)?.let { read(it) } else null
+}
 
 /** The preview of the photo without its edit, as [previewOf] has that of what it shows. */
 internal suspend fun uneditedOf(

@@ -86,6 +86,10 @@ import elea.android.ui.people.PeopleOutcomes
 import elea.android.ui.people.PersonQuestions
 import elea.android.ui.people.correct
 import elea.android.ui.people.rememberPeopleEdits
+import elea.android.ui.photos.comparison.ComparisonBarRoom
+import elea.android.ui.photos.comparison.ComparisonPage
+import elea.android.ui.photos.comparison.ComparisonSaver
+import elea.android.ui.photos.comparison.Comparisons
 import elea.android.ui.photos.edit.EditOutcomes
 import elea.android.ui.photos.edit.LookPage
 import elea.android.ui.photos.edit.rememberLookRun
@@ -96,6 +100,7 @@ import elea.android.ui.photos.trim.trimsVideos
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
+import elea.core.Comparison
 import elea.store.AlbumChange
 import elea.store.Change
 import elea.store.FoundRow
@@ -134,16 +139,23 @@ internal class PhotosState(
     /** Of what stands in place of photos where there are none. */
     val empty: ScrollState,
     running: MutableState<Slideshow<Bitmap>?> = mutableStateOf(null),
+    compared: MutableState<Comparison?> = mutableStateOf(null),
 ) {
     /** The one that runs above everything else; lost when the process ends. */
     var slideshow: Slideshow<Bitmap>? by running
         private set
 
+    /** The one that is open above everything else. */
+    var comparison: Comparison? by compared
+
+    /** Something runs or is open above an open photo. */
+    val coversPhoto: Boolean get() = slideshow != null || comparison != null
+
     /** A photo is open and covers everything. */
     val views: Boolean get() = viewer.key != null
 
     /** Something of the page takes the place of the tab bar: an open photo or the bar for picked ones. */
-    val coversTabBar: Boolean get() = (views && !viewer.closing) || !selection.isEmpty || slideshow != null
+    val coversTabBar: Boolean get() = (views && !viewer.closing) || !selection.isEmpty || coversPhoto
 
     val isEmpty: Boolean get() = grid.timeline?.size == 0
 
@@ -235,8 +247,9 @@ internal fun rememberPhotosState(): PhotosState {
     val viewer = rememberSaveable(saver = ViewerState.Saver) { ViewerState() }
     val empty = rememberScrollState()
     val slideshow = retain { mutableStateOf<Slideshow<Bitmap>?>(null) }
-    return remember(grid, selection, viewer, empty, slideshow) {
-        PhotosState(grid, selection, viewer, empty, slideshow)
+    val comparison = rememberSaveable(stateSaver = ComparisonSaver) { mutableStateOf(null) }
+    return remember(grid, selection, viewer, empty, slideshow, comparison) {
+        PhotosState(grid, selection, viewer, empty, slideshow, comparison)
     }
 }
 
@@ -503,6 +516,10 @@ internal fun PhotosPage(
     val lookRun = rememberLookRun(library, photoEdits)
     val hidings = rememberHidings(library)
     val labellings = rememberLabellings(library)
+    val comparisons =
+        remember(state, photos, messages, labels, resources, scope) {
+            Comparisons(state, photos, messages, labels, resources, scope)
+        }
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -526,13 +543,14 @@ internal fun PhotosPage(
         }
     }
 
+    val isCovered = state.coversPhoto || lookRun.question != null
     Box(Modifier.fillMaxSize()) {
         Page(
             title,
             remember(state, instead != null) {
                 PageScroll { if (instead != null || state.isEmpty) state.empty.value else grid.offset }
             },
-            Modifier.covered(state.views || state.slideshow != null || lookRun.question != null),
+            Modifier.covered(state.views || isCovered),
             onBack,
             actions = {
                 if (instead == null && !state.isEmpty && view != TimelineView.TRASH) {
@@ -587,6 +605,10 @@ internal fun PhotosPage(
 
                 action == Action.SLIDESHOW -> {
                     state.startSlideshow(picked = keys.toSet().takeUnless { state.views })
+                }
+
+                action == Action.COMPARE -> {
+                    comparisons.start(shown, keys.toSet())
                 }
 
                 action == Action.CORRECT_TIME -> {
@@ -666,6 +688,7 @@ internal fun PhotosPage(
             photos,
             isMember,
             labels,
+            isCovered,
             menu,
             onCloseMenu = { menu = null },
             onOpen = open,
@@ -677,8 +700,8 @@ internal fun PhotosPage(
             }
         }
         val timeline = grid.timeline
-        // Its bars and videos would get in the way of a slideshow above it.
-        if (timeline != null && state.views && state.slideshow == null) {
+        // Its bars and videos would get in the way of what is above it.
+        if (timeline != null && state.views && !state.coversPhoto) {
             Viewer(
                 state.viewer,
                 grid,
@@ -725,7 +748,15 @@ internal fun PhotosPage(
         HideOutcomes(hidings, messages, labels)
         LabelOutcomes(labellings, messages, labels, onDone = state.selection::clear)
         CorrectionOutcomes(corrections, messages, labels, onDone = state.selection::clear)
-        val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
+        state.comparison?.let {
+            ComparisonPage(it, library, labels, online = status.problem == null, comparisons)
+        }
+        val bars =
+            when {
+                state.comparison != null -> ComparisonBarRoom
+                state.views -> with(LocalDensity.current) { state.viewer.barsHeight.toDp() }
+                else -> 0.dp
+            }
         Messages(
             library,
             messages,
@@ -899,6 +930,7 @@ private val KeepsPicked =
         Action.ADD_TO_ALBUM,
         Action.SEND,
         Action.SLIDESHOW,
+        Action.COMPARE,
         Action.DELETE_FROM_PHONE,
         Action.HIDE,
         Action.LABELS,
@@ -918,6 +950,7 @@ private fun BoxScope.Selected(
     photos: PhotoSource,
     isMember: Boolean,
     labels: Labels,
+    isCovered: Boolean,
     menu: MenuAt?,
     onCloseMenu: () -> Unit,
     /** Opens the photo with a key, to edit it if so. */
@@ -978,7 +1011,8 @@ private fun BoxScope.Selected(
                 .align(Alignment.BottomCenter)
                 .safeDrawingPadding()
                 .padding(12.dp)
-                .widthIn(max = 480.dp),
+                .widthIn(max = 480.dp)
+                .covered(isCovered),
         enter = fadeIn(Motion.control()) + slideInVertically(Motion.control()) { it / 2 },
         exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { it / 2 },
     ) {

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_compare">Compare</string>
+    <string name="comparison_too_few">Choose 2 to 12 photos for this.</string>
+    <string name="comparison_too_many">No more than 12 photos can be compared at once.</string>
+    <plurals name="comparison_videos">
+        <item quantity="one">Only photos are compared: %1$s video is left out.</item>
+        <item quantity="other">Only photos are compared: %1$s videos are left out.</item>
+    </plurals>
+    <plurals name="comparison_title">
+        <item quantity="one">%1$s photo compared</item>
+        <item quantity="other">%1$s photos compared</item>
+    </plurals>
+    <string name="comparison_photo">Photo %1$s</string>
+    <string name="comparison_take_out">Take out of the comparison</string>
+    <string name="comparison_last">The last photo stays.</string>
+    <string name="comparison_no_picture">No picture right now</string>
+    <string name="comparison_small">Only a small picture</string>
+    <plurals name="comparison_out">
+        <item quantity="one">%1$s taken out</item>
+        <item quantity="other">%1$s taken out</item>
+    </plurals>
+    <string name="comparison_bring_back">Bring photo %1$s back</string>
+    <plurals name="comparison_gone">
+        <item quantity="one">%1$s photo is no longer there.</item>
+        <item quantity="other">%1$s photos are no longer there.</item>
+    </plurals>
+    <string name="comparison_previous">Previous two</string>
+    <string name="comparison_next">Next two</string>
+    <string name="comparison_position">%1$s–%2$s of %3$s</string>
+    <string name="comparison_zoom_in">Enlarge all</string>
+    <string name="comparison_zoom_out">Show all of each photo</string>
+    <string name="comparison_rate">Give stars</string>
+    <string name="comparison_only_on_phone">Only on this phone, so without favourites and stars until it is backed up.</string>
+    <string name="comparison_only_in_album">Only in the album and only as a preview, so without favourites and stars.</string>
+    <string name="comparison_keep">Keep these</string>
+</resources>

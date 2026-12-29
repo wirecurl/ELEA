@@ -129,7 +129,15 @@ class SelectionTest {
     private val ofEdits = setOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT)
 
     /** What has tests of its own. */
-    private val others = ofEdits + setOf(Action.SLIDESHOW, Action.COPY_COLOUR, Action.PASTE_COLOUR, Action.HIDE)
+    private val others =
+        ofEdits +
+            setOf(
+                Action.SLIDESHOW,
+                Action.COMPARE,
+                Action.COPY_COLOUR,
+                Action.PASTE_COLOUR,
+                Action.HIDE,
+            )
 
     private fun offered(
         view: TimelineView,
@@ -203,6 +211,7 @@ class SelectionTest {
                 Offer(Action.SEND, R.string.album_downloads_forbidden),
                 Offer(Action.REMOVE_FROM_ALBUM),
                 Offer(Action.SLIDESHOW),
+                Offer(Action.COMPARE),
             ),
             offers(0, 2),
         )
@@ -298,6 +307,7 @@ class SelectionTest {
                 Action.TRASH,
                 Action.SOMEBODY_ELSE,
                 Action.SLIDESHOW,
+                Action.COMPARE,
                 Action.TURN_LEFT,
                 Action.TURN_RIGHT,
                 Action.LOOK,
