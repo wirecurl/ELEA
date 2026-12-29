@@ -441,9 +441,9 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   over the picture in it. While it is there the photo follows these amounts once they rest, so that the workers have
   time for it. It shows no grain. When the full size cannot be had, it says so. The original shows noise and sharpness
   as in the file.
-- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks or their colours, spots, sharpness
-  or noise reduction and refuses them. The app keeps what the server last said of that, so offline too it hides them in
-  the editor. A photo that has them already is drawn with them and keeps them.
+- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks or their colours,
+  spots, sharpness or noise reduction and refuses them. The app keeps what the server last said of that, so offline too
+  it hides them in the editor. A photo that has them already is drawn with them and keeps them.
 - **A refused edit** is told: when the photo was changed elsewhere meanwhile, the app says that the edit was not saved,
   and the message stays until somebody is at the window.
 - **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The
