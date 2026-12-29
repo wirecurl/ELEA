@@ -2,8 +2,8 @@ import type { QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { assetQuery } from '@/lib/api/endpoints'
-import type { Asset } from '@/lib/api/schema.gen'
-import { drawnEdits, holdDrawnEdit, MOST_DRAWN, releaseDrawnEdits } from '@/lib/drawn-edits'
+import type { Asset, PhotoEdit } from '@/lib/api/schema.gen'
+import { type DrawnEdit, drawnEdits, holdDrawnEdit, MOST_DRAWN, releaseDrawnEdits } from '@/lib/drawn-edits'
 import { sameEdit, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
@@ -28,6 +28,15 @@ const inTime = (drawing: Promise<Drawing | undefined>) => {
   return Promise.race([drawing, late]).finally(() => clearTimeout(timer))
 }
 
+/** A drawing ready to be shown. */
+export async function shownDrawing({ picture, aspect }: Drawing, edit: PhotoEdit): Promise<DrawnEdit> {
+  const url = URL.createObjectURL(picture)
+  const image = new Image()
+  image.src = url
+  await image.decode()
+  return { edit, url, image, aspect }
+}
+
 async function draw(queryClient: QueryClient, id: string, small: boolean): Promise<void> {
   // The command has marked what is known of the asset as old, so this is as it left it.
   const asset = await queryClient.fetchQuery({ ...assetQuery(id), staleTime: Infinity })
@@ -45,11 +54,7 @@ async function draw(queryClient: QueryClient, id: string, small: boolean): Promi
     if (held) releaseDrawnEdits([[id, held]])
     return
   }
-  const url = URL.createObjectURL(drawing.picture)
-  const image = new Image()
-  image.src = url
-  await image.decode()
-  holdDrawnEdit(id, { edit: settings, url, image, aspect: drawing.aspect })
+  holdDrawnEdit(id, await shownDrawing(drawing, settings))
 }
 
 const turns = new Map<string, Promise<void>>()

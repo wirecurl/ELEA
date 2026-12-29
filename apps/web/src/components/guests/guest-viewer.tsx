@@ -65,7 +65,7 @@ export function GuestViewer({
       assetId={file.id}
       aspect={file.width && file.height ? file.width / file.height : 1}
       zoomable={ready && file.kind === 'image'}
-      mediaControls={ready && file.kind === 'video'}
+      clear={ready && file.kind === 'video'}
       tileId={file.id}
       ground={(file.thumbhash && thumbhashUrl(file.thumbhash)) || urls.thumbnail(file.id)}
       previous={previous}

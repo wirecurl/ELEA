@@ -11,6 +11,7 @@ import { playerShortcuts } from './player'
 import { SIDE_BY_SIDE_KEY } from './side-by-side'
 import { FACE_KEYS } from './use-face-tools'
 import { TEXT_KEY } from './use-text-tools'
+import { VERSIONS_KEY } from './use-versions'
 
 export const INFO_KEY = 'I'
 
@@ -22,6 +23,7 @@ export const viewerShortcuts = (): ShortcutSection[] => [
       { keys: ['ArrowLeft', 'ArrowRight'], label: m.shortcuts_step() },
       { keys: [PEEK_KEY], label: m.shortcuts_original() },
       { keys: [SIDE_BY_SIDE_KEY], label: m.viewer_side_by_side() },
+      { keys: [VERSIONS_KEY], label: m.versions() },
       { keys: [COMPARE_KEY], label: m.compare_nearby() },
       { keys: ['+', '-', TOGGLE_KEY], label: m.zoom_keys_close() },
       { keys: [SLIDESHOW_KEY], label: m.slideshow() },

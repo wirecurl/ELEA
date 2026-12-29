@@ -54,7 +54,7 @@ export function HiddenViewer({
       assetId={asset.id}
       aspect={asset.aspectRatio}
       zoomable={!isVideo}
-      mediaControls={isVideo}
+      clear={isVideo}
       tileId={asset.id}
       ground={(asset.thumbhash && thumbhashUrl(asset.thumbhash)) || urls.thumbnail(asset.id)}
       note={<PictureNote>{player?.note}</PictureNote>}

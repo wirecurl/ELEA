@@ -74,7 +74,7 @@ export function SharedViewer({
       assetId={assetId}
       aspect={asset?.width && asset.height ? asset.width / asset.height : undefined}
       zoomable={asset?.kind === 'image'}
-      mediaControls={asset?.kind === 'video'}
+      clear={asset?.kind === 'video'}
       tileId={assetId}
       ground={ground}
       note={<PictureNote>{player?.note}</PictureNote>}

@@ -49,7 +49,7 @@ export const CONTROL =
 /** On touch screens a swipe steps; the buttons stay for screen readers and show while focused. */
 const SWIPED = 'pointer-coarse:not-focus-within:sr-only'
 
-/** The keys a focused video, the stack's strip and the names on the photo take for themselves. */
+/** The keys a focused video, a strip below the photo and the names on it take for themselves. */
 const TAKEN_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
 
 /** The original of an edited photo, which shows in its place while asked for. */
@@ -74,7 +74,7 @@ export function ViewerSurface({
   assetId,
   aspect,
   zoomable = false,
-  mediaControls = false,
+  clear = false,
   player,
   original,
   comparison,
@@ -94,7 +94,7 @@ export function ViewerSurface({
   panelOpen = false,
   marks,
   tool,
-  onToolCancel,
+  onCancel,
   children,
 }: {
   label: string
@@ -103,8 +103,8 @@ export function ViewerSurface({
   aspect?: number
   /** A photo zooms; a video does not. */
   zoomable?: boolean
-  /** The asset has controls of its own at its foot, as a video does, which stay clear of the viewer's there. */
-  mediaControls?: boolean
+  /** The asset stays clear of the controls at the foot, as a video does, which has its own there. */
+  clear?: boolean
   /** The video, once it can play, which has keys and a double tap of its own. */
   player?: Pick<Player, 'onKey' | 'onDoubleTap'>
   /** The photo at its full size, which replaces the preview once zoomed past it. */
@@ -137,9 +137,10 @@ export function ViewerSurface({
   panelOpen?: boolean
   /** Over the photo and moving with it, such as the names of those in it. */
   marks?: (shown: ShownPhoto) => ReactNode
-  /** Takes the stage for itself, such as to draw on the photo; the controls make room, and Escape cancels it. */
+  /** Takes the stage for itself, such as to draw on the photo; the controls make room. */
   tool?: (shown: ShownPhoto) => ReactNode
-  onToolCancel?: () => void
+  /** Ends what is open over the photo or below it, which Escape does before it closes the viewer. */
+  onCancel?: () => void
   children: ReactNode
 }) {
   const reveal = useContext(RevealContext)
@@ -161,13 +162,13 @@ export function ViewerSurface({
   const actionsSlot = useRef<HTMLDivElement>(null)
   const footerSlot = useRef<HTMLDivElement>(null)
   const box = useSize(stage, present)
-  const footing = useFooting(stage, actionsSlot, footerSlot, mediaControls && present)
+  const footing = useFooting(stage, actionsSlot, footerSlot, clear && present)
   const room = box && { width: box.width, height: Math.max(box.height - footing, 0) }
   const loaded = useLoadedAspect(frame, assetId, present)
   const edited = aspect ?? loaded
   const shape = comparison?.shown ? comparison.aspect : edited
   const photoBox = shape && room ? boxOf(placement(FIT, { ...room, aspect: shape })) : undefined
-  const zoomFrame = zoomable && shape && box ? { ...box, aspect: shape } : undefined
+  const zoomFrame = zoomable && shape && room ? { ...room, aspect: shape } : undefined
   const zoom = useZoom(
     stage,
     present,
@@ -177,10 +178,10 @@ export function ViewerSurface({
     comparison && {
       shown: comparison.shown,
       convert: (view, toOriginal) => {
-        if (!box || !edited) return FIT
+        if (!room || !edited) return FIT
         const [from, to] = [
-          { cut: comparison.editedCut, frame: { ...box, aspect: edited } },
-          { cut: comparison.cut, frame: { ...box, aspect: comparison.aspect } },
+          { cut: comparison.editedCut, frame: { ...room, aspect: edited } },
+          { cut: comparison.cut, frame: { ...room, aspect: comparison.aspect } },
         ] as const
         return toOriginal ? viewBetween(view, from, to) : viewBetween(view, to, from)
       },
@@ -284,7 +285,7 @@ export function ViewerSurface({
       if (zoom.onKey(event)) event.preventDefault()
       return
     }
-    // Keys in an open menu or a field belong to it, and the stack's strip moves between its assets.
+    // Keys in an open menu or a field belong to it, and a strip moves between its pictures.
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')) return
     if (player?.onKey(event)) {
       event.preventDefault()
@@ -297,7 +298,7 @@ export function ViewerSurface({
     }
     if (
       event.target instanceof Element &&
-      event.target.closest('video, [data-stack-strip], [data-face-tags]') &&
+      event.target.closest('video, [data-strip], [data-face-tags]') &&
       TAKEN_KEYS.has(event.key)
     )
       return
@@ -312,7 +313,7 @@ export function ViewerSurface({
       open
       onOpenChange={(open) => {
         if (open) return
-        if (working) onToolCancel?.()
+        if (onCancel) onCancel()
         else void close()
       }}
     >

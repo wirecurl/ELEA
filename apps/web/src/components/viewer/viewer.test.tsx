@@ -2,8 +2,10 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { IDLE_MS } from '@/components/viewer/controls'
+import type { AssetEdit } from '@/lib/api/schema.gen'
 import { formatCoordinates, formatPlace, formatWallClock } from '@/lib/format'
 import { readsHeic } from '@/lib/heic'
+import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, serverApi, shellApi } from '@/test/app'
@@ -1158,7 +1160,7 @@ describe('a stack in the viewer', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/b'))
     await user.keyboard('{ArrowLeft}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/s1'))
-    expect(document.activeElement?.closest('[data-stack-strip]')).toBeTruthy()
+    expect(document.activeElement?.closest('[data-strip]')).toBeTruthy()
 
     ;(document.querySelector<HTMLElement>('[role="dialog"]') ?? document.body).focus()
     await waitFor(() =>
@@ -1167,6 +1169,24 @@ describe('a stack in the viewer', () => {
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
     expect(screen.queryByRole('group', { name: m.viewer_stack({ count: 3, shown: '3' }) })).toBeNull()
+  })
+
+  it('makes room for the versions of one while they are open', async () => {
+    const edit: AssetEdit = { settings: { ...UNEDITED, mirrored: true }, state: 'ready', rendering: null }
+    stackApi({
+      'GET /api/assets/b': () => json(200, detail(entry('b', '2024-06'), { stackId: 'stack-1', edit })),
+      'GET /api/assets/b/preview': () => empty(),
+    })
+    const { router, user } = renderApp('/photos/b')
+    await strip()
+    await screen.findByText(m.viewer_edited())
+    await user.keyboard('{Shift>}V{/Shift}')
+    expect(await screen.findByRole('group', { name: m.versions() })).toBeTruthy()
+    expect(screen.queryByRole('group', { name: m.viewer_stack({ count: 3, shown: '3' }) })).toBeNull()
+
+    await user.keyboard('{Escape}')
+    await user.click(within(await strip()).getByRole('button', { name: position(3) }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/s3'))
   })
 
   it('makes the shown asset the key photo', async () => {

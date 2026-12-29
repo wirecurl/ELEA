@@ -33,6 +33,6 @@ export function nextControls(controls: Controls, event: ControlsEvent, held: boo
 /** Whether the controls hide once the pointer rests: only when they show and were asked for with a pointer. */
 export const hidesWhenIdle = (controls: Controls) => controls.shown && controls.mode === 'pointer'
 
-/** A control the pointer is over or the keyboard is in, or one whose menu is open. */
+/** A control the pointer is over or the keyboard is in, one whose menu is open, or one that is there to be used. */
 export const HELD_CONTROL =
-  '[data-viewer-control]:hover, [data-viewer-control]:has(:focus-visible), [data-viewer-control]:has([aria-expanded="true"])'
+  '[data-viewer-control]:hover, [data-viewer-control]:has(:focus-visible), [data-viewer-control]:has([aria-expanded="true"]), [data-viewer-control]:has([data-stays])'

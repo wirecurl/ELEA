@@ -39,7 +39,7 @@ export function StackStrip({
   return (
     <div className={`${GLASS} flex max-w-full min-w-0 items-center gap-1 rounded-2xl p-1`}>
       <ToggleGroup
-        data-stack-strip
+        data-strip
         aria-label={m.viewer_stack({ count, shown: formatCount(count) })}
         value={[assetId]}
         onValueChange={(value) => {

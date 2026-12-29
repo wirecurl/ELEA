@@ -54,6 +54,13 @@ export function usePhotoEdits() {
           },
         },
       ),
+    /** Goes to a state the photo had before; `name` is what that is called. */
+    goTo: (assetId: string, { edit, style }: EditState, name: string) =>
+      correct(
+        [assetId],
+        () => ({ type: 'setPhotoEdit', assetId, edit: { perspective: {}, masks: [], retouch: [], ...edit }, style }),
+        m.version_shown({ name }),
+      ),
     /** Turns photos clockwise by quarters. */
     turn: (ids: readonly string[], quarterTurns: 1 | 3) =>
       correct(

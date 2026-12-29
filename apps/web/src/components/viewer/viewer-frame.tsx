@@ -46,6 +46,7 @@ import { usePlayer } from './use-player'
 import { type StackOf, useStack } from './use-stack'
 import { useSteadyPicture } from './use-steady-picture'
 import { useTextTools } from './use-text-tools'
+import { useVersions } from './use-versions'
 import { INFO_KEY, viewerShortcuts } from './viewer-shortcuts'
 
 const actionAsset = (asset: Asset) => ({
@@ -108,7 +109,9 @@ export function ViewerFrame({
   const urls = useMediaUrls()
   const stacked = useStack(stack, assetId)
   const listed = current ?? stacked.current
-  const drawn = useDrawnEdit(assetId)
+  const versions = useVersions(assetId, asset.data)
+  const held = useDrawnEdit(assetId)
+  const drawn = versions.picture ?? held
   // An edited photo stands still.
   const live = useLivePhoto(assetId, !drawn && (asset.data?.livePhoto ?? false))
 
@@ -116,8 +119,8 @@ export function ViewerFrame({
   const picture = useSteadyPicture(
     {
       assetId,
-      thumbnail: urls.thumbnail(assetId, version),
-      preview: urls.preview(assetId, version),
+      thumbnail: versions.picture?.url ?? urls.thumbnail(assetId, version),
+      preview: versions.picture?.url ?? urls.preview(assetId, version),
       aspect:
         drawn?.aspect ??
         listed?.aspectRatio ??
@@ -206,6 +209,7 @@ export function ViewerFrame({
         icon: EyeIcon,
         groups: [
           [
+            ...(versions.entry ? [versions.entry] : []),
             slideshowEntry(() => {
               live?.stop()
               slideshow.start({ from: gridId })
@@ -248,7 +252,7 @@ export function ViewerFrame({
   const label = asset.data?.capture
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
     : kind
-  const edited = original.exists || asset.data?.edit != null
+  const edited = original.exists || (!versions.picture && asset.data?.edit != null)
   const raw = listed?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)
 
   return (
@@ -257,10 +261,19 @@ export function ViewerFrame({
       assetId={assetId}
       aspect={picture.aspect}
       zoomable={(asset.data?.kind ?? listed?.kind) === 'image'}
-      mediaControls={(asset.data?.kind ?? listed?.kind) === 'video'}
+      clear={(asset.data?.kind ?? listed?.kind) === 'video' || versions.isOpen}
       original={asset.data && !drawn ? zoomOriginal(asset.data) : undefined}
       comparison={original.comparison}
-      note={player ? <PictureNote>{player.note}</PictureNote> : original.note}
+      note={
+        player ? (
+          <PictureNote>{player.note}</PictureNote>
+        ) : (
+          <>
+            {original.note}
+            {versions.note}
+          </>
+        )
+      }
       player={player}
       tileId={gridId}
       ground={ground}
@@ -309,6 +322,7 @@ export function ViewerFrame({
               onClick={() => setInfoOpen((open) => !open)}
             />
             {dialogs}
+            {versions.dialogs}
             {compare.dialog}
             {text.dialog}
             {slideshow.dialog}
@@ -336,8 +350,10 @@ export function ViewerFrame({
       }
       menu={menu}
       footer={
-        stacked.data &&
-        stacked.data.assets.length > 1 && <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
+        versions.strip ||
+        (stacked.data && stacked.data.assets.length > 1 && (
+          <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
+        ))
       }
       panel={
         <InfoPanel
@@ -363,7 +379,7 @@ export function ViewerFrame({
             )
       }
       tool={faces.tool}
-      onToolCancel={faces.end}
+      onCancel={faces.tool ? faces.end : versions.close}
     >
       {asset.isError ? (
         <div className="flex size-full items-center justify-center p-4">
