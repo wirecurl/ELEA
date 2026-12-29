@@ -16,7 +16,7 @@ use tokio::task::{JoinError, JoinSet};
 use uuid::Uuid;
 
 use crate::db;
-use crate::db::jobs::{Claimed, Eligible};
+use crate::db::jobs::{Claimed, Eligible, Status};
 use crate::error::Error;
 use crate::state::AppState;
 use crate::{scrub, snapshots};
@@ -466,6 +466,25 @@ pub fn raise(conn: &Connection, job: &Job, priority: Priority) -> Result<(), Err
 /// Whether `status` is a queued job waiting at a lower priority than `priority`.
 pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
     matches!(status, db::jobs::Status::Queued { priority: queued } if queued > priority.value())
+}
+
+/// Has the missing files made that `job` makes; `false` when they cannot be.
+pub async fn is_coming(state: &AppState, job: Job) -> Result<bool, Error> {
+    let checked = job.clone();
+    let status = state.store().read(move |conn| status(conn, &checked)).await?;
+    match status {
+        // Copies of a member who left wait in the backlog; one a client asks for moves up.
+        Status::Queued { .. } if waits_behind(status, Priority::Upload) => {
+            state.store().write(move |tx| raise(tx, &job, Priority::Upload)).await?;
+        }
+        Status::Queued { .. } | Status::Running => {}
+        Status::Failed => return Ok(false),
+        Status::Absent => {
+            state.store().write(move |tx| enqueue(tx, &job, Priority::Upload)).await?;
+            state.jobs_queued();
+        }
+    }
+    Ok(true)
 }
 
 /// Runs jobs until `shutdown` completes, as many at once as the media tools allow, and queues the maintenance jobs at

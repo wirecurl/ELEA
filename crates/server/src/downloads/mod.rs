@@ -233,15 +233,7 @@ pub fn files(
         } else {
             (storage.original_path(shown.sha256), shown.sha256, shown.size)
         };
-        let mut n = 1;
-        let name = loop {
-            let candidate = name.numbered(n);
-            if taken.insert(candidate.to_lowercase()) {
-                break candidate;
-            }
-            n += 1;
-        };
-        let entry = Entry { name, size, modified: DosTime::from_local(shown.captured_local) };
+        let entry = Entry { name: name.unique(&mut taken), size, modified: DosTime::from_local(shown.captured_local) };
         listing.files.push(File { source: Source::Stored { path, sha256 }, entry });
     }
     Ok(listing)

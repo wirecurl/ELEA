@@ -20,7 +20,6 @@ use super::clip::matches;
 use super::commands::asset_ids_of;
 use crate::auth::Auth;
 use crate::db;
-use crate::db::jobs::Status;
 use crate::derived::{Derived, Rendition};
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
@@ -272,26 +271,7 @@ pub(super) async fn serve_derived(path: &FilePath, mut request: Request) -> Opti
 
 /// Has the missing files made that `job` makes and returns what to answer meanwhile.
 pub(super) async fn render(state: &AppState, job: Job) -> Result<Error, Error> {
-    Ok(if is_coming(state, job).await? { not_ready() } else { Error::not_found("rendition_unavailable") })
-}
-
-/// Has the missing files made that `job` makes; `false` when they cannot be.
-pub(super) async fn is_coming(state: &AppState, job: Job) -> Result<bool, Error> {
-    let checked = job.clone();
-    let status = state.store().read(move |conn| jobs::status(conn, &checked)).await?;
-    match status {
-        // Copies of a member who left wait in the backlog; one a client asks for moves up.
-        Status::Queued { .. } if jobs::waits_behind(status, Priority::Upload) => {
-            state.store().write(move |tx| jobs::raise(tx, &job, Priority::Upload)).await?;
-        }
-        Status::Queued { .. } | Status::Running => {}
-        Status::Failed => return Ok(false),
-        Status::Absent => {
-            state.store().write(move |tx| jobs::enqueue(tx, &job, Priority::Upload)).await?;
-            state.jobs_queued();
-        }
-    }
-    Ok(true)
+    Ok(if jobs::is_coming(state, job).await? { not_ready() } else { Error::not_found("rendition_unavailable") })
 }
 
 fn not_ready() -> Error {

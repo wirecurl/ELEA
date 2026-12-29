@@ -1,5 +1,7 @@
 //! File names in an export: taken from the original names, safe on every common file system.
 
+use std::collections::HashSet;
+
 use elea_media::CopyFormat;
 
 /// The longest name the export writes, in bytes, leaving room for a ` (n)` and `.edited.jpg` or `.json` within the usual
@@ -27,6 +29,18 @@ impl Name {
         match &self.extension {
             Some(extension) => format!("{stem}.{extension}"),
             None => stem,
+        }
+    }
+
+    /// The first of its [`numbered`](Self::numbered) names that is not `taken`, whatever the case, and takes it.
+    pub fn unique(&self, taken: &mut HashSet<String>) -> String {
+        let mut n = 1;
+        loop {
+            let name = self.numbered(n);
+            if taken.insert(name.to_lowercase()) {
+                return name;
+            }
+            n += 1;
         }
     }
 

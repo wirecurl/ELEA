@@ -7,12 +7,12 @@ use elea_protocol::{Download, DownloadRequest, ErrorBody};
 use jiff::Timestamp;
 use uuid::Uuid;
 
-use super::assets::is_coming;
 use crate::DISPLAY_NAME;
 use crate::auth::Auth;
 use crate::downloads::{self, Contents, Listing};
 use crate::error::Error;
 use crate::extract::{Json, Path};
+use crate::jobs::is_coming;
 use crate::state::AppState;
 
 const MAX_ASSETS: usize = 1000;
@@ -109,9 +109,13 @@ pub(super) async fn fetch(State(state): State<AppState>, auth: Auth, Path(id): P
     if files.is_empty() {
         return Err(not_found());
     }
-    let contents = Contents { files, ..Contents::default() };
+    zip_response(&state, &auth, Contents { files, ..Contents::default() })
+}
+
+/// Streams the archive to the user, who saves it.
+pub(super) fn zip_response(state: &AppState, auth: &Auth, contents: Contents) -> Result<Response, Error> {
     let length = contents.length();
-    let body = downloads::archive(&state, user, auth.credential, contents)?;
+    let body = downloads::archive(state, auth.user, auth.credential, contents)?;
     let name = format!("{DISPLAY_NAME}-{}.zip", Timestamp::now().strftime("%Y-%m-%d"));
     let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).map_err(Error::internal)?;
     let mut response = Response::new(body);
