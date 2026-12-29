@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_color::{
     BrightnessMap, BrightnessSurvey, Corners, Cube, DetailMap, DetailSurvey, Develop, GrainPattern, Grains, LightMap,
-    LocalLight, Lut, Maps, MaskLayer, Needs, Space, Survey, shared,
+    LocalLight, Lut, Maps, MaskLayer, Needs, Space, Survey, TintMap, TintSurvey, shared,
 };
 use elea_protocol::{Adjustments, PhotoEdit, Projection, Vignette};
 use image::{RgbaImage, imageops, imageops::FilterType};
@@ -39,6 +39,7 @@ pub struct OwnMaps {
     light: Option<LightMap>,
     detail: Option<DetailMap>,
     brightness: Option<BrightnessMap>,
+    tints: Option<TintMap>,
 }
 
 impl OwnMaps {
@@ -49,12 +50,18 @@ impl OwnMaps {
             light: needs.light.then(|| light_map(picture, space)),
             detail: needs.detail.then(|| detail_map(picture, space)),
             brightness: needs.brightness.then(|| brightness_map(picture, space)),
+            tints: needs.tints.then(|| tint_map(picture, space)),
         }
     }
 
     #[must_use]
     pub fn maps(&self) -> Maps<'_> {
-        Maps { light: self.light.as_ref(), detail: self.detail.as_ref(), brightness: self.brightness.as_ref() }
+        Maps {
+            light: self.light.as_ref(),
+            detail: self.detail.as_ref(),
+            brightness: self.brightness.as_ref(),
+            tints: self.tints.as_ref(),
+        }
     }
 }
 
@@ -127,6 +134,14 @@ pub fn brightness_map(picture: &Image, space: Space) -> BrightnessMap {
     survey.map()
 }
 
+/// What colour a whole photo has at each place, for the colour ranges of its masks.
+#[must_use]
+pub fn tint_map(picture: &Image, space: Space) -> TintMap {
+    let mut survey = TintSurvey::new((picture.width, picture.height), space);
+    survey_tints(&mut survey, &picture.pixels);
+    survey.map()
+}
+
 /// Adds the next pixels of a photo, RGBA, to what is known of it.
 pub fn survey(survey: &mut Survey, pixels: &[u8]) {
     survey.add_8(&colors(pixels));
@@ -139,6 +154,11 @@ pub fn survey_detail(survey: &mut DetailSurvey, pixels: &[u8]) {
 
 /// As [`survey`], for how bright it is around each place.
 pub fn survey_brightness(survey: &mut BrightnessSurvey, pixels: &[u8]) {
+    survey.add_8(&colors(pixels));
+}
+
+/// As [`survey`], for what colour it has at each place.
+pub fn survey_tints(survey: &mut TintSurvey, pixels: &[u8]) {
     survey.add_8(&colors(pixels));
 }
 

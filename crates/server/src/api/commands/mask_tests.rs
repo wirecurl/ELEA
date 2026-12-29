@@ -24,6 +24,7 @@ fn painted() -> Value {
             { "radius": 0.02, "softness": 0.0, "erases": true, "points": [[0.7, 0.1]] },
         ],
         "brightness": { "low": 20.0, "high": 100.0 },
+        "color": { "red": 8.6, "yellow": -12.1, "tolerance": 30.0 },
         "adjustments": { "temperature": 30.0 },
     })
 }
@@ -202,6 +203,10 @@ async fn masks_out_of_range_or_of_no_shape_are_refused() {
         json!([{ "strokes": [long] }, { "strokes": [long] }]),
         json!([{ "circle": circle, "brightness": { "low": 60, "high": 50 } }]),
         json!([{ "circle": circle, "brightness": { "low": 0, "high": 101 } }]),
+        json!([{ "circle": circle, "color": { "red": 100.5, "yellow": 0, "tolerance": 30 } }]),
+        json!([{ "circle": circle, "color": { "red": 0, "yellow": -100.5, "tolerance": 30 } }]),
+        json!([{ "circle": circle, "color": { "red": 0, "yellow": 0, "tolerance": 101 } }]),
+        json!([{ "circle": circle, "color": { "red": 0, "yellow": 0, "tolerance": -1 } }]),
         json!([{ "circle": circle, "adjustments": { "exposure": 5.5 } }]),
         json!([{ "circle": circle, "adjustments": { "tint": -101 } }]),
         json!(vec![json!({ "circle": circle }); 9]),
@@ -216,6 +221,9 @@ async fn masks_out_of_range_or_of_no_shape_are_refused() {
         json!([{ "circle": null }]),
         json!([{ "circle": circle, "opacity": 1 }]),
         json!([{ "circle": bent(&circle, "colour", json!(1)) }]),
+        json!([{ "circle": circle, "color": null }]),
+        json!([{ "circle": circle, "color": { "red": 0, "yellow": 0 } }]),
+        json!([{ "circle": circle, "color": { "red": 0, "yellow": 0, "tolerance": 30, "blue": 0 } }]),
         json!([{ "circle": circle, "adjustments": { "vibrance": 5 } }]),
         json!([{ "circle": circle, "adjustments": { "exposure": null } }]),
     ];
@@ -232,9 +240,14 @@ async fn masks_out_of_range_or_of_no_shape_are_refused() {
         }
     }
     // Written by hand, as `json!` holds no number that is none.
-    for number in ["1e999", "-1e999", "NaN", "Infinity"] {
+    let place = gradient(json!(["number", 0]), json!([1, 0]));
+    let color = json!([{ "circle": circle, "color": { "red": "number", "yellow": 0, "tolerance": 30 } }]);
+    for (masks, number) in [&place, &color]
+        .into_iter()
+        .flat_map(|masks| ["1e999", "-1e999", "NaN", "Infinity"].map(|number| (masks, number)))
+    {
         let mut edit = turned(0);
-        edit["masks"] = gradient(json!(["number", 0]), json!([1, 0]));
+        edit["masks"] = masks.clone();
         let command = set(asset, &edit).to_string().replace("\"number\"", number);
         let body = format!(r#"{{"id":"{}","command":{command}}}"#, Uuid::now_v7());
         let request = request(Method::POST, "/api/commands").session(&anna).body("application/json", body);
@@ -269,7 +282,8 @@ async fn the_longest_session_with_shapes_fits_into_a_request_and_into_the_histor
     .collect();
     let mask = json!({
         "circle": { "centre": [0.512_345, 0.312_345], "radii": [0.123_456, 0.234_567], "angle": -12.5, "feather": 50.5 },
-        "brightness": { "low": 12.5, "high": 87.5 }, "inverted": true, "adjustments": full,
+        "brightness": { "low": 12.5, "high": 87.5 }, "color": { "red": -12.5, "yellow": -12.5, "tolerance": 12.5 },
+        "inverted": true, "adjustments": full,
     });
     let steps: Vec<Value> = (0..200)
         .map(|step| {

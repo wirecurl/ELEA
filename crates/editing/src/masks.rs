@@ -341,6 +341,15 @@ pub fn with_brightness(mask: Mask, low: f64, high: f64) -> Mask {
     Mask { brightness: (!is_all).then_some(range), ..mask }
 }
 
+/// The mask where the photo has colours that differ so much from that of its range, if it has one, from 0 to 100.
+#[must_use]
+pub fn with_tolerance(mut mask: Mask, tolerance: f64) -> Mask {
+    if let Some(range) = &mut mask.color {
+        range.tolerance = limited(tolerance, [0.0, MAX_AMOUNT]).round();
+    }
+    mask
+}
+
 /// What a mask adds to a setting; 0 for one it cannot change.
 #[must_use]
 pub fn mask_amount(mask: &Mask, setting: Setting) -> f64 {
@@ -386,7 +395,7 @@ pub(crate) fn within_reach(place: [f64; 2]) -> [f64; 2] {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{BrushStroke, Perspective};
+    use elea_protocol::{BrushStroke, Perspective, TintRange};
 
     use super::*;
 
@@ -592,6 +601,13 @@ mod tests {
         assert_eq!(range(20.4, 60.0), Some((20.0, 60.0)));
         assert_eq!(range(60.0, 20.0), Some((60.0, 60.0)));
         assert_eq!((range(-5.0, 105.0), range(0.0, 99.0)), (None, Some((0.0, 99.0))));
+        let tinted = Mask { color: Some(TintRange { red: 1.0, yellow: 2.0, tolerance: 30.0 }), ..gradient() };
+        let tolerance = |mask, amount| with_tolerance(mask, amount).color.map(|range| range.tolerance);
+        assert_eq!(
+            [120.0, 44.6, -1.0].map(|amount| tolerance(tinted.clone(), amount)),
+            [Some(100.0), Some(45.0), Some(0.0)]
+        );
+        assert_eq!(tolerance(gradient(), 50.0), None);
         let mut mask = gradient();
         for setting in MASK_SETTINGS {
             mask = with_mask_amount(mask, setting, 1000.0);

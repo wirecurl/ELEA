@@ -139,6 +139,7 @@ impl Development {
             light: self.light.as_ref().filter(|_| light).map(|light| light.map()).transpose()?,
             detail: self.detail.as_ref().filter(|_| detail).map(|detail| detail.map()).transpose()?,
             brightness: self.brightness.as_ref().filter(|_| brightness).map(|map| map.map()).transpose()?,
+            tints: None,
         })
     }
 }

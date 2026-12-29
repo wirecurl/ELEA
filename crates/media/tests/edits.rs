@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, Grains, Space};
+use elea_color::{Cube, Develop, Grains, Patch, Space};
 use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
 use elea_protocol::{Adjustments, CropArea, Grain, Mask, Perspective, PhotoEdit, RetouchPiece, RetouchSpot};
 use serde::Deserialize;
@@ -878,6 +878,32 @@ async fn masks_lie_in_the_whole_photo_however_it_is_cropped_and_stored() {
         let drawn = Pixels::read(&out.full).at(place);
         let near = drawn.iter().zip(whole.at(window)).all(|(a, b)| a.abs_diff(b) <= 3);
         assert!(near, "{drawn:?} instead of {:?}: {edit:?}", whole.at(window));
+    }
+}
+
+#[tokio::test]
+async fn a_mask_is_left_in_the_colours_of_its_range() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let (media, out) = (media(), Out::new());
+    let plain = Pixels::read(&photo);
+    let (window, room, above) = ((980, 700), (300, 700), (980, 100));
+    for (chosen, other) in [(window, room), (room, window)] {
+        let [red, green, blue, ..] = plain.at(chosen)[..] else { panic!("no colour") };
+        let color = Patch::range(&[red, green, blue, 255], Space::Srgb).expect("a colour");
+        let masks = serde_json::json!([{
+            "gradient": { "from": [0.0, 0.34], "to": [0.0, 0.3] },
+            "color": color,
+            "adjustments": { "exposure": -2 },
+        }]);
+        let edit = PhotoEdit { masks: Some(serde_json::from_value(masks).expect("masks")), ..PhotoEdit::none() };
+        out.draw(&media, &photo, &edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        let green = |pixels: &Pixels, at| i16::from(pixels.at(at)[1]);
+        assert!(green(&drawn, chosen) < green(&plain, chosen) * 3 / 4, "{:?}", drawn.at(chosen));
+        for untouched in [other, above] {
+            assert!((green(&drawn, untouched) - green(&plain, untouched)).abs() <= 4, "{:?}", drawn.at(untouched));
+        }
     }
 }
 

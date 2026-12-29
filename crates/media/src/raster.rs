@@ -6,7 +6,9 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use base64ct::{Base64, Encoding};
-use elea_color::{BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Survey};
+use elea_color::{
+    BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Survey, TintMap, TintSurvey,
+};
 
 use crate::error::{Error, Tool};
 
@@ -148,6 +150,7 @@ impl Raster {
         let mut light = needs.light.then(|| Survey::new(full, space));
         let mut detail = needs.detail.then(|| DetailSurvey::new(full, space));
         let mut brightness = needs.brightness.then(|| BrightnessSurvey::new(full, space));
+        let mut tints = needs.tints.then(|| TintSurvey::new(full, space));
         let mut buffer = vec![0; CHUNK];
         let mut left = self.row() * u64::from(self.height);
         while left > 0 {
@@ -171,12 +174,19 @@ impl Raster {
                     Depth::Sixteen => survey.add_16(part),
                 }
             }
+            if let Some(survey) = &mut tints {
+                match depth {
+                    Depth::Eight => survey.add_8(part),
+                    Depth::Sixteen => survey.add_16(part),
+                }
+            }
             left -= part.len() as u64;
         }
         Ok(Surveyed {
             light: light.map(Survey::map),
             detail: detail.map(DetailSurvey::map),
             brightness: brightness.map(BrightnessSurvey::map),
+            tints: tints.map(TintSurvey::map),
         })
     }
 
@@ -221,11 +231,17 @@ pub struct Surveyed {
     light: Option<LightMap>,
     detail: Option<DetailMap>,
     brightness: Option<BrightnessMap>,
+    tints: Option<TintMap>,
 }
 
 impl Surveyed {
     pub fn maps(&self) -> Maps<'_> {
-        Maps { light: self.light.as_ref(), detail: self.detail.as_ref(), brightness: self.brightness.as_ref() }
+        Maps {
+            light: self.light.as_ref(),
+            detail: self.detail.as_ref(),
+            brightness: self.brightness.as_ref(),
+            tints: self.tints.as_ref(),
+        }
     }
 }
 

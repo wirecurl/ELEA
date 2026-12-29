@@ -6,6 +6,7 @@ use elea_color::{Aim, GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
     Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection, RetouchSpot,
+    TintRange,
 };
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +48,7 @@ pub enum MaskPart {
     Shape,
     Feather,
     Brightness,
+    Tolerance,
     Amount(Setting),
 }
 
@@ -367,6 +369,18 @@ impl Editor {
         Some(found.map(|[temperature, tint]| {
             let colour = self.colour().clone().with_amount(Setting::Temperature, temperature);
             self.change_colour(colour.with_amount(Setting::Tint, tint), None);
+        }))
+    }
+
+    /// Leaves the mask at `index` only where the photo has the colour it has at a point of the frame, in this `room`, with
+    /// the tolerance there was; `None` beside it.
+    pub fn pick_tint(&mut self, room: &Darkroom, index: usize, at: [f64; 2]) -> Option<Result<(), Unpicked>> {
+        let found = room.tint_at(self.mask_map().to_photo(at))?;
+        Some(found.map(|found| {
+            self.change_mask(index, None, |mask| {
+                let tolerance = mask.color.map_or(found.tolerance, |before| before.tolerance);
+                Mask { color: Some(TintRange { tolerance, ..found }), ..mask }
+            });
         }))
     }
 

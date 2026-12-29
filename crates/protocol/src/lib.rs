@@ -31,7 +31,7 @@ pub use edit::{
 pub use keyword::{Keyword, MAX_KEYWORD};
 pub use masks::{
     BRUSH_RADII, BrightnessRange, BrushStroke, CIRCLE_RADII, MASK_REACH, MAX_MASKS, MAX_STROKE_POINTS, MAX_STROKES,
-    MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle, MaskGradient,
+    MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle, MaskGradient, TintRange,
 };
 pub use perspective::{MAX_TILT, Perspective, Projection};
 pub use presets::{
@@ -75,7 +75,8 @@ pub struct ServerInfo {
     pub passkeys: bool,
     /// Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
     /// texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
-    /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos.
+    /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
+    /// from 8 on it draws the colour ranges of masks.
     #[serde(default)]
     pub editing: u32,
     /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -88,7 +89,7 @@ pub struct ServerInfo {
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 7;
+pub const EDITING: u32 = 8;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;
@@ -98,6 +99,9 @@ pub const MASKS_SINCE: u32 = 4;
 
 /// The same for spots of retouching.
 pub const RETOUCH_SINCE: u32 = 5;
+
+/// The same for the colour ranges of masks.
+pub const MASK_COLORS_SINCE: u32 = 8;
 
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

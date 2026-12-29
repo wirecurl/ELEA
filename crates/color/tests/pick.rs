@@ -1,8 +1,8 @@
 //! What a tap on a photo finds. `pick-cases.json` holds places with their patches and pixels with what they are, for the
 //! tests of every other implementation.
 
-use elea_color::{Aim, Develop, Patch, Space, Unpicked};
-use elea_protocol::Adjustments;
+use elea_color::{Aim, Develop, Patch, Space, Unpicked, swatch};
+use elea_protocol::{Adjustments, TintRange};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -13,6 +13,9 @@ struct Cases {
     patches: Vec<PatchCase>,
     whites: Vec<WhiteCase>,
     aims: Vec<AimCase>,
+    ranges: Vec<RangeCase>,
+    /// How red and how yellow, and what is shown for it.
+    swatches: Vec<([f64; 2], [u8; 3])>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -54,6 +57,22 @@ struct AimCase {
     aim: Option<(usize, Option<(usize, f64)>)>,
 }
 
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct RangeCase {
+    name: String,
+    space: String,
+    pixels: Vec<(u8, u8, u8, usize)>,
+    range: Found,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Found {
+    Range(TintRange),
+    TooBright,
+    TooDark,
+}
+
 fn patch(size: (u32, u32), place: [f64; 2]) -> PatchCase {
     let patch = Patch::around(place, size).map(|patch| [patch.left, patch.top, patch.width, patch.height]);
     PatchCase { size, place, patch }
@@ -77,6 +96,14 @@ fn aim(pixels: &[([u8; 3], usize)], space: Space, adjustments: &serde_json::Valu
     Patch::aim(&rgba(pixels), space, &serde_json::from_value(adjustments.clone()).expect("adjustments"))
 }
 
+fn range(pixels: &[([u8; 3], usize)], space: Space) -> Found {
+    match Patch::range(&rgba(pixels), space) {
+        Ok(range) => Found::Range(range),
+        Err(Unpicked::TooDark) => Found::TooDark,
+        Err(_) => Found::TooBright,
+    }
+}
+
 /// A colour with noise around it that evens out, and with pixels of something else.
 fn noisy(color: [u8; 3], other: ([u8; 3], usize)) -> Vec<([u8; 3], usize)> {
     let moved = |by: [i8; 3]| [0, 1, 2].map(|channel| color[channel].saturating_add_signed(by[channel]));
@@ -84,8 +111,42 @@ fn noisy(color: [u8; 3], other: ([u8; 3], usize)) -> Vec<([u8; 3], usize)> {
     noise.map(|by| (moved(by), 60)).into_iter().chain([other]).collect()
 }
 
+const SPACES: [(&str, Space); 2] = [("srgb", Space::Srgb), ("displayP3", Space::DisplayP3)];
+
+fn listed(pixels: &[([u8; 3], usize)]) -> Vec<(u8, u8, u8, usize)> {
+    pixels.iter().map(|([red, green, blue], count)| (*red, *green, *blue, *count)).collect()
+}
+
+fn plain(color: [u8; 3]) -> Vec<([u8; 3], usize)> {
+    vec![(color, 441)]
+}
+
+fn range_cases() -> Vec<RangeCase> {
+    let colors = [
+        ("a red shirt", plain([190, 30, 40])),
+        ("skin", plain([215, 189, 150])),
+        ("dark skin", plain([58, 49, 42])),
+        ("the sky", plain([70, 130, 220])),
+        ("as vivid as can be", plain([0, 0, 255])),
+        ("a white wall", plain([255, 255, 255])),
+        ("noise", noisy([60, 120, 60], ([0, 0, 0], 0))),
+        ("something red beside it", noisy([140, 145, 160], ([210, 20, 30], 150))),
+        ("dusk", plain([12, 11, 9])),
+        ("night", plain([7, 6, 5])),
+        ("nothing", vec![]),
+    ];
+    let cases = colors.into_iter().flat_map(|(name, pixels)| {
+        SPACES.map(|(space, numbers)| RangeCase {
+            name: name.to_owned(),
+            space: space.to_owned(),
+            range: range(&pixels, numbers),
+            pixels: listed(&pixels),
+        })
+    });
+    cases.collect()
+}
+
 fn cases() -> Cases {
-    let plain = |color: [u8; 3]| vec![(color, 441)];
     let whites = [
         ("grey", plain([128, 128, 128])),
         ("a lamp", plain([180, 150, 110])),
@@ -104,12 +165,8 @@ fn cases() -> Cases {
         ("just beyond the slider", plain([190, 150, 102])),
         ("nothing", vec![]),
     ];
-    let spaces = [("srgb", Space::Srgb), ("displayP3", Space::DisplayP3)];
-    let listed = |pixels: &[([u8; 3], usize)]| -> Vec<_> {
-        pixels.iter().map(|([red, green, blue], count)| (*red, *green, *blue, *count)).collect()
-    };
     let whites = whites.into_iter().flat_map(|(name, pixels)| {
-        spaces.map(|(space, numbers)| WhiteCase {
+        SPACES.map(|(space, numbers)| WhiteCase {
             name: name.to_owned(),
             space: space.to_owned(),
             white: white(&pixels, numbers),
@@ -141,7 +198,7 @@ fn cases() -> Cases {
         ("nothing", vec![], json!({})),
     ];
     let aims = aims.into_iter().flat_map(|(name, pixels, adjustments)| {
-        spaces.map(|(space, numbers)| AimCase {
+        SPACES.map(|(space, numbers)| AimCase {
             name: name.to_owned(),
             space: space.to_owned(),
             aim: aim(&pixels, numbers, &adjustments).map(|Aim { range, beside }| (range, beside)),
@@ -149,6 +206,8 @@ fn cases() -> Cases {
             adjustments: adjustments.clone(),
         })
     });
+    let swatches = [[0.0, 0.0], [8.6, 12.1], [2.5, -18.7], [-13.3, 15.8], [40.0, 23.0], [-7.0, -69.0], [100.0, 100.0]]
+        .map(|[red, yellow]| ([red, yellow], swatch(TintRange { red, yellow, tolerance: 30.0 })));
     let patches = [
         patch((2048, 1536), [0.5, 0.375]),
         patch((2048, 1536), [0.0, 0.0]),
@@ -158,7 +217,13 @@ fn cases() -> Cases {
         patch((100, 60), [0.123, 0.456]),
         patch((3, 1), [0.5, 0.2]),
     ];
-    Cases { patches: patches.into(), whites: whites.collect(), aims: aims.collect() }
+    Cases {
+        patches: patches.into(),
+        whites: whites.collect(),
+        aims: aims.collect(),
+        ranges: range_cases(),
+        swatches: swatches.into(),
+    }
 }
 
 /// Run with `ELEA_UPDATE_COLOR_CASES=1` after a change to the definition.
@@ -171,8 +236,12 @@ fn the_cases_are_what_a_tap_finds() {
         let patches = lines(actual.patches.iter().map(|case| text(serde_json::to_string(case))).collect());
         let whites = lines(actual.whites.iter().map(|case| text(serde_json::to_string(case))).collect());
         let aims = lines(actual.aims.iter().map(|case| text(serde_json::to_string(case))).collect());
-        let all = format!("{{\"patches\": [\n{patches}\n],\n\"whites\": [\n{whites}\n],\n\"aims\": [\n{aims}\n]}}\n");
-        std::fs::write(FILE, all).expect("writable");
+        let ranges = lines(actual.ranges.iter().map(|case| text(serde_json::to_string(case))).collect());
+        let swatches = lines(actual.swatches.iter().map(|case| text(serde_json::to_string(case))).collect());
+        let lists =
+            [("patches", patches), ("whites", whites), ("aims", aims), ("ranges", ranges), ("swatches", swatches)]
+                .map(|(name, cases)| format!("\"{name}\": [\n{cases}\n]"));
+        std::fs::write(FILE, format!("{{{}}}\n", lists.join(",\n"))).expect("writable");
         return;
     }
     let expected: Cases =

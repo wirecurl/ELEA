@@ -5737,7 +5737,8 @@ export interface components {
          *     1. The gradient or the circle, else 0.
          *     2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.
          *     3. `1 - c` if the mask is inverted.
-         *     4. Times what the brightness range leaves of it.
+         *     4. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its
+         *        shape around and not its ranges.
          *
          *     What a mask does to a pixel is defined in the crate `elea-color`.
          */
@@ -5748,6 +5749,8 @@ export interface components {
             brightness?: components["schemas"]["BrightnessRange"];
             /** @default null */
             circle?: components["schemas"]["MaskCircle"];
+            /** @default null */
+            color?: components["schemas"]["TintRange"];
             /**
              * @description No mask has both a gradient and a circle, and one that has neither has strokes.
              * @default null
@@ -6937,7 +6940,8 @@ export interface components {
              * Format: int32
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
-             *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos.
+             *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
+             *     from 8 on it draws the colour ranges of masks.
              */
             editing?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
@@ -7483,6 +7487,30 @@ export interface components {
          * @enum {string}
          */
         TimelineView: "library" | "favourites" | "archive";
+        /**
+         * @description Leaves a mask only where the photo has this colour, as its file has it, whatever the edit does to its colours.
+         *
+         *     A colour is told by how red and how yellow it is in Oklab over its lightness there, in percent, so that it is the same
+         *     in the sun and in the shade. The crate `elea-color` defines how far from that others count, and how what is around a
+         *     pixel keeps its noise from doing so.
+         */
+        TintRange: {
+            /**
+             * Format: double
+             * @description -100 to 100, green below 0.
+             */
+            red: number;
+            /**
+             * Format: double
+             * @description How different other colours may be, 0 to 100.
+             */
+            tolerance: number;
+            /**
+             * Format: double
+             * @description -100 to 100, blue below 0.
+             */
+            yellow: number;
+        };
         /** @description Something that disappeared for the user. */
         Tombstone: (components["schemas"]["Gone"] & {
             /** @enum {string} */
@@ -8157,6 +8185,7 @@ export type TimelinePosition = components['schemas']['TimelinePosition'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
 export type TimelineView = components['schemas']['TimelineView'];
+export type TintRange = components['schemas']['TintRange'];
 export type Tombstone = components['schemas']['Tombstone'];
 export type Tone = components['schemas']['Tone'];
 export type TrashNotice = components['schemas']['TrashNotice'];

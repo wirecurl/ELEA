@@ -30,7 +30,8 @@ pub const MASK_REACH: f64 = 3.0;
 /// 1. The gradient or the circle, else 0.
 /// 2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.
 /// 3. `1 - c` if the mask is inverted.
-/// 4. Times what the brightness range leaves of it.
+/// 4. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its
+///    shape around and not its ranges.
 ///
 /// What a mask does to a pixel is defined in the crate `elea-color`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -52,6 +53,9 @@ pub struct Mask {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub brightness: Option<BrightnessRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub color: Option<TintRange>,
     #[serde(skip_serializing_if = "MaskAdjustments::is_neutral")]
     pub adjustments: MaskAdjustments,
 }
@@ -109,6 +113,22 @@ pub struct BrightnessRange {
     pub low: f64,
     /// At 100 nothing is too bright.
     pub high: f64,
+}
+
+/// Leaves a mask only where the photo has this colour, as its file has it, whatever the edit does to its colours.
+///
+/// A colour is told by how red and how yellow it is in Oklab over its lightness there, in percent, so that it is the same
+/// in the sun and in the shade. The crate `elea-color` defines how far from that others count, and how what is around a
+/// pixel keeps its noise from doing so.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TintRange {
+    /// -100 to 100, green below 0.
+    pub red: f64,
+    /// -100 to 100, blue below 0.
+    pub yellow: f64,
+    /// How different other colours may be, 0 to 100.
+    pub tolerance: f64,
 }
 
 /// What a mask adds to the light and colour of the photo. Neither gets past the end of a slider together. Everything is
@@ -175,6 +195,7 @@ impl Mask {
             && self.strokes.len() <= MAX_STROKES
             && self.strokes.iter().all(BrushStroke::is_valid)
             && self.brightness.is_none_or(BrightnessRange::is_valid)
+            && self.color.is_none_or(TintRange::is_valid)
             && self.adjustments.is_valid()
     }
 
@@ -219,6 +240,12 @@ impl BrushStroke {
 impl BrightnessRange {
     fn is_valid(self) -> bool {
         is_part(self.low) && is_part(self.high) && self.low <= self.high
+    }
+}
+
+impl TintRange {
+    fn is_valid(self) -> bool {
+        [self.red, self.yellow].iter().all(|part| (-MAX_AMOUNT..=MAX_AMOUNT).contains(part)) && is_part(self.tolerance)
     }
 }
 
@@ -308,13 +335,15 @@ impl<'de> Deserialize<'de> for StrictMask {
             inverted: bool,
             #[serde(deserialize_with = "present::<_, StrictRange, _>")]
             brightness: Option<BrightnessRange>,
+            #[serde(deserialize_with = "present::<_, StrictTint, _>")]
+            color: Option<TintRange>,
             #[serde(with = "StrictAdjustments")]
             adjustments: MaskAdjustments,
         }
-        let Fields { gradient, circle, strokes, inverted, brightness, adjustments } =
+        let Fields { gradient, circle, strokes, inverted, brightness, color, adjustments } =
             Fields::deserialize(deserializer)?;
         let strokes = strokes.into_iter().map(BrushStroke::from).collect();
-        Ok(Self(Mask { gradient, circle, strokes, inverted, brightness, adjustments }))
+        Ok(Self(Mask { gradient, circle, strokes, inverted, brightness, color, adjustments }))
     }
 }
 
@@ -384,6 +413,20 @@ impl From<StrictRange> for BrightnessRange {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StrictTint {
+    red: f64,
+    yellow: f64,
+    tolerance: f64,
+}
+
+impl From<StrictTint> for TintRange {
+    fn from(StrictTint { red, yellow, tolerance }: StrictTint) -> Self {
+        Self { red, yellow, tolerance }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(remote = "MaskAdjustments", rename_all = "camelCase", deny_unknown_fields)]
 struct StrictAdjustments {
     #[serde(default)]
@@ -442,6 +485,7 @@ mod tests {
             "strokes": [{ "radius": 0.05, "softness": 50.0, "erases": true, "points": [[0.1, 0.2], [0.3, 0.2]] }],
             "inverted": true,
             "brightness": { "low": 40.0, "high": 100.0 },
+            "color": { "red": 12.5, "yellow": -30.0, "tolerance": 30.0 },
             "adjustments": { "exposure": -1.0, "contrast": 1.0, "highlights": 2.0, "shadows": 3.0, "whites": 4.0,
                 "blacks": 5.0, "temperature": 6.0, "tint": 7.0, "saturation": 8.0, "texture": 9.0, "clarity": 10.0,
                 "dehaze": 11.0 },
@@ -467,7 +511,7 @@ mod tests {
     #[test]
     fn fields_of_a_later_version_are_refused_only_in_requests() {
         let full = full();
-        for path in ["", "/gradient", "/strokes/0", "/brightness", "/adjustments"] {
+        for path in ["", "/gradient", "/strokes/0", "/brightness", "/color", "/adjustments"] {
             let mut later = full.clone();
             later.pointer_mut(path).expect("a place")["later"] = json!(1);
             assert!(serde_json::from_value::<Mask>(later.clone()).is_ok(), "{path}");
@@ -477,7 +521,9 @@ mod tests {
         later["circle"]["later"] = json!(1);
         assert!(serde_json::from_value::<Mask>(later.clone()).is_ok());
         assert!(read(&later).is_err());
-        for path in ["/gradient", "/brightness", "/adjustments", "/strokes", "/strokes/0/points/0/1"] {
+        for path in
+            ["/gradient", "/brightness", "/color", "/color/red", "/adjustments", "/strokes", "/strokes/0/points/0/1"]
+        {
             assert!(read(&with(&full, path, Value::Null)).is_err(), "{path}");
         }
         assert!(read(&with(&full, "/gradient/from", json!([0.1, 0.2, 0.3]))).is_err());
@@ -504,6 +550,10 @@ mod tests {
             (&full, "/brightness/low", json!(-1)),
             (&full, "/brightness/high", json!(101)),
             (&full, "/brightness/high", json!(39)),
+            (&full, "/color/red", json!(100.5)),
+            (&full, "/color/yellow", json!(-100.5)),
+            (&full, "/color/tolerance", json!(-1)),
+            (&full, "/color/tolerance", json!(100.5)),
             (&full, "/adjustments/exposure", json!(5.5)),
             (&full, "/adjustments/contrast", json!(-100.5)),
             (&full, "/adjustments/dehaze", json!(100.5)),
@@ -518,6 +568,7 @@ mod tests {
         let gradient = MaskGradient { from: [0.0, 0.0], to: [1.0, 0.0] };
         let stroke = BrushStroke { radius: 0.1, softness: 0.0, erases: false, points: vec![[0.0, 0.0]] };
         let range = BrightnessRange { low: 0.0, high: 100.0 };
+        let color = TintRange { red: 0.0, yellow: 0.0, tolerance: 30.0 };
         for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(!MaskGradient { from: [number, 0.0], ..gradient }.is_valid());
             assert!(!MaskGradient { to: [0.0, number], ..gradient }.is_valid());
@@ -530,6 +581,9 @@ mod tests {
             assert!(!BrushStroke { points: vec![[0.0, 0.0], [0.0, number]], ..stroke.clone() }.is_valid());
             assert!(!BrightnessRange { low: number, ..range }.is_valid());
             assert!(!BrightnessRange { high: number, ..range }.is_valid());
+            assert!(!TintRange { red: number, ..color }.is_valid());
+            assert!(!TintRange { yellow: number, ..color }.is_valid());
+            assert!(!TintRange { tolerance: number, ..color }.is_valid());
             assert!(!MaskAdjustments { exposure: number, ..MaskAdjustments::default() }.is_valid());
             assert!(!MaskAdjustments { clarity: number, ..MaskAdjustments::default() }.is_valid());
         }

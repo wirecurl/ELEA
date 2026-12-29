@@ -2,7 +2,7 @@
 //!
 //! Every kind of mask is drawn into a small picture of its own once, so what looks pixels up needs to know only that. Its
 //! cells are too large to be seen since no mask has an edge harder than one of them; the hard edges are those of the
-//! photo, which a brightness range follows.
+//! photo, which the ranges of brightness and colour follow.
 #![expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use elea_protocol::{Adjustments, BrightnessRange, BrushStroke, Mask, MaskCircle, MaskGradient};
+use elea_protocol::{Adjustments, BrightnessRange, BrushStroke, Mask, MaskCircle, MaskGradient, TintRange};
 
 use crate::brightness::{BrightnessMap, Range, SIDE};
 use crate::cube::Cube;
@@ -20,11 +20,12 @@ use crate::develop::{Develop, UnknownLook};
 use crate::grid::{cells_of, row_of, sides};
 use crate::lut::Lut;
 use crate::space::Space;
+use crate::tint::{TintMap, Tints};
 
 /// The least way over which a mask fades, in parts of the longer side: one cell.
 const SHARPEST: f64 = 1.0 / SIDE as f64;
 
-/// How much of a mask is where, without its brightness range.
+/// How much of a mask is where, without its ranges.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Coverage {
     size: (usize, usize),
@@ -38,6 +39,7 @@ pub struct MaskLayer {
     pub(crate) lut: Arc<Lut>,
     pub(crate) coverage: Arc<Coverage>,
     pub(crate) range: Option<Range>,
+    pub(crate) tints: Option<Tints>,
 }
 
 impl MaskLayer {
@@ -45,7 +47,13 @@ impl MaskLayer {
     /// [`MaskAdjustments::on`](elea_protocol::MaskAdjustments::on) that, and `coverage` that of the mask.
     #[must_use]
     pub fn new(mask: &Mask, photo: &Adjustments, lut: Arc<Lut>, coverage: Arc<Coverage>) -> Self {
-        Self { adjustments: mask.adjustments.on(photo), lut, coverage, range: mask.brightness.map(Range::from) }
+        Self {
+            adjustments: mask.adjustments.on(photo),
+            lut,
+            coverage,
+            range: mask.brightness.map(Range::from),
+            tints: mask.color.map(Tints::from),
+        }
     }
 
     /// The table of the photo where all of the mask is.
@@ -60,7 +68,7 @@ impl MaskLayer {
         &self.adjustments
     }
 
-    /// Without what the range leaves of it.
+    /// Without what the ranges leave of it.
     #[must_use]
     pub fn coverage(&self) -> &Arc<Coverage> {
         &self.coverage
@@ -70,6 +78,13 @@ impl MaskLayer {
     #[must_use]
     pub fn range(&self) -> [f32; 2] {
         self.range.map_or([0.0, 1.0], |Range { low, high }| [low, high])
+    }
+
+    /// What takes the tint of a place and 1 to where the colours it is left in are within 1 of the middle, and fade up to
+    /// 2. All zeros for one without a range, which leave everything.
+    #[must_use]
+    pub fn tints(&self) -> [[f32; 3]; 2] {
+        self.tints.map_or([[0.0; 3]; 2], Tints::rows)
     }
 
     /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
@@ -128,6 +143,14 @@ impl Coverage {
             (f32::from(*cell) * range.leaves(f32::from(*brightness) / 255.0) + 0.5) as u8
         };
         Self { size: self.size, cells: self.cells.iter().zip(map.brightness()).map(left).collect() }
+    }
+
+    /// As [`within`](Self::within), for a range of colour.
+    #[must_use]
+    pub fn tinted(&self, range: TintRange, map: &TintMap) -> Self {
+        let tints = Tints::from(range);
+        let left = |(cell, tint): (&u8, [f32; 2])| (f32::from(*cell) * tints.leaves(tint) + 0.5) as u8;
+        Self { size: self.size, cells: self.cells.iter().zip(map.tints()).map(left).collect() }
     }
 
     /// How many cells there are across and down.

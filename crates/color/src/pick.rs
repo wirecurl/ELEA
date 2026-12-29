@@ -1,10 +1,11 @@
 //! What a tap on a photo picks from it, by its file and not by what an edit makes of that.
 
-use elea_protocol::Adjustments;
+use elea_protocol::{Adjustments, MAX_AMOUNT, TintRange};
 
 use crate::color::{Aim, oklab};
 use crate::develop::{aim, balanced, balancing};
 use crate::space::{Rgb, Space, apply, decode, luminance};
+use crate::tint;
 
 /// How far a patch reaches around the place that was tapped, as a part of the longer side: enough for the noise and the
 /// JPEG blocks in it to even out.
@@ -18,6 +19,8 @@ const APART: f64 = 2.5;
 const DARK: f64 = 0.015;
 /// The colour, over its lightness in Oklab, that white balance may leave to something for that to count as grey.
 const LEFT: f64 = 0.02;
+/// The tolerance of a colour range to begin with. With less, dark skin loses more than light skin.
+pub const NEW_TOLERANCE: f64 = 40.0;
 
 /// The pixels of a photo that count for a place in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +80,19 @@ impl Patch {
         // What is as vivid as the file can be still has its hue.
         let color = color(pixels, space, u8::MAX)?;
         aim(adjustments, color)
+    }
+
+    /// The range of colours around that of what lies in this patch of a photo. `pixels` are those of the patch, RGBA in
+    /// `space`.
+    pub fn range(pixels: &[u8], space: Space) -> Result<TintRange, Unpicked> {
+        // White is a colour, too, and what is as vivid as the file can be still has its hue.
+        let color = color(pixels, space, u8::MAX).ok_or(Unpicked::TooBright)?;
+        if oklab(color)[0] < tint::DARK {
+            return Err(Unpicked::TooDark);
+        }
+        // Not -0, which would be kept as such.
+        let [red, yellow] = tint::tint(color).map(|part| (part * MAX_AMOUNT * 10.0).round() / 10.0 + 0.0);
+        Ok(TintRange { red, yellow, tolerance: NEW_TOLERANCE })
     }
 }
 

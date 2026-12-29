@@ -3,6 +3,7 @@
 
 use elea_color::{
     BrightnessMap, BrightnessSurvey, DetailSurvey, Develop, LocalLight, Lut, Maps, MaskLayer, Needs, Space, Survey,
+    TintMap, TintSurvey,
 };
 use elea_protocol::{Adjustments, Mask};
 use serde::{Deserialize, Serialize};
@@ -116,6 +117,12 @@ fn brightness(pixels: &[u8], full: (u32, u32)) -> BrightnessMap {
     survey.map()
 }
 
+fn tints(pixels: &[u8], full: (u32, u32)) -> TintMap {
+    let mut survey = TintSurvey::new(full, Space::Srgb);
+    survey.add_8(pixels);
+    survey.map()
+}
+
 /// Draws a picture with everything it may need. `draw` gets what changes the pixels.
 fn with_masks(
     pixels: &[u8],
@@ -129,7 +136,8 @@ fn with_masks(
     let mut detail = DetailSurvey::new(full, Space::Srgb);
     detail.add_8(pixels);
     let (light, detail, brightness) = (light.map(), detail.map(), brightness(pixels, full));
-    let maps = Maps { light: Some(&light), detail: Some(&detail), brightness: Some(&brightness) };
+    let tints = tints(pixels, full);
+    let maps = Maps { light: Some(&light), detail: Some(&detail), brightness: Some(&brightness), tints: Some(&tints) };
     let lut = Lut::new(&Develop::new(&settings, None).expect("a known look"), Space::Srgb, Lut::SIZE);
     let layers = MaskLayer::all(&masks(masked), &settings, None, Space::Srgb, Lut::SIZE, full).expect("a known look");
     draw(&LocalLight::new(&settings, Space::Srgb, &lut, &layers, maps, full));
@@ -270,6 +278,7 @@ fn a_photo_in_pieces_and_with_16_bits_looks_the_same() {
     let photo = json!({"evenLight": 30, "exposure": 0.2});
     let masks = json!([
         {"circle": circle(), "brightness": {"low": 30, "high": 100}, "adjustments": {"exposure": -1, "texture": 50}},
+        {"circle": circle(), "color": {"red": 10, "yellow": 5, "tolerance": 80}, "adjustments": {"exposure": 1}},
     ]);
     let whole = drawn(&pixels, full, (&photo, &masks));
     let mut pieces = pixels.clone();
@@ -311,8 +320,11 @@ fn a_brightness_range_ends_at_the_edges_of_the_photo() {
 fn a_mask_with_a_range_waits_for_the_map() {
     let (pixels, full) = colors();
     let (settings, mut mask) = (Adjustments::default(), everywhere(&json!({"exposure": 1})));
+    let mut tinted = mask.clone();
     mask["brightness"] = json!({"low": 0, "high": 40});
-    let layers = MaskLayer::all(&masks(&json!([mask])), &settings, None, Space::Srgb, 17, full).expect("no look");
+    tinted["color"] = json!({"red": 0, "yellow": 0, "tolerance": 100});
+    let layers =
+        MaskLayer::all(&masks(&json!([mask, tinted])), &settings, None, Space::Srgb, 17, full).expect("no look");
     let lut = Lut::new(&Develop::new(&settings, None).expect("no look"), Space::Srgb, 17);
     let mut drawn = pixels.clone();
     LocalLight::new(&settings, Space::Srgb, &lut, &layers, Maps::default(), full).apply_8(&mut drawn, 0);
@@ -326,12 +338,15 @@ fn only_masks_that_change_something_need_a_map() {
     let needs = |more: Value| Needs::of(&Adjustments::default(), &masks(&json!([everywhere(&more)])));
     assert!(needs(json!({})).nothing());
     let plain = needs(json!({"exposure": 1}));
-    assert_eq!(plain, Needs { light: false, detail: false, brightness: false, masks: true });
+    assert_eq!(plain, Needs { light: false, detail: false, brightness: false, tints: false, masks: true });
     assert!(!plain.nothing());
     for name in ["texture", "clarity", "dehaze"] {
         assert_eq!(needs(json!({ name: -1 })), Needs { detail: true, ..plain });
     }
     let mut ranged = everywhere(&json!({"exposure": 1}));
+    let mut tinted = ranged.clone();
     ranged["brightness"] = json!({"low": 10, "high": 20});
+    tinted["color"] = json!({"red": 10, "yellow": 20, "tolerance": 0});
+    assert_eq!(Needs::of(&Adjustments::default(), &masks(&json!([tinted]))), Needs { tints: true, ..plain });
     assert_eq!(Needs::of(&Adjustments::default(), &masks(&json!([ranged]))), Needs { brightness: true, ..plain });
 }

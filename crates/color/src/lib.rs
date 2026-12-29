@@ -17,8 +17,8 @@
 //! and [`Grains`] may lie over it.
 //!
 //! A [`Mask`](elea_protocol::Mask) gives a part of the photo these steps with further settings of its own. [`Coverage`]
-//! tells how much of it is where, [`BrightnessMap`] where its brightness range leaves it, and [`LocalLight`] lays it on
-//! the photo.
+//! tells how much of it is where, [`BrightnessMap`] and [`TintMap`] where its ranges of brightness and colour leave it, and
+//! [`LocalLight`] lays it on the photo.
 //!
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
@@ -44,6 +44,7 @@ mod mask;
 mod pick;
 mod share;
 mod space;
+mod tint;
 mod vignette;
 
 pub use brightness::{BrightnessMap, BrightnessSurvey};
@@ -59,7 +60,8 @@ pub use local::{LocalLight, Maps, Needs};
 pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
 pub use mask::{Coverage, MaskLayer};
-pub use pick::{Patch, Unpicked};
+pub use pick::{NEW_TOLERANCE, Patch, Unpicked};
 pub use share::shared;
 pub use space::Space;
+pub use tint::{TintMap, TintSurvey, Tints, swatch};
 pub use vignette::{Corners, Shape};

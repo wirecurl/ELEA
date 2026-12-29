@@ -4,10 +4,12 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
 use elea_color::{
-    Aim, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, Unpicked,
+    Aim, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, TintMap, Unpicked,
 };
 use elea_detail::{Amounts, Detail};
-use elea_protocol::{Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot};
+use elea_protocol::{
+    Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot, TintRange,
+};
 use elea_retouch::{Area, Finder, Picture};
 use image::imageops;
 
@@ -44,10 +46,10 @@ impl Coverages {
         Self { full, known: Recent::new(COVERAGES) }
     }
 
-    /// How much of a mask is where, without its brightness range.
+    /// How much of a mask is where, without its ranges.
     #[must_use]
     pub fn of(&self, mask: &Mask) -> Arc<Coverage> {
-        let place = Mask { brightness: None, adjustments: MaskAdjustments::default(), ..mask.clone() };
+        let place = Mask { brightness: None, color: None, adjustments: MaskAdjustments::default(), ..mask.clone() };
         let Ok(coverage) = self.known.get(place, |place| Ok::<_, Infallible>(Coverage::new(place, self.full)));
         coverage
     }
@@ -77,6 +79,7 @@ pub struct Darkroom {
     map: OnceLock<LightMap>,
     detail: OnceLock<DetailMap>,
     brightness: OnceLock<BrightnessMap>,
+    tints: OnceLock<TintMap>,
 }
 
 /// What was found out about a photo, whatever its spots.
@@ -182,6 +185,7 @@ impl Darkroom {
             map: OnceLock::new(),
             detail: OnceLock::new(),
             brightness: OnceLock::new(),
+            tints: OnceLock::new(),
         }
     }
 
@@ -215,6 +219,12 @@ impl Darkroom {
     #[must_use]
     pub fn white_at(&self, place: [f64; 2]) -> Option<Result<[f64; 2], Unpicked>> {
         Some(Patch::white(&self.patch_at(place)?, self.space()))
+    }
+
+    /// The range of colours around what lies at `place`, in parts of the longer side of the photo; `None` beside it.
+    #[must_use]
+    pub fn tint_at(&self, place: [f64; 2]) -> Option<Result<TintRange, Unpicked>> {
+        Some(Patch::range(&self.patch_at(place)?, self.space()))
     }
 
     /// The colour ranges that change what lies at `place` with these `adjustments`; `None` where that is grey and beside
@@ -267,6 +277,12 @@ impl Darkroom {
         self.brightness.get_or_init(|| draw::brightness_map(&self.picture, self.space()))
     }
 
+    /// As [`map`](Self::map), for the colour ranges of its masks.
+    #[must_use]
+    pub fn tints(&self) -> &TintMap {
+        self.tints.get_or_init(|| draw::tint_map(&self.picture, self.space()))
+    }
+
     #[must_use]
     pub fn coverages(&self) -> &Coverages {
         &self.known.coverages
@@ -293,17 +309,20 @@ impl Darkroom {
         Development::new(adjustments, lut).masked(masks, self, lut)
     }
 
-    /// Where a mask is, as far as its brightness range leaves it, with a stroke that is still being drawn.
+    /// Where a mask is, as far as its ranges leave it, with a stroke that is still being drawn.
     #[must_use]
     pub fn area(&self, mask: &Mask, stroke: Option<&BrushStroke>) -> Arc<Coverage> {
-        let coverage = match stroke {
+        let mut coverage = match stroke {
             Some(stroke) => Arc::new(self.known.coverages.with_stroke(mask, stroke)),
             None => self.known.coverages.of(mask),
         };
-        match mask.brightness {
-            Some(range) => Arc::new(coverage.within(range, self.brightness())),
-            None => coverage,
+        if let Some(range) = mask.brightness {
+            coverage = Arc::new(coverage.within(range, self.brightness()));
         }
+        if let Some(range) = mask.color {
+            coverage = Arc::new(coverage.tinted(range, self.tints()));
+        }
+        coverage
     }
 
     fn maps(&self, needs: Needs) -> Maps<'_> {
@@ -311,6 +330,7 @@ impl Darkroom {
             light: needs.light.then(|| self.map()),
             detail: needs.detail.then(|| self.detail()),
             brightness: needs.brightness.then(|| self.brightness()),
+            tints: needs.tints.then(|| self.tints()),
         }
     }
 
@@ -787,6 +807,29 @@ mod tests {
         let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.976, 0.098]] };
         let area = room.area(&bright, Some(&stroke));
         assert_eq!((at(&area, 100), at(&area, 1000)), (0, 255));
+    }
+
+    #[test]
+    fn a_range_of_colour_leaves_an_area_and_what_is_drawn_there() {
+        // A red wall beside a green one, and grey below.
+        let pixel = |at: u32| match (at % 400 < 200, at / 400 < 150) {
+            (true, true) => [170, 60, 60, 255],
+            (false, true) => [60, 130, 70, 255],
+            (_, false) => [120, 120, 120, 255],
+        };
+        let room = Darkroom::new(Image { width: 400, height: 300, pixels: (0..400 * 300).flat_map(pixel).collect() });
+        let picked = room.tint_at([0.1, 0.1]).expect("in the photo").expect("a colour");
+        assert_eq!(room.tint_at([0.1, 0.8]), None);
+        let mask = Mask { color: Some(picked), ..left(0.9) };
+        let area = room.area(&mask, None);
+        let at = |x: usize, y: usize| area.cells()[y * 400 + x];
+        assert_eq!([at(100, 70), at(300, 70), at(100, 250)], [255, 0, 0]);
+        let plain = Adjustments::default();
+        let [before, after] =
+            [developed(&plain), developed(&plain).masked(&[mask], &room, table)].map(|light| room.drawn(&light));
+        let changed =
+            |x: usize, y: usize| before.pixels[(y * 400 + x) * 4..][..3] != after.pixels[(y * 400 + x) * 4..][..3];
+        assert_eq!([changed(100, 70), changed(300, 70), changed(100, 250)], [true, false, false]);
     }
 
     #[test]

@@ -78,4 +78,37 @@
 {"name":"a blue night","space":"displayP3","pixels":[[4,6,40,441]],"adjustments":{},"aim":[5,null]},
 {"name":"nothing","space":"srgb","pixels":[],"adjustments":{},"aim":null},
 {"name":"nothing","space":"displayP3","pixels":[],"adjustments":{},"aim":null}
+],
+"ranges": [
+{"name":"a red shirt","space":"srgb","pixels":[[190,30,40,441]],"range":{"range":{"red":33.8,"yellow":15.7,"tolerance":40.0}}},
+{"name":"a red shirt","space":"displayP3","pixels":[[190,30,40,441]],"range":{"range":{"red":38.5,"yellow":17.6,"tolerance":40.0}}},
+{"name":"skin","space":"srgb","pixels":[[215,189,150,441]],"range":{"range":{"red":1.6,"yellow":7.2,"tolerance":40.0}}},
+{"name":"skin","space":"displayP3","pixels":[[215,189,150,441]],"range":{"range":{"red":2.3,"yellow":8.1,"tolerance":40.0}}},
+{"name":"dark skin","space":"srgb","pixels":[[58,49,42,441]],"range":{"range":{"red":2.8,"yellow":4.8,"tolerance":40.0}}},
+{"name":"dark skin","space":"displayP3","pixels":[[58,49,42,441]],"range":{"range":{"red":3.7,"yellow":5.4,"tolerance":40.0}}},
+{"name":"the sky","space":"srgb","pixels":[[70,130,220,441]],"range":{"range":{"red":-5.0,"yellow":-24.2,"tolerance":40.0}}},
+{"name":"the sky","space":"displayP3","pixels":[[70,130,220,441]],"range":{"range":{"red":-7.6,"yellow":-26.1,"tolerance":40.0}}},
+{"name":"as vivid as can be","space":"srgb","pixels":[[0,0,255,441]],"range":{"range":{"red":-7.2,"yellow":-68.9,"tolerance":40.0}}},
+{"name":"as vivid as can be","space":"displayP3","pixels":[[0,0,255,441]],"range":{"range":{"red":-7.2,"yellow":-68.9,"tolerance":40.0}}},
+{"name":"a white wall","space":"srgb","pixels":[[255,255,255,441]],"range":{"range":{"red":0.0,"yellow":0.0,"tolerance":40.0}}},
+{"name":"a white wall","space":"displayP3","pixels":[[255,255,255,441]],"range":{"range":{"red":0.0,"yellow":0.0,"tolerance":40.0}}},
+{"name":"noise","space":"srgb","pixels":[[60,120,60,60],[66,116,63,60],[54,124,57,60],[57,129,60,60],[63,111,60,60],[71,122,46,60],[49,118,74,60],[0,0,0,0]],"range":{"range":{"red":-17.2,"yellow":12.6,"tolerance":40.0}}},
+{"name":"noise","space":"displayP3","pixels":[[60,120,60,60],[66,116,63,60],[54,124,57,60],[57,129,60,60],[63,111,60,60],[71,122,46,60],[49,118,74,60],[0,0,0,0]],"range":{"range":{"red":-22.1,"yellow":14.2,"tolerance":40.0}}},
+{"name":"something red beside it","space":"srgb","pixels":[[140,145,160,60],[146,141,163,60],[134,149,157,60],[137,154,160,60],[143,136,160,60],[151,147,146,60],[129,143,174,60],[210,20,30,150]],"range":{"range":{"red":0.1,"yellow":-3.5,"tolerance":40.0}}},
+{"name":"something red beside it","space":"displayP3","pixels":[[140,145,160,60],[146,141,163,60],[134,149,157,60],[137,154,160,60],[143,136,160,60],[151,147,146,60],[129,143,174,60],[210,20,30,150]],"range":{"range":{"red":-0.1,"yellow":-3.9,"tolerance":40.0}}},
+{"name":"dusk","space":"srgb","pixels":[[12,11,9,441]],"range":"tooDark"},
+{"name":"dusk","space":"displayP3","pixels":[[12,11,9,441]],"range":{"range":{"red":0.5,"yellow":3.4,"tolerance":40.0}}},
+{"name":"night","space":"srgb","pixels":[[7,6,5,441]],"range":"tooDark"},
+{"name":"night","space":"displayP3","pixels":[[7,6,5,441]],"range":"tooDark"},
+{"name":"nothing","space":"srgb","pixels":[],"range":"tooBright"},
+{"name":"nothing","space":"displayP3","pixels":[],"range":"tooBright"}
+],
+"swatches": [
+[[0.0,0.0],[158,158,158]],
+[[8.6,12.1],[209,140,94]],
+[[2.5,-18.7],[139,149,239]],
+[[-13.3,15.8],[128,176,71]],
+[[40.0,23.0],[255,87,92]],
+[[-7.0,-69.0],[127,127,255]],
+[[100.0,100.0],[220,0,99]]
 ]}

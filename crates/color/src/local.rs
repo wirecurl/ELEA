@@ -18,6 +18,7 @@ use crate::grid::{between, dot, lights, luminance_of, mixed, sides, stops};
 use crate::lut::{Lut, byte};
 use crate::mask::MaskLayer;
 use crate::space::{Space, encode};
+use crate::tint::{TintMap, Tints, tint_of};
 
 /// Steps of the table over the root of light, of which the eye tells far fewer.
 const ROOTS: usize = 4096;
@@ -47,6 +48,7 @@ pub struct Needs {
     pub light: bool,
     pub detail: bool,
     pub brightness: bool,
+    pub tints: bool,
     pub masks: bool,
 }
 
@@ -56,6 +58,7 @@ pub struct Maps<'a> {
     pub light: Option<&'a LightMap>,
     pub detail: Option<&'a DetailMap>,
     pub brightness: Option<&'a BrightnessMap>,
+    pub tints: Option<&'a TintMap>,
 }
 
 /// Changes the light of a photo by its maps and then looks its colours up in a table.
@@ -72,6 +75,7 @@ pub struct LocalLight<'a> {
     detail: Option<Detail<'a>>,
     masks: Vec<Masked<'a>>,
     brightness: Option<&'a BrightnessMap>,
+    tints: Option<&'a TintMap>,
     /// Width and height of the photo.
     full: (usize, usize),
     luminance: [f32; 3],
@@ -125,6 +129,7 @@ impl Needs {
             light: even_light != 0.0,
             detail: [texture, clarity, dehaze].into_iter().chain(more).any(|amount| amount != 0.0),
             brightness: masks.iter().any(|mask| mask.brightness.is_some()),
+            tints: masks.iter().any(|mask| mask.color.is_some()),
             masks: !masks.is_empty(),
         }
     }
@@ -210,6 +215,7 @@ impl<'a> LocalLight<'a> {
         let masks: Vec<_> = masks
             .iter()
             .filter(|layer| layer.range.is_none() || maps.brightness.is_some())
+            .filter(|layer| layer.tints.is_none() || maps.tints.is_some())
             .take(MAX_MASKS)
             .map(|layer| {
                 let together = Amounts::of(&layer.adjustments);
@@ -231,6 +237,7 @@ impl<'a> LocalLight<'a> {
                 fine: map.fine().fitting(full),
             }),
             brightness: maps.brightness.filter(|_| masks.iter().any(|mask| mask.layer.range.is_some())),
+            tints: maps.tints.filter(|_| masks.iter().any(|mask| mask.layer.tints.is_some())),
             masks,
             full,
             luminance: luminance_of(space),
@@ -272,6 +279,7 @@ impl<'a> LocalLight<'a> {
                 self.detail.as_ref().map(|detail| (detail, detail.map.row(row, height), detail.fine.row(row, height)));
             let covered = self.covered(row);
             let brightness = covered.as_ref().and(self.brightness).map(|map| map.row(row, height));
+            let tints = covered.as_ref().and(self.tints).map(|map| map.row(row, height));
             for (column, pixel) in (start..).zip(line) {
                 let mut light = read(pixel);
                 let luminance = dot(self.luminance, light);
@@ -280,7 +288,8 @@ impl<'a> LocalLight<'a> {
                         let [slope, offset] = at(cells, column, width);
                         slope * luminance.sqrt() + offset
                     });
-                    self.parts(at(cells, column, width), brightness)
+                    let tint = tints.as_ref().map(|cells| tint_of(at(cells, column, width), light));
+                    self.parts(at(cells, column, width), brightness, tint)
                 });
                 let amounts = parts.as_ref().map_or(self.amounts, |parts| self.amounts_at(parts));
                 let own = stops(luminance);
@@ -320,11 +329,16 @@ impl<'a> LocalLight<'a> {
         covers.then_some(parts)
     }
 
-    /// What the brightness of the photo leaves of the masks.
-    fn parts(&self, mut parts: Parts, brightness: Option<f32>) -> Parts {
+    /// What the brightness and the tint of the photo leave of the masks.
+    fn parts(&self, mut parts: Parts, brightness: Option<f32>, tint: Option<[f32; 2]>) -> Parts {
         if let Some(brightness) = brightness {
             for (part, mask) in parts.iter_mut().zip(&self.masks) {
                 *part *= mask.layer.range.map_or(1.0, |range: Range| range.leaves(brightness));
+            }
+        }
+        if let Some(tint) = tint {
+            for (part, mask) in parts.iter_mut().zip(&self.masks) {
+                *part *= mask.layer.tints.map_or(1.0, |tints: Tints| tints.leaves(tint));
             }
         }
         parts
@@ -357,7 +371,7 @@ impl<'a> LocalLight<'a> {
 }
 
 /// What the cells of a row have at a pixel of `width`.
-fn at<const N: usize>(cells: &[[f32; N]], column: usize, width: usize) -> [f32; N] {
+pub fn at<const N: usize>(cells: &[[f32; N]], column: usize, width: usize) -> [f32; N] {
     let (left, right, part) = between(column, width, cells.len());
     mixed(cells[left], cells[right], part)
 }
