@@ -1355,6 +1355,200 @@
     </message>
 </context>
 <context>
+    <name>CopiesActions</name>
+    <message>
+        <source>Save Copies</source>
+        <translation>Kopien speichern</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Save Copy</source>
+        <translation>Kopie speichern</translation>
+    </message>
+</context>
+<context>
+    <name>CopiesDialog</name>
+    <message>
+        <source>Or choose a smaller size. It takes far less space.</source>
+        <translation>Oder nimm eine kleinere Größe. Sie braucht viel weniger Platz.</translation>
+    </message>
+    <message>
+        <source>Copy to pass on</source>
+        <translation>Kopie zum Weitergeben</translation>
+    </message>
+    <message>
+        <source>Copies to pass on</source>
+        <translation>Kopien zum Weitergeben</translation>
+    </message>
+    <message>
+        <source>Make copy</source>
+        <translation>Kopie erstellen</translation>
+    </message>
+    <message>
+        <source>Make copies</source>
+        <translation>Kopien erstellen</translation>
+    </message>
+    <message>
+        <source>Without camera, caption and other details of the file. Only the time taken, artist and copyright stay.</source>
+        <translation>Ohne Kamera, Beschreibung und andere Angaben aus der Datei. Nur Aufnahmezeit, Urheber und Copyright bleiben.</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+    <message>
+        <source>Light version</source>
+        <translation>Leichte Fassung</translation>
+    </message>
+    <message>
+        <source>Full size</source>
+        <translation>Volle Größe</translation>
+    </message>
+    <message>
+        <source>%1 pixels</source>
+        <translation>%1 Pixel</translation>
+    </message>
+    <message>
+        <source>The light version is smaller and plays everywhere.</source>
+        <translation>Die leichte Fassung ist kleiner und spielt überall.</translation>
+    </message>
+    <message>
+        <source>Videos come in their light version.</source>
+        <translation>Videos kommen in ihrer leichten Fassung.</translation>
+    </message>
+    <message>
+        <source>Of Live Photos only the still picture is copied.</source>
+        <translation>Von Live Photos kommt nur das Standbild.</translation>
+    </message>
+    <message>
+        <source>Keep the place</source>
+        <translation>Ort mitgeben</translation>
+    </message>
+    <message>
+        <source>Whoever gets the copy then sees where you were, and the time zone.</source>
+        <translation>Wer die Kopie bekommt, sieht dann, wo du warst, und die Zeitzone.</translation>
+    </message>
+    <message>
+        <source>Text on photos</source>
+        <translation>Text auf Fotos</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>Small in the lower right corner, such as your name.</source>
+        <translation>Klein unten rechts, zum Beispiel dein Name.</translation>
+    </message>
+    <message>
+        <source>Small in the lower right corner, such as your name. Videos get no text.</source>
+        <translation>Klein unten rechts, zum Beispiel dein Name. Videos bekommen keinen Text.</translation>
+    </message>
+    <message>
+        <source>The name of the file stays, even if it tells a place or a name.</source>
+        <translation>Der Dateiname bleibt, auch wenn er einen Ort oder Namen nennt.</translation>
+    </message>
+    <message>
+        <source>The names of the files stay, even if they tell a place or a name.</source>
+        <translation>Die Dateinamen bleiben, auch wenn sie einen Ort oder Namen nennen.</translation>
+    </message>
+</context>
+<context>
+    <name>CopiesProgressDialog</name>
+    <message>
+        <source>Saving the copy</source>
+        <translation>Kopie wird gespeichert</translation>
+    </message>
+    <message>
+        <source>Saving the copies</source>
+        <translation>Kopien werden gespeichert</translation>
+    </message>
+    <message>
+        <source>Making the copy</source>
+        <translation>Kopie wird erstellt</translation>
+    </message>
+    <message>
+        <source>Making the copies</source>
+        <translation>Kopien werden erstellt</translation>
+    </message>
+    <message>
+        <source>Nothing was saved</source>
+        <translation>Es wurde nichts gespeichert</translation>
+    </message>
+    <message>
+        <source>Not all copies are there</source>
+        <translation>Nicht alle Kopien sind da</translation>
+    </message>
+    <message>
+        <source>Copy saved</source>
+        <translation>Kopie gespeichert</translation>
+    </message>
+    <message>
+        <source>Copies saved</source>
+        <translation>Kopien gespeichert</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Show in Folder</source>
+        <translation>Im Ordner zeigen</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 von %2</translation>
+    </message>
+    <message>
+        <source>Keep %1 open until then.</source>
+        <translation>Lass %1 so lange offen.</translation>
+    </message>
+    <message>
+        <source>It is called “%1”.</source>
+        <translation>Sie heißt „%1“.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln copies are in the folder “%1”.</source>
+        <translation>
+            <numerusform>%Ln Kopie ist im Ordner „%1“.</numerusform>
+            <numerusform>%Ln Kopien sind im Ordner „%1“.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln copies are missing.</source>
+        <translation>
+            <numerusform>%Ln Kopie fehlt.</numerusform>
+            <numerusform>%Ln Kopien fehlen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln copies could not be made.</source>
+        <translation>
+            <numerusform>%Ln Kopie ließ sich nicht erstellen.</numerusform>
+            <numerusform>%Ln Kopien ließen sich nicht erstellen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The copy could not be made.</source>
+        <translation>Die Kopie ließ sich nicht erstellen.</translation>
+    </message>
+    <message>
+        <source>None of the copies could be made.</source>
+        <translation>Es ließ sich keine der Kopien erstellen.</translation>
+    </message>
+</context>
+<context>
     <name>CorrectionActions</name>
     <message numerus="yes">
         <source>Changed the time of %Ln item(s).</source>
@@ -6442,6 +6636,10 @@
         <translation>Video exportieren …</translation>
     </message>
     <message>
+        <source>Copy to pass on…</source>
+        <translation>Kopie zum Weitergeben …</translation>
+    </message>
+    <message>
         <source>Lock</source>
         <translation>Sperren</translation>
     </message>
@@ -6511,6 +6709,10 @@
     <message>
         <source>Stars and keywords…</source>
         <translation>Sterne und Schlagwörter …</translation>
+    </message>
+    <message>
+        <source>Select at most %1 to make copies of them.</source>
+        <translation>Wähle höchstens %1 aus, um Kopien davon zu erstellen.</translation>
     </message>
     <message>
         <source>Select All</source>

@@ -444,6 +444,10 @@ PhotoLibrary::~PhotoLibrary()
         if (const ExportControl control = running.lock())
             (*control)->stop_waiting();
     }
+    for (const auto &running : m_copies) {
+        if (const CopyControl control = running.lock())
+            (*control)->stop();
+    }
     m_exporters.waitForDone();
     m_pool.waitForDone();
     m_longWorker.waitForDone();
@@ -583,6 +587,43 @@ PhotoLibrary::ExportControl PhotoLibrary::exportOriginal(
     return control;
 }
 
+PhotoLibrary::CopyControl PhotoLibrary::newCopyControl()
+{
+    auto control = std::make_shared<const rust::Box<elea::bridge::CopyControl>>(elea::bridge::new_copy_control());
+    std::erase_if(m_copies, [](const auto &ended) { return ended.expired(); });
+    m_copies.push_back(control);
+    return control;
+}
+
+PhotoLibrary::CopyControl PhotoLibrary::orderCopies(const QList<qint64> &keys, const elea::bridge::CopyWish &wish,
+                                                    std::function<void(const CopyOrder &)> done)
+{
+    const CopyControl control = newCopyControl();
+    m_exporters.start([this, keys = toKeys(keys), wish, control, done = std::move(done)] {
+        const auto order = std::make_shared<const rust::Box<elea::bridge::CopyOrder>>(
+            m_bridge->order_copies(toRust(keys), wish, **control));
+        QMetaObject::invokeMethod(this, [order, done] { done(order); }, Qt::QueuedConnection);
+    });
+    return control;
+}
+
+PhotoLibrary::CopyControl PhotoLibrary::saveCopies(const CopyOrder &order, const QString &path, bool isFolder,
+                                                   std::function<void(const elea::bridge::SavedCopies &)> done)
+{
+    const CopyControl control = newCopyControl();
+    m_exporters.start([this, order, path = path.toStdString(), isFolder, control, done = std::move(done)] {
+        const auto saved = std::make_shared<const elea::bridge::SavedCopies>(
+            m_bridge->save_copies(**order, path, isFolder, **control));
+        QMetaObject::invokeMethod(this, [saved, done] { done(*saved); }, Qt::QueuedConnection);
+    });
+    return control;
+}
+
+void PhotoLibrary::forgetCopies(const CopyOrder &order) const
+{
+    m_bridge->forget_copies(**order);
+}
+
 bool PhotoLibrary::signedIn() const
 {
     return m_account.signed_in;
@@ -671,6 +712,11 @@ bool PhotoLibrary::filtersLabels() const
 bool PhotoLibrary::choosesLinkFiles() const
 {
     return m_account.chooses_link_files;
+}
+
+bool PhotoLibrary::makesCopies() const
+{
+    return m_account.makes_copies;
 }
 
 QString PhotoLibrary::avatarColor() const
@@ -1824,7 +1870,8 @@ void PhotoLibrary::setAccount(const elea::bridge::Account &account)
         && account.read_only == m_account.read_only && account.avatar_color == m_account.avatar_color
         && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash
         && account.editing == m_account.editing && account.filters_labels == m_account.filters_labels
-        && account.chooses_link_files == m_account.chooses_link_files;
+        && account.chooses_link_files == m_account.chooses_link_files
+        && account.makes_copies == m_account.makes_copies;
     m_account = account;
     if (!same)
         emit accountChanged();

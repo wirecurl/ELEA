@@ -75,6 +75,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool filtersLabels READ filtersLabels NOTIFY accountChanged)
     // Links to albums give the originals only if they are told to.
     Q_PROPERTY(bool choosesLinkFiles READ choosesLinkFiles NOTIFY accountChanged)
+    // Whether the server makes copies to pass on.
+    Q_PROPERTY(bool makesCopies READ makesCopies NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -277,6 +279,14 @@ public:
     using ExportControl = std::shared_ptr<const rust::Box<elea::bridge::ExportControl>>;
     ExportControl exportOriginal(qint64 key, const QString &folder,
                                  std::function<void(const elea::bridge::ExportResult &)> done);
+    // The same for copies to pass on, which a server has to make first. What is not wanted any more is forgotten.
+    using CopyControl = std::shared_ptr<const rust::Box<elea::bridge::CopyControl>>;
+    using CopyOrder = std::shared_ptr<const rust::Box<elea::bridge::CopyOrder>>;
+    CopyControl orderCopies(const QList<qint64> &keys, const elea::bridge::CopyWish &wish,
+                            std::function<void(const CopyOrder &)> done);
+    CopyControl saveCopies(const CopyOrder &order, const QString &path, bool isFolder,
+                           std::function<void(const elea::bridge::SavedCopies &)> done);
+    void forgetCopies(const CopyOrder &order) const;
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits, or of what photos were recognised as; {count, undo} as turn() returns it.
@@ -311,6 +321,7 @@ public:
     bool trimsVideos() const;
     bool filtersLabels() const;
     bool choosesLinkFiles() const;
+    bool makesCopies() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;
@@ -528,6 +539,7 @@ signals:
     void originalFound(const QUrl &video);
 
 private:
+    CopyControl newCopyControl();
     class Events;
     friend class Events;
     class Opener;
@@ -583,6 +595,7 @@ private:
     QThreadPool m_pictureWorker;
     QThreadPool m_exporters;
     std::vector<std::weak_ptr<const rust::Box<elea::bridge::ExportControl>>> m_exports;
+    std::vector<std::weak_ptr<const rust::Box<elea::bridge::CopyControl>>> m_copies;
     // Apart from the calls to the server, which may take long to fail.
     QThreadPool m_readers;
 };

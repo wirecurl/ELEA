@@ -185,6 +185,30 @@
     </message>
 </context>
 <context>
+    <name>CopiesProgressDialog</name>
+    <message numerus="yes">
+        <source>%Ln copies are in the folder “%1”.</source>
+        <translation>
+            <numerusform>%Ln copy is in the folder “%1”.</numerusform>
+            <numerusform>%Ln copies are in the folder “%1”.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln copies are missing.</source>
+        <translation>
+            <numerusform>%Ln copy is missing.</numerusform>
+            <numerusform>%Ln copies are missing.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln copies could not be made.</source>
+        <translation>
+            <numerusform>%Ln copy could not be made.</numerusform>
+            <numerusform>%Ln copies could not be made.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>CorrectionActions</name>
     <message numerus="yes">
         <source>Changed the time of %Ln item(s).</source>

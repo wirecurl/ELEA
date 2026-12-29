@@ -92,6 +92,7 @@ LibraryPage {
     // Whether what an action applies to is in the trash.
     readonly property bool targetTrashed: root.inTrash || (root.inHidden && (viewer.active ? libraryAssets.isTrashed(viewer.index)
                                                                                          : picked.allTrashed))
+    readonly property bool canCopy: Library.makesCopies && !root.setApart
     readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.setApart
     readonly property bool canCorrect: correctionActions.offered && !root.setApart
     readonly property bool canRecognise: contentActions.offered && !root.setApart
@@ -426,6 +427,10 @@ LibraryPage {
         exportDialog.open()
     }
 
+    function makeCopies(target = root.target()) {
+        copiesActions.ask(libraryAssets, target.keys, () => root.finish(target))
+    }
+
     function showWholeTrash() {
         root.scope = Assets.Trash
         root.scopeId = ""
@@ -670,6 +675,12 @@ LibraryPage {
             exportNotice.video = video
             exporter.exportOriginal(key, selectedFolder)
         }
+    }
+
+    CopiesActions {
+        id: copiesActions
+        folder: exportSettings.folder
+        onFolderChosen: folder => exportSettings.folder = folder
     }
 
     Timer {
@@ -1477,6 +1488,13 @@ LibraryPage {
                         hint: exportKey.nativeText
                         onTriggered: root.exportOriginal()
                     }
+                    AppMenuItem {
+                        objectName: "viewerCopiesItem"
+                        visible: root.canCopy && !viewer.albumOnly
+                        iconName: "image-down"
+                        text: qsTr("Copy to pass on…")
+                        onTriggered: root.makeCopies()
+                    }
                 }
 
                 // What the key opens at once.
@@ -2207,6 +2225,20 @@ LibraryPage {
             iconName: "export"
             text: photoMenu.video ? qsTr("Export Video…") : qsTr("Export Original…")
             onTriggered: root.exportOriginal(photoMenu.target.keys[0])
+        }
+        AppMenuItem {
+            objectName: "copiesItem"
+            visible: root.canCopy && photoMenu.owned
+            enabled: photoMenu.target.keys.length <= copiesActions.most
+            iconName: "image-down"
+            text: qsTr("Copy to pass on…")
+            onTriggered: root.makeCopies(photoMenu.target)
+        }
+        MenuNote {
+            objectName: "copiesNote"
+            visible: root.canCopy && photoMenu.owned && photoMenu.target.keys.length > copiesActions.most
+            width: photoMenu.availableWidth
+            text: qsTr("Select at most %1 to make copies of them.").arg(copiesActions.most)
         }
         AppMenuSeparator {
             visible: !photoMenu.rest
