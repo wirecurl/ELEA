@@ -671,8 +671,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   the download too.
 - **Nothing that was cut away is in either file.** A plain stream copy keeps the pictures before the start in the file
   and only tells players to skip them, so they are taken out, and every packet of the result is looked at before it is
-  used. The download tells when it was recorded, not where nor by what; the other tracks that phones add, such as
-  positions and motion, are left out.
+  used. The download tells when it was recorded, not where nor by what, nor the offset from UTC, which hints at where.
+  The other tracks that phones add, such as positions and motion, are left out, and so is what cameras write into the
+  picture itself. The export gives the part with its offset, to the one it belongs to.
 - **Until the part is made** those who may see the whole play it from the start to the end chosen. Guests of a link,
   people who see it through an album alone and the area of what a user hides get nothing but the part, so they wait,
   and if it cannot be made there is nothing for them to play. Saving the trim again tries again.

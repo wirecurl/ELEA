@@ -60,7 +60,7 @@ impl Part {
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The asset")),
     responses(
-        (status = OK, description = "The part a trimmed video shows, as it was recorded from the next key frame on, as `downloadDelayMs` of its trim tells, or else in the size it plays in. The file tells when it was recorded, and neither where nor by what. Its name ends in `-trimmed`. `Range` and conditional requests are supported", content_type = "video/mp4"),
+        (status = OK, description = "The part a trimmed video shows, as it was recorded from the next key frame on, as `downloadDelayMs` of its trim tells, or else in the size it plays in. The file tells when it was recorded, without the offset from UTC, and neither where nor by what. Its name ends in `-trimmed`. `Range` and conditional requests are supported", content_type = "video/mp4"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),

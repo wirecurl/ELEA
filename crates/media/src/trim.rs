@@ -16,6 +16,7 @@ use jiff::tz::Offset;
 
 use crate::Media;
 use crate::confine::Reach;
+use crate::copies::copies_codec;
 use crate::error::{Error, Tool};
 use crate::files::{ffmpeg_file, persist, private, regular_file};
 use crate::process::Run;
@@ -92,21 +93,22 @@ impl Probe {
 impl Media {
     /// How much later than `cut` a copy of that part begins; `None` when it cannot be copied or too little of it can.
     pub async fn copy_delay(&self, source: &Path, probe: &Probe, cut: Cut) -> Result<Option<Duration>, Error> {
+        if !copies_codec(&probe.video_codec) {
+            return Ok(None);
+        }
         let source = regular_file(source).await?;
         let part = self.part(&source, probe, cut).await?;
         Ok(part.map(|part| micros(part.key - part.start)))
     }
 
-    /// Copies what can be copied of `cut` without its beginning and its end, with the time of the recording and nothing
-    /// else that the metadata of the original tells, nor any track but the picture and the sound. Returns whether it
-    /// did: not when [`copy_delay`](Self::copy_delay) finds nothing. Fails with [`Error::Output`] when anything else
-    /// came out.
-    pub async fn copy_part(
+    /// Copies the packets of `cut` that can be copied without its beginning and its end, as the camera wrote them: with
+    /// what it says among the pictures, which [`copy_video`](Self::copy_video) takes out. Returns whether it did: not
+    /// when [`copy_delay`](Self::copy_delay) finds nothing. Fails with [`Error::Output`] when anything else came out.
+    pub(crate) async fn copy_part(
         &self,
         source: &Path,
         probe: &Probe,
         cut: Cut,
-        recorded: Option<Recorded>,
         destination: &Path,
     ) -> Result<bool, Error> {
         let source = regular_file(source).await?;
@@ -119,8 +121,7 @@ impl Media {
         } else {
             filters.extend(strings(&["-bsf:a", &part.sound_filter()]));
         }
-        let told = recorded.map(Recorded::options).unwrap_or_default();
-        self.copy(&source, part.key + 1, filters, told, probe.copy_format(), &output).await?;
+        self.copy(&source, part.key + 1, filters, Vec::new(), probe.copy_format(), &output).await?;
         let picture = self.packets(&output, Stream::Picture, true).await?;
         let sound = self.packets(&output, Stream::Sound, true).await?;
         if !part.is_all_in(&picture, &sound) {
@@ -129,16 +130,6 @@ impl Media {
         }
         persist(&output, destination, private()).await?;
         Ok(true)
-    }
-
-    /// Copies the whole of a video that [`trim`](Self::trim) made and writes into it when it was recorded.
-    pub async fn stamp(&self, source: &Path, recorded: Option<Recorded>, destination: &Path) -> Result<(), Error> {
-        let source = regular_file(source).await?;
-        let work = self.work_dir()?;
-        let output = work.path().join("copy");
-        let told = recorded.map(Recorded::options).unwrap_or_default();
-        self.copy(&source, 0, Vec::new(), told, CopyFormat::Mp4, &output).await?;
-        persist(&output, destination, private()).await
     }
 
     /// Copies the picture and the sound from `from` on, through `filters`, with nothing but `told` about them.

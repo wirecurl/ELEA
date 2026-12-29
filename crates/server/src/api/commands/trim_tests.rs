@@ -206,9 +206,12 @@ async fn a_download_is_the_recording_of_the_part_and_says_only_when_it_was_made(
 
     let time = json!({ "type": "setCaptureTime", "assetIds": [asset], "local": "2023-01-02T03:04:05.000000000" });
     applied(&app, &anna, &time).await;
+    app.sql("UPDATE assets SET captured_offset = 19800", []).await;
     assert_eq!(get(&app, &anna, &uri).await.error(), "not_ready", "a file with another time");
     copy(&app, asset).await;
-    assert!(String::from_utf8_lossy(&get(&app, &anna, &uri).await.body).contains("2023-01-02T03:04:05"));
+    let text = String::from_utf8_lossy(&get(&app, &anna, &uri).await.body).into_owned();
+    assert!(text.contains("2023-01-02T03:04:05"));
+    assert!(!["+05:30", "+0530"].iter().any(|offset| text.contains(offset)), "not in which part of the world");
 }
 
 #[tokio::test]

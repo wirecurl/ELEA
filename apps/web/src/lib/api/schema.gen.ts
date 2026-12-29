@@ -12032,7 +12032,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The part a trimmed video shows, as it was recorded from the next key frame on, as `downloadDelayMs` of its trim tells, or else in the size it plays in. The file tells when it was recorded, and neither where nor by what. Its name ends in `-trimmed`. `Range` and conditional requests are supported */
+            /** @description The part a trimmed video shows, as it was recorded from the next key frame on, as `downloadDelayMs` of its trim tells, or else in the size it plays in. The file tells when it was recorded, without the offset from UTC, and neither where nor by what. Its name ends in `-trimmed`. `Range` and conditional requests are supported */
             200: {
                 headers: {
                     [name: string]: unknown;

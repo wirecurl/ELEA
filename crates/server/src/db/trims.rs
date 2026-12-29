@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use elea_media::{CopyFormat, Cut, Recorded};
+use elea_media::{CopyFormat, Cut, Recorded, VideoFacts};
 use elea_protocol::{AssetTrim, Capture, EditAuthor, EditState, TrimAction, TrimHistory, TrimHistoryEntry, VideoTrim};
 use jiff::tz::Offset;
 use rusqlite::types::Type;
@@ -347,15 +347,17 @@ impl Download {
         })
     }
 
+    /// All that the file tells: the time by the clock there. The offset from UTC would say in which part of the world.
+    pub fn facts(&self) -> VideoFacts {
+        let recorded = self.recorded().map(|recorded| Recorded { offset: None, ..recorded });
+        VideoFacts { recorded, position: None }
+    }
+
     /// Where it is, once it is made. A corrected time of the recording makes it another file.
     pub fn path(&self, derived: &Derived, asset: Uuid) -> PathBuf {
-        let recorded = self.recorded().map_or_else(
-            || "unknown".to_owned(),
-            |Recorded { local, offset }| {
-                let offset = offset.map(|offset| format!("{:+}", offset.seconds())).unwrap_or_default();
-                format!("{}{offset}", local.strftime("%Y%m%dT%H%M%S"))
-            },
-        );
+        let recorded = self
+            .recorded()
+            .map_or_else(|| "unknown".to_owned(), |Recorded { local, .. }| local.strftime("%Y%m%dT%H%M%S").to_string());
         derived.trimmed_copy_path(asset, self.rendering.id, &recorded, self.format().extension())
     }
 

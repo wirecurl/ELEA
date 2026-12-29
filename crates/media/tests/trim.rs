@@ -7,7 +7,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use elea_media::{
-    CaptureTimeSource, Confine, CopyFormat, Cut, Error, Limits, Media, Recorded, Tool, Tools, Workplaces,
+    CaptureTimeSource, Confine, CopyFormat, Cut, Error, Limits, Media, Recorded, Tool, Tools, VideoFacts, Workplaces,
 };
 use jiff::civil::date;
 use jiff::tz::Offset;
@@ -84,7 +84,8 @@ fn listed(path: &Path, entries: &str) -> String {
 async fn copied(source: &Path, cut: Cut, destination: &Path) -> bool {
     let media = media();
     let probe = media.probe(source, None).await.expect("probed");
-    media.copy_part(source, &probe, cut, None, destination).await.expect("copied or not")
+    let made = media.copy_video(source, &probe, Some(cut), VideoFacts::default(), destination).await;
+    made.expect("copied or not").is_some()
 }
 
 #[tokio::test]
@@ -182,7 +183,9 @@ async fn a_copy_tells_when_it_was_recorded_and_nothing_else() {
     let copy = dir.path().join("copy.mp4");
     let local = date(2024, 1, 24).at(15, 50, 14, 0);
     let when = Recorded { local, offset: Offset::from_seconds(3600).ok() };
-    assert!(media.copy_part(&rotated, &probe, cut(1000, 6000), Some(when), &copy).await.expect("copied"));
+    let facts = VideoFacts { recorded: Some(when), position: None };
+    let made = media.copy_video(&rotated, &probe, Some(cut(1000, 6000)), facts, &copy).await.expect("copied");
+    assert_eq!(made, Some(CopyFormat::Mp4));
 
     assert_eq!(
         // Older versions of ffprobe end a line with a bar where more could follow.
@@ -227,7 +230,9 @@ async fn a_part_that_cannot_be_copied_leaves_no_file() {
     let sparse = video(dir.path(), "sparse.mp4", &[H264, &["-g", "300", "-c:a", "aac"]]);
     let matroska = video(dir.path(), "other.mkv", &[H264, CLOSED]);
     let common = video(dir.path(), "common.mp4", &[H264, CLOSED]);
-    for (source, chosen) in [(&sparse, cut(1000, 7000)), (&matroska, cut(1000, 7000)), (&common, cut(1100, 2100))] {
+    let strange = video(dir.path(), "strange.mp4", &[&["-c:v", "mpeg4", "-g", "30"]]);
+    let whole = cut(1000, 7000);
+    for (source, chosen) in [(&sparse, whole), (&matroska, whole), (&strange, whole), (&common, cut(1100, 2100))] {
         let probe = media.probe(source, None).await.expect("probed");
         assert_eq!(media.copy_delay(source, &probe, chosen).await.expect("looked at"), None, "{chosen:?}");
         assert!(!copied(source, chosen, &copy).await);
@@ -251,7 +256,7 @@ async fn a_copy_that_holds_more_than_the_part_is_not_kept() {
     let media = media_with(Tools { ffmpeg: program, ..Tools::default() });
     let probe = media.probe(&source, None).await.expect("probed");
     let copy = dir.path().join("copy.mp4");
-    let result = media.copy_part(&source, &probe, cut(1500, 6000), None, &copy).await;
+    let result = media.copy_video(&source, &probe, Some(cut(1500, 6000)), VideoFacts::default(), &copy).await;
     assert!(matches!(result, Err(Error::Output { tool: Tool::Ffmpeg, .. })), "{result:?}");
     assert!(!copy.exists());
 }

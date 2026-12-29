@@ -68,6 +68,11 @@ impl Derived {
         let derived = Self { root: dir.canonicalize()? };
         remove_leftovers(&derived.tmp_dir())?;
         remove_leftovers(&derived.copies_dir())?;
+        // Version 0.2.0 made parts of videos that told the offset from UTC, and some of them the place.
+        let told_too_much = derived.root.join("trimmed");
+        if told_too_much.is_dir() {
+            remove_leftovers(&told_too_much)?;
+        }
         Ok(derived)
     }
 
@@ -179,7 +184,7 @@ impl Derived {
     /// and go after a while, as those in [`unedited_dir`](Self::unedited_dir).
     #[must_use]
     pub fn trimmed_dir(&self) -> PathBuf {
-        self.root.join("trimmed")
+        self.root.join("parts")
     }
 
     /// The copy of the part that the video `rendering` shows. `recorded` names the time that is written in it.
@@ -442,6 +447,12 @@ mod tests {
             std::fs::create_dir_all(file.parent().expect("a parent")).expect("directory");
             std::fs::write(file, b"x").expect("file");
         }
+        let old = root.join("trimmed/part.mp4");
+        std::fs::create_dir_all(root.join("trimmed")).expect("directory");
+        std::fs::write(&old, b"x").expect("file");
+        let part = derived.trimmed_copy_path(Uuid::now_v7(), Uuid::now_v7(), "unknown", "mp4");
+        std::fs::create_dir_all(derived.trimmed_dir()).expect("directory");
+        std::fs::write(&part, b"x").expect("file");
         std::os::unix::fs::symlink(&own, derived.tmp_dir().join("link")).expect("link");
 
         assert_eq!(Derived::at(&root).tmp_dir(), root.join("tmp"));
@@ -452,6 +463,7 @@ mod tests {
             assert_eq!(std::fs::read_dir(dir).expect("kept").count(), 0);
         }
         assert!(own.join("file").exists() && thumbnail.exists());
+        assert!(!old.exists() && part.exists(), "the parts of an earlier version told too much");
     }
 
     #[tokio::test]

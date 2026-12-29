@@ -127,7 +127,7 @@ pub(super) async fn copy(state: &AppState, asset: Uuid) -> Result<(), JobError> 
             }
             let mut download = download;
             download.rendering.copy = None;
-            state.media().stamp(&video, download.recorded(), &download.path(derived, asset)).await?;
+            state.media().copy_light_video(&video, download.facts(), &download.path(derived, asset)).await?;
         }
     }
     if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
@@ -141,9 +141,9 @@ async fn copy_original(state: &AppState, asset: Uuid, download: &Download) -> Re
     let original = state.storage().original_path(source);
     let probe = state.probes().get(state.media(), source, &original, None).await?;
     let path = download.path(state.derived(), asset);
-    let copied = state.media().copy_part(&original, &probe, cut(trim), download.recorded(), &path).await;
+    let copied = state.media().copy_video(&original, &probe, Some(cut(trim)), download.facts(), &path).await;
     Ok(match copied {
-        Ok(copied) => copied,
+        Ok(copied) => copied.is_some(),
         Err(error) => {
             uncopied(asset, error)?;
             false

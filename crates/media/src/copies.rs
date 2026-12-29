@@ -149,7 +149,7 @@ impl Media {
         let work = self.work_dir()?;
         let part = work.path().join("part");
         // Even the whole video may have pictures that it does not show, left over from cutting it on a phone.
-        if !self.copy_part(source, probe, cut.unwrap_or(whole), None, &part).await? {
+        if !self.copy_part(source, probe, cut.unwrap_or(whole), &part).await? {
             return Ok(None);
         }
         let format = probe.copy_format();

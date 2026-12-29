@@ -1,12 +1,13 @@
 //! What an export holds of photos and videos as the library shows them. The picture of an edit is a copy that also says
 //! when, where and with what the photo was taken: other programs sort by that. Those the server keeps say nothing of
-//! it, since they go out through album links as well. The part of a trimmed video is what a download of it holds.
+//! it, since they go out through album links as well. The part of a trimmed video is what a download of it holds, with
+//! the offset from UTC.
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
-use elea_media::{Error as MediaError, Facts, Media};
+use elea_media::{Error as MediaError, Facts, Media, VideoFacts};
 use jiff::tz::Offset;
 use rusqlite::Connection;
 use uuid::Uuid;
@@ -84,16 +85,17 @@ fn copy_part(
     to: &Path,
 ) -> io::Result<Option<Picture>> {
     let original = storage.original_path(part.rendering.source);
+    let facts = VideoFacts { recorded: part.recorded(), position: None };
     let copy = async {
         if part.rendering.copy.is_some() {
             let probe = media.probe(&original, None).await?;
-            match media.copy_part(&original, &probe, cut(part.rendering.trim), part.recorded(), to).await {
-                Ok(true) => return Ok(()),
-                Ok(false) => {}
+            match media.copy_video(&original, &probe, Some(cut(part.rendering.trim)), facts, to).await {
+                Ok(Some(_)) => return Ok(()),
+                Ok(None) => {}
                 Err(error) => tracing::warn!(%asset, %error, "a trimmed video goes out in the size it plays in"),
             }
         }
-        media.stamp(&derived.trimmed_path(asset, part.rendering.id, None), part.recorded(), to).await
+        media.copy_light_video(&derived.trimmed_path(asset, part.rendering.id, None), facts, to).await
     };
     if let Err(error) = tokio::runtime::Handle::current().block_on(copy) {
         let MediaError::Io(error) = error else {
