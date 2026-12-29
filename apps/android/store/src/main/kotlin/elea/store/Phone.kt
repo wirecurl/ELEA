@@ -198,17 +198,27 @@ public class Phone internal constructor(
             .flowOn(Dispatchers.IO)
 
     /**
-     * The phone's own file with what the entry [key] shows, be it only on the phone or on the server too; null when the
-     * phone has none, or not in that version, which includes an edit that only the phone has drawn yet.
+     * The phone's own file with the picture that the entry [key] shows, be it only on the phone or on the server too;
+     * null when the phone has none, or not in that version, which includes an edit that only the phone has drawn yet.
+     * Of a trimmed video that is its own file until the server has a picture of the part.
      */
     public suspend fun picture(key: Long): PhoneFile? =
+        shownFile(key) { !it.isRedrawn && it.trim?.state != EditState.READY }
+
+    /** As [picture], but only a file that holds just what the entry shows, and nothing a trim took away. */
+    public suspend fun toHandOut(key: Long): PhoneFile? = shownFile(key) { !it.isRedrawn && it.trim == null }
+
+    private suspend fun shownFile(
+        key: Long,
+        shows: (Asset) -> Boolean,
+    ): PhoneFile? =
         withContext(Dispatchers.IO) {
             database.look { connection ->
                 val asset = readAsset(connection, key)
-                if (asset == null) {
-                    connection.files("f.key = ? AND f.asset_key IS NULL", key).firstOrNull()
-                } else {
-                    connection.files(WITH_RESOURCE, key, asset.shown.id).firstOrNull().takeUnless { asset.isRedrawn }
+                when {
+                    asset == null -> connection.files("f.key = ? AND f.asset_key IS NULL", key).firstOrNull()
+                    shows(asset) -> connection.files(WITH_RESOURCE, key, asset.shown.id).firstOrNull()
+                    else -> null
                 }
             }
         }

@@ -65,13 +65,16 @@ public class VideoFile internal constructor(
     }
 }
 
-/** The video at [path] below the server's address, unless the [original] is wanted its light version. */
+/**
+ * The [extent] of the video at [path] below the server's address, unless the [original] is wanted its light version.
+ */
 internal fun ApiClient.videoOf(
     path: String,
     codecs: Set<VideoCodec>,
     original: Boolean,
+    extent: VideoExtent = VideoExtent(),
 ): VideoFile {
-    val query = mapOf("codecs" to codecs.joinToString(",") { it.text })
+    val query = mapOf("codecs" to codecs.joinToString(",") { it.text }) + extent.query
     return VideoFile(
         light = if (original) null else url("$path/video", query + ("quality" to "light")),
         best = url("$path/video", query),

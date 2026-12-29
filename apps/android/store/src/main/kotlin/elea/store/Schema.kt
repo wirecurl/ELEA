@@ -509,4 +509,30 @@ internal val MIGRATIONS =
         ALTER TABLE online_albums ADD COLUMN others_as_of INTEGER;
         ALTER TABLE changes ADD COLUMN seq INTEGER
         """,
+        // Trims were skipped so far, and a trimmed video says how long it shows, so both come with a resync.
+        """
+        ALTER TABLE assets ADD COLUMN whole_ms INTEGER;
+        UPDATE assets SET whole_ms = duration_ms;
+
+        CREATE TABLE trims (
+            asset_id TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+            start_ms INTEGER NOT NULL,
+            end_ms INTEGER NOT NULL,
+            state TEXT NOT NULL,
+            rendering_id TEXT,
+            delay_ms INTEGER
+        ) STRICT, WITHOUT ROWID;
+
+        CREATE TABLE change_trims (
+            asset_id TEXT NOT NULL,
+            change_id INTEGER NOT NULL REFERENCES changes (id) ON DELETE CASCADE,
+            start_ms INTEGER,
+            end_ms INTEGER,
+            PRIMARY KEY (asset_id, change_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX change_trims_by_change ON change_trims (change_id);
+
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1
+        WHERE cursor IS NOT NULL AND EXISTS (SELECT 1 FROM assets WHERE is_video = 1)
+        """,
     )

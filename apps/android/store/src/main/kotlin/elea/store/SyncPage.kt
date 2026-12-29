@@ -84,6 +84,7 @@ internal class SyncPage(
         @Serializable(InstantText::class) val createdAt: Long,
         val width: Int? = null,
         val height: Int? = null,
+        /** Of what the asset shows, which of a trimmed video is a part. */
         val durationMs: Long? = null,
         /** Null from a server that only knows motion in a file of its own. */
         val livePhoto: Boolean? = null,
@@ -100,6 +101,8 @@ internal class SyncPage(
         val resources: List<Resource>,
         /** Missing from a server that does not edit yet. */
         val edit: Edit? = null,
+        /** Missing from a server that does not trim yet. */
+        val trim: Trim? = null,
         /** Whether the contributor took it with a camera; missing from a server that knows no collections yet. */
         val takenByContributor: Boolean? = null,
         val traits: Traits = Traits(),
@@ -122,6 +125,16 @@ internal class SyncPage(
         val handwriting: Boolean = false,
         val illustration: Boolean = false,
         val qrCode: Boolean = false,
+    )
+
+    /** The part a video shows. */
+    @Serializable
+    class Trim(
+        val startMs: Long,
+        val endMs: Long,
+        val state: String,
+        val renderingId: String? = null,
+        val downloadDelayMs: Long? = null,
     )
 
     /** An edit and the picture the asset shows of it, or of the one before; null when it shows its file. */
@@ -172,6 +185,7 @@ internal class SyncPage(
         val originalFilename: String? = null,
         val width: Int? = null,
         val height: Int? = null,
+        val durationMs: Long? = null,
     )
 
     @Serializable

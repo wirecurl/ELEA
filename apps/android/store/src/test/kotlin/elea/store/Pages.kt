@@ -77,6 +77,7 @@ internal fun asset(
     tellsContents: Boolean = true,
     rating: Int? = null,
     keywords: List<String>? = emptyList(),
+    trim: String? = null,
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
@@ -97,7 +98,7 @@ internal fun asset(
     }.orEmpty()}},"""
 }.orEmpty()}
      ${keywords?.let { """"rating":$rating,"keywords":${textOf(it)},""" }.orEmpty()}
-     "resources":$resources,"edit":$edit}
+     "resources":$resources,"edit":$edit,"trim":$trim}
     """
 
 private fun contents(traits: Set<String>) =
@@ -114,6 +115,16 @@ internal fun edit(
 ) = """{"settings":$settings,"state":"$state","style":$style,"rendering":${rendering?.let {
     """{"id":"${id(it)}","geometryId":${geometry?.let { name -> "\"${id(name)}\"" }},"width":3,"height":4,"size":10}"""
 }}}"""
+
+/** The part of a video, of which the server made the video numbered [rendering]. */
+internal fun trim(
+    startMs: Long,
+    endMs: Long,
+    state: String = "ready",
+    rendering: Int? = if (state == "ready") 0x900 else null,
+    delayMs: Long? = null,
+) = """{"startMs":$startMs,"endMs":$endMs,"state":"$state","renderingId":${quoted(rendering?.let(::id))},
+    "downloadDelayMs":$delayMs}"""
 
 internal fun settings(
     quarterTurns: Int = 0,
@@ -133,9 +144,10 @@ internal fun resource(
     size: Int = 10,
     mimeType: String? = "image/jpeg",
     pixels: Pair<Int, Int>? = null,
+    durationMs: Long? = null,
 ) = """
     {"id":"${id(number)}","role":"$role","sha256":"$sha256","size":$size,"cameraRaw":$raw,
-     "width":${pixels?.first},"height":${pixels?.second},
+     "width":${pixels?.first},"height":${pixels?.second},"durationMs":$durationMs,
      "originalFilename":${quoted(name)},"mimeType":${quoted(mimeType)},"createdAt":"2024-06-01T00:00:00Z"}
     """
 

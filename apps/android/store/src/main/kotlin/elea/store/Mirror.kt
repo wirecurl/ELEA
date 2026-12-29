@@ -203,6 +203,19 @@ private fun traitsOf(asset: SyncPage.Asset): Int? {
     ).sumOf { (bit, has) -> if (has) bit else 0 }
 }
 
+/** How long the whole of it is, also when it shows only a part. */
+private fun wholeMsOf(asset: SyncPage.Asset): Long? =
+    if (asset.trim == null) {
+        asset.durationMs
+    } else {
+        listOf(Role.FULL_SIZE_VIDEO, Role.VIDEO).firstNotNullOfOrNull { role ->
+            asset.resources
+                .filter { it.role == role.text }
+                .maxByOrNull { it.id }
+                ?.durationMs
+        }
+    }
+
 /** Writes the rows of a page, each replacing what the store has under its id. */
 private class Rows(
     private val connection: SQLiteConnection,
@@ -215,9 +228,9 @@ private class Rows(
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
                 server_archived, server_trashed, trashed_at, trashed_by, live, raw, server_traits, server_rating,
-                server_keywords, generation)
+                server_keywords, whole_ms, generation)
             VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?)
+                ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -231,7 +244,8 @@ private class Rows(
                 server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
                 trashed_by = excluded.trashed_by, live = excluded.live, raw = excluded.raw,
                 server_traits = excluded.server_traits, server_rating = excluded.server_rating,
-                server_keywords = excluded.server_keywords, generation = excluded.generation
+                server_keywords = excluded.server_keywords, whole_ms = excluded.whole_ms,
+                generation = excluded.generation
             RETURNING key
             """,
         )
@@ -278,6 +292,8 @@ private class Rows(
             """,
         )
     private val noEdit = connection.prepare("DELETE FROM edits WHERE asset_id = ?")
+    private val trim = connection.prepare("INSERT OR REPLACE INTO trims VALUES (?, ?, ?, ?, ?, ?)")
+    private val noTrim = connection.prepare("DELETE FROM trims WHERE asset_id = ?")
 
     fun put(page: SyncPage) {
         page.users.forEach {
@@ -409,6 +425,7 @@ private class Rows(
             traitsOf(row),
             row.rating,
             textOf(row.keywords.orEmpty()),
+            wholeMsOf(row),
             generation,
         )
         val key = asset.getLong(0)
@@ -431,6 +448,13 @@ private class Rows(
                 )
             }
         }
+        row.trim.let {
+            if (it == null) {
+                noTrim.again(row.id)
+            } else {
+                trim.again(row.id, it.startMs, it.endMs, it.state, it.renderingId, it.downloadDelayMs)
+            }
+        }
         noResources.again(key)
         row.resources.forEach {
             resource.again(
@@ -451,5 +475,6 @@ private class Rows(
     }
 
     override fun close() =
-        listOf(asset, phone, overlay, noResources, resource, face, places, german, edit, noEdit).forEach { it.close() }
+        listOf(asset, phone, overlay, noResources, resource, face, places, german, edit, noEdit, trim, noTrim)
+            .forEach { it.close() }
 }

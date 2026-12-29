@@ -39,7 +39,8 @@ internal fun wantedOfShown(
         connection
             .query(
                 """
-                SELECT id, iif(r.asset_id IS NULL, a.thumbhash, r.thumbhash), e.rendering_id IS NOT NULL
+                SELECT id, iif(r.asset_id IS NULL, a.thumbhash, r.thumbhash),
+                    e.rendering_id IS NOT NULL OR EXISTS (SELECT 1 FROM trims t WHERE t.asset_id = a.id)
                 FROM assets a LEFT JOIN redrawn r ON r.asset_id = a.id LEFT JOIN edits e ON e.asset_id = a.id
                 WHERE key = ?
                 """,

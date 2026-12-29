@@ -5,6 +5,7 @@ import elea.core.ApiClient
 import elea.core.ApiException
 import elea.core.Area
 import elea.core.PhotoEdit
+import elea.core.VideoTrim
 import elea.media.CAMERA_FOLDER
 import elea.media.Clock
 import elea.media.FakePhone
@@ -817,6 +818,119 @@ class LibraryTest {
             assertEquals(listOf("light", null, null), asked.map { it.queryParameter("quality") })
             assertEquals(setOf("h264,aac"), asked.map { it.queryParameter("codecs") }.toSet())
             assertNull(library.video(4711, codecs))
+        }
+
+    private fun video(trim: String? = null) =
+        asset(
+            1,
+            kind = "video",
+            durationMs = 10_000,
+            trim = trim,
+            resources = listOf(resource(0x1001, "video", durationMs = 10_000)),
+        )
+
+    @Test
+    fun `a trimmed video plays from its part, and until that is made from the whole`() =
+        test { library ->
+            val key = library.with(video())
+            // Holds the trim up.
+            media = { refusal(503, "unavailable") }
+
+            suspend fun asked(): Map<String, String?> {
+                var asked: HttpUrl? = null
+                library.video(key, emptySet(), extent = library.extent(key).first())?.open({}, {}) { address, _ ->
+                    asked = address
+                    VideoAnswer(200, null, null)
+                }
+                return listOf("trim", "whole").associateWith { asked?.queryParameter(it) }.filterValues { it != null }
+            }
+            assertEquals("an older server refuses what it does not know", emptyMap<String, String>(), asked())
+            library.trim(key, VideoTrim(0, 5_000))
+            assertEquals(mapOf("whole" to "true"), asked())
+            sync = { answer(page(assets = listOf(video(trim(1_000, 5_000))))) }
+            media = { answer("{}") }
+            library.status.first { it.waiting == 0 }
+            library.refresh()
+            library.extent(key).first { it.left == null && it.part != null }
+            assertEquals(mapOf("trim" to id(0x900)), asked())
+        }
+
+    @Test
+    fun `saves the part of a trimmed video once the server has made it`() =
+        test { library ->
+            val key = library.with(video(trim(1_000, 5_000)))
+            val asset = checkNotNull(library.asset(key).first())
+            val directory = folder.newFolder()
+            var tries = 0
+            var waits = 0
+
+            suspend fun save() =
+                library.savePart(asset, { directory.resolve(it.replace('/', '.')) }, { waits += 1 }) { }
+
+            fun film() = answer("part").newBuilder().addHeader("Content-Type", "video/quicktime").build()
+            media = { path ->
+                assertEquals("/api/assets/${id(1)}/trimmed", path)
+                tries += 1
+                if (tries < 3) refusal(404, "not_ready") else film()
+            }
+            val saved = checkNotNull(save())
+            assertEquals("part" to "video/quicktime", saved.file.readText() to saved.mimeType)
+            assertEquals("video.quicktime", saved.file.name)
+            assertEquals(2, waits)
+            saved.file.delete()
+
+            media = { refusal(404, "asset_not_found") }
+            assertNull(save())
+            val hotel = answer("<html>")
+            for (answer in listOf(hotel, refusal(404, "rendition_unavailable"), refusal(404, "not_trimmed"))) {
+                media = { answer }
+                assertThrows(ApiException::class.java) { runBlocking { save() } }
+            }
+            assertEquals("nothing is left of any", 0, directory.listFiles()?.size)
+            media = { refusal(404, "not_ready") }
+            assertNull("whoever waits can give up", withTimeoutOrNull(800) { save() })
+        }
+
+    @Test
+    fun `a part is asked for only after the server has heard of the trim`() =
+        test { library ->
+            val key = library.with(video())
+            val sent = CopyOnWriteArrayList<String>()
+            media = { refusal(503, "unavailable") }
+            library.trim(key, VideoTrim(0, 5_000))
+            val asset = checkNotNull(library.asset(key).first())
+            media = { path ->
+                sent += path
+                if (path == "/api/commands") answer("{}") else refusal(404, "asset_not_found")
+            }
+            library.savePart(asset, { folder.newFile() }, {}) { }
+            assertEquals(listOf("/api/commands", "/api/assets/${id(1)}/trimmed"), sent)
+
+            server.close()
+            library.trim(key, VideoTrim(0, 6_000))
+            assertThrows(ApiException.Unreachable::class.java) {
+                runBlocking { library.savePart(asset, { folder.newFile() }, {}) { } }
+            }
+        }
+
+    @Test
+    fun `tells how a video was trimmed over time`() =
+        test { library ->
+            val key = library.with(video())
+            media = {
+                answer(
+                    """{"entries":[
+                    {"id":1,"action":"trimmed","author":{"id":"$ME","name":"Anna"},"createdAt":"1970-01-01T00:00:01Z",
+                     "trim":{"startMs":0,"endMs":5000},"undone":true},
+                    {"id":2,"action":"undone","author":null,"createdAt":"1970-01-01T00:00:02Z",
+                     "trim":null,"undone":false}
+                    ]}""",
+                )
+            }
+            val trimmed =
+                TrimEntry(1, "trimmed", TrimEntry.Author(ME, "Anna"), 1_000, VideoTrim(0, 5_000), undone = true)
+            assertEquals(listOf(trimmed, TrimEntry(2, "undone", createdAt = 2_000)), library.trimHistory(key))
+            assertNull(library.trimHistory(4711))
         }
 
     @Test

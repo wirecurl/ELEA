@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import elea.core.ApiException
+import elea.core.VideoTrim
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -104,6 +105,13 @@ internal enum class Field(
     /** Whether the edit still holds whose command has the change's name as its id. */
     PHOTO_UNDO("photo_undo"),
 
+    /** The part a video shows, and that all of it does again. */
+    VIDEO_TRIM("video_trim"),
+    VIDEO_UNTRIM("video_untrim"),
+
+    /** Whether the trim still holds whose command has the change's name as its id. */
+    VIDEO_TRIM_UNDO("video_trim_undo"),
+
     /** Whether something is pinned, and that it has another place among the pins. The change's name says what and where. */
     PIN("pin"),
     PIN_MOVE("pin_move"),
@@ -124,6 +132,9 @@ internal enum class Field(
 
     /** Whether it is about how photos are shown. */
     val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_STYLE, PHOTO_UNDO)
+
+    /** Whether it is about which part of a video shows. */
+    val isOfTrims: Boolean get() = this in setOf(VIDEO_TRIM, VIDEO_UNTRIM, VIDEO_TRIM_UNDO)
 
     val isOfPins: Boolean get() = this == PIN || this == PIN_MOVE
 
@@ -272,6 +283,8 @@ internal class QueuedChange(
     val steps: String? = null,
     /** What is laid on photos, as `adjustPhotos` takes it. */
     val style: String? = null,
+    /** The part a video is to show. */
+    val trim: VideoTrim? = null,
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
@@ -286,6 +299,7 @@ internal class QueuedChange(
             field.isOfPeople -> peopleCommand()
             field.isOfCorrections -> correctionCommand()
             field.isOfEdits -> editCommand()
+            field.isOfTrims -> trimCommand()
             field.isOfPins -> pinCommand()
             field.isOfTrips -> tripCommand()
             else -> assetCommand()
@@ -590,6 +604,15 @@ internal class Changes(
     /** Takes edits back. */
     fun enqueue(undo: EditUndo) = database.write { undo(it, undo) }
 
+    /** Shows only a [part] of the video with this [key] and queues that, see [elea.store.trim]. */
+    fun trim(
+        key: Long,
+        part: VideoTrim,
+    ): TrimUndo? = database.write { trim(it, key, part) }
+
+    /** Takes a trim back. */
+    fun enqueue(undo: TrimUndo) = database.write { undo(it, undo) }
+
     /** Hides the assets with these [keys] from the user and queues that, see [elea.store.hide]. */
     fun hide(keys: LongArray): Hiding? = database.write { hide(it, keys) }
 
@@ -627,6 +650,7 @@ internal class Changes(
                         edit = if (field == Field.PHOTO_EDIT) editOf(connection, id) else null,
                         steps = if (field == Field.PHOTO_EDIT) stepsOf(connection, id) else null,
                         style = row.textOrNull(9),
+                        trim = if (field == Field.VIDEO_TRIM) trimOf(connection, id) else null,
                     )
                 }.firstOrNull()
         }
@@ -710,7 +734,7 @@ internal class Changes(
                 }
 
                 leavesOut -> {
-                    listOf("change_assets", "change_edits").forEach { table ->
+                    listOf("change_assets", "change_edits", "change_trims").forEach { table ->
                         connection.prepare("DELETE FROM $table WHERE change_id = ? AND asset_id = ?").use { leave ->
                             refused.forEach { leave.again(change.id, it) }
                         }
@@ -812,7 +836,8 @@ private fun QueuedChange.isDoneAccordingTo(code: String) =
 
 /**
  * Queues a change and answers with the id of its command. The [faces] each come with the person they are after it, and the
- * photos of [edits] with the settings they have then, to which the [steps] led.
+ * photos of [edits] with the settings they have then, to which the [steps] led. The videos of [trims] come with the
+ * part they show then, null for all.
  */
 internal fun insert(
     connection: SQLiteConnection,
@@ -830,6 +855,7 @@ internal fun insert(
     edits: List<Pair<String, EditSettings?>> = emptyList(),
     steps: String? = null,
     style: String? = null,
+    trims: List<Pair<String, VideoTrim?>> = emptyList(),
 ): String {
     val command = newId()
     connection.run(
@@ -859,6 +885,9 @@ internal fun insert(
     }
     connection.prepare("INSERT INTO change_edits VALUES (?, ?, ?, ?)").use { insert ->
         edits.forEach { (asset, settings) -> insert.again(asset, queued, settings?.text, steps) }
+    }
+    trims.forEach { (asset, part) ->
+        connection.run("INSERT INTO change_trims VALUES (?, ?, ?, ?)", asset, queued, part?.startMs, part?.endMs)
     }
     places.forEach { (face, area, geometry) ->
         connection.run(
@@ -892,12 +921,13 @@ private fun undosOf(
 ) = connection.query(
     """
     SELECT u.id FROM changes u JOIN changes c ON c.command_id = u.name
-    WHERE u.field IN (?, ?, ?, ?, ?) AND c.id IN (SELECT value FROM json_each(?))
+    WHERE u.field IN (?, ?, ?, ?, ?, ?) AND c.id IN (SELECT value FROM json_each(?))
     """,
     Field.PEOPLE_UNDO.text,
     Field.CAPTURE_UNDO.text,
     Field.LOCATION_UNDO.text,
     Field.PHOTO_UNDO.text,
+    Field.VIDEO_TRIM_UNDO.text,
     Field.HIDDEN.text,
     jsonOf(changes),
 ) { it.getLong(0) }
@@ -1031,7 +1061,8 @@ internal class Overlay(
                     (SELECT id FROM libraries
                      WHERE kind = CASE ${queued(Field.SHARED.text)} WHEN 1 THEN 'shared' WHEN 0 THEN 'personal' END),
                     server_library_id),
-                    traits = $SHOWN_TRAITS, rating = $SHOWN_RATING, keywords = server_keywords
+                    traits = $SHOWN_TRAITS, rating = $SHOWN_RATING, keywords = server_keywords,
+                    duration_ms = $SHOWN_LENGTH
                 WHERE id = ?
                 """,
         )

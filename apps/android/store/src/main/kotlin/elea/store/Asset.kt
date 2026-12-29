@@ -105,6 +105,10 @@ public data class Asset(
     val geometry: String? = null,
     /** With what is on its way to the server; null when it is to show its file. */
     val edit: AssetEdit? = null,
+    /** The part of a video that shows, with what is on its way to the server; null for all of it. */
+    val trim: AssetTrim? = null,
+    /** How long the whole of a video is; null when nobody knows. */
+    val wholeMs: Long? = null,
     /** Whether the phone draws it itself, since the server has yet to. */
     val isRedrawn: Boolean = false,
     /** Whether that is without the light and colour of its edit. */
@@ -267,7 +271,8 @@ internal fun readAsset(
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
                 country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
                 contributor_id IS ($OWNER), assets.id, e.rendering_id, e.geometry_id, place_id, traits,
-                (SELECT tells_contents FROM sync_state), rating, keywords, (SELECT tells_labels FROM sync_state)
+                (SELECT tells_contents FROM sync_state), rating, keywords, (SELECT tells_labels FROM sync_state),
+                whole_ms
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 LEFT JOIN edits e ON e.asset_id = assets.id $WITH_CAPTION
             WHERE key = ? AND trashed <> $AS_HIDDEN
@@ -310,6 +315,8 @@ internal fun readAsset(
                 queuedLocation = readQueuedLocation(connection, id),
                 geometry = row.textOrNull(18),
                 edit = edit,
+                trim = if (isVideo) readTrim(connection, id) else null,
+                wholeMs = row.longOrNull(25)?.takeIf { isVideo },
                 isRedrawn = redrawn != null,
                 lacksLight = redrawn?.isOfFile == true && redrawn.light == null && edit?.isAdjusted == true,
                 file = shownOf(files, isVideo, showsRaw, row.getText(14)) ?: return@query null,

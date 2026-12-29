@@ -7,6 +7,7 @@ import elea.core.ApiException
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.ServerInfo
+import elea.core.VideoTrim
 import elea.media.BUFFER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -731,6 +732,83 @@ public class Library private constructor(
         }
     }
 
+    /**
+     * Writes the part that the trimmed video [asset] shows to the file that [target] has for its media type, and tells
+     * [onBytes] how much is there. The server makes it when somebody first asks: until then this tells [onWaiting] and
+     * asks again for as long as it is not cancelled, after the server has heard of the trim. Null when the server does
+     * not have the video any more. Fails as [save] does.
+     */
+    public suspend fun savePart(
+        asset: Asset,
+        target: (String) -> File,
+        onWaiting: () -> Unit,
+        onBytes: (Long) -> Unit,
+    ): SavedFile? =
+        withContext(Dispatchers.IO) {
+            val id = idOf(asset.key) ?: return@withContext null
+            if (database.look { isTrimQueued(it, id) }) {
+                onWaiting()
+                deliver()
+            }
+            val request = Request.Builder().url(api.url("api/assets/$id/trimmed")).build()
+            unlessGone {
+                try {
+                    onceMade(onWaiting) { fetchPart(request, target, onBytes) }
+                } catch (e: ApiException.Refused) {
+                    // Somebody else has the whole show again, which the next try is to know.
+                    if (e.code == "not_trimmed") refresh()
+                    throw e
+                }
+            }
+        }
+
+    private suspend fun fetchPart(
+        request: Request,
+        target: (String) -> File,
+        onBytes: (Long) -> Unit,
+    ): SavedFile =
+        api.exchange(request) { response ->
+            val type = response.body.contentType()
+            // What a hotel's sign-in page answers is not the file.
+            if (type?.type != "video") throw ApiException.Unexpected(response.code)
+            val mimeType = "${type.type}/${type.subtype}"
+            val file = target(mimeType)
+            var whole = false
+            try {
+                copy(response.body.byteStream(), file, onBytes)
+                whole = true
+            } finally {
+                if (!whole) file.delete()
+            }
+            SavedFile(file, mimeType)
+        }
+
+    /** What [ask] gets once the server has made it, which refuses with `not_ready` before; says so to [onWaiting]. */
+    private suspend fun <T> onceMade(
+        onWaiting: () -> Unit,
+        ask: suspend () -> T,
+    ): T {
+        var pause = FIRST_PAUSE
+        while (true) {
+            try {
+                return ask()
+            } catch (e: ApiException.Refused) {
+                if (e.code != "not_ready") throw e
+            }
+            onWaiting()
+            delay(pause)
+            pause = minOf(pause * 1.5, LONGEST_WAIT)
+        }
+    }
+
+    /** What [ask] gets for something the user opened; null when the server says that its asset is gone. */
+    private suspend fun <T : Any> unlessGone(ask: suspend () -> T?): T? =
+        try {
+            answered(ask)
+        } catch (e: ApiException.Refused) {
+            if (e.code == "asset_not_found") null else throw e
+        }
+
     /** What the user may know of the picture with this [key], which is seen through an album; null once it is not. */
     public fun sharedPicture(key: Long): Flow<SharedPicture?> =
         revision
@@ -740,33 +818,33 @@ public class Library private constructor(
 
     /**
      * Writes the file of the picture with this [key], which is seen through an album that allows it, into [directory],
-     * as [save] does, and answers with it; null when the album does not show it any more.
+     * as [save] does, and answers with it; null when the album does not show it any more. While the server makes it, as
+     * it does the part of a trimmed video, this tells [onWaiting] and goes on as [savePart] does.
      */
     public suspend fun saveShared(
         key: Long,
         directory: File,
+        onWaiting: () -> Unit,
         onBytes: (Long) -> Unit,
     ): SavedFile? =
         withContext(Dispatchers.IO) {
             val picture = database.look { albumPicture(it, key) } ?: return@withContext null
             val request = Request.Builder().url(api.url("${picture.path}/original")).build()
-            var saved: SavedFile? = null
             val target = directory.resolve("partial")
             try {
-                answered {
-                    api.exchange(request) { response ->
-                        // What a hotel's sign-in page answers is not the file.
-                        val name = attachmentName(response.header("Content-Disposition"))
-                        if (name == null) throw ApiException.Unexpected(response.code)
-                        copy(response.body.byteStream(), target, onBytes)
-                        val file = directory.resolve(name)
-                        if (!target.renameTo(file)) throw NoRoom(IOException("cannot write $file"))
-                        saved = SavedFile(file, response.body.contentType()?.let { "${it.type}/${it.subtype}" })
+                unlessGone {
+                    onceMade(onWaiting) {
+                        api.exchange(request) { response ->
+                            // What a hotel's sign-in page answers is not the file.
+                            val name = attachmentName(response.header("Content-Disposition"))
+                            if (name == null) throw ApiException.Unexpected(response.code)
+                            copy(response.body.byteStream(), target, onBytes)
+                            val file = directory.resolve(name)
+                            if (!target.renameTo(file)) throw NoRoom(IOException("cannot write $file"))
+                            SavedFile(file, response.body.contentType()?.let { "${it.type}/${it.subtype}" })
+                        }
                     }
                 }
-                saved
-            } catch (e: ApiException.Refused) {
-                if (e.code == "asset_not_found") null else throw e
             } finally {
                 target.delete()
             }
@@ -888,18 +966,28 @@ public class Library private constructor(
         return if (edit == null || photo.size == null) seen else seen.shownIn(edit, photo.size)
     }
 
+    /** What to play of the video with this [key], and again whenever that changes. */
+    public fun extent(key: Long): Flow<VideoExtent> =
+        revision
+            .map { database.look { connection -> readExtent(connection, key) } }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
     /**
-     * The video of an asset for one player, which loads through [calls] and decodes [codecs]: its light version, unless
-     * the [original] is wanted. Null when there is nothing to play.
+     * This [extent] of the video of an asset for one player, which loads through [calls] and decodes [codecs]: its
+     * light version, unless the [original] is wanted. Null when there is nothing to play.
      */
     public suspend fun video(
         key: Long,
         codecs: Set<VideoCodec>,
         original: Boolean = false,
+        extent: VideoExtent = VideoExtent(),
     ): VideoFile? {
         val shared = withContext(Dispatchers.IO) { database.look { albumPicture(it, key) } }
-        val path = shared?.path ?: idOf(key)?.let { "api/assets/$it" } ?: return null
-        return api.videoOf(path, codecs, original)
+        // An album shows of a trimmed video its part alone, and says nothing of a whole.
+        if (shared != null) return api.videoOf(shared.path, codecs, original)
+        val id = idOf(key) ?: return null
+        return api.videoOf("api/assets/$id", codecs, original, extent)
     }
 
     /** Whether the player that plays [video] has its light version and could play the original as well. */
@@ -1318,6 +1406,36 @@ public class Library private constructor(
             changes.enqueue(undo)
             true
         }
+
+    /**
+     * Shows only [part] of the video with this [key], all of it if that is the whole, as [change] does assets. Says
+     * what takes it back; null when it changed nothing, or was not possible, about which [refused] tells.
+     */
+    public suspend fun trim(
+        key: Long,
+        part: VideoTrim,
+    ): TrimUndo? {
+        var undo: TrimUndo? = null
+        enqueue {
+            undo = changes.trim(key, part)
+            undo != null
+        }
+        return undo
+    }
+
+    /** Takes a trim back, as far as the video was not trimmed again since, also after the server took it. */
+    public suspend fun undo(undo: TrimUndo): Boolean =
+        enqueue {
+            changes.enqueue(undo)
+            true
+        }
+
+    /**
+     * The trims that the video with this [key] ever had, oldest first; null for one that is not there. Fails with an
+     * [ApiException] when the server cannot be asked.
+     */
+    public suspend fun trimHistory(key: Long): List<TrimEntry>? =
+        idOf(key)?.let { answered { api.get<TrimHistory>("api/assets/$it/trims") }.entries }
 
     /** Asks the server for places by their [name], the likeliest first. Fails with an [ApiException] when it cannot. */
     public suspend fun placesNamed(name: String): List<KnownPlace> =
@@ -1801,6 +1919,9 @@ public class Library private constructor(
         /** Between asking for a picture that is being made, longer each time. */
         private val FIRST_PAUSE = 500.milliseconds
         private val LONGEST_PAUSE = 10.seconds
+
+        /** The same while the user watches. */
+        private val LONGEST_WAIT = 5.seconds
         private const val MOST_TRIES = 12
 
         /** A stream that stayed open this long worked, so the next try waits no longer than after the first failure. */

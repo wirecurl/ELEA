@@ -733,6 +733,26 @@ class PhoneTest {
     }
 
     @Test
+    fun `of a trimmed video the phone's own file is played but never handed out`() {
+        val file = media.add("a.mp4", "a".toByteArray(), MediaKind.VIDEO)
+        update()
+        val entry = keyOf("a.mp4")
+        assertEquals(file, runBlocking { phone.toHandOut(entry) }?.media)
+        learn(file, "a")
+
+        fun filesOf(trim: String?): List<MediaKey?> {
+            val video = listOf(resource(0x1001, "video", sha256 = content("a"), size = 1, durationMs = 10_000))
+            arrives(asset(1, kind = "video", durationMs = 10_000, trim = trim, resources = video))
+            val key = keyOf(id(1))
+            return runBlocking { listOf(phone.toHandOut(key), phone.picture(key), phone.video(key)) }.map { it?.media }
+        }
+        assertEquals(listOf(file, file, file), filesOf(trim = null))
+        assertEquals(listOf(null, file, file), filesOf(trim(1_000, 5_000, state = "pending")))
+        val made = trim(1_000, 5_000)
+        assertEquals("the server has a picture of the part", listOf(null, null, file), filesOf(made))
+    }
+
+    @Test
     fun `an asset's picture is the phone's own only while they are the same`() {
         val file = media.add("a.jpg", "a".toByteArray())
         update()

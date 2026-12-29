@@ -78,7 +78,7 @@ internal fun originalsOf(library: Library) =
             key: Long,
             directory: File,
             onBytes: (Long) -> Unit,
-        ) = library.saveShared(key, directory, onBytes)
+        ) = library.saveShared(key, directory, onWaiting = {}, onBytes)
     }
 
 /** Gets the files of photos ready for another app: the phone's own at once, the others from the server first. */

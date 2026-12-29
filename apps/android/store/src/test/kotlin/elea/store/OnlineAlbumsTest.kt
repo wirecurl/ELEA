@@ -991,7 +991,7 @@ class OnlineAlbumsTest {
 
             var bytes = 0L
             answers[route] = { download("${id(2)}.heic") }
-            val saved = checkNotNull(library.saveShared(key, directory) { bytes = it })
+            val saved = checkNotNull(library.saveShared(key, directory, {}) { bytes = it })
             assertEquals(
                 Triple("${id(2)}.heic", "file", "image/heic"),
                 Triple(saved.file.name, saved.file.readText(), saved.mimeType),
@@ -1000,7 +1000,16 @@ class OnlineAlbumsTest {
             saved.file.delete()
 
             fun fails(expected: Class<out ApiException>) =
-                assertThrows(expected) { runBlocking { library.saveShared(key, directory) { } } }
+                assertThrows(expected) { runBlocking { library.saveShared(key, directory, {}) { } } }
+
+            // The part of a trimmed video is made when somebody first asks.
+            var waits = 0
+            answers[route] = {
+                if (waits == 0) answer(404, """{"error":"not_ready","message":""}""") else download("${id(2)}.mp4")
+            }
+            assertEquals("${id(2)}.mp4", library.saveShared(key, directory, { waits += 1 }) { }?.file?.name)
+            assertEquals(1, waits)
+            directory.listFiles()?.forEach { it.delete() }
 
             answers[route] = { download("../../evil") }
             fails(ApiException.Unexpected::class.java)
@@ -1009,7 +1018,7 @@ class OnlineAlbumsTest {
             answers[route] = { answer(403, """{"error":"downloads_not_allowed","message":""}""") }
             fails(ApiException.Refused::class.java)
             answers[route] = { answer(404, """{"error":"asset_not_found","message":""}""") }
-            assertNull(library.saveShared(key, directory) { })
+            assertNull(library.saveShared(key, directory, {}) { })
             assertEquals("nothing is left of any", 0, directory.listFiles()?.size)
         }
 }
