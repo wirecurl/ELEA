@@ -66,6 +66,7 @@ qt_add_qml_module(eleaui
         src/editlooks.cpp src/editlooks.h
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
+        src/filmstrip.cpp src/filmstrip.h
         src/foreigntext.cpp src/foreigntext.h
         src/foundnotes.cpp src/foundnotes.h
         src/fullpicture.cpp src/fullpicture.h
@@ -110,6 +111,8 @@ qt_add_qml_module(eleaui
         src/tilemarks.cpp src/tilemarks.h
         src/tileuploads.cpp src/tileuploads.h
         src/timelineitem.cpp src/timelineitem.h
+        src/trimdraft.cpp src/trimdraft.h
+        src/trimhistory.cpp src/trimhistory.h
         src/typeface.cpp src/typeface.h
     QML_FILES
         qml/Main.qml
@@ -200,6 +203,8 @@ qt_add_qml_module(eleaui
         qml/Histogram.qml
         qml/EditSection.qml
         qml/Choice.qml
+        qml/TrimEditorView.qml
+        qml/TrimStrip.qml
         qml/TurnMenu.qml
         qml/PersonActions.qml
         qml/PersonDelegate.qml
@@ -294,7 +299,7 @@ qt_add_qml_module(eleaui
         icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/palette.svg icons/redo.svg
         icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/grid.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
-        icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
+        icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/scissors.svg icons/start-here.svg icons/end-here.svg icons/upright.svg icons/warning.svg
         icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/move-vertical.svg icons/pipette.svg icons/square-axis-horizontal.svg icons/stamp.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
         icons/star.svg icons/star-filled.svg icons/luggage.svg

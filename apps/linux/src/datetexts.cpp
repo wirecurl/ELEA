@@ -53,6 +53,16 @@ QString savedText(qint64 seconds, const QLocale &locale)
         + locale.toString(moment.time(), QLocale::ShortFormat);
 }
 
+QString placeText(qint64 ms, const QLocale &locale)
+{
+    const qint64 tenths = (ms + 50) / 100;
+    const qint64 minutes = tenths / 600;
+    const QString seconds = locale.toString(double(tenths % 600) / 10, 'f', 1).rightJustified(4, u'0');
+    if (minutes < 60)
+        return QString::number(minutes) + u':' + seconds;
+    return QString::number(minutes / 60) + u':' + QString::number(minutes % 60).rightJustified(2, u'0') + u':' + seconds;
+}
+
 QString offsetText(int seconds)
 {
     const int minutes = qRound(qAbs(seconds) / 60.0);

@@ -2,6 +2,7 @@
 
 #include "countries.h"
 #include "datetexts.h"
+#include "trimdraft.h"
 
 #include <QFileInfo>
 #include <QLocale>
@@ -155,6 +156,7 @@ void AssetInfo::readLocal()
         setOrigin(bridge.origin(m_key));
         setFaces(bridge.faces(m_key));
         setEdit(bridge.edit_summary(m_key));
+        setTrimming(bridge.trimming(m_key));
         setContents(bridge.contents(m_key));
         setLabels(bridge.labels(m_key));
     } catch (const rust::Error &) {
@@ -163,6 +165,7 @@ void AssetInfo::readLocal()
         setOrigin({});
         setFaces({});
         setEdit({});
+        setTrimming({});
         setContents({});
         setLabels({});
     }
@@ -194,6 +197,12 @@ void AssetInfo::setFaces(const elea::bridge::PhotoFaces &faces)
 void AssetInfo::setEdit(const elea::bridge::EditSummary &edit)
 {
     m_edit = edit;
+    emit changed();
+}
+
+void AssetInfo::setTrimming(const elea::bridge::Trimming &trimming)
+{
+    m_trimming = trimming;
     emit changed();
 }
 
@@ -245,6 +254,7 @@ void AssetInfo::clear(Status status)
     m_origin = {};
     m_entry = {};
     m_edit = {};
+    m_trimming = {};
     m_contents = {};
     m_labels = {};
     m_problem = PhotoLibrary::Problem::None;
@@ -482,6 +492,31 @@ bool AssetInfo::isEditShown() const
 bool AssetInfo::isEditedLater() const
 {
     return m_edit.later;
+}
+
+QString AssetInfo::trim() const
+{
+    if (m_trimming.state == elea::bridge::TrimState::None)
+        return {};
+    return tr("%1 – %2 of %3 shows. The original stays as it is.")
+        .arg(placeText(qint64(m_trimming.start_ms)), placeText(qint64(m_trimming.end_ms)), placeText(qint64(m_trimming.whole_ms)));
+}
+
+QString AssetInfo::trimNote() const
+{
+    switch (m_trimming.state) {
+    case elea::bridge::TrimState::None:
+        break;
+    case elea::bridge::TrimState::Pending:
+        return tr("The server is still making the shorter video. Until it is done, people you share it with cannot play it.");
+    case elea::bridge::TrimState::Failed:
+        return tr("The server could not make the shorter video, so people you share it with cannot play it. Save the trim again to retry.");
+    case elea::bridge::TrimState::Ready:
+        if (const qint64 delay = noticedDelay(m_trimming); delay > 0)
+            return TrimDraft::delayText(delay);
+        break;
+    }
+    return {};
 }
 
 QVariant AssetInfo::contents() const

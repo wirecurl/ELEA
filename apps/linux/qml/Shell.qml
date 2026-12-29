@@ -86,6 +86,10 @@ FocusScope {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoEdits(undo))
     }
 
+    function tellTrimmed(text, undo) {
+        message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoTrim(undo))
+    }
+
     function tellRecognised(text, undo) {
         message.show(text, "", qsTr("Undo"), () => Library.undoContents(undo))
     }
@@ -532,6 +536,7 @@ FocusScope {
             onTold: (text, undo) => root.tell(text, undo)
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
+            onTrimmed: (text, undo) => root.tellTrimmed(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
             onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
             onTrashed: keys => root.tellTrashed(keys)
@@ -549,6 +554,7 @@ FocusScope {
             onToldOfTrip: (text, undo) => root.tellOfTrip(text, undo)
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
+            onTrimmed: (text, undo) => root.tellTrimmed(text, undo)
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
             onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
             onTrashed: keys => root.tellTrashed(keys)

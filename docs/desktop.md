@@ -178,6 +178,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
   arrives, a video that plays goes on at the same picture, or at the start of the part if that picture is gone.
 - An export of a trimmed video waits until the server knows of the trim and has made the part, says so and can be
   cancelled. When the app quits, only an export that has to wait is dropped; one that is under way is finished.
+- The pictures above the handles of the trim editor are taken by a second, silent player. A video that cannot be
+  played here is trimmed without them.
 - The still stays until the first frame of the video is drawn, and a spinner shows after half a second. While a light
   version plays, the menu of the controls offers the original, which starts at the same place and holds until the
   viewer closes.

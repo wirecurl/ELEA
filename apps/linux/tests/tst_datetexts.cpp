@@ -39,6 +39,16 @@ private slots:
         QCOMPARE(momentText(moment(-3'000'000'000), german), u"7. Dezember 1874, 18:40"_s);
     }
 
+    void writesAPlaceInAVideo()
+    {
+        QCOMPARE(placeText(0, english), u"0:00.0"_s);
+        QCOMPARE(placeText(2049, english), u"0:02.0"_s);
+        QCOMPARE(placeText(2050, german), u"0:02,1"_s);
+        QCOMPARE(placeText(59'960, english), u"1:00.0"_s);
+        QCOMPARE(placeText(754'300, german), u"12:34,3"_s);
+        QCOMPARE(placeText(3'605'000, english), u"1:00:05.0"_s);
+    }
+
     void readsATimeOfDay_data()
     {
         QTest::addColumn<QString>("text");

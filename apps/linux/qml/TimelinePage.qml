@@ -40,7 +40,7 @@ LibraryPage {
     readonly property bool controlsShown: chromeVisible && !faceLayer.drawing
     // Whether the keys of the page apply: not while they adjust such a frame, nor under what covers the page.
     readonly property bool takesKeys: root.current && !faceLayer.drawing && !root.covered
-    readonly property bool editing: photoEditor.active
+    readonly property bool editing: photoEditor.active || trimEditor.active
     readonly property bool showingSlides: slideshow.active
     readonly property bool comparing: comparison.active
     // Whether the editor, a slideshow or a comparison is over all of it.
@@ -102,6 +102,8 @@ LibraryPage {
     readonly property bool ofContent: root.content !== undefined
     readonly property bool canEdit: root.canChange && !root.setApart && Library.backend === Library.Backend.Elea
     readonly property bool canEditViewed: root.canEdit && viewer.active && !viewer.video && !viewer.albumOnly
+    property bool canTrim: root.canEdit && Library.trimsVideos
+    readonly property bool canTrimViewed: root.canTrim && viewer.active && viewer.video && !viewer.albumOnly
     // Whether all an action applies to is in a library of the user: what is not, others show through an album, and it
     // can only be looked at.
     readonly property bool ownsTarget: viewer.active ? !viewer.albumOnly : !(root.inAlbum && picked.anyAlbumOnly)
@@ -301,8 +303,19 @@ LibraryPage {
     }
 
     function edit(target = root.target(), history = false) {
-        if (target.keys.length === 1)
+        if (target.keys.length !== 1)
+            return
+        const isVideo = viewer.active ? viewer.video : libraryAssets.isVideo(libraryAssets.indexOfKey(target.keys[0]))
+        if (!isVideo)
             photoEditor.open(target.keys[0], history)
+        else if (root.canTrim)
+            trimEditor.open(target.keys[0], history)
+    }
+
+    function untrim(target = root.target()) {
+        const done = Library.untrim(target.keys[0])
+        if (done !== undefined && done.count > 0)
+            root.trimmed(qsTr("All of the video shows again."), done.undo)
     }
 
     // Of several picked photos only those; else from the one in the viewer, the picked one or the one under the keyboard
@@ -1313,6 +1326,14 @@ LibraryPage {
                 onClicked: root.edit()
             }
             IconButton {
+                objectName: "trimButton"
+                height: 44
+                visible: root.canTrimViewed
+                iconName: "scissors"
+                tip: qsTr("Trim (%1)").arg(editKey.nativeText)
+                onClicked: root.edit()
+            }
+            IconButton {
                 objectName: "namesButton"
                 height: 44
                 visible: faceLayer.offered
@@ -2088,6 +2109,14 @@ LibraryPage {
             hint: editKey.nativeText
             onTriggered: root.edit(photoMenu.target)
         }
+        AppMenuItem {
+            objectName: "trimItem"
+            visible: root.canTrim && photoMenu.owned && photoMenu.single && photoMenu.video
+            iconName: "scissors"
+            text: qsTr("Trim…")
+            hint: editKey.nativeText
+            onTriggered: root.edit(photoMenu.target)
+        }
         TurnMenu {
             objectName: "photoTurnMenu"
             offered: root.canEdit && photoMenu.partlyOwned && !(photoMenu.single && photoMenu.video)
@@ -2115,6 +2144,13 @@ LibraryPage {
             iconName: "reset"
             text: qsTr("Back to the original")
             onTriggered: root.resetEdit(photoMenu.target)
+        }
+        AppMenuItem {
+            objectName: "untrimItem"
+            visible: root.canTrim && photoMenu.owned && photoMenu.single && photoMenu.video && Library.isTrimmed(photoMenu.target.keys[0])
+            iconName: "reset"
+            text: qsTr("Show the whole video")
+            onTriggered: root.untrim(photoMenu.target)
         }
         AppMenuItem {
             visible: root.canCorrect && photoMenu.owned
@@ -2246,6 +2282,7 @@ LibraryPage {
         }
         onHistoryRequested: root.edit(root.target(), true)
         onResetRequested: root.resetEdit()
+        onUntrimRequested: root.untrim()
         onFaceMenuRequested: (face, button) => faceMenu.show(face, button, true)
     }
 
@@ -2303,6 +2340,33 @@ LibraryPage {
                     timelineView.forceActiveFocus()
             }
             onSaved: (text, undo) => root.edited(text, undo)
+        }
+    }
+
+    Loader {
+        id: trimEditor
+        objectName: "trimEditor"
+        z: 3
+        anchors.fill: parent
+        active: false
+        focus: active
+
+        function open(video: real, history: bool) {
+            viewer.player.halt()
+            trimEditor.active = true
+            const view = trimEditor.item as TrimEditorView
+            view.open(video)
+            view.historyShown = history
+            view.forceActiveFocus()
+        }
+
+        sourceComponent: TrimEditorView {
+            onClosed: {
+                trimEditor.active = false
+                if (!viewer.active)
+                    timelineView.forceActiveFocus()
+            }
+            onSaved: (text, undo) => root.trimmed(text, undo)
         }
     }
 
@@ -2391,7 +2455,7 @@ LibraryPage {
     Shortcut { id: moveKey; sequence: "M"; enabled: root.takesKeys && root.canMove && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
     Shortcut { id: timeKey; sequence: "T"; enabled: root.takesKeys && root.canCorrect && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
     Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
-    Shortcut { id: editKey; sequence: "E"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && root.ownsTarget && !viewer.active && picked.count === 1)); onActivated: root.edit() }
+    Shortcut { id: editKey; sequence: "E"; enabled: root.takesKeys && (root.canEditViewed || root.canTrimViewed || (root.canEdit && root.ownsTarget && !viewer.active && picked.count === 1)); onActivated: root.edit() }
     Shortcut { id: slideshowKey; sequence: "S"; enabled: root.takesKeys && !root.inHidden && libraryAssets.count > 0 && (viewer.active || root.period === TimelinePage.AllPhotos); onActivated: root.showSlides() }
     Shortcut { id: compareKey; sequence: "K"; autoRepeat: false; enabled: root.takesKeys && !root.setApart && (viewer.active || picked.count > 0); onActivated: root.compare() }
     Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0 && !picked.allAlbumOnly)); onActivated: root.turn(1) }

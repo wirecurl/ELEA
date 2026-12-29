@@ -81,6 +81,9 @@ class AssetInfo : public QObject
     Q_PROPERTY(Edit edit READ edit NOTIFY changed)
     Q_PROPERTY(bool editShown READ isEditShown NOTIFY changed)
     Q_PROPERTY(bool editedLater READ isEditedLater NOTIFY changed)
+    // Which part of a trimmed video shows, and what there is to say of its file; empty for a whole one.
+    Q_PROPERTY(QString trim READ trim NOTIFY changed)
+    Q_PROPERTY(QString trimNote READ trimNote NOTIFY changed)
     // As PhotoLibrary::contents() has them.
     Q_PROPERTY(QVariant contents READ contents NOTIFY changed)
     // {stars, keywords}, 0 stars for none; undefined where that is not known.
@@ -135,6 +138,8 @@ public:
     Edit edit() const;
     bool isEditShown() const;
     bool isEditedLater() const;
+    QString trim() const;
+    QString trimNote() const;
     QVariant contents() const;
     QVariant labels() const;
 
@@ -149,6 +154,7 @@ public:
     void setAlbumEntry(const elea::bridge::AlbumEntry &entry);
     void setFaces(const elea::bridge::PhotoFaces &faces);
     void setEdit(const elea::bridge::EditSummary &edit);
+    void setTrimming(const elea::bridge::Trimming &trimming);
     void setContents(const elea::bridge::PhotoContents &contents);
     void setLabels(const elea::bridge::PhotoLabels &labels);
 
@@ -184,6 +190,7 @@ private:
     elea::bridge::AlbumEntry m_entry{};
     elea::bridge::PhotoFaces m_found{};
     elea::bridge::EditSummary m_edit{};
+    elea::bridge::Trimming m_trimming{};
     elea::bridge::PhotoContents m_contents{};
     elea::bridge::PhotoLabels m_labels{};
     QVariantList m_faces;

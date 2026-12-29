@@ -690,6 +690,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   video whose file is on the phone plays from the start to the end chosen; one that is only on the server does not
   play. Sharing and saving give the part, wait while it is made and can be cancelled. Offline, or when it cannot be
   made, the app says so and never gives the whole video instead.
+- **The desktop app** trims from the viewer and its menus with the keys of the web. A trim made offline shows at once
+  and is sent later; playing needs the server, as for every video. An export gives the part under the same rules as on
+  Android.
 
 ### Perspective
 

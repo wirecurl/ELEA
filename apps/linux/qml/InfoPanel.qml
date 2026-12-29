@@ -51,6 +51,7 @@ Frost {
     signal labelsRequested()
     signal historyRequested()
     signal resetRequested()
+    signal untrimRequested()
     signal faceMenuRequested(var face, Item button)
 
     radius: 22
@@ -657,6 +658,44 @@ Frost {
                     fill: Theme.control
                     text: qsTr("Back to the original")
                     onClicked: root.resetRequested()
+                }
+            }
+
+            Group {
+                objectName: "trimGroup"
+                visible: root.info.trim !== ""
+
+                Heading { text: qsTr("Trimmed") }
+
+                Value {
+                    Layout.topMargin: 4
+                    text: root.info.trim
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
+                Value {
+                    objectName: "trimNote"
+                    visible: text !== ""
+                    text: root.info.trimNote
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
+                LeadingText {
+                    objectName: "trimHistory"
+                    Layout.leftMargin: -leftPadding
+                    visible: root.canChange && !Library.readOnly
+                    text: qsTr("History")
+                    onClicked: root.historyRequested()
+                }
+                IconButton {
+                    objectName: "untrim"
+                    Layout.topMargin: 6
+                    visible: root.canChange && !Library.readOnly
+                    implicitHeight: 32
+                    font.pixelSize: 13
+                    fill: Theme.control
+                    text: qsTr("Show the whole video")
+                    onClicked: root.untrimRequested()
                 }
             }
 

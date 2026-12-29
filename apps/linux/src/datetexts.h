@@ -21,6 +21,9 @@ QString momentText(const elea::bridge::Moment &moment, const QLocale &locale = Q
 // When something was saved, on the clock of this computer, from seconds since 1970.
 QString savedText(qint64 seconds, const QLocale &locale = QLocale());
 
+// A place in a video to a tenth of a second, such as "1:02.5", from milliseconds.
+QString placeText(qint64 ms, const QLocale &locale = QLocale());
+
 // Seconds east of UTC, such as "UTC+02:00".
 QString offsetText(int seconds);
 

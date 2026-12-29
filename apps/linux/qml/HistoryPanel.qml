@@ -4,11 +4,13 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
-// Every state of a photo to go back to: the steps since it was opened, what was ever saved and the original.
+// Every state of a photo or video to go back to: the steps since it was opened, what was ever saved and the original.
 FocusScope {
     id: root
 
     required property HistoryModel past
+    // Whether they have pictures.
+    property bool pictured: true
 
     signal closed()
 
@@ -146,6 +148,7 @@ FocusScope {
                     spacing: 12
 
                     Rectangle {
+                        visible: root.pictured
                         Layout.alignment: Qt.AlignTop
                         implicitWidth: entry.isStep ? 36 : 44
                         implicitHeight: implicitWidth

@@ -96,6 +96,25 @@ private slots:
         QVERIFY(!info.isEditShown());
     }
 
+    void tellsWhichPartOfAVideoShows()
+    {
+        using elea::bridge::TrimState;
+        QLocale::setDefault(QLocale::c());
+        AssetInfo info;
+        QCOMPARE(info.trim() + info.trimNote(), QString());
+        info.setTrimming({10'000, TrimState::None, 0, 0, 0});
+        QCOMPARE(info.trim() + info.trimNote(), QString());
+        info.setTrimming({10'000, TrimState::Pending, 2000, 5500, 0});
+        QVERIFY(info.trim().startsWith(u"0:02.0 – 0:05.5 of 0:10.0"_s));
+        QVERIFY(info.trimNote().contains(u"still"_s));
+        info.setTrimming({10'000, TrimState::Failed, 2000, 5500, 0});
+        QVERIFY(info.trimNote().contains(u"retry"_s));
+        info.setTrimming({10'000, TrimState::Ready, 2000, 5500, 99});
+        QCOMPARE(info.trimNote(), QString());
+        info.setTrimming({10'000, TrimState::Ready, 2000, 5500, 1260});
+        QVERIFY(info.trimNote().contains(u"1.3 s"_s));
+    }
+
     void tellsWhatAPhotoWasRecognisedAs()
     {
         AssetInfo info;

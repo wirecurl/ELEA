@@ -486,6 +486,52 @@ private slots:
         QVERIFY(view && view->property("historyShown").toBool());
         QCOMPARE(view->property("editor").value<QObject *>()->property("key").toLongLong(), 7);
     }
+
+    void aVideoIsTrimmedInItsOwnEditor()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQuickWindow window;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+
+        auto *page = shell->property("page").value<QQuickItem *>();
+        auto *viewer = shell->findChild<QQuickItem *>(u"viewer"_s);
+        QVERIFY(page && viewer);
+        constexpr quint32 kVideo = 1 << 1;
+        rust::Vec<elea::bridge::AssetRow> rows;
+        rows.push_back({7, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, kVideo, 0, 0, 0});
+        page->findChild<Assets *>()->setRows(rows);
+        QVERIFY(QMetaObject::invokeMethod(viewer, "show", QVariant(0)));
+        auto *photoEditor = page->findChild<QObject *>(u"photoEditor"_s);
+        auto *trimEditor = page->findChild<QObject *>(u"trimEditor"_s);
+        auto *button = page->findChild<QObject *>(u"trimButton"_s);
+        auto *history = page->findChild<QObject *>(u"trimHistory"_s);
+        QVERIFY(photoEditor && trimEditor && button && history);
+
+        // No server that trims.
+        QVERIFY(!page->property("canTrimViewed").toBool());
+        QVERIFY(QMetaObject::invokeMethod(button, "click"));
+        QVERIFY(!photoEditor->property("active").toBool());
+        QVERIFY(!trimEditor->property("active").toBool());
+
+        QVERIFY(page->setProperty("canTrim", true));
+        QVERIFY(QMetaObject::invokeMethod(history, "click"));
+        QVERIFY(!photoEditor->property("active").toBool());
+        QVERIFY(trimEditor->property("active").toBool());
+        QVERIFY(page->property("editing").toBool());
+        auto *view = trimEditor->property("item").value<QObject *>();
+        QVERIFY(view && view->property("historyShown").toBool());
+        QCOMPARE(view->property("draft").value<QObject *>()->property("key").toLongLong(), 7);
+        QVERIFY(QMetaObject::invokeMethod(view, "closed"));
+        QVERIFY(!trimEditor->property("active").toBool());
+    }
 };
 
 QTEST_MAIN(TestShell)

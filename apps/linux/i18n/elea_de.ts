@@ -597,6 +597,18 @@
         <source>Corrected. The file has no location.</source>
         <translation>Korrigiert. Die Datei hat keinen Ort.</translation>
     </message>
+    <message>
+        <source>%1 – %2 of %3 shows. The original stays as it is.</source>
+        <translation>Zu sehen ist %1 – %2 von %3. Das Original bleibt, wie es ist.</translation>
+    </message>
+    <message>
+        <source>The server is still making the shorter video. Until it is done, people you share it with cannot play it.</source>
+        <translation>Der Server erstellt das kürzere Video noch. Bis es fertig ist, können es andere, mit denen du es teilst, nicht abspielen.</translation>
+    </message>
+    <message>
+        <source>The server could not make the shorter video, so people you share it with cannot play it. Save the trim again to retry.</source>
+        <translation>Der Server konnte das kürzere Video nicht erstellen, darum können es andere, mit denen du es teilst, nicht abspielen. Speichere die Kürzung erneut, um es noch einmal zu versuchen.</translation>
+    </message>
 </context>
 <context>
     <name>Assets</name>
@@ -2935,6 +2947,14 @@
     <message>
         <source>Back to the original</source>
         <translation>Zurück zum Original</translation>
+    </message>
+    <message>
+        <source>Trimmed</source>
+        <translation>Gekürzt</translation>
+    </message>
+    <message>
+        <source>Show the whole video</source>
+        <translation>Ganzes Video zeigen</translation>
     </message>
     <message>
         <source>Library</source>
@@ -5864,6 +5884,10 @@
             <numerusform>Nur Fotos werden verglichen: %Ln Videos bleiben außen vor.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>All of the video shows again.</source>
+        <translation>Das ganze Video ist wieder zu sehen.</translation>
+    </message>
     <message numerus="yes">
         <source>Changed the stars and keywords of %Ln item(s).</source>
         <translation>
@@ -6279,6 +6303,10 @@
         <translation>Nichts in deiner Mediathek passt zu %1.</translation>
     </message>
     <message>
+        <source>Trim (%1)</source>
+        <translation>Kürzen (%1)</translation>
+    </message>
+    <message>
         <source>Show again</source>
         <translation>Wieder einblenden</translation>
     </message>
@@ -6350,12 +6378,20 @@
         <translation>Bearbeiten …</translation>
     </message>
     <message>
+        <source>Trim…</source>
+        <translation>Kürzen …</translation>
+    </message>
+    <message>
         <source>Lay a look over it…</source>
         <translation>Look darüberlegen …</translation>
     </message>
     <message>
         <source>Back to the original</source>
         <translation>Zurück zum Original</translation>
+    </message>
+    <message>
+        <source>Show the whole video</source>
+        <translation>Ganzes Video zeigen</translation>
     </message>
     <message>
         <source>Adjust date and time…</source>
@@ -6453,6 +6489,146 @@
     <message>
         <source>Move to Trash</source>
         <translation>In den Papierkorb</translation>
+    </message>
+</context>
+<context>
+    <name>TrimDraft</name>
+    <message>
+        <source>Downloaded, the video begins %1 s later than chosen.</source>
+        <translation>Heruntergeladen beginnt das Video %1 s später als gewählt.</translation>
+    </message>
+</context>
+<context>
+    <name>TrimEditorView</name>
+    <message>
+        <source>All of the video shows again.</source>
+        <translation>Das ganze Video ist wieder zu sehen.</translation>
+    </message>
+    <message>
+        <source>Video trimmed. The original stays as it is.</source>
+        <translation>Video gekürzt. Das Original bleibt, wie es ist.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Trim video</source>
+        <translation>Video kürzen</translation>
+    </message>
+    <message>
+        <source>Undo (%1)</source>
+        <translation>Rückgängig (%1)</translation>
+    </message>
+    <message>
+        <source>Redo (%1)</source>
+        <translation>Wiederholen (%1)</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Mehr</translation>
+    </message>
+    <message>
+        <source>Hide the history</source>
+        <translation>Verlauf ausblenden</translation>
+    </message>
+    <message>
+        <source>Show the history</source>
+        <translation>Verlauf einblenden</translation>
+    </message>
+    <message>
+        <source>Show the whole video</source>
+        <translation>Ganzes Video zeigen</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Save (%1)</source>
+        <translation>Speichern (%1)</translation>
+    </message>
+    <message>
+        <source>The server does not know how long this video is, so it cannot be trimmed.</source>
+        <translation>Der Server weiß nicht, wie lang dieses Video ist, darum lässt es sich nicht kürzen.</translation>
+    </message>
+    <message>
+        <source>This video can’t be played.</source>
+        <translation>Dieses Video kann nicht abgespielt werden.</translation>
+    </message>
+    <message>
+        <source>Pause (%1)</source>
+        <translation>Anhalten (%1)</translation>
+    </message>
+    <message>
+        <source>Play (%1)</source>
+        <translation>Abspielen (%1)</translation>
+    </message>
+    <message>
+        <source>Start here (%1)</source>
+        <translation>Hier anfangen (%1)</translation>
+    </message>
+    <message>
+        <source>End here (%1)</source>
+        <translation>Hier aufhören (%1)</translation>
+    </message>
+    <message>
+        <source>%1 – %2</source>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 von %2</translation>
+    </message>
+    <message>
+        <source>Discard your changes?</source>
+        <translation>Änderungen verwerfen?</translation>
+    </message>
+    <message>
+        <source>The changes since you opened the editor are not saved.</source>
+        <translation>Die Änderungen, seit du den Editor geöffnet hast, sind nicht gespeichert.</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Verwerfen</translation>
+    </message>
+</context>
+<context>
+    <name>TrimHistory</name>
+    <message>
+        <source>Trimmed to %1 – %2</source>
+        <translation>Gekürzt auf %1 – %2</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Zurückgesetzt</translation>
+    </message>
+    <message>
+        <source>Undone</source>
+        <translation>Rückgängig gemacht</translation>
+    </message>
+    <message>
+        <source>Taken over from a merged duplicate</source>
+        <translation>Von einem zusammengeführten Duplikat übernommen</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
+    </message>
+</context>
+<context>
+    <name>TrimStrip</name>
+    <message>
+        <source>Place in the video</source>
+        <translation>Stelle im Video</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>Anfang</translation>
+    </message>
+    <message>
+        <source>End</source>
+        <translation>Ende</translation>
     </message>
 </context>
 <context>
