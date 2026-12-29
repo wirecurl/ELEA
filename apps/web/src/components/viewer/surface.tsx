@@ -486,7 +486,7 @@ export function ViewerSurface({
               <div
                 ref={footerSlot}
                 data-viewer-control
-                className={`${CONTROL} flex min-w-0 justify-self-center [grid-area:footer]`}
+                className={`${CONTROL} flex max-w-full min-w-0 justify-self-center [grid-area:footer]`}
               >
                 {footer}
               </div>
