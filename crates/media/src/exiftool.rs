@@ -36,7 +36,9 @@ pub(crate) struct ExifTool {
     program: PathBuf,
     runner: Runner,
     rooms: PathBuf,
-    resident: Mutex<Option<Resident>>,
+    /// The one that reads files of anybody, and the one that writes into files Elea made.
+    reader: Mutex<Option<Resident>>,
+    writer: Mutex<Option<Resident>>,
 }
 
 /// The process that stays, with its room.
@@ -47,6 +49,13 @@ struct Resident {
     files: u32,
 }
 
+impl Resident {
+    /// Unless it ended or had its files.
+    fn if_fit(mut self) -> Option<Self> {
+        (self.files < FILES_PER_PROCESS && self.process.is_running()).then_some(self)
+    }
+}
+
 pub(crate) struct Response {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
@@ -54,7 +63,7 @@ pub(crate) struct Response {
 
 impl ExifTool {
     pub fn new(program: PathBuf, runner: Runner, rooms: PathBuf) -> Self {
-        Self { program, runner, rooms, resident: Mutex::new(None) }
+        Self { program, runner, rooms, reader: Mutex::new(None), writer: Mutex::new(None) }
     }
 
     /// Reads the metadata of one file as exiftool's JSON object for it.
@@ -72,10 +81,8 @@ impl ExifTool {
 
     async fn read_in_room(&self, path: &Path) -> Result<Response, Error> {
         argument(path)?;
-        let mut place = self.resident.lock().await;
-        let running =
-            place.take().and_then(|mut one| (one.files < FILES_PER_PROCESS && one.process.is_running()).then_some(one));
-        let mut resident = if let Some(resident) = running {
+        let mut place = self.reader.lock().await;
+        let mut resident = if let Some(resident) = place.take().and_then(Resident::if_fit) {
             resident
         } else {
             let room = TempDir::new_in(&self.rooms)?;
@@ -95,6 +102,32 @@ impl ExifTool {
         Ok(response)
     }
 
+    /// Runs the assignments `tags` on a file Elea made itself, as [`write`](Self::write) does, by a process that stays.
+    pub async fn write_in_room(&self, path: &Path, tags: &[String]) -> Result<(), Error> {
+        argument(path)?;
+        let mut place = self.writer.lock().await;
+        let mut resident = if let Some(resident) = place.take().and_then(Resident::if_fit) {
+            resident
+        } else {
+            let room = TempDir::new_in(&self.rooms)?;
+            let process = self.start(Reach { read: &[], work: Some(room.path()) })?;
+            Resident { process, room, files: 0 }
+        };
+        let copy = resident.room.path().join(path.file_name().unwrap_or_default());
+        tokio::fs::copy(path, &copy).await?;
+        assign(&mut resident.process, &copy, tags).await?;
+        // The room may lie on another disk than the file.
+        let work = work_dir_named_after(path)?;
+        let written = work.path().join("written");
+        tokio::fs::copy(&copy, &written).await?;
+        let permissions = tokio::fs::metadata(path).await?.permissions();
+        persist(&written, path, permissions).await?;
+        tokio::fs::remove_file(&copy).await?;
+        resident.files += 1;
+        *place = Some(resident);
+        Ok(())
+    }
+
     /// Sets the EXIF orientation of a file Elea wrote itself.
     pub async fn write_orientation(&self, path: &Path, orientation: u8) -> Result<(), Error> {
         self.write(path, &[format!("-IFD0:Orientation={orientation}")]).await
@@ -107,17 +140,7 @@ impl ExifTool {
         let work = work_dir_named_after(path)?;
         let copy = work.path().join(path.file_name().unwrap_or_default());
         tokio::fs::copy(path, &copy).await?;
-        let mut args = vec!["-n", "-overwrite_original"];
-        args.extend(tags.iter().map(String::as_str));
-        args.push(argument(&copy)?);
-        let response = self.start(Reach { read: &[], work: Some(work.path()) })?.command(&args).await?;
-        if !String::from_utf8_lossy(&response.stdout).contains("1 image files updated") {
-            return Err(Error::Failed {
-                tool: Tool::ExifTool,
-                status: "no file updated".into(),
-                stderr: stderr_tail(&response.stderr),
-            });
-        }
+        assign(&mut self.start(Reach { read: &[], work: Some(work.path()) })?, &copy, tags).await?;
         let permissions = tokio::fs::metadata(path).await?.permissions();
         persist(&copy, path, permissions).await
     }
@@ -125,6 +148,18 @@ impl ExifTool {
     fn start(&self, reach: Reach<'_>) -> Result<Process, Error> {
         Process::spawn(self.runner.command(Tool::ExifTool, &self.program, reach, 0)?)
     }
+}
+
+/// Runs the assignments `tags` on the file itself.
+async fn assign(process: &mut Process, file: &Path, tags: &[String]) -> Result<(), Error> {
+    let mut args = vec!["-n", "-overwrite_original"];
+    args.extend(tags.iter().map(String::as_str));
+    args.push(argument(file)?);
+    let response = process.command(&args).await?;
+    if String::from_utf8_lossy(&response.stdout).contains("1 image files updated") {
+        return Ok(());
+    }
+    Err(Error::Failed { tool: Tool::ExifTool, status: "no file updated".into(), stderr: stderr_tail(&response.stderr) })
 }
 
 /// A path as one line of exiftool's argument file: absolute, so it cannot be read as an option,
@@ -287,7 +322,7 @@ mod tests {
     }
 
     async fn pid(exiftool: &ExifTool) -> Option<u32> {
-        exiftool.resident.lock().await.as_ref().and_then(|resident| resident.process.child.id())
+        exiftool.reader.lock().await.as_ref().and_then(|resident| resident.process.child.id())
     }
 
     fn picture(dir: &Path, name: &str) -> PathBuf {
@@ -307,7 +342,7 @@ mod tests {
         let exiftool = exiftool(false);
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let first = exiftool.read(&file).await.expect("exiftool reads the manifest");
-        if let Some(resident) = exiftool.resident.lock().await.as_mut() {
+        if let Some(resident) = exiftool.reader.lock().await.as_mut() {
             resident.process.child.kill().await.expect("the process can be killed");
         }
         let second = exiftool.read(&file).await.expect("a new process answers");
@@ -338,7 +373,7 @@ mod tests {
         let exiftool = exiftool(false);
         exiftool.read(&file).await.expect("readable");
         let first = pid(&exiftool).await;
-        let room = exiftool.resident.lock().await.as_ref().map(|one| one.room.path().to_owned()).expect("a room");
+        let room = exiftool.reader.lock().await.as_ref().map(|one| one.room.path().to_owned()).expect("a room");
         assert_eq!(std::fs::read_dir(&room).expect("a room").count(), 0);
         for _ in 1..FILES_PER_PROCESS {
             exiftool.read(&file).await.expect("readable");

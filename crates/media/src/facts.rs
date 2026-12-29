@@ -25,7 +25,7 @@ impl Media {
         if tags.is_empty() {
             return Ok(());
         }
-        self.exiftool.write(&regular_file(path).await?, &tags).await
+        self.exiftool.write_in_room(&regular_file(path).await?, &tags).await
     }
 }
 
