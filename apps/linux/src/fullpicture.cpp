@@ -63,6 +63,29 @@ Loaded loaded(const elea::bridge::Library &bridge, qint64 key, bool unedited, ru
     return loaded;
 }
 
+// What the server made of a photo for a screen, or a smaller one that is kept. Blocks on the network.
+Loaded previewed(const elea::bridge::Library &bridge, qint64 key, const std::atomic_bool &wanted)
+{
+    using elea::bridge::ImageSize;
+    const auto shown = [](const elea::bridge::Rendition &rendition) {
+        return toQImage(rendition.image).convertToFormat(QImage::Format_RGBX8888);
+    };
+    try {
+        return {elea::bridge::FullSizeState::Ready, elea::bridge::ErrorKind::None,
+                shown(bridge.image(key, ImageSize::Full))};
+    } catch (const rust::Error &) {
+        // What is kept is better than nothing.
+    }
+    Loaded smaller;
+    try {
+        if (wanted)
+            smaller.image = shown(bridge.kept_image(key, ImageSize::Full));
+    } catch (const rust::Error &) {
+        // Nothing is.
+    }
+    return smaller;
+}
+
 } // namespace
 
 FullPicture::FullPicture(QObject *parent)
@@ -93,7 +116,8 @@ void FullPicture::setLibrary(PhotoLibrary *library)
     m_library = library;
     if (m_library) {
         connect(m_library, &PhotoLibrary::problemChanged, this, [this] {
-            if (m_status == Status::Offline && m_library->problem() == PhotoLibrary::Problem::None)
+            const bool missing = m_status == Status::Offline || (m_preview && m_status == Status::Failed);
+            if (missing && m_library->problem() == PhotoLibrary::Problem::None)
                 restart();
         });
     }
@@ -165,6 +189,17 @@ bool FullPicture::isWide() const
 void FullPicture::setWide(bool wide)
 {
     if (std::exchange(m_wide, wide) != wide)
+        emit wantedChanged();
+}
+
+bool FullPicture::isPreview() const
+{
+    return m_preview;
+}
+
+void FullPicture::setPreview(bool preview)
+{
+    if (std::exchange(m_preview, preview) != preview)
         emit wantedChanged();
 }
 
@@ -268,15 +303,18 @@ void FullPicture::load()
     m_wanted = std::make_shared<std::atomic_bool>(true);
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
-    library->pictureWorker().start([bridge, library, self = QPointer<FullPicture>(this), wanted = m_wanted, key = m_key,
-                                    unedited = m_unedited, shape = m_shape, most = m_most, wide = m_wide,
-                                    scalable = m_scalable] {
+    QThreadPool &workers = m_preview ? library->workers() : library->pictureWorker();
+    workers.start([bridge, library, self = QPointer<FullPicture>(this), wanted = m_wanted, key = m_key,
+                   unedited = m_unedited, shape = m_shape, most = m_most, wide = m_wide,
+                   preview = m_preview, scalable = m_scalable] {
         if (!*wanted)
             return;
         const rust::Vec<rust::String> &types = readTypes();
-        auto result = loaded(*bridge, key, unedited, {types.data(), types.size()}, shape, most, wide, *wanted);
+        auto result = preview
+            ? previewed(*bridge, key, *wanted)
+            : loaded(*bridge, key, unedited, {types.data(), types.size()}, shape, most, wide, *wanted);
         // It came, but this computer cannot read it as well as the server, whose picture anyone can.
-        if (*wanted && result.image.isNull() && result.state == elea::bridge::FullSizeState::Failed
+        if (!preview && *wanted && result.image.isNull() && result.state == elea::bridge::FullSizeState::Failed
             && result.error == elea::bridge::ErrorKind::None)
             result = loaded(*bridge, key, unedited, {}, shape, most, wide, *wanted);
         QList<QImage> levels;
@@ -311,7 +349,10 @@ void FullPicture::take(elea::bridge::FullSizeState state, elea::bridge::ErrorKin
     default:
         break;
     }
-    setStatus(error == elea::bridge::ErrorKind::Offline ? Status::Offline : Status::Failed);
+    const bool offline = error == elea::bridge::ErrorKind::Offline
+        || (m_preview && m_library->problem() == PhotoLibrary::Problem::Offline);
+    // A preview may come smaller than it was asked for.
+    setStatus(offline ? Status::Offline : Status::Failed, levels);
 }
 
 void FullPicture::setStatus(Status status, const QList<QImage> &levels)

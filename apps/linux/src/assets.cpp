@@ -302,6 +302,13 @@ void Assets::setRows(const rust::Vec<elea::bridge::AssetRow> &rows)
     emit reset();
 }
 
+elea::bridge::AssetRow Assets::row(int index) const
+{
+    const Asset &asset = m_assets[size_t(index)];
+    return {asset.key, asset.localTime, asset.day * 86'400LL, asset.ratio, asset.color & 0xffffff, asset.flags,
+            asset.durationMs, asset.version, quint32(asset.stack)};
+}
+
 bool Assets::valid(int index) const
 {
     return index >= 0 && size_t(index) < m_assets.size();

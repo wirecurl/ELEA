@@ -35,6 +35,8 @@ class FullPicture : public QObject
     Q_PROPERTY(int most READ most WRITE setMost NOTIFY wantedChanged)
     // Whether it is in Display P3 instead of sRGB, to be drawn from.
     Q_PROPERTY(bool wide READ isWide WRITE setWide NOTIFY wantedChanged)
+    // Whether it is the picture the server made for a screen, which comes sooner; offline a smaller one that is kept.
+    Q_PROPERTY(bool preview READ isPreview WRITE setPreview NOTIFY wantedChanged)
     // Whether it is made in smaller sizes too, to be shown in any.
     Q_PROPERTY(bool scalable READ isScalable WRITE setScalable NOTIFY wantedChanged)
     Q_PROPERTY(Status status READ status NOTIFY changed)
@@ -63,11 +65,13 @@ public:
     void setMost(int most);
     bool isWide() const;
     void setWide(bool wide);
+    bool isPreview() const;
+    void setPreview(bool preview);
     bool isScalable() const;
     void setScalable(bool scalable);
     Status status() const;
     QSize pixels() const;
-    // RGBX, as the photo is displayed; null unless it is ready.
+    // RGBX, as the photo is displayed; null unless it is ready, or a smaller one is there in place of the preview.
     QImage image() const;
     // It and, if it is scalable, smaller ones, each half as large as the one before.
     QList<QImage> levels() const;
@@ -99,6 +103,7 @@ private:
     QSizeF m_shape;
     int m_most = 0;
     bool m_wide = false;
+    bool m_preview = false;
     bool m_scalable = false;
     Status m_status = Status::None;
     // The largest first; empty unless it is ready.

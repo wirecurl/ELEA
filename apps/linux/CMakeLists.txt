@@ -54,6 +54,8 @@ qt_add_qml_module(eleaui
         src/closeup.cpp src/closeup.h
         src/codetext.cpp src/codetext.h
         src/collections.cpp src/collections.h
+        src/comparedview.cpp src/comparedview.h
+        src/comparison.cpp src/comparison.h
         src/contentsearch.cpp src/contentsearch.h
         src/corrections.cpp src/corrections.h
         src/countries.cpp src/countries.h
@@ -266,6 +268,8 @@ qt_add_qml_module(eleaui
         qml/AppDialog.qml
         qml/AppLabel.qml
         qml/AccountButton.qml
+        qml/ComparisonPane.qml
+        qml/ComparisonView.qml
         qml/ConfirmDialog.qml
         qml/SegmentedControl.qml
         qml/SignOutDialog.qml
@@ -282,7 +286,7 @@ qt_add_qml_module(eleaui
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg icons/collections.svg
         icons/filter.svg icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
         icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/palette.svg icons/redo.svg
-        icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg
+        icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/grid.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
         icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/move-vertical.svg icons/pipette.svg icons/square-axis-horizontal.svg icons/stamp.svg

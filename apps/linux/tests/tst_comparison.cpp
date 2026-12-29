@@ -1,0 +1,256 @@
+#include "comparison.h"
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTest>
+
+#include <array>
+#include <cmath>
+#include <optional>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+elea::bridge::AssetRow row(qint64 key, float ratio = 1.5F, quint32 stack = 0)
+{
+    return {key, 1'797'681'600 - key * 60, 1'797'681'600 - key * 60, ratio, 0x808080, 0, 0, 0, stack};
+}
+
+rust::Vec<elea::bridge::AssetRow> rows(const QList<qint64> &keys)
+{
+    rust::Vec<elea::bridge::AssetRow> rows;
+    for (const qint64 key : keys)
+        rows.push_back(row(key));
+    return rows;
+}
+
+// A view of single photos and a stack, which it shows as its first photo.
+class View : public Assets
+{
+public:
+    View()
+    {
+        rust::Vec<elea::bridge::AssetRow> shown = rows({1, 2, 3, 4, 5});
+        shown.push_back(::row(10, 0.75F, 3));
+        setRows(shown);
+    }
+
+    elea::bridge::Stack stackOf(qint64 key) const override
+    {
+        if (key < 10 || key > 12)
+            return {{}, -1};
+        rust::Vec<elea::bridge::AssetRow> photos;
+        for (const qint64 photo : {10, 11, 12})
+            photos.push_back(::row(photo, 0.75F));
+        return {photos, 10};
+    }
+};
+
+QSizeF size(const QJsonValue &value)
+{
+    return {value[0].toDouble(), value[1].toDouble()};
+}
+
+bool isNear(qreal one, qreal other)
+{
+    return std::abs(one - other) < 0.001;
+}
+
+} // namespace
+
+class TestComparison : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        QFile file(QStringLiteral(ELEA_COMPARISON_CASES));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        m_cases = QJsonDocument::fromJson(file.readAll()).object();
+    }
+
+    void photosAreAsLargeAsTheRoomAllows()
+    {
+        for (const QJsonValue &one : cases(u"arrangements"_s)) {
+            QList<qreal> aspects;
+            for (const QJsonValue &aspect : one[u"aspects"_s].toArray())
+                aspects.append(aspect.toDouble());
+            const Arrangement found = Arrangement::of(size(one[u"room"_s]), aspects, one[u"gap"_s].toDouble());
+            const QJsonValue result = one[u"result"_s];
+            const QByteArray name = one[u"name"_s].toString().toUtf8();
+            QVERIFY2(found.columns == result[u"columns"_s].toInt(), name.constData());
+            QVERIFY2(found.pane == QSizeF(result[u"width"_s].toDouble(), result[u"height"_s].toDouble()), name.constData());
+        }
+    }
+
+    void allShowTheSameSpot()
+    {
+        for (const QJsonValue &one : cases(u"views"_s)) {
+            const QByteArray name = one[u"name"_s].toString().toUtf8();
+            const QSizeF pane = size(one[u"pane"_s]);
+            const qreal aspect = one[u"pane"_s][2].toDouble();
+            ComparedView view;
+            for (const QJsonValue &step : one[u"steps"_s].toArray()) {
+                view = view.within(pane, aspect);
+                view = step[0].toString() == u"zoom"_s
+                    ? view.zoomed(pane, aspect, step[1].toDouble(), {step[2].toDouble(), step[3].toDouble()})
+                    : view.moved(pane, aspect, {step[1].toDouble(), step[2].toDouble()});
+            }
+            const QJsonValue expected = one[u"view"_s];
+            QVERIFY2(isNear(view.scale, expected[0].toDouble()) && isNear(view.centre.x(), expected[1].toDouble())
+                         && isNear(view.centre.y(), expected[2].toDouble()),
+                     name.constData());
+            for (const QJsonValue &shown : one[u"places"_s].toArray()) {
+                const QRectF place = view.placed(size(shown[u"pane"_s]), shown[u"pane"_s][2].toDouble());
+                const std::array<qreal, 4> sides{place.x(), place.y(), place.width(), place.height()};
+                for (int side = 0; side < 4; ++side)
+                    QVERIFY2(isNear(sides[size_t(side)], shown[u"place"_s][side].toDouble()), name.constData());
+            }
+        }
+    }
+
+    void whatCannotBeShownHasNoSize()
+    {
+        QCOMPARE(fitted({0, 300}, 1.5), QSizeF(0, 0));
+        QCOMPARE(fitted({400, 300}, 0), QSizeF(0, 0));
+        const ComparedView view{3, {0.2, 0.7}};
+        QCOMPARE(view.zoomed({0, 0}, 1.5, 2, {1, 1}), view);
+        QCOMPARE(view.zoomed({400, 300}, 1.5, 0, {1, 1}), view);
+        QCOMPARE(view.moved({0, 0}, 1.5, {5, 5}), view);
+        const ComparedView odd{std::nan(""), {std::nan(""), 0.5}};
+        QCOMPARE(odd.within({400, 300}, 1.5), ComparedView());
+        QCOMPARE(Arrangement::of({0, 0}, {}, 4).columns, 1);
+    }
+
+    void takingOutAndBringingBackFollowsTheSharedCases()
+    {
+        for (const QJsonValue &one : cases(u"steps"_s)) {
+            const QByteArray name = one[u"name"_s].toString().toUtf8();
+            const auto key = [](const QJsonValue &letter) { return qint64(letter.toString().at(0).unicode()); };
+            const auto keys = [&](const QJsonValue &letters) {
+                QList<qint64> keys;
+                for (const QJsonValue &letter : letters.toArray())
+                    keys.append(key(letter));
+                return keys;
+            };
+            QList<qint64> there = keys(one[u"photos"_s]);
+            Assets view;
+            view.setRows(rows(there));
+            Comparison comparison;
+            comparison.start(&view, there);
+            for (const QJsonValue &step : one[u"steps"_s].toArray()) {
+                const QString what = step[0].toString();
+                const qint64 photo = key(step[1]);
+                if (what == u"focus"_s) {
+                    comparison.focusOn(photo);
+                } else if (what == u"takeOut"_s) {
+                    comparison.takeOut(photo);
+                } else if (what == u"bringBack"_s) {
+                    comparison.bringBack(photo);
+                } else {
+                    there.removeOne(photo);
+                    comparison.setRows(rows(there));
+                }
+            }
+            QVERIFY2(comparison.shown() == keys(one[u"shown"_s]), name.constData());
+            if (!one[u"out"_s].isUndefined())
+                QVERIFY2(comparison.out() == keys(one[u"out"_s]), name.constData());
+            const QJsonValue focus = one[u"focus"_s];
+            QVERIFY2(comparison.focused() == (focus.isNull() ? -1 : key(focus)), name.constData());
+        }
+    }
+
+    void theArrowsFollowTheSharedCases()
+    {
+        static const QHash<QString, std::pair<int, int>> steps{
+            {u"left"_s, {-1, 0}}, {u"right"_s, {1, 0}}, {u"up"_s, {0, -1}}, {u"down"_s, {0, 1}}};
+        for (const QJsonValue &one : cases(u"arrows"_s)) {
+            const auto [across, down] = steps.value(one[u"towards"_s].toString());
+            QCOMPARE(Comparison::indexAfter(one[u"index"_s].toInt(), one[u"count"_s].toInt(), one[u"columns"_s].toInt(),
+                                            across, down),
+                     one[u"result"_s].toInt());
+        }
+    }
+
+    void takesThePhotosOfAStackAsWell()
+    {
+        View view;
+        Comparison comparison;
+        // Of what is gone meanwhile it knows nothing.
+        comparison.start(&view, {2, 10, 11, 12, 99});
+        QCOMPARE(comparison.keys(), QList<qint64>({2, 10, 11, 12}));
+        QCOMPARE(comparison.shown(), comparison.keys());
+        QCOMPARE(comparison.focused(), 2);
+        QCOMPARE(comparison.aspectRatio(comparison.indexOfKey(12)), 0.75);
+        QCOMPARE(comparison.longDateText(0), view.longDateText(view.indexOfKey(2)));
+        QCOMPARE(comparison.monthKey(0), view.monthKey(view.indexOfKey(2)));
+    }
+
+    void startsAnewWithoutWhatWasBefore()
+    {
+        View view;
+        Comparison comparison;
+        comparison.setRoom({1600, 900});
+        comparison.start(&view, {1, 2, 3});
+        comparison.takeOut(1);
+        comparison.zoomBy(4, {10, 10}, 1.5);
+        QSignalSpy lost(&comparison, &Comparison::lost);
+        comparison.start(&view, {3, 4});
+        QCOMPARE(comparison.shown(), QList<qint64>({3, 4}));
+        QCOMPARE(comparison.out(), QList<qint64>());
+        QCOMPARE(comparison.zoom(), 1.0);
+        QCOMPARE(comparison.columns(), 2);
+        QCOMPARE(lost.count(), 0);
+    }
+
+    void tellsHowManyWereLostButNotOfThoseTakenOut()
+    {
+        View view;
+        Comparison comparison;
+        comparison.start(&view, {1, 2, 3, 4});
+        comparison.takeOut(4);
+        QSignalSpy lost(&comparison, &Comparison::lost);
+        comparison.setRows(rows({1, 2, 3}));
+        QCOMPARE(lost.count(), 0);
+        QCOMPARE(comparison.out(), QList<qint64>());
+        comparison.setRows(rows({1}));
+        QCOMPARE(lost.count(), 1);
+        QCOMPARE(lost.takeFirst().at(0).toInt(), 2);
+        // Restored elsewhere, it is back.
+        comparison.setRows(rows({1, 2}));
+        QCOMPARE(comparison.shown(), QList<qint64>({1, 2}));
+        QCOMPARE(lost.count(), 0);
+    }
+
+    void remembersWhatHadTheFocus()
+    {
+        View view;
+        Comparison comparison;
+        comparison.start(&view, {1, 2, 3, 4});
+        comparison.focusOn(3);
+        comparison.focusOn(2);
+        comparison.focusOn(3);
+        comparison.focusOn(99);
+        QCOMPARE(comparison.focused(), 3);
+        QCOMPARE(comparison.recent(), QList<qint64>({2, 3, 1}));
+    }
+
+private:
+    QJsonArray cases(const QString &name) const
+    {
+        const QJsonArray cases = m_cases[name].toArray();
+        if (cases.isEmpty())
+            qFatal("no cases for %s", qPrintable(name));
+        return cases;
+    }
+
+    QJsonObject m_cases;
+};
+
+QTEST_MAIN(TestComparison)
+#include "tst_comparison.moc"

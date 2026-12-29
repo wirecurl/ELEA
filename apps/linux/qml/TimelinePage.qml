@@ -39,11 +39,13 @@ LibraryPage {
     property bool chromeVisible: true
     // Nothing is in the way while a frame is drawn around a face.
     readonly property bool controlsShown: chromeVisible && !faceLayer.drawing
-    // Whether the keys of the page apply: not while they adjust such a frame, nor under the editor or a
-    // slideshow.
-    readonly property bool takesKeys: root.current && !faceLayer.drawing && !root.editing && !root.showingSlides
+    // Whether the keys of the page apply: not while they adjust such a frame, nor under what covers the page.
+    readonly property bool takesKeys: root.current && !faceLayer.drawing && !root.covered
     readonly property bool editing: photoEditor.active
     readonly property bool showingSlides: slideshow.active
+    readonly property bool comparing: comparison.active
+    // Whether the editor, a slideshow or a comparison is over all of it.
+    readonly property bool covered: root.editing || root.showingSlides || root.comparing
     // The info panel beside the photo; it stays open from one photo to the next.
     property bool infoShown: false
 
@@ -124,6 +126,10 @@ LibraryPage {
     function stepBack(): bool {
         if (root.showingSlides) {
             (slideshow.item as SlideshowView).end()
+            return true
+        }
+        if (root.comparing) {
+            comparison.close()
             return true
         }
         if (root.editing) {
@@ -309,6 +315,28 @@ LibraryPage {
         slideshow.open(from, target.picked && target.keys.length > 1 ? target.keys : [])
     }
 
+    // The photos to compare: of a stack all that are shown, and no videos.
+    function comparable(target) {
+        const keys = viewer.active ? (viewer.member >= 0 ? viewer.stack.keys : target.keys) : root.whole(target).keys
+        return keys.filter(key => !libraryAssets.isVideo(libraryAssets.indexOfKey(key)))
+    }
+
+    function compare(target = root.target()) {
+        const keys = root.comparable(target)
+        if (keys.length < Comparison.Least) {
+            root.told(qsTr("Choose %L1 to %L2 photos to compare.").arg(Comparison.Least).arg(Comparison.Most), "")
+            return
+        }
+        if (keys.length > Comparison.Most) {
+            root.told(qsTr("No more than %L1 photos can be compared at once. These are %L2.").arg(Comparison.Most).arg(keys.length), "")
+            return
+        }
+        const videos = target.keys.filter(key => libraryAssets.isVideo(libraryAssets.indexOfKey(key))).length
+        if (videos > 0)
+            root.told(qsTr("Only photos are compared: %Ln video(s) are left out.", "", videos), "")
+        comparison.open(keys)
+    }
+
     // Of a stack all photos that are shown, as they were taken together.
     function correctTime(target = root.target()) {
         correctionActions.askTime(root.whole(target).keys, () => root.finish(target))
@@ -385,7 +413,7 @@ LibraryPage {
     }
 
     timeline: root.period === TimelinePage.AllPhotos ? timelineView : null
-    viewing: viewer.active || root.editing || root.showingSlides
+    viewing: viewer.active || root.covered
     picking: picked.active
     onPeriodChanged: picked.active = false
     ground: Theme.ground(timelineView.ambientColor)
@@ -668,7 +696,7 @@ LibraryPage {
             // Takes the keys back from the years and months when they close, and from the password when the area opens.
             focus: root.period === TimelinePage.AllPhotos && (!root.inHidden || root.hiddenOpen)
             activeFocusOnTab: true
-            enabled: !viewer.active && !root.editing && !root.showingSlides
+            enabled: !viewer.active && !root.covered
             // Rendered once into a texture that both the screen and the frosted panels reuse.
             layer.enabled: true
             layer.smooth: true
@@ -681,7 +709,7 @@ LibraryPage {
             objectName: "viewer"
             anchors.fill: parent
             timeline: timelineView
-            enabled: !root.showingSlides
+            enabled: !root.showingSlides && !root.comparing
             covered: Qt.point(editBadge.needed ? editBadge.x + editBadge.width + 8 : 0, editBadge.y + 3)
             rightInset: root.infoShown && viewer.active ? infoPanel.width + 2 * infoPanel.anchors.rightMargin : 0
             onActiveChanged: {
@@ -1331,6 +1359,14 @@ LibraryPage {
                         hint: slideshowKey.nativeText
                         onTriggered: root.showSlides()
                     }
+                    AppMenuItem {
+                        objectName: "viewerCompareItem"
+                        visible: !root.setApart && viewer.stack.count >= Comparison.Least
+                        iconName: "grid"
+                        text: qsTr("Compare")
+                        hint: compareKey.nativeText
+                        onTriggered: root.compare()
+                    }
                     AlbumMenu {
                         offered: faceLayer.offered && !root.setApart && !viewer.albumOnly
                         enabled: root.canChange
@@ -1928,6 +1964,15 @@ LibraryPage {
             hint: slideshowKey.nativeText
             onTriggered: root.showSlides(photoMenu.target)
         }
+        AppMenuItem {
+            objectName: "compareItem"
+            visible: !root.setApart && (photoMenu.target.keys.length > 1
+                                        || libraryAssets.stackSize(libraryAssets.indexOfKey(photoMenu.target.keys[0] ?? -1)) > 1)
+            iconName: "grid"
+            text: qsTr("Compare")
+            hint: compareKey.nativeText
+            onTriggered: root.compare(photoMenu.target)
+        }
         AppMenuSeparator {
             visible: !(photoMenu.rest && (root.setApart || !photoMenu.partlyOwned))
         }
@@ -2252,6 +2297,37 @@ LibraryPage {
         }
     }
 
+    Loader {
+        id: comparison
+        objectName: "comparison"
+        z: 3
+        anchors.fill: parent
+        active: false
+        focus: active
+
+        // Untyped for the same reason as target().
+        function open(keys) {
+            viewer.original.peek.end()
+            viewer.player.pause()
+            comparison.active = true;
+            (comparison.item as ComparisonView).start(libraryAssets, keys)
+        }
+
+        function close() {
+            comparison.active = false
+            if (!viewer.active)
+                timelineView.forceActiveFocus()
+        }
+
+        sourceComponent: ComparisonView {
+            current: root.current
+            onClosed: Qt.callLater(comparison.close)
+            onTold: text => root.told(text, "")
+            onRelabelled: (count, stars, undo) => root.labelled(count, stars, undo)
+            onLabelsRequested: key => root.changeLabels({ keys: [key], picked: false })
+        }
+    }
+
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: textLayer.hasSelection ? textLayer.clearSelection() : viewer.close() }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && picked.active; onActivated: picked.active = false }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
@@ -2264,6 +2340,7 @@ LibraryPage {
     Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
     Shortcut { id: editKey; sequence: "E"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && root.ownsTarget && !viewer.active && picked.count === 1)); onActivated: root.edit() }
     Shortcut { id: slideshowKey; sequence: "S"; enabled: root.takesKeys && !root.inHidden && libraryAssets.count > 0 && (viewer.active || root.period === TimelinePage.AllPhotos); onActivated: root.showSlides() }
+    Shortcut { id: compareKey; sequence: "K"; autoRepeat: false; enabled: root.takesKeys && !root.setApart && (viewer.active || picked.count > 0); onActivated: root.compare() }
     Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0 && !picked.allAlbumOnly)); onActivated: root.turn(1) }
     Shortcut { id: turnLeftKey; sequence: "Shift+R"; enabled: turnRightKey.enabled; onActivated: root.turn(3) }
     // The first of their sequences is what the menus show. Text fields keep those with Ctrl for themselves.
@@ -2288,7 +2365,7 @@ LibraryPage {
     Shortcut { sequence: "Down"; enabled: root.takesKeys && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member + 1) }
     Shortcut {
         id: keyPhotoKey
-        sequence: "K"
+        sequence: "Shift+K"
         enabled: root.takesKeys && root.canChange && viewer.active && viewer.member >= 0 && viewer.member !== viewer.stack.keyPhoto
         onActivated: Library.setKeyPhoto(Number(viewer.key))
     }

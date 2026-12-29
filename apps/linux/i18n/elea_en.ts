@@ -141,6 +141,40 @@
     </message>
 </context>
 <context>
+    <name>ComparisonPane</name>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln star</numerusform>
+            <numerusform>%Ln stars</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ComparisonView</name>
+    <message numerus="yes">
+        <source>%Ln photo(s) are no longer there.</source>
+        <translation>
+            <numerusform>%Ln photo is no longer there.</numerusform>
+            <numerusform>%Ln photos are no longer there.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Comparing %Ln photo(s)</source>
+        <translation>
+            <numerusform>Comparing %Ln photo</numerusform>
+            <numerusform>Comparing %Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln taken out</source>
+        <translation>
+            <numerusform>%Ln taken out</numerusform>
+            <numerusform>%Ln taken out</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ContentActions</name>
     <message numerus="yes">
         <source>%Ln photo(s) taken out of “%1”.</source>
@@ -803,6 +837,13 @@
         <translation>
             <numerusform>%Ln item from others stayed as it was.</numerusform>
             <numerusform>%Ln items from others stayed as they were.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Only photos are compared: %Ln video(s) are left out.</source>
+        <translation>
+            <numerusform>Only photos are compared: %Ln video is left out.</numerusform>
+            <numerusform>Only photos are compared: %Ln videos are left out.</numerusform>
         </translation>
     </message>
     <message numerus="yes">

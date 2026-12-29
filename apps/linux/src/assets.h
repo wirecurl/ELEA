@@ -60,6 +60,8 @@ public:
     // Replaces the assets; reload() calls it with what the store holds.
     void setRows(const rust::Vec<elea::bridge::AssetRow> &rows);
     void setAlbumOrder(PhotoLibrary::AlbumOrder order);
+    // As setRows() took it.
+    elea::bridge::AssetRow row(int index) const;
 
     Q_INVOKABLE qint64 assetKey(int index) const;
     // Days and months since 1970, in the local time where the asset was taken or, in collections that go by when it was

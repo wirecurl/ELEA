@@ -1137,6 +1137,132 @@
     </message>
 </context>
 <context>
+    <name>ComparisonPane</name>
+    <message>
+        <source>Your server can’t be reached right now. This is a small picture that is kept here.</source>
+        <translation>Dein Server ist gerade nicht erreichbar. Das ist ein kleines Bild, das hier gespeichert ist.</translation>
+    </message>
+    <message>
+        <source>Your server can’t be reached right now, and no picture of this photo is kept here.</source>
+        <translation>Dein Server ist gerade nicht erreichbar, und von diesem Foto ist hier kein Bild gespeichert.</translation>
+    </message>
+    <message>
+        <source>The photo couldn’t be loaded. This is a small picture that is kept here.</source>
+        <translation>Das Foto konnte nicht geladen werden. Das ist ein kleines Bild, das hier gespeichert ist.</translation>
+    </message>
+    <message>
+        <source>The photo couldn’t be loaded.</source>
+        <translation>Das Foto konnte nicht geladen werden.</translation>
+    </message>
+    <message>
+        <source>Photo %L1</source>
+        <translation>Foto %L1</translation>
+    </message>
+    <message>
+        <source>Favorite</source>
+        <translation>Favorisieren</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln star(s)</source>
+        <translation>
+            <numerusform>%Ln Stern</numerusform>
+            <numerusform>%Ln Sterne</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%L1</source>
+        <translation>%L1</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Mehr</translation>
+    </message>
+    <message>
+        <source>Take out of the comparison (%1)</source>
+        <translation>Aus dem Vergleich nehmen (%1)</translation>
+    </message>
+    <message>
+        <source>The last photo stays.</source>
+        <translation>Das letzte Foto bleibt.</translation>
+    </message>
+</context>
+<context>
+    <name>ComparisonView</name>
+    <message>
+        <source>Only photos and videos in your libraries can be favorites.</source>
+        <translation>Favoriten können nur Fotos und Videos in deinen Mediatheken sein.</translation>
+    </message>
+    <message>
+        <source>This account is read-only.</source>
+        <translation>Dieses Konto ist nur lesend.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) are no longer there.</source>
+        <translation>
+            <numerusform>%Ln Foto ist nicht mehr da.</numerusform>
+            <numerusform>%Ln Fotos sind nicht mehr da.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Only photos and videos in your libraries can get stars.</source>
+        <translation>Sterne bekommen nur Fotos und Videos in deinen Mediatheken.</translation>
+    </message>
+    <message>
+        <source>Close (%1)</source>
+        <translation>Schließen (%1)</translation>
+    </message>
+    <message numerus="yes">
+        <source>Comparing %Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln Foto im Vergleich</numerusform>
+            <numerusform>%Ln Fotos im Vergleich</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Keep these</source>
+        <translation>Diese behalten</translation>
+    </message>
+    <message>
+        <source>Photos in comparison</source>
+        <translation>Fotos im Vergleich</translation>
+    </message>
+    <message>
+        <source>Take out of the comparison</source>
+        <translation>Aus dem Vergleich nehmen</translation>
+    </message>
+    <message>
+        <source>The last photo stays.</source>
+        <translation>Das letzte Foto bleibt.</translation>
+    </message>
+    <message>
+        <source>Unfavorite</source>
+        <translation>Kein Favorit mehr</translation>
+    </message>
+    <message>
+        <source>Favorite</source>
+        <translation>Favorisieren</translation>
+    </message>
+    <message>
+        <source>Stars and keywords…</source>
+        <translation>Sterne und Schlagwörter …</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln taken out</source>
+        <translation>
+            <numerusform>%Ln herausgenommen</numerusform>
+            <numerusform>%Ln herausgenommen</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Bring photo %L1 back</source>
+        <translation>Foto %L1 zurückholen</translation>
+    </message>
+    <message>
+        <source>%L1</source>
+        <translation>%L1</translation>
+    </message>
+</context>
+<context>
     <name>ContentActions</name>
     <message>
         <source>Not a document</source>
@@ -5635,6 +5761,21 @@
         <source>Back to the original.</source>
         <translation>Es gilt wieder das Original.</translation>
     </message>
+    <message>
+        <source>Choose %L1 to %L2 photos to compare.</source>
+        <translation>Wähle zum Vergleichen %L1 bis %L2 Fotos aus.</translation>
+    </message>
+    <message>
+        <source>No more than %L1 photos can be compared at once. These are %L2.</source>
+        <translation>Mehr als %L1 Fotos lassen sich nicht auf einmal vergleichen. Das sind %L2.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Only photos are compared: %Ln video(s) are left out.</source>
+        <translation>
+            <numerusform>Nur Fotos werden verglichen: %Ln Video bleibt außen vor.</numerusform>
+            <numerusform>Nur Fotos werden verglichen: %Ln Videos bleiben außen vor.</numerusform>
+        </translation>
+    </message>
     <message numerus="yes">
         <source>Changed the stars and keywords of %Ln item(s).</source>
         <translation>
@@ -6040,6 +6181,10 @@
     <message>
         <source>Show again</source>
         <translation>Wieder einblenden</translation>
+    </message>
+    <message>
+        <source>Compare</source>
+        <translation>Vergleichen</translation>
     </message>
     <message>
         <source>Recognised as…</source>
