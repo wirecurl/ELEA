@@ -25,6 +25,10 @@ const USAGE: &str = "usage: elea-server [--addr <host:port>]
        elea-server export --library <personal:username|shared> [--link] <target-dir>
        elea-server import-models <dir>";
 
+/// How long `invite-admin` waits for a server that writes. One that starts makes some 50 commits in a row, each of which
+/// a slow disk may take half a second for.
+const INVITATION_PATIENCE: Duration = Duration::from_secs(30);
+
 /// What the binary was asked to do.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -341,7 +345,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
 /// Works beside a running server: WAL lets a second process write to the database.
 async fn invite_admin(config: &Config, public_url: &PublicUrl) -> Result<(), Box<dyn std::error::Error>> {
     let store = open_store(config).await?;
-    println!("{}", elea_server::invite_admin(public_url, &store).await?);
+    println!("{}", elea_server::invite_admin(public_url, &store, INVITATION_PATIENCE).await?);
     Ok(())
 }
 

@@ -116,6 +116,12 @@ impl Store {
         .map_err(|_| Error::Panicked)?
     }
 
+    /// Has writes wait as long as `patience` for another process that writes, longer than a server may keep a request
+    /// waiting. Blocks.
+    pub fn wait_for_others(&self, patience: Duration) -> Result<(), Error> {
+        Ok(self.exclusively(|conn| conn.busy_timeout(patience))?)
+    }
+
     /// Runs `f` on the writing connection outside a transaction, which nobody else writes on meanwhile. Blocks.
     pub fn exclusively<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> T {
         f(&mut self.inner.writer.lock().unwrap_or_else(PoisonError::into_inner))
@@ -286,6 +292,14 @@ pub enum Error {
     Io(std::io::Error),
     /// A database call panicked.
     Panicked,
+}
+
+impl Error {
+    /// Whether another process wrote to the database for longer than this one waits.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Self::Sqlite(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy))
+    }
 }
 
 impl fmt::Display for Error {

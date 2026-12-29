@@ -1,12 +1,14 @@
 //! Account operations used by more than one entry point.
 
+use std::time::Duration;
+
 use uuid::Uuid;
 
 use crate::auth::token::Token;
 use crate::config::PublicUrl;
 use crate::db;
 use crate::error::Error;
-use crate::store::Store;
+use crate::store::{self, Store};
 
 /// How long an invitation stays valid unless the admin chooses otherwise.
 pub const DEFAULT_INVITATION_HOURS: u32 = 7 * 24;
@@ -35,15 +37,29 @@ pub async fn issue_invitation(
     Ok(IssuedInvitation { id, token, expires_at })
 }
 
-/// Creates an admin invitation for `elea-server invite-admin` and returns its link.
-pub async fn invite_admin(public_url: &PublicUrl, store: &Store) -> Result<String, Box<dyn std::error::Error>> {
-    let invitation = issue_invitation(store, true, None, DEFAULT_INVITATION_HOURS).await?;
-    Ok(public_url.invitation_url(&invitation.token))
+/// Creates an admin invitation for `elea-server invite-admin` and returns its link. The server beside may write one
+/// transaction after the other, as it does when it starts, so the command waits up to `patience` for its turn.
+pub async fn invite_admin(
+    public_url: &PublicUrl,
+    store: &Store,
+    patience: Duration,
+) -> Result<String, Box<dyn std::error::Error>> {
+    store.wait_for_others(patience)?;
+    match issue_invitation(store, true, None, DEFAULT_INVITATION_HOURS).await {
+        Ok(invitation) => Ok(public_url.invitation_url(&invitation.token)),
+        Err(Error::Internal(cause)) if cause.downcast_ref().is_some_and(store::Error::is_busy) => {
+            Err("the server is busy writing to the database; try again in a moment".into())
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use axum::http::{Method, StatusCode};
+    use rusqlite::{Connection, TransactionBehavior};
     use serde_json::json;
 
     use super::invite_admin;
@@ -55,7 +71,7 @@ mod tests {
         let app = TestApp::new();
         let public_url = PublicUrl::parse("https://photos.example.org/").expect("URL");
 
-        let link = invite_admin(&public_url, app.store()).await.expect("invitation");
+        let link = invite_admin(&public_url, app.store(), Duration::from_secs(5)).await.expect("invitation");
 
         let token = link.strip_prefix("https://photos.example.org/invite/").expect("the link's prefix");
         let response = app.send(request(Method::GET, &format!("/api/invitations/{token}")).empty()).await;
@@ -64,5 +80,26 @@ mod tests {
             app.query_i64("SELECT expires_at - created_at FROM invitations WHERE created_by IS NULL", []).await,
             7 * 86400
         );
+    }
+
+    #[tokio::test]
+    async fn invite_admin_waits_for_the_server_that_writes_and_says_when_it_waited_in_vain() {
+        let app = TestApp::new();
+        let public_url = PublicUrl::parse("https://photos.example.org/").expect("URL");
+        let mut server = Connection::open(app.store().path()).expect("open");
+        let writing = server.transaction_with_behavior(TransactionBehavior::Immediate).expect("the lock");
+
+        let asked = Instant::now();
+        let error = invite_admin(&public_url, app.store(), Duration::from_millis(50)).await.expect_err("busy");
+
+        assert_eq!(error.to_string(), "the server is busy writing to the database; try again in a moment");
+        assert!(asked.elapsed() < Duration::from_secs(4), "it waits as long as it is told, not as a server does");
+
+        let (invited, ()) = tokio::join!(invite_admin(&public_url, app.store(), Duration::from_secs(30)), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(writing);
+        });
+        invited.expect("an invitation once the server is done");
+        assert_eq!(app.query_i64("SELECT count(*) FROM invitations", []).await, 1);
     }
 }
