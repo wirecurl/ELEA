@@ -22,7 +22,7 @@ AppDialog {
 
         Paragraph {
             width: 440
-            text: qsTr("This link is shown only now. Copy it and send it on. Later you can revoke it, but not see it again.")
+            text: qsTr("This link is shown only now. Copy it and send it on. Later you can change or revoke it, but not see it again.")
         }
         Rectangle {
             width: parent.width

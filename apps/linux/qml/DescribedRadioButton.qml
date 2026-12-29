@@ -17,7 +17,7 @@ AppRadioButton {
             width: root.availableWidth - parent.leftPadding
             text: root.text
             wrapMode: Text.Wrap
-            color: Theme.text
+            color: root.enabled ? Theme.text : Theme.tertiaryText
             font.pixelSize: 14
             font.weight: Font.Medium
         }
@@ -25,7 +25,7 @@ AppRadioButton {
             width: root.availableWidth - parent.leftPadding
             text: root.description
             wrapMode: Text.Wrap
-            color: Theme.secondaryText
+            color: root.enabled ? Theme.secondaryText : Theme.tertiaryText
             font.pixelSize: 13
         }
     }

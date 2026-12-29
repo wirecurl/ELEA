@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Elea
 
-// The links that show an album of the user's to people without an account: lists, makes and revokes them. What changes
-// here holds at once.
+// The links that open an album of the user's to people without an account: lists, makes, changes and revokes them. What
+// changes here holds at once.
 AppDialog {
     id: root
 
@@ -42,26 +42,27 @@ AppDialog {
         enabled: !shared.busy
         iconName: "plus"
         tip: qsTr("New link…")
-        onClicked: newDialog.open()
+        onClicked: linkDialog.ask(null)
     }
 
     AlbumLinks {
         id: shared
         library: Library
         onCreated: {
-            newDialog.close()
+            linkDialog.close()
             addressDialog.open()
         }
+        onSaved: linkDialog.close()
         onFailed: (problem, details) => {
-            if (newDialog.visible)
-                newDialog.failure = root.describe(problem, details)
+            if (linkDialog.visible)
+                linkDialog.failure = root.describe(problem, details)
             else
                 root.failure = root.describe(problem, details)
         }
     }
 
-    NewLinkDialog {
-        id: newDialog
+    LinkDialog {
+        id: linkDialog
         links: shared
         smart: root.smart
     }
@@ -106,7 +107,7 @@ AppDialog {
             id: texts
             anchors.left: icon.right
             anchors.leftMargin: 14
-            anchors.right: revoke.left
+            anchors.right: edit.left
             anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
@@ -144,6 +145,20 @@ AppDialog {
             }
         }
         IconButton {
+            id: edit
+            anchors.right: revoke.left
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: !shared.busy
+            iconName: "pencil"
+            tip: qsTr("Edit")
+            Accessible.name: qsTr("Edit %1").arg(row.name)
+            onClicked: {
+                root.failure = ""
+                linkDialog.ask(row.link)
+            }
+        }
+        IconButton {
             id: revoke
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
@@ -169,7 +184,7 @@ AppDialog {
             spacing: 16
 
             Paragraph {
-                text: qsTr("People with a link see this album without an account: its photos and videos and when they were taken, as the album changes. Nothing else from your library.")
+                text: qsTr("A link needs no account. Whoever can see the album through it sees its photos and videos and when they were taken, as the album changes. Nothing else from your library.")
             }
             Paragraph {
                 visible: !root.smart && root.album?.members > 0
@@ -222,13 +237,11 @@ AppDialog {
                 visible: root.empty && shared.shareable
                 enabled: !shared.busy
                 text: qsTr("New link…")
-                onClicked: newDialog.open()
+                onClicked: linkDialog.ask(null)
             }
-            Paragraph {
-                visible: root.ready && (!root.smart || !root.empty)
-                text: root.smart ? qsTr("To change a link, open the album in the browser.")
-                                 : qsTr("To change a link or let guests add photos through one, open the album in the browser.")
-                font.pixelSize: 13
+            GuestsNote {
+                adds: shared.links.some(link => link.access !== AlbumLinks.Access.View)
+                refused: adds && shared.refusesGuests
             }
             Paragraph {
                 // What keeps the list from showing says enough.

@@ -232,8 +232,9 @@ qt_add_qml_module(eleaui
         qml/AlbumMembersDialog.qml
         qml/AlbumMenu.qml
         qml/AlbumOrderButton.qml
+        qml/GuestsNote.qml
         qml/LinkAddressDialog.qml
-        qml/NewLinkDialog.qml
+        qml/LinkDialog.qml
         qml/Paragraph.qml
         qml/ShareAlbumDialog.qml
         qml/SmartAlbumDialog.qml
