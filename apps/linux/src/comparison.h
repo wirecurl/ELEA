@@ -21,6 +21,10 @@ class Comparison : public Assets
     Q_PROPERTY(QList<qint64> shown READ shown NOTIFY changed)
     // Those taken out that are still in the library, the last one last.
     Q_PROPERTY(QList<qint64> out READ out NOTIFY changed)
+    // Those of them all that there is memory for in full size.
+    Q_PROPERTY(QList<qint64> full READ full NOTIFY changed)
+    // How many bytes the pictures may take besides those on the graphics card.
+    Q_PROPERTY(qint64 memory READ memory WRITE setMemory NOTIFY changed)
     // The one the keys act on; -1 without any.
     Q_PROPERTY(qint64 focused READ focused NOTIFY changed)
     // The room for all panes, and how far they are apart.
@@ -43,9 +47,19 @@ public:
     QList<qint64> keys() const;
     QList<qint64> shown() const;
     QList<qint64> out() const;
+    QList<qint64> full() const;
+    qint64 memory() const;
+    void setMemory(qint64 memory);
+    // For a computer with so much of it.
+    static qint64 memoryOf(qint64 physical);
+    // Which of these photos to show in full size in so much memory: the first of `recent` in any case, then the others
+    // of it, then the rest in their order. All are given by their place, and `needs` tells what each one takes.
+    static QList<qsizetype> atFullSize(const QList<qint64> &needs, const QList<qsizetype> &recent, qint64 most);
     qint64 focused() const;
     // The stars of one of the assets; 0 for none.
     Q_INVOKABLE int stars(int index) const;
+    // How large one of the assets is in full size; empty if that is not known.
+    Q_INVOKABLE QSize pixels(int index) const;
     // The photos that had the focus, the last one first.
     QList<qint64> recent() const;
     QSizeF room() const;
@@ -101,6 +115,8 @@ private:
     int m_focusedAt = 0;
     QList<qint64> m_recent;
     QHash<qint64, int> m_stars;
+    QHash<qint64, QSize> m_pixels;
+    qint64 m_memory;
     QSizeF m_room;
     qreal m_gap = 0;
     Arrangement m_arrangement;

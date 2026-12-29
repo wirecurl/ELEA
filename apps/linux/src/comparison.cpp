@@ -1,12 +1,30 @@
 #include "comparison.h"
 
+#include "fullpicture.h"
 #include "photolibrary.h"
+
+#include <unistd.h>
 
 #include <algorithm>
 #include <utility>
 
+namespace {
+
+constexpr qint64 kMostMemory = 800'000'000;
+// How long the server's previews are.
+constexpr qint64 kPreview = 2048;
+
+// Four for each pixel, and a third of that for the smaller sizes.
+qint64 bytesOf(qint64 pixels)
+{
+    return pixels * 16 / 3;
+}
+
+} // namespace
+
 Comparison::Comparison(QObject *parent)
     : Assets(parent)
+    , m_memory(memoryOf(qint64(sysconf(_SC_PHYS_PAGES)) * sysconf(_SC_PAGESIZE)))
 {
     connect(this, &Assets::reset, this, &Comparison::follow);
 }
@@ -28,6 +46,69 @@ QList<qint64> Comparison::out() const
     return out;
 }
 
+QList<qint64> Comparison::full() const
+{
+    QList<qint64> candidates;
+    QList<qint64> needs;
+    qint64 previews = 0;
+    for (const qint64 key : m_keys) {
+        const int index = indexOfKey(key);
+        if (index < 0)
+            continue;
+        const qreal aspect = std::max(0.01, aspectRatio(index));
+        previews += bytesOf(qint64(kPreview * kPreview * std::min(aspect, 1 / aspect)));
+        if (isAlbumOnly(index) || !m_shown.contains(key))
+            continue;
+        const QSize size = pixels(index);
+        const qint64 most = FullPicture::MostPixels;
+        candidates.append(key);
+        needs.append(bytesOf(size.isEmpty() ? most : std::min(most, qint64(size.width()) * size.height())));
+    }
+    QList<qsizetype> recent;
+    for (const qint64 key : QList<qint64>{m_focused} + m_recent) {
+        if (const qsizetype place = candidates.indexOf(key); place >= 0)
+            recent.append(place);
+    }
+    QList<qint64> full;
+    for (const qsizetype place : atFullSize(needs, recent, m_memory - previews))
+        full.append(candidates[place]);
+    return full;
+}
+
+qint64 Comparison::memory() const
+{
+    return m_memory;
+}
+
+void Comparison::setMemory(qint64 memory)
+{
+    if (std::exchange(m_memory, memory) != memory)
+        emit changed();
+}
+
+qint64 Comparison::memoryOf(qint64 physical)
+{
+    return std::clamp(physical / 8, qint64(0), kMostMemory);
+}
+
+QList<qsizetype> Comparison::atFullSize(const QList<qint64> &needs, const QList<qsizetype> &recent, qint64 most)
+{
+    QList<qsizetype> order = recent;
+    for (qsizetype place = 0; place < needs.size(); ++place) {
+        if (!recent.contains(place))
+            order.append(place);
+    }
+    QList<qsizetype> full;
+    qint64 taken = 0;
+    for (const qsizetype place : std::as_const(order)) {
+        taken += needs[place];
+        if (!full.isEmpty() && taken > most)
+            break;
+        full.append(place);
+    }
+    return full;
+}
+
 qint64 Comparison::focused() const
 {
     return m_focused;
@@ -36,6 +117,11 @@ qint64 Comparison::focused() const
 int Comparison::stars(int index) const
 {
     return m_stars.value(assetKey(index));
+}
+
+QSize Comparison::pixels(int index) const
+{
+    return m_pixels.value(assetKey(index));
 }
 
 QList<qint64> Comparison::recent() const
@@ -225,10 +311,14 @@ void Comparison::reread()
 void Comparison::show(const rust::Vec<elea::bridge::AssetRow> &rows)
 {
     m_stars.clear();
+    m_pixels.clear();
     for (const elea::bridge::AssetRow &row : rows) {
         try {
-            if (library())
-                m_stars.insert(row.key, library()->bridge().labels(row.key).stars);
+            if (!library())
+                continue;
+            m_stars.insert(row.key, library()->bridge().labels(row.key).stars);
+            const elea::bridge::PhotoSize size = library()->bridge().photo_size(row.key);
+            m_pixels.insert(row.key, {int(size.width), int(size.height)});
         } catch (const rust::Error &) {
             // As above; the photo shows without them.
         }

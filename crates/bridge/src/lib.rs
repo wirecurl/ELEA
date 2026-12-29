@@ -791,6 +791,12 @@ mod ffi {
         Failed,
     }
 
+    /// In pixels; 0 when it is not known.
+    struct PhotoSize {
+        width: u32,
+        height: u32,
+    }
+
     /// A photo with all its pixels as a file; `error` says why it failed.
     struct FullSize {
         state: FullSizeState,
@@ -1895,6 +1901,8 @@ mod ffi {
         fn timeline(self: &Library, scope: &Scope) -> Result<Vec<AssetRow>>;
         /// These assets in the same order, wherever they are shown; without those that are gone, in the trash or hidden.
         fn assets(self: &Library, keys: &[i64]) -> Result<Vec<AssetRow>>;
+        /// How large a photo is in full size.
+        fn photo_size(self: &Library, key: i64) -> Result<PhotoSize>;
         /// The stack an asset is in.
         fn stack(self: &Library, scope: &Scope, key: i64) -> Result<Stack>;
         /// The assets with what else the scope shows of their stacks.
@@ -2628,6 +2636,11 @@ impl Library {
 
     fn assets(&self, keys: &[i64]) -> elea_library::Result<Vec<ffi::AssetRow>> {
         Ok(self.0.assets(keys)?.into_iter().map(Into::into).collect())
+    }
+
+    fn photo_size(&self, key: i64) -> elea_library::Result<ffi::PhotoSize> {
+        let (width, height) = self.0.photo_size(key)?.unwrap_or_default();
+        Ok(ffi::PhotoSize { width, height })
     }
 
     fn stack(&self, scope: &ffi::Scope, key: i64) -> elea_library::Result<ffi::Stack> {

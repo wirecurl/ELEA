@@ -62,15 +62,25 @@ impl Edits {
     pub fn ratio(&self, drawn: f64) -> f64 {
         match (self.picture(), self.file) {
             (Picture::Turned(1 | 3), _) => 1.0 / drawn,
-            (Picture::File, Some((width, height))) => f64::from(width) / f64::from(height),
-            (Picture::Made(settings), Some((width, height))) => {
-                let edit = Settings::geometry_of(Some(&settings));
-                let (width, height) = edit.turned(width, height);
-                let crop = edit.crop_of(width, height);
-                f64::from(crop.width) / f64::from(crop.height)
+            (Picture::File | Picture::Made(_), Some(file)) => {
+                let (width, height) = self.size_of(file);
+                f64::from(width) / f64::from(height)
             }
             _ => drawn,
         }
+    }
+
+    /// How many pixels what the photo shows has across and down, as far as the size of its file is known.
+    #[must_use]
+    pub fn size(&self) -> Option<(u32, u32)> {
+        self.file.map(|file| self.size_of(file))
+    }
+
+    fn size_of(&self, (width, height): (u32, u32)) -> (u32, u32) {
+        let edit = Settings::geometry_of(self.shown.as_ref());
+        let (width, height) = edit.turned(width, height);
+        let crop = edit.crop_of(width, height);
+        (crop.width, crop.height)
     }
 
     /// From what is shown to the file, both in parts of them: which point of it each one shows.
@@ -162,6 +172,8 @@ mod tests {
         assert_eq!(made.picture(), Picture::Made(edit.clone()));
         // Turned once, the file is 300 wide and 400 high, and the crop takes 150 by 240 pixels of it.
         assert!((made.ratio(4.0 / 3.0) - 150.0 / 240.0).abs() < 1e-9);
+        assert_eq!((none.size(), made.size()), (file, Some((150, 240))));
+        assert_eq!(Edits::default().size(), None);
         assert_eq!(Edits { file: None, ..made.clone() }.picture(), Picture::Drawn, "nothing says how large it is");
         let later = Edits { shown: Some(settings(&json!({ "lens": 3 }))), ..none.clone() };
         assert_eq!((later.picture(), later.ratio(1.5)), (Picture::Drawn, 1.5));

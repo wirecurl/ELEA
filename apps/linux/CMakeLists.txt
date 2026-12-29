@@ -269,6 +269,7 @@ qt_add_qml_module(eleaui
         qml/AppLabel.qml
         qml/AccountButton.qml
         qml/ComparisonPane.qml
+        qml/DetailPicture.qml
         qml/ComparisonView.qml
         qml/ConfirmDialog.qml
         qml/SegmentedControl.qml

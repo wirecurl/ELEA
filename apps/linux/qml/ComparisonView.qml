@@ -18,8 +18,6 @@ FocusScope {
     // What of those taken out may go to the trash; what only an album shows is not the user's.
     readonly property var deletable: !root.keepsTrash || Library.readOnly ? []
                                      : compared.out.filter(key => !compared.isAlbumOnly(compared.indexOfKey(key)))
-    // How far a double click goes in.
-    readonly property real closeUp: 2.5
     readonly property real focusedAspect: compared.count > 0 ? compared.aspectRatio(compared.indexOfKey(compared.focused)) : 1.5
     readonly property bool focusedOwned: compared.count > 0 && compared.focused >= 0
                                          && !compared.isAlbumOnly(compared.indexOfKey(compared.focused))
@@ -69,12 +67,12 @@ FocusScope {
         root.focusPane()
     }
 
-    // In close at a point of the pane with the focus, or back to all of the photos.
-    function toggleZoom(at = Qt.point(compared.pane.width / 2, compared.pane.height / 2), aspect = root.focusedAspect) {
+    // To the pixels of a photo at a point of its pane, or back to all of the photos.
+    function toggleZoom(pane = root.focusedPane(), at = Qt.point(compared.pane.width / 2, compared.pane.height / 2)) {
         if (compared.zoom > 1)
             compared.fit()
-        else
-            compared.zoomBy(root.closeUp, at, aspect)
+        else if (pane !== null)
+            compared.zoomBy(pane.closeUp, at, pane.aspect)
     }
 
     function zoomBy(factor: real) {
@@ -221,7 +219,7 @@ FocusScope {
                 width: compared.pane.width
                 height: compared.pane.height
                 onMenuRequested: position => menu.popup(pane, position)
-                onZoomToggled: position => root.toggleZoom(position, pane.aspect)
+                onZoomToggled: position => root.toggleZoom(pane, position)
             }
         }
     }

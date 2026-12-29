@@ -547,6 +547,11 @@ impl Library {
         self.inner.store.assets(keys)
     }
 
+    /// How many pixels across and down a photo has in full size, as far as that is known.
+    pub fn photo_size(&self, key: i64) -> Result<Option<(u32, u32)>> {
+        Ok(self.inner.store.photo_source(key)?.and_then(|photo| photo.edits.size()))
+    }
+
     /// The photos `scope` shows of the stack of an asset, the earliest first; empty when it shows the asset on its own.
     pub fn stack(&self, scope: &Scope, key: i64) -> Result<Vec<StackMember>> {
         let filter = *lock(&self.inner.filter);

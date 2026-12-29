@@ -29,17 +29,8 @@ Item {
     property bool magnified: false
     readonly property bool lacking: onElea && !video && !albumOnly && zoomed && !originalShown && full.status === Image.Ready
                                     && photo.width * root.Screen.devicePixelRatio > full.implicitWidth * 1.05
-    readonly property bool loadsDetail: detail.status === FullPicture.Status.Loading
-    // What there is to say about its full size. That it cannot be had is said for a while.
-    readonly property string detailNote: {
-        if (loadsDetail)
-            return qsTr("Loading full size")
-        if (!missing.running)
-            return ""
-        return detail.status === FullPicture.Status.Offline
-             ? qsTr("The full size is on your server, which can’t be reached right now. This is the preview.")
-             : qsTr("The full size couldn’t be loaded. This is the preview.")
-    }
+    readonly property bool loadsDetail: detail.loads
+    readonly property string detailNote: detail.note
     // A reload is when the count changes, so reading it ties the shape and the pictures to one: the photo may have been
     // turned or cropped elsewhere.
     readonly property real photoAspect: shown.count > 0 && shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
@@ -461,26 +452,11 @@ Item {
         audioOutput: AudioOutput {}
     }
 
-    FullPicture {
+    DetailPicture {
         id: detail
-        library: Library
         key: root.magnified ? Number(root.key) : -1
         version: root.sourceOf("full")
         shape: Qt.size(root.shape, 1)
-        // About 200 megabytes, and a third of that for its smaller sizes.
-        most: 50000000
-        scalable: true
-        onChanged: {
-            if (status === FullPicture.Status.Offline || status === FullPicture.Status.Failed)
-                missing.restart()
-            else
-                missing.stop()
-        }
-    }
-
-    Timer {
-        id: missing
-        interval: 6000
     }
 
     Item {

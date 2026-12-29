@@ -7,6 +7,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -14,6 +15,8 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+
+constexpr quint32 kAlbumOnly = 1 << 7;
 
 elea::bridge::AssetRow row(qint64 key, float ratio = 1.5F, quint32 stack = 0)
 {
@@ -225,6 +228,55 @@ private slots:
         comparison.setRows(rows({1, 2}));
         QCOMPARE(comparison.shown(), QList<qint64>({1, 2}));
         QCOMPARE(lost.count(), 0);
+    }
+
+    void fullSizeGoesToWhatThereIsMemoryFor()
+    {
+        for (const QJsonValue &one : cases(u"fullSize"_s)) {
+            QList<qint64> needs;
+            for (const QJsonValue &pixels : one[u"pixels"_s].toArray())
+                needs.append(pixels.toInteger());
+            const auto places = [](const QJsonValue &values) {
+                QList<qsizetype> places;
+                for (const QJsonValue &value : values.toArray())
+                    places.append(value.toInt());
+                return places;
+            };
+            QList<qsizetype> full = Comparison::atFullSize(needs, places(one[u"recent"_s]), one[u"most"_s].toInteger());
+            std::ranges::sort(full);
+            QVERIFY2(full == places(one[u"result"_s]), qPrintable(one[u"name"_s].toString()));
+        }
+    }
+
+    void takesAnEighthOfTheMemoryButNeverMoreThanItsMost()
+    {
+        QCOMPARE(Comparison::memoryOf(4'000'000'000), 500'000'000);
+        QCOMPARE(Comparison::memoryOf(64'000'000'000), 800'000'000);
+        QCOMPARE(Comparison::memoryOf(-1), 0);
+        QVERIFY(Comparison().memory() > 0);
+    }
+
+    void thePhotoWithTheFocusIsInFullSize()
+    {
+        Assets view;
+        rust::Vec<elea::bridge::AssetRow> given = rows({1, 2, 3, 4});
+        given[3].flags = kAlbumOnly;
+        view.setRows(given);
+        Comparison comparison;
+        comparison.start(&view, {1, 2, 3, 4});
+        // Nothing tells how large they are, so each may take 267 MB, and 15 MB go to each preview.
+        comparison.setMemory(620'000'000);
+        QCOMPARE(comparison.full(), QList<qint64>({1, 2}));
+        comparison.focusOn(3);
+        QCOMPARE(comparison.full(), QList<qint64>({3, 1}));
+        comparison.takeOut(1);
+        QCOMPARE(comparison.full(), QList<qint64>({3, 2}));
+        comparison.setMemory(0);
+        QCOMPARE(comparison.full(), QList<qint64>({3}));
+        // Its picture is only had in the size of the album.
+        comparison.focusOn(4);
+        QCOMPARE(comparison.full(), QList<qint64>({3}));
+        QVERIFY(comparison.pixels(0).isEmpty());
     }
 
     void remembersWhatHadTheFocus()

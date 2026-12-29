@@ -1155,6 +1155,10 @@
         <translation>Das Foto konnte nicht geladen werden.</translation>
     </message>
     <message>
+        <source>Preview: These are too many large photos at once. Choose this one to see it in full size.</source>
+        <translation>Vorschau: Das sind zu viele große Fotos auf einmal. Wähle dieses aus, um es in voller Größe zu sehen.</translation>
+    </message>
+    <message>
         <source>Photo %L1</source>
         <translation>Foto %L1</translation>
     </message>
@@ -1891,6 +1895,21 @@
     <message>
         <source>Roughness</source>
         <translation>Rauheit</translation>
+    </message>
+</context>
+<context>
+    <name>DetailPicture</name>
+    <message>
+        <source>Loading full size</source>
+        <translation>Volle Größe wird geladen</translation>
+    </message>
+    <message>
+        <source>The full size is on your server, which can’t be reached right now. This is the preview.</source>
+        <translation>Die volle Größe liegt auf deinem Server, der gerade nicht erreichbar ist. Das ist die Vorschau.</translation>
+    </message>
+    <message>
+        <source>The full size couldn’t be loaded. This is the preview.</source>
+        <translation>Die volle Größe ließ sich nicht laden. Das ist die Vorschau.</translation>
     </message>
 </context>
 <context>
@@ -6516,18 +6535,6 @@
 </context>
 <context>
     <name>Viewer</name>
-    <message>
-        <source>Loading full size</source>
-        <translation>Volle Größe wird geladen</translation>
-    </message>
-    <message>
-        <source>The full size is on your server, which can’t be reached right now. This is the preview.</source>
-        <translation>Die volle Größe liegt auf deinem Server, der gerade nicht erreichbar ist. Das ist die Vorschau.</translation>
-    </message>
-    <message>
-        <source>The full size couldn’t be loaded. This is the preview.</source>
-        <translation>Die volle Größe ließ sich nicht laden. Das ist die Vorschau.</translation>
-    </message>
     <message>
         <source>Play Live Photo</source>
         <translation>Live Photo abspielen</translation>

@@ -21,6 +21,20 @@ FocusScope {
     readonly property real aspect: root.comparison.count > 0 ? root.comparison.aspectRatio(root.asset) : 1.5
     readonly property bool favorite: root.comparison.count > 0 && root.comparison.isFavorite(root.asset)
     readonly property int stars: root.comparison.count > 0 ? root.comparison.stars(root.asset) : 0
+    property bool onElea: Library.backend === Library.Backend.Elea
+    // How far to zoom in for each of its pixels to be one of the screen.
+    readonly property real closeUp: {
+        const pixels = root.comparison.count > 0 ? root.comparison.pixels(root.asset) : Qt.size(0, 0)
+        const fit = root.comparison.placed(root.aspect, 1, Qt.point(0.5, 0.5), Qt.size(root.width, root.height)).width * root.Screen.devicePixelRatio
+        return pixels.width > 0 && fit > 0 ? Math.max(2, pixels.width / fit) : 2.5
+    }
+    // Whether there are more pixels to see than the preview has. They stay until all of the photo shows again.
+    readonly property bool lacking: root.onElea && root.visible && root.comparison.zoom > 1 && small.status !== FullPicture.Status.Loading
+                                    && root.asset >= 0 && !root.comparison.isAlbumOnly(root.asset)
+                                    && area.width * root.Screen.devicePixelRatio > small.pixels.width * 1.05
+    property bool magnified: false
+    readonly property bool hasRoom: root.comparison.full.includes(root.photo)
+    onLackingChanged: if (root.lacking) root.magnified = true
     // What there is to say about its picture.
     readonly property string note: {
         const smaller = small.pixels.width > 0
@@ -31,7 +45,8 @@ FocusScope {
         case FullPicture.Status.Failed:
             return smaller ? qsTr("The photo couldn’t be loaded. This is a small picture that is kept here.") : qsTr("The photo couldn’t be loaded.")
         }
-        return ""
+        return !root.magnified ? "" : root.hasRoom ? detail.note
+               : qsTr("Preview: These are too many large photos at once. Choose this one to see it in full size.")
     }
     // Whether the menu of the view is about it.
     property bool menuShown: false
@@ -81,6 +96,21 @@ FocusScope {
         scalable: true
     }
 
+    DetailPicture {
+        id: detail
+        key: root.magnified && root.hasRoom && root.visible ? root.photo : -1
+        version: small.version
+        shape: Qt.size(root.aspect, 1)
+    }
+
+    Connections {
+        target: root.comparison
+        function onViewChanged() {
+            if (root.comparison.zoom === 1)
+                root.magnified = false
+        }
+    }
+
     Item {
         id: area
         readonly property rect placed: root.comparison.placed(root.aspect, root.comparison.zoom, root.comparison.centre, Qt.size(root.width, root.height))
@@ -100,7 +130,7 @@ FocusScope {
         PictureLayer {
             objectName: "layer"
             anchors.fill: parent
-            picture: small
+            picture: detail.status === FullPicture.Status.Ready ? detail : small
             budget: root.budget
             seen: Qt.rect(-area.x, -area.y, root.width, root.height)
         }
@@ -235,5 +265,6 @@ FocusScope {
         anchors.bottomMargin: 12
         maximumWidth: root.width - 24
         text: root.visible ? root.note : ""
+        busy: root.magnified && detail.loads
     }
 }
