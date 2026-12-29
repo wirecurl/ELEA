@@ -393,8 +393,8 @@ impl Job {
 /// How urgent a job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
-    /// For the edits of photos and the trims of videos, whose user looks on. One of them starts even while as many jobs run as
-    /// may, where the memory takes it.
+    /// For the edits of photos and the trims of videos, whose user looks on. One of them starts even while as many jobs
+    /// run as may, where the memory takes it.
     Edit,
     /// For what a user just added or is looking at.
     Upload,

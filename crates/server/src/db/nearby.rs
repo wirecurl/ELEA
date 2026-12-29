@@ -133,9 +133,9 @@ enum Direction {
 }
 
 /// Lists the assets of the library of `:asked` from its time on as the index has them, and of each whether it is a
-/// photo the chain may go over. That is a column and not a condition, as SQLite would else go through all of a library that
-/// others filled before it gives the next one. The plus takes the type from the time, with which the index would not be
-/// used for it.
+/// photo the chain may go over. That is a column and not a condition, as SQLite would else go through all of a library
+/// that others filled before it gives the next one. The plus takes the type from the time, with which the index would
+/// not be used for it.
 fn chain_sql(filter: &Filter, direction: Direction) -> String {
     let (beyond, order) = match direction {
         Direction::Back => ("<=", "DESC"),

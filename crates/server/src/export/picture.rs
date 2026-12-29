@@ -1,6 +1,6 @@
-//! What an export holds of photos and videos as the library shows them. The picture of an edit is a copy that also says when, where and with what the photo was taken: other
-//! programs sort by that. Those the server keeps say nothing of it, since they go out through album links as well. The
-//! part of a trimmed video is what a download of it holds.
+//! What an export holds of photos and videos as the library shows them. The picture of an edit is a copy that also says
+//! when, where and with what the photo was taken: other programs sort by that. Those the server keeps say nothing of
+//! it, since they go out through album links as well. The part of a trimmed video is what a download of it holds.
 
 use std::fs;
 use std::io;

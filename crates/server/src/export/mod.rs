@@ -6,9 +6,9 @@
 //! The export never overwrites or deletes a file it did not write, or one that somebody changed since. A manifest,
 //! `.elea-export.json` in the target, records what it wrote, so a rerun copies only what is new, keeps every name it
 //! gave and moves the files of an asset whose capture month changed. The picture of an edit goes or is replaced with
-//! the edit, and the part of a video with its trim. Without the manifest, a file already in place with the same bytes is taken over instead of copied again.
-//! The tables of imported looks that edits use are in `looks/`, named by the hash the sidecars give. Files of assets
-//! that left the library or went to the trash stay where they are.
+//! the edit, and the part of a video with its trim. Without the manifest, a file already in place with the same bytes
+//! is taken over instead of copied again. The tables of imported looks that edits use are in `looks/`, named by the
+//! hash the sidecars give. Files of assets that left the library or went to the trash stay where they are.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -645,8 +645,8 @@ impl Writer {
         Ok(())
     }
 
-    /// The picture of the asset's edit, or the part of a trimmed video, with a new copy of it unless the one of the last export, made of the same, is
-    /// still there. `None` when it was not drawn or is gone.
+    /// The picture of the asset's edit, or the part of a trimmed video, with a new copy of it unless the one of the
+    /// last export, made of the same, is still there. `None` when it was not drawn or is gone.
     fn make_picture(
         &self,
         dir: &Path,
@@ -999,8 +999,8 @@ fn month(capture: Option<&Capture>) -> String {
 }
 
 /// The names of an asset's files, distinct within the asset: each original name, or the primary's stem with an
-/// extension from the media type; a second file of the same name, or one that is called like the sidecar, the picture of
-/// an edit or the part of a video, gets its role after the stem.
+/// extension from the media type; a second file of the same name, or one that is called like the sidecar, the picture
+/// of an edit or the part of a video, gets its role after the stem.
 fn file_names(asset: &Asset) -> Vec<Name> {
     let primary = asset.resources.first();
     let fallback_stem =

@@ -1,6 +1,7 @@
 //! What of an asset comes to somebody it is shown to through an album, by a link or as a member, rather than through a
 //! library of theirs. Of an edited photo that is the edited picture, and of a trimmed video its part, and nothing else:
-//! what was cut away may have been cut away on purpose. Every function takes the check that the asset shows to the one who asks.
+//! what was cut away may have been cut away on purpose. Every function takes the check that the asset shows to the one
+//! who asks.
 
 use axum::extract::Request;
 use axum::http::{HeaderValue, header};
@@ -45,8 +46,8 @@ pub(super) async fn video(
     .await
 }
 
-/// The original as a download, of an edited photo the edited picture in full size and of a trimmed video its part, unless
-/// `check` refuses.
+/// The original as a download, of an edited photo the edited picture in full size and of a trimmed video its part,
+/// unless `check` refuses.
 pub(super) async fn original(
     state: &AppState,
     asset: Uuid,

@@ -1,6 +1,7 @@
 //! Forgetting what is kept only for a while: applied commands after 30 days, and with them how to undo corrections and
 //! what was said about people, tombstones of sync after 90, notices once the trash period passed after they were seen,
-//! exports after 30, photos made without their edits and copied parts of videos after 7, and the tables of looks that nothing uses any more.
+//! exports after 30, photos made without their edits and copied parts of videos after 7, and the tables of looks that
+//! nothing uses any more.
 
 use std::time::{Duration, SystemTime};
 

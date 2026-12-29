@@ -1,10 +1,11 @@
 //! Going back to a snapshot: the library takes the state it had then, in one transaction on the running database.
 //!
 //! The snapshot decides about the library: which assets there are and in which library, their captions, favourites,
-//! corrections, edits and trims with their history, presets, stacks, albums, people and pins, the shared library with its members,
-//! and the trash. The present decides about everything that lets somebody in or belongs to the running server: accounts,
-//! passwords, sessions, devices, invitations, sign-in providers, settings, import sources, imports, uploads in progress,
-//! what guests sent and nobody decided about, and jobs. So going back never lets anybody in who was locked out since.
+//! corrections, edits and trims with their history, presets, stacks, albums, people and pins, the shared library with
+//! its members, and the trash. The present decides about everything that lets somebody in or belongs to the running
+//! server: accounts, passwords, sessions, devices, invitations, sign-in providers, settings, import sources, imports,
+//! uploads in progress, what guests sent and nobody decided about, and jobs. So going back never lets anybody in who
+//! was locked out since.
 //!
 //! An album is as its owner had it then, but the present decides whom it is shared with and what these members added:
 //! nobody gets back into an album, and no member's photo that they or somebody else took out. Sharing with a member ends
