@@ -1,8 +1,8 @@
 #pragma once
 
+#include "historymodel.h"
 #include "photoeditor.h"
 
-#include <QAbstractListModel>
 #include <QHash>
 #include <QImage>
 #include <QPointer>
@@ -16,60 +16,31 @@
 
 // Every state of the photo in an editor, the newest first: the steps since it was opened, all that was ever saved with
 // the steps that led to it, and the original.
-class EditHistory : public QAbstractListModel
+class EditHistory : public HistoryModel
 {
     Q_OBJECT
     QML_ELEMENT
-    // As for PhotoEditor.
-    Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoEditor *editor READ editor WRITE setEditor NOTIFY editorChanged)
     // Whether someone looks at it. Only then it is asked for and drawn.
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY activeChanged)
-    // Whether what was saved is on its way.
-    Q_PROPERTY(bool loading READ isLoading NOTIFY loaded)
-    // Why what was saved is not listed.
-    Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY loaded)
 
 public:
-    enum Role {
-        TitleRole = Qt::UserRole + 1,
-        // By whom and when it was saved.
-        DetailRole,
-        // Whether it was saved, or came about since the photo was opened.
-        SavedRole,
-        // Null until it is drawn.
-        PictureRole,
-        CurrentRole,
-        // Whether the photo can go back to it: not to what only a later version knows.
-        UsableRole,
-        // Whether it is a step of the version above it.
-        StepRole,
-        // How many steps led to it.
-        StepsRole,
-        // Whether these are listed.
-        OpenRole
-    };
-
     explicit EditHistory(QObject *parent = nullptr);
     ~EditHistory() override;
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
-    QHash<int, QByteArray> roleNames() const override;
 
     PhotoEditor *editor() const;
     void setEditor(PhotoEditor *editor);
     bool isActive() const;
     void setActive(bool active);
-    bool isLoading() const;
-    PhotoLibrary::Problem problem() const;
+    bool isLoading() const override;
+    PhotoLibrary::Problem problem() const override;
 
-    // Shows the photo as it is in a row.
-    Q_INVOKABLE void choose(int row);
-    // Lists the steps of a version, or no longer.
-    Q_INVOKABLE void setOpen(int row, bool open);
-    // Asks once more for what was saved.
-    Q_INVOKABLE void load();
+    void choose(int row) override;
+    void setOpen(int row, bool open) override;
+    void load() override;
 
     // Lists what the library loaded.
     void setResult(elea::bridge::OpenedHistory opened);
@@ -77,7 +48,6 @@ public:
 signals:
     void editorChanged();
     void activeChanged();
-    void loaded();
 
 private:
     using Stage = rust::Box<elea::bridge::Stage>;

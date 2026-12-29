@@ -4,13 +4,11 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
-// Every state of the photo to go back to: the steps since it was opened, what was ever saved and the original.
+// Every state of a photo to go back to: the steps since it was opened, what was ever saved and the original.
 FocusScope {
     id: root
 
-    required property PhotoEditor editor
-    // Whether it is in view.
-    property bool active: false
+    required property HistoryModel past
 
     signal closed()
 
@@ -68,14 +66,16 @@ FocusScope {
             Accessible.role: Accessible.List
             Accessible.name: qsTr("History")
             ScrollBar.vertical: ScrollBar {}
-            onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) currentIndex = 0
+            // What was saved may come only once the keys are here.
+            onActiveFocusChanged: enter()
+            onCountChanged: enter()
 
-            model: EditHistory {
-                id: history
-                objectName: "history"
-                editor: root.editor
-                active: root.active
+            function enter() {
+                if (activeFocus && currentIndex < 0 && count > 0)
+                    currentIndex = 0
             }
+
+            model: root.past
 
             section.property: "saved"
             section.delegate: AppLabel {
@@ -124,13 +124,13 @@ FocusScope {
                     list.currentIndex = index
                     entry.forceActiveFocus(Qt.MouseFocusReason)
                     if (entry.usable)
-                        history.choose(index)
+                        root.past.choose(index)
                 }
                 onActiveFocusChanged: if (activeFocus) list.reached = entry
                 Keys.onReturnPressed: entry.click()
                 Keys.onEnterPressed: entry.click()
-                Keys.onRightPressed: history.setOpen(index, true)
-                Keys.onLeftPressed: history.setOpen(index, false)
+                Keys.onRightPressed: root.past.setOpen(index, true)
+                Keys.onLeftPressed: root.past.setOpen(index, false)
 
                 background: Rectangle {
                     anchors.fill: parent
@@ -191,7 +191,7 @@ FocusScope {
                             text: entry.open ? qsTr("Hide the steps") : qsTr("%Ln step(s)", "", entry.steps)
                             pointing: entry.open ? -90 : 90
                             font.pixelSize: 12
-                            onClicked: history.setOpen(entry.index, !entry.open)
+                            onClicked: root.past.setOpen(entry.index, !entry.open)
                         }
                     }
                     Image {
@@ -209,7 +209,7 @@ FocusScope {
                 AppBusyIndicator {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: 8
-                    visible: history.loading
+                    visible: root.past.loading
                     running: visible
                 }
                 AppLabel {
@@ -218,8 +218,8 @@ FocusScope {
                     Layout.topMargin: 16
                     Layout.leftMargin: 20
                     Layout.rightMargin: 20
-                    visible: history.problem !== Library.Problem.None
-                    text: visible ? qsTr("What was saved before cannot be listed.") + " " + Library.describeLive(history.problem) : ""
+                    visible: root.past.problem !== Library.Problem.None
+                    text: visible ? qsTr("What was saved before cannot be listed.") + " " + Library.describeLive(root.past.problem) : ""
                     wrapMode: Text.Wrap
                     color: Theme.secondaryText
                     font.pixelSize: 13
@@ -228,10 +228,10 @@ FocusScope {
                 IconButton {
                     objectName: "retryHistory"
                     Layout.leftMargin: 20
-                    visible: history.problem !== Library.Problem.None
+                    visible: root.past.problem !== Library.Problem.None
                     text: qsTr("Try Again")
                     fill: Theme.control
-                    onClicked: history.load()
+                    onClicked: root.past.load()
                 }
             }
         }

@@ -46,6 +46,13 @@ QString momentText(const elea::bridge::Moment &moment, const QLocale &locale)
     return moment.has_offset ? text + u" · "_s + offsetText(moment.offset) : text;
 }
 
+QString savedText(qint64 seconds, const QLocale &locale)
+{
+    const QDateTime moment = QDateTime::fromSecsSinceEpoch(seconds);
+    return locale.toString(moment.date(), dateFormat(locale)) + u", "_s
+        + locale.toString(moment.time(), QLocale::ShortFormat);
+}
+
 QString offsetText(int seconds)
 {
     const int minutes = qRound(qAbs(seconds) / 60.0);

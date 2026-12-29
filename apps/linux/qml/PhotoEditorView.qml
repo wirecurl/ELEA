@@ -854,8 +854,11 @@ FocusScope {
         anchors.fill: panel
         visible: root.historyShown
         enabled: root.ready
-        editor: draft
-        active: root.historyShown
+        past: EditHistory {
+            objectName: "history"
+            editor: draft
+            active: root.historyShown
+        }
         onClosed: root.historyShown = false
     }
 

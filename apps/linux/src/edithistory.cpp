@@ -3,7 +3,6 @@
 #include "datetexts.h"
 #include "editlooks.h"
 
-#include <QDateTime>
 #include <QLocale>
 #include <QThreadPool>
 
@@ -73,14 +72,6 @@ QString number(double value, int digits)
 {
     const double scale = std::pow(10, digits);
     return QLocale().toString(std::round(value * scale) / scale, 'g', QLocale::FloatingPointShortest);
-}
-
-QString momentOf(qint64 seconds)
-{
-    const QLocale locale;
-    const QDateTime moment = QDateTime::fromSecsSinceEpoch(seconds);
-    return locale.toString(moment.date(), dateFormat(locale)) + u", "_s
-        + locale.toString(moment.time(), QLocale::ShortFormat);
 }
 
 QString styleOf(const Phrase &phrase)
@@ -153,7 +144,7 @@ QString toText(const Phrase &phrase)
     case PhraseKind::Copied:
         return EditHistory::tr("Light and colour of another photo");
     case PhraseKind::Back:
-        return EditHistory::tr("Back to the version of %1").arg(momentOf(phrase.time));
+        return EditHistory::tr("Back to the version of %1").arg(savedText(phrase.time));
     case PhraseKind::Mirrored:
         return EditHistory::tr("Mirrored");
     case PhraseKind::Turned:
@@ -218,7 +209,7 @@ QString toText(const Words &words)
 } // namespace
 
 EditHistory::EditHistory(QObject *parent)
-    : QAbstractListModel(parent)
+    : HistoryModel(parent)
 {
 }
 
@@ -231,12 +222,6 @@ EditHistory::~EditHistory()
 int EditHistory::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : int(m_rows.size());
-}
-
-QHash<int, QByteArray> EditHistory::roleNames() const
-{
-    return {{TitleRole, "title"}, {DetailRole, "detail"}, {SavedRole, "saved"}, {PictureRole, "picture"},
-            {CurrentRole, "current"}, {UsableRole, "usable"}, {StepRole, "isStep"}, {StepsRole, "steps"}, {OpenRole, "open"}};
 }
 
 QVariant EditHistory::data(const QModelIndex &index, int role) const
@@ -411,13 +396,10 @@ std::vector<EditHistory::Row> EditHistory::build() const
     for (std::uint32_t index = std::uint32_t(versions.size()); index-- > 0;) {
         const auto &version = versions[index];
         const bool isLast = index == versions.size() - 1;
-        const QString author = toQString(version.author);
-        QStringList detail{author.isEmpty() ? tr("Somebody who has left") : author, momentOf(version.created_at)};
-        if (version.is_undone)
-            detail.append(tr("undone since"));
         const bool open = m_open.contains(version.id);
         const QString id = u"version:%1"_s.arg(version.id);
-        rows.push_back({.id = id, .title = toText(version.words), .detail = detail.join(u" · "_s), .saved = true,
+        rows.push_back({.id = id, .title = toText(version.words),
+                        .detail = detailOf(toQString(version.author), version.created_at, version.is_undone), .saved = true,
                         .current = at == 0 && isLast && isNewest, .steps = int(version.steps.size()), .open = open,
                         .step = isLast ? first : std::nullopt, .version = version.id,
                         .stage = keep((*m_history)->stage_of(index, -1))});

@@ -18,6 +18,9 @@ QString dateFormat(const QLocale &locale, bool year = true);
 // A time on the clock where a photo was taken, such as "1. Mai 2024, 14:05 · UTC+02:00".
 QString momentText(const elea::bridge::Moment &moment, const QLocale &locale = QLocale());
 
+// When something was saved, on the clock of this computer, from seconds since 1970.
+QString savedText(qint64 seconds, const QLocale &locale = QLocale());
+
 // Seconds east of UTC, such as "UTC+02:00".
 QString offsetText(int seconds);
 

@@ -73,6 +73,7 @@ qt_add_qml_module(eleaui
         src/helddown.cpp src/helddown.h
         src/hiddenarea.cpp src/hiddenarea.h
         src/hidingfacts.cpp src/hidingfacts.h
+        src/historymodel.cpp src/historymodel.h
         src/household.cpp src/household.h
         src/idlewatch.cpp src/idlewatch.h
         src/imageprovider.cpp src/imageprovider.h

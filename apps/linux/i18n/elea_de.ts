@@ -2180,14 +2180,6 @@
         <translation>Wie beim Öffnen</translation>
     </message>
     <message>
-        <source>Somebody who has left</source>
-        <translation>Jemand, der nicht mehr dabei ist</translation>
-    </message>
-    <message>
-        <source>undone since</source>
-        <translation>inzwischen rückgängig gemacht</translation>
-    </message>
-    <message>
         <source>Original</source>
         <translation>Original</translation>
     </message>
@@ -2633,6 +2625,17 @@
     <message>
         <source>Histogram</source>
         <translation>Histogramm</translation>
+    </message>
+</context>
+<context>
+    <name>HistoryModel</name>
+    <message>
+        <source>Somebody who has left</source>
+        <translation>Jemand, der nicht mehr dabei ist</translation>
+    </message>
+    <message>
+        <source>undone since</source>
+        <translation>inzwischen rückgängig gemacht</translation>
     </message>
 </context>
 <context>
