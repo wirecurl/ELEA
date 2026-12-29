@@ -1378,6 +1378,20 @@ shows only one of them. Videos are left out, and it says so; of a Live Photo it 
   that are kept are not marked in any way.
 - **Photos in an album that are not in the user's libraries** can be compared, but only as the album shows them, without
   the full size. They get no stars and never go to the trash; the question at the end says how many stay.
+- **Similar ones around a photo:** for a single photo of the user's libraries, K and "Compare with similar ones" in its
+  menus, in the viewer under "View", find the others by themselves and start at that photo. They change no selection.
+  When there are none, a message says so.
+  - From the photo on, a chain goes back and forward through those of the same library and the same contributor, as long
+    as the next was taken at most 30 seconds after the one before.
+  - Of the chain count those whose perceptual hash differs by at most 20 of 64 bits from that of the photo, and those
+    taken at most 3 seconds from it, whatever they look like. The photos of its stack always count. Of more than 12 the
+    nearest in time are taken.
+  - Videos and what the user does not see in the timeline are left out and do not carry the chain on: trash, hidden
+    photos and those from guests that wait. An archived photo is compared with archived ones, any other with the others.
+  - The times are the local ones of the cameras. Where the time zone changes in between, photos taken in one go may lie
+    an hour apart and are not found, or others an hour apart may seem to be taken together; those still have to look
+    alike, unless they are within the 3 seconds. A photo without a time has only its stack.
+  - The server looks at no more than 500 photos in each direction, so a timelapse costs no more than a series.
 - **What is gone meanwhile**, deleted or trashed elsewhere, leaves the comparison, which says so. The trash, the hidden
   area, photos from guests and links have no comparison.
 
