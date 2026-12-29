@@ -826,6 +826,13 @@ mod ffi {
         Beside,
     }
 
+    /// The colour ranges that change something in a photo, by their indices: the one that does so the most, and maybe
+    /// another one beside it. -1 for none, both where there is no colour.
+    struct AimedRanges {
+        range: i32,
+        beside: i32,
+    }
+
     /// A number of an edit, most of them of light and colour. Those of a range and of a tone go with an index: the
     /// ranges in the order of their hues from red, the tones as dark, middle, light and all.
     enum LightSetting {
@@ -2007,6 +2014,11 @@ mod ffi {
         /// Sets the temperature and the tint so that what lies at a point of the frame becomes grey, whose picture is in
         /// `room`.
         fn pick_white(self: &mut Editor, room: &Darkroom, x: f64, y: f64) -> WhitePick;
+        /// Takes hold of a part of the colour ranges, one of the three settings of them, that change what lies at a point
+        /// of the frame, whose picture is in `room`.
+        fn aim(self: &mut Editor, room: &Darkroom, x: f64, y: f64, part: LightSetting) -> AimedRanges;
+        /// Changes what is held by so much from what it was.
+        fn move_aimed(self: &mut Editor, by: f64);
         fn has_section(self: &Editor, section: LightSection) -> bool;
         fn reset_section(self: &mut Editor, section: LightSection);
         /// The points of a curve, both 0 to 255, at least those at its ends.
@@ -3834,6 +3846,19 @@ impl Editor {
             Some(Err(elea_library::Unpicked::TooColourful)) => ffi::WhitePick::TooColourful,
             None => ffi::WhitePick::Beside,
         }
+    }
+
+    fn aim(&mut self, room: &Darkroom, x: f64, y: f64, part: ffi::LightSetting) -> ffi::AimedRanges {
+        let aim = match of_index(part, 0) {
+            elea_library::Setting::Range(_, part) => self.0.aim(&room.0, [x, y], part),
+            _ => None,
+        };
+        let beside = aim.and_then(|aim| aim.beside).map(|(range, _)| range);
+        ffi::AimedRanges { range: place(aim.map(|aim| aim.range)), beside: place(beside) }
+    }
+
+    fn move_aimed(&mut self, by: f64) {
+        self.0.move_aimed(by);
     }
 
     fn has_section(&self, section: ffi::LightSection) -> bool {

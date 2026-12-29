@@ -28,8 +28,15 @@ FocusScope {
     readonly property bool spotting: root.part === PhotoEditorView.Part.Retouch && !root.historyShown
     // Whether the next click on the photo says what is grey in it.
     property bool picking: false
+    // Whether a drag over the photo changes the colour ranges of what it begins on, and the names of those it last did.
+    property bool aiming: false
+    property string aimedAt: ""
+    // How far the pointer goes for one step of them.
+    readonly property int aimingStep: 2
     readonly property string told: note.said !== "" ? note.said
-                                 : root.picking ? qsTr("Click something that should be grey.") : ""
+                                 : root.picking ? qsTr("Click something that should be grey.")
+                                 : !root.aiming ? ""
+                                 : root.aimedAt !== "" ? root.aimedAt : qsTr("Drag a colour in the photo up or down.")
     // Whether it is to be saved as soon as something was found for what was set last.
     property bool saving: false
 
@@ -95,6 +102,16 @@ FocusScope {
             note.say(qsTr("Too colourful there. Try something grey or white."))
         else if (white === PhotoEditor.White.Done)
             root.picking = false
+    }
+
+    // Whether there is a colour at a point of the frame, whose ranges are then held.
+    function aim(at: point): bool {
+        const ranges = draft.aim(at, colourControls.part)
+        root.aimedAt = ranges.map(range => colourControls.ranges[range].label).join(", ")
+        note.say(ranges.length > 0 ? "" : qsTr("There is too little colour there."))
+        if (ranges.length > 0)
+            colourControls.range = ranges[0]
+        return ranges.length > 0
     }
 
     function removeMask() {
@@ -184,6 +201,8 @@ FocusScope {
         const letter = !shift && (plain || event.modifiers === Qt.ControlModifier)
         if (event.key === Qt.Key_Escape && root.picking)
             root.picking = false
+        else if (event.key === Qt.Key_Escape && root.aiming)
+            root.aiming = false
         else if (event.key === Qt.Key_Escape)
             root.leave()
         else if (!root.ready)
@@ -222,9 +241,24 @@ FocusScope {
         return true
     }
 
-    onPickingChanged: note.say("")
-    onPartChanged: root.picking = false
-    onHistoryShownChanged: root.picking = false
+    function stopPicking() {
+        root.picking = false
+        root.aiming = false
+    }
+
+    onPickingChanged: {
+        note.say("")
+        if (root.picking)
+            root.aiming = false
+    }
+    onAimingChanged: {
+        note.say("")
+        root.aimedAt = ""
+        if (root.aiming)
+            root.picking = false
+    }
+    onPartChanged: root.stopPicking()
+    onHistoryShownChanged: root.stopPicking()
 
     focus: true
     // Nothing else is done to photos meanwhile, whichever part has the focus.
@@ -509,6 +543,43 @@ FocusScope {
             onClicked: mouse => root.pickWhite(Qt.point(draft.crop.x + mouse.x / canvas.scaling, draft.crop.y + mouse.y / canvas.scaling))
         }
 
+        MouseArea {
+            id: aimedPhoto
+
+            // Where the drag began; undefined while nothing is held.
+            property var from
+
+            function letGo() {
+                if (from !== undefined)
+                    draft.settle()
+                from = undefined
+            }
+
+            objectName: "aimedPhoto"
+            x: stage.x
+            y: stage.y
+            width: stage.width
+            height: stage.height
+            visible: root.ready && root.aiming
+            cursorShape: Qt.SizeVerCursor
+            onPressed: mouse => {
+                canvas.forceActiveFocus()
+                const at = Qt.point(draft.crop.x + mouse.x / canvas.scaling, draft.crop.y + mouse.y / canvas.scaling)
+                from = root.aim(at) ? mouse.y : undefined
+            }
+            onPositionChanged: mouse => {
+                if (from !== undefined)
+                    draft.moveAimed((from - mouse.y) / root.aimingStep)
+            }
+            onReleased: letGo()
+            onCanceled: letGo()
+
+            Connections {
+                target: draft
+                function onLeapt() { aimedPhoto.letGo() }
+            }
+        }
+
         AppBusyIndicator {
             anchors.centerIn: parent
             running: draft.status === PhotoEditor.Status.Loading
@@ -701,6 +772,7 @@ FocusScope {
                 id: colourPage
 
                 ColourControls {
+                    id: colourControls
                     objectName: "colourControls"
                     x: colourPage.slack
                     y: x
@@ -708,6 +780,8 @@ FocusScope {
                     editor: draft
                     picking: root.picking
                     onPickingToggled: root.picking = !root.picking
+                    aiming: root.aiming
+                    onAimingToggled: root.aiming = !root.aiming
                 }
             }
             Page {

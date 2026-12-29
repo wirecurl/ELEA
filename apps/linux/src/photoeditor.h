@@ -79,6 +79,10 @@ public:
     enum class White { Done, TooBright, TooDark, TooColourful, Beside };
     Q_ENUM(White)
 
+    // What of a colour range there is to change.
+    enum class ColourPart { Hue, Saturation, Luminance };
+    Q_ENUM(ColourPart)
+
     // What is reset together.
     enum class Section { Curves, Ranges, Grading };
     Q_ENUM(Section)
@@ -132,6 +136,11 @@ public:
     Q_INVOKABLE void settle();
     // Sets the temperature and the tint in one step so that what lies at a point of the frame becomes grey.
     Q_INVOKABLE PhotoEditor::White pickWhite(QPointF at);
+    // Takes hold of a part of the colour ranges that change what lies at a point of the frame, for moveAimed(). Their
+    // indices, from the one that does so the most; none where there is no colour.
+    Q_INVOKABLE QList<int> aim(QPointF at, PhotoEditor::ColourPart part);
+    // Changes what is held by so much from what it was.
+    Q_INVOKABLE void moveAimed(qreal by);
     Q_INVOKABLE void resetSection(PhotoEditor::Section section);
     // Keeps the light and colour for other photos, until the user signs out. Whether there is any.
     Q_INVOKABLE bool copyColour();

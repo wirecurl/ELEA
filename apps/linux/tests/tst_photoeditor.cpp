@@ -1578,6 +1578,69 @@ private slots:
         QCOMPARE(closed.count(), 1);
     }
 
+    void aDragOverThePhotoChangesTheColourItBeginsOn()
+    {
+        const auto note = [this] { return part("originalNote")->property("text").toString(); };
+        const auto aims = [this] { return m_view->property("aiming").toBool(); };
+        const auto place = [this](qreal x, int up = 0) {
+            const QQuickItem *layer = part("aimedPhoto");
+            return layer->mapToScene({x * layer->width(), layer->height() / 2}).toPoint() - QPoint(0, up);
+        };
+        const auto pull = [&](qreal x, int steps) {
+            QTest::mousePress(m_window.get(), Qt::LeftButton, {}, place(x));
+            QTest::mouseMove(m_window.get(), place(x, steps));
+            QTest::mouseMove(m_window.get(), place(x, 2 * steps));
+            QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, place(x, 2 * steps));
+        };
+        show(lamplit());
+        open(Part::Colour);
+        open("ranges");
+        settleLayout();
+        QVERIFY(!part("aimedPhoto")->isVisible() && !part("part1")->isVisible());
+        click("aim", part("ranges"));
+        QVERIFY(aims() && part("part1")->property("chosen").toBool());
+        QCOMPARE(note(), u"Drag a colour in the photo up or down."_s);
+
+        // Of the lamp's light: more orange than yellow, which goes along.
+        pull(0.125, 0);
+        QVERIFY(editor()->isPlain() && !editor()->canUndo());
+        QCOMPARE(note(), u"Orange, Yellow"_s);
+        QVERIFY(part("range1")->property("chosen").toBool());
+        pull(0.375, -30);
+        QCOMPARE(note(), u"Red"_s);
+        QVERIFY(part("range0")->property("chosen").toBool());
+        QCOMPARE(value(LightSetting::RangeSaturation), -30.0);
+        settleLayout();
+        click("part2");
+        pull(0.125, 20);
+        QCOMPARE(value(LightSetting::RangeLuminance, 1), 20.0);
+        QVERIFY(value(LightSetting::RangeLuminance, 2) > 0 && value(LightSetting::RangeLuminance, 2) < 20);
+        QCOMPARE(value(LightSetting::RangeSaturation), -30.0);
+        pull(0.625, 20);
+        QCOMPARE(note(), u"There is too little colour there."_s);
+        editor()->undo();
+        editor()->undo();
+        QVERIFY(editor()->isPlain() && !editor()->canUndo() && aims());
+
+        // What is undone meanwhile is no longer held.
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, place(0.375));
+        QTest::mouseMove(m_window.get(), place(0.375, 20));
+        editor()->undo();
+        QTest::mouseMove(m_window.get(), place(0.375, 40));
+        QVERIFY(editor()->isPlain());
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, place(0.375, 40));
+
+        click("pickWhite");
+        QVERIFY(!aims() && m_view->property("picking").toBool());
+        click("aim", part("ranges"));
+        QVERIFY(aims() && !m_view->property("picking").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QVERIFY(!aims() && note().isEmpty());
+        click("aim", part("ranges"));
+        open(Part::Light);
+        QVERIFY(!aims());
+    }
+
     void aPhotoWithoutLinesStaysAsItIs()
     {
         show(photo(3000, 2000));

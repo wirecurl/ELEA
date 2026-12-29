@@ -1105,6 +1105,10 @@
         <translation>Helligkeit</translation>
     </message>
     <message>
+        <source>Change a colour in the photo</source>
+        <translation>Eine Farbe im Foto ändern</translation>
+    </message>
+    <message>
         <source>Colour grading</source>
         <translation>Color Grading</translation>
     </message>
@@ -4083,6 +4087,10 @@
         <translation>Dort ist es zu farbig. Versuch etwas Graues oder Weißes.</translation>
     </message>
     <message>
+        <source>There is too little colour there.</source>
+        <translation>Dort ist zu wenig Farbe.</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
@@ -4157,6 +4165,10 @@
     <message>
         <source>Click something that should be grey.</source>
         <translation>Klicke auf etwas, das grau sein soll.</translation>
+    </message>
+    <message>
+        <source>Drag a colour in the photo up or down.</source>
+        <translation>Zieh eine Farbe im Foto nach oben oder unten.</translation>
     </message>
     <message>
         <source>Save (%1)</source>

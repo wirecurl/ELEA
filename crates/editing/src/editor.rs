@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use elea_color::{GrainPattern, Unpicked};
+use elea_color::{Aim, GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
     Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection, RetouchSpot,
@@ -10,7 +10,7 @@ use elea_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::Settings;
-use crate::colour::{Channel, Colour, Section, Setting};
+use crate::colour::{Channel, ColorPart, Colour, Section, Setting};
 use crate::darkroom::Darkroom;
 use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 use crate::draw;
@@ -98,6 +98,8 @@ pub struct Editor {
     joins: Joins,
     /// The draft a drag began with.
     held: Option<Draft>,
+    /// What a drag over the photo changes: what it was at first and how far it goes along.
+    aimed: Vec<(Setting, f64, f64)>,
 }
 
 /// A state of a photo in the editor; its file as it is without an edit.
@@ -209,7 +211,17 @@ impl Editor {
         let spots = saved.as_ref().map(Settings::spots).unwrap_or_default();
         let work = Work { draft, colour: Colour::of(saved.as_ref()), masks, spots };
         let steps = vec![Step { work, subject: None, before: 0 }];
-        Self { size, saved, failed, steps, at: 0, ahead: Vec::new(), joins: Joins::Never, held: None }
+        Self {
+            size,
+            saved,
+            failed,
+            steps,
+            at: 0,
+            ahead: Vec::new(),
+            joins: Joins::Never,
+            held: None,
+            aimed: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -356,6 +368,29 @@ impl Editor {
             let colour = self.colour().clone().with_amount(Setting::Temperature, temperature);
             self.change_colour(colour.with_amount(Setting::Tint, tint), None);
         }))
+    }
+
+    /// Takes hold of this part of the colour ranges that change what lies at a point of the frame, as the photo is in
+    /// this `room`, for [`move_aimed`](Self::move_aimed). `None` where there is no colour.
+    pub fn aim(&mut self, room: &Darkroom, at: [f64; 2], part: ColorPart) -> Option<Aim> {
+        let aim = room.aim_at(self.mask_map().to_photo(at), self.adjustments());
+        let ranges = aim.map(|Aim { range, beside }| [Some((range, 1.0)), beside]);
+        let held = |(range, share)| {
+            let setting = Setting::Range(range, part);
+            (setting, self.amount(setting), share)
+        };
+        self.aimed = ranges.into_iter().flatten().flatten().map(held).collect();
+        aim
+    }
+
+    /// Changes what is held by so much from what it was.
+    pub fn move_aimed(&mut self, by: f64) {
+        let Some((subject, ..)) = self.aimed.first() else { return };
+        let turned = |colour: Colour, (setting, from, share): &(Setting, f64, f64)| {
+            colour.with_amount(*setting, (from + by * share).round())
+        };
+        let colour = self.aimed.iter().fold(self.colour().clone(), turned);
+        self.change_colour(colour, Some(Subject::Amount(*subject)));
     }
 
     /// Whether there is anything to reset in a section.
@@ -1078,6 +1113,52 @@ mod tests {
             assert_eq!(editor.pick_white(&room, [x, 1500.0]), reason, "at {x}");
         }
         assert!(editor.state().plain && !editor.state().can_undo);
+    }
+
+    #[test]
+    fn a_drag_changes_the_ranges_of_what_it_began_on() {
+        // A red wall and a sea between aqua and blue beside something grey.
+        let pixel = |x: u32| match x / 100 {
+            0 => [190, 30, 40, 255],
+            1 => [40, 140, 170, 255],
+            _ => [128, 128, 128, 255],
+        };
+        let pixels = (0..120_000).flat_map(|at| pixel(at % 400)).collect();
+        let room = Darkroom::new(Image { width: 400, height: 300, pixels });
+        let saturation = |editor: &Editor, range| editor.amount(Setting::Range(range, ColorPart::Saturation));
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.move_aimed(10.0);
+        assert!(!editor.state().can_undo, "nothing is held yet");
+
+        let wall = editor.aim(&room, [500.0, 1500.0], ColorPart::Saturation);
+        assert_eq!(wall, Some(Aim { range: 0, beside: None }));
+        assert!(!editor.state().can_undo, "it is only chosen");
+        for by in [3.0, 20.0, 250.0, -30.0] {
+            editor.move_aimed(by);
+        }
+        editor.settle();
+        assert_eq!((0..8).map(|range| saturation(&editor, range)).collect::<Vec<_>>()[..3], [-30.0, 0.0, 0.0]);
+
+        let sea = editor.aim(&room, [1500.0, 1500.0], ColorPart::Saturation).expect("a colour");
+        assert_eq!((sea.range, sea.beside.map(|(range, _)| range)), (4, Some(5)));
+        editor.move_aimed(40.0);
+        editor.settle();
+        let (aqua, blue) = (saturation(&editor, 4), saturation(&editor, 5));
+        assert_eq!(aqua, 40.0);
+        assert!(blue > 5.0 && blue < aqua, "{blue}");
+        assert_eq!(saturation(&editor, 0), -30.0);
+        assert_eq!(editor.result(None).1.len(), 2, "each drag is a step");
+
+        // It goes on from there, and another part does not touch this one.
+        editor.aim(&room, [1500.0, 1500.0], ColorPart::Luminance);
+        editor.move_aimed(-10.0);
+        assert_eq!(editor.amount(Setting::Range(4, ColorPart::Luminance)), -10.0);
+        assert_eq!(saturation(&editor, 4), aqua);
+
+        assert_eq!(editor.aim(&room, [3000.0, 1500.0], ColorPart::Hue), None);
+        editor.move_aimed(50.0);
+        assert_eq!(editor.amount(Setting::Range(4, ColorPart::Luminance)), -10.0, "grey holds nothing");
+        assert_eq!(editor.aim(&room, [-10.0, 1500.0], ColorPart::Hue), None);
     }
 
     #[test]

@@ -63,6 +63,19 @@ elea::bridge::LightSection toBridge(PhotoEditor::Section section)
     return elea::bridge::LightSection::Curves;
 }
 
+elea::bridge::LightSetting toBridge(PhotoEditor::ColourPart part)
+{
+    switch (part) {
+    case PhotoEditor::ColourPart::Saturation:
+        return elea::bridge::LightSetting::RangeSaturation;
+    case PhotoEditor::ColourPart::Luminance:
+        return elea::bridge::LightSetting::RangeLuminance;
+    case PhotoEditor::ColourPart::Hue:
+        break;
+    }
+    return elea::bridge::LightSetting::RangeHue;
+}
+
 } // namespace
 
 PhotoEditor::PhotoEditor(QObject *parent)
@@ -362,6 +375,26 @@ PhotoEditor::White PhotoEditor::pickWhite(QPointF at)
     default:
         return White::Beside;
     }
+}
+
+QList<int> PhotoEditor::aim(QPointF at, ColourPart part)
+{
+    const auto room = m_darkroom.room();
+    if (!room)
+        return {};
+    // Nothing changes yet.
+    const elea::bridge::AimedRanges aimed = m_editor->aim(**room, at.x(), at.y(), toBridge(part));
+    QList<int> ranges;
+    for (const int range : {aimed.range, aimed.beside}) {
+        if (range >= 0)
+            ranges.append(range);
+    }
+    return ranges;
+}
+
+void PhotoEditor::moveAimed(qreal by)
+{
+    change([&](elea::bridge::Editor &editor) { editor.move_aimed(by); });
 }
 
 bool PhotoEditor::takesRatio(Ratio ratio) const

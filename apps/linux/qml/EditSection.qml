@@ -3,7 +3,8 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
-// Controls under a name that opens them. With settings of their own, a button beside it sets those back.
+// Controls under a name that opens them. With settings of their own, a button beside it sets those back, and once open
+// there may be another.
 ColumnLayout {
     id: root
 
@@ -11,6 +12,7 @@ ColumnLayout {
     property bool changed: false
     property alias open: opener.checked
     default property alias content: body.data
+    property alias beside: tools.data
 
     signal reset()
 
@@ -73,6 +75,10 @@ ColumnLayout {
                 border.width: opener.visualFocus ? 2 : 0
                 border.color: Theme.accent
             }
+        }
+        RowLayout {
+            id: tools
+            visible: opener.checked
         }
         IconButton {
             objectName: "resetSection"

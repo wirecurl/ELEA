@@ -3,7 +3,9 @@
 use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
-use elea_color::{BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, Unpicked};
+use elea_color::{
+    Aim, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, Unpicked,
+};
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot};
 use elea_retouch::{Area, Finder, Picture};
@@ -212,12 +214,23 @@ impl Darkroom {
     /// beside it.
     #[must_use]
     pub fn white_at(&self, place: [f64; 2]) -> Option<Result<[f64; 2], Unpicked>> {
+        Some(Patch::white(&self.patch_at(place)?, self.space()))
+    }
+
+    /// The colour ranges that change what lies at `place` with these `adjustments`; `None` where that is grey and beside
+    /// the photo.
+    #[must_use]
+    pub fn aim_at(&self, place: [f64; 2], adjustments: &Adjustments) -> Option<Aim> {
+        Patch::aim(&self.patch_at(place)?, self.space(), adjustments)
+    }
+
+    /// The pixels that count for a place, RGBA.
+    fn patch_at(&self, place: [f64; 2]) -> Option<Vec<u8>> {
         let Image { width, height, pixels } = &*self.healed;
         let patch = Patch::around(place, (*width, *height))?;
         let [left, top, across, down] = [patch.left, patch.top, patch.width, patch.height].map(|side| side as usize);
         let rows = pixels.chunks_exact(*width as usize * 4).skip(top).take(down);
-        let pixels = rows.flat_map(|row| &row[left * 4..(left + across) * 4]).copied().collect::<Vec<_>>();
-        Some(Patch::white(&pixels, self.space()))
+        Some(rows.flat_map(|row| &row[left * 4..(left + across) * 4]).copied().collect())
     }
 
     /// Without the spots, too.

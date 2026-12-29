@@ -10,6 +10,9 @@ ColumnLayout {
     required property PhotoEditor editor
     // Whether the next click on the photo says what is grey.
     required property bool picking
+    // Whether a drag over the photo changes the ranges of what it begins on, and which part of them.
+    required property bool aiming
+    property int part: PhotoEditor.ColourPart.Saturation
     // In the order of EditAmount.index, with where they lie on the colour wheel.
     readonly property var ranges: [
         { value: 0, label: qsTr("Red"), degrees: 0 },
@@ -27,6 +30,11 @@ ColumnLayout {
         { value: 2, label: qsTr("Highlights") },
         { value: 3, label: qsTr("Overall") }
     ]
+    readonly property var parts: [
+        { value: PhotoEditor.ColourPart.Hue, label: qsTr("Hue") },
+        { value: PhotoEditor.ColourPart.Saturation, label: qsTr("Saturation") },
+        { value: PhotoEditor.ColourPart.Luminance, label: qsTr("Luminance") }
+    ]
     property int range: 0
     property int tone: 0
     readonly property real degrees: root.ranges[root.range].degrees
@@ -38,6 +46,7 @@ ColumnLayout {
     }
 
     signal pickingToggled()
+    signal aimingToggled()
 
     spacing: 6
 
@@ -94,6 +103,15 @@ ColumnLayout {
         name: qsTr("Colour ranges")
         changed: root.editor.ranged
         onReset: root.editor.resetSection(PhotoEditor.Section.Ranges)
+        beside: IconButton {
+            objectName: "aim"
+            iconName: "move-vertical"
+            tip: qsTr("Change a colour in the photo")
+            fill: root.aiming ? Theme.accent : "transparent"
+            Accessible.checkable: true
+            Accessible.checked: root.aiming
+            onClicked: root.aimingToggled()
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -126,6 +144,24 @@ ColumnLayout {
                             border.color: Theme.surfaceBorder
                         }
                     }
+                }
+            }
+        }
+        // What a drag over the photo changes.
+        Flow {
+            Layout.fillWidth: true
+            visible: root.aiming
+            spacing: 6
+
+            Repeater {
+                model: root.parts
+
+                Choice {
+                    required property var modelData
+                    objectName: "part" + modelData.value
+                    text: modelData.label
+                    chosen: root.part === modelData.value
+                    onClicked: root.part = modelData.value
                 }
             }
         }
