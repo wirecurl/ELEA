@@ -36,8 +36,9 @@ use crate::db::edits::Rendering;
 use crate::db::labels::{label_columns, labels};
 use crate::db::trims::Download;
 use crate::derived::Derived;
+use crate::originals::files;
 use crate::space::Space;
-use crate::storage::{Sha256, Storage, remove_leftover};
+use crate::storage::{Sha256, Storage};
 use crate::store::{self, Store};
 
 pub(crate) mod names;
@@ -689,7 +690,7 @@ impl Writer {
             let entry = entry.at(&path)?;
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with(TEMP_PREFIX) {
-                remove_leftover(&entry).at(&entry.path())?;
+                files::remove(&entry).at(&entry.path())?;
             } else {
                 dir.on_disk.insert(name.to_lowercase(), name);
             }

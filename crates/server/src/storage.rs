@@ -17,6 +17,7 @@ use tempfile::{NamedTempFile, TempPath};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
+use crate::originals::files;
 use crate::space::{self, Space};
 
 const ORIGINALS: &str = "originals";
@@ -207,7 +208,7 @@ impl Storage {
         std::fs::create_dir_all(data_dir.join(GUESTS))?;
         // The media tools need absolute paths.
         let data_dir = data_dir.canonicalize()?;
-        remove_leftovers(&data_dir.join(TMP))?;
+        files::empty(&data_dir.join(TMP))?;
         Ok(Self::at(&data_dir))
     }
 
@@ -403,17 +404,6 @@ impl Storage {
     }
 }
 
-/// Empties the directory of unfinished files at `dir`, creating it when missing. Blocks.
-pub(crate) fn remove_leftovers(dir: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    std::fs::read_dir(dir)?.try_for_each(|entry| remove_leftover(&entry?))
-}
-
-/// Removes a file, or a directory with all in it, that a crash left. Of a link only the link goes.
-pub(crate) fn remove_leftover(entry: &std::fs::DirEntry) -> io::Result<()> {
-    if entry.file_type()?.is_dir() { std::fs::remove_dir_all(entry.path()) } else { std::fs::remove_file(entry.path()) }
-}
-
 fn hash(file: &mut File) -> io::Result<Sha256> {
     let mut hasher = Hasher::new();
     let mut buffer = vec![0; CHUNK];
@@ -444,25 +434,20 @@ fn place(originals: &Path, staged: StagedFile, destination: &Path) -> io::Result
         let aside = tempfile::Builder::new().prefix(&format!("{sha256}.damaged-")).tempfile_in(parent)?;
         std::fs::rename(destination, aside.into_temp_path().keep().map_err(|error| error.error)?)?;
     }
-    match path.persist_noclobber(destination) {
+    match files::put_new(&path, destination) {
         Ok(()) => {}
         // Another upload of the same bytes was faster; its file is identical.
-        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => return Ok(placed(false)),
-        Err(error) => return Err(error.error),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(placed(false)),
+        Err(error) => return Err(error),
     }
-    sync_dir(parent)?;
+    files::sync_dir(parent)?;
     if new_dirs {
         if let Some(grandparent) = parent.parent() {
-            sync_dir(grandparent)?;
+            files::sync_dir(grandparent)?;
         }
-        sync_dir(originals)?;
+        files::sync_dir(originals)?;
     }
     Ok(placed(true))
-}
-
-/// Makes a directory's entries durable, so a renamed file survives a power loss.
-pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
 }
 
 #[cfg(test)]

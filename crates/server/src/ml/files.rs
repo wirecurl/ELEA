@@ -16,7 +16,8 @@ use sha2::{Digest, Sha256 as Hasher};
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
-use crate::storage::{Sha256, Storage, sync_dir};
+use crate::originals::files::sync_dir;
+use crate::storage::{Sha256, Storage};
 
 /// How long connecting, and then each read of a download, may take.
 const TIMEOUT: Duration = Duration::from_secs(60);

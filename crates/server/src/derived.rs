@@ -13,7 +13,8 @@ use elea_media::{Clip, Media, Probe};
 use uuid::Uuid;
 
 use crate::faces::{Area, Turn};
-use crate::storage::{Sha256, remove_leftovers};
+use crate::originals::files;
+use crate::storage::Sha256;
 
 const THUMBNAIL: &str = "thumbnail.jpg";
 const PREVIEW: &str = "preview.jpg";
@@ -68,12 +69,12 @@ impl Derived {
     pub fn open(dir: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(dir)?;
         let derived = Self { root: dir.canonicalize()? };
-        remove_leftovers(&derived.tmp_dir())?;
-        remove_leftovers(&derived.copies_dir())?;
+        files::empty(&derived.tmp_dir())?;
+        files::empty(&derived.copies_dir())?;
         // Version 0.2.0 made parts of videos that told the offset from UTC, and some of them the place.
         let told_too_much = derived.root.join("trimmed");
         if told_too_much.is_dir() {
-            remove_leftovers(&told_too_much)?;
+            files::empty(&told_too_much)?;
         }
         Ok(derived)
     }
