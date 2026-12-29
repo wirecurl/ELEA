@@ -3,6 +3,7 @@ package elea.android.ui.photos.edit
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.VideoTrim
 import elea.engine.Colour
 import elea.engine.Setting
 import elea.store.EditChange
@@ -53,6 +54,15 @@ class PhotoEditsTest {
         override suspend fun pasteColour(keys: LongArray): Pair<Int, suspend () -> Unit>? =
             pastes?.let { it to suspend { done += "undo paste into ${keys.toList()}" } }
 
+        override suspend fun trim(
+            key: Long,
+            part: VideoTrim?,
+        ): (suspend () -> Unit)? {
+            drawing.await()
+            done += "trim $key to $part"
+            return if (changes) suspend { done += "undo trim of $key" } else null
+        }
+
         override suspend fun draw(key: Long) {
             drawing.await()
             done += "draw $key"
@@ -77,6 +87,37 @@ class PhotoEditsTest {
             edits.undo(told.single())
             runCurrent()
             assertEquals(listOf("Turn(quarters=-1) of [1, 2]", "undo Turn(quarters=-1) of [1, 2]"), store.done)
+        }
+
+    @Test
+    fun `a trim is told once it is saved, and can be undone`() =
+        runTest {
+            val edits = edits()
+            store.drawing = CompletableDeferred()
+            edits.trim(7, VideoTrim(0, 5_000))
+            edits.trim(7, part = null)
+            runCurrent()
+            assertTrue(edits.isSaving)
+            assertEquals(0, edits.saves)
+            store.drawing.complete(Unit)
+            runCurrent()
+            assertFalse(edits.isSaving)
+            assertEquals("the editor closes", 1, edits.saves)
+            edits.undo(told.single())
+            runCurrent()
+            assertEquals(
+                "one at a time",
+                listOf("trim 7 to VideoTrim(startMs=0, endMs=5000)", "undo trim of 7"),
+                store.done,
+            )
+            edits.trim(7, part = null)
+            store.changes = false
+            runCurrent()
+            edits.trim(7, part = null)
+            runCurrent()
+            assertEquals("nothing is told of no change", listOf(Edited.TRIMMED), told.map { it.what })
+            assertEquals("but it was saved", 3, edits.saves)
+            assertFalse(edits.isSaving)
         }
 
     @Test

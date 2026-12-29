@@ -92,6 +92,7 @@ import elea.android.ui.photos.edit.rememberLookRun
 import elea.android.ui.photos.edit.rememberPhotoEdits
 import elea.android.ui.photos.slideshow.Slideshow
 import elea.android.ui.photos.slideshow.SlideshowPage
+import elea.android.ui.photos.trim.trimsVideos
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
@@ -604,7 +605,7 @@ internal fun PhotosPage(
                     corrections.deny(action.denies, keys)
                 }
 
-                action == Action.EDIT -> {
+                action == Action.EDIT || action == Action.TRIM -> {
                     state.viewer.edit()
                 }
 
@@ -629,7 +630,9 @@ internal fun PhotosPage(
                 }
 
                 action == Action.RESET_EDIT -> {
-                    photoEdits.reset(keys)
+                    val (videos, photos) = keys.partition { shown.isVideo(shown.indexOf(it)) }
+                    if (photos.isNotEmpty()) photoEdits.reset(photos.toLongArray())
+                    videos.forEach { photoEdits.trim(it, part = null) }
                 }
 
                 action == Action.DELETE_FROM_PHONE -> {
@@ -879,10 +882,13 @@ private fun MenuOfPicked(
         menuOf(
             offers,
             isVideo = picked != null && picked.videos > 0,
-            isEdited = asset?.takeIf { it.key == menu?.key }?.edit != null,
+            isEdited = asset?.takeIf { it.key == menu?.key }?.let { it.edit != null || it.trim != null } == true,
+            trim = picked?.let { trimOf(it, trims = trimsVideos(library)) },
         ),
         onOpen = { menu?.let { onOpen(it.key, false) } },
-        onAction = { if (it == Action.EDIT) menu?.let { photo -> onOpen(photo.key, true) } else onAction(it) },
+        onAction = {
+            if (it == Action.EDIT || it == Action.TRIM) menu?.let { photo -> onOpen(photo.key, true) } else onAction(it)
+        },
         onDismiss,
     )
 }

@@ -70,6 +70,7 @@ import elea.android.ui.photos.text.PhotoText
 import elea.android.ui.photos.text.TextActions
 import elea.android.ui.photos.text.placedOn
 import elea.android.ui.photos.text.wholeText
+import elea.android.ui.photos.trim.trimsVideos
 import elea.store.Asset
 import elea.store.Change
 import elea.store.EditState
@@ -111,6 +112,7 @@ internal fun BoxScope.ViewerBars(
     val picked = pickedOf(timeline, index..index) { true }?.copy(photos = 1) ?: return
     val isMember by library.hasSharedLibrary.collectAsState(false)
     val colour by library.copiedColour.collectAsState()
+    val trims = trimsVideos(library)
     val asset = (subject as? Subject.OnServer)?.asset
     val file = (subject as? Subject.OnPhone)?.file
     val isPhoto = asset != null && !timeline.isVideo(index)
@@ -166,6 +168,10 @@ internal fun BoxScope.ViewerBars(
                     stringResource(R.string.viewer_edit_failed).takeIf { edit?.state == EditState.FAILED },
                     fails = true,
                 )
+                Pill(
+                    stringResource(R.string.viewer_trim_failed).takeIf { asset?.trim?.state == EditState.FAILED },
+                    fails = true,
+                )
                 Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)
             }
         }
@@ -214,10 +220,11 @@ internal fun BoxScope.ViewerBars(
                         ofPerson = photos.person != null,
                         ofContent = photos.content,
                         alone = true,
-                        isEdited = asset?.edit != null,
+                        isEdited = asset?.edit != null || asset?.trim != null,
                         takenOut = photos.takesOut,
                         cover = photos.ofCover(key),
                         hasColour = colour != null,
+                        trims = trims,
                     )
                 val quality: (@Composable (() -> Unit) -> Unit)? =
                     playback?.takeIf { live == null && it.offersOriginal }?.let {
@@ -271,7 +278,7 @@ internal fun BoxScope.ViewerBars(
                 edits,
                 corrections.takeIf { canCorrect },
                 onPhoto.takeIf { canChange },
-                onResetEdit = { onAction(Action.RESET_EDIT) }.takeIf { canChange },
+                onResetEdit = { onAction(Action.RESET_EDIT) }.takeIf { canCorrect },
             ) { informs = false }
         }
     }

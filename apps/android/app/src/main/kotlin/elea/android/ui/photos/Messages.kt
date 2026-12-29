@@ -111,6 +111,9 @@ private fun RefusedChange.text(
             "correction_not_found" -> R.string.refused_correction_undo
             "invalid_edit" -> R.string.refused_edit
             "not_a_photo" -> R.string.refused_edit_video
+            "invalid_trim" -> R.string.refused_trim
+            "not_a_video" -> R.string.refused_trim_photo
+            "video_trim_not_found" -> R.string.refused_trim_undo
             "photo_edit_not_found" -> R.string.refused_edit_undo
             "unknown_edit" -> R.string.refused_edit_unknown
             "photos_not_ready" -> R.string.refused_not_ready

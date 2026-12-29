@@ -1,5 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="action_trim">Trim</string>
+    <string name="trim_title">Trim video</string>
+    <string name="trim_place">Place in the video</string>
+    <string name="trim_start">Start</string>
+    <string name="trim_end">End</string>
+    <string name="trim_earlier">One second earlier</string>
+    <string name="trim_later">One second later</string>
+    <string name="trim_start_here">Start here</string>
+    <string name="trim_end_here">End here</string>
+    <string name="trim_length">%1$s of %2$s</string>
+    <string name="trim_delay">Shared, the video begins %1$s later than chosen.</string>
+    <string name="trim_no_length">Your server does not know how long this video is, so it cannot be trimmed.</string>
+    <string name="trim_discard_text">The video stays as it was before you opened the editor.</string>
+    <string name="trim_not_backed_up">Only what is backed up can be trimmed.</string>
+    <string name="trim_saved">Video trimmed. The original stays as it is.</string>
+    <string name="trim_reset_done">All of the video shows again.</string>
+    <string name="history_trimmed">Trimmed to %1$s – %2$s</string>
+    <string name="viewer_trim_failed">Trimmed video could not be made</string>
+    <string name="info_trim">Trim</string>
+    <string name="info_trim_part">%1$s – %2$s of %3$s</string>
+    <string name="info_trim_ready">The original stays as it is.</string>
+    <string name="info_trim_pending">The server is still making the shorter video. Until it is done, people you share it with cannot play it.</string>
+    <string name="info_trim_failed">The server could not make the shorter video, so people you share it with cannot play it. Save the trim again to retry.</string>
+    <string name="refused_trim">Not trimmed: at least a second of the video has to be left.</string>
+    <string name="refused_trim_photo">Not trimmed: only videos can be trimmed, no photos.</string>
+    <string name="refused_trim_undo">This trim can no longer be undone.</string>
     <string name="share_waiting">The trimmed video is being made</string>
     <string name="share_waiting_text">Your server is still making it. It will be shared as soon as it is there.</string>
     <string name="share_failed_part_offline">The trimmed video is on your server, which can’t be reached right now.</string>

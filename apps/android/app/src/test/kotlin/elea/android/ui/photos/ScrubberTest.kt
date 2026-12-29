@@ -39,6 +39,13 @@ class ScrubberTest {
             listOf(0L, 5_400, 5_500, 754_000, 3_723_000).map(::formatDuration),
         )
 
+    @Test
+    fun `places in a video are told to a tenth of a second`() =
+        assertEquals(
+            listOf("0:00,0", "0:05,4", "0:06,0", "12:34,1", "1:02:03,0"),
+            listOf(0L, 5_449, 5_950, 754_050, 3_722_960).map { formatTenths(it, ',') },
+        )
+
     /** Scrolls [speed] pixels a millisecond for half a second past a window of 1000, in steps of 8 ms. */
     private fun Pace.scroll(
         speed: Int,

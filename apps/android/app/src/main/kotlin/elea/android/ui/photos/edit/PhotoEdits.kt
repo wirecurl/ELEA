@@ -21,6 +21,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.core.ApiException
+import elea.core.VideoTrim
 import elea.store.EditChange
 import elea.store.Library
 import elea.store.Rendition
@@ -31,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,6 +45,10 @@ internal enum class Edited {
 
     /** They got a look, or the light and colour of another photo. */
     STYLED,
+
+    /** Less of a video shows than there is, or all of it again. */
+    TRIMMED,
+    UNTRIMMED,
 
     /** They have it already. */
     UNCHANGED,
@@ -77,6 +83,12 @@ internal interface EditStore {
     /** Gives photos what was copied, as [edit] does; it changed none when their number is 0. Null when it failed. */
     suspend fun pasteColour(keys: LongArray): Pair<Int, suspend () -> Unit>?
 
+    /** Shows only the [part] of the video with this [key], for null all of it; null when it changed nothing. */
+    suspend fun trim(
+        key: Long,
+        part: VideoTrim?,
+    ): (suspend () -> Unit)?
+
     /** Draws what the photo with this [key] shows now, as far as that takes nothing from the server. */
     suspend fun draw(key: Long)
 }
@@ -96,6 +108,19 @@ private class LibraryEdits(
         library.pasteColour(keys)?.let { done ->
             (done.undo?.count ?: 0) to suspend { done.undo?.let { library.undo(it) } }
         }
+
+    override suspend fun trim(
+        key: Long,
+        part: VideoTrim?,
+    ): (suspend () -> Unit)? {
+        val shown =
+            part ?: library
+                .asset(key)
+                .first()
+                ?.wholeMs
+                ?.let(VideoTrim::whole) ?: return null
+        return library.trim(key, shown)?.let { undo -> suspend { library.undo(undo) } }
+    }
 
     override suspend fun draw(key: Long) {
         try {
@@ -173,6 +198,24 @@ internal class PhotoEdits(
         }
     }
 
+    /** Shows only the [part] of the video with this [key], for null all of it. */
+    fun trim(
+        key: Long,
+        part: VideoTrim?,
+    ) {
+        if (isSaving) return
+        isSaving = true
+        work.launch {
+            try {
+                val what = if (part == null) Edited.UNTRIMMED else Edited.TRIMMED
+                store.trim(key, part)?.let { tell(EditMade(what, 1, it)) }
+            } finally {
+                isSaving = false
+                saves += 1
+            }
+        }
+    }
+
     private suspend fun change(
         what: Edited,
         change: EditChange,
@@ -206,6 +249,8 @@ private fun EditMade.text(
         Edited.TURNED -> labels.count(R.plurals.edit_turned, count)
         Edited.RESET -> resources.getString(R.string.edit_reset_done)
         Edited.STYLED -> labels.count(R.plurals.look_applied, count)
+        Edited.TRIMMED -> resources.getString(R.string.trim_saved)
+        Edited.UNTRIMMED -> resources.getString(R.string.trim_reset_done)
         Edited.UNCHANGED -> resources.getString(R.string.look_unchanged)
         Edited.COPIED -> resources.getString(R.string.colour_copied)
         Edited.NO_COLOUR -> resources.getString(R.string.colour_copy_none)

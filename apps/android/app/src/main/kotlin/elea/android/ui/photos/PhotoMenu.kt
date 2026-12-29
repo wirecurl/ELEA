@@ -42,6 +42,7 @@ private val Groups =
         ),
         listOf(
             Action.EDIT,
+            Action.TRIM,
             Action.TURN_LEFT,
             Action.TURN_RIGHT,
             Action.LOOK,
@@ -61,13 +62,15 @@ private val ForPhotos =
 
 /**
  * What the menu of one photo has: the [offers] of the bar, the editor as well and, if it [isEdited], the way back. For a
- * video it leaves out what is for photos alone.
+ * video it leaves out what is for photos alone and has the offer to [trim] it, if any.
  */
 internal fun menuOf(
     offers: List<Offer>,
     isVideo: Boolean,
     isEdited: Boolean,
+    trim: Offer? = null,
 ): List<List<Offer>> {
+    val back = Offer(Action.RESET_EDIT).takeIf { isEdited }
     val turn = offers.firstOrNull { it.action == Action.TURN_LEFT }
     val all =
         when {
@@ -76,12 +79,11 @@ internal fun menuOf(
             }
 
             isVideo -> {
-                offers.filter { it.action !in ForPhotos }
+                offers.filter { it.action !in ForPhotos } + listOfNotNull(trim, back)
             }
 
             else -> {
-                offers + Offer(Action.EDIT, turn.obstacle) +
-                    listOfNotNull(Offer(Action.RESET_EDIT).takeIf { isEdited })
+                offers + Offer(Action.EDIT, turn.obstacle) + listOfNotNull(back)
             }
         }
     return Groups

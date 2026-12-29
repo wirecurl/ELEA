@@ -6,9 +6,12 @@ import android.icu.text.Collator
 import android.icu.text.DateIntervalFormat
 import android.icu.text.DecimalFormatSymbols
 import android.icu.text.ListFormatter
+import android.icu.text.MeasureFormat
 import android.icu.text.NumberFormat
 import android.icu.text.RuleBasedCollator
 import android.icu.util.DateInterval
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import android.icu.util.TimeZone
 import android.text.format.DateFormat
 import android.text.format.Formatter
@@ -193,6 +196,15 @@ internal class Labels(
     /** A day in a few characters, such as "31 May 2024". */
     fun shortDay(day: LocalDate): String = shortDays.format(day)
 
+    /** A place in a video to a tenth of a second. */
+    fun exactTime(milliseconds: Long): String = formatTenths(milliseconds, signs.decimalSeparator)
+
+    /** Seconds in short, with their unit. */
+    fun seconds(milliseconds: Long): String =
+        MeasureFormat
+            .getInstance(locale, MeasureFormat.FormatWidth.SHORT, tenths)
+            .format(Measure(milliseconds / 1000.0, MeasureUnit.SECOND))
+
     fun number(value: Int): String = numbers.format(value)
 
     /** An angle to a tenth, as the ruler of the editor has it. */
@@ -364,6 +376,15 @@ internal fun rememberLabels(): Labels {
     val context = LocalContext.current
     val resources = LocalResources.current
     return remember(context, resources, resources.configuration.locales) { Labels(context, resources) }
+}
+
+/** A duration such as "0:05.3", "12:34.0" or "1:02:03.4", with this [decimal] point. */
+internal fun formatTenths(
+    milliseconds: Long,
+    decimal: Char,
+): String {
+    val tenths = (milliseconds + 50) / 100
+    return "${formatDuration(tenths / 10 * 1000)}$decimal${tenths % 10}"
 }
 
 /** A duration such as "0:05", "12:34" or "1:02:03". */

@@ -57,6 +57,7 @@ import elea.android.ui.photos.text.placedOn
 import elea.android.ui.photos.text.rememberPhotoText
 import elea.android.ui.photos.text.rememberTextActions
 import elea.android.ui.photos.text.wordAt
+import elea.android.ui.photos.trim.TrimEditor
 import elea.store.Asset
 import elea.store.Change
 import elea.store.Library
@@ -152,6 +153,8 @@ internal fun Viewer(
             else -> null
         }
     if (live == null && playback != null) LaunchedEffect(playback, playback.phase) { playback.lookForOriginal() }
+    // Under the editor it would go on with its sound.
+    if (state.editing) LaunchedEffect(playback) { playback?.pause() }
     val haptics = LocalHapticFeedback.current
     val tile = { grid.tileOnScreen(index) }
     val thumbnail = { photo: Shown ->
@@ -278,7 +281,11 @@ internal fun Viewer(
         said?.let { CodeDialog(it, textActions) { said = null } }
         state.framing?.let { if (asset != null) Framer(state, it, asset, library, edits, labels) }
         AnimatedVisibility(state.editing && asset != null, enter = fadeIn(), exit = fadeOut()) {
-            if (asset != null) PhotoEditor(asset, library, photoEdits, labels, onClose = state::endEditing)
+            when {
+                asset == null -> Unit
+                asset.isVideo -> TrimEditor(asset, library, photoEdits, labels, onClose = state::endEditing)
+                else -> PhotoEditor(asset, library, photoEdits, labels, onClose = state::endEditing)
+            }
         }
     }
 }

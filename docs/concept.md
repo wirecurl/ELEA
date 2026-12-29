@@ -665,7 +665,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **Two files** come of it, named by an id that is new with every trim. The *part to play* is cut exactly by encoding
   it anew as a light version, from the light one where that is there, a few seconds of work for a clip of ten seconds.
   The *part to download* copies the recording as it is, in its full quality, from the next key frame on, so it may
-  begin up to one later than chosen; `downloadDelayMs` says by how much, and the web app when that shows. It is made
+  begin up to one later than chosen; `downloadDelayMs` says by how much, and the apps when that shows. It is made
   when somebody first asks, answered with `not_ready` until then, and kept for a week. Where no key frame lies in the
   part, where more than a fifth of it would be missing, or where the recording cannot be copied, the part to play is
   the download too.
@@ -685,6 +685,11 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - Live Photos and motion photos are photos: a trim is refused with `not_a_video`.
 - **The web app** trims from the viewer and the context menu (E): two handles over pictures of the video, the arrow
   keys for tenths of a second, I and O for a start and an end where it plays, and the history of all trims.
+- **The Android app** trims what is backed up, from the viewer and the menus: the same handles, buttons for a start and
+  an end where it plays, and the history. A trim made offline shows at once and is sent later. Without a connection a
+  video whose file is on the phone plays from the start to the end chosen; one that is only on the server does not
+  play. Sharing and saving give the part, wait while it is made and can be cancelled. Offline, or when it cannot be
+  made, the app says so and never gives the whole video instead.
 
 ### Perspective
 

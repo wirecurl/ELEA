@@ -3,6 +3,7 @@ package elea.android.ui.photos
 import elea.android.R
 import elea.store.TimelineView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class PhotoMenuTest {
@@ -22,7 +23,8 @@ class PhotoMenuTest {
         picked: Picked = photo,
         view: TimelineView = TimelineView.LIBRARY,
         isEdited: Boolean = false,
-    ) = menuOf(actionsFor(view, picked, isMember = true), isVideo = picked.videos > 0, isEdited)
+        trims: Boolean = false,
+    ) = menuOf(actionsFor(view, picked, isMember = true), picked.videos > 0, isEdited, trimOf(picked, trims))
 
     private fun List<List<Offer>>.actions() = map { group -> group.map { it.action } }
 
@@ -69,6 +71,17 @@ class PhotoMenuTest {
     fun `a video has nothing that is for photos alone`() {
         val actions = menu(photo.copy(videos = 1)).actions()
         assertEquals(listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION), actions[2])
+    }
+
+    @Test
+    fun `a video can be trimmed where the server does, and shown whole again`() {
+        val video = photo.copy(videos = 1)
+        assertEquals(listOf(Action.TRIM), menu(video, trims = true).actions()[2])
+        assertEquals(listOf(Action.TRIM, Action.RESET_EDIT), menu(video, trims = true, isEdited = true).actions()[2])
+        val onPhone = menu(video.copy(onlyOnPhone = 1), trims = true).flatten()
+        assertEquals(R.string.trim_not_backed_up, onPhone.single { it.action == Action.TRIM }.obstacle)
+        assertFalse(Action.TRIM in menu(photo, trims = true).actions().flatten())
+        assertFalse(Action.TRIM in menu(video, TimelineView.TRASH, trims = true).actions().flatten())
     }
 
     @Test

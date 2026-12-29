@@ -1,5 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="action_trim">Kürzen</string>
+    <string name="trim_title">Video kürzen</string>
+    <string name="trim_place">Stelle im Video</string>
+    <string name="trim_start">Anfang</string>
+    <string name="trim_end">Ende</string>
+    <string name="trim_earlier">Eine Sekunde früher</string>
+    <string name="trim_later">Eine Sekunde später</string>
+    <string name="trim_start_here">Hier anfangen</string>
+    <string name="trim_end_here">Hier aufhören</string>
+    <string name="trim_length">%1$s von %2$s</string>
+    <string name="trim_delay">Geteilt beginnt das Video %1$s später als gewählt.</string>
+    <string name="trim_no_length">Dein Server weiß nicht, wie lang dieses Video ist, darum lässt es sich nicht kürzen.</string>
+    <string name="trim_discard_text">Das Video bleibt, wie es vor dem Kürzen war.</string>
+    <string name="trim_not_backed_up">Nur was gesichert ist, lässt sich kürzen.</string>
+    <string name="trim_saved">Video gekürzt. Das Original bleibt, wie es ist.</string>
+    <string name="trim_reset_done">Das ganze Video ist wieder zu sehen.</string>
+    <string name="history_trimmed">Gekürzt auf %1$s – %2$s</string>
+    <string name="viewer_trim_failed">Gekürztes Video fehlgeschlagen</string>
+    <string name="info_trim">Kürzung</string>
+    <string name="info_trim_part">%1$s – %2$s von %3$s</string>
+    <string name="info_trim_ready">Das Original bleibt, wie es ist.</string>
+    <string name="info_trim_pending">Der Server erstellt das kürzere Video noch. Bis es fertig ist, können es andere, mit denen du es teilst, nicht abspielen.</string>
+    <string name="info_trim_failed">Der Server konnte das kürzere Video nicht erstellen, darum können es andere, mit denen du es teilst, nicht abspielen. Speichere die Kürzung erneut, um es noch einmal zu versuchen.</string>
+    <string name="refused_trim">Nicht gekürzt: Vom Video muss mindestens eine Sekunde übrig bleiben.</string>
+    <string name="refused_trim_photo">Nicht gekürzt: Nur Videos lassen sich kürzen, keine Fotos.</string>
+    <string name="refused_trim_undo">Diese Kürzung lässt sich nicht mehr rückgängig machen.</string>
     <string name="share_waiting">Das gekürzte Video wird erstellt</string>
     <string name="share_waiting_text">Dein Server erstellt es noch. Es wird geteilt, sobald es da ist.</string>
     <string name="share_failed_part_offline">Das gekürzte Video liegt auf deinem Server, und der ist gerade nicht erreichbar.</string>

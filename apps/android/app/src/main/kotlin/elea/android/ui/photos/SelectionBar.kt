@@ -152,6 +152,7 @@ internal enum class Action(
         R.string.content_not_illustration,
         denies = PhotoContent.ILLUSTRATION,
     ),
+    TRIM(R.drawable.lucide_scissors, R.string.action_trim),
     TURN_LEFT(R.drawable.lucide_rotate_ccw_square, R.string.action_turn_left, onlyInMenu = true),
     TURN_RIGHT(R.drawable.lucide_rotate_cw_square, R.string.action_turn_right, onlyInMenu = true),
     LOOK(R.drawable.lucide_swatch_book, R.string.action_look, onlyInMenu = true),
@@ -201,10 +202,11 @@ internal data class Offer(
  * What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library, and
  * [ofPerson] or [ofContent] when all of them are there for showing one or that. The server does not know what is only on
  * the phone, so with any of that among them there is only what works without it. When the photo is open [alone], its
- * information has what corrects it, and one that [isEdited] can go back to its original. Of an album photos can be
- * [takenOut] unless it fills itself, and [cover] is what a single one can do for its cover. Light and colour can be
- * pasted once they were copied, which [hasColour] tells, and what a photo was recognised as can be corrected where the
- * server [recognises] anything. Stars and keywords are for a server that [hasLabels].
+ * information has what corrects it, one that [isEdited] can go back to its original, and a video can be trimmed where
+ * the server [trims] any. Of an album photos can be [takenOut] unless it fills itself, and [cover] is what a single one
+ * can do for its cover. Light and colour can be pasted once they were copied, which [hasColour] tells, and what a photo
+ * was recognised as can be corrected where the server [recognises] anything. Stars and keywords are for a server that
+ * [hasLabels].
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -220,6 +222,7 @@ internal fun actionsFor(
     hasColour: Boolean = false,
     recognises: Boolean = false,
     hasLabels: Boolean = false,
+    trims: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     val removal =
@@ -236,11 +239,13 @@ internal fun actionsFor(
     }
     // Videos among photos are left as they are.
     val onlyVideos = picked.videos == picked.count
+    val trim = trimOf(picked, trims)?.takeIf { alone }
     if (picked.onlyOnPhone > 0) {
         return listOfNotNull(
             Offer(Action.SEND),
             Offer(Action.DELETE_FROM_PHONE).takeIf { deletesFromPhone && picked.onlyOnPhone == picked.count },
             Offer(Action.EDIT, R.string.edit_not_backed_up).takeIf { alone && !onlyVideos },
+            trim,
             Offer(Action.SLIDESHOW),
             Offer(Action.TURN_LEFT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.TURN_RIGHT, R.string.edit_not_backed_up).takeIf { !alone },
@@ -261,6 +266,7 @@ internal fun actionsFor(
         Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
         Offer(Action.SEND),
         Offer(Action.EDIT).takeIf { alone && !onlyVideos },
+        trim,
         Offer(Action.ADD_TO_ALBUM),
         ofCover,
         removal,
@@ -285,6 +291,14 @@ internal fun actionsFor(
             .takeIf { isMember && picked.anyShared },
     )
 }
+
+/** The offer to trim a single video, where the server [trims] any. */
+internal fun trimOf(
+    picked: Picked,
+    trims: Boolean,
+): Offer? =
+    Offer(Action.TRIM, R.string.trim_not_backed_up.takeIf { picked.onlyOnPhone > 0 })
+        .takeIf { trims && picked.count == 1 && picked.videos == 1 }
 
 /** What keeps light and colour from being copied, for which there has to be exactly one photo. */
 private val Picked.keepsFromCopying: Int?

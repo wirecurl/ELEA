@@ -161,6 +161,7 @@ private fun AssetInfo(
     asset.labels?.let { PhotoLabelsEntry(asset.key, it, library, labels, canChange = corrections != null) }
     asset.contents?.let { Contents(asset.key, it, labels, corrections) }
     EditEntry(asset, onResetEdit)
+    TrimEntry(asset, labels, onResetEdit)
     LibraryEntry(asset)
     Entry(R.string.info_files) { asset.resources.forEach { File(it, labels) } }
 }
@@ -419,6 +420,40 @@ private fun EditEntry(
                         else -> R.string.info_edit_ready
                     },
                 ),
+            )
+        }
+        if (onReset != null) {
+            TextButton(onReset, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text(stringResource(R.string.action_reset_edit))
+            }
+        }
+    }
+}
+
+/** Which part of the video shows, and what is with that on the server. */
+@Composable
+private fun TrimEntry(
+    asset: Asset,
+    labels: Labels,
+    onReset: (() -> Unit)?,
+) {
+    val trim = asset.trim ?: return
+    val (start, end) = labels.exactTime(trim.part.startMs) to labels.exactTime(trim.part.endMs)
+    Column {
+        Entry(R.string.info_trim) {
+            Text(
+                stringResource(R.string.info_trim_part, start, end, labels.exactTime(asset.wholeMs ?: trim.part.endMs)),
+            )
+            Text(
+                stringResource(
+                    when (trim.state) {
+                        EditState.PENDING -> R.string.info_trim_pending
+                        EditState.READY -> R.string.info_trim_ready
+                        EditState.FAILED -> R.string.info_trim_failed
+                    },
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
         if (onReset != null) {

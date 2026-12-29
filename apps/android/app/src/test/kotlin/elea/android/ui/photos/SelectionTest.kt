@@ -597,6 +597,25 @@ class SelectionTest {
     }
 
     @Test
+    fun `an open video is trimmed where the server does that, once it is backed up`() {
+        fun offered(
+            picked: Picked,
+            trims: Boolean = true,
+            alone: Boolean = true,
+        ) = actionsFor(TimelineView.LIBRARY, picked, isMember = false, alone = alone, trims = trims)
+            .filter { it.action == Action.TRIM }
+        val video = picked(1, videos = 1)
+        assertEquals(listOf(Offer(Action.TRIM)), offered(video))
+        assertEquals(emptyList<Offer>(), offered(video, trims = false))
+        assertEquals("the bar of picked ones has no editor", emptyList<Offer>(), offered(video, alone = false))
+        assertEquals(emptyList<Offer>(), offered(picked(1)))
+        assertEquals(
+            listOf(Offer(Action.TRIM, R.string.trim_not_backed_up)),
+            offered(picked(1, videos = 1, onlyOnPhone = 1)),
+        )
+    }
+
+    @Test
     fun `what cannot be done is in the menu, where it says why`() {
         val offers = listOf(Offer(Action.SEND), Offer(Action.EDIT, R.string.edit_not_backed_up))
         assertEquals(Arranged(offers.take(1), offers.drop(1)), arranged(offers, 5))
