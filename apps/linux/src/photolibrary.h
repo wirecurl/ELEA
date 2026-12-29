@@ -1,6 +1,7 @@
 #pragma once
 
 #include "elea-bridge/src/lib.rs.h"
+#include "videoextent.h"
 
 #include <QImage>
 #include <QMatrix4x4>
@@ -68,6 +69,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool drawsMaskColours READ drawsMaskColours NOTIFY accountChanged)
     // The same of spots.
     Q_PROPERTY(bool drawsSpots READ drawsSpots NOTIFY accountChanged)
+    // Whether the server shows only a part of a video that is trimmed.
+    Q_PROPERTY(bool trimsVideos READ trimsVideos NOTIFY accountChanged)
     // The server searches by stars and keywords, and takes no stars and all of several keywords as criteria.
     Q_PROPERTY(bool filtersLabels READ filtersLabels NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
@@ -259,6 +262,11 @@ public:
     QThreadPool &longWorker();
     // The same for photos in full size, which are looked at meanwhile.
     QThreadPool &pictureWorker();
+    // Saves an asset into a folder on a worker of its own, as it may have to wait for the server; done follows on the
+    // main thread. What it returns tells how far it is and ends it.
+    using ExportControl = std::shared_ptr<const rust::Box<elea::bridge::ExportControl>>;
+    ExportControl exportOriginal(qint64 key, const QString &folder,
+                                 std::function<void(const elea::bridge::ExportResult &)> done);
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits, or of what photos were recognised as; {count, undo} as turn() returns it.
@@ -290,6 +298,7 @@ public:
     bool drawsMasks() const;
     bool drawsMaskColours() const;
     bool drawsSpots() const;
+    bool trimsVideos() const;
     bool filtersLabels() const;
     QString avatarColor() const;
     QString picture() const;
@@ -347,8 +356,10 @@ public:
     // The same for the picture of a face, or of a person on Immich; empty for none.
     Q_INVOKABLE QString faceSource(const QString &id) const;
     // Where a media player streams the video of an asset from, an address for this player alone; empty when it cannot.
-    // It gives the light version if there is one, or the original.
-    Q_INVOKABLE QUrl videoUrl(qint64 key, bool original = false) const;
+    // It gives the light version if there is one, or the original, and of that what extent says.
+    Q_INVOKABLE QUrl videoUrl(qint64 key, bool original, const VideoExtent &extent) const;
+    // What to play of a video, which follows its trims.
+    Q_INVOKABLE VideoExtent videoExtent(qint64 key) const;
     // Emits originalFound() if a player got the light version of an original it can play as well from this address.
     Q_INVOKABLE void lookForOriginal(const QUrl &video);
     // Empty unless the asset is a Live Photo.
@@ -424,6 +435,11 @@ public:
     // Gives photos the light and colour copied last in place of their own; returns the same as turn().
     Q_INVOKABLE QVariant pasteColour(const QList<qint64> &keys);
     Q_INVOKABLE void undoEdits(const QString &undo);
+    // Shows only a part of a video, in milliseconds of the whole, or all of it again; return the same, for undoTrim().
+    QVariant trim(qint64 key, qint64 start, qint64 end);
+    Q_INVOKABLE QVariant untrim(qint64 key);
+    Q_INVOKABLE bool isTrimmed(qint64 key) const;
+    Q_INVOKABLE void undoTrim(const QString &undo);
     // What a photo was recognised as, a list of Content; undefined where that is not known, as of a video.
     Q_INVOKABLE QVariant contents(qint64 key) const;
     static QVariant contentsOf(const elea::bridge::PhotoContents &contents);
@@ -554,9 +570,13 @@ private:
     QThreadPool m_pool;
     QThreadPool m_longWorker;
     QThreadPool m_pictureWorker;
+    QThreadPool m_exporters;
+    std::vector<std::weak_ptr<const rust::Box<elea::bridge::ExportControl>>> m_exports;
     // Apart from the calls to the server, which may take long to fail.
     QThreadPool m_readers;
 };
 
+// How much later than chosen the file of a trimmed video begins; 0 when that does not show.
+qint64 noticedDelay(const elea::bridge::Trimming &trimming);
 // The problem the user is told about for an error from the library.
 PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind);

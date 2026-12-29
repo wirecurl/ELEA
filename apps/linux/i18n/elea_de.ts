@@ -5910,6 +5910,10 @@
         <translation>Original exportieren</translation>
     </message>
     <message>
+        <source>Export Video</source>
+        <translation>Video exportieren</translation>
+    </message>
+    <message>
         <source>Export</source>
         <translation>Exportieren</translation>
     </message>
@@ -6295,8 +6299,28 @@
         <translation>Ausblenden …</translation>
     </message>
     <message>
+        <source>Export Video…</source>
+        <translation>Video exportieren …</translation>
+    </message>
+    <message>
         <source>Lock</source>
         <translation>Sperren</translation>
+    </message>
+    <message>
+        <source>The server is still making the trimmed video…</source>
+        <translation>Der Server erstellt das gekürzte Video noch …</translation>
+    </message>
+    <message>
+        <source>Exporting the video…</source>
+        <translation>Video wird exportiert …</translation>
+    </message>
+    <message>
+        <source>The video could not be exported. %1</source>
+        <translation>Das Video konnte nicht exportiert werden. %1</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
     </message>
     <message>
         <source>Not this person</source>

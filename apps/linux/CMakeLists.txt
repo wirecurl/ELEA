@@ -90,6 +90,7 @@ qt_add_qml_module(eleaui
         src/photolibrary.cpp src/photolibrary.h
         src/photopreview.cpp src/photopreview.h
         src/photoquery.cpp src/photoquery.h
+        src/videoextent.cpp src/videoextent.h
         src/vignettelayer.cpp src/vignettelayer.h
         src/phototext.cpp src/phototext.h
         src/picturelayer.cpp src/picturelayer.h
@@ -210,6 +211,7 @@ qt_add_qml_module(eleaui
         qml/CriteriaMatches.qml
         qml/PersonMenu.qml
         qml/ReviewPage.qml
+        qml/PartPlayer.qml
         qml/VideoControls.qml
         qml/Scrubber.qml
         qml/Frost.qml

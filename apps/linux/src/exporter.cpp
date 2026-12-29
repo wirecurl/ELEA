@@ -1,13 +1,14 @@
 #include "exporter.h"
 
 #include <QFileInfo>
-#include <QThreadPool>
 
-#include <memory>
+#include <chrono>
 
 Exporter::Exporter(QObject *parent)
     : QObject(parent)
 {
+    m_look.setInterval(std::chrono::milliseconds(200));
+    connect(&m_look, &QTimer::timeout, this, [this] { setWaiting(m_control && (*m_control)->waits()); });
 }
 
 PhotoLibrary *Exporter::library() const
@@ -33,6 +34,11 @@ PhotoLibrary::Problem Exporter::problem() const
     return m_problem;
 }
 
+bool Exporter::isWaiting() const
+{
+    return m_waiting;
+}
+
 QString Exporter::fileName() const
 {
     return QFileInfo(m_path).fileName();
@@ -51,21 +57,20 @@ void Exporter::exportOriginal(qint64 key, const QUrl &folder)
         return;
     }
     setStatus(Status::Exporting, PhotoLibrary::Problem::None, {});
-    const elea::bridge::Library *bridge = &m_library->bridge();
-    PhotoLibrary *library = m_library;
-    QPointer<Exporter> self(this);
-    const quint64 generation = m_generation;
-    const std::string directory = folder.toLocalFile().toStdString();
-    library->workers().start([bridge, library, self, generation, key, directory] {
-        auto result = std::make_shared<elea::bridge::ExportResult>(bridge->export_original(key, directory));
+    m_look.start();
+    m_control = m_library->exportOriginal(
+        key, folder.toLocalFile(),
         // The library outlives its workers; this object may not.
-        QMetaObject::invokeMethod(
-            library, [self, result, generation] {
-                if (self && self->m_generation == generation)
-                    self->setResult(*result);
-            },
-            Qt::QueuedConnection);
-    });
+        [self = QPointer<Exporter>(this), generation = m_generation](const elea::bridge::ExportResult &result) {
+            if (self && self->m_generation == generation)
+                self->setResult(result);
+        });
+}
+
+void Exporter::cancel()
+{
+    if (m_control)
+        (*m_control)->stop();
 }
 
 void Exporter::setResult(const elea::bridge::ExportResult &result)
@@ -73,8 +78,18 @@ void Exporter::setResult(const elea::bridge::ExportResult &result)
     const PhotoLibrary::Problem problem = toProblem(result.error);
     if (problem == PhotoLibrary::Problem::None)
         setStatus(Status::Done, problem, toQString(result.path));
+    else if (problem == PhotoLibrary::Problem::Cancelled)
+        setStatus(Status::None, PhotoLibrary::Problem::None, {});
     else
         setStatus(Status::Failed, problem, {});
+}
+
+void Exporter::setWaiting(bool waiting)
+{
+    if (m_waiting == waiting)
+        return;
+    m_waiting = waiting;
+    emit waitingChanged();
 }
 
 void Exporter::setStatus(Status status, PhotoLibrary::Problem problem, const QString &path)
@@ -82,5 +97,10 @@ void Exporter::setStatus(Status status, PhotoLibrary::Problem problem, const QSt
     m_status = status;
     m_problem = problem;
     m_path = path;
+    if (status != Status::Exporting) {
+        m_look.stop();
+        m_control.reset();
+        setWaiting(false);
+    }
     emit statusChanged();
 }

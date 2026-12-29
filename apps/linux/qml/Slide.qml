@@ -97,20 +97,24 @@ Item {
 
         function restart() {
             over = false
-            player.position = 0
+            player.seek(0)
         }
 
-        onRunsChanged: runs ? player.play() : player.pause()
-        Component.onCompleted: runs ? player.play() : player.pause()
+        onRunsChanged: runs ? player.start() : player.halt()
+        Component.onCompleted: {
+            // As it is by now; a trim meanwhile does not break in on it.
+            if (root.video)
+                player.extent = Library.videoExtent(root.photo)
+            player.source = root.video ? Library.videoUrl(root.photo, false, player.extent) : Library.liveVideoUrl(root.photo)
+            if (runs)
+                player.start()
+        }
 
-        MediaPlayer {
+        PartPlayer {
             id: player
-            source: root.video ? Library.videoUrl(root.photo) : Library.liveVideoUrl(root.photo)
             videoOutput: frames
             audioOutput: AudioOutput { muted: root.muted || !root.video }
-            onMediaStatusChanged: {
-                if (mediaStatus !== MediaPlayer.EndOfMedia)
-                    return
+            onEnded: {
                 self.over = true
                 if (root.video && root.isShown)
                     root.ended()
@@ -122,7 +126,7 @@ Item {
             anchors.fill: parent
             fillMode: VideoOutput.PreserveAspectFit
             // The still stays until the first frame is there. A Live Photo goes back to it, a video stays at its end.
-            opacity: player.hasVideo && player.position > 0 && (root.video || !self.over) ? 1 : 0
+            opacity: player.hasVideo && player.place > 0 && (root.video || !self.over) ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: root.calm ? 0 : Theme.fast } }
         }
     }

@@ -21,6 +21,7 @@ mod labels;
 mod masks;
 mod spots;
 mod text;
+mod trims;
 
 #[cxx::bridge(namespace = "elea::bridge")]
 mod ffi {
@@ -88,6 +89,7 @@ mod ffi {
         /// Whether it draws the colour ranges of masks.
         draws_mask_colours: bool,
         draws_spots: bool,
+        trims_videos: bool,
         /// It searches by stars and keywords, and takes no stars and all of several keywords as criteria.
         filters_labels: bool,
         /// The server signed the install out; the library stays until the user signs in again.
@@ -711,6 +713,66 @@ mod ffi {
         message: String,
         count: u32,
         undo: String,
+    }
+
+    /// What a player gets of a video, and what of that it is to show, in milliseconds of the whole.
+    struct VideoExtent {
+        start_ms: u64,
+        /// 0 when everything the server gives is to be shown.
+        end_ms: u64,
+        /// Names the video of the part alone, which begins at `start_ms`; empty while the player has to keep to the
+        /// part itself.
+        made: String,
+        /// All of the video is asked for, although the server may know a part.
+        is_whole: bool,
+    }
+
+    /// Whether a video shows only a part of itself, and how far the server is with the video of that part, which is all
+    /// that others get.
+    enum TrimState {
+        None,
+        Pending,
+        Ready,
+        Failed,
+    }
+
+    /// In milliseconds of the whole; the part is meaningful unless `state` is `None`.
+    struct Trimming {
+        /// 0 while the server has not said.
+        whole_ms: u64,
+        state: TrimState,
+        start_ms: u64,
+        end_ms: u64,
+        /// How much later than chosen the file of the part begins.
+        delay_ms: u64,
+    }
+
+    enum TrimStep {
+        Trimmed,
+        Reset,
+        Undone,
+        /// From a duplicate that was merged into the video.
+        TakenOver,
+    }
+
+    struct TrimVersion {
+        id: i64,
+        step: TrimStep,
+        /// Empty when they have left.
+        author: String,
+        /// Seconds since 1970.
+        created_at: i64,
+        start_ms: u64,
+        /// 0 for all of the video.
+        end_ms: u64,
+        is_undone: bool,
+    }
+
+    /// The oldest first.
+    struct TrimHistory {
+        error: ErrorKind,
+        message: String,
+        versions: Vec<TrimVersion>,
     }
 
     /// Which of some assets a style can be laid on, and how many it cannot: videos, photos with an edit only a later
@@ -1824,6 +1886,12 @@ mod ffi {
         type Grain;
         /// The picture a photo is edited on, without its edit.
         type Darkroom;
+        /// As `elea_library::ExportControl`.
+        type ExportControl;
+        fn new_export_control() -> Box<ExportControl>;
+        fn stop(self: &ExportControl);
+        fn stop_waiting(self: &ExportControl);
+        fn waits(self: &ExportControl) -> bool;
         /// Light and colour, ready for any photo to be drawn with.
         type Development;
         /// A part of a photo in full size with its spots, to be looked at closely.
@@ -1991,6 +2059,15 @@ mod ffi {
         fn paste_colour_into(self: &Library, keys: &[i64]) -> PhotosEdited;
         fn undo_edits(self: &Library, undo: &str) -> Outcome;
         fn edit_summary(self: &Library, key: i64) -> Result<EditSummary>;
+        // So are the parts that videos show.
+        /// Shows only this part of a video, in milliseconds of the whole.
+        fn trim(self: &Library, key: i64, start_ms: u64, end_ms: u64) -> PhotosEdited;
+        fn untrim(self: &Library, key: i64) -> PhotosEdited;
+        fn undo_trim(self: &Library, undo: &str) -> Outcome;
+        fn trimming(self: &Library, key: i64) -> Result<Trimming>;
+        /// Blocks on the network.
+        fn trim_history(self: &Library, key: i64) -> TrimHistory;
+        fn video_extent(self: &Library, key: i64) -> Result<VideoExtent>;
         fn contents(self: &Library, key: i64) -> Result<PhotoContents>;
         // What is said of photos is queued as the changes below.
         /// Says of those of the photos that show `content` that they do not.
@@ -2374,7 +2451,7 @@ mod ffi {
         /// The same for its QR codes.
         fn codes(self: &Library, key: i64, original: bool) -> Result<Vec<PhotoCode>>;
         /// A local address a media player can stream the video from, as `elea_library::Library::video_url`.
-        fn video_url(self: &Library, key: i64, original: bool) -> Result<String>;
+        fn video_url(self: &Library, key: i64, original: bool, extent: &VideoExtent) -> Result<String>;
         /// Whether a player got the light version of an original it decodes as well from this address. Blocks on the
         /// network.
         fn stands_in_for_original(self: &Library, url: &str) -> bool;
@@ -2382,8 +2459,9 @@ mod ffi {
         fn live_video_url(self: &Library, key: i64) -> Result<String>;
         /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`; as `elea_library::Library::map_tiles_url`.
         fn map_tiles_url(self: &Library, language: &str, is_double: bool) -> Result<String>;
-        /// Blocks on the network and the disk.
-        fn export_original(self: &Library, key: i64, directory: &str) -> ExportResult;
+        /// Blocks on the network and the disk, and while the server makes the part of a video that is to be saved.
+        /// When `control` ends it, it fails with `Cancelled`.
+        fn export_original(self: &Library, key: i64, directory: &str, control: &ExportControl) -> ExportResult;
         fn queue(self: &Library) -> Result<Queue>;
         /// Empty on Immich and until the first refresh reached an Elea server.
         fn notices(self: &Library) -> Result<Notices>;
@@ -2523,6 +2601,26 @@ pub struct Finish(elea_library::Finish);
 pub struct Grain {
     pattern: Option<elea_library::GrainPattern>,
     size: (u32, u32),
+}
+
+pub struct ExportControl(elea_library::ExportControl);
+
+fn new_export_control() -> Box<ExportControl> {
+    Box::new(ExportControl(elea_library::ExportControl::default()))
+}
+
+impl ExportControl {
+    fn stop(&self) {
+        self.0.stop();
+    }
+
+    fn stop_waiting(&self) {
+        self.0.stop_waiting();
+    }
+
+    fn waits(&self) -> bool {
+        self.0.waits()
+    }
 }
 
 pub struct Darkroom(elea_library::Darkroom);
@@ -3698,8 +3796,32 @@ impl Library {
         }
     }
 
-    fn video_url(&self, key: i64, original: bool) -> elea_library::Result<String> {
-        self.0.video_url(key, original, elea_library::VideoExtent::default())
+    fn trim(&self, key: i64, start_ms: u64, end_ms: u64) -> ffi::PhotosEdited {
+        photos_edited(self.0.trim(key, elea_library::VideoTrim { start_ms, end_ms }))
+    }
+
+    fn untrim(&self, key: i64) -> ffi::PhotosEdited {
+        photos_edited(self.0.untrim(key))
+    }
+
+    fn undo_trim(&self, undo: &str) -> ffi::Outcome {
+        outcome(self.0.undo_trim(undo))
+    }
+
+    fn trimming(&self, key: i64) -> elea_library::Result<ffi::Trimming> {
+        self.0.trimming(key).map(|trimming| trims::trimming(&trimming))
+    }
+
+    fn trim_history(&self, key: i64) -> ffi::TrimHistory {
+        trims::history(self.0.trim_history(key))
+    }
+
+    fn video_extent(&self, key: i64) -> elea_library::Result<ffi::VideoExtent> {
+        self.0.video_extent(key).map(trims::extent)
+    }
+
+    fn video_url(&self, key: i64, original: bool, extent: &ffi::VideoExtent) -> elea_library::Result<String> {
+        self.0.video_url(key, original, trims::asked(extent))
     }
 
     fn stands_in_for_original(&self, url: &str) -> bool {
@@ -3715,8 +3837,8 @@ impl Library {
         self.0.map_tiles_url(language, is_double)
     }
 
-    fn export_original(&self, key: i64, directory: &str) -> ffi::ExportResult {
-        match self.0.export_original(key, &PathBuf::from(directory), &elea_library::ExportControl::default()) {
+    fn export_original(&self, key: i64, directory: &str, control: &ExportControl) -> ffi::ExportResult {
+        match self.0.export_original(key, &PathBuf::from(directory), &control.0) {
             Ok(path) => ffi::ExportResult {
                 error: ffi::ErrorKind::None,
                 message: String::new(),
@@ -4747,6 +4869,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_masks: account.draws_masks(),
             draws_mask_colours: account.draws_mask_colours(),
             draws_spots: account.draws_spots(),
+            trims_videos: account.trims_videos(),
             filters_labels: account.filters_labels(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
@@ -4777,6 +4900,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_masks: false,
             draws_mask_colours: false,
             draws_spots: false,
+            trims_videos: false,
             filters_labels: false,
             expired: false,
         },

@@ -173,6 +173,11 @@ The store holds assets with their metadata, albums and their assets, people, mem
 - Every start of a video has a local address of its own, and its first answer settles which file that address stands
   for. Later ranges name the tag of that file, so a player never gets bytes of two files when a light version appears
   or is replaced while it reads.
+- Of a [trimmed](concept.md#trimming-videos) video the player gets the part once the server has made it, and until then
+  the whole, which the app starts and ends where chosen. The address says which of the two it is. When another trim
+  arrives, a video that plays goes on at the same picture, or at the start of the part if that picture is gone.
+- An export of a trimmed video waits until the server knows of the trim and has made the part, says so and can be
+  cancelled. When the app quits, only an export that has to wait is dropped; one that is under way is finished.
 - The still stays until the first frame of the video is drawn, and a spinner shows after half a second. While a light
   version plays, the menu of the controls offers the original, which starts at the same place and holds until the
   viewer closes.

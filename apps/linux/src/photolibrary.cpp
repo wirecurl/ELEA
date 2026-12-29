@@ -276,6 +276,12 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
     return PhotoLibrary::Problem::Other;
 }
 
+qint64 noticedDelay(const elea::bridge::Trimming &trimming)
+{
+    constexpr std::uint64_t kNoticed = 100;
+    return trimming.delay_ms >= kNoticed ? qint64(trimming.delay_ms) : 0;
+}
+
 rust::Str toRust(const QByteArray &utf8)
 {
     return {utf8.constData(), size_t(utf8.size())};
@@ -417,6 +423,12 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
 PhotoLibrary::~PhotoLibrary()
 {
     m_bridge->cancel_browser_sign_in();
+    // What the server is still making may take long.
+    for (const auto &running : m_exports) {
+        if (const ExportControl control = running.lock())
+            (*control)->stop_waiting();
+    }
+    m_exporters.waitForDone();
     m_pool.waitForDone();
     m_longWorker.waitForDone();
     m_pictureWorker.waitForDone();
@@ -473,10 +485,20 @@ QString PhotoLibrary::faceSource(const QString &id) const
     return u"image://asset/face/%1/%2"_s.arg(id, QString::number(version));
 }
 
-QUrl PhotoLibrary::videoUrl(qint64 key, bool original) const
+VideoExtent PhotoLibrary::videoExtent(qint64 key) const
 {
     try {
-        return QUrl(toQString(m_bridge->video_url(key, original)));
+        return VideoExtent(m_bridge->video_extent(key));
+    } catch (const rust::Error &) {
+        // The store is unreadable, and so is the video, which says so.
+        return {};
+    }
+}
+
+QUrl PhotoLibrary::videoUrl(qint64 key, bool original, const VideoExtent &extent) const
+{
+    try {
+        return QUrl(toQString(m_bridge->video_url(key, original, extent.toBridge())));
     } catch (const rust::Error &error) {
         qWarning("No video for asset %lld: %s", key, error.what());
         return {};
@@ -528,6 +550,21 @@ QThreadPool &PhotoLibrary::longWorker()
 QThreadPool &PhotoLibrary::pictureWorker()
 {
     return m_pictureWorker;
+}
+
+PhotoLibrary::ExportControl PhotoLibrary::exportOriginal(
+    qint64 key, const QString &folder, std::function<void(const elea::bridge::ExportResult &)> done)
+{
+    const auto control =
+        std::make_shared<const rust::Box<elea::bridge::ExportControl>>(elea::bridge::new_export_control());
+    std::erase_if(m_exports, [](const auto &ended) { return ended.expired(); });
+    m_exports.push_back(control);
+    m_exporters.start([this, key, directory = folder.toStdString(), control, done = std::move(done)] {
+        auto result =
+            std::make_shared<elea::bridge::ExportResult>(m_bridge->export_original(key, directory, **control));
+        QMetaObject::invokeMethod(this, [result, done] { done(*result); }, Qt::QueuedConnection);
+    });
+    return control;
 }
 
 bool PhotoLibrary::signedIn() const
@@ -603,6 +640,11 @@ bool PhotoLibrary::drawsMaskColours() const
 bool PhotoLibrary::drawsSpots() const
 {
     return m_account.draws_spots;
+}
+
+bool PhotoLibrary::trimsVideos() const
+{
+    return m_account.trims_videos;
 }
 
 bool PhotoLibrary::filtersLabels() const
@@ -1203,6 +1245,31 @@ QVariant PhotoLibrary::pasteColour(const QList<qint64> &keys)
 void PhotoLibrary::undoEdits(const QString &undo)
 {
     report(m_bridge->undo_edits(toRust(undo.toUtf8())));
+}
+
+QVariant PhotoLibrary::trim(qint64 key, qint64 start, qint64 end)
+{
+    return reportEdited(m_bridge->trim(key, std::uint64_t(start), std::uint64_t(end)));
+}
+
+QVariant PhotoLibrary::untrim(qint64 key)
+{
+    return reportEdited(m_bridge->untrim(key));
+}
+
+bool PhotoLibrary::isTrimmed(qint64 key) const
+{
+    try {
+        return m_bridge->trimming(key).state != elea::bridge::TrimState::None;
+    } catch (const rust::Error &) {
+        // As one that others show, of which nothing is known here.
+        return false;
+    }
+}
+
+void PhotoLibrary::undoTrim(const QString &undo)
+{
+    report(m_bridge->undo_trim(toRust(undo.toUtf8())));
 }
 
 QVariant PhotoLibrary::contents(qint64 key) const

@@ -46,6 +46,9 @@ Item {
     property list<string> fromOriginal: []
     readonly property bool offersOriginal: video && withOriginal.includes(key)
     readonly property bool playsOriginal: video && fromOriginal.includes(key)
+    // What there is to play of a video, and whose: the key follows, so that the two always belong together.
+    property videoExtent extent
+    property string played: ""
     // The motion of a Live Photo is fetched only once it is asked for.
     property bool motionWanted: false
     // Somebody else shows it through the album, so it is in no library of the user.
@@ -54,7 +57,7 @@ Item {
     // Shown instead when the photo leaves, such as to the trash: the next or the previous of its stack, then of the
     // timeline. Untyped: QML has no list of 64-bit keys.
     property var successors: []
-    readonly property MediaPlayer player: mediaPlayer
+    readonly property PartPlayer player: mediaPlayer
     // The photo as it was before it was edited. Immich does not tell.
     property bool onElea: Library.backend === Library.Backend.Elea
     // Whether there is something to tell of the photo before it was edited.
@@ -213,18 +216,41 @@ Item {
         held.picture = null
         motionPlayer.stop()
         motionWanted = false
+        played = ""
+        if (key === "")
+            return
+        extent = Library.videoExtent(Number(key))
+        played = key
     }
 
-    // Goes on from the same place in the original or the light version, below the last picture of the other.
     function playOriginal(wanted: bool) {
         if (!offersOriginal || wanted === playsOriginal)
             return
         const photo = key
+        changeVersion(() => {
+            fromOriginal = wanted ? [...fromOriginal, photo] : fromOriginal.filter(one => one !== photo)
+        })
+    }
+
+    // The video may have been trimmed, or the server may have made the part it shows.
+    function followTrims() {
+        const isOutdated = () => Library.videoExtent(Number(key)) !== extent
+        if (key === "" || !isOutdated())
+            return
+        changeVersion(() => {
+            if (isOutdated())
+                extent = Library.videoExtent(Number(key))
+        })
+    }
+
+    // Goes on from the same place in another version of the video, below the last picture of the one before.
+    function changeVersion(take: var) {
+        const photo = key
         const change = () => {
             if (key !== photo)
                 return
-            mediaPlayer.leave(mediaPlayer.playbackState === MediaPlayer.PlayingState)
-            fromOriginal = wanted ? [...fromOriginal, photo] : fromOriginal.filter(one => one !== photo)
+            mediaPlayer.leave()
+            take()
         }
         const grabbed = mediaPlayer.drawn && frames.grabToImage(result => {
             held.picture = result
@@ -235,10 +261,10 @@ Item {
     }
 
     function togglePlayback() {
-        if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
-            mediaPlayer.pause()
+        if (mediaPlayer.playing)
+            mediaPlayer.halt()
         else
-            mediaPlayer.play()
+            mediaPlayer.start()
     }
 
     function snap() {
@@ -370,44 +396,24 @@ Item {
         }
     }
 
-    MediaPlayer {
+    PartPlayer {
         id: mediaPlayer
 
         // The first picture of the source is there.
         property bool drawn: false
         readonly property bool waiting: root.video && error === MediaPlayer.NoError
                                         && (!drawn || mediaStatus === MediaPlayer.StalledMedia)
-        // Where the version that comes next goes on, and the one that loads, and whether it does by itself. Apart, since
-        // the one before still says that it is loaded as it goes.
-        property real nextAt: -1
-        property real resumeAt: -1
-        property bool resumePlaying: false
 
-        function leave(playing: bool) {
-            // It may not have got back to its place itself.
-            nextAt = resumeAt >= 0 ? resumeAt : position
-            resumePlaying = playing
-        }
-
-        source: root.visible && root.video ? Library.videoUrl(Number(root.key), root.playsOriginal) : ""
+        extent: root.extent
+        source: root.visible && root.video && root.played !== ""
+                ? Library.videoUrl(Number(root.played), root.playsOriginal, root.extent) : ""
         videoOutput: frames
         audioOutput: AudioOutput {}
         onSourceChanged: {
             drawn = false
-            resumeAt = nextAt
-            nextAt = -1
-            if (source.toString() !== "" && resumeAt < 0)
-                play()
-        }
-        onMediaStatusChanged: {
-            if (mediaStatus !== MediaPlayer.LoadedMedia || resumeAt < 0)
-                return
-            position = resumeAt
-            resumeAt = -1
-            if (resumePlaying)
-                play()
-            else
-                pause()
+            // Another video plays by itself.
+            if (source.toString() === "")
+                resumePlaying = true
         }
         onDrawnChanged: {
             if (!drawn)
@@ -421,7 +427,8 @@ Item {
                 return
             // The light version still plays.
             const photo = root.key
-            leave(true)
+            leave()
+            resumePlaying = true
             root.withOriginal = root.withOriginal.filter(one => one !== photo)
             root.fromOriginal = root.fromOriginal.filter(one => one !== photo)
         }
@@ -432,8 +439,7 @@ Item {
         enabled: !mediaPlayer.drawn
         function onVideoFrameChanged() {
             // Those of the version before still come while the next one loads.
-            mediaPlayer.drawn = mediaPlayer.hasVideo && mediaPlayer.resumeAt < 0
-                    && mediaPlayer.mediaStatus !== MediaPlayer.LoadingMedia
+            mediaPlayer.drawn = mediaPlayer.hasVideo && mediaPlayer.loaded
         }
     }
 
@@ -442,6 +448,9 @@ Item {
         function onOriginalFound(video: url) {
             if (root.video && video.toString() === mediaPlayer.source.toString())
                 root.withOriginal = [...root.withOriginal, root.key]
+        }
+        function onChanged() {
+            root.followTrims()
         }
     }
 

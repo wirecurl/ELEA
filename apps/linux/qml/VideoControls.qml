@@ -1,15 +1,13 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import QtMultimedia
 import Elea
 
 // Play, pause, seek and mute for the video in the viewer, and the choice of its original, on a frosted bar.
 Frost {
     id: root
 
-    required property MediaPlayer player
-    readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
+    required property PartPlayer player
     // It plays from a light version that stands in for the original, which can be chosen instead.
     required property bool offersOriginal
     required property bool playsOriginal
@@ -40,9 +38,9 @@ Frost {
 
         IconButton {
             anchors.verticalCenter: parent.verticalCenter
-            iconName: root.playing ? "pause" : "play"
-            tip: root.playing ? qsTr("Pause") : qsTr("Play")
-            onClicked: root.playing ? root.player.pause() : root.player.play()
+            iconName: root.player.playing ? "pause" : "play"
+            tip: root.player.playing ? qsTr("Pause") : qsTr("Play")
+            onClicked: root.player.playing ? root.player.halt() : root.player.start()
         }
 
         AppLabel {
@@ -50,7 +48,7 @@ Frost {
             anchors.verticalCenter: parent.verticalCenter
             width: 44
             horizontalAlignment: Text.AlignRight
-            text: root.clock(seek.pressed ? seek.value : root.player.position)
+            text: root.clock(seek.pressed ? seek.value : root.player.place)
             color: Theme.text
             font.pixelSize: 12
             font.features: { "tnum": 1 }
@@ -62,11 +60,11 @@ Frost {
             width: parent.width - x - remaining.width - mute.width - 2 * parent.spacing
                    - (more.visible ? more.width + parent.spacing : 0)
             from: 0
-            to: Math.max(1, root.player.duration)
-            value: root.player.position
+            to: Math.max(1, root.player.length)
+            value: root.player.place
             enabled: root.player.seekable
             focusPolicy: Qt.NoFocus
-            onMoved: root.player.position = value
+            onMoved: root.player.seek(value)
             Accessible.name: qsTr("Position")
         }
 
@@ -74,7 +72,7 @@ Frost {
             id: remaining
             anchors.verticalCenter: parent.verticalCenter
             width: 50
-            text: "−" + root.clock(root.player.duration - (seek.pressed ? seek.value : root.player.position))
+            text: "−" + root.clock(root.player.length - (seek.pressed ? seek.value : root.player.place))
             color: Theme.secondaryText
             font.pixelSize: 12
             font.features: { "tnum": 1 }

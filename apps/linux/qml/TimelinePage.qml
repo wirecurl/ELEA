@@ -3,7 +3,6 @@ import QtCore
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
-import QtMultimedia
 import Elea
 
 // A part of the library as one timeline on a ground that takes on the colours of whatever is in
@@ -410,6 +409,7 @@ LibraryPage {
             return
         }
         exportDialog.key = key
+        exportDialog.video = viewer.active ? viewer.video : libraryAssets.isVideo(libraryAssets.indexOfKey(key))
         exportDialog.open()
     }
 
@@ -647,11 +647,14 @@ LibraryPage {
     FolderDialog {
         id: exportDialog
         property real key: -1
-        title: qsTr("Export Original")
+        // Of a trimmed one the part is saved, not the original.
+        property bool video: false
+        title: video ? qsTr("Export Video") : qsTr("Export Original")
         acceptLabel: qsTr("Export")
         currentFolder: exportSettings.folder
         onAccepted: {
             exportSettings.folder = selectedFolder
+            exportNotice.video = video
             exporter.exportOriginal(key, selectedFolder)
         }
     }
@@ -988,7 +991,7 @@ LibraryPage {
         focus: active && !root.hiddenOpen
         sourceComponent: HiddenPane {
             current: root.current
-            playing: viewer.active && viewer.video && viewer.player.playbackState === MediaPlayer.PlayingState
+            playing: viewer.active && viewer.video && viewer.player.playing
             onTold: text => root.told(text, "")
         }
     }
@@ -1449,7 +1452,7 @@ LibraryPage {
                         visible: viewer.savable
                         enabled: exporter.status !== Exporter.Status.Exporting
                         iconName: "export"
-                        text: qsTr("Export Original…")
+                        text: viewer.video ? qsTr("Export Video…") : qsTr("Export Original…")
                         hint: exportKey.nativeText
                         onTriggered: root.exportOriginal()
                     }
@@ -1742,7 +1745,7 @@ LibraryPage {
         offersOriginal: viewer.offersOriginal
         playsOriginal: viewer.playsOriginal
         onQualityChosen: original => viewer.playOriginal(original)
-        opacity: viewer.active && viewer.video && (root.chromeVisible || choosing || player.playbackState !== MediaPlayer.PlayingState) ? 1 : 0
+        opacity: viewer.active && viewer.video && (root.chromeVisible || choosing || !player.playing) ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
     }
@@ -1750,6 +1753,7 @@ LibraryPage {
     Frost {
         id: exportNotice
         objectName: "exportNotice"
+        property bool video: false
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -viewer.rightInset / 2
         anchors.bottom: parent.bottom
@@ -1782,11 +1786,14 @@ LibraryPage {
                 text: {
                     switch (exporter.status) {
                     case Exporter.Status.Exporting:
-                        return qsTr("Exporting the original…")
+                        return exporter.waiting ? qsTr("The server is still making the trimmed video…")
+                             : exportNotice.video ? qsTr("Exporting the video…") : qsTr("Exporting the original…")
                     case Exporter.Status.Done:
                         return qsTr("Saved as %1").arg(exporter.fileName)
                     case Exporter.Status.Failed:
-                        return qsTr("The original could not be exported. %1").arg(Library.describe(exporter.problem))
+                        return (exportNotice.video ? qsTr("The video could not be exported. %1")
+                                                   : qsTr("The original could not be exported. %1"))
+                            .arg(Library.describeLive(exporter.problem))
                     }
                     return ""
                 }
@@ -1801,6 +1808,15 @@ LibraryPage {
                 text: qsTr("Show in Folder")
                 fill: Theme.control
                 onClicked: Qt.openUrlExternally(exporter.folder)
+            }
+            IconButton {
+                objectName: "cancelExport"
+                anchors.verticalCenter: parent.verticalCenter
+                height: 36
+                visible: exporter.status === Exporter.Status.Exporting
+                text: qsTr("Cancel")
+                fill: Theme.control
+                onClicked: exporter.cancel()
             }
         }
     }
@@ -2153,7 +2169,7 @@ LibraryPage {
             visible: photoMenu.single && libraryAssets.isSavable(photoMenu.index)
             enabled: exporter.status !== Exporter.Status.Exporting
             iconName: "export"
-            text: qsTr("Export Original…")
+            text: photoMenu.video ? qsTr("Export Video…") : qsTr("Export Original…")
             onTriggered: root.exportOriginal(photoMenu.target.keys[0])
         }
         AppMenuSeparator {
@@ -2300,7 +2316,7 @@ LibraryPage {
 
         function open(from: int, only) {
             viewer.original.peek.end()
-            viewer.player.pause()
+            viewer.player.halt()
             slideshow.active = true;
             (slideshow.item as SlideshowView).start(libraryAssets, from, only)
         }
@@ -2340,7 +2356,7 @@ LibraryPage {
         // Whether there is enough to compare. Untyped for the same reason as target().
         function open(keys, from): bool {
             viewer.original.peek.end()
-            viewer.player.pause()
+            viewer.player.halt()
             comparison.active = true
             if ((comparison.item as ComparisonView).start(libraryAssets, keys, from))
                 return true
