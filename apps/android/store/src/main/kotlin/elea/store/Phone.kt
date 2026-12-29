@@ -263,25 +263,9 @@ public class Phone internal constructor(
 
     private val PhoneFile.plays get() = kind == MediaKind.VIDEO || clip != null
 
-    /**
-     * The entry that stands for the file of the entry [key], which is gone from the timeline: the asset that had it
-     * already, or another copy. Null if there is none.
-     */
+    /** What [phoneSuccessor] finds for the entry [key]. */
     public suspend fun successor(key: Long): Long? =
-        withContext(Dispatchers.IO) {
-            database.look { connection ->
-                connection
-                    .query(
-                        """
-                        SELECT ifnull(f.asset_key, (SELECT max(c.key) FROM phone_files c WHERE c.sha256 = f.sha256))
-                        FROM phone_files f WHERE f.key = ?
-                        """,
-                        key,
-                    ) { it.longOrNull(0) }
-                    .firstOrNull()
-                    ?.takeIf { it != key }
-            }
-        }
+        withContext(Dispatchers.IO) { database.look { phoneSuccessor(it, key) } }
 
     /**
      * All the files of the entries with these keys that are only on the phone: a photo with its RAW and clip, and every

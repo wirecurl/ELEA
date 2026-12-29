@@ -121,9 +121,13 @@ private const val SAME_SIZE = "EXISTS (SELECT 1 FROM resources r WHERE r.size = 
  * The files that are entries of their own, with [timelineColumns]. A RAW or clip belongs to the photo it was taken
  * with, as on the server. Of a file that is there twice one is shown. One that may be the server's waits until its
  * content is read, which takes a moment, rather than be shown twice for that long. With a [condition] only those of
- * them that meet it. SQLite would rather look for the volume, which nearly all files have in common.
+ * them that meet it. SQLite would rather look for the volume, which nearly all files have in common, than by time or
+ * [by] what is told.
  */
-internal fun phoneTimeline(condition: String = "TRUE"): String =
+internal fun phoneTimeline(
+    condition: String = "TRUE",
+    by: String = "INDEXED BY phone_files_by_time",
+): String =
     """
     SELECT f.key, f.taken_at, f.width, f.height, f.is_video * ${Timeline.VIDEO} + ${Timeline.PHONE}
             + (f.clip_offset IS NOT NULL OR f.companion = 0 AND f.is_video = 0 AND EXISTS (
@@ -133,7 +137,7 @@ internal fun phoneTimeline(condition: String = "TRUE"): String =
                 SELECT 1 FROM phone_files c WHERE c.stem = f.stem AND c.folder = f.folder AND c.volume = f.volume
                     AND c.companion = 1 AND c.is_video = 0))) * ${Timeline.RAW},
         ifnull(f.duration_ms, -1), CAST(f.modified || ' ' || f.size AS BLOB), -1, 1
-    FROM phone_files f INDEXED BY phone_files_by_time
+    FROM phone_files f $by
     WHERE $condition AND f.asset_key IS NULL AND f.at_server < ${AtServer.ASKING} AND $MOUNTED
         AND NOT (f.hashed_at IS NULL AND $SAME_SIZE)
         AND NOT (f.companion = 1 AND EXISTS (
@@ -144,6 +148,28 @@ internal fun phoneTimeline(condition: String = "TRUE"): String =
                 AND c.volume IN (SELECT name FROM phone_volumes WHERE mounted = 1)))
     ORDER BY f.taken_at DESC, f.key DESC
     """
+
+/** Has [phoneTimeline] look for a file by its key, for which SQLite needs no index. */
+internal const val BY_KEY = "NOT INDEXED"
+
+/**
+ * The entry that stands for the file of the entry [key], which is gone from the timeline: the asset that had it already,
+ * or another copy. Null if there is none.
+ */
+internal fun phoneSuccessor(
+    connection: SQLiteConnection,
+    key: Long,
+): Long? =
+    connection
+        .query(
+            """
+            SELECT ifnull(f.asset_key, (SELECT max(c.key) FROM phone_files c WHERE c.sha256 = f.sha256))
+            FROM phone_files f WHERE f.key = ?
+            """,
+            key,
+        ) { it.longOrNull(0) }
+        .firstOrNull()
+        ?.takeIf { it != key }
 
 /** Files whose content has to be read to tell whether they are something the server or the phone has already. */
 internal const val UNREAD_TWINS =

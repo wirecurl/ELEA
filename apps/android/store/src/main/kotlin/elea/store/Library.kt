@@ -317,6 +317,26 @@ public class Library private constructor(
         query: SearchQuery,
     ): Flow<Found> = following { readFound(it, ids, query) }
 
+    /** The photos with these [keys] in their order, and again whenever something about them may have changed. */
+    public fun compared(keys: List<Long>): Flow<Compared> = following { readCompared(it, keys) }
+
+    /**
+     * Asks the server for the photo with this [key] and those of the same subject taken around it, and answers with
+     * the keys of those that have arrived here, in the order they were taken. Null from a server that does not look for
+     * them. Fails with an [ApiException] when it cannot be asked or the photo is gone.
+     */
+    public suspend fun nearby(key: Long): List<Long>? {
+        val id = idOf(key) ?: return listOf(key)
+        val photos =
+            try {
+                answered { api.get<List<NearbyPhoto>>("api/assets/$id/nearby") }
+            } catch (e: ApiException.Refused) {
+                if (e.code == "not_found") return null
+                throw e
+            }
+        return withContext(Dispatchers.IO) { database.look { connection -> keysOf(connection, photos.map { it.id }) } }
+    }
+
     /** What the filters of [query] leave, by time and whatever its text is, and again whenever that may have changed. */
     public fun matching(query: SearchQuery): Flow<Timeline> = followingOf(query.subject) { readMatching(it, query) }
 
