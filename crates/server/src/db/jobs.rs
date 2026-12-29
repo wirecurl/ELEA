@@ -95,9 +95,10 @@ pub fn succeed(conn: &Connection, id: Uuid) -> rusqlite::Result<()> {
 /// Where the given work stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// Waiting at this priority.
+    /// Waiting at this priority, perhaps to try again what `failed` before.
     Queued {
         priority: i64,
+        failed: bool,
     },
     Running,
     /// Ran out of attempts.
@@ -107,17 +108,17 @@ pub enum Status {
 }
 
 pub fn status(conn: &Connection, kind: &str, payload: &str) -> rusqlite::Result<Status> {
-    let row: Option<(String, i64)> = conn
+    let row: Option<(String, i64, bool)> = conn
         .query_row(
-            "SELECT state, priority FROM jobs WHERE kind = ?1 AND payload = ?2 \
+            "SELECT state, priority, attempts > 0 FROM jobs WHERE kind = ?1 AND payload = ?2 \
              ORDER BY state = 'queued' DESC, state = 'running' DESC LIMIT 1",
             (kind, payload),
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     Ok(match row {
-        Some((state, priority)) if state == "queued" => Status::Queued { priority },
-        Some((state, _)) if state == "running" => Status::Running,
+        Some((state, priority, failed)) if state == "queued" => Status::Queued { priority, failed },
+        Some((state, ..)) if state == "running" => Status::Running,
         Some(_) => Status::Failed,
         None => Status::Absent,
     })

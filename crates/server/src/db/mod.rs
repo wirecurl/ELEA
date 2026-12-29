@@ -19,6 +19,7 @@ pub mod codes;
 pub mod collections;
 pub mod commands;
 pub mod contents;
+pub mod copies;
 pub mod corrections;
 mod counted;
 mod counting;

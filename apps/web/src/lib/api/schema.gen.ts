@@ -1108,6 +1108,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["create_copies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/copies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["copies_progress"];
+        put?: never;
+        post?: never;
+        delete: operations["delete_copies"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/copies/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fetch_copies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/copies/{id}/files/{assetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fetch_copy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices": {
         parameters: {
             query?: never;
@@ -4265,6 +4329,44 @@ export interface components {
             /** Format: double */
             longitude: number;
         };
+        /** @description Copies that are being made. */
+        Copies: {
+            /**
+             * Format: uuid
+             * @description Ask at `/api/copies/{id}` how far they are.
+             */
+            id: string;
+        };
+        /** @description How far copies are. All are done once `made` and `failed` add up to `total`. */
+        CopyProgress: {
+            /** @description The assets no copy could be made of, or that are no longer visible. */
+            failed: string[];
+            /** Format: int32 */
+            made: number;
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Assets to make copies of that are passed on. A copy tells when it was taken, whom the file names as its artist and
+         *     its copyright, and nothing else unless it is asked for.
+         */
+        CopyRequest: {
+            /** @description 1 to 500 assets; repeated ids count once. */
+            assetIds: string[];
+            /** @description Whether the copies tell where they were taken, and the time zone with the time. */
+            keepPlace?: boolean;
+            /**
+             * Format: int32
+             * @description 2048 or 4096: the most pixels of a photo's longer side; a smaller photo keeps its size. A video is its light
+             *     version then. Without it photos and videos keep their full size.
+             */
+            longestSide?: number | null;
+            /**
+             * @description Stands in the lower right corner of each photo, but not of a video. 1 to 80 characters after trimming, on one
+             *     line.
+             */
+            text?: string | null;
+        };
         CorrectionUndo: {
             /**
              * Format: uuid
@@ -6938,6 +7040,11 @@ export interface components {
         ServerInfo: {
             /**
              * Format: int32
+             * @description Whether the server makes copies to pass on: from 1 on it does, 0 stands for one that does not.
+             */
+            copying?: number;
+            /**
+             * Format: int32
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
@@ -7907,6 +8014,9 @@ export type ContentChange = components['schemas']['ContentChange'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
+export type Copies = components['schemas']['Copies'];
+export type CopyProgress = components['schemas']['CopyProgress'];
+export type CopyRequest = components['schemas']['CopyRequest'];
 export type CorrectionUndo = components['schemas']['CorrectionUndo'];
 export type CountedAlbums = components['schemas']['CountedAlbums'];
 export type CropArea = components['schemas']['CropArea'];
@@ -13030,6 +13140,343 @@ export interface operations {
             };
             /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_copies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyRequest"];
+            };
+        };
+        responses: {
+            /** @description The copies are being made. They are given up once nobody asked for them for 2 minutes, and removed 10 minutes after the last request once all are made */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Copies"];
+                };
+            };
+            /** @description `invalid_request`, or `text_not_drawable` when the text has characters that cannot be drawn, such as emoji */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` lists in `assetIds` the assets the user does not see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_copies`: the user has 4 orders already */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left on the server */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    copies_progress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The copies */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How far they are. Who asks at least every 2 minutes keeps them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyProgress"];
+                };
+            };
+            /** @description `invalid_request`, or `copy_too_large` when the user's copies grew past 4 GiB; those made are gone */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `copy_not_found`: unknown, of another user, or run out */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: the server's space ran short; those made are gone */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_copies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The copies */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No more copies are made, and those made are gone. An archive that is being fetched goes on to its end */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `copy_not_found`: unknown, of another user, or run out */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fetch_copies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The copies */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A ZIP archive of all copies. Photos are JPEG, videos MP4 or QuickTime. They have the names the assets arrived with, ending in the longest side or `-light` unless they have their full size; names that would clash get a number. Those of assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description `invalid_request` or `copy_too_large` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_ready` while some are being made; `copy_not_found`: unknown, of another user, run out, or none of them can be fetched */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_downloads`: the user is fetching 4 archives already */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage` */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fetch_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The copies */
+                id: string;
+                /** @description One of the assets */
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy of this asset, as soon as it is made, whatever becomes of the others. `Range` requests are supported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description The requested range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` or `copy_too_large` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_ready` while it is being made; `asset_not_found` when no copy of it could be made or the user no longer sees it; `copy_not_found`: unknown, of another user, or run out */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `insufficient_storage` */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };

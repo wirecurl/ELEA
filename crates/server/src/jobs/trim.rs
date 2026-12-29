@@ -152,7 +152,7 @@ async fn copy_original(state: &AppState, asset: Uuid, download: &Download) -> Re
 }
 
 /// A part that cannot be copied is no failure, unless the tools are to blame.
-fn uncopied(asset: Uuid, error: MediaError) -> Result<(), MediaError> {
+pub(super) fn uncopied(asset: Uuid, error: MediaError) -> Result<(), MediaError> {
     match error {
         MediaError::Failed { .. } | MediaError::Output { .. } => {
             tracing::warn!(%asset, %error, "the part of a video cannot be copied");

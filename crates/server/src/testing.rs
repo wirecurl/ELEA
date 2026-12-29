@@ -574,6 +574,9 @@ impl TestResponse {
     }
 }
 
+#[path = "../../media/tests/dng/mod.rs"]
+mod dng;
+
 /// Media files made by the media tools for tests; the tools must be installed.
 pub mod fixtures {
     use std::ffi::OsStr;
@@ -712,6 +715,14 @@ pub mod fixtures {
         let path = dir.join(name);
         std::fs::rename(&tiff, &path).expect("rename the TIFF");
         tag(&path, &[&["-DNGVersion=1.4.0.0"], tags].concat());
+        path
+    }
+
+    /// A DNG without anything of the sensor but a preview to render it from.
+    pub fn raw_with_preview(dir: &Path, name: &str, seed: u32) -> PathBuf {
+        let preview = std::fs::read(picture(dir, &format!("{name}.jpg"), seed)).expect("the preview");
+        let path = dir.join(name);
+        std::fs::write(&path, super::dng::dng(320, 240, 1, false, &preview)).expect("written");
         path
     }
 

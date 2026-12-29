@@ -465,6 +465,9 @@ pub(crate) fn route(house: &House, path: &str) -> Route {
         | "/api/albums/{id}/links"
         | "/api/albums/{id}/sharing" => Route::Album,
         "/api/devices"
+        | "/api/copies/{id}"
+        | "/api/copies/{id}/archive"
+        | "/api/copies/{id}/files/{assetId}"
         | "/api/downloads/{id}"
         | "/api/events"
         // Of the user's own exports, which take what is in a library they belong to.
@@ -608,7 +611,7 @@ pub(crate) fn written(house: &House, named: &Named, method: &str, path: &str) ->
         | "/api/hidden/assets/restore"
         | "/api/hidden/assets/trash"
         | "/api/hidden/assets/unhide" => about(&[house.inside, house.outside], |id| json!({ "assetIds": [id] })),
-        "/api/downloads" => about(&[house.inside, house.outside], |id| json!({ "assetIds": [id] })),
+        "/api/copies" | "/api/downloads" => about(&[house.inside, house.outside], |id| json!({ "assetIds": [id] })),
         "/api/assets/{id}/fitted" => about(&[house.inside, house.outside], |_| {
             json!({ "edit": { "mirrored": true, "quarterTurns": 0, "straighten": 0.0,
                 "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 } } })
@@ -634,9 +637,11 @@ pub(crate) fn written(house: &House, named: &Named, method: &str, path: &str) ->
         "/api/albums/{id}/sharing" => about(&[house.album], |_| json!({ "allowDownloads": true })),
         "/api/me/notices/seen" => about(&[named.notice], |id| json!({ "noticeIds": [id] })),
         // [`no_command_changes_the_photos_of_an_album_or_tells_that_they_exist`],
-        // [`photos_of_another_library_change_no_list_and_no_count`] and
-        // [`a_file_of_another_library_is_as_good_as_new`].
+        // [`photos_of_another_library_change_no_list_and_no_count`],
+        // [`a_file_of_another_library_is_as_good_as_new`] and, for an order of copies,
+        // `copies_are_there_for_nobody_but_who_ordered_them`.
         "/api/commands"
+        | "/api/copies/{id}"
         | "/api/search"
         | "/api/albums/preview"
         | "/api/uploads"

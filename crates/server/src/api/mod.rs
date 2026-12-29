@@ -32,6 +32,7 @@ mod codes;
 mod collections;
 mod commands;
 mod contribution_rules;
+mod copies;
 mod deleted_files;
 mod devices;
 mod downloads;
@@ -247,6 +248,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::unedited_preview))
         .routes(routes!(downloads::create))
         .routes(routes!(downloads::fetch))
+        .merge(copies::routes())
         .merge(exports::routes())
         .merge(guest_files::routes())
         .merge(hidden::routes())

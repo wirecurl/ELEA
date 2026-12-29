@@ -6397,6 +6397,433 @@
         ]
       }
     },
+    "/api/copies": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "create_copies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The copies are being made. They are given up once nobody asked for them for 2 minutes, and removed 10 minutes after the last request once all are made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Copies"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, or `text_not_drawable` when the text has characters that cannot be drawn, such as emoji",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found` lists in `assetIds` the assets the user does not see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_copies`: the user has 4 orders already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/copies/{id}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "copies_progress",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The copies",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How far they are. Who asks at least every 2 minutes keeps them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, or `copy_too_large` when the user's copies grew past 4 GiB; those made are gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`copy_not_found`: unknown, of another user, or run out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: the server's space ran short; those made are gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "delete_copies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The copies",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No more copies are made, and those made are gone. An archive that is being fetched goes on to its end"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`copy_not_found`: unknown, of another user, or run out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/copies/{id}/archive": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "fetch_copies",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The copies",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A ZIP archive of all copies. Photos are JPEG, videos MP4 or QuickTime. They have the names the assets arrived with, ending in the longest side or `-light` unless they have their full size; names that would clash get a number. Those of assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request` or `copy_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_ready` while some are being made; `copy_not_found`: unknown, of another user, run out, or none of them can be fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_downloads`: the user is fetching 4 archives already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/copies/{id}/files/{assetId}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "fetch_copy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The copies",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assetId",
+            "in": "path",
+            "description": "One of the assets",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The copy of this asset, as soon as it is made, whatever becomes of the others. `Range` requests are supported",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request` or `copy_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_ready` while it is being made; `asset_not_found` when no copy of it could be made or the user no longer sees it; `copy_not_found`: unknown, of another user, or run out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`insufficient_storage`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/devices": {
       "get": {
         "tags": [
@@ -21564,6 +21991,87 @@
           }
         }
       },
+      "Copies": {
+        "type": "object",
+        "description": "Copies that are being made.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Ask at `/api/copies/{id}` how far they are."
+          }
+        }
+      },
+      "CopyProgress": {
+        "type": "object",
+        "description": "How far copies are. All are done once `made` and `failed` add up to `total`.",
+        "required": [
+          "total",
+          "made",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The assets no copy could be made of, or that are no longer visible."
+          },
+          "made": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "CopyRequest": {
+        "type": "object",
+        "description": "Assets to make copies of that are passed on. A copy tells when it was taken, whom the file names as its artist and\nits copyright, and nothing else unless it is asked for.",
+        "required": [
+          "assetIds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 500 assets; repeated ids count once."
+          },
+          "keepPlace": {
+            "type": "boolean",
+            "description": "Whether the copies tell where they were taken, and the time zone with the time."
+          },
+          "longestSide": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "2048 or 4096: the most pixels of a photo's longer side; a smaller photo keeps its size. A video is its light\nversion then. Without it photos and videos keep their full size.",
+            "minimum": 0
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stands in the lower right corner of each photo, but not of a video. 1 to 80 characters after trimming, on one\nline."
+          }
+        },
+        "additionalProperties": false
+      },
       "CorrectionUndo": {
         "type": "object",
         "required": [
@@ -28171,6 +28679,12 @@
           "passkeys"
         ],
         "properties": {
+          "copying": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whether the server makes copies to pass on: from 1 on it does, 0 stands for one that does not.",
+            "minimum": 0
+          },
           "editing": {
             "type": "integer",
             "format": "int32",

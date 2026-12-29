@@ -9,6 +9,7 @@ mod auth;
 mod captions;
 mod codes;
 mod config;
+mod copies;
 mod db;
 mod derived;
 mod downloads;

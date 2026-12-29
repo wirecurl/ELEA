@@ -103,7 +103,10 @@ fn reading(path: &str) -> Reading {
         | "/api/exports"
         | "/api/exports/{id}/parts/{number}" => Reading::Area,
         "/api/devices"
-        // What was asked for is looked at again when it is fetched; see the test of prepared downloads.
+        // What was asked for is looked at again when it is fetched; see the tests of prepared downloads and of copies.
+        | "/api/copies/{id}"
+        | "/api/copies/{id}/archive"
+        | "/api/copies/{id}/files/{assetId}"
         | "/api/downloads/{id}"
         // Tells that something changed, and only for whom it did.
         | "/api/events"

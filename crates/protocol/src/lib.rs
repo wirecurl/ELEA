@@ -83,7 +83,13 @@ pub struct ServerInfo {
     /// filters without a text.
     #[serde(default)]
     pub searching: u32,
+    /// Whether the server makes copies to pass on: from 1 on it does, 0 stands for one that does not.
+    #[serde(default)]
+    pub copying: u32,
 }
+
+/// What this version has for [`ServerInfo::copying`].
+pub const COPYING: u32 = 1;
 
 /// What this version has for [`ServerInfo::searching`].
 pub const SEARCHING: u32 = 1;
@@ -1256,8 +1262,60 @@ pub struct Download {
     pub id: Uuid,
 }
 
+/// The most assets of a [`CopyRequest`].
+pub const COPY_ASSETS: usize = 500;
 /// The most characters of the line of text on a copy.
 pub const COPY_TEXT_LENGTH: usize = 80;
+/// What [`CopyRequest::longest_side`] may be.
+pub const COPY_SIDES: [u32; 2] = [2048, 4096];
+
+/// Assets to make copies of that are passed on. A copy tells when it was taken, whom the file names as its artist and
+/// its copyright, and nothing else unless it is asked for.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CopyRequest {
+    /// 1 to 500 assets; repeated ids count once.
+    pub asset_ids: Vec<Uuid>,
+    /// 2048 or 4096: the most pixels of a photo's longer side; a smaller photo keeps its size. A video is its light
+    /// version then. Without it photos and videos keep their full size.
+    #[serde(default)]
+    pub longest_side: Option<u32>,
+    /// Whether the copies tell where they were taken, and the time zone with the time.
+    #[serde(default)]
+    pub keep_place: bool,
+    /// Stands in the lower right corner of each photo, but not of a video. 1 to 80 characters after trimming, on one
+    /// line.
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+impl fmt::Debug for CopyRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CopyRequest")
+            .field("asset_ids", &self.asset_ids)
+            .field("longest_side", &self.longest_side)
+            .field("keep_place", &self.keep_place)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Copies that are being made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Copies {
+    /// Ask at `/api/copies/{id}` how far they are.
+    pub id: Uuid,
+}
+
+/// How far copies are. All are done once `made` and `failed` add up to `total`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyProgress {
+    pub total: u32,
+    pub made: u32,
+    /// The assets no copy could be made of, or that are no longer visible.
+    pub failed: Vec<Uuid>,
+}
 
 /// Whether an asset is a photo or a video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

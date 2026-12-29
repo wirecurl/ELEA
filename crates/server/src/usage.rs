@@ -72,7 +72,10 @@ async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
             uploads: state.storage().unfinished_dirs().iter().map(|dir| size(dir)).sum(),
             database: database(&config.database_path()),
             snapshots: size(&snapshots::dir(&config.data_dir)),
-            thumbnails: thumbnails + size(&derived.guests_dir()) + size(&derived.unedited_dir()),
+            thumbnails: thumbnails
+                + size(&derived.guests_dir())
+                + size(&derived.unedited_dir())
+                + size(&derived.copies_dir()),
             transcodes: transcodes + size(&derived.trimmed_dir()),
             faces: size(&derived.all_faces_dir()),
             map_tiles: size(&derived.map_tiles_dir()),

@@ -24,6 +24,7 @@ use crate::{scrub, snapshots};
 mod clips;
 pub mod codes;
 pub mod contents;
+mod copies;
 mod derive;
 mod duplicates;
 mod edit;
@@ -75,9 +76,11 @@ const SPACE_RECHECK: Duration = Duration::from_secs(60);
 const POSTPONED: i64 = 10 * 60;
 const TRANSCODE: &str = "transcode";
 const CUT_VIDEO: &str = "cut_video";
+const DRAW_COPY: &str = "draw_copy";
 /// The kinds that may take long, so they never take every place.
 const LONG_KINDS: [&str; 2] = [TRANSCODE, CUT_VIDEO];
-/// Jobs that write derived files or what is made from them, which can wait for space.
+/// Jobs that write derived files or what is made from them, which can wait for space. Copies to pass on are none of them:
+/// they look themselves, so that whoever waits for them is told.
 const DERIVED_KINDS: [&str; 15] = [
     "derive",
     "preview_resource",
@@ -123,6 +126,8 @@ pub enum Job {
     CutVideo(CutVideo),
     /// Copy that part as it was recorded, for a download.
     CopyPart(CopyPart),
+    /// Make the next of the copies that a user passes on.
+    DrawCopy(DrawCopy),
     /// Queue the light versions that are missing.
     FindHeavyVideos,
     /// Forget old applied commands, tombstones and notices.
@@ -266,6 +271,12 @@ pub struct CopyPart {
     pub asset: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DrawCopy {
+    pub copy: Uuid,
+}
+
 impl Job {
     pub(crate) fn kind(&self) -> &'static str {
         match self {
@@ -279,6 +290,7 @@ impl Job {
             Self::Transcode(_) => TRANSCODE,
             Self::CutVideo(_) => CUT_VIDEO,
             Self::CopyPart(_) => "copy_part",
+            Self::DrawCopy(_) => DRAW_COPY,
             Self::FindHeavyVideos => "find_heavy_videos",
             Self::Prune => "prune",
             Self::TidyImports => "tidy_imports",
@@ -319,6 +331,7 @@ impl Job {
             Self::Transcode(payload) => serde_json::to_string(payload),
             Self::CutVideo(payload) => serde_json::to_string(payload),
             Self::CopyPart(payload) => serde_json::to_string(payload),
+            Self::DrawCopy(payload) => serde_json::to_string(payload),
             Self::FindHeavyVideos
             | Self::Prune
             | Self::TidyImports
@@ -360,6 +373,7 @@ impl Job {
             TRANSCODE => Ok(Self::Transcode(serde_json::from_str(payload)?)),
             CUT_VIDEO => Ok(Self::CutVideo(serde_json::from_str(payload)?)),
             "copy_part" => Ok(Self::CopyPart(serde_json::from_str(payload)?)),
+            DRAW_COPY => Ok(Self::DrawCopy(serde_json::from_str(payload)?)),
             "find_heavy_videos" => unit(Self::FindHeavyVideos),
             "prune" => unit(Self::Prune),
             "tidy_imports" => unit(Self::TidyImports),
@@ -393,8 +407,8 @@ impl Job {
 /// How urgent a job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
-    /// For the edits of photos and the trims of videos, whose user looks on. One of them starts even while as many jobs
-    /// run as may, where the memory takes it.
+    /// For the edits of photos, the trims of videos and copies to pass on, whose user looks on. One of them starts even
+    /// while as many jobs run as may, where the memory takes it.
     Edit,
     /// For what a user just added or is looking at.
     Upload,
@@ -465,7 +479,7 @@ pub fn raise(conn: &Connection, job: &Job, priority: Priority) -> Result<(), Err
 
 /// Whether `status` is a queued job waiting at a lower priority than `priority`.
 pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
-    matches!(status, db::jobs::Status::Queued { priority: queued } if queued > priority.value())
+    matches!(status, db::jobs::Status::Queued { priority: queued, .. } if queued > priority.value())
 }
 
 /// Has the missing files made that `job` makes; `false` when they cannot be.
@@ -527,6 +541,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
         Job::CutVideo(CutVideo { asset }) => trim::run(&state, asset).await,
         Job::CopyPart(CopyPart { asset }) => trim::copy(&state, asset).await,
+        Job::DrawCopy(DrawCopy { copy }) => copies::run(&state, copy).await,
         Job::FindHeavyVideos => transcode::find(&state).await,
         Job::Prune => prune::run(&state).await,
         Job::TidyImports => Ok(crate::imports::tidy(&state).await?),
@@ -633,14 +648,29 @@ impl Runner {
         }
         let mut running = JoinSet::new();
         let mut claimed: HashMap<tokio::task::Id, Claimed> = HashMap::new();
+        let mut copied_last = false;
         tokio::pin!(shutdown);
         loop {
             let mut wait = None;
             while let Some(room) = self.room(claimed.values()) {
                 let now = db::now();
-                let eligible = eligible(&state, room).await;
+                let mut eligible = eligible(&state, room).await;
+                let first = without_copies(&eligible);
+                if claimed.values().any(|job| job.kind == DRAW_COPY) {
+                    eligible.waiting.push(DRAW_COPY);
+                }
                 let next = eligible.clone();
-                match state.store().write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, &next, now)?)).await {
+                let claim = state.store().write(move |tx| {
+                    if copied_last && let Some(job) = db::jobs::claim(tx, &first, now)? {
+                        return Ok::<_, Error>(Some(job));
+                    }
+                    Ok(db::jobs::claim(tx, &next, now)?)
+                });
+                let claim = claim.await;
+                if let Ok(Some(job)) = &claim {
+                    copied_last = job.kind == DRAW_COPY;
+                }
+                match claim {
                     Ok(Some(job)) => match Job::parse(&job.kind, &job.payload) {
                         Ok(parsed) => {
                             let task = running.spawn(handler(state.clone(), parsed));
@@ -690,6 +720,15 @@ async fn eligible(state: &AppState, room: Room) -> Eligible {
         least: room.any.value(),
         least_of_kinds: (&LONG_KINDS, room.transcode.map(Priority::value)),
     }
+}
+
+/// What goes before the next copy to pass on. Hundreds may be wanted at once, so one is made at a time, and after each
+/// one it is the turn of what a user just added, though that is less urgent.
+fn without_copies(eligible: &Eligible) -> Eligible {
+    let mut first = eligible.clone();
+    first.waiting.push(DRAW_COPY);
+    first.least = first.least.min(Priority::Upload.value());
+    first
 }
 
 /// The kinds of job that wait until there is more space.
@@ -785,8 +824,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CopyPart, CutVideo, Derive, DrawEdit, DrawUnedited, Import, Job, JobError, PreviewResource, Priority, Room,
-        Runner, TRANSCODE, Transcode, enqueue, handle,
+        CopyPart, CutVideo, Derive, DrawCopy, DrawEdit, DrawUnedited, Import, Job, JobError, PreviewResource, Priority,
+        Room, Runner, TRANSCODE, Transcode, enqueue, handle,
     };
     use crate::db::jobs::Claimed;
     use crate::error::Error;
@@ -863,6 +902,7 @@ mod tests {
             | Job::Transcode(_)
             | Job::CutVideo(_)
             | Job::CopyPart(_)
+            | Job::DrawCopy(_)
             | Job::FindHeavyVideos
             | Job::Prune
             | Job::TidyImports
@@ -900,6 +940,7 @@ mod tests {
             Job::Import(Import { import: Uuid::now_v7() }),
             Job::CutVideo(CutVideo { asset: Uuid::now_v7() }),
             Job::CopyPart(CopyPart { asset: Uuid::now_v7() }),
+            Job::DrawCopy(DrawCopy { copy: Uuid::now_v7() }),
             Job::FindHeavyVideos,
             Job::Prune,
             Job::TidyImports,
@@ -1305,6 +1346,125 @@ mod tests {
         let (at_once, next) = starts_with_edits(false, 1).await;
         assert!(at_once.is_empty(), "{at_once:?}");
         assert_eq!(next, ["draw_edit"], "before the upload that waited longer");
+    }
+
+    /// Which of the copies and of what else is queued the runner starts, for a copy that queues itself again until it ran
+    /// `copies` times. `during` queues something while the copy numbered so from 1 is made.
+    async fn starts_beside_copies(
+        places: usize,
+        copies: usize,
+        uploads: usize,
+        during: Option<(usize, Job, Priority)>,
+        starts: usize,
+    ) -> Vec<&'static str> {
+        let app = TestApp::new();
+        let copy = DrawCopy { copy: Uuid::now_v7() };
+        app.store()
+            .write(move |tx| {
+                enqueue(tx, &Job::DrawCopy(copy), Priority::Edit)?;
+                (0..uploads).try_for_each(|_| enqueue(tx, &derive(Uuid::now_v7()), Priority::Upload))
+            })
+            .await
+            .expect("queued");
+        let (made, during) = (Arc::new(AtomicUsize::new(0)), Arc::new(during));
+        let (sender, mut started) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, places, move |state, job| {
+            let (made, during, sender) = (Arc::clone(&made), Arc::clone(&during), sender.clone());
+            async move {
+                // Everything is one step long.
+                sender.send(job.kind()).expect("send");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                if !matches!(job, Job::DrawCopy(_)) {
+                    return Ok(());
+                }
+                let number = made.fetch_add(1, Ordering::SeqCst) + 1;
+                state
+                    .store()
+                    .write(move |tx| {
+                        if let Some((at, job, priority)) = &*during
+                            && *at == number
+                        {
+                            enqueue(tx, job, *priority)?;
+                        }
+                        if number < copies { enqueue(tx, &job, Priority::Edit) } else { Ok(()) }
+                    })
+                    .await?;
+                state.jobs_queued();
+                Ok(())
+            }
+        });
+        let mut kinds = Vec::new();
+        while kinds.len() < starts {
+            let next = tokio::time::timeout(Duration::from_secs(30), started.recv()).await;
+            kinds.push(next.expect("in time").expect("a job"));
+        }
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+        kinds
+    }
+
+    #[tokio::test]
+    async fn new_photos_get_on_while_hundreds_of_copies_are_made() {
+        let one_place = starts_beside_copies(1, 500, 10, None, 20).await;
+        assert_eq!(one_place, ["draw_copy", "derive"].repeat(10), "they take turns");
+
+        let two_places = starts_beside_copies(2, 500, 40, None, 40).await;
+        let derived = two_places.iter().filter(|kind| **kind == "derive").count();
+        assert!((20..40).contains(&derived), "{derived} of 40 on two places");
+        for (index, pair) in two_places.windows(2).enumerate() {
+            assert_ne!(pair, ["draw_copy", "draw_copy"], "at {index}: one after the other while others wait");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edit_of_somebody_else_waits_for_one_copy_at_most() {
+        for places in [1, 2] {
+            let edit = Job::DrawEdit(DrawEdit { asset: Uuid::now_v7() });
+            let starts = starts_beside_copies(places, 500, 30, Some((3, edit, Priority::Edit)), 20).await;
+            let third = starts.iter().enumerate().filter(|(_, kind)| **kind == "draw_copy").nth(2).expect("a third").0;
+            let edit = starts.iter().position(|kind| *kind == "draw_edit").expect("it starts");
+            let between = starts[third + 1..edit].iter().filter(|kind| **kind == "draw_copy").count();
+            assert!(between <= 1, "on {places} places: {starts:?}");
+            assert!(edit - third <= places + 1, "on {places} places: {starts:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn one_copy_is_made_at_a_time_however_many_orders_there_are() {
+        let app = TestApp::new();
+        let (orders, running, most) =
+            ([Uuid::now_v7(), Uuid::now_v7()], Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        app.store()
+            .write(move |tx| {
+                orders.into_iter().try_for_each(|copy| enqueue(tx, &Job::DrawCopy(DrawCopy { copy }), Priority::Edit))
+            })
+            .await
+            .expect("queued");
+        let (sender, mut ran) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, 4, {
+            let most = Arc::clone(&most);
+            move |state, job| {
+                let (running, most, sender) = (Arc::clone(&running), Arc::clone(&most), sender.clone());
+                async move {
+                    most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    running.fetch_sub(1, Ordering::SeqCst);
+                    let Job::DrawCopy(DrawCopy { copy }) = job else { return Ok(()) };
+                    state.store().write(move |tx| enqueue(tx, &job, Priority::Edit)).await?;
+                    sender.send(copy).expect("send");
+                    Ok(())
+                }
+            }
+        });
+        let mut order = Vec::new();
+        for _ in 0..6 {
+            order.push(ran.recv().await.expect("ran"));
+        }
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(most.load(Ordering::SeqCst), 1);
+        assert_eq!(order, orders.repeat(3), "each in turn");
     }
 
     #[tokio::test]

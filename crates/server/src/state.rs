@@ -14,6 +14,7 @@ use crate::auth::password::Passwords;
 use crate::auth::throttle::Throttle;
 use crate::codes::CodeReader;
 use crate::config::Config;
+use crate::copies::Copies;
 use crate::db;
 use crate::db::album_counts::Counts;
 use crate::db::collections;
@@ -70,6 +71,7 @@ struct Inner {
     oidc: Oidc,
     uploads: Slots,
     downloads: Downloads,
+    copies: Copies,
     exports: Exports,
     tiles: Tiles,
     album_counts: Counts,
@@ -132,6 +134,7 @@ impl AppState {
                 oidc: Oidc::default(),
                 uploads: Slots::default(),
                 downloads: Downloads::default(),
+                copies: Copies::default(),
                 exports: Exports::default(),
                 tiles,
                 album_counts: Counts::default(),
@@ -283,6 +286,11 @@ impl AppState {
 
     pub(crate) fn downloads(&self) -> &Downloads {
         &self.inner.downloads
+    }
+
+    /// The copies being made for users to pass on.
+    pub(crate) fn copies(&self) -> &Copies {
+        &self.inner.copies
     }
 
     /// What the albums show as last counted.

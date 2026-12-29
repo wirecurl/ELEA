@@ -11,6 +11,7 @@ use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use futures_util::stream;
 use rusqlite::Connection;
+use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -141,6 +142,8 @@ pub struct Contents {
     pub checksums: Checksums,
     /// An empty file that is created once the last byte was sent.
     pub mark: Option<PathBuf>,
+    /// The directory of files that go once nobody holds it.
+    pub held: Option<Arc<TempDir>>,
 }
 
 impl Contents {
@@ -267,7 +270,7 @@ fn part(
 
 /// The name the asset arrived with and the extension of the file it shows: `IMG_0001.jpg` for the edited JPEG of
 /// `IMG_0001.HEIC`.
-fn name(asset: Uuid, shown: &ShownOriginal) -> Name {
+pub fn name(asset: Uuid, shown: &ShownOriginal) -> Name {
     let own = shown.filename.as_deref().and_then(names::sanitize);
     let arrived = shown.primary_filename.as_deref().and_then(names::sanitize);
     let stem = arrived.or_else(|| own.clone()).map_or_else(|| asset.to_string(), |name| name.stem);
@@ -319,7 +322,7 @@ type Sender = mpsc::Sender<io::Result<Bytes>>;
 
 async fn write(contents: Contents, sender: &Sender) -> Result<(), Stop> {
     let length = contents.length();
-    let Contents { files, range, mut checksums, mark } = contents;
+    let Contents { files, range, mut checksums, mark, held: _held } = contents;
     let (first, last) = range.unwrap_or((0, u64::MAX));
     let mut out = Output { sender, at: 0, first, last };
     let mut archive = Archive::default();

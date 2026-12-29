@@ -67,6 +67,7 @@ impl Derived {
         std::fs::create_dir_all(dir)?;
         let derived = Self { root: dir.canonicalize()? };
         remove_leftovers(&derived.tmp_dir())?;
+        remove_leftovers(&derived.copies_dir())?;
         Ok(derived)
     }
 
@@ -215,6 +216,12 @@ impl Derived {
     /// Removes the photos made without their edits that `which` picks by their asset and the time they were made. Blocks.
     pub fn remove_unedited(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
         remove_made(&self.unedited_dir(), unedited_asset, which)
+    }
+
+    /// The copies being made for users to pass on, a directory for each order. Nothing in it outlasts the server.
+    #[must_use]
+    pub fn copies_dir(&self) -> PathBuf {
+        self.root.join("copies")
     }
 
     /// The cut-outs of the faces of every asset, made as clients ask for them.
@@ -429,7 +436,9 @@ mod tests {
         let derived = Derived::open(&root).expect("open");
         let thumbnail = derived.path(Uuid::now_v7(), Rendition::Thumbnail);
         let (work, own) = (derived.tmp_dir().join("a1B2c3"), dir.path().join("own"));
-        for file in [&work.join("transcode.mp4"), &derived.tmp_dir().join("file"), &own.join("file"), &thumbnail] {
+        let copy = derived.copies_dir().join("d4E5f6/photo.jpg");
+        let unfinished = derived.tmp_dir().join("file");
+        for file in [&work.join("transcode.mp4"), &unfinished, &copy, &own.join("file"), &thumbnail] {
             std::fs::create_dir_all(file.parent().expect("a parent")).expect("directory");
             std::fs::write(file, b"x").expect("file");
         }
@@ -439,7 +448,9 @@ mod tests {
         assert!(work.join("transcode.mp4").exists());
 
         Derived::open(&root).expect("open again");
-        assert_eq!(std::fs::read_dir(derived.tmp_dir()).expect("kept").count(), 0);
+        for dir in [derived.tmp_dir(), derived.copies_dir()] {
+            assert_eq!(std::fs::read_dir(dir).expect("kept").count(), 0);
+        }
         assert!(own.join("file").exists() && thumbnail.exists());
     }
 

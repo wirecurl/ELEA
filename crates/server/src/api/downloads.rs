@@ -129,7 +129,7 @@ pub(super) fn zip_response(state: &AppState, auth: &Auth, contents: Contents) ->
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::io::{Cursor, Read};
 
     use axum::http::{Method, StatusCode, header};
@@ -195,7 +195,7 @@ mod tests {
         app.send(request(Method::GET, &format!("/api/downloads/{id}")).session(session).empty()).await
     }
 
-    fn unzip(body: &[u8]) -> Vec<(String, Vec<u8>)> {
+    pub fn unzip(body: &[u8]) -> Vec<(String, Vec<u8>)> {
         let mut zip = ZipArchive::new(Cursor::new(body.to_vec())).expect("a ZIP archive");
         (0..zip.len())
             .map(|index| {
