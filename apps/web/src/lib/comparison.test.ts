@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import cases from '../../../../crates/protocol/comparison-cases.json'
 import {
   arrange,
   atFullSize,
@@ -16,6 +17,7 @@ import {
   takeOut,
   turnTo,
 } from './comparison'
+import { clamp, FIT, type Frame, pan, placement, type View, zoomAt } from './zoom'
 
 const NONE: ReadonlySet<string> = new Set()
 const five = ['a', 'b', 'c', 'd', 'e']
@@ -37,23 +39,54 @@ describe('compare', () => {
   })
 })
 
-describe('takeOut', () => {
-  it('gives the focus to the next photo, and from the last one to the one before', () => {
-    const start = focusOn(compare(five), five, 'b', 12)
-    const without = take(start, 'b')
-    expect(comparedOf(without, NONE)).toEqual(['a', 'c', 'd', 'e'])
-    expect(focused(without)).toBe('c')
-    expect(focused(take(focusOn(start, five, 'e', 12), 'e'))).toBe('d')
+/** What the clients agree on, as all of them are tested. */
+describe('the shared cases', () => {
+  it.each(cases.arrangements)('arrange $name', ({ room: [width = 0, height = 0], aspects, gap, result }) => {
+    expect(arrange({ width, height }, aspects, gap)).toEqual(result)
   })
 
-  it('leaves the focus where it is when another photo goes', () => {
-    expect(focused(take(focusOn(compare(five), five, 'd', 12), 'a'))).toBe('d')
+  const frameOf = ([width = 0, height = 0, aspect = 0]: number[]): Frame => ({ width, height, aspect })
+  it.each(cases.views)('show the same spot: $name', ({ pane, steps, view, places }) => {
+    const frame = frameOf(pane)
+    const end = steps.reduce<View>((current, [step, ...by]) => {
+      const [a = 0, b = 0, c = 0] = by.map(Number)
+      return step === 'pan' ? pan(current, frame, a, b) : zoomAt(current, frame, a, { x: b, y: c })
+    }, FIT)
+    const [scale = 0, x = 0, y = 0] = view
+    expect(end.scale).toBeCloseTo(scale, 5)
+    expect(end.x).toBeCloseTo(x, 5)
+    expect(end.y).toBeCloseTo(y, 5)
+    for (const { pane: other, place } of places) {
+      const { left, top, width, height } = placement(clamp(end, frameOf(other)), frameOf(other))
+      const found = [left, top, width, height]
+      place.forEach((value, index) => expect(found[index]).toBeCloseTo(value, 2))
+    }
   })
 
-  it('leaves the last photo in, and ignores one that is not shown', () => {
-    const last = take(compare(five), 'a', 'b', 'c', 'd')
-    expect(take(last, 'e')).toBe(last)
-    expect(take(last, 'a')).toBe(last)
+  it.each(cases.steps)('$name', ({ photos, steps, shown, out, focus }) => {
+    const gone = new Set<string>()
+    let comparison = compare(photos)
+    for (const [step, id = ''] of steps) {
+      const left = comparedOf(comparison, gone)
+      if (step === 'gone') gone.add(id)
+      else if (step === 'takeOut') comparison = takeOut(comparison, left, id)
+      else if (step === 'bringBack') comparison = bringBack(comparison, gone, id, MOST_COMPARED)
+      else comparison = focusOn(comparison, left, id, MOST_COMPARED)
+    }
+    const left = comparedOf(comparison, gone)
+    expect(left).toEqual(shown)
+    if (out) expect(comparison.out).toEqual(out)
+    expect(left[focusIndex(comparison, left)] ?? null).toBe(focus)
+  })
+
+  it.each(cases.arrows)('$towards from $index of $count', ({ towards, index, count, columns, result }) => {
+    const key = `Arrow${towards.charAt(0).toUpperCase()}${towards.slice(1)}`
+    expect(indexAfter(key, index, count, columns)).toBe(result)
+  })
+
+  it.each(cases.fullSize)('give full size to $name', ({ pixels, recent, most, result }) => {
+    const photos = pixels.map((width, index) => ({ id: String(index), pixels: { width, height: 1 } }))
+    expect([...atFullSize(photos, recent.map(String), most)].toSorted()).toEqual(result.map(String))
   })
 })
 
@@ -70,17 +103,6 @@ describe('bringBack', () => {
     const start = compare(five)
     expect(bringBack(start, NONE, undefined, 2)).toBe(start)
     expect(bringBack(start, NONE, 'a', 2)).toBe(start)
-  })
-})
-
-describe('a photo that is gone from the library', () => {
-  it('leaves its focus to the one in its place', () => {
-    expect(focused(focusOn(compare(five), five, 'c', 12), new Set(['c']))).toBe('d')
-    expect(focused(focusOn(compare(five), five, 'e', 12), new Set(['e']))).toBe('d')
-  })
-
-  it('leaves no focus when it was the last', () => {
-    expect(focusIndex(compare(['a']), [])).toBe(-1)
   })
 })
 
@@ -109,33 +131,12 @@ describe('two photos on screen', () => {
   })
 })
 
-describe('indexAfter', () => {
-  it('moves in rows and columns and stays at the edges', () => {
-    const from = (key: string, index: number) => indexAfter(key, index, 7, 3)
-    expect(from('ArrowRight', 2)).toBe(3)
-    expect(from('ArrowLeft', 0)).toBe(0)
-    expect(from('ArrowDown', 1)).toBe(4)
-    expect(from('ArrowUp', 4)).toBe(1)
-    expect(from('ArrowUp', 1)).toBe(1)
-    expect(from('ArrowRight', 6)).toBe(6)
-    expect(from('ArrowDown', 6)).toBe(6)
-    expect(from('Enter', 1)).toBeUndefined()
-  })
-
-  it('leads down to the end of a shorter last row', () => {
-    expect(indexAfter('ArrowDown', 5, 7, 3)).toBe(6)
-  })
+it('knows no other keys', () => {
+  expect(indexAfter('Enter', 1, 7, 3)).toBeUndefined()
 })
 
 describe('arrange', () => {
   const room = { width: 1600, height: 900 }
-  const columns = (aspects: number[], where = room) => arrange(where, aspects, 4).columns
-
-  it('puts upright photos beside each other and panoramas below each other', () => {
-    expect(columns([0.67, 0.67])).toBe(2)
-    expect(columns([4, 4])).toBe(1)
-    expect(columns([0.67, 0.67], { width: 800, height: 1600 })).toBe(1)
-  })
 
   it('fills the room without going beyond it, whatever the shapes', () => {
     for (let count = 1; count <= MOST_COMPARED; count++) {
@@ -151,24 +152,9 @@ describe('arrange', () => {
       }
     }
   })
-
-  it('has no negative sizes in a room that is not laid out yet', () => {
-    expect(arrange({ width: 0, height: 0 }, [1, 1, 1], 4)).toMatchObject({ width: 0, height: 0 })
-  })
 })
 
 describe('atFullSize', () => {
-  const photos = five.map((id) => ({ id, pixels: { width: 10, height: 10 } }))
-
-  it('prefers those that had the focus last, then the order', () => {
-    expect([...atFullSize(photos, ['d', 'b'], 300)]).toEqual(['d', 'b', 'a'])
-  })
-
-  it('takes one photo however large it is', () => {
-    expect([...atFullSize(photos, ['c'], 1)]).toEqual(['c'])
-    expect(atFullSize([], []).size).toBe(0)
-  })
-
   it('takes twelve photos of 24 megapixels, but not of 48', () => {
     const twelve = (width: number, height: number) =>
       Array.from({ length: 12 }, (_, index) => ({ id: String(index), pixels: { width, height } }))
