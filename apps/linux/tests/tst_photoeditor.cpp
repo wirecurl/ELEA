@@ -8,6 +8,7 @@
 #include "photoeditor.h"
 #include "spottool.h"
 
+#include <QElapsedTimer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
@@ -381,10 +382,10 @@ private slots:
         show(photo(3000, 2000));
         editor()->turn(1);
         const auto shown = [this] { return part("original")->isVisible() && !part("cropFrame")->isVisible(); };
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QVERIFY(shown());
         QCOMPARE(part("originalNote")->property("text").toString(), u"Original"_s);
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QVERIFY(!shown());
 
         QTest::keyPress(m_window.get(), Qt::Key_O);
@@ -394,7 +395,7 @@ private slots:
         QVERIFY(!shown());
 
         // What changes has to be seen.
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QTest::keyClick(m_window.get(), Qt::Key_R);
         QVERIFY(!shown());
         QCOMPARE(turned(*editor()), 180.0);
@@ -610,7 +611,7 @@ private slots:
         editor()->setRatio(PhotoEditor::Ratio::Square);
         open(Part::Colour);
         QVERIFY(!part("cropFrame")->isVisible());
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QVERIFY(part("picture")->isVisible() && part("picture")->property("uncoloured").toBool());
         QVERIFY(!part("original")->isVisible());
         QVERIFY(!part("vignette")->isVisible());
@@ -1174,11 +1175,11 @@ private slots:
         QVERIFY(mark->isVisible());
         QVERIFY(qAbs(spots()->size() - 80) < 0.1);
 
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QVERIFY(!part("spotLayer")->isVisible());
         QVERIFY(editor()->isSpotless() && !part("picture")->property("uncoloured").toBool());
         QCOMPARE(part("originalNote")->property("text").toString(), u"Without the retouching"_s);
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QVERIFY(part("spotLayer")->isVisible() && !editor()->isSpotless());
         open(Part::Light);
         QVERIFY(!part("spotLayer")->isVisible());
@@ -1841,7 +1842,7 @@ private slots:
         QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, glass);
         QVERIFY(!closeUp()->isPlain() && !note->isVisible());
         QCOMPARE(middle(), shown);
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QVERIFY(closeUp()->isPlain());
     }
 
@@ -1920,9 +1921,9 @@ private slots:
         QCOMPARE(spread(), 0);
         open(Part::Light);
         QTRY_VERIFY(spread() > 5);
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QTRY_COMPARE(spread(), 0);
-        QTest::keyClick(m_window.get(), Qt::Key_O);
+        compare();
         QTRY_VERIFY(spread() > 5);
         set(0);
         QTRY_COMPARE(spread(), 0);
@@ -2244,6 +2245,20 @@ private:
         QVERIFY(item && item->isVisible());
         bringIntoView(item);
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(item));
+    }
+
+    // Switches the comparison by a tap of its key. Under load the tap may last as long as holding the key, which leaves
+    // the comparison off; then it takes another one.
+    void compare()
+    {
+        const auto *peek = part("compare")->property("peek").value<QObject *>();
+        const auto on = [peek] { return peek->property("on").toBool(); };
+        const bool wasOn = on();
+        QElapsedTimer tap;
+        do {
+            tap.start();
+            QTest::keyClick(m_window.get(), Qt::Key_O);
+        } while (!wasOn && !on() && tap.elapsed() >= peek->property("holdTime").toInt());
     }
 
     // From the menu of the header.

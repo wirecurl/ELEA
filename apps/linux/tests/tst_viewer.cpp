@@ -3,6 +3,7 @@
 #include "photolibrary.h"
 #include "stackassets.h"
 
+#include <QElapsedTimer>
 #include <QMutex>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -741,10 +742,17 @@ private:
         return original()->property("peek").value<QObject *>();
     }
 
+    // A tap. Under load it may last as long as holding, which leaves the original hidden; then it takes another one.
     void press() const
     {
-        QVERIFY(QMetaObject::invokeMethod(peek(), "press"));
-        QVERIFY(QMetaObject::invokeMethod(peek(), "release"));
+        const auto on = [this] { return peek()->property("on").toBool(); };
+        const bool wasOn = on();
+        QElapsedTimer tap;
+        do {
+            tap.start();
+            QVERIFY(QMetaObject::invokeMethod(peek(), "press"));
+            QVERIFY(QMetaObject::invokeMethod(peek(), "release"));
+        } while (!wasOn && !on() && tap.elapsed() >= peek()->property("holdTime").toInt());
     }
 
     QString note() const
