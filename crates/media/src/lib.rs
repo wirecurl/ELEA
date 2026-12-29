@@ -28,6 +28,7 @@ mod render;
 mod retouch;
 mod sidecar;
 mod traits;
+mod trim;
 mod video;
 mod warp;
 
@@ -49,6 +50,7 @@ pub use phash::PerceptualHash;
 pub use render::{Rendered, Renditions};
 pub use sidecar::Sidecar;
 pub use traits::Trait;
+pub use trim::{CopyFormat, Cut, Recorded};
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
 
 use tempfile::TempDir;

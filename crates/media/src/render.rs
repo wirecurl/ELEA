@@ -15,6 +15,7 @@ use crate::motion::Clip;
 use crate::netpbm::{self, Pixels};
 use crate::phash::{self, PerceptualHash};
 use crate::process::Run;
+use crate::trim::Cut;
 use crate::video::{
     KEY_FRAME_SECONDS, MAX_FRAME_RATE, Probe, key_frames_are_close, light_bit_rate, tone_map, transcode_size,
 };
@@ -123,18 +124,42 @@ impl Media {
     ) -> Result<(), Error> {
         let source = regular_file(source).await?;
         let input = ffmpeg_input(&source, clip);
+        let keeps_picture = probe.has_light_picture()
+            && self.key_frames_are_close(&source, input.clone(), encoding_time(probe.duration)).await?;
+        self.make_light(&source, input, probe, None, keeps_picture, destination).await
+    }
+
+    /// Makes a light version, as [`transcode`](Self::transcode) does, of the part `cut` of a video alone, to the frame.
+    /// Nothing of the rest is in it: the frames before and after never reach the encoder.
+    pub async fn trim(&self, source: &Path, probe: &Probe, cut: Cut, destination: &Path) -> Result<(), Error> {
+        let source = regular_file(source).await?;
+        self.make_light(&source, ffmpeg_file(&source), probe, Some(cut), false, destination).await
+    }
+
+    async fn make_light(
+        &self,
+        source: &Path,
+        input: OsString,
+        probe: &Probe,
+        cut: Option<Cut>,
+        keeps_picture: bool,
+        destination: &Path,
+    ) -> Result<(), Error> {
         let work = self.work_dir()?;
         let output = work.path().join("transcode.mp4");
-        // Generous for a Raspberry Pi's CPU that has other work first; a stuck encode still ends.
-        let timeout = probe.duration.map_or(Duration::from_secs(6 * 3600), |duration| {
-            Duration::from_secs(300).saturating_add(duration.saturating_mul(60))
-        });
         let threads = self.limits.threads_awaited.to_string();
         let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", &threads]);
-        args.extend(strings(&["-threads", &threads, "-i"]));
-        args.push(input.clone());
+        args.extend(strings(&["-threads", &threads]));
+        if let Some(cut) = cut {
+            args.extend(strings(&["-ss", &format!("{:.3}", cut.start.as_secs_f64())]));
+        }
+        args.push("-i".into());
+        args.push(input);
+        if let Some(cut) = cut {
+            args.extend(strings(&["-t", &format!("{:.3}", cut.length().as_secs_f64())]));
+        }
         args.extend(strings(&["-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1"]));
-        if probe.has_light_picture() && self.key_frames_are_close(&source, input, timeout).await? {
+        if keeps_picture {
             args.extend(strings(&["-c:v", "copy"]));
         } else {
             args.extend(encoding(probe));
@@ -146,11 +171,11 @@ impl Media {
         let run = Run {
             tool: Tool::Ffmpeg,
             program: &self.tools.ffmpeg,
-            reach: Reach { read: &[&source], work: Some(work.path()) },
+            reach: Reach { read: &[source], work: Some(work.path()) },
             args: &args,
             envs: &[],
             nice: 19,
-            timeout,
+            timeout: encoding_time(cut.map_or(probe.duration, |cut| Some(cut.length()))),
         };
         self.runner.run(run).await?;
         persist(&output, destination, private()).await
@@ -294,6 +319,14 @@ impl Media {
         args.push(ffmpeg_file(&work.join(POSTER)));
         self.ffmpeg(&args, source, work, POSTER_TIMEOUT).await
     }
+}
+
+/// How long making a light version may take. Generous for a Raspberry Pi's CPU that has other work first; a stuck
+/// encode still ends.
+fn encoding_time(length: Option<Duration>) -> Duration {
+    length.map_or(Duration::from_secs(6 * 3600), |length| {
+        Duration::from_secs(300).saturating_add(length.saturating_mul(60))
+    })
 }
 
 /// The options that encode the picture of a light version.
