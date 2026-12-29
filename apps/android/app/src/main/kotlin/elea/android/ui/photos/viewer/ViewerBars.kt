@@ -64,6 +64,7 @@ import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.Pill
 import elea.android.ui.photos.TrashDialog
 import elea.android.ui.photos.actionsFor
+import elea.android.ui.photos.copies.makesCopies
 import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.pickedOf
 import elea.android.ui.photos.text.PhotoText
@@ -113,6 +114,7 @@ internal fun BoxScope.ViewerBars(
     val isMember by library.hasSharedLibrary.collectAsState(false)
     val colour by library.copiedColour.collectAsState()
     val trims = trimsVideos(library)
+    val copies = makesCopies(library)
     val asset = (subject as? Subject.OnServer)?.asset
     val file = (subject as? Subject.OnPhone)?.file
     val isPhoto = asset != null && !timeline.isVideo(index)
@@ -225,6 +227,7 @@ internal fun BoxScope.ViewerBars(
                         cover = photos.ofCover(key),
                         hasColour = colour != null,
                         trims = trims,
+                        copies = copies,
                     )
                 val quality: (@Composable (() -> Unit) -> Unit)? =
                     playback?.takeIf { live == null && it.offersOriginal }?.let {

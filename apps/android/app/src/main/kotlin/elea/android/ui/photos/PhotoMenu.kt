@@ -53,7 +53,7 @@ private val Groups =
         listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION, Action.CORRECT_CONTENT) +
             Action.entries.filter { it.denies != null } +
             listOf(Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE),
-        listOf(Action.ARCHIVE, Action.UNARCHIVE, Action.HIDE, Action.SHARE, Action.UNSHARE, Action.SEND),
+        listOf(Action.ARCHIVE, Action.UNARCHIVE, Action.HIDE, Action.SHARE, Action.UNSHARE, Action.SEND, Action.COPIES),
         listOf(Action.RESTORE, Action.DELETE_FROM_PHONE, Action.TRASH),
     )
 

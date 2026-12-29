@@ -162,7 +162,7 @@ private fun Failed(
 }
 
 /** Android's choice of apps, without this one, which would only take back what it gives. */
-private fun chooserOf(
+internal fun chooserOf(
     context: Context,
     files: List<Handed>,
 ): Intent =

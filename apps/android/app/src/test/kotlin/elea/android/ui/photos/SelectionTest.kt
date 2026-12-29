@@ -608,6 +608,34 @@ class SelectionTest {
     }
 
     @Test
+    fun `copies to pass on are made of what is the user's and backed up, where the server makes any`() {
+        fun offered(
+            picked: Picked = picked(3),
+            view: TimelineView = TimelineView.LIBRARY,
+            alone: Boolean = false,
+            copies: Boolean = true,
+        ) = arranged(actionsFor(view, picked, isMember = false, alone = alone, copies = copies), 9).menu.filter {
+            it.action == Action.COPIES
+        }
+
+        for (view in listOf(TimelineView.LIBRARY, TimelineView.ARCHIVE, TimelineView.Album("a"))) {
+            assertEquals(listOf(Offer(Action.COPIES)), offered(view = view))
+            assertEquals("the viewer", listOf(Offer(Action.COPIES)), offered(picked(1, videos = 1), view, alone = true))
+        }
+        assertEquals("an older server", emptyList<Offer>(), offered(copies = false))
+        assertEquals(emptyList<Offer>(), offered(view = TimelineView.TRASH))
+        val ofOthers = picked(3).copy(onlyInAlbum = 1)
+        assertEquals("what others show", emptyList<Offer>(), offered(ofOthers, TimelineView.Album("a")))
+        assertEquals(
+            "one of them",
+            listOf(Offer(Action.COPIES, R.string.copies_not_backed_up)),
+            offered(picked(3, onlyOnPhone = 1)),
+        )
+        assertEquals(listOf(Offer(Action.COPIES)), offered(picked(500)))
+        assertEquals(listOf(Offer(Action.COPIES, R.string.copies_too_many)), offered(picked(501)))
+    }
+
+    @Test
     fun `an open video is trimmed where the server does that, once it is backed up`() {
         fun offered(
             picked: Picked,

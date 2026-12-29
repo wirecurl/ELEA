@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_copies">Copy to pass on…</string>
+    <string name="copies_not_backed_up">Only what is backed up can be copied like this.</string>
+    <string name="copies_too_many">Select at most 500 to make copies of them.</string>
+    <plurals name="copies_title">
+        <item quantity="one">Copy to pass on</item>
+        <item quantity="other">Copies to pass on</item>
+    </plurals>
+    <string name="copies_description">Without camera, caption and other details of the file. Only the time taken, artist and copyright stay.</string>
+    <string name="copies_size">Size</string>
+    <string name="copies_side">%1$s pixels</string>
+    <string name="copies_side_full">Full size</string>
+    <string name="copies_side_light">Light version</string>
+    <string name="copies_videos_light">Videos come in their light version.</string>
+    <string name="copies_video_light">The light version is smaller and plays everywhere.</string>
+    <string name="copies_live_photos">Of Live Photos only the still picture is copied.</string>
+    <string name="copies_place">Keep the place</string>
+    <string name="copies_place_hint">Whoever gets the copy then sees where you were, and the time zone.</string>
+    <string name="copies_text">Text on photos</string>
+    <string name="copies_text_hint">Small in the lower right corner, such as your name.</string>
+    <string name="copies_text_hint_videos">Small in the lower right corner, such as your name. Videos get no text.</string>
+    <string name="copies_text_label">Text</string>
+    <string name="copies_text_missing">Enter a text.</string>
+    <string name="copies_text_long">The text can have at most 80 characters.</string>
+    <string name="copies_text_not_drawn">The text has characters that cannot be written on a photo, such as emoji.</string>
+    <plurals name="copies_names">
+        <item quantity="one">The name of the file stays, even if it tells a place or a name.</item>
+        <item quantity="other">The names of the files stay, even if they tell a place or a name.</item>
+    </plurals>
+    <plurals name="copies_making">
+        <item quantity="one">Making the copy</item>
+        <item quantity="other">Making the copies</item>
+    </plurals>
+    <string name="copies_progress">%1$s of %2$s</string>
+    <string name="copies_percent">%1$s percent done</string>
+    <string name="copies_stay">Keep Elea open until then.</string>
+    <plurals name="copies_fetching">
+        <item quantity="one">Getting the copy from your server</item>
+        <item quantity="other">Getting the copies from your server</item>
+    </plurals>
+    <string name="copies_incomplete">Not all copies were made</string>
+    <plurals name="copies_some">
+        <item quantity="one">%1$s copy could not be made. You can share the others.</item>
+        <item quantity="other">%1$s copies could not be made. You can share the others.</item>
+    </plurals>
+    <plurals name="copies_none">
+        <item quantity="one">The copy could not be made.</item>
+        <item quantity="other">None of the copies could be made.</item>
+    </plurals>
+    <string name="copies_failed_offline">Your server makes the copies, and it can’t be reached right now.</string>
+    <string name="copies_failed_server">Your server didn’t make the copies.</string>
+    <string name="copies_failed_server_full">There is too little space left on your server.</string>
+    <string name="copies_failed_too_large">Copies hold at most 4 GB together. Select fewer photos and videos.</string>
+    <string name="copies_failed_too_many_orders">Too many copies are being made. Wait until some are done and try again.</string>
+    <string name="copies_failed_phone_full">There is no room on this phone for the copies.</string>
+    <string name="copies_failed_lost">These copies are no longer there. Make them again.</string>
+    <string name="copies_smaller">Or choose a smaller size. It takes far less space.</string>
+</resources>

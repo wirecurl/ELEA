@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_copies">Kopie zum Weitergeben …</string>
+    <string name="copies_not_backed_up">Nur was gesichert ist, lässt sich so kopieren.</string>
+    <string name="copies_too_many">Wähle höchstens 500 aus, um Kopien davon zu erstellen.</string>
+    <plurals name="copies_title">
+        <item quantity="one">Kopie zum Weitergeben</item>
+        <item quantity="other">Kopien zum Weitergeben</item>
+    </plurals>
+    <string name="copies_description">Ohne Kamera, Beschreibung und andere Angaben aus der Datei. Nur Aufnahmezeit, Urheber und Copyright bleiben.</string>
+    <string name="copies_size">Größe</string>
+    <string name="copies_side">%1$s Pixel</string>
+    <string name="copies_side_full">Volle Größe</string>
+    <string name="copies_side_light">Leichte Fassung</string>
+    <string name="copies_videos_light">Videos kommen in ihrer leichten Fassung.</string>
+    <string name="copies_video_light">Die leichte Fassung ist kleiner und spielt überall.</string>
+    <string name="copies_live_photos">Von Live Photos kommt nur das Standbild.</string>
+    <string name="copies_place">Ort mitgeben</string>
+    <string name="copies_place_hint">Wer die Kopie bekommt, sieht dann, wo du warst, und die Zeitzone.</string>
+    <string name="copies_text">Text auf Fotos</string>
+    <string name="copies_text_hint">Klein unten rechts, zum Beispiel dein Name.</string>
+    <string name="copies_text_hint_videos">Klein unten rechts, zum Beispiel dein Name. Videos bekommen keinen Text.</string>
+    <string name="copies_text_label">Text</string>
+    <string name="copies_text_missing">Gib einen Text ein.</string>
+    <string name="copies_text_long">Der Text darf höchstens 80 Zeichen haben.</string>
+    <string name="copies_text_not_drawn">Der Text enthält Zeichen, die nicht auf ein Foto geschrieben werden können, zum Beispiel Emojis.</string>
+    <plurals name="copies_names">
+        <item quantity="one">Der Dateiname bleibt, auch wenn er einen Ort oder Namen nennt.</item>
+        <item quantity="other">Die Dateinamen bleiben, auch wenn sie einen Ort oder Namen nennen.</item>
+    </plurals>
+    <plurals name="copies_making">
+        <item quantity="one">Kopie wird erstellt</item>
+        <item quantity="other">Kopien werden erstellt</item>
+    </plurals>
+    <string name="copies_progress">%1$s von %2$s</string>
+    <string name="copies_percent">%1$s Prozent fertig</string>
+    <string name="copies_stay">Lass Elea so lange offen.</string>
+    <plurals name="copies_fetching">
+        <item quantity="one">Kopie wird vom Server geholt</item>
+        <item quantity="other">Kopien werden vom Server geholt</item>
+    </plurals>
+    <string name="copies_incomplete">Nicht alle Kopien sind fertig</string>
+    <plurals name="copies_some">
+        <item quantity="one">%1$s Kopie ließ sich nicht erstellen. Die übrigen kannst du teilen.</item>
+        <item quantity="other">%1$s Kopien ließen sich nicht erstellen. Die übrigen kannst du teilen.</item>
+    </plurals>
+    <plurals name="copies_none">
+        <item quantity="one">Die Kopie ließ sich nicht erstellen.</item>
+        <item quantity="other">Es ließ sich keine der Kopien erstellen.</item>
+    </plurals>
+    <string name="copies_failed_offline">Dein Server erstellt die Kopien, und er ist gerade nicht erreichbar.</string>
+    <string name="copies_failed_server">Dein Server hat die Kopien nicht erstellt.</string>
+    <string name="copies_failed_server_full">Auf deinem Server ist zu wenig Platz.</string>
+    <string name="copies_failed_too_large">Kopien umfassen zusammen höchstens 4 GB. Wähle weniger Fotos und Videos aus.</string>
+    <string name="copies_failed_too_many_orders">Es werden schon zu viele Kopien erstellt. Warte, bis welche fertig sind, und versuche es noch einmal.</string>
+    <string name="copies_failed_phone_full">Auf diesem Gerät ist kein Platz für die Kopien.</string>
+    <string name="copies_failed_lost">Diese Kopien gibt es nicht mehr. Erstelle sie noch einmal.</string>
+    <string name="copies_smaller">Oder nimm eine kleinere Größe. Sie braucht viel weniger Platz.</string>
+</resources>

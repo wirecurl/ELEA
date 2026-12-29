@@ -36,6 +36,7 @@ import elea.android.ui.components.IconAction
 import elea.android.ui.components.floatingGlass
 import elea.android.ui.photos.comparison.comparisonOf
 import elea.store.Change
+import elea.store.MOST_COPIES
 import elea.store.PhotoContent
 import elea.store.Timeline
 import elea.store.TimelineView
@@ -137,6 +138,7 @@ internal enum class Action(
     FAVOURITE(R.drawable.lucide_heart, R.string.action_favourite, Change.FAVOURITE),
     UNFAVOURITE(R.drawable.lucide_heart_off, R.string.action_unfavourite, Change.UNFAVOURITE),
     SEND(R.drawable.lucide_share_2, R.string.action_send),
+    COPIES(R.drawable.lucide_image_down, R.string.action_copies, onlyInMenu = true),
     EDIT(R.drawable.lucide_sliders_horizontal, R.string.action_edit),
     ADD_TO_ALBUM(R.drawable.lucide_square_plus, R.string.album_add_title),
     LABELS(R.drawable.lucide_tags, R.string.action_labels, onlyInMenu = true),
@@ -212,7 +214,7 @@ internal data class Offer(
  * the server [trims] any. Of an album photos can be [takenOut] unless it fills itself, and [cover] is what a single one
  * can do for its cover. Light and colour can be pasted once they were copied, which [hasColour] tells, and what a photo
  * was recognised as can be corrected where the server [recognises] anything. Stars and keywords are for a server that
- * [hasLabels].
+ * [hasLabels], and copies to pass on for one that [copies].
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -229,6 +231,7 @@ internal fun actionsFor(
     recognises: Boolean = false,
     hasLabels: Boolean = false,
     trims: Boolean = false,
+    copies: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     val removal =
@@ -248,9 +251,11 @@ internal fun actionsFor(
     // Videos among photos are left as they are.
     val onlyVideos = picked.videos == picked.count
     val trim = trimOf(picked, trims)?.takeIf { alone }
+    val copying = Offer(Action.COPIES, picked.keepsFromBeingCopied).takeIf { copies }
     if (picked.onlyOnPhone > 0) {
         return listOfNotNull(
             Offer(Action.SEND),
+            copying,
             Offer(Action.DELETE_FROM_PHONE).takeIf { deletesFromPhone && picked.onlyOnPhone == picked.count },
             Offer(Action.EDIT, R.string.edit_not_backed_up).takeIf { alone && !onlyVideos },
             trim,
@@ -274,6 +279,7 @@ internal fun actionsFor(
         ofContent?.let { content -> Offer(Action.entries.first { it.denies == content }) },
         Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
         Offer(Action.SEND),
+        copying,
         Offer(Action.EDIT).takeIf { alone && !onlyVideos },
         trim,
         Offer(Action.ADD_TO_ALBUM),
@@ -309,6 +315,14 @@ internal fun trimOf(
 ): Offer? =
     Offer(Action.TRIM, R.string.trim_not_backed_up.takeIf { picked.onlyOnPhone > 0 })
         .takeIf { trims && picked.count == 1 && picked.videos == 1 }
+
+private val Picked.keepsFromBeingCopied: Int?
+    get() =
+        when {
+            onlyOnPhone > 0 -> R.string.copies_not_backed_up
+            count > MOST_COPIES -> R.string.copies_too_many
+            else -> null
+        }
 
 /** What keeps light and colour from being copied, for which there has to be exactly one photo. */
 private val Picked.keepsFromCopying: Int?

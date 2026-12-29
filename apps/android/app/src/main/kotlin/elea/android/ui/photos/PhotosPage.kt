@@ -90,6 +90,10 @@ import elea.android.ui.photos.comparison.ComparisonBarRoom
 import elea.android.ui.photos.comparison.ComparisonPage
 import elea.android.ui.photos.comparison.ComparisonSaver
 import elea.android.ui.photos.comparison.Comparisons
+import elea.android.ui.photos.copies.CopiesDialogs
+import elea.android.ui.photos.copies.copySubject
+import elea.android.ui.photos.copies.makesCopies
+import elea.android.ui.photos.copies.rememberCopying
 import elea.android.ui.photos.edit.EditOutcomes
 import elea.android.ui.photos.edit.LookPage
 import elea.android.ui.photos.edit.rememberLookRun
@@ -510,6 +514,7 @@ internal fun PhotosPage(
     val isMember by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     var adds by rememberSaveable { mutableStateOf(false) }
     val sharing = rememberSharing(library)
+    val copying = rememberCopying(library)
     val deletion = rememberPhoneDeletion(library)
     val corrections = rememberCorrectionEdits(library)
     val photoEdits = rememberPhotoEdits(library)
@@ -597,6 +602,10 @@ internal fun PhotosPage(
 
                 action == Action.SEND -> {
                     sharing.start(inOrder(shown, keys))
+                }
+
+                action == Action.COPIES -> {
+                    copying.ask(copySubject(shown, keys))
                 }
 
                 action == Action.NOT_THIS_PERSON || action == Action.SOMEBODY_ELSE -> {
@@ -727,6 +736,7 @@ internal fun PhotosPage(
         }
         LookPage(lookRun, library, labels)
         ShareDialog(sharing, labels, onShared = state.selection::clear)
+        CopiesDialogs(copying, labels, onShared = state.selection::clear)
         PhoneDeletionDialog(deletion, labels)
         HideDialogs(hidings, labels)
         LabelsDialog(labellings, library, labels)
@@ -933,6 +943,7 @@ private val KeepsPicked =
     setOf(
         Action.ADD_TO_ALBUM,
         Action.SEND,
+        Action.COPIES,
         Action.SLIDESHOW,
         Action.COMPARE,
         Action.COMPARE_NEARBY,
@@ -969,6 +980,7 @@ private fun BoxScope.Selected(
     val colour by photos.library.copiedColour.collectAsStateWithLifecycle()
     val recognises by photos.library.recognises.collectAsStateWithLifecycle(false)
     val hasLabels by photos.library.tellsLabels.collectAsStateWithLifecycle(false)
+    val copies = makesCopies(photos.library)
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
         timeline?.let { onAction(action, keys.toLongArray(), it) }
@@ -987,6 +999,7 @@ private fun BoxScope.Selected(
             hasColour = colour != null,
             recognises = recognises,
             hasLabels = hasLabels,
+            copies = copies,
         )
     }
     val ask = { action: Action -> if (action == Action.TRASH) trashing = true else act(action) }
