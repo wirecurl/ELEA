@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_protocol::{Adjustments, MAX_AMOUNT};
 
-use crate::color::{Color, from_oklab, oklab};
+use crate::color::{Aim, Color, from_oklab, oklab};
 use crate::cube::Cube;
 use crate::curve::{Light, Spline};
 use crate::looks::built_in_looks;
@@ -117,6 +117,15 @@ impl Stage {
     }
 
     fn at(&self, working: Rgb) -> Rgb {
+        let color = self.lit(working);
+        match &self.color {
+            Some(steps) => not_negative(steps.at(color)),
+            None => color,
+        }
+    }
+
+    /// Before its colours are changed.
+    fn lit(&self, working: Rgb) -> Rgb {
         let mut color = not_negative(working);
         if let Some(gain) = &self.gain {
             color = not_negative(apply(gain, color));
@@ -131,10 +140,7 @@ impl Stage {
                 }
             }
         }
-        match &self.color {
-            Some(steps) => not_negative(steps.at(color)),
-            None => color,
-        }
+        color
     }
 }
 
@@ -169,6 +175,11 @@ fn gain(adjustments: &Adjustments) -> Option<Matrix> {
     // White stays as bright as it was.
     let factor = exposure.exp2() / luminance(apply(&balance, [1.0; 3]));
     Some(balance.map(|row| row.map(|value| value * factor)))
+}
+
+/// The ranges that change a colour of linear light under these settings; `None` for a grey.
+pub(crate) fn aim(adjustments: &Adjustments, working: Rgb) -> Option<Aim> {
+    Aim::at(Stage::new(adjustments).lit(working))
 }
 
 /// The temperature and tint that turn a colour of linear light into a grey, however far that is.

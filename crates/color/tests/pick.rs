@@ -1,7 +1,7 @@
 //! What a tap on a photo finds. `pick-cases.json` holds places with their patches and pixels with what they are, for the
 //! tests of every other implementation.
 
-use elea_color::{Develop, Patch, Space, Unpicked};
+use elea_color::{Aim, Develop, Patch, Space, Unpicked};
 use elea_protocol::Adjustments;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -12,6 +12,7 @@ const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/pick-cases.json");
 struct Cases {
     patches: Vec<PatchCase>,
     whites: Vec<WhiteCase>,
+    aims: Vec<AimCase>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -43,6 +44,16 @@ enum White {
     TooColourful,
 }
 
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct AimCase {
+    name: String,
+    space: String,
+    pixels: Vec<(u8, u8, u8, usize)>,
+    adjustments: serde_json::Value,
+    /// The range that changes it the most, and maybe one beside it with how far that goes along; none for a grey.
+    aim: Option<(usize, Option<(usize, f64)>)>,
+}
+
 fn patch(size: (u32, u32), place: [f64; 2]) -> PatchCase {
     let patch = Patch::around(place, size).map(|patch| [patch.left, patch.top, patch.width, patch.height]);
     PatchCase { size, place, patch }
@@ -60,6 +71,10 @@ fn white(pixels: &[([u8; 3], usize)], space: Space) -> White {
         Err(Unpicked::TooDark) => White::TooDark,
         Err(Unpicked::TooColourful) => White::TooColourful,
     }
+}
+
+fn aim(pixels: &[([u8; 3], usize)], space: Space, adjustments: &serde_json::Value) -> Option<Aim> {
+    Patch::aim(&rgba(pixels), space, &serde_json::from_value(adjustments.clone()).expect("adjustments"))
 }
 
 /// A colour with noise around it that evens out, and with pixels of something else.
@@ -90,12 +105,48 @@ fn cases() -> Cases {
         ("nothing", vec![]),
     ];
     let spaces = [("srgb", Space::Srgb), ("displayP3", Space::DisplayP3)];
+    let listed = |pixels: &[([u8; 3], usize)]| -> Vec<_> {
+        pixels.iter().map(|([red, green, blue], count)| (*red, *green, *blue, *count)).collect()
+    };
     let whites = whites.into_iter().flat_map(|(name, pixels)| {
         spaces.map(|(space, numbers)| WhiteCase {
             name: name.to_owned(),
             space: space.to_owned(),
             white: white(&pixels, numbers),
-            pixels: pixels.iter().map(|([red, green, blue], count)| (*red, *green, *blue, *count)).collect(),
+            pixels: listed(&pixels),
+        })
+    });
+    let warm = json!({"temperature": 60, "exposure": -0.5});
+    let bent = json!({"contrast": 40, "curves": {"blue": [{"x": 0, "y": 40}, {"x": 255, "y": 255}]}});
+    // What the ranges do themselves must not lead to others.
+    let ranged = json!({"saturation": -100, "ranges": {"blue": {"hue": 100, "saturation": -100}}});
+    let aims = [
+        ("a red shirt", plain([190, 30, 40]), json!({})),
+        ("skin", plain([215, 189, 150]), json!({})),
+        ("a leaf", plain([70, 130, 40]), json!({})),
+        ("grass in the sun", plain([150, 170, 40]), json!({})),
+        ("the sky", plain([70, 130, 220]), json!({})),
+        ("the sky in warm light", plain([70, 130, 220]), warm),
+        ("the sky under a curve", plain([70, 130, 220]), bent),
+        ("the sky without colour", plain([70, 130, 220]), ranged),
+        ("the sea", plain([40, 140, 170]), json!({})),
+        ("a plum", plain([110, 40, 120]), json!({})),
+        ("between magenta and red", plain([200, 40, 110]), json!({})),
+        ("as vivid as can be", plain([255, 0, 0]), json!({})),
+        ("noise", noisy([60, 120, 60], ([0, 0, 0], 0)), json!({})),
+        ("a grey wall", plain([128, 127, 126]), json!({})),
+        ("a white cloud", plain([255, 255, 255]), json!({})),
+        ("night", plain([9, 8, 6]), json!({})),
+        ("a blue night", plain([4, 6, 40]), json!({})),
+        ("nothing", vec![], json!({})),
+    ];
+    let aims = aims.into_iter().flat_map(|(name, pixels, adjustments)| {
+        spaces.map(|(space, numbers)| AimCase {
+            name: name.to_owned(),
+            space: space.to_owned(),
+            aim: aim(&pixels, numbers, &adjustments).map(|Aim { range, beside }| (range, beside)),
+            pixels: listed(&pixels),
+            adjustments: adjustments.clone(),
         })
     });
     let patches = [
@@ -107,7 +158,7 @@ fn cases() -> Cases {
         patch((100, 60), [0.123, 0.456]),
         patch((3, 1), [0.5, 0.2]),
     ];
-    Cases { patches: patches.into(), whites: whites.collect() }
+    Cases { patches: patches.into(), whites: whites.collect(), aims: aims.collect() }
 }
 
 /// Run with `ELEA_UPDATE_COLOR_CASES=1` after a change to the definition.
@@ -119,8 +170,9 @@ fn the_cases_are_what_a_tap_finds() {
         let text = |case: Result<String, serde_json::Error>| case.expect("JSON");
         let patches = lines(actual.patches.iter().map(|case| text(serde_json::to_string(case))).collect());
         let whites = lines(actual.whites.iter().map(|case| text(serde_json::to_string(case))).collect());
-        std::fs::write(FILE, format!("{{\"patches\": [\n{patches}\n],\n\"whites\": [\n{whites}\n]}}\n"))
-            .expect("writable");
+        let aims = lines(actual.aims.iter().map(|case| text(serde_json::to_string(case))).collect());
+        let all = format!("{{\"patches\": [\n{patches}\n],\n\"whites\": [\n{whites}\n],\n\"aims\": [\n{aims}\n]}}\n");
+        std::fs::write(FILE, all).expect("writable");
         return;
     }
     let expected: Cases =
@@ -182,5 +234,38 @@ fn every_skin_gets_its_own_colour_back_by_something_grey_beside_it() {
             let off = back.iter().zip(wanted).map(|(a, b)| (a * 255.0 - b).abs()).fold(0.0, f64::max);
             assert!(off < 3.0, "{cast:?} made {skin:?} {back:?}");
         }
+    }
+}
+
+const RANGES: [&str; 8] = ["red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta"];
+
+#[test]
+fn what_is_aimed_at_changes_wherever_its_hue_lies() {
+    for sixth in 0..60 {
+        let channel = |shift: f64| ((f64::from(sixth) / 10.0 + shift).rem_euclid(6.0) - 3.0).abs() - 1.0;
+        let seen = [0.0, 4.0, 2.0].map(|shift| 0.35 + 0.3 * channel(shift).clamp(0.0, 1.0));
+        let aim = aim(&[(pixel(seen), 100)], Space::Srgb, &json!({})).expect("a colour");
+        let mut ranges = serde_json::Map::new();
+        ranges.insert(RANGES[aim.range].to_owned(), json!({"saturation": -80}));
+        if let Some((beside, share)) = aim.beside {
+            assert!(share > 0.0 && share <= 1.0, "{aim:?}");
+            assert_eq!((aim.range + 1) % 8 == beside, (beside + 7) % 8 == aim.range);
+            ranges.insert(RANGES[beside].to_owned(), json!({"saturation": -80.0 * share}));
+        }
+        let settings = serde_json::from_value(json!({"ranges": ranges})).expect("adjustments");
+        let color = Develop::new(&settings, None).expect("no look").in_space(Space::Srgb)(seen);
+        let spread = |color: [f64; 3]| color.into_iter().fold(0.0, f64::max) - color.into_iter().fold(1.0, f64::min);
+        assert!(spread(color) < spread(seen) * 0.5, "{seen:?} became {color:?} by {aim:?}");
+    }
+}
+
+#[test]
+fn skin_of_every_tone_has_a_colour_to_aim_at() {
+    for skin in MONK {
+        let Some(Aim { range, beside }) = aim(&[(skin, 100)], Space::Srgb, &json!({})) else {
+            panic!("{skin:?} counts as grey")
+        };
+        let hit = [Some(range), beside.map(|(beside, _)| beside)].into_iter().flatten().collect::<Vec<_>>();
+        assert!(hit.contains(&1) && hit.iter().all(|range| *range < 3), "{skin:?} is {hit:?}, not orange");
     }
 }

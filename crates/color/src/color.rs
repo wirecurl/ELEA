@@ -24,6 +24,10 @@ const HUE_SHIFT: f64 = 0.5;
 const RANGE_LUMINANCE: f64 = 0.25;
 /// Below this chroma a colour is more and more a grey, whose brightness no range changes.
 const GREY: f64 = 0.06;
+/// Below this chroma a colour is grey to the eye, and its hue is one of chance.
+const COLOURLESS: f64 = 0.008;
+/// The part of a colour from which on a range counts for it beside the one that has the most of it.
+const SHARED: f64 = 0.15;
 /// Above this chroma vibrance no longer adds any.
 const VIVID: f64 = 0.25;
 /// The hue of skin, and how far from it vibrance is still held back.
@@ -158,6 +162,28 @@ fn wheel_hue(degrees: f64) -> f64 {
     let pure = [channel(0.0), channel(4.0), channel(2.0)].map(|value| decode(value.clamp(0.0, 1.0)));
     let [_, a, b] = oklab(apply(&Space::Srgb.to_working(), pure));
     b.atan2(a)
+}
+
+/// The ranges that change a colour, in the order of their hues from red.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aim {
+    /// The one that changes it the most.
+    pub range: usize,
+    /// Another one that has a say in it, and how far that goes along with the first: 0 to 1.
+    pub beside: Option<(usize, f64)>,
+}
+
+impl Aim {
+    /// At a colour as it comes to the ranges; `None` for a grey.
+    pub(crate) fn at(working: Rgb) -> Option<Self> {
+        let [_, a, b] = oklab(working);
+        if a.hypot(b) < COLOURLESS {
+            return None;
+        }
+        let (first, second, part) = neighbours(b.atan2(a).to_degrees().rem_euclid(360.0));
+        let (range, other, part) = if part > 0.5 { (second, first, 1.0 - part) } else { (first, second, part) };
+        Some(Self { range, beside: (part >= SHARED).then(|| (other, part / (1.0 - part))) })
+    }
 }
 
 /// The two ranges a hue lies between and how much of it belongs to the second.

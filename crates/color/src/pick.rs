@@ -1,15 +1,17 @@
 //! What a tap on a photo picks from it, by its file and not by what an edit makes of that.
 
-use crate::color::oklab;
-use crate::develop::{balanced, balancing};
+use elea_protocol::Adjustments;
+
+use crate::color::{Aim, oklab};
+use crate::develop::{aim, balanced, balancing};
 use crate::space::{Rgb, Space, apply, decode, luminance};
 
 /// How far a patch reaches around the place that was tapped, as a part of the longer side: enough for the noise and the
 /// JPEG blocks in it to even out.
 const REACH: f64 = 1.0 / 150.0;
 const LEAST_REACH: u32 = 2;
-/// From here on a channel may have been brighter than the file can say.
-const BLOWN: u8 = 253;
+/// Above this a channel may have been brighter than the file can say.
+const BLOWN: u8 = 252;
 /// Pixels further from the middle one than so many times what half of them are belong to something else.
 const APART: f64 = 2.5;
 /// The light of a patch below which its colour is more that of the JPEG than of what is there.
@@ -58,36 +60,48 @@ impl Patch {
     /// The temperature and the tint, in whole steps, with which what lies in this patch of a photo becomes grey. `pixels`
     /// are those of the patch, RGBA in `space`.
     pub fn white(pixels: &[u8], space: Space) -> Result<[f64; 2], Unpicked> {
-        let color = color(pixels, space)?;
+        let color = color(pixels, space, BLOWN).ok_or(Unpicked::TooBright)?;
+        if luminance(color) < DARK {
+            return Err(Unpicked::TooDark);
+        }
         // Not -0, which would be kept as such.
         let found = balancing(color).map(|amount| amount.clamp(-100.0, 100.0).round() + 0.0);
         let [lightness, a, b] = oklab(balanced(color, found));
         if a.hypot(b) > LEFT * lightness { Err(Unpicked::TooColourful) } else { Ok(found) }
     }
+
+    /// The colour ranges that change what lies in this patch of a photo with these settings; `None` where that is grey.
+    /// `pixels` are those of the patch, RGBA in `space`.
+    #[must_use]
+    pub fn aim(pixels: &[u8], space: Space, adjustments: &Adjustments) -> Option<Aim> {
+        // What is as vivid as the file can be still has its hue.
+        let color = color(pixels, space, u8::MAX)?;
+        aim(adjustments, color)
+    }
 }
 
-/// The colour of most of a patch, in linear light of the working space.
-fn color(pixels: &[u8], space: Space) -> Result<Rgb, Unpicked> {
+/// The colour of most of a patch, in linear light of the working space, by its pixels with no channel above `most`;
+/// `None` when half of them have one.
+fn color(pixels: &[u8], space: Space, most: u8) -> Option<Rgb> {
     let all = || pixels.as_chunks::<4>().0.iter().map(|[red, green, blue, _]| [*red, *green, *blue]);
-    let known = all().filter(|pixel| pixel.iter().all(|channel| *channel < BLOWN)).collect::<Vec<_>>();
+    let known = all().filter(|pixel| pixel.iter().all(|channel| *channel <= most)).collect::<Vec<_>>();
     if known.len() * 2 <= all().len() {
-        return Err(Unpicked::TooBright);
+        return None;
     }
     let middle = [0, 1, 2].map(|channel| middle_of(known.iter().map(|pixel| u32::from(pixel[channel])).collect()));
     let off = |pixel: &[u8; 3]| -> u32 {
         pixel.iter().zip(middle).map(|(channel, middle)| u32::from(*channel).abs_diff(middle)).sum()
     };
-    let most = f64::from(middle_of(known.iter().map(off).collect()).max(1)) * APART;
+    let apart = f64::from(middle_of(known.iter().map(off).collect()).max(1)) * APART;
     let mut sum = [0.0; 3];
     let mut count = 0.0;
-    for pixel in known.iter().filter(|pixel| f64::from(off(pixel)) <= most) {
+    for pixel in known.iter().filter(|pixel| f64::from(off(pixel)) <= apart) {
         for (sum, channel) in sum.iter_mut().zip(pixel) {
             *sum += decode(f64::from(*channel) / 255.0);
         }
         count += 1.0;
     }
-    let color = apply(&space.to_working(), sum.map(|channel| channel / count));
-    if luminance(color) < DARK { Err(Unpicked::TooDark) } else { Ok(color) }
+    Some(apply(&space.to_working(), sum.map(|channel| channel / count)))
 }
 
 /// The value in the middle of some, of which there is one at least.

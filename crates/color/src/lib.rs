@@ -47,6 +47,7 @@ mod space;
 mod vignette;
 
 pub use brightness::{BrightnessMap, BrightnessSurvey};
+pub use color::Aim;
 pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
 pub use curve::Spline;
 pub use detail::{DetailMap, DetailSurvey, Fine};
