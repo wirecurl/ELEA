@@ -59,7 +59,7 @@ pub(super) fn shown(library: &Library, scope: &Scope) -> HashSet<String> {
     rows.into_iter().map(|row| library.asset_id(row.key).expect("id")).collect()
 }
 
-pub(super) fn key_of(library: &Library, scope: &Scope, id: Uuid) -> i64 {
+pub(crate) fn key_of(library: &Library, scope: &Scope, id: Uuid) -> i64 {
     let rows = library.timeline(scope).expect("timeline");
     rows.into_iter().find(|row| library.asset_id(row.key).expect("id") == id.to_string()).expect("the asset").key
 }
@@ -74,7 +74,7 @@ fn trash_for_good(server: &TestServer, user: &User, id: Uuid) {
 }
 
 /// Opens a library and signs `user` in, then waits for the first sync to show `expected` assets.
-pub(super) fn signed_in(
+pub(crate) fn signed_in(
     server: &TestServer,
     user: &User,
     expected: usize,
@@ -260,7 +260,7 @@ fn a_sign_in_through_the_browser_can_be_cancelled_in_the_app() {
     assert!(library.account().is_none());
 }
 
-pub(super) fn walk(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn walk(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(directory).expect("directory") {
         let path = entry.expect("entry").path();
@@ -550,7 +550,7 @@ fn wait_until_placed(server: &TestServer, user: &User, assets: &[Uuid]) {
 }
 
 /// Waits until no event came for a second, and returns the events until then.
-pub(super) fn settle(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Event> {
+pub(crate) fn settle(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Event> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let mut seen = Vec::new();
     while let Ok(event) = events.recv_timeout(std::time::Duration::from_secs(1)) {

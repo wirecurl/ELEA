@@ -9,6 +9,7 @@ mod albums;
 mod backend;
 mod changes;
 mod contents;
+mod copies;
 mod corrections;
 mod criteria;
 mod edits;
@@ -88,6 +89,7 @@ pub use model::{
     Whose, collection_key, collection_with, flags,
 };
 
+pub use copies::{CopyControl, CopyOrder, CopyTarget, CopyWish, CopyingProgress, LastCopies, SavedCopies};
 pub use export::ExportControl;
 pub use people::PeopleUndo;
 pub use search::{PhotoSearch, SearchFilters};
@@ -425,6 +427,7 @@ impl Library {
         // Also of an account whose secret was gone when the library opened, so that nobody seemed signed in.
         if let Some(previous) = AccountFile::load(&account_path(&self.inner.paths))? {
             if previous.secret_name() == session.file.secret_name() {
+                session.file.copies = previous.copies;
                 if let Some(current) = self.session() {
                     session.stay = current.stay;
                 }
@@ -1002,7 +1005,7 @@ impl Library {
     }
 
     /// Runs an export until it is done or stopped.
-    fn exporting(&self, control: &ExportControl, export: impl Future<Output = Result<PathBuf>>) -> Result<PathBuf> {
+    fn exporting<T>(&self, control: &ExportControl, export: impl Future<Output = Result<T>>) -> Result<T> {
         self.inner.runtime.block_on(async {
             tokio::select! {
                 exported = export => exported,

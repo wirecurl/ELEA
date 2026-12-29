@@ -7,12 +7,12 @@ use std::time::Duration;
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate, AlbumMemberUpdate, AlbumOrder,
     AlbumSharing, AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection,
-    AssetText, CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules,
-    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview,
-    LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList,
-    PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo,
-    SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset,
-    TimelineScope, TrimHistory, TrimHistoryEntry,
+    AssetText, CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules, Copies,
+    CopyProgress, CopyRequest, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
+    HiddenPage, HidingPreview, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen,
+    PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults,
+    ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
+    TimelineAsset, TimelineScope, TrimHistory, TrimHistoryEntry,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -46,7 +46,7 @@ mod picture_tests;
 #[cfg(test)]
 mod pin_tests;
 #[cfg(test)]
-mod server_tests;
+pub(crate) mod server_tests;
 pub(crate) mod sharing;
 #[cfg(test)]
 mod similar_tests;
@@ -125,6 +125,11 @@ pub(crate) mod code {
     pub const CRITERIA_GONE: &str = "criteria_gone";
     pub const ASSET_NOT_IN_ALBUM: &str = "asset_not_in_album";
     pub const DOWNLOADS_NOT_ALLOWED: &str = "downloads_not_allowed";
+    pub const INSUFFICIENT_STORAGE: &str = "insufficient_storage";
+    pub const COPY_TOO_LARGE: &str = "copy_too_large";
+    pub const TOO_MANY_COPIES: &str = "too_many_copies";
+    pub const COPY_NOT_FOUND: &str = "copy_not_found";
+    pub const TEXT_NOT_DRAWABLE: &str = "text_not_drawable";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
@@ -544,6 +549,26 @@ impl Client {
     /// The part that a trimmed video shows, once the server has made it.
     pub async fn trimmed(&self, id: Uuid) -> Result<Response> {
         self.send(self.request(Method::GET, &format!("assets/{id}/trimmed"))).await
+    }
+
+    /// Has copies to pass on made; the answer names them.
+    pub async fn order_copies(&self, order: &CopyRequest) -> Result<Uuid> {
+        let copies: Copies = json(self.send(self.request(Method::POST, "copies").json(order)).await?).await?;
+        Ok(copies.id)
+    }
+
+    /// How far copies are. The server gives them up once nobody asks for 2 minutes.
+    pub async fn copies(&self, id: Uuid) -> Result<CopyProgress> {
+        json(self.send(self.request(Method::GET, &format!("copies/{id}"))).await?).await
+    }
+
+    /// The copy of one asset.
+    pub async fn copy(&self, id: Uuid, asset: Uuid) -> Result<Response> {
+        self.send(self.request(Method::GET, &format!("copies/{id}/files/{asset}"))).await
+    }
+
+    pub async fn forget_copies(&self, id: Uuid) -> Result<()> {
+        self.send(self.request(Method::DELETE, &format!("copies/{id}"))).await.map(drop)
     }
 
     /// The table of an imported look.

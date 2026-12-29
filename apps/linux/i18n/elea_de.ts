@@ -4768,6 +4768,26 @@
         <translation>Dieses Album erlaubt keine Downloads von dem, was andere hinzugefügt haben.</translation>
     </message>
     <message>
+        <source>There is too little space left on your server.</source>
+        <translation>Auf deinem Server ist zu wenig Platz.</translation>
+    </message>
+    <message>
+        <source>Copies hold at most 4 GB together. Select fewer photos and videos.</source>
+        <translation>Kopien umfassen zusammen höchstens 4 GB. Wähle weniger Fotos und Videos aus.</translation>
+    </message>
+    <message>
+        <source>Too many copies are being made. Wait until some are done and try again.</source>
+        <translation>Es werden schon zu viele Kopien erstellt. Warte, bis welche fertig sind, und versuche es noch einmal.</translation>
+    </message>
+    <message>
+        <source>These copies are no longer there. Make them again.</source>
+        <translation>Diese Kopien gibt es nicht mehr. Erstelle sie noch einmal.</translation>
+    </message>
+    <message>
+        <source>The text has characters that cannot be written on a photo, such as emoji.</source>
+        <translation>Der Text enthält Zeichen, die nicht auf ein Foto geschrieben werden können, zum Beispiel Emojis.</translation>
+    </message>
+    <message>
         <source>There is no space left for it in this folder.</source>
         <translation>In diesem Ordner ist kein Platz mehr dafür.</translation>
     </message>

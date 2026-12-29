@@ -94,6 +94,8 @@ mod ffi {
         filters_labels: bool,
         /// Links to albums give the originals only if they are told to.
         chooses_link_files: bool,
+        /// Whether it makes copies to pass on.
+        makes_copies: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -1653,6 +1655,11 @@ mod ffi {
         CriteriaGone,
         NotInAlbum,
         DownloadsForbidden,
+        ServerFull,
+        CopiesTooLarge,
+        TooManyCopies,
+        CopiesGone,
+        TextNotDrawable,
         DiskFull,
         FolderForbidden,
         FolderGone,
@@ -1851,6 +1858,29 @@ mod ffi {
         path: String,
     }
 
+    /// As `elea_library::CopyWish`: a `longest_side` of 0 for full size, no `text` for none.
+    struct CopyWish {
+        longest_side: u32,
+        keep_place: bool,
+        text: String,
+    }
+
+    /// As `elea_library::CopyingProgress`.
+    struct CopyingProgress {
+        total: u32,
+        made: u32,
+        fetched: u32,
+        part: f64,
+    }
+
+    /// As `elea_library::SavedCopies`: `error` says what kept it from going on, and there may be copies all the same.
+    struct SavedCopies {
+        error: ErrorKind,
+        message: String,
+        files: Vec<String>,
+        missing: u32,
+    }
+
     /// `error` is `None` when the call succeeded.
     struct Outcome {
         error: ErrorKind,
@@ -1925,6 +1955,16 @@ mod ffi {
         fn stop(self: &ExportControl);
         fn stop_waiting(self: &ExportControl);
         fn waits(self: &ExportControl) -> bool;
+        /// As `elea_library::CopyControl`.
+        type CopyControl;
+        fn new_copy_control() -> Box<CopyControl>;
+        fn stop(self: &CopyControl);
+        fn progress(self: &CopyControl) -> CopyingProgress;
+        /// Copies the server took the order for, or why it did not.
+        type CopyOrder;
+        fn error(self: &CopyOrder) -> ErrorKind;
+        /// What to call a single copy; empty for several.
+        fn file_name(self: &CopyOrder) -> String;
         /// Light and colour, ready for any photo to be drawn with.
         type Development;
         /// A part of a photo in full size with its spots, to be looked at closely.
@@ -2495,6 +2535,21 @@ mod ffi {
         /// Blocks on the network and the disk, and while the server makes the part of a video that is to be saved.
         /// When `control` ends it, it fails with `Cancelled`.
         fn export_original(self: &Library, key: i64, directory: &str, control: &ExportControl) -> ExportResult;
+        /// How the user wanted copies last.
+        fn last_copies(self: &Library) -> CopyWish;
+        /// Blocks on the network, and until the server has heard of every change made here.
+        fn order_copies(self: &Library, keys: &[i64], wish: CopyWish, control: &CopyControl) -> Box<CopyOrder>;
+        /// Saves into the folder at `path`, or the only copy as the file `path`. Blocks on the network and the disk
+        /// until all copies are made and saved.
+        fn save_copies(
+            self: &Library,
+            order: &CopyOrder,
+            path: &str,
+            is_folder: bool,
+            control: &CopyControl,
+        ) -> SavedCopies;
+        /// Tells the server that nobody wants the copies any more.
+        fn forget_copies(self: &Library, order: &CopyOrder);
         fn queue(self: &Library) -> Result<Queue>;
         /// Empty on Immich and until the first refresh reached an Elea server.
         fn notices(self: &Library) -> Result<Notices>;
@@ -2654,6 +2709,35 @@ impl ExportControl {
 
     fn waits(&self) -> bool {
         self.0.waits()
+    }
+}
+
+pub struct CopyControl(elea_library::CopyControl);
+
+fn new_copy_control() -> Box<CopyControl> {
+    Box::new(CopyControl(elea_library::CopyControl::default()))
+}
+
+impl CopyControl {
+    fn stop(&self) {
+        self.0.stop();
+    }
+
+    fn progress(&self) -> ffi::CopyingProgress {
+        let elea_library::CopyingProgress { total, made, fetched, part } = self.0.progress();
+        ffi::CopyingProgress { total, made, fetched, part }
+    }
+}
+
+pub struct CopyOrder(elea_library::Result<elea_library::CopyOrder>);
+
+impl CopyOrder {
+    fn error(&self) -> ffi::ErrorKind {
+        self.0.as_ref().err().map_or(ffi::ErrorKind::None, |error| error_kind(error.kind()))
+    }
+
+    fn file_name(&self) -> String {
+        self.0.as_ref().ok().and_then(|order| order.file_name()).unwrap_or_default().to_owned()
     }
 }
 
@@ -3890,6 +3974,50 @@ impl Library {
         }
     }
 
+    fn last_copies(&self) -> ffi::CopyWish {
+        let elea_library::LastCopies { longest_side, text } = self.0.last_copies();
+        ffi::CopyWish { longest_side: longest_side.unwrap_or_default(), keep_place: false, text }
+    }
+
+    fn order_copies(&self, keys: &[i64], wish: ffi::CopyWish, control: &CopyControl) -> Box<CopyOrder> {
+        let wish = elea_library::CopyWish {
+            longest_side: Some(wish.longest_side).filter(|&side| side > 0),
+            keep_place: wish.keep_place,
+            text: Some(wish.text).filter(|text| !text.is_empty()),
+        };
+        Box::new(CopyOrder(self.0.order_copies(keys, &wish, &control.0)))
+    }
+
+    fn save_copies(&self, order: &CopyOrder, path: &str, is_folder: bool, control: &CopyControl) -> ffi::SavedCopies {
+        let order = match &order.0 {
+            Ok(order) => order,
+            Err(error) => {
+                return ffi::SavedCopies {
+                    error: error_kind(error.kind()),
+                    message: error.to_string(),
+                    files: Vec::new(),
+                    missing: 0,
+                };
+            }
+        };
+        let path = PathBuf::from(path);
+        let target =
+            if is_folder { elea_library::CopyTarget::Folder(path) } else { elea_library::CopyTarget::File(path) };
+        let saved = self.0.save_copies(order, &target, &control.0);
+        ffi::SavedCopies {
+            error: saved.error.as_ref().map_or(ffi::ErrorKind::None, |error| error_kind(error.kind())),
+            message: saved.error.map(|error| error.to_string()).unwrap_or_default(),
+            files: saved.files.iter().map(|file| file.to_string_lossy().into_owned()).collect(),
+            missing: u32::try_from(saved.missing).unwrap_or(u32::MAX),
+        }
+    }
+
+    fn forget_copies(&self, order: &CopyOrder) {
+        if let Ok(order) = &order.0 {
+            self.0.forget_copies(order);
+        }
+    }
+
     fn place(&self, key: i64, german: bool) -> elea_library::Result<String> {
         let names = self.0.place(key)?;
         Ok(names.map(|names| names.german.filter(|_| german).unwrap_or(names.city)).unwrap_or_default())
@@ -4940,6 +5068,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             trims_videos: account.trims_videos(),
             filters_labels: account.filters_labels(),
             chooses_link_files: account.chooses_link_files(),
+            makes_copies: account.makes_copies(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -4972,6 +5101,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             trims_videos: false,
             filters_labels: false,
             chooses_link_files: false,
+            makes_copies: false,
             expired: false,
         },
     }
@@ -5300,6 +5430,11 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::CriteriaGone => ffi::ErrorKind::CriteriaGone,
         elea_library::ErrorKind::NotInAlbum => ffi::ErrorKind::NotInAlbum,
         elea_library::ErrorKind::DownloadsForbidden => ffi::ErrorKind::DownloadsForbidden,
+        elea_library::ErrorKind::ServerFull => ffi::ErrorKind::ServerFull,
+        elea_library::ErrorKind::CopiesTooLarge => ffi::ErrorKind::CopiesTooLarge,
+        elea_library::ErrorKind::TooManyCopies => ffi::ErrorKind::TooManyCopies,
+        elea_library::ErrorKind::CopiesGone => ffi::ErrorKind::CopiesGone,
+        elea_library::ErrorKind::TextNotDrawable => ffi::ErrorKind::TextNotDrawable,
         elea_library::ErrorKind::DiskFull => ffi::ErrorKind::DiskFull,
         elea_library::ErrorKind::FolderForbidden => ffi::ErrorKind::FolderForbidden,
         elea_library::ErrorKind::FolderGone => ffi::ErrorKind::FolderGone,

@@ -7,6 +7,7 @@ use elea_protocol::{Me, ServerInfo};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::copies::LastCopies;
 use crate::error::{Error, Result};
 use crate::model::{Account, ServerKind};
 
@@ -45,6 +46,12 @@ pub(crate) struct AccountFile {
     /// What the links to albums on an Elea server can do, as `ServerInfo::linking` counts it.
     #[serde(default)]
     pub linking: u32,
+    /// Whether an Elea server makes copies to pass on, as `ServerInfo::copying` counts it.
+    #[serde(default)]
+    pub copying: u32,
+    /// How the user wanted copies last.
+    #[serde(default)]
+    pub copies: LastCopies,
     /// The install's device on an Elea server, revoked when signing out.
     #[serde(default)]
     pub device_id: Option<Uuid>,
@@ -68,6 +75,8 @@ impl AccountFile {
             editing: 0,
             searching: 0,
             linking: 0,
+            copying: 0,
+            copies: LastCopies::default(),
             device_id: None,
             expired: false,
         }
@@ -87,6 +96,8 @@ impl AccountFile {
             editing: 0,
             searching: 0,
             linking: 0,
+            copying: 0,
+            copies: LastCopies::default(),
             device_id: Some(device_id),
             expired: false,
         }
@@ -111,6 +122,7 @@ impl AccountFile {
         self.editing = server.editing;
         self.searching = server.searching;
         self.linking = server.linking;
+        self.copying = server.copying;
         *self != before
     }
 
@@ -132,6 +144,7 @@ impl AccountFile {
             editing: self.editing,
             searching: self.searching,
             linking: self.linking,
+            copying: self.copying,
             expired: self.expired,
         }
     }

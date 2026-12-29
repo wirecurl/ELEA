@@ -197,6 +197,16 @@ pub enum ErrorKind {
     TimedOut,
     /// The server's smart search is turned off, still getting its model ready, or cannot run it.
     SearchUnavailable,
+    /// Too little space is left on the server.
+    ServerFull,
+    /// The copies of the user would hold more than the server keeps.
+    CopiesTooLarge,
+    /// The user ordered as many copies as they may at a time.
+    TooManyCopies,
+    /// The server gave the copies up.
+    CopiesGone,
+    /// The text for copies has characters the server cannot draw.
+    TextNotDrawable,
     /// No space is left where a file was to be saved.
     DiskFull,
     /// The user may not save files in the folder they chose.
@@ -277,6 +287,11 @@ impl Error {
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
                     ErrorKind::SearchUnavailable
                 }
+                Some(code::INSUFFICIENT_STORAGE) => ErrorKind::ServerFull,
+                Some(code::COPY_TOO_LARGE) => ErrorKind::CopiesTooLarge,
+                Some(code::TOO_MANY_COPIES) => ErrorKind::TooManyCopies,
+                Some(code::COPY_NOT_FOUND) => ErrorKind::CopiesGone,
+                Some(code::TEXT_NOT_DRAWABLE) => ErrorKind::TextNotDrawable,
                 _ if error.is_transient() => ErrorKind::Offline,
                 _ => ErrorKind::Other,
             },

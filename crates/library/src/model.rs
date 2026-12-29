@@ -945,6 +945,8 @@ pub struct Account {
     pub searching: u32,
     /// What the links to albums on an Elea server can do, as `ServerInfo::linking` counts it.
     pub linking: u32,
+    /// Whether an Elea server makes copies to pass on, as `ServerInfo::copying` counts it.
+    pub copying: u32,
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.
     pub expired: bool,
@@ -998,5 +1000,11 @@ impl Account {
     #[must_use]
     pub fn chooses_link_files(&self) -> bool {
         self.linking >= LINK_FILES_SINCE
+    }
+
+    /// Whether the server makes copies to pass on.
+    #[must_use]
+    pub fn makes_copies(&self) -> bool {
+        self.copying > 0
     }
 }

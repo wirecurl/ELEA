@@ -1168,6 +1168,18 @@ impl Store {
             .optional()?)
     }
 
+    /// Whether any of the assets is a photo.
+    pub fn has_photos(&self, keys: &[i64]) -> Result<bool> {
+        let connection = lock(&self.reader);
+        let mut is_photo = connection.prepare_cached("SELECT 1 FROM assets WHERE key = ?1 AND is_video = 0")?;
+        for key in keys {
+            if is_photo.exists([key])? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The [`AssetRow::version`] of an asset; `None` when it is not there.
     pub fn version(&self, key: i64) -> Result<Option<u32>> {
         if let Some(seen) = self.seen_asset(key)? {

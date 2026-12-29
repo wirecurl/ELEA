@@ -270,6 +270,16 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::NotInAlbum;
     case ErrorKind::DownloadsForbidden:
         return PhotoLibrary::Problem::DownloadsForbidden;
+    case ErrorKind::ServerFull:
+        return PhotoLibrary::Problem::ServerFull;
+    case ErrorKind::CopiesTooLarge:
+        return PhotoLibrary::Problem::CopiesTooLarge;
+    case ErrorKind::TooManyCopies:
+        return PhotoLibrary::Problem::TooManyCopies;
+    case ErrorKind::CopiesGone:
+        return PhotoLibrary::Problem::CopiesGone;
+    case ErrorKind::TextNotDrawable:
+        return PhotoLibrary::Problem::TextNotDrawable;
     case ErrorKind::DiskFull:
         return PhotoLibrary::Problem::DiskFull;
     case ErrorKind::FolderForbidden:
@@ -1724,6 +1734,16 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("This photo is not in the album any more.");
     case Problem::DownloadsForbidden:
         return tr("This album doesn’t allow downloads of what others added.");
+    case Problem::ServerFull:
+        return tr("There is too little space left on your server.");
+    case Problem::CopiesTooLarge:
+        return tr("Copies hold at most 4 GB together. Select fewer photos and videos.");
+    case Problem::TooManyCopies:
+        return tr("Too many copies are being made. Wait until some are done and try again.");
+    case Problem::CopiesGone:
+        return tr("These copies are no longer there. Make them again.");
+    case Problem::TextNotDrawable:
+        return tr("The text has characters that cannot be written on a photo, such as emoji.");
     case Problem::DiskFull:
         return tr("There is no space left for it in this folder.");
     case Problem::FolderForbidden:

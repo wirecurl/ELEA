@@ -234,7 +234,7 @@ fn a_cancelled_export_leaves_nothing() {
     assert_eq!(walk(target.path()), Vec::<PathBuf>::new());
     // One that has yet to begin is stopped as well.
     stop.stop();
-    let cancelled = library.exporting(&stop, std::future::pending()).expect_err("cancelled");
+    let cancelled = library.exporting(&stop, std::future::pending::<Result<(), Error>>()).expect_err("cancelled");
     assert_eq!(cancelled.kind(), ErrorKind::Cancelled);
 }
 
