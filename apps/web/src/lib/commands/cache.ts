@@ -170,12 +170,15 @@ function affected(command: Command): QueryKey[] {
     case 'resetLocation':
       return [...PICTURES, ...command.assetIds.map((id) => ['assets', id])]
     case 'setPhotoEdit':
+    case 'setVideoTrim':
       return [...PICTURES, ['assets', command.assetId]]
     case 'adjustPhotos':
     case 'turnPhotos':
     case 'resetPhotoEdit':
+    case 'resetVideoTrim':
       return [...PICTURES, ...command.assetIds.map((id) => ['assets', id])]
     case 'undoPhotoEdit':
+    case 'undoVideoTrim':
     case 'undoCorrection':
       return [...PICTURES, ['assets']]
     case 'createAlbum':

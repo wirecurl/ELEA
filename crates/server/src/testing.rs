@@ -733,6 +733,22 @@ pub mod fixtures {
         path
     }
 
+    /// A six-second video in H.264 with a tone, which is red, then green from 2 s on and blue from 4 s on, with a key frame
+    /// every second. It says where and by what it was recorded; `seed` makes its file another one.
+    pub fn colours(dir: &Path, name: &str, seed: u32) -> PathBuf {
+        let path = dir.join(name);
+        let source = "color=c=red:s=320x240:r=10,drawbox=c=lime:t=fill:enable='between(t,2,3.95)',\
+            drawbox=c=blue:t=fill:enable='gte(t,3.95)'";
+        let mut args = vec!["-v", "error", "-y", "-f", "lavfi", "-i", source];
+        args.extend(["-f", "lavfi", "-i", "sine=frequency=440", "-t", "6", "-c:v", "libx264", "-g", "10"]);
+        args.extend(["-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "use_metadata_tags"]);
+        args.extend(["-metadata", "location=+46.2000+006.1500/", "-metadata", "make=Secret"]);
+        args.extend(["-metadata", "creation_time=2024-06-05T10:00:00Z", "-metadata"]);
+        let comment = format!("comment={seed}");
+        tool("ffmpeg", args.into_iter().map(OsStr::new).chain([OsStr::new(&comment), path.as_os_str()]));
+        path
+    }
+
     /// A motion photo as Google's cameras write it: a JPEG with an MP4 behind it, whose length the XMP names. Returns
     /// where the MP4 begins.
     pub fn motion_photo(dir: &Path, name: &str, seed: u32) -> (PathBuf, usize) {

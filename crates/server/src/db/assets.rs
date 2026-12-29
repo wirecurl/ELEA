@@ -17,6 +17,7 @@ use super::edits::{shown, shows_edit};
 use super::labels::{label_columns, labels};
 use super::sight::{in_library_of, join_seen_by};
 use super::traits::{taken_by_contributor, trait_column};
+use super::trims::shown_duration;
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::storage::Sha256;
@@ -440,6 +441,7 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
         }
     }
     super::edits::copy(conn, asset, copy)?;
+    super::trims::copy(conn, asset, copy)?;
     super::traits::copy(conn, asset, copy)?;
     super::labels::copy(conn, asset, copy)?;
     conn.execute(
@@ -692,7 +694,9 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 shown!("width"),
                 ", ",
                 shown!("height"),
-                ", a.duration_ms, a.camera_photo, \
+                ", ",
+                shown_duration!(),
+                ", a.camera_photo, \
                    a.favourite, a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, \
                    a.created_at, p.metadata, a.latitude, a.longitude, a.altitude, a.location_fixed, \
                    a.capture_fixed, ",
@@ -734,6 +738,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     location: location_of(row, 21, in_file)?,
                     location_correction: location_fixed.then_some(LocationCorrection { original: in_file }),
                     edit: None,
+                    trim: None,
                     place: place(row, 30)?,
                     width: row.get(8)?,
                     height: row.get(9)?,
@@ -763,6 +768,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
         return Ok(None);
     };
     found.edit = super::edits::of_asset(conn, asset)?;
+    found.trim = super::trims::of_asset(conn, asset)?;
     found.resources = resources_of(conn, asset)?;
     found.keys = super::keys::own(conn, user, asset)?;
     found.faces = super::faces::of_asset(conn, asset)?;
@@ -776,7 +782,9 @@ pub const SUMMARY: &str = concat!(
     shown!("width"),
     ", ",
     shown!("height"),
-    ", a.duration_ms, a.camera_photo, a.favourite, a.archived, a.caption, a.trashed_at, a.trashed_by, a.display, \
+    ", ",
+    shown_duration!(),
+    ", a.camera_photo, a.favourite, a.archived, a.caption, a.trashed_at, a.trashed_by, a.display, \
      a.primary_resource_id, a.stack_id, ",
     shown!("thumbhash"),
     ", a.created_at, ",
@@ -817,7 +825,7 @@ pub(super) fn known_place(row: &Row<'_>, index: usize) -> rusqlite::Result<Place
     })
 }
 
-/// An asset from the columns of [`SUMMARY`], without its edit and resources; [`complete`] adds them.
+/// An asset from the columns of [`SUMMARY`], without its edit, trim and resources; [`complete`] adds them.
 pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
     let (rating, keywords) = labels(row, 33)?;
     Ok(AssetSummary {
@@ -848,13 +856,15 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         created_at: time(row, 21)?,
         place: place(row, 22)?,
         edit: None,
+        trim: None,
         resources: Vec::new(),
     })
 }
 
-/// Adds the edit and the resources of the asset, for `user`.
+/// Adds the edit, the trim and the resources of the asset, for `user`.
 pub fn complete(conn: &Connection, user: Uuid, asset: &mut AssetSummary) -> rusqlite::Result<()> {
     asset.edit = super::edits::of_asset(conn, asset.id)?;
+    asset.trim = super::trims::of_asset(conn, asset.id)?;
     if asset.edit.is_some() {
         asset.own_edit_at = super::collections::own_edit_at(conn, user, asset.id)?;
     }

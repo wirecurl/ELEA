@@ -18,6 +18,7 @@ mod masks;
 mod perspective;
 mod presets;
 mod retouch;
+mod trim;
 
 pub use adjustments::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Grain, Look, MAX_AMOUNT,
@@ -38,6 +39,9 @@ pub use presets::{
     PresetRename, PresetSelection,
 };
 pub use retouch::{RetouchPiece, RetouchSpot};
+pub use trim::{
+    AssetTrim, MIN_TRIMMED_MS, TrimAction, TrimHistory, TrimHistoryEntry, VideoTrim, VideoTrimChange, VideoTrimUndo,
+};
 
 /// The body of every error response. Clients map `error` to translated text; `message` is for logs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -71,7 +75,7 @@ pub struct ServerInfo {
     pub passkeys: bool,
     /// Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
     /// texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
-    /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour.
+    /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos.
     #[serde(default)]
     pub editing: u32,
     /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -84,7 +88,7 @@ pub struct ServerInfo {
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 6;
+pub const EDITING: u32 = 7;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;
@@ -1589,6 +1593,9 @@ pub struct Asset {
     /// Set while a photo is shown another way than its file, or will be. In the shared library an edit is the same for
     /// every member.
     pub edit: Option<AssetEdit>,
+    /// Set while a part of a video is shown, or will be. In the shared library it is the same for every member.
+    #[serde(default)]
+    pub trim: Option<AssetTrim>,
     /// The place nearest to the location; missing while it is looked up and far from any place.
     pub place: Option<Place>,
     /// Of what the asset shows, as is `height`.
@@ -1596,6 +1603,7 @@ pub struct Asset {
     pub height: Option<u32>,
     /// That of the thumbnail in base64, once it is made: another one with every picture the asset shows.
     pub thumbhash: Option<String>,
+    /// Of what the asset shows: a trimmed video is as long as its part from the moment it is trimmed.
     pub duration_ms: Option<u64>,
     /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An
     /// edited photo stands still: its motion would show what a crop took away.
@@ -2845,6 +2853,9 @@ pub struct AssetSummary {
     pub place: Option<Place>,
     /// Set while a photo is shown another way than its file, or will be.
     pub edit: Option<AssetEdit>,
+    /// Set while a part of a video is shown, or will be.
+    #[serde(default)]
+    pub trim: Option<AssetTrim>,
     /// Of what the asset shows, as is `height`.
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -3459,6 +3470,14 @@ pub enum Command {
     /// Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then
     /// leads back to before both. Photos the user no longer sees are left out, those in the trash are not.
     UndoPhotoEdit(PhotoEditUndo),
+    /// Show only a part of a video, at least a second of it, instead of any part before. The file stays as it is. A trim
+    /// that leaves the whole video is none. Photos are refused with `not_a_video`, whether anything in them moves or
+    /// not.
+    SetVideoTrim(VideoTrimChange),
+    /// Show the whole of videos again.
+    ResetVideoTrim(AssetSelection),
+    /// Undo one of the user's trims of videos, in the way of `undoPhotoEdit`.
+    UndoVideoTrim(VideoTrimUndo),
     /// Pin something to the end of what the user has at the top of their collections. What is pinned stays where it is.
     Pin(PinSelection),
     /// Take a pin away, if it is still there.

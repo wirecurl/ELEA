@@ -175,6 +175,7 @@ async fn preview(
         ("assetId" = Uuid, Path, description = "An asset the album shows them"),
         ("codecs" = String, Query, description = "The codecs the client decodes, as for `GET /api/assets/{id}/video`"),
         ("quality" = Option<String>, Query, description = "`light` for the light version, as for `GET /api/assets/{id}/video`"),
+        ("v" = Option<String>, Query, description = "As for `GET /api/assets/{id}/video`"),
     ),
     responses(
         (status = OK, description = "The video, as for `GET /api/assets/{id}/video`", content_type = "video/mp4"),

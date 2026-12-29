@@ -2,14 +2,15 @@ use std::collections::HashSet;
 
 use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use elea_protocol::{Download, DownloadRequest, ErrorBody};
 use jiff::Timestamp;
 use uuid::Uuid;
 
+use super::assets::is_coming;
 use crate::DISPLAY_NAME;
 use crate::auth::Auth;
-use crate::downloads::{self, Contents};
+use crate::downloads::{self, Contents, Listing};
 use crate::error::Error;
 use crate::extract::{Json, Path};
 use crate::state::AppState;
@@ -25,6 +26,7 @@ const MAX_ASSETS: usize = 1000;
     request_body = DownloadRequest,
     responses(
         (status = CREATED, description = "The download is ready to be fetched", body = Download),
+        (status = ACCEPTED, description = "The server still makes the parts that some trimmed videos show; ask again after `Retry-After` seconds"),
         (status = BAD_REQUEST, description = "`invalid_request`, or `download_too_large` when the originals hold more than 32 GiB", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
@@ -36,7 +38,9 @@ pub(super) async fn create(
     State(state): State<AppState>,
     auth: Auth,
     Json(body): Json<DownloadRequest>,
-) -> Result<(StatusCode, axum::Json<Download>), Error> {
+) -> Result<Response, Error> {
+    /// The parts of videos are copied about as fast as the disk reads.
+    const ASK_AGAIN_AFTER: HeaderValue = HeaderValue::from_static("2");
     let mut assets = body.asset_ids;
     let mut seen = HashSet::new();
     assets.retain(|id| seen.insert(*id));
@@ -45,10 +49,10 @@ pub(super) async fn create(
     }
     let user = auth.user;
     let (storage, derived) = (state.storage().clone(), state.derived().clone());
-    let assets = state
+    let (assets, to_make) = state
         .store()
         .read(move |conn| {
-            let (files, hidden) = downloads::files(conn, &storage, &derived, user, &assets)?;
+            let Listing { files, hidden, to_make } = downloads::files(conn, &storage, &derived, user, &assets)?;
             if !hidden.is_empty() {
                 return Err(Error::Assets {
                     status: StatusCode::NOT_FOUND,
@@ -58,13 +62,20 @@ pub(super) async fn create(
                 });
             }
             downloads::check_size(&files)?;
-            Ok(assets)
+            Ok((assets, to_make))
         })
         .await?;
+    let mut waits = false;
+    for job in to_make {
+        waits |= is_coming(&state, job).await?;
+    }
+    if waits {
+        return Ok((StatusCode::ACCEPTED, [(header::RETRY_AFTER, ASK_AGAIN_AFTER)]).into_response());
+    }
     let id = state.downloads().create(user, assets).ok_or_else(|| {
         Error::client(StatusCode::TOO_MANY_REQUESTS, "too_many_downloads", "too many downloads are waiting")
     })?;
-    Ok((StatusCode::CREATED, axum::Json(Download { id })))
+    Ok((StatusCode::CREATED, axum::Json(Download { id })).into_response())
 }
 
 #[utoipa::path(
@@ -75,7 +86,7 @@ pub(super) async fn create(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The download")),
     responses(
-        (status = OK, description = "A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops", content_type = "application/zip"),
+        (status = OK, description = "A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`; of a trimmed video it is the part it shows, as `/api/assets/{id}/trimmed` gives it, and its name ends in `-trimmed`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops", content_type = "application/zip"),
         (status = BAD_REQUEST, description = "`invalid_request`, or `download_too_large` when the originals grew past 32 GiB", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`download_not_found`: unknown, of another user, run out, or none of its assets is still visible", body = ErrorBody),
@@ -90,7 +101,7 @@ pub(super) async fn fetch(State(state): State<AppState>, auth: Auth, Path(id): P
     let files = state
         .store()
         .read(move |conn| {
-            let (files, _) = downloads::files(conn, &storage, &derived, user, &assets)?;
+            let Listing { files, .. } = downloads::files(conn, &storage, &derived, user, &assets)?;
             downloads::check_size(&files)?;
             Ok::<_, Error>(files)
         })
@@ -124,6 +135,8 @@ mod tests {
     use uuid::Uuid;
     use zip::ZipArchive;
 
+    use crate::api::commands::edit_tests::applied;
+    use crate::api::commands::trim_tests;
     use crate::storage::Sha256;
     use crate::testing::{Session, TestApp, TestResponse, request};
 
@@ -222,6 +235,41 @@ mod tests {
         std::fs::write(path, b"edited").expect("picture");
 
         assert_eq!(fetched().await, ("IMG_0001-edited (2).jpg".to_owned(), b"edited".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn a_trimmed_video_comes_as_its_part_once_that_is_made() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let video = trim_tests::video(&app, &anna, 0).await;
+        app.sql("UPDATE resources SET original_filename = 'MVI_1.MOV'", []).await;
+        let other = photo(&app, &anna, b"a photo", Some("IMG_1.JPG")).await;
+        applied(&app, &anna, &trim_tests::trim(video, trim_tests::GREEN)).await;
+        let waits = async |jobs: i64| {
+            let response = create(&app, &anna, &[video, other]).await;
+            assert_eq!((response.status, response.body.len()), (StatusCode::ACCEPTED, 0));
+            assert_eq!(response.headers[header::RETRY_AFTER], "2");
+            let queued = "SELECT count(*) FROM jobs WHERE kind = 'copy_part' AND state = 'queued'";
+            assert_eq!(app.query_i64(queued, []).await, jobs);
+        };
+        waits(0).await;
+        trim_tests::cut(&app, video).await;
+        waits(1).await;
+        waits(1).await;
+        trim_tests::copy(&app, video).await;
+
+        let id = download(&app, &anna, &[video, other]).await;
+        let files = unzip(&fetch(&app, &anna, &id).await.body);
+
+        let names: Vec<_> = files.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["MVI_1-trimmed.mp4", "IMG_1.JPG"]);
+        assert_eq!(trim_tests::colours(&files[0].1), ["green"]);
+
+        std::fs::remove_dir_all(app.state().derived().trimmed_dir()).expect("lost");
+        app.sql("UPDATE jobs SET state = 'failed'", []).await;
+        let id = download(&app, &anna, &[video]).await;
+        let files = unzip(&fetch(&app, &anna, &id).await.body);
+        assert_eq!(files[0].0, "MVI_1.MOV", "what cannot be made does not hold up the rest for good");
     }
 
     #[tokio::test]

@@ -66,6 +66,7 @@ mod sync;
 mod texts;
 mod timeline;
 mod trash;
+mod trims;
 mod trips;
 mod uploads;
 mod users;
@@ -82,6 +83,8 @@ pub(crate) use albums::tests::{album_assets, albums as listed_albums, ids};
 pub(crate) use assets::tests::{asset, move_to};
 #[cfg(test)]
 pub(crate) use commands::tests::{command, command_with, shown};
+#[cfg(test)]
+pub(crate) use commands::trim_tests::{colours, cut, trim, video};
 #[cfg(test)]
 pub(crate) use guest_uploads::tests::{Party, picture};
 #[cfg(test)]
@@ -231,6 +234,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::labels))
         .routes(routes!(assets::show))
         .routes(routes!(assets::edits))
+        .routes(routes!(trims::history))
+        .routes(routes!(trims::download))
         .routes(routes!(fitted::fit))
         .routes(routes!(texts::show))
         .routes(routes!(codes::show))

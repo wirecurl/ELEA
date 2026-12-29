@@ -393,6 +393,8 @@ pub(crate) fn route(house: &House, path: &str) -> Route {
         "/api/assets/{id}/unedited" => of_asset("/unedited"),
         "/api/assets/{id}/unedited/preview" => of_asset("/unedited/preview"),
         "/api/assets/{id}/edits" => of_asset("/edits"),
+        "/api/assets/{id}/trims" => of_asset("/trims"),
+        "/api/assets/{id}/trimmed" => of_asset("/trimmed"),
         "/api/assets/{id}/text" => of_asset("/text"),
         "/api/assets/{id}/codes" => of_asset("/codes"),
         "/api/hidden/assets/{id}/original" => of_either(&|id| format!("/api/hidden/assets/{id}/original")),
@@ -930,7 +932,7 @@ pub(crate) fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others
         "changeKeywords" => json!({ "assetIds": [asset], "add": ["Mine"], "remove": ["Secret keyword"] }),
         "setDisplay" => json!({ "assetIds": [asset], "display": "raw" }),
         "trash" | "restore" | "deletePermanently" | "resetCaptureTime" | "removeLocation" | "resetLocation"
-        | "resetPhotoEdit" | "hide" => json!({ "assetIds": [asset] }),
+        | "resetPhotoEdit" | "resetVideoTrim" | "hide" => json!({ "assetIds": [asset] }),
         "mergeDuplicates" => json!({ "groupId": duplicates, "assetIds": [asset, stack_mate] }),
         "setStackKey" => json!({ "assetId": asset }),
         "renamePerson" => json!({ "personId": person, "name": "Mine" }),
@@ -949,6 +951,7 @@ pub(crate) fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others
         "setLocation" => json!({ "assetIds": [asset], "latitude": 1.0, "longitude": 1.0 }),
         "setPhotoEdit" => json!({ "assetId": asset, "edit": { "mirrored": true, "quarterTurns": 1,
             "straighten": 0.0, "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 } } }),
+        "setVideoTrim" => json!({ "assetId": asset, "trim": { "startMs": 0, "endMs": 1000 } }),
         "adjustPhotos" => json!({ "assetIds": [asset], "adjustments": { "temperature": 20.0 }, "strength": 100.0,
             "mode": "replace" }),
         "turnPhotos" => json!({ "assetIds": [asset], "quarterTurns": 1 }),
@@ -960,8 +963,8 @@ pub(crate) fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others
         "setAlbumCover" => json!({ "albumId": house.album, "assetId": asset }),
         // These name the user's own albums, commands, pins or trips; the album's rules are tested on their own.
         "createAlbum" | "renameAlbum" | "deleteAlbum" | "removeFromAlbum" | "setAlbumRule" | "undoAlbumChange"
-        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" | "undoHide" | "unpin" | "movePin" | "renameTrip"
-        | "setTripHidden" => return None,
+        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" | "undoVideoTrim" | "undoHide" | "unpin"
+        | "movePin" | "renameTrip" | "setTripHidden" => return None,
         _ => panic!("decide what the command {kind} is to a member of a shared album"),
     };
     command["type"] = json!(kind);

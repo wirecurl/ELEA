@@ -1,5 +1,7 @@
 //! File names in an export: taken from the original names, safe on every common file system.
 
+use elea_media::CopyFormat;
+
 /// The longest name the export writes, in bytes, leaving room for a ` (n)` and `.edited.jpg` or `.json` within the usual
 /// 255.
 const MAX_NAME: usize = 200;
@@ -78,6 +80,11 @@ fn split(name: &str) -> (&str, Option<&str>) {
 /// What the picture of an edit is called beside the file `name`: `IMG_0001.edited.jpg` beside `IMG_0001.HEIC`.
 pub fn edited(name: &str) -> String {
     format!("{}.edited.jpg", split(name).0)
+}
+
+/// Like [`edited`] for the part a trimmed video shows: `IMG_0002.trimmed.mp4` beside `IMG_0002.MOV`.
+pub fn trimmed(name: &str, format: CopyFormat) -> String {
+    format!("{}.trimmed.{}", split(name).0, format.extension())
 }
 
 /// The extension for a media type the file has no name for.

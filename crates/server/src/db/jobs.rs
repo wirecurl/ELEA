@@ -45,17 +45,17 @@ pub struct Eligible {
     pub waiting: Vec<&'static str>,
     /// The priority of the least urgent ones that may.
     pub least: i64,
-    /// A kind with a bound of its own on top, of which none may without one.
-    pub least_of_kind: (&'static str, Option<i64>),
+    /// Kinds with a bound of their own on top, of which none may without one.
+    pub least_of_kinds: (&'static [&'static str], Option<i64>),
 }
 
 /// Whether the queued job `q` is one of [`Eligible`], whose parameters are `?1` to `?4`.
 const ELIGIBLE: &str = "q.kind NOT IN (SELECT value FROM json_each(?1)) AND q.priority <= ?2 \
-     AND (q.kind <> ?3 OR q.priority <= ?4)";
+     AND (q.kind NOT IN (SELECT value FROM json_each(?3)) OR q.priority <= ?4)";
 
 /// Marks the most urgent of the `eligible` jobs that may run now as running and returns it.
 pub fn claim(conn: &Connection, eligible: &Eligible, now: i64) -> rusqlite::Result<Option<Claimed>> {
-    let (kind, least_of_kind) = eligible.least_of_kind;
+    let (kinds, least_of_kinds) = eligible.least_of_kinds;
     conn.query_row(
         &format!(
             "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?5 WHERE id = ( \
@@ -63,7 +63,7 @@ pub fn claim(conn: &Connection, eligible: &Eligible, now: i64) -> rusqlite::Resu
              ORDER BY priority, run_after, id LIMIT 1) \
              RETURNING id, kind, payload, attempts"
         ),
-        (json(&eligible.waiting)?, eligible.least, kind, least_of_kind, now),
+        (json(&eligible.waiting)?, eligible.least, json(kinds)?, least_of_kinds, now),
         |row| Ok(Claimed { id: uuid(row, 0)?, kind: row.get(1)?, payload: row.get(2)?, attempts: row.get(3)? }),
     )
     .optional()
@@ -71,10 +71,10 @@ pub fn claim(conn: &Connection, eligible: &Eligible, now: i64) -> rusqlite::Resu
 
 /// When the next of the `eligible` jobs may run, if any is queued that does not wait for a run of the same work.
 pub fn next_run_after(conn: &Connection, eligible: &Eligible) -> rusqlite::Result<Option<i64>> {
-    let (kind, least_of_kind) = eligible.least_of_kind;
+    let (kinds, least_of_kinds) = eligible.least_of_kinds;
     conn.query_row(
         &format!("SELECT min(run_after) FROM jobs q WHERE state = 'queued' AND {ELIGIBLE} AND NOT {RUNS_ALREADY}"),
-        (json(&eligible.waiting)?, eligible.least, kind, least_of_kind),
+        (json(&eligible.waiting)?, eligible.least, json(kinds)?, least_of_kinds),
         |row| row.get(0),
     )
 }

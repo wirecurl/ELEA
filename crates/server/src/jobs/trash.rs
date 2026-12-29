@@ -66,6 +66,7 @@ pub(super) async fn remove_files(state: &AppState) -> Result<(), JobError> {
                                 remove(&dir, |path| std::fs::remove_dir_all(path))?;
                             }
                             derived.remove_unedited(|of, _| of == asset).map_err(Error::internal)?;
+                            derived.remove_trimmed_copies(|of, _| of == asset).map_err(Error::internal)?;
                         }
                     }
                     db::removals::done(tx, removal)?;

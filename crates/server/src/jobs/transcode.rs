@@ -93,7 +93,7 @@ pub(super) async fn find(state: &AppState) -> Result<(), JobError> {
 }
 
 /// Completes when others filled the disk while a long transcode runs.
-async fn space_runs_short(state: &AppState) {
+pub(super) async fn space_runs_short(state: &AppState) {
     while state.space().fits_derived(0).await {
         tokio::time::sleep(RECHECK).await;
     }

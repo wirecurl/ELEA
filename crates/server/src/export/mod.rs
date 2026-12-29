@@ -1,12 +1,12 @@
 //! A readable copy of one library: `<target>/<YYYY>/<MM>/` by local capture time (`undated/` without one), each
 //! asset's files under their original names next to each other, and a JSON sidecar per asset (`<file>.json`). A photo
 //! edited here also comes as it is shown, `IMG_0001.edited.jpg` beside `IMG_0001.HEIC`, with the time, place and camera
-//! the library shows.
+//! the library shows, and so does the part of a trimmed video, `IMG_0002.trimmed.mp4`, with the time alone.
 //!
 //! The export never overwrites or deletes a file it did not write, or one that somebody changed since. A manifest,
 //! `.elea-export.json` in the target, records what it wrote, so a rerun copies only what is new, keeps every name it
 //! gave and moves the files of an asset whose capture month changed. The picture of an edit goes or is replaced with
-//! the edit. Without the manifest, a file already in place with the same bytes is taken over instead of copied again.
+//! the edit, and the part of a video with its trim. Without the manifest, a file already in place with the same bytes is taken over instead of copied again.
 //! The tables of imported looks that edits use are in `looks/`, named by the hash the sidecars give. Files of assets
 //! that left the library or went to the trash stay where they are.
 
@@ -19,8 +19,10 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use elea_color::Cube;
-use elea_media::Media;
-use elea_protocol::{Camera, Coordinates, EditHistoryEntry, EditState, PhotoEdit, ResourceRole};
+use elea_media::{CopyFormat, Media};
+use elea_protocol::{
+    AssetTrim, Camera, Coordinates, EditHistoryEntry, EditState, PhotoEdit, ResourceRole, TrimHistoryEntry, VideoTrim,
+};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
@@ -32,6 +34,7 @@ use uuid::Uuid;
 use crate::db;
 use crate::db::edits::Rendering;
 use crate::db::labels::{label_columns, labels};
+use crate::db::trims::Download;
 use crate::derived::Derived;
 use crate::space::Space;
 use crate::storage::{Sha256, Storage, remove_leftover};
@@ -252,6 +255,8 @@ struct Asset {
     location: Option<Coordinates>,
     edit: Option<Edit>,
     history: Vec<EditHistoryEntry>,
+    trim: Option<Trim>,
+    trims: Vec<TrimHistoryEntry>,
     /// The hashes of the tables that looks in the history use.
     tables: Vec<String>,
     /// Whether a user corrected the capture time, or the location, which may mean that there is none.
@@ -266,9 +271,36 @@ struct Asset {
 }
 
 impl Asset {
-    /// The picture of its edit, when it was drawn.
-    fn drawn(&self) -> Option<&Rendering> {
-        self.edit.as_ref()?.drawn.as_ref()
+    /// What the library shows instead of the original, when the server made it.
+    fn made(&self) -> Option<Made<'_>> {
+        let drawn = self.edit.as_ref().and_then(|edit| edit.drawn.as_ref()).map(Made::Picture);
+        drawn.or_else(|| self.trim.as_ref()?.made.as_ref().map(Made::Part))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Made<'a> {
+    /// The picture of an edit.
+    Picture(&'a Rendering),
+    /// The part of a trimmed video.
+    Part(&'a Download),
+}
+
+impl Made<'_> {
+    /// About how many bytes it takes.
+    fn size(self) -> u64 {
+        match self {
+            Self::Picture(drawn) => drawn.size,
+            Self::Part(part) => part.size,
+        }
+    }
+
+    /// What it is called beside the original `name`.
+    fn name(self, name: &str) -> String {
+        match self {
+            Self::Picture(_) => names::edited(name),
+            Self::Part(part) => names::trimmed(name, part.format()),
+        }
     }
 }
 
@@ -279,6 +311,15 @@ struct Edit {
     state: EditState,
     /// The picture of these very settings, not one drawn before they changed.
     drawn: Option<Rendering>,
+}
+
+/// The part that the library shows of a video.
+#[derive(Debug, Clone)]
+struct Trim {
+    shown: VideoTrim,
+    state: EditState,
+    /// The video of this very part.
+    made: Option<Download>,
 }
 
 #[derive(Debug, Clone)]
@@ -349,6 +390,8 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
     for (mut asset, primary) in rows {
         asset.edit = edit(conn, asset.id)?;
         asset.history = db::edits::history::of_asset(conn, asset.id)?.entries;
+        asset.trim = trim(conn, asset.id)?;
+        asset.trims = db::trims::history(conn, asset.id)?.entries;
         asset.tables = db::luts::of_asset(conn, asset.id)?;
         asset.albums = albums.remove(&asset.id).unwrap_or_default().into_iter().collect();
         asset.people = people.query_map([asset.id.to_string()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
@@ -380,7 +423,12 @@ fn edit(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Edit>> {
     Ok(Some(Edit { settings: edit.settings, state: edit.state, drawn }))
 }
 
-/// The asset of a row of [`page`], without its edit, albums, people and files.
+fn trim(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Trim>> {
+    let Some(AssetTrim { start_ms, end_ms, state, .. }) = db::trims::of_asset(conn, asset)? else { return Ok(None) };
+    Ok(Some(Trim { shown: VideoTrim { start_ms, end_ms }, state, made: db::trims::download(conn, asset)? }))
+}
+
+/// The asset of a row of [`page`], without its edit, trim, albums, people and files.
 fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
     let capture = match (row.get::<_, Option<i64>>(2)?, row.get::<_, Option<i32>>(3)?, row.get(5)?) {
         (Some(seconds), Some(nanos), Some(source)) => {
@@ -408,6 +456,8 @@ fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
         location: db::assets::location_of(row, 13, in_file)?,
         edit: None,
         history: Vec::new(),
+        trim: None,
+        trims: Vec::new(),
         tables: Vec::new(),
         capture_corrected: row.get(17)?,
         location_corrected: row.get(16)?,
@@ -431,7 +481,7 @@ struct Entry {
     dir: String,
     sidecar: String,
     files: BTreeMap<Uuid, Written>,
-    /// The picture of the asset's edit.
+    /// The picture of the asset's edit, or the part of a trimmed video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     picture: Option<Written>,
 }
@@ -536,11 +586,11 @@ impl Writer {
             .filter(|entry| entry.dir == dir_name && asset.resources.iter().all(|r| entry.files.contains_key(&r.id)))
             .map(|entry| {
                 let files: Vec<_> = asset.resources.iter().map(|r| entry.files[&r.id].name.clone()).collect();
-                Placed { picture: picture.map(|_| names::edited(&files[0])), files, sidecar: entry.sidecar.clone() }
+                Placed { picture: made(asset, &files[0], picture.as_ref()), files, sidecar: entry.sidecar.clone() }
             });
         let names = match kept {
             Some(kept) if self.picture_fits(&dir_name, asset, &kept, picture.as_ref(), in_dir)? => kept,
-            _ => place(asset, picture.is_some(), |placed| {
+            _ => place(asset, picture.as_ref(), |placed| {
                 Ok::<_, ExportError>(
                     self.is_free(&dir_name, asset, placed)?
                         && self.picture_fits(&dir_name, asset, placed, picture.as_ref(), in_dir)?,
@@ -595,7 +645,7 @@ impl Writer {
         Ok(())
     }
 
-    /// The picture of the asset's edit, with a new copy of it unless the one of the last export, made of the same, is
+    /// The picture of the asset's edit, or the part of a trimmed video, with a new copy of it unless the one of the last export, made of the same, is
     /// still there. `None` when it was not drawn or is gone.
     fn make_picture(
         &self,
@@ -604,7 +654,7 @@ impl Writer {
         made_from: Option<&str>,
         earlier: Option<(&Entry, &Written)>,
     ) -> Result<Option<(Picture, Option<TempPath>)>, ExportError> {
-        let Some(drawn) = asset.drawn() else { return Ok(None) };
+        let Some(made) = asset.made() else { return Ok(None) };
         if let Some((entry, written)) = earlier
             && written.made_from.as_deref() == made_from
             && let Ok(sha256) = written.sha256.parse()
@@ -614,9 +664,9 @@ impl Writer {
                 return Ok(Some((Picture { sha256, size: written.size, is_bare: false }, None)));
             }
         }
-        self.check_space(dir, drawn.size)?;
+        self.check_space(dir, made.size())?;
         let copy = temp_in(dir)?.into_temp_path();
-        let picture = picture::copy(&self.media, &self.derived, asset, &copy).at(&copy)?;
+        let picture = picture::copy(&self.media, &self.storage, &self.derived, asset, &copy).at(&copy)?;
         Ok(picture.map(|picture| (picture, Some(copy))))
     }
 
@@ -880,7 +930,7 @@ impl Writer {
     }
 }
 
-/// The names of an asset's files, the picture of its edit and its sidecar in one directory.
+/// The names of an asset's files, the picture of its edit or part of its video, and its sidecar in one directory.
 struct Placed {
     files: Vec<String>,
     picture: Option<String>,
@@ -894,18 +944,26 @@ impl Placed {
 }
 
 /// The first names for the files of an asset that are free, all with the same number when they need one.
-fn place<E>(asset: &Asset, with_picture: bool, is_free: impl Fn(&Placed) -> Result<bool, E>) -> Result<Placed, E> {
+fn place<E>(
+    asset: &Asset,
+    picture: Option<&Picture>,
+    is_free: impl Fn(&Placed) -> Result<bool, E>,
+) -> Result<Placed, E> {
     let names = file_names(asset);
     let mut n = 1;
     loop {
         let files: Vec<_> = names.iter().map(|name| name.numbered(n)).collect();
-        let picture = with_picture.then(|| names::edited(&files[0]));
-        let placed = Placed { sidecar: sidecar_name(&files[0]), picture, files };
+        let placed = Placed { sidecar: sidecar_name(&files[0]), picture: made(asset, &files[0], picture), files };
         if is_free(&placed)? {
             return Ok(placed);
         }
         n += 1;
     }
+}
+
+/// The name of `picture` beside the original `file`.
+fn made(asset: &Asset, file: &str, picture: Option<&Picture>) -> Option<String> {
+    picture.and(asset.made()).map(|made| made.name(file))
 }
 
 fn sidecar_name(file: &str) -> String {
@@ -941,8 +999,8 @@ fn month(capture: Option<&Capture>) -> String {
 }
 
 /// The names of an asset's files, distinct within the asset: each original name, or the primary's stem with an
-/// extension from the media type; a second file of the same name, or one that is called like the sidecar or the picture
-/// of an edit, gets its role after the stem.
+/// extension from the media type; a second file of the same name, or one that is called like the sidecar, the picture of
+/// an edit or the part of a video, gets its role after the stem.
 fn file_names(asset: &Asset) -> Vec<Name> {
     let primary = asset.resources.first();
     let fallback_stem =
@@ -971,6 +1029,7 @@ fn file_names(asset: &Asset) -> Vec<Name> {
         if names.is_empty() {
             let first = candidate.numbered(1);
             taken.extend([names::edited(&first).to_lowercase(), sidecar_name(&first).to_lowercase()]);
+            taken.extend([CopyFormat::Mp4, CopyFormat::QuickTime].map(|to| names::trimmed(&first, to).to_lowercase()));
         }
         names.push(candidate);
     }
@@ -1025,6 +1084,13 @@ struct Sidecar<'a> {
     edited_picture: Option<SidecarPicture>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     edit_history: &'a [EditHistoryEntry],
+    /// The part of the video that the library shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trim: Option<VideoTrim>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trimmed_video: Option<SidecarPicture>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    trim_history: &'a [TrimHistoryEntry],
     /// Whether a user corrected what the file says about the time and the place.
     capture_corrected: bool,
     location_corrected: bool,
@@ -1033,7 +1099,7 @@ struct Sidecar<'a> {
     resources: Vec<SidecarResource<'a>>,
 }
 
-/// The photo as the library shows it.
+/// The photo or video as the library shows it.
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 enum SidecarPicture {
@@ -1042,13 +1108,13 @@ enum SidecarPicture {
         file: String,
         size: u64,
         sha256: String,
-        /// The picture itself says nothing of time, place and camera, since they could not be written into it.
+        /// The file itself says nothing of time, place and camera, since they could not be written into it.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         metadata_failed: bool,
     },
-    /// The server has yet to draw it, so the export has none.
+    /// The server has yet to make it, so the export has none.
     Pending,
-    /// It could not be drawn, so the export has none.
+    /// It could not be made, so the export has none.
     Failed,
 }
 
@@ -1087,14 +1153,14 @@ fn offset_text(seconds: i32) -> String {
 
 /// The text of the sidecar of `asset`, whose files have the names `placed`.
 fn sidecar(asset: &Asset, placed: &Placed, picture: Option<&Picture>) -> io::Result<String> {
-    let edited_picture = |edit: &Edit| match (&placed.picture, picture) {
+    let shown = |state: EditState| match (&placed.picture, picture) {
         (Some(file), Some(picture)) => SidecarPicture::Ready {
             file: file.clone(),
             size: picture.size,
             sha256: picture.sha256.to_string(),
             metadata_failed: picture.is_bare,
         },
-        _ if edit.state == EditState::Failed => SidecarPicture::Failed,
+        _ if state == EditState::Failed => SidecarPicture::Failed,
         _ => SidecarPicture::Pending,
     };
     let sidecar = Sidecar {
@@ -1114,8 +1180,11 @@ fn sidecar(asset: &Asset, placed: &Placed, picture: Option<&Picture>) -> io::Res
         location: asset.location.as_ref(),
         camera: asset.camera.as_ref(),
         edit: asset.edit.as_ref().map(|edit| &edit.settings),
-        edited_picture: asset.edit.as_ref().map(edited_picture),
+        edited_picture: asset.edit.as_ref().map(|edit| shown(edit.state)),
         edit_history: &asset.history,
+        trim: asset.trim.as_ref().map(|trim| trim.shown),
+        trimmed_video: asset.trim.as_ref().map(|trim| shown(trim.state)),
+        trim_history: &asset.trims,
         capture_corrected: asset.capture_corrected,
         location_corrected: asset.location_corrected,
         people: &asset.people,

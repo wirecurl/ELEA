@@ -23,6 +23,7 @@ const TRANSCODE_PREFIX: &str = "transcode-";
 /// again. The first ones had neither a number nor a bound on their size.
 const LIGHT_VERSION: u32 = 2;
 const EDITED_PREFIX: &str = "edited-";
+const TRIMMED_PREFIX: &str = "trimmed-";
 const RESOURCE_PREFIX: &str = "resource-";
 const WIDE_PREVIEW_SUFFIX: &str = "-wide";
 /// Probes are small; this many cover the videos a household watches at once.
@@ -52,9 +53,11 @@ impl Rendition {
     }
 }
 
-/// Whether the file at `path` in an asset's directory is a transcode of its video.
+/// Whether the file at `path` in an asset's directory is a transcode of its video or of a part of it.
 pub fn is_transcode(path: &Path) -> bool {
-    path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(TRANSCODE_PREFIX))
+    path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+        name.starts_with(TRANSCODE_PREFIX) || name.starts_with(TRIMMED_PREFIX) && !name.ends_with("jpg")
+    })
 }
 
 impl Derived {
@@ -137,6 +140,58 @@ impl Derived {
         .await
     }
 
+    /// The video made of a part of the asset's under the id `rendering`, to be played, or a rendition of its poster.
+    #[must_use]
+    pub fn trimmed_path(&self, asset: Uuid, rendering: Uuid, rendition: Option<Rendition>) -> PathBuf {
+        let name = match rendition {
+            None => format!("{TRIMMED_PREFIX}{rendering}.mp4"),
+            Some(rendition) => format!("{TRIMMED_PREFIX}{rendering}-{}", rendition.name()),
+        };
+        self.asset_dir(asset).join(name)
+    }
+
+    /// Whether the video of the part and its pictures are all there.
+    pub async fn has_trimmed(&self, asset: Uuid, rendering: Uuid) -> io::Result<bool> {
+        for rendition in [None, Some(Rendition::Thumbnail), Some(Rendition::Preview)] {
+            if !tokio::fs::try_exists(self.trimmed_path(asset, rendering, rendition)).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Removes what was made of parts of the asset's video under the ids that `which` picks, their copies included.
+    pub async fn remove_trimmed(&self, asset: Uuid, which: impl Fn(Uuid) -> bool) -> io::Result<()> {
+        remove(&self.asset_dir(asset), |name| {
+            name.strip_prefix(TRIMMED_PREFIX)
+                .and_then(|rest| rest.get(..uuid::fmt::Hyphenated::LENGTH)?.parse().ok())
+                .is_some_and(&which)
+        })
+        .await?;
+        remove(&self.trimmed_dir(), |name| {
+            trimmed_copy(name).is_some_and(|(of, rendering)| of == asset && which(rendering))
+        })
+        .await
+    }
+
+    /// The parts of videos as they were recorded, copied for whoever downloads one. They are as large as the originals
+    /// and go after a while, as those in [`unedited_dir`](Self::unedited_dir).
+    #[must_use]
+    pub fn trimmed_dir(&self) -> PathBuf {
+        self.root.join("trimmed")
+    }
+
+    /// The copy of the part that the video `rendering` shows. `recorded` names the time that is written in it.
+    #[must_use]
+    pub fn trimmed_copy_path(&self, asset: Uuid, rendering: Uuid, recorded: &str, extension: &str) -> PathBuf {
+        self.trimmed_dir().join(format!("{asset}_{rendering}_{recorded}.{extension}"))
+    }
+
+    /// Removes the copies of parts that `which` picks by their asset and the time they were made. Blocks.
+    pub fn remove_trimmed_copies(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
+        remove_made(&self.trimmed_dir(), |name| trimmed_copy(name).map(|(asset, _)| asset), which)
+    }
+
     /// Photos as their files are, in full size, made for clients that cannot read these. They are large and wanted for a
     /// moment, so they go again after a while and lie apart: finding the old ones reads this directory alone.
     #[must_use]
@@ -159,25 +214,7 @@ impl Derived {
 
     /// Removes the photos made without their edits that `which` picks by their asset and the time they were made. Blocks.
     pub fn remove_unedited(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
-        let entries = match std::fs::read_dir(self.unedited_dir()) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            entries => entries?,
-        };
-        for entry in entries {
-            let entry = entry?;
-            let Some(asset) = entry.file_name().to_str().and_then(unedited_asset) else { continue };
-            let metadata = match entry.metadata() {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                metadata => metadata?,
-            };
-            if metadata.is_file() && which(asset, metadata.modified()?) {
-                match std::fs::remove_file(entry.path()) {
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                    _ => {}
-                }
-            }
-        }
-        Ok(())
+        remove_made(&self.unedited_dir(), unedited_asset, which)
     }
 
     /// The cut-outs of the faces of every asset, made as clients ask for them.
@@ -275,6 +312,40 @@ fn unedited_asset(name: &str) -> Option<Uuid> {
     let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
     resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
     asset.parse().ok()
+}
+
+/// The asset and the rendering of a file named as [`Derived::trimmed_copy_path`] does.
+fn trimmed_copy(name: &str) -> Option<(Uuid, Uuid)> {
+    let (asset, rest) = name.split_once('_')?;
+    Some((asset.parse().ok()?, rest.split_once('_')?.0.parse().ok()?))
+}
+
+/// Removes the files in `dir` that `which` picks by the asset that `asset` reads from their names and the time they were
+/// made. Blocks.
+fn remove_made(
+    dir: &Path,
+    asset: impl Fn(&str) -> Option<Uuid>,
+    which: impl Fn(Uuid, SystemTime) -> bool,
+) -> io::Result<()> {
+    let entries = match std::fs::read_dir(dir) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let Some(asset) = entry.file_name().to_str().and_then(&asset) else { continue };
+        let metadata = match entry.metadata() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            metadata => metadata?,
+        };
+        if metadata.is_file() && which(asset, metadata.modified()?) {
+            match std::fs::remove_file(entry.path()) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Removes the files in `dir` whose names `which` picks.

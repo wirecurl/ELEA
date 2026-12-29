@@ -22,6 +22,7 @@ use crate::db::assets::ShownOriginal;
 use crate::derived::Derived;
 use crate::error::Error;
 use crate::export::names::{self, Name};
+use crate::jobs::{CopyPart, CutVideo, Job};
 use crate::state::AppState;
 use crate::storage::{Sha256, Storage};
 use zip::{Archive, DosTime, Entry};
@@ -191,30 +192,42 @@ impl Checksums {
     }
 }
 
-/// The files for `assets` that `user` sees, in that order, with names unique regardless of case, and the assets the
-/// user does not see. An edited photo is given as edited, or as its file is when that picture is not drawn.
+/// What an archive of some assets holds.
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub files: Vec<File>,
+    /// The assets the user does not see.
+    pub hidden: Vec<Uuid>,
+    /// What the server has to make for the parts of trimmed videos, if it can.
+    pub to_make: Vec<Job>,
+}
+
+/// The files for `assets` that `user` sees, in that order, with names unique regardless of case. An edited photo is
+/// given as edited and a trimmed video as the part it shows, or as their files are when those are not made.
 pub fn files(
     conn: &Connection,
     storage: &Storage,
     derived: &Derived,
     user: Uuid,
     assets: &[Uuid],
-) -> rusqlite::Result<(Vec<File>, Vec<Uuid>)> {
-    let mut files = Vec::with_capacity(assets.len());
-    let mut hidden = Vec::new();
+) -> rusqlite::Result<Listing> {
+    let mut listing = Listing::default();
     let mut taken = HashSet::new();
     for &asset in assets {
         let shown =
             if db::assets::is_visible(conn, user, asset)? { db::assets::shown_original(conn, asset)? } else { None };
         let Some(shown) = shown else {
-            hidden.push(asset);
+            listing.hidden.push(asset);
             continue;
         };
         let edited = db::edits::rendering(conn, asset)?
             .map(|drawn| (derived.edited_path(asset, drawn.id, None), drawn.sha256, drawn.size))
             .filter(|(path, ..)| path.is_file());
         let mut name = name(asset, &shown);
-        let (path, sha256, size) = if let Some(edited) = edited {
+        let (path, sha256, size) = if let Some((part, path)) = part(conn, derived, asset, &mut listing.to_make)? {
+            name = part.named(name.stem);
+            path
+        } else if let Some(edited) = edited {
             name = Name { extension: Some("jpg".to_owned()), ..name }.tagged("edited");
             edited
         } else {
@@ -229,9 +242,35 @@ pub fn files(
             n += 1;
         };
         let entry = Entry { name, size, modified: DosTime::from_local(shown.captured_local) };
-        files.push(File { source: Source::Stored { path, sha256 }, entry });
+        listing.files.push(File { source: Source::Stored { path, sha256 }, entry });
     }
-    Ok((files, hidden))
+    Ok(listing)
+}
+
+type Stored = (PathBuf, Sha256, u64);
+
+/// The file a download of the trimmed video holds, or what there is to do for it in `to_make`.
+fn part(
+    conn: &Connection,
+    derived: &Derived,
+    asset: Uuid,
+    to_make: &mut Vec<Job>,
+) -> rusqlite::Result<Option<(db::trims::Download, Stored)>> {
+    if db::trims::current(conn, asset)?.is_none() {
+        return Ok(None);
+    }
+    let Some(part) = db::trims::download(conn, asset)? else {
+        to_make.push(Job::CutVideo(CutVideo { asset }));
+        return Ok(None);
+    };
+    let path = part.path(derived, asset);
+    let Ok(metadata) = path.metadata() else {
+        to_make.push(Job::CopyPart(CopyPart { asset }));
+        return Ok(None);
+    };
+    // Another file never gets the same path, so that tells it from others as its hash would.
+    let identity = Sha256::of(path.as_os_str().as_encoded_bytes());
+    Ok(Some((part, (path, identity, metadata.len()))))
 }
 
 /// The name the asset arrived with and the extension of the file it shows: `IMG_0001.jpg` for the edited JPEG of

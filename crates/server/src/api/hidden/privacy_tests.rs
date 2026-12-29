@@ -45,6 +45,8 @@ fn reading(path: &str) -> Reading {
         | "/api/assets/{id}/resources/{resourceId}/preview"
         | "/api/assets/{id}/text"
         | "/api/assets/{id}/thumbnail"
+        | "/api/assets/{id}/trimmed"
+        | "/api/assets/{id}/trims"
         | "/api/assets/{id}/unedited"
         | "/api/assets/{id}/unedited/preview"
         | "/api/assets/{id}/video"
@@ -302,9 +304,10 @@ fn names_no_photo(kind: &str) -> bool {
         "addFace" | "addToAlbum" | "adjustPhotos" | "assignFaces" | "changeKeywords" | "createPerson"
         | "deletePermanently" | "dismissFace" | "hide" | "keepPeopleApart" | "mergeDuplicates" | "mergePeople"
         | "moveFace" | "rejectFaces" | "removeLocation" | "resetCaptureTime" | "resetLocation" | "resetPhotoEdit"
-        | "restore" | "setAlbumCover" | "setArchived" | "setCaption" | "setCaptureOffset" | "setCaptureTime"
-        | "setContent" | "setDisplay" | "setFavourite" | "setLocation" | "setPersonCover" | "setPhotoEdit"
-        | "setRating" | "setStackKey" | "shiftCaptureTime" | "trash" | "turnPhotos" => false,
+        | "resetVideoTrim" | "setVideoTrim" | "restore" | "setAlbumCover" | "setArchived" | "setCaption"
+        | "setCaptureOffset" | "setCaptureTime" | "setContent" | "setDisplay" | "setFavourite" | "setLocation"
+        | "setPersonCover" | "setPhotoEdit" | "setRating" | "setStackKey" | "shiftCaptureTime" | "trash"
+        | "turnPhotos" => false,
         _ => panic!("decide what the command {kind} is to a photo its user hides"),
     }
 }

@@ -96,7 +96,7 @@ async fn look(state: &AppState, settings: &PhotoEdit) -> Result<Option<Arc<Cube>
 
 /// Apps keep the pictures of an asset for as long as its thumbhash stays the same, which it may when little was cut
 /// off. Decoders ignore what follows the hash, so a few bytes of the rendering's id make it another one.
-fn versioned(mut thumbhash: Vec<u8>, id: Uuid) -> Vec<u8> {
+pub(super) fn versioned(mut thumbhash: Vec<u8>, id: Uuid) -> Vec<u8> {
     thumbhash.extend_from_slice(&id.as_bytes()[12..]);
     thumbhash
 }

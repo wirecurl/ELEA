@@ -144,6 +144,7 @@ async fn preview(
         ("id" = Uuid, Path, description = "The hidden asset"),
         ("codecs" = String, Query, description = "As for `/api/assets/{id}/video`"),
         ("quality" = Option<String>, Query, description = "As for `/api/assets/{id}/video`"),
+        ("v" = Option<String>, Query, description = "As for `/api/assets/{id}/video`"),
     ),
     responses(
         (status = OK, description = "As `/api/assets/{id}/video`", content_type = "video/mp4"),
@@ -163,7 +164,8 @@ async fn play(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    video::play(&state, id, request, move |conn| check(conn, user, id)).await
+    // This page does not know of the part to play of the whole video while there is no other.
+    video::play(&state, id, Picture::EditedOnly, request, move |conn| check(conn, user, id)).await
 }
 
 #[utoipa::path(
@@ -174,7 +176,7 @@ async fn play(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The hidden asset")),
     responses(
-        (status = OK, description = "The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG", content_type = "application/octet-stream"),
+        (status = OK, description = "The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG and of a trimmed video its part", content_type = "application/octet-stream"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),

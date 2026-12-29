@@ -772,6 +772,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/trimmed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["asset_trimmed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/trims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["asset_trims"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/unedited": {
         parameters: {
             query?: never;
@@ -3447,7 +3479,10 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             display: components["schemas"]["AssetDisplay"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Of what the asset shows: a trimmed video is as long as its part from the moment it is trimmed.
+             */
             durationMs?: number | null;
             edit?: components["schemas"]["AssetEdit"] | null;
             /** @description The faces in it, found by the server or drawn by users, from left to right. */
@@ -3493,6 +3528,7 @@ export interface components {
             traits: components["schemas"]["AssetTraits"];
             /** Format: date-time */
             trashedAt?: string | null;
+            trim?: components["schemas"]["AssetTrim"] | null;
             /**
              * Format: int32
              * @description Of what the asset shows, as is `height`.
@@ -3663,6 +3699,7 @@ export interface components {
              * @description Who moved it to the trash.
              */
             trashedBy?: string | null;
+            trim?: components["schemas"]["AssetTrim"] | null;
             /**
              * Format: int32
              * @description Of what the asset shows, as is `height`.
@@ -3726,6 +3763,26 @@ export interface components {
              * @default false
              */
             selfie?: boolean;
+        };
+        /** @description How a video is trimmed. */
+        AssetTrim: {
+            /**
+             * Format: int64
+             * @description How much later than chosen a download begins, which copies the recording from the next key frame on. Missing until
+             *     the video is ready, and when a download begins where it was chosen.
+             */
+            downloadDelayMs?: number | null;
+            /** Format: int64 */
+            endMs: number;
+            /**
+             * Format: uuid
+             * @description Names the video that holds the part alone, once the server made it. Another trim gets another id.
+             */
+            renderingId?: string | null;
+            /** Format: int64 */
+            startMs: number;
+            /** @description While it is not `ready`, whoever may see the whole video plays the part of that. */
+            state: components["schemas"]["EditState"];
         };
         /** @description What a server without accounts can be restored from. */
         Backup: {
@@ -4106,6 +4163,15 @@ export interface components {
         }) | (components["schemas"]["PhotoEditUndo"] & {
             /** @enum {string} */
             type: "undoPhotoEdit";
+        }) | (components["schemas"]["VideoTrimChange"] & {
+            /** @enum {string} */
+            type: "setVideoTrim";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "resetVideoTrim";
+        }) | (components["schemas"]["VideoTrimUndo"] & {
+            /** @enum {string} */
+            type: "undoVideoTrim";
         }) | (components["schemas"]["PinSelection"] & {
             /** @enum {string} */
             type: "pin";
@@ -6855,7 +6921,7 @@ export interface components {
              * Format: int32
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
-             *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour.
+             *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos.
              */
             editing?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
@@ -7504,6 +7570,23 @@ export interface components {
             /** @description Who moved it to the trash; the contributor is told when it was someone else. */
             trashedBy: components["schemas"]["LibraryMember"];
         };
+        /** @enum {string} */
+        TrimAction: "trimmed" | "reset" | "undone" | "takenOver";
+        /** @description How a video was trimmed over time, the oldest first. */
+        TrimHistory: {
+            entries: components["schemas"]["TrimHistoryEntry"][];
+        };
+        TrimHistoryEntry: {
+            action: components["schemas"]["TrimAction"];
+            author?: components["schemas"]["EditAuthor"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            id: number;
+            trim?: components["schemas"]["VideoTrim"] | null;
+            /** @description Whether it was undone since. */
+            undone: boolean;
+        };
         /**
          * @description A trip the server found in what the user sees: an unbroken run of photos and videos away from where they were taken
          *     otherwise. It holds what each person took with a camera in their part of it, outside the archive.
@@ -7640,6 +7723,26 @@ export interface components {
             disabled?: boolean | null;
             isAdmin?: boolean | null;
         };
+        /** @description From where to where a video is shown, in milliseconds from its beginning. */
+        VideoTrim: {
+            /** Format: int64 */
+            endMs: number;
+            /** Format: int64 */
+            startMs: number;
+        };
+        /** @description Set the part of a video that is shown, instead of any before. It is measured on the whole video. */
+        VideoTrimChange: {
+            /** Format: uuid */
+            assetId: string;
+            trim: components["schemas"]["VideoTrim"];
+        };
+        VideoTrimUndo: {
+            /**
+             * Format: uuid
+             * @description The command that trimmed the video or showed all of it again.
+             */
+            commandId: string;
+        };
         /** @description Darker or brighter corners of what the crop leaves of a photo. */
         Vignette: {
             /**
@@ -7730,6 +7833,7 @@ export type AssetText = components['schemas']['AssetText'];
 export type AssetTextLine = components['schemas']['AssetTextLine'];
 export type AssetTextWord = components['schemas']['AssetTextWord'];
 export type AssetTraits = components['schemas']['AssetTraits'];
+export type AssetTrim = components['schemas']['AssetTrim'];
 export type Backup = components['schemas']['Backup'];
 export type BackupReport = components['schemas']['BackupReport'];
 export type BackupReported = components['schemas']['BackupReported'];
@@ -8042,6 +8146,9 @@ export type Tone = components['schemas']['Tone'];
 export type TrashNotice = components['schemas']['TrashNotice'];
 export type TrashPage = components['schemas']['TrashPage'];
 export type TrashedAsset = components['schemas']['TrashedAsset'];
+export type TrimAction = components['schemas']['TrimAction'];
+export type TrimHistory = components['schemas']['TrimHistory'];
+export type TrimHistoryEntry = components['schemas']['TrimHistoryEntry'];
 export type Trip = components['schemas']['Trip'];
 export type TripHiding = components['schemas']['TripHiding'];
 export type TripName = components['schemas']['TripName'];
@@ -8058,6 +8165,9 @@ export type UploadProblem = components['schemas']['UploadProblem'];
 export type Uploaded = components['schemas']['Uploaded'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
+export type VideoTrim = components['schemas']['VideoTrim'];
+export type VideoTrimChange = components['schemas']['VideoTrimChange'];
+export type VideoTrimUndo = components['schemas']['VideoTrimUndo'];
 export type Vignette = components['schemas']['Vignette'];
 export type $defs = Record<string, never>;
 export interface operations {
@@ -10400,6 +10510,8 @@ export interface operations {
                 codecs: string;
                 /** @description `light` for the light version, as for `GET /api/assets/{id}/video` */
                 quality?: string;
+                /** @description As for `GET /api/assets/{id}/video` */
+                v?: string;
             };
             header?: never;
             path: {
@@ -11703,6 +11815,120 @@ export interface operations {
             };
         };
     };
+    asset_trimmed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The part a trimmed video shows, as it was recorded from the next key frame on, as `downloadDelayMs` of its trim tells, or else in the size it plays in. The file tells when it was recorded, and neither where nor by what. Its name ends in `-trimmed`. `Range` and conditional requests are supported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description The requested range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `not_trimmed` when the asset shows all it has; `not_ready` while the file is made, for the first download after a trim and for one after a week; `rendition_unavailable` when it cannot be */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    asset_trims: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every trim the video ever had, the oldest first; none for a photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrimHistory"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     asset_unedited: {
         parameters: {
             query?: never;
@@ -11815,6 +12041,12 @@ export interface operations {
             query: {
                 /** @description The codecs the client decodes, comma-separated, from `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3` and `opus`; may be empty */
                 codecs: string;
+                /** @description The `renderingId` of a trimmed video, for an address that changes with every trim. Without it comes the part once it is made, and the whole video before */
+                trim?: string;
+                /** @description `true` asks for the whole of a trimmed video, to trim it anew or to play its part before the server made that */
+                whole?: boolean;
+                /** @description Anything that makes another address of it once the asset shows something else, such as its thumbhash */
+                v?: string;
                 /** @description `light` asks for a video that every client plays, at once over a common connection, and for nothing else: the light version (H.264 and AAC in MP4 with the index in front, at most 1080p and about 8 Mbit/s), or the original where that is light itself. Without it comes the best the client decodes. The address with `light` never changes between the two while a video plays */
                 quality?: string;
             };
@@ -11827,7 +12059,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart */
+            /** @description The video the asset shows, or the motion video of a Live Photo. Of a trimmed video the part alone, which every client plays, else the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart */
             200: {
                 headers: {
                     /** @description `?1` when this is the original and a light version stands in for it */
@@ -11877,7 +12109,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or no light version can be made */
+            /** @description `asset_not_found`; `video_not_found` when the asset shows a photo without motion or another part than asked for; `rendition_unavailable` when the video cannot be read or no light version can be made */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12665,7 +12897,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12692,7 +12924,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12701,7 +12933,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12923,6 +13155,13 @@ export interface operations {
                     "application/json": components["schemas"]["Download"];
                 };
             };
+            /** @description The server still makes the parts that some trimmed videos show; ask again after `Retry-After` seconds */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description `invalid_request`, or `download_too_large` when the originals hold more than 32 GiB */
             400: {
                 headers: {
@@ -12982,7 +13221,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
+            /** @description A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`; of a trimmed video it is the part it shows, as `/api/assets/{id}/trimmed` gives it, and its name ends in `-trimmed`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14224,7 +14463,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG */
+            /** @description The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG and of a trimmed video its part */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14410,6 +14649,8 @@ export interface operations {
                 codecs: string;
                 /** @description As for `/api/assets/{id}/video` */
                 quality?: string;
+                /** @description As for `/api/assets/{id}/video` */
+                v?: string;
             };
             header?: never;
             path: {
@@ -19009,6 +19250,8 @@ export interface operations {
                 codecs: string;
                 /** @description `light` for the light version, as for `GET /api/assets/{id}/video` */
                 quality?: string;
+                /** @description As for `GET /api/assets/{id}/video` */
+                v?: string;
             };
             header?: never;
             path: {

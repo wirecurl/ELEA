@@ -13,7 +13,7 @@ use elea_protocol::ErrorBody;
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::assets::media_type;
+use super::assets::{Picture, media_type};
 use super::clip;
 use crate::auth::Auth;
 use crate::db;
@@ -21,7 +21,7 @@ use crate::db::assets::VideoSource;
 use crate::db::jobs::Status;
 use crate::error::Error;
 use crate::extract::Path;
-use crate::jobs::{self, Job, Priority, Transcode};
+use crate::jobs::{self, CutVideo, Job, Priority, Transcode};
 use crate::state::AppState;
 
 /// How long a client waits before it asks again for a transcode being made.
@@ -38,16 +38,19 @@ const HAS_LIGHT_VERSION: HeaderName = HeaderName::from_static("elea-has-light-ve
     params(
         ("id" = Uuid, Path, description = "The asset"),
         ("codecs" = String, Query, description = "The codecs the client decodes, comma-separated, from `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3` and `opus`; may be empty"),
+        ("trim" = Option<Uuid>, Query, description = "The `renderingId` of a trimmed video, for an address that changes with every trim. Without it comes the part once it is made, and the whole video before"),
+        ("whole" = Option<bool>, Query, description = "`true` asks for the whole of a trimmed video, to trim it anew or to play its part before the server made that"),
+        ("v" = Option<String>, Query, description = "Anything that makes another address of it once the asset shows something else, such as its thumbhash"),
         ("quality" = Option<String>, Query, description = "`light` asks for a video that every client plays, at once over a common connection, and for nothing else: the light version (H.264 and AAC in MP4 with the index in front, at most 1080p and about 8 Mbit/s), or the original where that is light itself. Without it comes the best the client decodes. The address with `light` never changes between the two while a video plays"),
     ),
     responses(
-        (status = OK, description = "The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart", content_type = "video/mp4", headers(("Elea-Has-Light-Version" = Option<String>, description = "`?1` when this is the original and a light version stands in for it"))),
+        (status = OK, description = "The video the asset shows, or the motion video of a Live Photo. Of a trimmed video the part alone, which every client plays, else the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart", content_type = "video/mp4", headers(("Elea-Has-Light-Version" = Option<String>, description = "`?1` when this is the original and a light version stands in for it"))),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = NOT_MODIFIED, description = "The video is the one the client has"),
         (status = ACCEPTED, description = "The light version is being made; ask again after `Retry-After` seconds. The body is empty"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or no light version can be made", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo without motion or another part than asked for; `rendition_unavailable` when the video cannot be read or no light version can be made", body = ErrorBody),
         (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is", body = ErrorBody),
         (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
@@ -59,28 +62,42 @@ pub(super) async fn video(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    play(&state, asset, request, move |conn| {
+    play(&state, asset, Picture::Shown, request, move |conn| {
         if db::assets::is_visible(conn, auth.user, asset)? { Ok(()) } else { Err(Error::not_found("asset_not_found")) }
     })
     .await
 }
 
-/// Plays the video of an asset unless `check` refuses.
+/// Plays the video of an asset unless `check` refuses. Who may not see what a trim took away gets the part alone.
 pub(super) async fn play(
     state: &AppState,
     asset: Uuid,
+    picture: Picture,
     request: Request,
     check: impl FnOnce(&Connection) -> Result<(), Error> + Send + 'static,
 ) -> Result<Response, Error> {
-    let Wish { playback, light } = wish(request.uri().query())?;
-    let source = state
+    let Wish { playback, light, extent } = wish(request.uri().query())?;
+    let (source, played) = state
         .store()
         .read(move |conn| {
             check(conn)?;
-            db::assets::video_source(conn, asset)?.ok_or_else(|| Error::not_found("video_not_found"))
+            let source = db::assets::video_source(conn, asset)?.ok_or_else(|| Error::not_found("video_not_found"))?;
+            Ok::<_, Error>((source, played(conn, asset, picture, extent)?))
         })
         .await?;
     let derived = state.derived();
+    let job = Job::CutVideo(CutVideo { asset });
+    match played {
+        Played::Whole => {}
+        Played::Nothing => return prepare(state, job, None).await,
+        Played::Part(id) => {
+            let made = derived.trimmed_path(asset, id, None);
+            return match transcoded(&made, request.headers()).await {
+                Some(response) => Ok(response),
+                None => prepare(state, job, Some(made)).await,
+            };
+        }
+    }
     let made = derived.transcode_path(asset, source.sha256);
     if light {
         // Neither needs a look into the original, which takes ffprobe longer than all the rest.
@@ -110,7 +127,28 @@ pub(super) async fn play(
             }
         }
     }
-    prepare(state, asset, made).await
+    prepare(state, Job::Transcode(Transcode { asset }), Some(made)).await
+}
+
+/// What of a trimmed video to play.
+enum Played {
+    Whole,
+    Part(Uuid),
+    /// Of the part alone, which is not made yet.
+    Nothing,
+}
+
+fn played(conn: &Connection, asset: Uuid, picture: Picture, extent: Extent) -> Result<Played, Error> {
+    let is_trimmed = db::trims::current(conn, asset)?.is_some();
+    let made = db::trims::ready(conn, asset)?.map(|made| made.id);
+    let sees_all = !is_trimmed || picture != Picture::EditedOnly;
+    match (extent, made) {
+        (Extent::Whole, _) | (Extent::Shown, None) if sees_all => Ok(Played::Whole),
+        (Extent::Shown, None) => Ok(Played::Nothing),
+        (Extent::Shown, Some(id)) => Ok(Played::Part(id)),
+        (Extent::Trim(wanted), Some(id)) if wanted == id => Ok(Played::Part(id)),
+        (Extent::Whole | Extent::Trim(_), _) => Err(Error::not_found("video_not_found")),
+    }
 }
 
 /// The original of the video, as it was stored.
@@ -141,11 +179,11 @@ async fn transcoded(path: &FilePath, request: &HeaderMap) -> Option<Response> {
     Some(revalidated(response))
 }
 
-/// Has the light version made that will be at `made`, before those nobody waits for, and says when to ask again.
-async fn prepare(state: &AppState, asset: Uuid, made: PathBuf) -> Result<Response, Error> {
+/// Has the video made that `job` makes, at `made` if that is known, before those nobody waits for, and says when to ask
+/// again.
+async fn prepare(state: &AppState, job: Job, made: Option<PathBuf>) -> Result<Response, Error> {
     // Status and queueing share one write transaction: a job that finished in between has left its file, so two
-    // requests never queue the same transcode twice.
-    let job = Job::Transcode(Transcode { asset });
+    // requests never queue the same work twice.
     let queued = state
         .store()
         .write(move |tx| {
@@ -157,7 +195,9 @@ async fn prepare(state: &AppState, asset: Uuid, made: PathBuf) -> Result<Respons
                 }
                 Status::Queued { .. } | Status::Running => return Ok(false),
                 Status::Absent => {
-                    if made.try_exists().map_err(Error::internal)? {
+                    if let Some(made) = &made
+                        && made.try_exists().map_err(Error::internal)?
+                    {
                         return Ok(false);
                     }
                     jobs::enqueue(tx, &job, Priority::Upload)?;
@@ -194,17 +234,36 @@ struct Wish {
     playback: Playback,
     /// Only a light video will do, and the client will find another if there is none.
     light: bool,
+    extent: Extent,
+}
+
+/// How much of a trimmed video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Extent {
+    /// The part, or all of it before that is made for those who may see it.
+    Shown,
+    /// The part that was made under this id.
+    Trim(Uuid),
+    Whole,
 }
 
 /// Reads the query, which stands in for headers, because `<video src>` sends none.
 fn wish(query: Option<&str>) -> Result<Wish, Error> {
-    let (mut codecs, mut light) = (None, false);
+    let (mut codecs, mut light, mut extent, mut version) = (None, false, Extent::Shown, None);
     for pair in query.unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
         match pair.split_once('=') {
             Some(("codecs", value)) if codecs.is_none() => codecs = Some(value),
             Some(("quality", "light")) if !light => light = true,
+            Some(("whole", "true")) if extent == Extent::Shown => extent = Extent::Whole,
+            Some(("trim", id)) if extent == Extent::Shown => {
+                let id = id.parse().map_err(|_| Error::invalid_request("trim names the video made of a part"))?;
+                extent = Extent::Trim(id);
+            }
+            Some(("v", value)) if version.is_none() => version = Some(value),
             _ => {
-                return Err(Error::invalid_request("the query takes codecs and quality=light, once, and nothing else"));
+                return Err(Error::invalid_request(
+                    "the query takes codecs, quality=light, trim or whole=true, and v, once, and nothing else",
+                ));
             }
         }
     }
@@ -222,7 +281,7 @@ fn wish(query: Option<&str>) -> Result<Wish, Error> {
             _ => return Err(Error::invalid_request("codecs are h264, hevc, vp9, av1, aac, mp3 and opus")),
         }
     }
-    Ok(Wish { playback, light })
+    Ok(Wish { playback, light, extent })
 }
 
 /// A video ffprobe cannot read is unavailable; a missing tool or file is the server's fault.
@@ -250,7 +309,7 @@ mod tests {
     use elea_media::{AudioCodec, VideoCodec};
     use uuid::Uuid;
 
-    use super::{Wish, wish};
+    use super::{Extent, Wish, wish};
     use crate::storage::Sha256;
     use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
@@ -291,13 +350,16 @@ mod tests {
 
     #[test]
     fn reads_the_codecs_a_client_decodes() {
-        let Wish { playback, light } =
-            wish(Some("codecs=h264,hevc%2Cvp9%2cav1,aac,mp3,opus,&quality=light")).expect("codecs");
-        assert!(light);
+        let Wish { playback, light, extent } =
+            wish(Some("codecs=h264,hevc%2Cvp9%2cav1,aac,mp3,opus,&quality=light&v=a%2Fb")).expect("codecs");
+        assert_eq!((light, extent), (true, Extent::Shown));
         assert_eq!(playback.video, [VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Vp9, VideoCodec::Av1]);
         assert_eq!(playback.audio, [AudioCodec::Aac, AudioCodec::Mp3, AudioCodec::Opus]);
-        let nothing = Wish { playback: elea_media::Playback::default(), light: false };
+        let nothing = Wish { playback: elea_media::Playback::default(), light: false, extent: Extent::Shown };
         assert_eq!(wish(Some("codecs=")).expect("none"), nothing);
+        let id = Uuid::now_v7();
+        assert_eq!(wish(Some(&format!("codecs=&trim={id}"))).expect("a part").extent, Extent::Trim(id));
+        assert_eq!(wish(Some("codecs=&whole=true")).expect("all").extent, Extent::Whole);
         for query in [
             None,
             Some(""),
@@ -309,6 +371,10 @@ mod tests {
             Some("quality=light"),
             Some("codecs=h264&quality=original"),
             Some("codecs=h264&quality=light&quality=light"),
+            Some("codecs=h264&whole=false"),
+            Some("codecs=h264&whole=true&whole=true"),
+            Some("codecs=h264&trim=1"),
+            Some("codecs=h264&v=1&v=2"),
         ] {
             assert!(wish(query).is_err(), "{query:?}");
         }

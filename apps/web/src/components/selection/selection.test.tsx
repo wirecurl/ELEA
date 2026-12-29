@@ -284,8 +284,11 @@ describe('selection', () => {
 
   it('downloads what is picked as one ZIP archive, and says why the server refused one', async () => {
     let refuse = false
+    // While the part of a trimmed video is made.
+    const waits = [new Response(null, { status: 202 })]
     const calls = gridApi({
-      'POST /api/downloads': () => (refuse ? apiError(400, 'download_too_large') : json(201, { id: 'zip-1' })),
+      'POST /api/downloads': () =>
+        refuse ? apiError(400, 'download_too_large') : (waits.shift() ?? json(201, { id: 'zip-1' })),
     })
     const saved: string[] = []
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {

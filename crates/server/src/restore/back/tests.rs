@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::{Input, beside, go};
-use crate::api::{command, command_with, first, move_to, photos, shared_with, shown};
+use crate::api::{command, command_with, cut, first, move_to, photos, shared_with, shown, trim, video};
 use crate::db;
 use crate::jobs::codes::tests::{poster, read_codes};
 use crate::jobs::contents::tests::{sorted, traits_of};
@@ -767,6 +767,51 @@ async fn edits_are_as_they_were_and_drawn_anew() {
 }
 
 #[tokio::test]
+async fn trims_are_as_they_were_and_cut_anew() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut videos = Vec::new();
+    for seed in 0..4 {
+        videos.push(video(&app, &anna, seed).await);
+    }
+    let [then, since, again, gone] = videos[..] else { panic!("four videos") };
+    let set = async |asset: Uuid, start: u64| {
+        run(&app, &anna, trim(asset, (start, 3900))).await;
+        cut(&app, asset).await;
+    };
+    for asset in [then, again, gone] {
+        set(asset, 2000).await;
+    }
+    let before = snapshot(&app).await;
+    let newer = video(&app, &anna, 4).await;
+    for (asset, start) in [(since, 2000), (again, 1000), (newer, 1000)] {
+        set(asset, start).await;
+    }
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [gone] })).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(restore.changes.map(|changes| (changes.photos_changed, changes.photos_back)), Some((2, 1)));
+    let told = async |asset: Uuid| shown(&app, &anna, asset).await["trim"].take();
+    assert_eq!(told(then).await["state"], "ready", "its video is still there");
+    assert_eq!(told(since).await, Value::Null);
+    assert_eq!(told(newer).await["startMs"], 1000, "what arrived since keeps its own");
+    let waiting =
+        "SELECT count(*) FROM jobs WHERE kind = 'cut_video' AND state = 'queued' AND payload LIKE '%' || ?1 || '%'";
+    for asset in [since, again, gone] {
+        assert_eq!(app.query_i64(waiting, [asset.to_string()]).await, 1, "{asset}");
+    }
+    let entries = "SELECT group_concat(start_ms) FROM (SELECT start_ms FROM trim_history ORDER BY asset_id, id)";
+    assert_eq!(app.query_text(entries).await, "2000,2000,2000,1000", "one for each");
+    for asset in [then, again, gone] {
+        cut(&app, asset).await;
+        let trim = told(asset).await;
+        assert_eq!((&trim["state"], &trim["startMs"]), (&json!("ready"), &json!(2000)), "{asset}");
+    }
+}
+
+#[tokio::test]
 async fn the_history_of_a_photo_is_that_of_the_snapshot_and_a_newer_photo_keeps_its_own() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -924,8 +969,12 @@ async fn an_album_link_does_not_show_again_what_was_cut_off_since() {
     let anna = app.sign_up("anna", true).await;
     let dir = tempfile::tempdir().expect("temporary directory");
     let mut links = Vec::new();
+    let mut assets = vec![video(&app, &anna, 0).await];
     for shade in [0, 90] {
-        let photo = app.upload(&anna, "photo", &fixtures::picture(dir.path(), &format!("{shade}.jpg"), shade)).await;
+        let file = fixtures::picture(dir.path(), &format!("{shade}.jpg"), shade);
+        assets.push(app.upload(&anna, "photo", &file).await);
+    }
+    for photo in assets {
         let album = Uuid::now_v7();
         run(&app, &anna, json!({ "type": "createAlbum", "albumId": album, "name": "Party" })).await;
         run(&app, &anna, json!({ "type": "addToAlbum", "albumId": album, "assetIds": [photo] })).await;
@@ -939,11 +988,12 @@ async fn an_album_link_does_not_show_again_what_was_cut_off_since() {
         "crop": { "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 },
     });
     run(&app, &anna, json!({ "type": "setPhotoEdit", "assetId": links[1].1, "edit": edit })).await;
+    run(&app, &anna, trim(links[0].1, (2000, 4000))).await;
 
     let restore = go_back(&app, &anna, &before).await;
 
-    assert_eq!(restore.changes.map(|changes| changes.links_ended), Some(1));
-    assert_eq!(app.query_text("SELECT group_concat(album_id) FROM album_links").await, links[0].0.to_string());
+    assert_eq!(restore.changes.map(|changes| changes.links_ended), Some(2));
+    assert_eq!(app.query_text("SELECT group_concat(album_id) FROM album_links").await, links[2].0.to_string());
 }
 
 #[tokio::test]
@@ -1105,11 +1155,12 @@ async fn what_members_added_to_an_album_is_as_it_is_now() {
     }
     let cleos = app.upload(&cleo, "photo", &camera.shoot()).await;
     let (stays, taken_back, trashed, cropped, later) = (photos[0], photos[1], photos[2], photos[3], photos[4]);
+    let trimmed = video(&app, &ben, 0).await;
     let album = Uuid::now_v7();
     run(&app, &anna, json!({ "type": "createAlbum", "albumId": album, "name": "Party" })).await;
     share(&app, &anna, album, &ben, Some("contributor")).await;
     share(&app, &anna, album, &cleo, Some("contributor")).await;
-    let assets = [stays, taken_back, trashed, cropped];
+    let assets = [stays, taken_back, trashed, cropped, trimmed];
     run(&app, &ben, json!({ "type": "addToAlbum", "albumId": album, "assetIds": assets })).await;
     run(&app, &cleo, json!({ "type": "addToAlbum", "albumId": album, "assetIds": [cleos] })).await;
     let before = snapshot(&app).await;
@@ -1120,6 +1171,7 @@ async fn what_members_added_to_an_album_is_as_it_is_now() {
         "crop": { "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 },
     });
     run(&app, &ben, json!({ "type": "setPhotoEdit", "assetId": cropped, "edit": edit })).await;
+    run(&app, &ben, trim(trimmed, (2000, 4000))).await;
     run(&app, &ben, json!({ "type": "addToAlbum", "albumId": album, "assetIds": [later] })).await;
     share(&app, &anna, album, &cleo, None).await;
 
@@ -1701,6 +1753,8 @@ async fn every_table_is_decided_about() {
         "stacks",
         "trash_notice_assets",
         "trash_notices",
+        "trim_history",
+        "trims",
         "trips",
     ];
     /// Rows stay as they are, except those that lead nowhere afterwards.

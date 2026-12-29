@@ -642,8 +642,12 @@ export const dismissDuplicates = (id: string) => request('post', '/api/duplicate
 /** The most assets one download holds. */
 export const MAX_DOWNLOAD = 1000
 
-/** Checks the assets and keeps them for 10 minutes for {@link downloadUrl}. */
-export const createDownload = (body: DownloadRequest) => request('post', '/api/downloads', { body })
+/**
+ * Checks the assets and keeps them for 10 minutes for {@link downloadUrl}. Answers nothing while the server still makes
+ * the parts of trimmed videos.
+ */
+export const createDownload = (body: DownloadRequest, signal: AbortSignal) =>
+  request('post', '/api/downloads', { body, signal })
 
 /** A ZIP archive of the originals the download's assets show. */
 export const downloadUrl = (id: string) => `/api/downloads/${encodeURIComponent(id)}`

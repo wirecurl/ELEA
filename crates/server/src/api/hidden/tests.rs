@@ -12,7 +12,7 @@ use crate::api::album_links::tests::{album, link};
 use crate::api::album_members::tests::share;
 use crate::api::notices::tests::notices;
 use crate::api::timeline::tests::{DAY, MAY, add, ids_in, stack};
-use crate::api::{album_assets, command, ids, shared_with};
+use crate::api::{album_assets, colours, command, cut, ids, shared_with, trim, video};
 use crate::auth::confirmation;
 use crate::jobs::{Derive, Job, run_now};
 use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request};
@@ -211,6 +211,26 @@ async fn pictures_of_what_is_hidden_come_from_the_area_alone_and_are_not_kept() 
             assert_eq!(outcome(&outside), not_found(), "also while the area is open");
         }
     }
+}
+
+#[tokio::test]
+async fn a_hidden_video_plays_the_part_it_was_trimmed_to() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = video(&app, &anna, 0).await;
+    let trimmed = command(&app, &anna, &trim(asset, (2000, 3900))).await;
+    assert_eq!(trimmed.status, StatusCode::OK);
+    hide(&app, &anna, &[asset]).await;
+    confirm(&app, &anna, "hidden").await;
+    let play = async |query: &str| get(&app, &anna, &format!("{AREA}/{asset}/video?codecs=h264,aac{query}")).await;
+
+    assert_eq!(play("").await.status, StatusCode::ACCEPTED);
+    cut(&app, asset).await;
+
+    assert_eq!(colours(&play("").await.body), ["green"]);
+    assert_eq!(outcome(&play("&whole=true").await), (StatusCode::NOT_FOUND, "video_not_found".to_owned()));
+    let saved = get(&app, &anna, &format!("{AREA}/{asset}/original")).await;
+    assert_eq!(saved.error(), "not_ready", "a download is of the part, too");
 }
 
 #[tokio::test]

@@ -17,10 +17,10 @@ use uuid::Uuid;
 use zip::ZipArchive;
 
 use super::{KEPT_DAYS, clean, prepare};
-use crate::api::{command, move_to, shared_with};
+use crate::api::{colours, command, move_to, shared_with};
 use crate::db;
 use crate::error::Error;
-use crate::jobs::{DrawEdit, Job, run_now};
+use crate::jobs::{CutVideo, DrawEdit, Job, run_now};
 use crate::storage::Sha256;
 use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request};
 
@@ -498,6 +498,28 @@ async fn the_picture_of_an_edit_is_that_of_the_day_the_export_was_prepared() {
     let files = checked(&house.fetch(anna, next.id, 1).await.body);
     assert_eq!(names(&files), [format!("{folder}/IMG_1.JPG")], "a new export knows of no edit");
     assert!(!house.dir(export.id).exists());
+}
+
+#[tokio::test]
+async fn the_part_of_a_trimmed_video_is_beside_the_whole() {
+    let house = household().await;
+    let (app, anna) = (&house.app, &house.anna);
+    let file = fixtures::colours(house.media.path(), "a.mp4", 0);
+    let asset = app.ingest(&anna.id, &file, ResourceRole::Video, "MVI_1.MP4").await;
+    let trim = json!({ "startMs": 2000, "endMs": 3900 });
+    command(app, anna, &json!({ "type": "setVideoTrim", "assetId": asset, "trim": trim })).await;
+    run_now(app.state(), Job::CutVideo(CutVideo { asset })).await.expect("cut");
+
+    let export = house.export(anna, 1 << 30).await;
+    command(app, anna, &json!({ "type": "resetVideoTrim", "assetIds": [asset] })).await;
+    run_now(app.state(), Job::CutVideo(CutVideo { asset })).await.expect("removed");
+
+    let files = checked(&house.fetch(anna, export.id, 1).await.body);
+    let folder = "Elea-library-of-anna/2024/06";
+    let (whole, part) = (format!("{folder}/MVI_1.MP4"), format!("{folder}/MVI_1.trimmed.mp4"));
+    assert_eq!(names(&files), [whole.clone(), part.clone()]);
+    assert_eq!(files[&whole], std::fs::read(file).expect("the video"));
+    assert_eq!(colours(&files[&part]), ["green"]);
 }
 
 #[tokio::test]

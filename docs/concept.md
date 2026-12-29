@@ -580,7 +580,8 @@ Clients keep a full local store and read only from it; the server is the source 
   clients decode fastest, not fixed here.
 - Video plays from its **light version**, which starts at once everywhere: phones record at 50 Mbit/s and more, with the
   index behind the media data, faster than many a Wi-Fi brings it. The server makes it ahead for every video that is not
-  light itself. The original stays a choice while a video plays, and downloads, shares and exports always give it.
+  light itself. The original stays a choice while a video plays, and downloads, shares and exports give it, unless the
+  video is [trimmed](#trimming-videos).
 - Work runs from a persistent job table, so a restart resumes where it stopped. Uploads and
   thumbnails for what a user just added come first, then the light versions of new videos, then the backlog, and the
   light versions of the videos that were there before last.
@@ -620,8 +621,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   search vectors, the finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
   face or has one detected anew; one cut away altogether has an empty box at the rim. When duplicates are merged, the
   kept photo takes over an edit if it has none and is of the same shape.
-- An edited Live Photo is a still: its video would show what the crop took away. Without the edit it plays again. Videos
-  cannot be edited.
+- An edited Live Photo is a still: its video would show what the crop took away. Without the edit it plays again. Of
+  videos the beginning and the end can be [cut off](#trimming-videos), nothing else.
 - **Copies and files:** an edit and its history go along when an asset moves or is copied into another library. A ZIP
   holds the edited picture as `NAME-edited.jpg`. An export holds the original and the edited picture, with the settings
   and the history in the sidecar and the tables of imported looks. Snapshots hold all of it, and a restored server
@@ -655,6 +656,33 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
   lays on looks and presets, over a selection as well, copies and pastes light and colour, all of it offline too, and
   shows the history; see [Editing on Android](#editing-on-android).
+
+### Trimming videos
+
+- **A trim is a start and an end** in milliseconds of the whole video, kept with the asset beside the edit of a photo
+  and mirrored, undone and written down like one. The file stays as it is, and a second trim starts from it again. At
+  least a second is left, or all of a shorter video. In the shared library any member trims, for all.
+- **Two files** come of it, named by an id that is new with every trim. The *part to play* is cut exactly by encoding
+  it anew as a light version, from the light one where that is there, a few seconds of work for a clip of ten seconds.
+  The *part to download* copies the recording as it is, in its full quality, from the next key frame on, so it may
+  begin up to one later than chosen; `downloadDelayMs` says by how much, and the web app when that shows. It is made
+  when somebody first asks, answered with `not_ready` until then, and kept for a week. Where no key frame lies in the
+  part, where more than a fifth of it would be missing, or where the recording cannot be copied, the part to play is
+  the download too.
+- **Nothing that was cut away is in either file.** A plain stream copy keeps the pictures before the start in the file
+  and only tells players to skip them, so they are taken out, and every packet of the result is looked at before it is
+  used. The download tells when it was recorded, not where nor by what; the other tracks that phones add, such as
+  positions and motion, are left out.
+- **Until the part is made** those who may see the whole play it from the start to the end chosen. Guests of a link,
+  people who see it through an album alone and the area of what a user hides get nothing but the part, so they wait,
+  and if it cannot be made there is nothing for them to play. Saving the trim again tries again.
+- **Everywhere as trimmed:** length, poster and thumbhash are those of the part, and the address a client plays names
+  it, so no player goes on with a file of an earlier trim. A client that plays while the trim changes goes on at the
+  same picture. What was found in the video, the search and the finder of duplicates go by the whole; when duplicates
+  are merged, the kept video takes over a trim if it has none and is as long.
+- **Files:** a ZIP holds the part as `NAME-trimmed.mp4`. An export holds the original, the part as `NAME.trimmed.mp4`
+  and the trim with its history in the sidecar.
+- Live Photos and motion photos are photos: a trim is refused with `not_a_video`.
 
 ### Perspective
 

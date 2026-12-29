@@ -163,11 +163,12 @@ pub(super) fn is_vouched(conn: &Connection, album: Uuid, asset: Uuid) -> rusqlit
     )
 }
 
-/// The thumbhash of asset `a` for somebody who gets its edited picture alone: none until that is drawn.
+/// The thumbhash of asset `a` for somebody who gets its edit or its trim alone: none until that is made.
 macro_rules! edited_thumbhash {
     () => {
         concat!(
-            "iif(EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id AND e.state <> 'ready'), NULL, ",
+            "iif(EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id AND e.state <> 'ready') \
+               OR EXISTS (SELECT 1 FROM trims t WHERE t.asset_id = a.id AND t.state <> 'ready'), NULL, ",
             crate::db::edits::shown!("thumbhash"),
             ")"
         )
@@ -182,9 +183,10 @@ pub(super) const PICTURE_COLUMNS: usize = 11;
 pub(super) fn picture_columns() -> String {
     format!(
         "a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, {width}, {height}, \
-         a.duration_ms, {thumbhash}, {LIVE_PHOTO} AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id)",
+         {duration}, {thumbhash}, {LIVE_PHOTO} AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id)",
         width = shown!("width"),
         height = shown!("height"),
+        duration = super::trims::shown_duration!(),
         thumbhash = edited_thumbhash!(),
     )
 }

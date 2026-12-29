@@ -24,7 +24,7 @@ use crate::db::jobs::Status;
 use crate::derived::{Derived, Rendition};
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
-use crate::jobs::{self, Derive, DrawEdit, DrawUnedited, Job, PreviewResource, Priority};
+use crate::jobs::{self, CutVideo, Derive, DrawEdit, DrawUnedited, Job, PreviewResource, Priority};
 use crate::state::AppState;
 
 #[utoipa::path(
@@ -163,7 +163,7 @@ pub(super) enum Picture {
     Shown,
     /// The photo as its file is.
     Unedited,
-    /// For somebody who may not see what an edit took away: the edit alone, however long it takes.
+    /// For somebody who may not see what an edit or a trim took away: what is left alone, however long it takes.
     EditedOnly,
 }
 
@@ -196,6 +196,18 @@ pub(super) fn edited(
     }
     let path = db::edits::rendering(conn, asset)?.map(|drawn| derived.edited_path(asset, drawn.id, rendition));
     let job = Job::DrawEdit(DrawEdit { asset });
+    if let Some(rendition) = rendition
+        && db::trims::current(conn, asset)?.is_some()
+    {
+        let made = if picture == Picture::EditedOnly {
+            db::trims::ready(conn, asset)?
+        } else {
+            db::trims::rendering(conn, asset)?
+        };
+        let path = made.map(|made| derived.trimmed_path(asset, made.id, Some(rendition)));
+        let is_shown = path.is_some() || picture == Picture::EditedOnly;
+        return Ok(is_shown.then_some((path, Job::CutVideo(CutVideo { asset }))));
+    }
     if picture == Picture::EditedOnly && db::edits::settings(conn, asset)?.is_some() {
         let drawn = db::edits::is_drawn(conn, asset)?;
         return Ok(Some((path.filter(|_| drawn), job)));
@@ -260,22 +272,26 @@ pub(super) async fn serve_derived(path: &FilePath, mut request: Request) -> Opti
 
 /// Has the missing files made that `job` makes and returns what to answer meanwhile.
 pub(super) async fn render(state: &AppState, job: Job) -> Result<Error, Error> {
+    Ok(if is_coming(state, job).await? { not_ready() } else { Error::not_found("rendition_unavailable") })
+}
+
+/// Has the missing files made that `job` makes; `false` when they cannot be.
+pub(super) async fn is_coming(state: &AppState, job: Job) -> Result<bool, Error> {
     let checked = job.clone();
     let status = state.store().read(move |conn| jobs::status(conn, &checked)).await?;
-    Ok(match status {
+    match status {
         // Copies of a member who left wait in the backlog; one a client asks for moves up.
         Status::Queued { .. } if jobs::waits_behind(status, Priority::Upload) => {
             state.store().write(move |tx| jobs::raise(tx, &job, Priority::Upload)).await?;
-            not_ready()
         }
-        Status::Queued { .. } | Status::Running => not_ready(),
-        Status::Failed => Error::not_found("rendition_unavailable"),
+        Status::Queued { .. } | Status::Running => {}
+        Status::Failed => return Ok(false),
         Status::Absent => {
             state.store().write(move |tx| jobs::enqueue(tx, &job, Priority::Upload)).await?;
             state.jobs_queued();
-            not_ready()
         }
-    })
+    }
+    Ok(true)
 }
 
 fn not_ready() -> Error {
@@ -482,7 +498,7 @@ pub(super) fn media_type(mime_type: Option<&str>) -> HeaderValue {
 }
 
 /// `inline` with the file name: plain ASCII in `filename` for old clients, in full as RFC 8187 `filename*`.
-fn content_disposition(filename: Option<&str>) -> Result<HeaderValue, Error> {
+pub(super) fn content_disposition(filename: Option<&str>) -> Result<HeaderValue, Error> {
     let Some(filename) = filename else {
         return Ok(HeaderValue::from_static("inline"));
     };
@@ -996,8 +1012,8 @@ pub(crate) mod tests {
         assert_eq!(response.status, StatusCode::OK);
         let mut asset = response.json();
         // Apart from the rest, for which `json!` has no more room.
-        let labels = asset.as_object_mut().map(|asset| (asset.remove("rating"), asset.remove("keywords")));
-        assert_eq!(labels, Some((Some(json!(null)), Some(json!([])))));
+        let rest = asset.as_object_mut().map(|asset| ["rating", "keywords", "trim"].map(|key| asset.remove(key)));
+        assert_eq!(rest, Some([Some(json!(null)), Some(json!([])), Some(json!(null))]));
         let resource = &asset["resources"][0];
         assert_eq!(
             asset,

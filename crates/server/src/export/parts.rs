@@ -115,7 +115,7 @@ struct Planned {
     /// Seconds of the local capture time, as if it were UTC.
     captured: Option<i64>,
     files: Vec<PlannedFile>,
-    /// The picture of its edit.
+    /// The picture of its edit, or the part of a trimmed video.
     picture: Option<PlannedFile>,
     sidecar: PlannedText,
 }
@@ -184,6 +184,7 @@ fn table_path(dir: &Path, lut: &str) -> PathBuf {
     dir.join(LOOKS).join(format!("{lut}.cube"))
 }
 
+/// Where the picture of an edit or the part of a video is kept, whatever its format.
 fn picture_path(dir: &Path, asset: Uuid) -> PathBuf {
     dir.join(PICTURES).join(format!("{asset}.jpg"))
 }
@@ -295,7 +296,7 @@ pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Resul
             }
             // A `usize` always fits in a `u64` on the platforms the server builds for.
             let photos = super::assets(conn, library, left_out(user, includes_hidden))?.len() as u64;
-            let states = db::edits::history::states_in(conn, library)?;
+            let states = db::edits::history::states_in(conn, library)? + db::trims::states_in(conn, library)?;
             Ok((photos, states, db::luts::size_in(conn, library)?, picture::total_size(conn, library)?))
         })
         .await?;
@@ -478,9 +479,10 @@ impl Planner {
 
     fn plan(&mut self, asset: &Asset) -> Result<Planned, Error> {
         let kept = picture_path(self.dir.path(), asset.id);
-        let picture = picture::copy(self.state.media(), self.state.derived(), asset, &kept).map_err(Error::internal)?;
+        let picture = picture::copy(self.state.media(), self.state.storage(), self.state.derived(), asset, &kept)
+            .map_err(Error::internal)?;
         let dir = format!("{}/{}", self.ready.name, month(asset.capture.as_ref()));
-        let placed = place(asset, picture.is_some(), |placed| {
+        let placed = place(asset, picture.as_ref(), |placed| {
             let is_free = |name: &String| !self.taken.contains(&format!("{dir}/{name}").to_lowercase());
             Ok::<_, Error>(placed.all().all(is_free))
         })?;

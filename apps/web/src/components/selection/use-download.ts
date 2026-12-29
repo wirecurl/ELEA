@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 
 import { createDownload, downloadUrl, MAX_DOWNLOAD } from '@/lib/api/endpoints'
 import { formatCount } from '@/lib/format'
+import { onceMade, save } from '@/lib/made-download'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
@@ -11,14 +12,8 @@ import { m } from '@/paraglide/messages'
  */
 export function useDownload(assetIds: readonly string[]) {
   const download = useMutation({
-    mutationFn: () => createDownload({ assetIds: [...assetIds] }),
-    onSuccess: ({ id }) => {
-      // A link with `download` leaves the page alone, also when the server answers with an error instead.
-      const link = document.createElement('a')
-      link.href = downloadUrl(id)
-      link.download = ''
-      link.click()
-    },
+    mutationFn: () => onceMade((signal) => createDownload({ assetIds: [...assetIds] }, signal)),
+    onSuccess: (made) => made && save(downloadUrl(made.id)),
     onError: toastError,
   })
   return {

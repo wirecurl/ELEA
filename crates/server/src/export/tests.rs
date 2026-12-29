@@ -14,11 +14,11 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::{ExportError, Library, Summary, Target, export};
-use crate::api::command;
+use crate::api::{colours, command};
 use crate::db;
 use crate::db::resources::ResourceFacts;
 use crate::error::Error;
-use crate::jobs::{DrawEdit, Job, run_now};
+use crate::jobs::{CutVideo, DrawEdit, Job, run_now};
 use crate::space::{Room, Space};
 use crate::storage::{Sha256, Storage};
 use crate::testing::{Session, TestApp, fixtures, media, request};
@@ -882,6 +882,58 @@ async fn the_tables_of_imported_looks_go_out_with_the_photos_that_have_or_had_th
     let written = std::fs::metadata(&table).expect("metadata").ino();
     house.export("personal:anna").await.expect("export");
     assert_eq!(std::fs::metadata(&table).expect("metadata").ino(), written);
+}
+
+#[tokio::test]
+async fn a_trimmed_video_goes_out_whole_with_its_part_beside_it() {
+    let house = household().await;
+    let file = fixtures::colours(house.media.path(), "a.mp4", 0);
+    let asset = house.app.ingest(&house.anna.id, &file, ResourceRole::Video, "MVI_1.MOV").await;
+    let run = async || house.export("personal:anna").await.expect("export");
+    let set = async |start: u64| {
+        let trim = json!({ "startMs": start, "endMs": 3900 });
+        let change = json!({ "type": "setVideoTrim", "assetId": asset, "trim": trim });
+        assert_eq!(command(&house.app, &house.anna, &change).await.status, StatusCode::OK);
+    };
+    set(2000).await;
+    run().await;
+    let sidecar = house.sidecar("2024/06/MVI_1.MOV.json");
+    assert_eq!(sidecar["trimmedVideo"], json!({ "state": "pending" }));
+
+    run_now(house.app.state(), Job::CutVideo(CutVideo { asset })).await.expect("cut");
+    let summary = run().await;
+
+    assert_eq!((summary.copied, summary.unchanged), (1, 1));
+    let names = ["2024/06/MVI_1.MOV", "2024/06/MVI_1.MOV.json", "2024/06/MVI_1.trimmed.mp4"];
+    assert_eq!(files(house.target.path()), names);
+    assert_eq!(house.read(names[0]), house.original(asset).await);
+    let part = house.read(names[2]);
+    assert_eq!(colours(&part), ["green"]);
+    let sidecar = house.sidecar(names[1]);
+    assert_eq!(sidecar["trim"], json!({ "startMs": 2000, "endMs": 3900 }));
+    let sha256 = Sha256::of(&part).to_string();
+    let ready = json!({ "state": "ready", "file": "MVI_1.trimmed.mp4", "size": part.len(), "sha256": sha256 });
+    assert_eq!(sidecar["trimmedVideo"], ready);
+    assert_eq!(sidecar["trimHistory"][0]["action"], "trimmed");
+    assert_eq!((sidecar.get("edit"), sidecar.get("editedPicture")), (None, None));
+    let times = names.map(|name| modified(&house.path(name)));
+    assert_eq!(run().await.copied, 0);
+    assert_eq!(names.map(|name| modified(&house.path(name))), times);
+
+    // Too little is left for a copy of the recording.
+    set(2700).await;
+    run_now(house.app.state(), Job::CutVideo(CutVideo { asset })).await.expect("cut");
+    assert_eq!(run().await.copied, 1);
+    let light = house.read(names[2]);
+    assert_eq!(colours(&light), ["green"]);
+    assert_ne!(light, part);
+
+    let reset = json!({ "type": "resetVideoTrim", "assetIds": [asset] });
+    assert_eq!(command(&house.app, &house.anna, &reset).await.status, StatusCode::OK);
+    run().await;
+    assert_eq!(files(house.target.path()), names[..2]);
+    let sidecar = house.sidecar(names[1]);
+    assert_eq!((sidecar.get("trim"), sidecar.get("trimmedVideo")), (None, None));
 }
 
 #[tokio::test]

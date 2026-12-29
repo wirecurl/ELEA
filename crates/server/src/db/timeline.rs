@@ -669,11 +669,12 @@ pub(super) const UNSTACKED: &str = "NULL, NULL";
 pub(super) fn columns_of(stack: &str) -> String {
     format!(
         "a.id, a.library_id, a.contributor_id, a.kind, {width}, {height}, {thumbhash}, a.captured_local, \
-         a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
+         a.captured_nanos, a.captured_offset, a.capture_source, {duration}, a.favourite, \
          {raw}, {stack}, {live_photo}",
         width = edits::shown!("width"),
         height = edits::shown!("height"),
         thumbhash = edits::shown!("thumbhash"),
+        duration = super::trims::shown_duration!(),
         live_photo = super::assets::SHOWN_LIVE_PHOTO,
         raw = super::traits::HAS_RAW,
     )

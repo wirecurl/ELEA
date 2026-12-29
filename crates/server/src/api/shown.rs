@@ -1,6 +1,6 @@
 //! What of an asset comes to somebody it is shown to through an album, by a link or as a member, rather than through a
-//! library of theirs. Of an edited photo that is the edited picture and nothing else: what was cut away may have been
-//! cut away on purpose. Every function takes the check that the asset shows to the one who asks.
+//! library of theirs. Of an edited photo that is the edited picture, and of a trimmed video its part, and nothing else:
+//! what was cut away may have been cut away on purpose. Every function takes the check that the asset shows to the one who asks.
 
 use axum::extract::Request;
 use axum::http::{HeaderValue, header};
@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::assets::{Picture, edited, media_type, render, rendition, serve};
+use super::trims;
 use super::video::play;
 use crate::db;
 use crate::derived::Rendition;
@@ -32,7 +33,7 @@ pub(super) async fn video(
     request: Request,
     visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
 ) -> Result<Response, Error> {
-    play(state, asset, request, move |conn| {
+    play(state, asset, Picture::EditedOnly, request, move |conn| {
         if !visible(conn)? {
             return Err(Error::not_found("asset_not_found"));
         }
@@ -44,7 +45,8 @@ pub(super) async fn video(
     .await
 }
 
-/// The original as a download, of an edited photo the edited picture in full size, unless `check` refuses.
+/// The original as a download, of an edited photo the edited picture in full size and of a trimmed video its part, unless
+/// `check` refuses.
 pub(super) async fn original(
     state: &AppState,
     asset: Uuid,
@@ -52,15 +54,20 @@ pub(super) async fn original(
     check: impl FnOnce(&Connection) -> Result<(), Error> + Send + 'static,
 ) -> Result<Response, Error> {
     let derived = state.derived().clone();
-    let (source, edited) = state
+    let (source, edited, part) = state
         .store()
         .read(move |conn| {
             check(conn)?;
             let shown = db::assets::display_source(conn, asset)?.ok_or_else(|| Error::not_found("asset_not_found"))?;
-            Ok::<_, Error>((shown, edited(conn, &derived, asset, None, Picture::EditedOnly)?))
+            let edited = edited(conn, &derived, asset, None, Picture::EditedOnly)?;
+            Ok::<_, Error>((shown, edited, trims::Part::of(conn, asset)?))
         })
         .await?;
-    let (mut response, mime_type, filename) = if let Some((path, job)) = edited {
+    let (mut response, mime_type, filename) = if let Some(part) = part {
+        let format = part.format();
+        let served = part.serve(state, asset, request).await?;
+        (served, Some(format.mime_type().to_owned()), Some(format!("video.{}", format.extension())))
+    } else if let Some((path, job)) = edited {
         let served = match path {
             Some(path) => serve(&path, request).await,
             None => None,

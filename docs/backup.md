@@ -197,11 +197,13 @@ Under *Take everything with me* on the account page everybody downloads their ow
 member: the unchanged originals in folders by year and month, with a small JSON file beside each photo. A photo
 edited in Elea comes as its original and as Elea shows it, with crop, light and colour: `IMG_1234.edited.jpg` beside
 `IMG_1234.HEIC`. The JSON file holds the settings of the edit with their history, and imported looks are in the
-folder `looks` as `.cube` files. The JSON file also says when there is no edited picture, because it is still to be
-drawn (`pending`) or could not be (`failed`). The edited picture carries the time, place and camera that Elea shows,
-corrections included; if they could not be written into it, the JSON file says `metadataFailed`. The download is made
-for moving elsewhere or keeping a copy that needs no Elea, and does not replace a backup: accounts and the trash are
-not in it, and it cannot be restored. An admin with a terminal gets the same with `elea-server export`.
+folder `looks` as `.cube` files. A video trimmed in Elea comes the same way: whole, and beside it as
+`MVI_1234.trimmed.mp4` the part that Elea shows, in the quality it was recorded in. The JSON file also says when
+there is no edited picture or trimmed video, because it is still to be drawn (`pending`) or could not be (`failed`).
+The edited picture carries the time, place and camera that Elea shows, corrections included; if they could not be
+written into it, the JSON file says `metadataFailed`. The download is made for moving elsewhere or keeping a copy
+that needs no Elea, and does not replace a backup: accounts and the trash are not in it, and it cannot be restored.
+An admin with a terminal gets the same with `elea-server export`.
 
 The download comes in ZIP files of a chosen size, which can be continued or repeated one by one. They hold the
 library as it was when they were prepared: photos edited since are as they were, photos deleted since are left out.

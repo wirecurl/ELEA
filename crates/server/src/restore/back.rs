@@ -1,7 +1,7 @@
 //! Going back to a snapshot: the library takes the state it had then, in one transaction on the running database.
 //!
 //! The snapshot decides about the library: which assets there are and in which library, their captions, favourites,
-//! corrections, edits with their history, presets, stacks, albums, people and pins, the shared library with its members,
+//! corrections, edits and trims with their history, presets, stacks, albums, people and pins, the shared library with its members,
 //! and the trash. The present decides about everything that lets somebody in or belongs to the running server: accounts,
 //! passwords, sessions, devices, invitations, sign-in providers, settings, import sources, imports, uploads in progress,
 //! what guests sent and nobody decided about, and jobs. So going back never lets anybody in who was locked out since.
@@ -26,7 +26,7 @@ use uuid::Uuid;
 use super::RestoreError;
 use crate::db;
 use crate::db::removals::Removal;
-use crate::jobs::{self, DrawEdit, Job, Priority};
+use crate::jobs::{self, CutVideo, DrawEdit, Job, Priority};
 use crate::storage::{Sha256, Storage};
 
 /// The name the snapshot is attached under, beside the running database, which is `main`.
@@ -129,7 +129,11 @@ pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Resul
          OR EXISTS (SELECT 1 FROM main.album_assets e JOIN main.edits d ON d.asset_id = e.asset_id \
            JOIN snapshot.assets a ON a.id = e.asset_id \
            WHERE e.album_id = al.id AND d.settings IS NOT \
-             (SELECT s.settings FROM snapshot.edits s WHERE s.asset_id = e.asset_id))",
+             (SELECT s.settings FROM snapshot.edits s WHERE s.asset_id = e.asset_id)) \
+         OR EXISTS (SELECT 1 FROM main.album_assets e JOIN main.trims t ON t.asset_id = e.asset_id \
+           JOIN snapshot.assets a ON a.id = e.asset_id \
+           WHERE e.album_id = al.id AND (t.start_ms, t.end_ms) IS NOT \
+             (SELECT s.start_ms, s.end_ms FROM snapshot.trims s WHERE s.asset_id = e.asset_id))",
         [],
     )?;
     shares(conn)?;
@@ -142,11 +146,13 @@ pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Resul
 }
 
 /// Finds the shares that end and what members added that goes. A photo counts as shown again when it is outside the
-/// trash and in a library of who added it afterwards but not now, and when its edit changes, which may have cut
+/// trash and in a library of who added it afterwards but not now, and when its edit or trim changes, which may have cut
 /// something off.
 fn shares(conn: &Connection) -> rusqlite::Result<()> {
-    let edit_changes = "EXISTS (SELECT 1 FROM main.edits d WHERE d.asset_id = e.asset_id AND d.settings IS NOT \
-         (SELECT s.settings FROM snapshot.edits s WHERE s.asset_id = e.asset_id))";
+    let edit_changes = "(EXISTS (SELECT 1 FROM main.edits d WHERE d.asset_id = e.asset_id AND d.settings IS NOT \
+           (SELECT s.settings FROM snapshot.edits s WHERE s.asset_id = e.asset_id)) \
+         OR EXISTS (SELECT 1 FROM main.trims t WHERE t.asset_id = e.asset_id AND (t.start_ms, t.end_ms) IS NOT \
+           (SELECT s.start_ms, s.end_ms FROM snapshot.trims s WHERE s.asset_id = e.asset_id)))";
     let shown_then = "a.trashed_at IS NULL AND a.id NOT IN (SELECT id FROM back_gone) \
          AND EXISTS (SELECT 1 FROM snapshot.library_members m WHERE m.library_id = a.library_id AND m.user_id = e.added_by)";
     let shown_now = "EXISTS (SELECT 1 FROM main.album_assets n JOIN main.assets b ON b.id = n.asset_id \
@@ -202,9 +208,11 @@ fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
         photos_changed: one("SELECT count(*) FROM snapshot.assets s JOIN main.assets a ON a.id = s.id \
              WHERE s.trashed_at IS NULL AND a.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND (\
                (s.library_id, s.caption, s.favourite, s.archived, s.captured_local, s.captured_offset, s.latitude, \
-                s.longitude, s.display, (SELECT settings FROM snapshot.edits WHERE asset_id = s.id)) IS NOT \
+                s.longitude, s.display, (SELECT settings FROM snapshot.edits WHERE asset_id = s.id), \
+                (SELECT start_ms || '-' || end_ms FROM snapshot.trims WHERE asset_id = s.id)) IS NOT \
                (a.library_id, a.caption, a.favourite, a.archived, a.captured_local, a.captured_offset, a.latitude, \
-                a.longitude, a.display, (SELECT settings FROM main.edits WHERE asset_id = a.id)) \
+                a.longitude, a.display, (SELECT settings FROM main.edits WHERE asset_id = a.id), \
+                (SELECT start_ms || '-' || end_ms FROM main.trims WHERE asset_id = a.id)) \
              OR (s.id NOT IN (SELECT asset_id FROM snapshot.asset_labels_pending) AND \
                ((SELECT nullif(rating, 0) FROM snapshot.asset_ratings WHERE asset_id = s.id), \
                 (SELECT group_concat(key, char(10)) FROM snapshot.asset_keywords WHERE asset_id = s.id AND belongs = 1)) IS NOT \
@@ -274,6 +282,7 @@ pub(super) fn go(
     let hidden_now = hidden_files(conn)?;
     assets(conn, now)?;
     let to_draw = edits(conn)?;
+    let to_cut = trims(conn)?;
     edit_history(conn)?;
     albums(conn)?;
     imports(conn)?;
@@ -308,6 +317,9 @@ pub(super) fn go(
     }
     for asset in to_draw {
         jobs::enqueue(conn, &Job::DrawEdit(DrawEdit { asset }), Priority::Backlog).map_err(internal)?;
+    }
+    for asset in to_cut {
+        jobs::enqueue(conn, &Job::CutVideo(CutVideo { asset }), Priority::Backlog).map_err(internal)?;
     }
     for job in [
         Job::RemoveFiles,
@@ -425,6 +437,7 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.people_edit_rejections; DELETE FROM main.people_edit_apart; DELETE FROM main.people_edits; \
          DELETE FROM main.replaced_corrections; DELETE FROM main.replaced_album_entries; \
          DELETE FROM main.edit_history WHERE asset_id NOT IN (SELECT id FROM back_since); DELETE FROM main.presets; \
+         DELETE FROM main.trim_history WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.pins; \
          UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
     )
@@ -585,21 +598,39 @@ fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
     Ok(changed)
 }
 
-/// The history of the photos the snapshot has, the presets, and the tables of looks both use. The numbers of its edits
-/// go on after those of photos that arrived since: they only order the edits of one photo.
+/// Like [`edits`] for the trims of videos.
+fn trims(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
+    let changed = ids(
+        conn,
+        "SELECT a.id FROM snapshot.assets a JOIN main.assets m ON m.id = a.id \
+           LEFT JOIN snapshot.trims s ON s.asset_id = a.id LEFT JOIN main.trims t ON t.asset_id = a.id \
+         WHERE (s.start_ms, s.end_ms) IS NOT (t.start_ms, t.end_ms)",
+    )?;
+    conn.execute(
+        "DELETE FROM main.trims WHERE asset_id IN (SELECT id FROM snapshot.assets) \
+           AND asset_id NOT IN (SELECT asset_id FROM snapshot.trims)",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO main.trims (asset_id, start_ms, end_ms, state) \
+           SELECT asset_id, start_ms, end_ms, 'pending' FROM snapshot.trims \
+           WHERE asset_id IN (SELECT id FROM main.assets) \
+         ON CONFLICT (asset_id) DO UPDATE SET start_ms = excluded.start_ms, end_ms = excluded.end_ms, \
+           state = iif((rendered_start_ms, rendered_end_ms) IS (excluded.start_ms, excluded.end_ms), \
+             'ready', 'pending') \
+         WHERE (start_ms, end_ms) IS NOT (excluded.start_ms, excluded.end_ms)",
+        [],
+    )?;
+    Ok(changed)
+}
+
+/// The history of the photos and videos the snapshot has, the presets, and the tables of looks both use. The numbers of
+/// its edits go on after those of photos that arrived since: they only order the edits of one photo.
 fn edit_history(conn: &Connection) -> rusqlite::Result<()> {
     copy(conn, "luts", "1")?;
     copy(conn, "presets", "1")?;
-    let last: i64 = conn.query_row("SELECT ifnull(max(id), 0) FROM main.edit_history", [], |row| row.get(0))?;
-    let columns: Vec<String> = columns(conn, "edit_history")?.into_iter().filter(|column| column != "\"id\"").collect();
-    let columns = columns.join(", ");
-    conn.execute(
-        &format!(
-            "INSERT INTO main.edit_history (id, {columns}) \
-             SELECT id + ?1, {columns} FROM snapshot.edit_history WHERE asset_id IN (SELECT id FROM main.assets)"
-        ),
-        [last],
-    )?;
+    let last = history(conn, "edit_history")?;
+    history(conn, "trim_history")?;
     conn.execute(
         "INSERT INTO main.edit_history_luts (entry_id, sha256) \
          SELECT h.id, l.sha256 FROM snapshot.edit_history_luts l JOIN main.edit_history h ON h.id = l.entry_id + ?1",
@@ -607,6 +638,21 @@ fn edit_history(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     db::luts::prune(conn)?;
     Ok(())
+}
+
+/// Copies the history in `table` and returns the number its ids go on after.
+fn history(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
+    let last: i64 = conn.query_row(&format!("SELECT ifnull(max(id), 0) FROM main.{table}"), [], |row| row.get(0))?;
+    let columns: Vec<String> = columns(conn, table)?.into_iter().filter(|column| column != "\"id\"").collect();
+    let columns = columns.join(", ");
+    conn.execute(
+        &format!(
+            "INSERT INTO main.{table} (id, {columns}) \
+             SELECT id + ?1, {columns} FROM snapshot.{table} WHERE asset_id IN (SELECT id FROM main.assets)"
+        ),
+        [last],
+    )?;
+    Ok(last)
 }
 
 /// Keys of the present win: a phone that signed in again since knows its photos by them.

@@ -65,6 +65,7 @@ pub mod texts;
 pub mod timeline;
 pub mod traits;
 pub mod trash;
+pub mod trims;
 pub mod trips;
 pub mod uploads;
 pub mod users;

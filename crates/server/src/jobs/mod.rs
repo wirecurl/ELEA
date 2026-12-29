@@ -39,6 +39,7 @@ pub mod texts;
 mod traits;
 mod transcode;
 mod trash;
+mod trim;
 pub mod trips;
 mod unedited;
 
@@ -72,15 +73,19 @@ const STORE_RETRY: Duration = Duration::from_secs(1);
 const SPACE_RECHECK: Duration = Duration::from_secs(60);
 /// How long a job waits that found too little space for itself.
 const POSTPONED: i64 = 10 * 60;
-/// The kind that may take long, so it never takes every place.
 const TRANSCODE: &str = "transcode";
+const CUT_VIDEO: &str = "cut_video";
+/// The kinds that may take long, so they never take every place.
+const LONG_KINDS: [&str; 2] = [TRANSCODE, CUT_VIDEO];
 /// Jobs that write derived files or what is made from them, which can wait for space.
-const DERIVED_KINDS: [&str; 13] = [
+const DERIVED_KINDS: [&str; 15] = [
     "derive",
     "preview_resource",
     "draw_unedited",
     "draw_edit",
     TRANSCODE,
+    CUT_VIDEO,
+    "copy_part",
     "download_models",
     "embed",
     "download_face_models",
@@ -114,6 +119,10 @@ pub enum Job {
     ExpireUpload(ExpireUpload),
     /// Make the light version of the video an asset plays, unless that is light itself.
     Transcode(Transcode),
+    /// Make the video of the part that a trimmed video shows, or remove what was made once it shows all of it.
+    CutVideo(CutVideo),
+    /// Copy that part as it was recorded, for a download.
+    CopyPart(CopyPart),
     /// Queue the light versions that are missing.
     FindHeavyVideos,
     /// Forget old applied commands, tombstones and notices.
@@ -245,6 +254,18 @@ pub struct Transcode {
     pub asset: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CutVideo {
+    pub asset: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CopyPart {
+    pub asset: Uuid,
+}
+
 impl Job {
     pub(crate) fn kind(&self) -> &'static str {
         match self {
@@ -256,6 +277,8 @@ impl Job {
             Self::Import(_) => "import",
             Self::ExpireUpload(_) => "expire_upload",
             Self::Transcode(_) => TRANSCODE,
+            Self::CutVideo(_) => CUT_VIDEO,
+            Self::CopyPart(_) => "copy_part",
             Self::FindHeavyVideos => "find_heavy_videos",
             Self::Prune => "prune",
             Self::TidyImports => "tidy_imports",
@@ -294,6 +317,8 @@ impl Job {
             Self::Import(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
+            Self::CutVideo(payload) => serde_json::to_string(payload),
+            Self::CopyPart(payload) => serde_json::to_string(payload),
             Self::FindHeavyVideos
             | Self::Prune
             | Self::TidyImports
@@ -333,6 +358,8 @@ impl Job {
             "import" => Ok(Self::Import(serde_json::from_str(payload)?)),
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
             TRANSCODE => Ok(Self::Transcode(serde_json::from_str(payload)?)),
+            CUT_VIDEO => Ok(Self::CutVideo(serde_json::from_str(payload)?)),
+            "copy_part" => Ok(Self::CopyPart(serde_json::from_str(payload)?)),
             "find_heavy_videos" => unit(Self::FindHeavyVideos),
             "prune" => unit(Self::Prune),
             "tidy_imports" => unit(Self::TidyImports),
@@ -366,7 +393,7 @@ impl Job {
 /// How urgent a job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
-    /// For the edits of photos, whose user looks on. One of them starts even while as many jobs run as
+    /// For the edits of photos and the trims of videos, whose user looks on. One of them starts even while as many jobs run as
     /// may, where the memory takes it.
     Edit,
     /// For what a user just added or is looking at.
@@ -479,6 +506,8 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Import(Import { import }) => crate::imports::work(&state, import).await,
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
+        Job::CutVideo(CutVideo { asset }) => trim::run(&state, asset).await,
+        Job::CopyPart(CopyPart { asset }) => trim::copy(&state, asset).await,
         Job::FindHeavyVideos => transcode::find(&state).await,
         Job::Prune => prune::run(&state).await,
         Job::TidyImports => Ok(crate::imports::tidy(&state).await?),
@@ -555,7 +584,7 @@ impl Runner {
         let (mut jobs, mut transcodes) = (0, 0);
         for job in running {
             jobs += 1;
-            transcodes += usize::from(job.kind == TRANSCODE);
+            transcodes += usize::from(LONG_KINDS.contains(&job.kind.as_str()));
         }
         let places = self.concurrency.get();
         if jobs < places {
@@ -640,7 +669,7 @@ async fn eligible(state: &AppState, room: Room) -> Eligible {
     Eligible {
         waiting: waiting_for_space(state).await,
         least: room.any.value(),
-        least_of_kind: (TRANSCODE, room.transcode.map(Priority::value)),
+        least_of_kinds: (&LONG_KINDS, room.transcode.map(Priority::value)),
     }
 }
 
@@ -737,8 +766,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Derive, DrawEdit, DrawUnedited, Import, Job, JobError, PreviewResource, Priority, Room, Runner, TRANSCODE,
-        Transcode, enqueue, handle,
+        CopyPart, CutVideo, Derive, DrawEdit, DrawUnedited, Import, Job, JobError, PreviewResource, Priority, Room,
+        Runner, TRANSCODE, Transcode, enqueue, handle,
     };
     use crate::db::jobs::Claimed;
     use crate::error::Error;
@@ -813,6 +842,8 @@ mod tests {
             | Job::Import(_)
             | Job::ExpireUpload(_)
             | Job::Transcode(_)
+            | Job::CutVideo(_)
+            | Job::CopyPart(_)
             | Job::FindHeavyVideos
             | Job::Prune
             | Job::TidyImports
@@ -848,6 +879,8 @@ mod tests {
         for job in [
             derive(Uuid::now_v7()),
             Job::Import(Import { import: Uuid::now_v7() }),
+            Job::CutVideo(CutVideo { asset: Uuid::now_v7() }),
+            Job::CopyPart(CopyPart { asset: Uuid::now_v7() }),
             Job::FindHeavyVideos,
             Job::Prune,
             Job::TidyImports,

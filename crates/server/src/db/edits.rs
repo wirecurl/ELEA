@@ -31,8 +31,12 @@ use history::{Author, Change};
 /// The media type of every rendering.
 pub const MIME_TYPE: &str = "image/jpeg";
 
-/// The width, height or thumbhash of what asset `a` shows: of its edit once that is drawn, else its own.
+/// The width, height or thumbhash of what asset `a` shows: of its edit or its trim once that is made, else its own.
 macro_rules! shown {
+    ("thumbhash") => {
+        "coalesce((SELECT e.thumbhash FROM edits e WHERE e.asset_id = a.id), \
+           (SELECT t.thumbhash FROM trims t WHERE t.asset_id = a.id), a.thumbhash)"
+    };
     ($column:literal) => {
         concat!("ifnull((SELECT e.", $column, " FROM edits e WHERE e.asset_id = a.id), a.", $column, ")")
     };

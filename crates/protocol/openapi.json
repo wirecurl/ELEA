@@ -3120,6 +3120,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "As for `GET /api/assets/{id}/video`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4883,6 +4892,148 @@
         ]
       }
     },
+    "/api/assets/{id}/trimmed": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_trimmed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The part a trimmed video shows, as it was recorded from the next key frame on, as `downloadDelayMs` of its trim tells, or else in the size it plays in. The file tells when it was recorded, and neither where nor by what. Its name ends in `-trimmed`. `Range` and conditional requests are supported",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_trimmed` when the asset shows all it has; `not_ready` while the file is made, for the first download after a trim and for one after a week; `rendition_unavailable` when it cannot be",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{id}/trims": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_trims",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every trim the video ever had, the oldest first; none for a photo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrimHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/unedited": {
       "get": {
         "tags": [
@@ -5045,6 +5196,34 @@
             }
           },
           {
+            "name": "trim",
+            "in": "query",
+            "description": "The `renderingId` of a trimmed video, for an address that changes with every trim. Without it comes the part once it is made, and the whole video before",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "whole",
+            "in": "query",
+            "description": "`true` asks for the whole of a trimmed video, to trim it anew or to play its part before the server made that",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "Anything that makes another address of it once the asset shows something else, such as its thumbhash",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "quality",
             "in": "query",
             "description": "`light` asks for a video that every client plays, at once over a common connection, and for nothing else: the light version (H.264 and AAC in MP4 with the index in front, at most 1080p and about 8 Mbit/s), or the original where that is light itself. Without it comes the best the client decodes. The address with `light` never changes between the two while a video plays",
@@ -5056,7 +5235,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart",
+            "description": "The video the asset shows, or the motion video of a Live Photo. Of a trimmed video the part alone, which every client plays, else the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart",
             "headers": {
               "Elea-Has-Light-Version": {
                 "schema": {
@@ -5102,7 +5281,7 @@
             }
           },
           "404": {
-            "description": "`asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or no light version can be made",
+            "description": "`asset_not_found`; `video_not_found` when the asset shows a photo without motion or another part than asked for; `rendition_unavailable` when the video cannot be read or no light version can be made",
             "content": {
               "application/json": {
                 "schema": {
@@ -6085,7 +6264,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_rating`, `invalid_keyword`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_trim` when a trim does not lie within the video or leaves less than a second of it; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6115,7 +6294,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `hiding_not_found` when the user hid nothing with the command that could still be taken back; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` and `video_trim_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6125,7 +6304,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6424,6 +6603,9 @@
               }
             }
           },
+          "202": {
+            "description": "The server still makes the parts that some trimmed videos show; ask again after `Retry-After` seconds"
+          },
           "400": {
             "description": "`invalid_request`, or `download_too_large` when the originals hold more than 32 GiB",
             "content": {
@@ -6505,7 +6687,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops",
+            "description": "A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`; of a trimmed video it is the part it shows, as `/api/assets/{id}/trimmed` gives it, and its name ends in `-trimmed`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops",
             "content": {
               "application/zip": {}
             }
@@ -8111,7 +8293,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG",
+            "description": "The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG and of a trimmed video its part",
             "content": {
               "application/octet-stream": {}
             }
@@ -8353,6 +8535,15 @@
           },
           {
             "name": "quality",
+            "in": "query",
+            "description": "As for `/api/assets/{id}/video`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
             "in": "query",
             "description": "As for `/api/assets/{id}/video`",
             "required": false,
@@ -14591,6 +14782,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "As for `GET /api/assets/{id}/video`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -18535,6 +18735,7 @@
               "null"
             ],
             "format": "int64",
+            "description": "Of what the asset shows: a trimmed video is as long as its part from the moment it is trimmed.",
             "minimum": 0
           },
           "edit": {
@@ -18679,6 +18880,17 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "trim": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetTrim",
+                "description": "Set while a part of a video is shown, or will be. In the shared library it is the same for every member."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "width": {
             "type": [
@@ -19196,6 +19408,17 @@
             "format": "uuid",
             "description": "Who moved it to the trash."
           },
+          "trim": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetTrim",
+                "description": "Set while a part of a video is shown, or will be."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "width": {
             "type": [
               "integer",
@@ -19316,6 +19539,48 @@
             "type": "boolean",
             "description": "Taken with the front camera of a phone.",
             "default": false
+          }
+        }
+      },
+      "AssetTrim": {
+        "type": "object",
+        "description": "How a video is trimmed.",
+        "required": [
+          "startMs",
+          "endMs",
+          "state"
+        ],
+        "properties": {
+          "downloadDelayMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How much later than chosen a download begins, which copies the recording from the next key frame on. Missing until\nthe video is ready, and when a download begins where it was chosen.",
+            "minimum": 0
+          },
+          "endMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "renderingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Names the video that holds the part alone, once the server made it. Another trim gets another id."
+          },
+          "startMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/EditState",
+            "description": "While it is not `ready`, whoever may see the whole video plays the part of that."
           }
         }
       },
@@ -20896,6 +21161,75 @@
               }
             ],
             "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both. Photos the user no longer sees are left out, those in the trash are not."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VideoTrimChange",
+                "description": "Show only a part of a video, at least a second of it, instead of any part before. The file stays as it is. A trim\nthat leaves the whole video is none. Photos are refused with `not_a_video`, whether anything in them moves or\nnot."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setVideoTrim"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Show only a part of a video, at least a second of it, instead of any part before. The file stays as it is. A trim\nthat leaves the whole video is none. Photos are refused with `not_a_video`, whether anything in them moves or\nnot."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Show the whole of videos again."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "resetVideoTrim"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Show the whole of videos again."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VideoTrimUndo",
+                "description": "Undo one of the user's trims of videos, in the way of `undoPhotoEdit`."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "undoVideoTrim"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Undo one of the user's trims of videos, in the way of `undoPhotoEdit`."
           },
           {
             "allOf": [
@@ -27763,7 +28097,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos.",
             "minimum": 0
           },
           "needsSetup": {
@@ -29313,6 +29647,78 @@
           }
         }
       },
+      "TrimAction": {
+        "type": "string",
+        "enum": [
+          "trimmed",
+          "reset",
+          "undone",
+          "takenOver"
+        ]
+      },
+      "TrimHistory": {
+        "type": "object",
+        "description": "How a video was trimmed over time, the oldest first.",
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrimHistoryEntry"
+            }
+          }
+        }
+      },
+      "TrimHistoryEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "createdAt",
+          "undone"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/TrimAction"
+          },
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditAuthor",
+                "description": "Missing when nobody knows any more."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "trim": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoTrim",
+                "description": "What was shown from then on; missing when that was the whole video."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undone": {
+            "type": "boolean",
+            "description": "Whether it was undone since."
+          }
+        }
+      },
       "Trip": {
         "type": "object",
         "description": "A trip the server found in what the user sees: an unbroken run of photos and videos away from where they were taken\notherwise. It holds what each person took with a camera in their part of it, outside the archive.",
@@ -29676,6 +30082,59 @@
               "boolean",
               "null"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "VideoTrim": {
+        "type": "object",
+        "description": "From where to where a video is shown, in milliseconds from its beginning.",
+        "required": [
+          "startMs",
+          "endMs"
+        ],
+        "properties": {
+          "endMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "startMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "VideoTrimChange": {
+        "type": "object",
+        "description": "Set the part of a video that is shown, instead of any before. It is measured on the whole video.",
+        "required": [
+          "assetId",
+          "trim"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trim": {
+            "$ref": "#/components/schemas/VideoTrim"
+          }
+        },
+        "additionalProperties": false
+      },
+      "VideoTrimUndo": {
+        "type": "object",
+        "required": [
+          "commandId"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The command that trimmed the video or showed all of it again."
           }
         },
         "additionalProperties": false

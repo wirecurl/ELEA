@@ -122,7 +122,8 @@ async function send(
   signal?: AbortSignal,
 ) {
   const response = await answer(method, url, headers, body, signal)
-  if (response.status === 204) return undefined
+  // Of the answers with 202 some have a body and some say only to ask again.
+  if (response.status === 204 || (response.status === 202 && !response.headers.has('Content-Type'))) return undefined
   try {
     return await response.json()
   } catch (error) {
