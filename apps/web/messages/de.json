@@ -2808,6 +2808,8 @@
   "viewer_side_by_side": "Nebeneinander zeigen",
   "viewer_side_by_side_title": "Nebeneinander",
   "compare": "Vergleichen",
+  "compare_nearby": "Mit ähnlichen vergleichen",
+  "compare_nearby_none": "Rund um dieses Foto gibt es keine ähnlichen.",
   "compare_too_few": "Wähle dafür {least} bis {most} Fotos aus.",
   "compare_too_many": "Mehr als {most} Fotos lassen sich nicht auf einmal vergleichen. Das sind {shown}.",
   "compare_videos": [

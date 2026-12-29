@@ -5,7 +5,7 @@ import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { albumOf, ownItem, sharedItem } from '@/test/albums'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, renderApp, serverApi, shellApi } from '@/test/app'
 import { withResizeObserver, withWindowLayout } from '@/test/layout'
 import { ben, bucket, detail, entry, personal, shared, summary } from '@/test/timeline'
 
@@ -29,6 +29,7 @@ const june = ['a', 'b', 'c', 'd'].map((id, index) => entry(id, '2024-06', 20 - i
 function photosApi(assets: readonly TimelineAsset[], handlers: Handlers = {}) {
   return mockApi({
     ...shellApi(),
+    ...serverApi,
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', assets.length)]),
@@ -90,15 +91,21 @@ describe('starting a comparison', () => {
     await waitFor(() => expect(focused()).toBe(name(1)))
   })
 
-  it('says why one photo is not enough, and does not offer it in the menu', async () => {
-    photosApi(june)
+  it('says why a video cannot be compared, and does not offer it in the menu', async () => {
+    photosApi([entry('v', '2024-06', 18, { kind: 'video', durationMs: 3000 }), ...june])
     const { user } = renderApp('/')
-    await select(user, ['a'])
+    await select(user, ['v'])
     await user.keyboard('k')
-    expect(await screen.findByText(m.compare_too_few({ least: 2, most: 12 }))).toBeTruthy()
+    expect(await screen.findByText(m.compare_videos({ count: 1, shown: '1' }))).toBeTruthy()
     await user.click(within(await screen.findByRole('toolbar')).getByRole('button', { name: m.menu_more() }))
     await screen.findByRole('menu')
     expect(screen.queryByRole('menuitem', { name: m.compare() })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: m.compare_nearby() })).toBeNull()
+
+    await user.keyboard('{Escape}')
+    await select(user, ['a'])
+    await user.keyboard('k')
+    expect(await screen.findByText(m.compare_too_few({ least: 2, most: 12 }))).toBeTruthy()
   })
 
   it('takes twelve and refuses thirteen', async () => {
@@ -150,6 +157,86 @@ describe('starting a comparison', () => {
       within(await asked(1)).getByRole('button', { name: m.compare_finish_trash({ count: 1, shown: '1' }) }),
     )
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['a0'] }]))
+  })
+})
+
+describe('comparing a photo with similar ones', () => {
+  const nearby = (ids: readonly string[]) => () => json(200, june.filter(({ id }) => ids.includes(id)).toReversed())
+
+  it('starts with K at the tile with the focus, which the comparison begins at', async () => {
+    photosApi(june, { 'GET /api/assets/b/nearby': nearby(['a', 'b', 'c']) })
+    const { user } = renderApp('/')
+    await waitFor(() => expect(tile('b')).toBeTruthy())
+    act(() => tile('b')?.focus())
+    await user.keyboard('k')
+    await dialog(3)
+    act(resize)
+    await waitFor(() => expect(numbers()).toEqual([name(1), name(2), name(3)]))
+    await waitFor(() => expect(focused()).toBe(name(2)))
+  })
+
+  it('is in the menu of a tile and says when there are none', async () => {
+    const calls = photosApi(june, { 'GET /api/assets/a/nearby': nearby(['a']) })
+    const { user } = renderApp('/')
+    await waitFor(() => expect(tile('a')).toBeTruthy())
+    fireEvent.contextMenu(tile('a') ?? document.body)
+    const item = await screen.findByRole('menuitem', { name: m.compare_nearby() })
+    expect(item.getAttribute('aria-keyshortcuts')).toBe('K')
+    await user.click(item)
+    expect(await screen.findByText(m.compare_nearby_none())).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // They may have been added since.
+    act(() => tile('a')?.focus())
+    await user.keyboard('k')
+    await waitFor(() => expect(calls.filter(({ path }) => path.endsWith('/nearby'))).toHaveLength(2))
+  })
+
+  it('says when they cannot be looked for', async () => {
+    photosApi(june, { 'GET /api/assets/a/nearby': () => apiError(404, 'asset_not_found') })
+    const { user } = renderApp('/')
+    await select(user, ['a'])
+    await user.keyboard('k')
+    expect(await screen.findByText(m.error_asset_not_found())).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens over the viewer, which stays where it was', async () => {
+    photosApi(june, { 'GET /api/assets/b/nearby': nearby(['b', 'c']) })
+    const { user, router } = renderApp('/photos/b')
+    const viewer = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(viewer).getByRole('button', { name: m.menu_more() })).toBeTruthy())
+    await user.click(within(viewer).getByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_view() }))
+    // The way of the mouse into a submenu needs a layout, which happy-dom has none of.
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.compare_nearby() }))
+    await dialog(2)
+    act(resize)
+    await waitFor(() => expect(focused()).toBe(name(2)))
+    await user.keyboard('{ArrowLeft}')
+    await waitFor(() => expect(focused()).toBe(name(1)))
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: title(2) })).toBeNull())
+    expect(router.state.location.pathname).toBe('/photos/b')
+  })
+
+  it('leads the viewer on when its photo was moved to the trash', async () => {
+    const calls = photosApi(june, { 'GET /api/assets/b/nearby': nearby(['b', 'c']) })
+    const { user, router } = renderApp('/photos/b')
+    const viewer = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(viewer).getByRole('button', { name: m.menu_more() })).toBeTruthy())
+    await user.keyboard('k')
+    await dialog(2)
+    act(resize)
+    await waitFor(() => expect(focused()).toBe(name(2)))
+    await user.keyboard('x')
+    await keep(user)
+    await user.click(
+      within(await asked(1)).getByRole('button', { name: m.compare_finish_trash({ count: 1, shown: '1' }) }),
+    )
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/c'))
+    expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['b'] }])
   })
 })
 

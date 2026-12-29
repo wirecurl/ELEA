@@ -26,6 +26,17 @@ const focused = (comparison: Comparison, gone = NONE) => {
 const take = (comparison: Comparison, ...ids: string[]) =>
   ids.reduce((current, id) => takeOut(current, comparedOf(current, NONE), id), comparison)
 
+describe('compare', () => {
+  it('begins at the photo asked for, which is on screen, or else at the first', () => {
+    expect(focused(compare(five))).toBe('a')
+    const from = compare(five, 'e')
+    expect(focused(from)).toBe('e')
+    expect(firstOnScreen(from, 5, 2)).toBe(3)
+    expect(firstOnScreen(from, 5, 12)).toBe(0)
+    expect(focused(compare(five, 'elsewhere'))).toBe('a')
+  })
+})
+
 describe('takeOut', () => {
   it('gives the focus to the next photo, and from the last one to the one before', () => {
     const start = focusOn(compare(five), five, 'b', 12)

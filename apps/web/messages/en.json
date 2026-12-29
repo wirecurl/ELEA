@@ -2799,6 +2799,8 @@
   "viewer_side_by_side": "Show side by side",
   "viewer_side_by_side_title": "Side by side",
   "compare": "Compare",
+  "compare_nearby": "Compare with similar ones",
+  "compare_nearby_none": "No similar photos were taken around this one.",
   "compare_too_few": "Choose {least} to {most} photos for this.",
   "compare_too_many": "No more than {most} photos can be compared at once. These are {shown}.",
   "compare_videos": [

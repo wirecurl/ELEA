@@ -461,6 +461,13 @@ export const timelineStackQuery = (timeline: TimelineOf, id: string) =>
       request('get', '/api/timeline/stacks/{id}', { params: { id }, query: timelineParams(timeline), signal }),
   })
 
+/** A photo with those of the same subject taken around it, earliest first. */
+export const nearbyPhotosQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['assets', id, 'nearby'],
+    queryFn: ({ signal }) => request('get', '/api/assets/{id}/nearby', { params: { id }, signal }),
+  })
+
 /** Places by the start of their name, from the server's offline dataset, the best match first. */
 export const placeSearchQuery = (name: string) =>
   queryOptions({

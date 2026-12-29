@@ -30,12 +30,14 @@ export function FinishDialog({
   onOpenChange,
   photos,
   foreign,
+  onTrashed,
   onDone,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   photos: readonly Asset[]
   foreign: number
+  onTrashed?: (ids: readonly string[]) => void
   /** Runs once it is decided. */
   onDone: () => void
 }) {
@@ -59,6 +61,7 @@ export function FinishDialog({
         action: { label: m.action_undo(), onClick: () => void restore(done) },
       })
     if (failed.length === 0) onDone()
+    if (done.length > 0) onTrashed?.(done)
   }
 
   return (

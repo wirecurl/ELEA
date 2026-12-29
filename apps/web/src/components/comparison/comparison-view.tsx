@@ -39,9 +39,10 @@ import { asksForShortcuts, HELP_KEY, isShortcut } from '@/lib/shortcuts'
 import { actualScale, clamp, closeUpOf, FIT, type Frame, TOGGLE_KEY, type View, zoomBy, zoomOfKey } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
+import type { Compared as ComparedPhotos } from './comparison-context'
 import { ComparisonPane } from './comparison-pane'
 import { FinishDialog } from './finish-dialog'
-import { type ComparedPhoto, type Entry, useComparedPhotos } from './use-compared-photos'
+import { type ComparedPhoto, useComparedPhotos } from './use-compared-photos'
 import { COMPARISON_KEYS, usePhotoEntries } from './use-photo-entries'
 
 /** Between the panes, in pixels. */
@@ -49,11 +50,13 @@ const GAP = 4
 /** Where there is no room for more, two photos are on screen and a swipe leads to the next. */
 const IN_PAIRS = '(max-width: 767px), (max-height: 479px)'
 
+type ComparedProps = Omit<ComparedPhotos, 'urls'> & { onClose: () => void }
+
 /**
  * Photos beside each other on the whole screen, zoomed and panned together at the same spot. Taking one out only makes
  * room for the others; what becomes of those taken out is asked at the end.
  */
-export function ComparisonView({ entries, onClose }: { entries: readonly Entry[]; onClose: () => void }) {
+export function ComparisonView({ onClose, ...compared }: ComparedProps) {
   const content = useRef<HTMLDivElement>(null)
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
@@ -62,7 +65,7 @@ export function ComparisonView({ entries, onClose }: { entries: readonly Entry[]
           initialFocus={content}
           className="fixed inset-0 z-50 bg-background text-foreground outline-none motion-safe:animate-in motion-safe:fade-in-0"
         >
-          <Compared ref={content} entries={entries} onClose={onClose} />
+          <Compared ref={content} onClose={onClose} {...compared} />
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -71,22 +74,19 @@ export function ComparisonView({ entries, onClose }: { entries: readonly Entry[]
 
 const PANES = 'absolute inset-0 flex flex-wrap content-center justify-center gap-1'
 
-function Compared({
-  ref,
-  entries,
-  onClose,
-}: {
-  ref: Ref<HTMLDivElement>
-  entries: readonly Entry[]
-  onClose: () => void
-}) {
+function Compared({ ref, entries, from, onTrashed, onClose }: ComparedProps & { ref: Ref<HTMLDivElement> }) {
   const stage = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const focusedPane = useRef<HTMLElement>(null)
   const area = useSize(stage)
   const room = useMediaQuery(IN_PAIRS) ? 2 : MOST_COMPARED
   const { photos, gone, failed, pending } = useComparedPhotos(entries)
-  const [comparison, setComparison] = useState(() => compare(entries.map(({ id }) => id)))
+  const [comparison, setComparison] = useState(() =>
+    compare(
+      entries.map(({ id }) => id),
+      from,
+    ),
+  )
   const [view, setView] = useState<View>(FIT)
   const [finishing, setFinishing] = useState(false)
   const [help, setHelp] = useState(false)
@@ -201,6 +201,10 @@ function Compared({
     <div
       ref={ref}
       tabIndex={-1}
+      onFocus={({ target, currentTarget }) => {
+        // The dialog gives it the focus once it is open, which may be after the photos are there.
+        if (target === currentTarget) focusedPane.current?.focus({ preventScroll: true })
+      }}
       onKeyDown={(event) => {
         // Keys in a menu or dialog over it reach it through React's portals; they are not its own.
         if (event.defaultPrevented || !(event.target instanceof Node) || !event.currentTarget.contains(event.target))
@@ -313,6 +317,7 @@ function Compared({
         onOpenChange={setFinishing}
         photos={deletable}
         foreign={out.length - deletable.length}
+        onTrashed={onTrashed}
         onDone={onClose}
       />
       <ShortcutsDialog

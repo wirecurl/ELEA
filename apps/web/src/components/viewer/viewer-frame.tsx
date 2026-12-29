@@ -3,6 +3,8 @@ import { cn } from 'cn'
 import { ColumnsIcon, EyeIcon, ImageIcon, InfoIcon, KeyboardIcon } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 
+import { useComparison } from '@/components/comparison/use-comparison'
+import { useComparisonDialog } from '@/components/comparison/use-comparison-dialog'
 import { LoadError } from '@/components/load-error'
 import { useMediaUrls } from '@/components/media-urls'
 import { EditBadge } from '@/components/photo-edit/edit-badge'
@@ -164,8 +166,14 @@ export function ViewerFrame({
     setCompared(assetId)
     live?.stop()
   }
+  const shown = asset.data ? [actionAsset(asset.data)] : []
+  const compare = useComparisonDialog()
+  const comparison = useComparison(shown, {
+    show: compare.show,
+    onTrashed: (ids) => ids.includes(assetId) && leaveAfter.includes('trashed') && leave('trashed'),
+  })
   const { actions, entries, groups, keys, dialogs } = useAssetEntries({
-    assets: asset.data ? [actionAsset(asset.data)] : [],
+    assets: shown,
     onTrim: player?.pause,
     onDone: (change) => leaveAfter.includes(change) && leave(change),
     here,
@@ -201,6 +209,7 @@ export function ViewerFrame({
               live?.stop()
               slideshow.start({ from: gridId })
             }),
+            ...comparison.look,
           ],
           [...text.entries, ...faces.names, ...display],
           [
@@ -229,7 +238,7 @@ export function ViewerFrame({
     else if (text.onKey(event)) return true
     else if (isShortcut(event, INFO_KEY)) setInfoOpen((open) => !open)
     else if (asksForShortcuts(event)) setHelpOpen(true)
-    else return runShortcut([...(asset.data ? keys : menu), stars], event)
+    else return runShortcut([...(asset.data ? [...keys, [comparison.entry]] : menu), stars], event)
     return true
   }
 
@@ -299,6 +308,7 @@ export function ViewerFrame({
               onClick={() => setInfoOpen((open) => !open)}
             />
             {dialogs}
+            {compare.dialog}
             {text.dialog}
             {slideshow.dialog}
             {asset.data && (

@@ -36,7 +36,7 @@ export function GridSelectionBar({
   const slideshow = useSlideshow(place)
   const ids = assets.map((asset) => asset.id)
   const stars = useStarKeys(ids)
-  const comparison = useComparison(assets, stacks)
+  const comparison = useComparison(assets, { stacks })
   const { entries, groups, keys, dialogs } = useAssetEntries({
     assets,
     stacks,

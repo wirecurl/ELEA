@@ -20,13 +20,11 @@ export interface Comparison {
   first: number
 }
 
-export const compare = (ids: readonly string[]): Comparison => ({
-  ids,
-  out: [],
-  focus: { id: ids[0], index: 0 },
-  recent: [],
-  first: 0,
-})
+/** Begins with the focus on the photo `from`, or else on the first. */
+export function compare(ids: readonly string[], from?: string): Comparison {
+  const index = from === undefined ? 0 : Math.max(0, ids.indexOf(from))
+  return { ids, out: [], focus: { id: ids[index], index }, recent: [], first: index }
+}
 
 /** The photos that are compared: neither taken out nor `gone` from the library meanwhile. */
 export const comparedOf = ({ ids, out }: Comparison, gone: ReadonlySet<string>): string[] =>
