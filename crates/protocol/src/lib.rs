@@ -4770,11 +4770,11 @@ pub struct AlbumLinkUpdate {
     #[serde(default, skip_serializing_if = "Change::is_keep")]
     #[schema(value_type = Option<String>)]
     pub password: Change<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_downloads: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub originals: Option<bool>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<LinkAccess>,
 }
 
@@ -5218,8 +5218,9 @@ mod tests {
         assert_eq!(serde_json::to_value(&set).expect("serialized")["expiresAt"], "2027-01-31T22:59:59Z");
         assert_eq!(
             serde_json::to_value(&removed).expect("serialized"),
-            json!({ "label": null, "expiresAt": null, "password": null, "allowDownloads": null, "access": null })
+            json!({ "label": null, "expiresAt": null, "password": null })
         );
+        assert_eq!(serde_json::to_value(AlbumLinkUpdate::default()).expect("serialized"), json!({}));
         for invalid in [json!({ "token": "x" }), json!({ "expiresAt": "tomorrow" }), json!({ "label": 1 })] {
             assert!(parse(invalid.clone()).is_err(), "{invalid}");
         }
@@ -5235,9 +5236,7 @@ mod tests {
         assert!(link.originals);
         let create: AlbumLinkCreate = serde_json::from_value(json!({ "allowDownloads": true })).expect("parsed");
         assert!(!create.originals);
-        for sent in [serde_json::to_value(&create), serde_json::to_value(AlbumLinkUpdate::default())] {
-            assert_eq!(sent.expect("serialized").get("originals"), None);
-        }
+        assert_eq!(serde_json::to_value(&create).expect("serialized").get("originals"), None);
     }
 
     #[test]

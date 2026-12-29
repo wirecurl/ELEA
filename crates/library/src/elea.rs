@@ -5,14 +5,14 @@ use std::io::Read;
 use std::time::Duration;
 
 use elea_protocol::{
-    Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
-    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection, AssetText,
-    CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange,
-    DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview, LeaveKeep, Library,
-    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
-    Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope, TrimHistory,
-    TrimHistoryEntry,
+    Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate, AlbumMemberUpdate, AlbumOrder,
+    AlbumSharing, AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection,
+    AssetText, CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules,
+    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, HiddenPage, HidingPreview,
+    LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList,
+    PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, ServerInfo,
+    SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset,
+    TimelineScope, TrimHistory, TrimHistoryEntry,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -640,8 +640,23 @@ impl Client {
         json(self.send(self.request(Method::POST, &format!("albums/{id}/links")).json(link)).await?).await
     }
 
+    pub async fn update_album_link(&self, id: Uuid, link: Uuid, update: &AlbumLinkUpdate) -> Result<()> {
+        let request = self.request(Method::PATCH, &format!("albums/{id}/links/{link}"));
+        self.send(request.json(update)).await.map(drop)
+    }
+
     pub async fn revoke_album_link(&self, id: Uuid, link: Uuid) -> Result<()> {
         self.send(self.request(Method::DELETE, &format!("albums/{id}/links/{link}"))).await.map(drop)
+    }
+
+    /// Whether an admin lets guests add photos through links.
+    pub async fn guests_may_add(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Guests {
+            enabled: bool,
+        }
+        let request = self.request(Method::GET, "guest-files").query(&[("limit", 1)]);
+        json::<Guests>(self.send(request).await?).await.map(|guests| guests.enabled)
     }
 
     /// Where a link opens, for a server that does not know the address people reach it at.

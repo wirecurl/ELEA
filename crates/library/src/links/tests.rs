@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::elea::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, wait_until};
-use crate::{AlbumLink, Error, ErrorKind, Event, Library, NewAlbumLink};
+use crate::{AlbumLink, AlbumLinkChange, Error, ErrorKind, Event, FieldChange, Library, NewAlbumLink};
 
 fn signed_in(server: &TestServer, user: &User) -> (Library, Receiver<Event>, tempfile::TempDir) {
     let directory = tempfile::tempdir().expect("temp dir");
@@ -19,6 +19,16 @@ fn signed_in(server: &TestServer, user: &User) -> (Library, Receiver<Event>, tem
 
 fn knows(library: &Library, album: &str) -> bool {
     library.albums().expect("albums").iter().any(|known| known.id == album)
+}
+
+/// Makes a link and tells its address and its id.
+fn make(library: &Library, album: &str, link: NewAlbumLink) -> (String, String) {
+    let address = library.create_album_link(album, link).expect("create");
+    (address, first(library, album).id)
+}
+
+fn first(library: &Library, album: &str) -> AlbumLink {
+    library.album_links(album).expect("links").links.remove(0)
 }
 
 fn now() -> i64 {
@@ -73,6 +83,7 @@ fn a_link_is_made_as_wished() {
         allows_downloads: true,
         gives_originals: true,
         accepts_future_photos: false,
+        access: LinkAccess::View,
     };
     library.create_album_link(&album, NewAlbumLink::default()).expect("create");
     let address = library.create_album_link(&album, wished).expect("create");
@@ -118,6 +129,116 @@ fn what_guests_add_to_is_told_apart() {
 }
 
 #[test]
+fn a_change_reaches_only_what_it_names() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let album = server.album(&anna, "Lake", &[]).to_string();
+    let (library, _events, _directory) = signed_in(&server, &anna);
+    let expires_at = now() + 86_400;
+    let wished = NewAlbumLink {
+        label: Some("Grandma".to_owned()),
+        expires_at: Some(expires_at),
+        password: Some("open sesame".to_owned()),
+        allows_downloads: true,
+        gives_originals: true,
+        ..NewAlbumLink::default()
+    };
+    let (address, id) = make(&library, &album, wished);
+    let made = first(&library, &album);
+    let change = |change| {
+        library.change_album_link(&album, &id, change).expect("change");
+        first(&library, &album)
+    };
+
+    let labelled = change(AlbumLinkChange { label: FieldChange::Set("Oma".to_owned()), ..AlbumLinkChange::default() });
+    assert_eq!(labelled, AlbumLink { label: Some("Oma".to_owned()), ..made });
+    assert_eq!(server.unlock_link(&address, "open sesame"), 204, "nobody touched the password");
+
+    let protected =
+        AlbumLinkChange { password: FieldChange::Set("close sesame".to_owned()), ..AlbumLinkChange::default() };
+    assert_eq!(change(protected), labelled);
+    assert_eq!(server.unlock_link(&address, "open sesame"), 401);
+    assert_eq!(server.unlock_link(&address, "close sesame"), 204);
+
+    let bare = change(AlbumLinkChange { gives_originals: Some(false), ..AlbumLinkChange::default() });
+    assert_eq!(bare, AlbumLink { gives_originals: false, ..labelled });
+    let open = change(AlbumLinkChange {
+        label: FieldChange::Remove,
+        expires_at: FieldChange::Remove,
+        password: FieldChange::Remove,
+        allows_downloads: Some(false),
+        ..AlbumLinkChange::default()
+    });
+    let plain = AlbumLink { label: None, expires_at: None, has_password: false, allows_downloads: false, ..bare };
+    assert_eq!(open, plain);
+    assert_eq!(server.open_link(&address), 200, "it opens without a password");
+    let ending = change(AlbumLinkChange { expires_at: FieldChange::Set(expires_at), ..AlbumLinkChange::default() });
+    assert_eq!(ending, AlbumLink { expires_at: Some(expires_at), ..plain });
+}
+
+#[test]
+fn a_link_that_changed_or_ended_elsewhere_is_told() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let album = server.album(&anna, "Lake", &[]);
+    let (library, _events, _directory) = signed_in(&server, &anna);
+    let (other, _others, _elsewhere) = signed_in(&server, &anna);
+    let (_, id) = make(&library, &album.to_string(), NewAlbumLink::default());
+    let change = |change| library.change_album_link(&album.to_string(), &id, change);
+    let labelled = || AlbumLinkChange { label: FieldChange::Set("Oma".to_owned()), ..AlbumLinkChange::default() };
+
+    let elsewhere = AlbumLinkChange { allows_downloads: Some(true), ..AlbumLinkChange::default() };
+    other.change_album_link(&album.to_string(), &id, elsewhere).expect("change");
+    change(labelled()).expect("change");
+    let link = first(&library, &album.to_string());
+    assert_eq!((link.label.as_deref(), link.allows_downloads), (Some("Oma"), true), "both changes hold");
+
+    let past = AlbumLinkChange { expires_at: FieldChange::Set(now() - 60), ..AlbumLinkChange::default() };
+    assert_eq!(change(past).expect_err("over").kind(), ErrorKind::LinkExpiryPast);
+    let beyond = AlbumLinkChange { expires_at: FieldChange::Set(i64::MAX), ..AlbumLinkChange::default() };
+    assert!(matches!(change(beyond), Err(Error::InvalidDay)));
+
+    other.revoke_album_link(&album.to_string(), &id).expect("revoke");
+    assert_eq!(change(labelled()).expect_err("revoked").kind(), ErrorKind::LinkGone);
+    let unknown = library.change_album_link(&album.to_string(), "nothing", labelled()).expect_err("no id");
+    assert_eq!(unknown.kind(), ErrorKind::LinkGone);
+
+    let gone = library.change_album_link(&Uuid::now_v7().to_string(), &id, labelled()).expect_err("no album");
+    assert_eq!(gone.kind(), ErrorKind::AlbumGone);
+}
+
+#[test]
+fn guests_add_once_the_server_lets_them() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let album = server.album(&anna, "Lake", &[]);
+    let (library, _events, _directory) = signed_in(&server, &anna);
+    assert_eq!(library.album_links(&album.to_string()).expect("links").guests_may_add, Some(false));
+    let adding = |access| NewAlbumLink { access, ..NewAlbumLink::default() };
+    let refused = library.create_album_link(&album.to_string(), adding(LinkAccess::Add)).expect_err("off");
+    assert_eq!(refused.kind(), ErrorKind::Other);
+
+    server.guest_link(&anna, album, LinkAccess::View);
+
+    assert_eq!(library.album_links(&album.to_string()).expect("links").guests_may_add, Some(true));
+    let (_, id) = make(&library, &album.to_string(), adding(LinkAccess::Add));
+    assert_eq!(first(&library, &album.to_string()).access, LinkAccess::Add);
+    let shown = AlbumLinkChange { access: Some(LinkAccess::ViewAndAdd), ..AlbumLinkChange::default() };
+    library.change_album_link(&album.to_string(), &id, shown).expect("change");
+    assert_eq!(first(&library, &album.to_string()).access, LinkAccess::ViewAndAdd);
+}
+
+#[test]
+fn nothing_shows_the_password_of_a_link() {
+    let secret = || "open sesame".to_owned();
+    let made = NewAlbumLink { password: Some(secret()), ..NewAlbumLink::default() };
+    let change = AlbumLinkChange { password: FieldChange::Set(secret()), ..AlbumLinkChange::default() };
+    for debug in [format!("{made:?}"), format!("{change:?}")] {
+        assert!(!debug.contains("sesame"), "{debug}");
+    }
+}
+
+#[test]
 fn a_smart_album_gets_a_link_once_the_user_accepts_what_comes_later() {
     let server = TestServer::start();
     let anna = server.admin().clone();
@@ -133,7 +254,8 @@ fn a_smart_album_gets_a_link_once_the_user_accepts_what_comes_later() {
     assert_eq!(refused.kind(), ErrorKind::FuturePhotosNotAccepted);
     let address = library.create_album_link(&photos, accepted()).expect("create");
     assert_eq!(server.open_link(&address), 200);
-    assert!(library.album_links(&photos).expect("links").is_shareable);
+    let found = library.album_links(&photos).expect("links");
+    assert_eq!((found.is_shareable, found.guests_may_add), (true, None), "nobody adds to it");
 
     assert!(!library.album_links(&without).expect("links").is_shareable);
     let blocked = library.create_album_link(&without, accepted()).expect_err("it leaves somebody out");
@@ -178,6 +300,7 @@ fn nothing_waits_for_the_server() {
     let refused = [
         library.album_links(&album).map(drop),
         library.create_album_link(&album, NewAlbumLink::default()).map(drop),
+        library.change_album_link(&album, &link, AlbumLinkChange::default()),
         library.revoke_album_link(&album, &link),
     ];
     for refused in refused {

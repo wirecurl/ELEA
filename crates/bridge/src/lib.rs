@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use elea_library::masks::MaskName;
 use elea_library::{
-    AlbumCriteria, Amounts, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot, SearchFilters,
-    Space, Tilt,
+    AlbumCriteria, Amounts, FieldChange, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot,
+    SearchFilters, Space, Tilt,
 };
 
 use criteria::{criteria_are_set, new_criteria};
@@ -194,6 +194,7 @@ mod ffi {
     }
 
     /// What people without an account do through a link.
+    #[derive(Clone, Copy)]
     enum LinkAccess {
         View,
         ViewAndAdd,
@@ -223,6 +224,8 @@ mod ffi {
         links: Vec<AlbumLink>,
         /// Whether the user can make more.
         shareable: bool,
+        /// Whether the server said that guests can add nothing.
+        refuses_guests: bool,
     }
 
     /// A link to make.
@@ -239,6 +242,28 @@ mod ffi {
         gives_originals: bool,
         /// Needed for a smart album.
         accepts_future_photos: bool,
+        access: LinkAccess,
+    }
+
+    /// What to change about a link; what `changes_` does not name stays as it is.
+    struct AlbumLinkChange {
+        changes_label: bool,
+        /// Empty for none.
+        label: String,
+        changes_expiry: bool,
+        expires: bool,
+        /// In seconds since 1970; meaningful only when `expires`.
+        expires_at: i64,
+        changes_password: bool,
+        /// Empty for none.
+        password: String,
+        changes_downloads: bool,
+        allows_downloads: bool,
+        /// Only where the account `chooses_link_files`.
+        changes_originals: bool,
+        gives_originals: bool,
+        changes_access: bool,
+        access: LinkAccess,
     }
 
     /// The address is empty unless `error` is `None`.
@@ -2499,6 +2524,7 @@ mod ffi {
         fn album_links(self: &Library, album: &str) -> AlbumLinksResult;
         /// Tells the address of the new link, which nobody can look up later.
         fn create_album_link(self: &Library, album: &str, link: NewAlbumLink) -> CreatedLink;
+        fn change_album_link(self: &Library, album: &str, link: &str, change: AlbumLinkChange) -> Outcome;
         fn revoke_album_link(self: &Library, album: &str, link: &str) -> Outcome;
         // The changes apply to the local library at once and reach the server in the background;
         // the outcome says whether the change was queued.
@@ -3595,12 +3621,14 @@ impl Library {
                 message: String::new(),
                 links: found.links.into_iter().map(Into::into).collect(),
                 shareable: found.is_shareable,
+                refuses_guests: found.guests_may_add == Some(false),
             },
             Err(error) => ffi::AlbumLinksResult {
                 error: error_kind(error.kind()),
                 message: error.to_string(),
                 links: Vec::new(),
                 shareable: false,
+                refuses_guests: false,
             },
         }
     }
@@ -3612,6 +3640,10 @@ impl Library {
                 ffi::CreatedLink { error: error_kind(error.kind()), message: error.to_string(), address: String::new() }
             }
         }
+    }
+
+    fn change_album_link(&self, album: &str, link: &str, change: ffi::AlbumLinkChange) -> ffi::Outcome {
+        outcome(self.0.change_album_link(album, link, change.into()))
     }
 
     fn revoke_album_link(&self, album: &str, link: &str) -> ffi::Outcome {
@@ -4753,7 +4785,33 @@ impl From<ffi::NewAlbumLink> for elea_library::NewAlbumLink {
             allows_downloads: link.allows_downloads,
             gives_originals: link.gives_originals,
             accepts_future_photos: link.accepts_future_photos,
+            access: link_access(link.access),
         }
+    }
+}
+
+impl From<ffi::AlbumLinkChange> for elea_library::AlbumLinkChange {
+    fn from(change: ffi::AlbumLinkChange) -> Self {
+        fn becomes<T>(changes: bool, value: Option<T>) -> FieldChange<T> {
+            if changes { value.map_or(FieldChange::Remove, FieldChange::Set) } else { FieldChange::Keep }
+        }
+        let given = |text: String| (!text.is_empty()).then_some(text);
+        Self {
+            label: becomes(change.changes_label, given(change.label)),
+            expires_at: becomes(change.changes_expiry, change.expires.then_some(change.expires_at)),
+            password: becomes(change.changes_password, given(change.password)),
+            allows_downloads: change.changes_downloads.then_some(change.allows_downloads),
+            gives_originals: change.changes_originals.then_some(change.gives_originals),
+            access: change.changes_access.then(|| link_access(change.access)),
+        }
+    }
+}
+
+fn link_access(access: ffi::LinkAccess) -> elea_library::LinkAccess {
+    match access {
+        ffi::LinkAccess::ViewAndAdd => elea_library::LinkAccess::ViewAndAdd,
+        ffi::LinkAccess::Add => elea_library::LinkAccess::Add,
+        _ => elea_library::LinkAccess::View,
     }
 }
 

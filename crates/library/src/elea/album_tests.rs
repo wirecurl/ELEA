@@ -15,8 +15,8 @@ use super::server_tests::{DEVICE, holding_back, one_user, quit, set, settle, sho
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, eventually, open, paths, wait_for, wait_until};
 use crate::changes::Change;
 use crate::{
-    AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ExportControl, ImageSize, Library,
-    NewAlbumLink, Scope, VideoExtent, flags,
+    AlbumLinkChange, AlbumLinks, AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ExportControl,
+    ImageSize, Library, NewAlbumLink, Scope, VideoExtent, flags,
 };
 
 fn listed(library: &Library, album: Uuid) -> Option<AlbumSummary> {
@@ -639,6 +639,11 @@ fn an_older_server_gives_the_originals_by_every_link() {
                 .mount(&server)
                 .await;
         }
+        Mock::given(matchers::method("PATCH"))
+            .and(matchers::path_regex(format!("^{address}/")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&link))
+            .mount(&server)
+            .await;
         server
     });
     let directory = tempfile::tempdir().expect("temp dir");
@@ -654,6 +659,13 @@ fn an_older_server_gives_the_originals_by_every_link() {
     let body: Value = request.body_json().expect("json");
     assert_eq!((&body["allowDownloads"], body.get("originals")), (&json!(true), None));
 
-    let links = library.album_links(&album.to_string()).expect("links").links;
+    let AlbumLinks { links, guests_may_add, .. } = library.album_links(&album.to_string()).expect("links");
     assert!(links[0].allows_downloads && links[0].gives_originals);
+    assert_eq!(guests_may_add, None, "the links show though the server does not say");
+
+    let silent = AlbumLinkChange { allows_downloads: Some(false), ..AlbumLinkChange::default() };
+    library.change_album_link(&album.to_string(), &links[0].id, silent).expect("change");
+    let asked = runtime.block_on(server.received_requests()).expect("recorded");
+    let request = asked.iter().find(|request| request.method.as_str() == "PATCH").expect("asked to change it");
+    assert_eq!(request.body_json::<Value>().expect("json"), json!({ "allowDownloads": false }));
 }

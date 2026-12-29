@@ -2,8 +2,9 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess, MASK_COLORS_SINCE,
-    MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope,
+    Change as FieldChange, Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess,
+    MASK_COLORS_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE,
+    TimelineScope,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -304,6 +305,8 @@ pub struct AlbumLinks {
     pub links: Vec<AlbumLink>,
     /// Whether the user can make more: the criteria of the album leave nothing out.
     pub is_shareable: bool,
+    /// Whether the server lets guests add photos; `None` when it did not say, or for a smart album, which takes none.
+    pub guests_may_add: Option<bool>,
 }
 
 /// A link to an album. The server tells its address only when it is made.
@@ -335,6 +338,8 @@ pub struct NewAlbumLink {
     pub gives_originals: bool,
     /// Needed for a smart album.
     pub accepts_future_photos: bool,
+    /// Guests add only to an album filled by hand.
+    pub access: LinkAccess,
 }
 
 impl fmt::Debug for NewAlbumLink {
@@ -345,6 +350,33 @@ impl fmt::Debug for NewAlbumLink {
             .field("allows_downloads", &self.allows_downloads)
             .field("gives_originals", &self.gives_originals)
             .field("accepts_future_photos", &self.accepts_future_photos)
+            .field("access", &self.access)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What to change about a link. All else stays as the server has it.
+#[derive(Clone, Default)]
+pub struct AlbumLinkChange {
+    pub label: FieldChange<String>,
+    /// In seconds since 1970.
+    pub expires_at: FieldChange<i64>,
+    /// A new one, or none, asks everybody who entered the old one again.
+    pub password: FieldChange<String>,
+    pub allows_downloads: Option<bool>,
+    /// Only for a server that knows the choice, see [`Account::chooses_link_files`].
+    pub gives_originals: Option<bool>,
+    pub access: Option<LinkAccess>,
+}
+
+impl fmt::Debug for AlbumLinkChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AlbumLinkChange")
+            .field("label", &self.label)
+            .field("expires_at", &self.expires_at)
+            .field("allows_downloads", &self.allows_downloads)
+            .field("gives_originals", &self.gives_originals)
+            .field("access", &self.access)
             .finish_non_exhaustive()
     }
 }
