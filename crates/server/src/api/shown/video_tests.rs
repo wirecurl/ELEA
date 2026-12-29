@@ -89,7 +89,8 @@ async fn nothing_a_guest_asks_for_goes_before_the_household_and_a_member_moves_i
         applied(app, anna, &trim(whole, GREEN)).await;
         let edited = app.upload(anna, "photo", &fixtures::picture(dir.path(), "a.jpg", 0)).await;
         applied(app, anna, &set(edited, &turned(1))).await;
-        vec![light, heavy, trimmed, whole, edited]
+        let plain = app.upload(anna, "photo", &fixtures::picture(dir.path(), "b.jpg", 1)).await;
+        vec![light, heavy, trimmed, whole, edited, plain]
     })
     .await;
     let app = &shared.app;
@@ -106,7 +107,13 @@ async fn nothing_a_guest_asks_for_goes_before_the_household_and_a_member_moves_i
             shared.guest(&format!("{asset}/{file}")).await;
         }
     }
-    assert_eq!(app.query_text(kinds).await, "bare_video,copy_part,cut_video,derive,draw_edit,transcode");
+    assert_eq!(app.query_text(kinds).await, "bare_photo,bare_video,cut_video,derive,draw_edit,transcode");
+    app.sql("UPDATE album_links SET originals = 1", []).await;
+    for asset in assets.split(',') {
+        shared.guest(&format!("{asset}/original")).await;
+    }
+    assert_eq!(app.query_text(kinds).await, "bare_photo,bare_video,copy_part,cut_video,derive,draw_edit,transcode");
+    app.sql("DELETE FROM jobs WHERE kind = 'bare_photo'", []).await;
     assert_eq!((app.query_i64(most_urgent, []).await, app.query_i64(least_urgent, []).await), (5, 5));
 
     app.sql("UPDATE albums SET allow_downloads = 1", []).await;
@@ -149,23 +156,24 @@ async fn a_video_is_made_once_and_stays_for_as_long_as_it_is_played() {
     assert_eq!(bens.body, first.body, "a member plays the same file");
     let hash = app.query_text("SELECT blob_sha256 FROM resources").await.parse().expect("a hash");
     let path = app.state().derived().bare_path(asset, hash);
+    let (minute, day) = (60, 24 * 3600);
     let used = |ago: u64| {
         let file = std::fs::File::options().write(true).open(&path).expect("the file");
-        file.set_modified(SystemTime::now() - Duration::from_secs(ago * 3600)).expect("a time");
+        file.set_modified(SystemTime::now() - Duration::from_secs(ago)).expect("a time");
     };
-    let hours = || path.metadata().expect("there").modified().expect("a time").elapsed().expect("ago").as_secs() / 3600;
-    for (ago, left) in [(3, 3), (6 * 24, 0)] {
+    let unused = || path.metadata().expect("there").modified().expect("a time").elapsed().expect("ago").as_secs();
+    for (ago, left) in [(5 * minute, 5), (30 * minute, 0), (6 * day, 0)] {
         used(ago);
         let again = shared.guest(&uri).await;
         assert_eq!(again.body, first.body);
         assert_eq!(again.headers[header::ETAG], first.headers[header::ETAG], "the same to whoever plays it");
-        assert_eq!(hours(), left, "{ago} hours after its last use");
+        assert_eq!(unused() / minute, left, "{ago} seconds after its last use");
     }
     let known = first.headers[header::ETAG].to_str().expect("text");
     let known = request(Method::GET, &format!("{}/{uri}", shared.link)).header(header::IF_NONE_MATCH, known);
     assert_eq!(app.send(known.empty()).await.status, StatusCode::NOT_MODIFIED);
 
-    used(8 * 24);
+    used(8 * day);
     run_now(app.state(), Job::Prune).await.expect("pruned");
     assert_eq!(shared.bare_files(), 0);
     assert_eq!(shared.guest(&uri).await.status, StatusCode::ACCEPTED, "it is made again");

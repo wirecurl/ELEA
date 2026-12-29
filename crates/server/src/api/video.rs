@@ -27,8 +27,10 @@ use crate::state::AppState;
 
 /// How long a client waits before it asks again for a transcode being made.
 const RETRY_AFTER_SECONDS: &str = "1";
-/// How long after its last use a bare video is marked as used again, well before the seven days after which it goes.
-const USED_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long after its last use a file made for others is marked as used again, well before the hour after which it may
+/// go.
+const USED_AGAIN: Duration = Duration::from_secs(10 * 60);
+const VIDEO: HeaderValue = HeaderValue::from_static("video/mp4");
 /// Set on an original that is not light, so that a client which shows the light version knows of a better one.
 const HAS_LIGHT_VERSION: HeaderName = HeaderName::from_static("elea-has-light-version");
 
@@ -65,7 +67,7 @@ pub(super) async fn video(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    play(&state, asset, Priority::Upload, request, move |conn| {
+    play(&state, asset, Asker::User, request, move |conn| {
         if db::assets::is_visible(conn, auth.user, asset)? {
             Ok(Gets::Everything)
         } else {
@@ -86,15 +88,63 @@ pub(super) enum Gets {
     Bare,
 }
 
-/// Plays what `check` grants of the video of an asset. What has to be made for it is made at `priority`.
+/// For whom something is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asker {
+    User,
+    /// Somebody who opened the link with this id and looks at what it shows.
+    Guest(Uuid),
+    /// The same, to download it.
+    Saving(Uuid),
+}
+
+impl Asker {
+    pub fn priority(self) -> Priority {
+        match self {
+            Self::User => Priority::Upload,
+            // Whoever added something of their own comes first.
+            Self::Guest(_) | Self::Saving(_) => Priority::Arrived,
+        }
+    }
+}
+
+/// Plays what `check` grants of the video of an asset.
 pub(super) async fn play(
     state: &AppState,
     asset: Uuid,
-    priority: Priority,
+    asker: Asker,
     request: Request,
     check: impl FnOnce(&Connection) -> Result<Gets, Error> + Send + 'static,
 ) -> Result<Response, Error> {
-    let Wish { playback, light, extent } = wish(request.uri().query())?;
+    let wish = wish(request.uri().query())?;
+    let video = find(state, asset, asker, wish, request.headers(), check).await?;
+    Ok(video.unwrap_or_else(|| {
+        let headers = [(header::RETRY_AFTER, RETRY_AFTER_SECONDS), (header::CACHE_CONTROL, "no-store")];
+        (StatusCode::ACCEPTED, headers, Body::empty()).into_response()
+    }))
+}
+
+/// The video of an asset as a guest of `link` downloads it, which is how it plays for them; `None` while it is made.
+pub(super) async fn save(
+    state: &AppState,
+    asset: Uuid,
+    link: Uuid,
+    request: &HeaderMap,
+    check: impl FnOnce(&Connection) -> Result<(), Error> + Send + 'static,
+) -> Result<Option<Response>, Error> {
+    let wish = Wish { playback: Playback::default(), light: true, extent: Extent::Shown };
+    find(state, asset, Asker::Saving(link), wish, request, move |conn| check(conn).map(|()| Gets::Bare)).await
+}
+
+/// `None` while the video is made.
+async fn find(
+    state: &AppState,
+    asset: Uuid,
+    asker: Asker,
+    Wish { playback, light, extent }: Wish,
+    request: &HeaderMap,
+    check: impl FnOnce(&Connection) -> Result<Gets, Error> + Send + 'static,
+) -> Result<Option<Response>, Error> {
     let (source, gets, played) = state
         .store()
         .read(move |conn| {
@@ -107,48 +157,48 @@ pub(super) async fn play(
     let job = Job::CutVideo(CutVideo { asset });
     match played {
         Played::Whole => {}
-        Played::Nothing => return prepare(state, job, priority, None, 0).await,
+        Played::Nothing => return prepare(state, job, asker, None, 0).await.map(|()| None),
         Played::Part(id) => {
             let made = derived.trimmed_path(asset, id, None);
-            return match transcoded(&made, request.headers()).await {
-                Some(response) => Ok(response),
-                None => prepare(state, job, priority, Some(made), 0).await,
-            };
+            if let Some(response) = transcoded(&made, request).await {
+                return Ok(Some(response));
+            }
+            return prepare(state, job, asker, Some(made), 0).await.map(|()| None);
         }
     }
     if gets == Gets::Bare {
-        return bare(state, asset, &source, priority, request.headers()).await;
+        return bare(state, asset, &source, asker, request).await;
     }
     let made = derived.transcode_path(asset, source.sha256);
     if light {
         // Neither needs a look into the original, which takes ffprobe longer than all the rest.
-        if let Some(response) = transcoded(&made, request.headers()).await {
-            return Ok(response);
+        if let Some(response) = transcoded(&made, request).await {
+            return Ok(Some(response));
         }
         let is_marked = tokio::fs::try_exists(derived.light_original_path(asset, source.sha256));
         if is_marked.await.map_err(Error::internal)? {
-            return original(state, &source, request.headers()).await;
+            return original(state, &source, request).await.map(Some);
         }
     }
     let path = state.storage().original_path(source.sha256);
     let probe = state.probes().get(state.media(), source.sha256, &path, source.clip).await.map_err(unreadable)?;
     // A light one is H.264 and AAC in MP4 already, which no transcode would change.
     if probe.is_light() {
-        return original(state, &source, request.headers()).await;
+        return original(state, &source, request).await.map(Some);
     }
     if !light {
         if !elea_media::needs_transcode(&probe, &playback) {
-            let mut response = original(state, &source, request.headers()).await?;
+            let mut response = original(state, &source, request).await?;
             response.headers_mut().insert(HAS_LIGHT_VERSION, HeaderValue::from_static("?1"));
-            return Ok(response);
+            return Ok(Some(response));
         }
         for path in [&made, &derived.first_transcode_path(asset, source.sha256)] {
-            if let Some(response) = transcoded(path, request.headers()).await {
-                return Ok(response);
+            if let Some(response) = transcoded(path, request).await {
+                return Ok(Some(response));
             }
         }
     }
-    prepare(state, Job::Transcode(Transcode { asset }), priority, Some(made), 0).await
+    prepare(state, Job::Transcode(Transcode { asset }), asker, Some(made), 0).await.map(|()| None)
 }
 
 /// The light version without anything its file tells beside the picture and the sound. Nothing stands in for it while
@@ -157,24 +207,27 @@ async fn bare(
     state: &AppState,
     asset: Uuid,
     source: &VideoSource,
-    priority: Priority,
+    asker: Asker,
     request: &HeaderMap,
-) -> Result<Response, Error> {
+) -> Result<Option<Response>, Error> {
     let made = state.derived().bare_path(asset, source.sha256);
-    if let Some(response) = kept(&made, request).await {
-        return Ok(response);
+    if let Some(response) = kept(&made, VIDEO, request).await {
+        return Ok(Some(response));
     }
-    let bare = Job::BareVideo(BareVideo { asset });
-    match Origin::of(state, asset, source).await.map_err(unreadable)? {
-        Origin::Light(light) => match transcoded(&light, request).await {
-            Some(response) => Ok(response),
-            None => prepare(state, Job::Transcode(Transcode { asset }), priority, Some(light), 0).await,
-        },
-        Origin::Unmade(light) => prepare(state, Job::Transcode(Transcode { asset }), priority, Some(light), 0).await,
+    let light = match Origin::of(state, asset, source).await.map_err(unreadable)? {
         Origin::Kept { size, .. } | Origin::Original { size, .. } => {
-            prepare(state, bare, priority, Some(made), needs(size)).await
+            let job = Job::BareVideo(BareVideo { asset });
+            return prepare(state, job, asker, Some(made), size).await.map(|()| None);
         }
-    }
+        Origin::Light(light) => {
+            if let Some(response) = transcoded(&light, request).await {
+                return Ok(Some(response));
+            }
+            light
+        }
+        Origin::Unmade(light) => light,
+    };
+    prepare(state, Job::Transcode(Transcode { asset }), asker, Some(light), 0).await.map(|()| None)
 }
 
 /// What of a trimmed video to play.
@@ -221,12 +274,12 @@ async fn transcoded(path: &FilePath, request: &HeaderMap) -> Option<Response> {
     // One that is made again may have other bytes.
     let modified = tokio::fs::metadata(path).await.ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     let etag = format!("\"{}-{:x}\"", path.file_stem()?.to_str()?, modified.as_nanos());
-    made(path, &etag, request).await
+    made(path, &etag, VIDEO, request).await
 }
 
-/// The bare video at `path`, if it is there. It stays for as long as somebody plays it now and then, so that it never
-/// goes while it plays.
-async fn kept(path: &FilePath, request: &HeaderMap) -> Option<Response> {
+/// The file made for others at `path`, if it is there. It stays for as long as somebody uses it now and then, so that
+/// it never goes while it plays.
+pub(super) async fn kept(path: &FilePath, media_type: HeaderValue, request: &HeaderMap) -> Option<Response> {
     let file = tokio::fs::metadata(path).await.ok()?;
     if file.modified().ok()?.elapsed().is_ok_and(|unused| unused > USED_AGAIN) {
         let used = path.to_owned();
@@ -234,29 +287,32 @@ async fn kept(path: &FilePath, request: &HeaderMap) -> Option<Response> {
             std::fs::File::options().write(true).open(used)?.set_modified(SystemTime::now())
         });
         if let Ok(Err(error)) = marked.await {
-            tracing::warn!(%error, "a video that plays may go as if nobody used it");
+            tracing::warn!(%error, "a file that is used may go as if it were not");
         }
     }
     // Its time changes, so the length has to tell it from one made anew.
     let etag = format!("\"{}-{:x}\"", path.file_stem()?.to_str()?, file.len());
-    made(path, &etag, request).await
+    made(path, &etag, media_type, request).await
 }
 
-async fn made(path: &FilePath, etag: &str, request: &HeaderMap) -> Option<Response> {
+async fn made(path: &FilePath, etag: &str, media_type: HeaderValue, request: &HeaderMap) -> Option<Response> {
     let mut response = clip::serve(path, None, etag, request).await?;
-    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
+    response.headers_mut().insert(header::CONTENT_TYPE, media_type);
     Some(revalidated(response))
 }
 
-/// Has the video made that `job` makes, at `made` if that is known, at `priority` at least, and says when to ask again.
-/// It `needs` as many bytes of space.
-async fn prepare(
+/// Has the file made that `job` makes, at `made` if that is known, for `asker`. A file made for others has about `size`
+/// bytes; 0 stands for any other.
+pub(super) async fn prepare(
     state: &AppState,
     job: Job,
-    priority: Priority,
+    asker: Asker,
     made: Option<PathBuf>,
-    needs: u64,
-) -> Result<Response, Error> {
+    size: u64,
+) -> Result<(), Error> {
+    let admitted = admits(state, asker, size).await?;
+    let priority = asker.priority();
+    let guest_work = state.clone();
     // Status and queueing share one write transaction: a job that finished in between has left its file, so two
     // requests never queue the same work twice.
     let queued = state
@@ -275,6 +331,13 @@ async fn prepare(
                     {
                         return Ok(false);
                     }
+                    // What waits already or is being made is not refused.
+                    if !admitted {
+                        return Err(Error::InsufficientStorage);
+                    }
+                    if let Asker::Guest(link) | Asker::Saving(link) = asker {
+                        guest_work.guest_work().admit(tx, link, &job)?;
+                    }
                     jobs::enqueue(tx, &job, priority)?;
                 }
             }
@@ -285,16 +348,23 @@ async fn prepare(
         // Raised, it may start beside a transcode that nobody waits for.
         state.jobs_queued();
     }
-    if !state.space().fits_derived(needs).await {
-        // It stays queued, but nobody should wait for it.
-        return Err(Error::InsufficientStorage);
+    // It stays queued, but nobody should wait for it.
+    if state.space().fits_derived(needs(size)).await { Ok(()) } else { Err(Error::InsufficientStorage) }
+}
+
+/// Whether a file of about `size` bytes more may be made for `asker`. What is made for guests has its share of the
+/// space, which never keeps anything from a member.
+async fn admits(state: &AppState, asker: Asker, size: u64) -> Result<bool, Error> {
+    match asker {
+        Asker::User => return Ok(true),
+        Asker::Saving(_) if state.space().check_guest_copy(needs(size)).await.is_err() => return Ok(false),
+        // Any other file than one made for others lies elsewhere.
+        Asker::Guest(_) | Asker::Saving(_) if size == 0 => return Ok(true),
+        Asker::Guest(_) | Asker::Saving(_) => {}
     }
-    Ok((
-        StatusCode::ACCEPTED,
-        [(header::RETRY_AFTER, RETRY_AFTER_SECONDS), (header::CACHE_CONTROL, "no-store")],
-        Body::empty(),
-    )
-        .into_response())
+    let (derived, most) = (state.derived().clone(), state.space().most_bare().await);
+    let fits = tokio::task::spawn_blocking(move || derived.bare_would_fit(most, size)).await;
+    fits.map_err(Error::internal)?.map_err(Error::internal)
 }
 
 /// The URL serves whatever the asset shows now, so clients revalidate.

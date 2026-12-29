@@ -246,6 +246,7 @@ mod tests {
             editing: file.editing,
             searching: 0,
             copying: 0,
+            linking: 0,
         };
         assert!(!file.update_elea(me.clone(), &server), "nothing changed");
         assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));

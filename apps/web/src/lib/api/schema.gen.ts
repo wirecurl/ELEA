@@ -3252,7 +3252,7 @@ export interface components {
         /** @description A link that shows one of the user's albums to people without an account, as its owner sees it. */
         AlbumLink: {
             access: components["schemas"]["LinkAccess"];
-            /** @description Visitors may download the originals, with all their metadata. */
+            /** @description Visitors may download what they see. */
             allowDownloads: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -3267,6 +3267,11 @@ export interface components {
             id: string;
             /** @description A note only the owner sees, such as whom the link went to. */
             label?: string | null;
+            /**
+             * @description What they download are the originals, with all their metadata such as the place. Else photos are drawn anew as
+             *     JPEGs in full size that tell when they were taken, the artist and the copyright, and videos come as they play.
+             */
+            originals: boolean;
         };
         /** @description The owner of an album creating a link to it. */
         AlbumLinkCreate: {
@@ -3285,6 +3290,8 @@ export interface components {
             expiresAt?: string | null;
             /** @description 1 to 100 characters. */
             label?: string | null;
+            /** @description Downloads are the originals, with all their metadata such as the place. */
+            originals?: boolean;
             /** @description 10 to 1024 bytes. */
             password?: string | null;
         };
@@ -3307,6 +3314,7 @@ export interface components {
             expiresAt?: string | null;
             /** @description 1 to 100 characters. */
             label?: string | null;
+            originals?: boolean | null;
             /** @description 10 to 1024 bytes. A new password, or none, asks visitors who entered the old one again. */
             password?: string | null;
         };
@@ -7051,6 +7059,12 @@ export interface components {
              *     from 8 on it draws the colour ranges of masks.
              */
             editing?: number;
+            /**
+             * Format: int32
+             * @description Whether album links let visitors download copies without the place: from 1 on they do unless `originals` is set,
+             *     0 stands for a server whose links always give the originals.
+             */
+            linking?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
             needsSetup: boolean;
             /** @description Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address. */
@@ -19611,7 +19625,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset */
+            /** @description What the asset shows, as a download named after when it was taken. A photo comes in full size as a JPEG, which tells the time without its offset from UTC, the artist and the copyright and nothing else, and a video as it plays, which tells nothing. By a link with `originals` it is the original, unchanged with all its metadata, and still an edited photo or a trimmed video without them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -19654,7 +19668,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `link_not_found` or `asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn */
+            /** @description `link_not_found` or `asset_not_found`; `not_ready` while the file is made, for the first download and for one after a week; `rendition_unavailable` when it cannot be */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -19663,6 +19677,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The file is no longer the one `If-Match` names */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The range lies outside the file */
             416: {
                 headers: {
@@ -19670,8 +19691,17 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `too_many_attempts` */
+            /** @description `too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left on the server for the file */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19877,7 +19907,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `too_many_attempts` */
+            /** @description `too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again */
             429: {
                 headers: {
                     [name: string]: unknown;

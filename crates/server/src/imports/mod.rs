@@ -114,7 +114,7 @@ pub async fn work(state: &AppState, import: Uuid) -> Result<(), JobError> {
     let problem = match &error {
         Error::Client { code, .. } | Error::Assets { code, .. } => code,
         Error::InsufficientStorage => "insufficient_storage",
-        Error::TooManyAttempts { .. } | Error::Internal(_) => "internal",
+        Error::TooManyAttempts { .. } | Error::TooManyFiles | Error::Internal(_) => "internal",
     };
     tracing::error!(%import, %error, "an import could not go on");
     let now = db::now();

@@ -13,7 +13,7 @@ use crate::api::assets::tests::move_to;
 use crate::api::duplicates::tests::group;
 use crate::api::libraries::tests::{leave, shared_with};
 use crate::derived::Rendition;
-use crate::jobs::{BareVideo, Derive, DrawEdit, Job, run_now};
+use crate::jobs::{BarePhoto, BareVideo, Derive, DrawEdit, Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// The colours of a photo's quarters: top left, top right, bottom left, bottom right.
@@ -789,6 +789,8 @@ async fn a_visitor_of_a_link_never_gets_what_an_edit_took_away() {
     assert_eq!(visit(&of_asset("video?codecs=")).await.error(), "video_not_found");
 
     draw(&app, asset).await;
+    assert_eq!(visit(&of_asset("original")).await.error(), "not_ready");
+    run_now(app.state(), Job::BarePhoto(BarePhoto { asset })).await.expect("made");
 
     let listed = visit("").await.json()["assets"][0].clone();
     assert_eq!((&listed["width"], &listed["livePhoto"]), (&json!(160), &json!(false)));
@@ -800,7 +802,7 @@ async fn a_visitor_of_a_link_never_gets_what_an_edit_took_away() {
     }
     let saved = visit(&of_asset("original")).await;
     assert_eq!(saved.headers[header::CONTENT_TYPE], "image/jpeg");
-    assert_eq!(saved.headers[header::CONTENT_DISPOSITION], format!("attachment; filename=\"{asset}.jpg\""));
+    assert_eq!(saved.headers[header::CONTENT_DISPOSITION], "attachment; filename=\"photo.jpg\"");
     assert_eq!(visit(&of_asset("video?codecs=")).await.error(), "video_not_found");
 
     applied(&app, &anna, &set(asset, &edit(0, (0.0, 0.0, 0.3, 1.0)))).await;

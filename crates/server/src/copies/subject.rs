@@ -42,9 +42,11 @@ pub enum Picture {
 
 /// `None` unless `user` sees the asset.
 pub fn of(conn: &Connection, user: Uuid, asset: Uuid) -> Result<Option<Subject>, crate::error::Error> {
-    if !db::assets::is_visible(conn, user, asset)? {
-        return Ok(None);
-    }
+    if db::assets::is_visible(conn, user, asset)? { shown(conn, asset) } else { Ok(None) }
+}
+
+/// The same for somebody who was found to see the asset; `None` when there is none.
+pub fn shown(conn: &Connection, asset: Uuid) -> Result<Option<Subject>, crate::error::Error> {
     let (Some(shown), Some(source), Some(known)) = (
         db::assets::shown_original(conn, asset)?,
         db::assets::display_source(conn, asset)?,

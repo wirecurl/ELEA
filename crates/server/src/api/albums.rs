@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::video::Gets;
+use super::video::{Asker, Gets};
 use super::{Window, album_links, album_members, album_rules, shown};
 use crate::auth::Auth;
 use crate::db;
@@ -198,7 +198,7 @@ async fn video(
     Path((album, asset)): Path<(Uuid, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    shown::video(&state, asset, Priority::Upload, request, move |conn| {
+    shown::video(&state, asset, Asker::User, request, move |conn| {
         if !db::album_access::shows(conn, auth.user, album, asset)? {
             return Ok(None);
         }
@@ -243,7 +243,7 @@ async fn original(
                 "this album allows no downloads",
             ));
         }
-        Ok(())
+        Ok(asset.to_string())
     })
     .await
 }

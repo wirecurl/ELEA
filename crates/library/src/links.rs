@@ -32,6 +32,7 @@ impl Library {
             expires_at: expires_at.map_err(|_| Error::InvalidDay)?,
             password: link.password,
             allow_downloads: link.allows_downloads,
+            originals: false,
             accepts_future_photos: link.accepts_future_photos,
             access: LinkAccess::View,
         };

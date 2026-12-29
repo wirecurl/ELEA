@@ -89,6 +89,9 @@ impl Album {
         for (name, value) in &response.headers {
             assert_eq!(secrets(value.as_bytes()), [""; 0], "{uri}: {name}");
         }
+        if uri.starts_with("/api/public/") {
+            assert_eq!(response.headers.get(header::LAST_MODIFIED), None, "{uri} tells when it came into the library");
+        }
         assert_eq!(response.headers.get("elea-has-light-version"), None, "{uri}: there is no better one to be had");
         response
     }
@@ -255,8 +258,29 @@ async fn plays_bare(album: &Album, reader: &mut Reader, kind: &str, uri: &str) {
     }
 }
 
+/// Fails when the download at `uri` tells more than when the photo was taken and by whom.
+async fn saves_bare(album: &Album, reader: &mut Reader, kind: &str, uri: &str) {
+    let what = format!("{kind}: {uri}");
+    let file = album.wait(uri).await;
+    assert_eq!(file.status, StatusCode::OK, "{what}: {:?}", file.body);
+    let is_video = kind.contains("video");
+    let (media_type, extension) = if is_video { ("video/mp4", "mp4") } else { ("image/jpeg", "jpg") };
+    assert_eq!(file.headers[header::CONTENT_TYPE], media_type, "{what}");
+    let name = file.headers[header::CONTENT_DISPOSITION].to_str().expect("text");
+    // The photo of the Live Photo does not tell when it was taken.
+    let known = if kind == "Live Photo" { "photo" } else { "2024-" };
+    assert!(
+        name.starts_with(&format!("attachment; filename=\"{known}")) && name.ends_with(&format!(".{extension}\"")),
+        "{name}"
+    );
+    reader.read(&what, &file);
+    let part = album.ask(uri, Some("bytes=100-299")).await;
+    assert_eq!((part.status, &part.body[..]), (StatusCode::PARTIAL_CONTENT, &file.body[100..300]), "{what}");
+    assert_eq!(part.headers[header::ETAG], file.headers[header::ETAG], "{what}");
+}
+
 #[tokio::test]
-async fn where_downloads_are_allowed_a_guest_still_plays_nothing_but_the_picture_and_the_sound() {
+async fn where_downloads_are_allowed_a_guest_still_gets_nothing_but_the_picture_and_the_sound() {
     let album = Album::new(true).await;
     let mut reader = Reader::default();
     for path in routes() {
@@ -264,6 +288,7 @@ async fn where_downloads_are_allowed_a_guest_still_plays_nothing_but_the_picture
             let uri = album.uri(&path, asset);
             match route(&path) {
                 Gives::Video if path.starts_with(LINK) => plays_bare(&album, &mut reader, kind, &uri).await,
+                Gives::Download if path.starts_with(LINK) => saves_bare(&album, &mut reader, kind, &uri).await,
                 Gives::Download if MADE.contains(&kind) => {
                     let file = album.wait(&uri).await;
                     assert_eq!(file.status, StatusCode::OK, "{kind}: {uri}: {:?}", file.body);

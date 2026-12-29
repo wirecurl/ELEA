@@ -166,7 +166,7 @@ async fn play(
     request: Request,
 ) -> Result<Response, Error> {
     // This page does not know of the part to play of the whole video while there is no other.
-    video::play(&state, id, Priority::Upload, request, move |conn| check(conn, user, id).map(|()| Gets::Shown)).await
+    video::play(&state, id, video::Asker::User, request, move |conn| check(conn, user, id).map(|()| Gets::Shown)).await
 }
 
 #[utoipa::path(
@@ -192,7 +192,11 @@ async fn original(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    shown::original(&state, id, Priority::Upload, request, move |conn| check(conn, user, id)).await
+    shown::original(&state, id, Priority::Upload, request, move |conn| {
+        check(conn, user, id)?;
+        Ok(id.to_string())
+    })
+    .await
 }
 
 fn check(conn: &Connection, user: Uuid, asset: Uuid) -> Result<(), Error> {

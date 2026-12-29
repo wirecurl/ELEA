@@ -79,6 +79,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0048_hidden"),
     migration!("0049_sidecars"),
     migration!("0050_trims"),
+    migration!("0051_link_originals"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
@@ -1205,5 +1206,35 @@ mod tests {
         assert_eq!(version(&conn).expect("version"), 1);
         let tables: Vec<String> = schema(&conn).into_iter().map(|(_, name, _)| name).collect();
         assert_eq!(tables, ["a"]);
+    }
+
+    #[test]
+    fn links_from_before_go_on_giving_originals_and_those_without_give_nothing_to_a_server_that_would() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_link_originals")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO albums (id, user_id, name, created_at, seq) VALUES ('c', 'u', 'Summer', 0, 2); \
+             INSERT INTO album_links (id, album_id, token_hash, allow_downloads, created_at, access) \
+               VALUES ('open', 'c', randomblob(32), 1, 0, 'view'), ('shut', 'c', randomblob(32), 0, 0, 'view');",
+        )
+        .expect("links");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        let told = |conn: &Connection, column: &str| -> String {
+            let query = format!("SELECT group_concat(id || {column}, ' ' ORDER BY id) FROM album_links");
+            conn.query_row(&query, [], |row| row.get(0)).expect("links")
+        };
+        assert_eq!(told(&conn, "originals"), "open1 shut0");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
+        conn.execute_batch("UPDATE album_links SET originals = 0, allow_downloads = 1").expect("without the place");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(told(&conn, "allow_downloads"), "open0 shut0", "a server from before would give the originals");
     }
 }

@@ -15023,7 +15023,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset",
+            "description": "What the asset shows, as a download named after when it was taken. A photo comes in full size as a JPEG, which tells the time without its offset from UTC, the artist and the copyright and nothing else, and a video as it plays, which tells nothing. By a link with `originals` it is the original, unchanged with all its metadata, and still an edited photo or a trimmed video without them",
             "content": {
               "application/octet-stream": {}
             }
@@ -15062,7 +15062,7 @@
             }
           },
           "404": {
-            "description": "`link_not_found` or `asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn",
+            "description": "`link_not_found` or `asset_not_found`; `not_ready` while the file is made, for the first download and for one after a week; `rendition_unavailable` when it cannot be",
             "content": {
               "application/json": {
                 "schema": {
@@ -15071,11 +15071,24 @@
               }
             }
           },
+          "412": {
+            "description": "The file is no longer the one `If-Match` names"
+          },
           "416": {
             "description": "The range lies outside the file"
           },
           "429": {
-            "description": "`too_many_attempts`",
+            "description": "`too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server for the file",
             "content": {
               "application/json": {
                 "schema": {
@@ -15346,7 +15359,7 @@
             "description": "The range lies outside the file"
           },
           "429": {
-            "description": "`too_many_attempts`",
+            "description": "`too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again",
             "content": {
               "application/json": {
                 "schema": {
@@ -18363,6 +18376,7 @@
           "createdAt",
           "hasPassword",
           "allowDownloads",
+          "originals",
           "access"
         ],
         "properties": {
@@ -18371,7 +18385,7 @@
           },
           "allowDownloads": {
             "type": "boolean",
-            "description": "Visitors may download the originals, with all their metadata."
+            "description": "Visitors may download what they see."
           },
           "createdAt": {
             "type": "string",
@@ -18399,6 +18413,10 @@
               "null"
             ],
             "description": "A note only the owner sees, such as whom the link went to."
+          },
+          "originals": {
+            "type": "boolean",
+            "description": "What they download are the originals, with all their metadata such as the place. Else photos are drawn anew as\nJPEGs in full size that tell when they were taken, the artist and the copyright, and videos come as they play."
           }
         }
       },
@@ -18431,6 +18449,10 @@
               "null"
             ],
             "description": "1 to 100 characters."
+          },
+          "originals": {
+            "type": "boolean",
+            "description": "Downloads are the originals, with all their metadata such as the place."
           },
           "password": {
             "type": [
@@ -18500,6 +18522,12 @@
               "null"
             ],
             "description": "1 to 100 characters."
+          },
+          "originals": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "password": {
             "type": [
@@ -28689,6 +28717,12 @@
             "type": "integer",
             "format": "int32",
             "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks.",
+            "minimum": 0
+          },
+          "linking": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whether album links let visitors download copies without the place: from 1 on they do unless `originals` is set,\n0 stands for a server whose links always give the originals.",
             "minimum": 0
           },
           "needsSetup": {

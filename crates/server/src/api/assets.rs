@@ -279,7 +279,7 @@ pub(super) async fn render(state: &AppState, job: Job, priority: Priority) -> Re
     })
 }
 
-fn not_ready() -> Error {
+pub(super) fn not_ready() -> Error {
     Error::client(StatusCode::NOT_FOUND, "not_ready", "the rendition is not made yet")
 }
 

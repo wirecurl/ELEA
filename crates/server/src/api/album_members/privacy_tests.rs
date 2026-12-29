@@ -190,7 +190,8 @@ impl House {
         self.app.send(if let Some(body) = body { request.json(body) } else { request.empty() }).await
     }
 
-    /// Everything the libraries and the album hold, to see that nothing changed.
+    /// Everything the libraries and the album hold, to see that nothing changed. What is made for a guest to save does
+    /// not count.
     pub(crate) async fn state(&self) -> String {
         self.app
             .query_text(
@@ -204,7 +205,7 @@ impl House {
                  || (SELECT group_concat(album_id || asset_id || added_by, '|') FROM album_assets) \
                  || (SELECT count(*) FROM content_choices) \
                  || (SELECT group_concat(asset_id || rating, '|') FROM asset_ratings) \
-                 || (SELECT group_concat(asset_id || name || belongs, '|') FROM asset_keywords) || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs)",
+                 || (SELECT group_concat(asset_id || name || belongs, '|') FROM asset_keywords) || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs WHERE kind <> 'bare_photo')",
             )
             .await
     }

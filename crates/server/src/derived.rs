@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use elea_media::{Clip, Media, Probe};
 use uuid::Uuid;
@@ -28,6 +28,8 @@ const RESOURCE_PREFIX: &str = "resource-";
 const WIDE_PREVIEW_SUFFIX: &str = "-wide";
 /// Probes are small; this many cover the videos a household watches at once.
 const MAX_PROBES: usize = 1024;
+/// How long after its last use a file made for others is not removed to make room.
+const BARE_IN_USE: Duration = Duration::from_secs(60 * 60);
 
 /// The directory of derived files.
 #[derive(Debug, Clone)]
@@ -198,20 +200,71 @@ impl Derived {
         remove_made(&self.trimmed_dir(), |name| trimmed_copy(name).map(|(asset, _)| asset), which)
     }
 
-    /// Light videos without what their files tell beside the picture and the sound, made as others than those who have
-    /// them in a library play them. They go when nobody played them for a while.
+    /// Light videos without what their files tell beside the picture and the sound, and photos drawn anew, made for
+    /// those who see them through an album alone. They go when nobody used them for a while.
     #[must_use]
     pub fn bare_dir(&self) -> PathBuf {
         self.root.join("bare")
     }
 
-    /// The one of the video with this hash, as the asset shows it.
+    /// The video with this hash, as the asset shows it.
     #[must_use]
     pub fn bare_path(&self, asset: Uuid, sha256: Sha256) -> PathBuf {
         self.bare_dir().join(format!("{asset}_{sha256}.mp4"))
     }
 
-    /// Removes the videos in [`bare_dir`](Self::bare_dir) that `which` picks by their asset and the time they were last
+    /// The photo made of `source`, the hash of an original or the id of an edit's picture. `taken` names the time that
+    /// is written in it.
+    #[must_use]
+    pub fn bare_photo_path(&self, asset: Uuid, source: &str, taken: &str) -> PathBuf {
+        self.bare_dir().join(format!("{asset}_{source}_{taken}.jpg"))
+    }
+
+    /// Whether `bytes` more fit into [`bare_dir`](Self::bare_dir), which holds up to `most`, once all is gone that
+    /// nobody uses at the moment. A file larger than that may be there alone. Blocks.
+    pub fn bare_would_fit(&self, most: u64, bytes: u64) -> io::Result<bool> {
+        let used = self.bare_files()?.iter().filter(|file| file.is_in_use()).map(|file| file.size).sum();
+        Ok(fits_beside(used, bytes, most))
+    }
+
+    /// Makes that room as far as it can by removing what was not used for the longest time. Blocks.
+    pub fn make_bare_fit(&self, most: u64, bytes: u64) -> io::Result<()> {
+        let mut files = self.bare_files()?;
+        files.sort_by_key(|file| file.used);
+        let mut taken: u64 = files.iter().map(|file| file.size).sum();
+        for file in files.iter().filter(|file| !file.is_in_use()) {
+            if fits_beside(taken, bytes, most) {
+                break;
+            }
+            match std::fs::remove_file(&file.path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => taken = taken.saturating_sub(file.size),
+            }
+        }
+        Ok(())
+    }
+
+    fn bare_files(&self) -> io::Result<Vec<Bare>> {
+        let entries = match std::fs::read_dir(self.bare_dir()) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries?,
+        };
+        let mut files = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let Some(_) = entry.file_name().to_str().and_then(bare_asset) else { continue };
+            match entry.metadata() {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                metadata => {
+                    let metadata = metadata?;
+                    files.push(Bare { path: entry.path(), size: metadata.len(), used: metadata.modified()? });
+                }
+            }
+        }
+        Ok(files)
+    }
+
+    /// Removes the files in [`bare_dir`](Self::bare_dir) that `which` picks by their asset and the time they were last
     /// used. Blocks.
     pub fn remove_bare(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
         remove_made(&self.bare_dir(), bare_asset, which)
@@ -345,11 +398,37 @@ fn unedited_asset(name: &str) -> Option<Uuid> {
     asset.parse().ok()
 }
 
-/// The asset of a file named as [`Derived::bare_path`] does.
+/// The asset of a file named as [`Derived::bare_path`] or [`Derived::bare_photo_path`] does.
 fn bare_asset(name: &str) -> Option<Uuid> {
-    let (asset, sha256) = name.strip_suffix(".mp4")?.split_once('_')?;
-    sha256.parse::<Sha256>().ok()?;
-    asset.parse().ok()
+    let (stem, extension) = name.rsplit_once('.')?;
+    let (asset, made_of) = stem.split_once('_')?;
+    let is_ours = match extension {
+        "mp4" => made_of.parse::<Sha256>().is_ok(),
+        "jpg" => made_of
+            .split_once('_')
+            .is_some_and(|(source, _)| source.parse::<Sha256>().is_ok() || source.parse::<Uuid>().is_ok()),
+        _ => false,
+    };
+    is_ours.then(|| asset.parse().ok())?
+}
+
+/// A file of [`Derived::bare_dir`].
+struct Bare {
+    path: PathBuf,
+    size: u64,
+    used: SystemTime,
+}
+
+impl Bare {
+    /// Whoever plays a video asks for the next part of it only now and then.
+    fn is_in_use(&self) -> bool {
+        self.used.elapsed().map_or(true, |unused| unused < BARE_IN_USE)
+    }
+}
+
+/// Whether `bytes` more beside what is `taken` stay within `most`, or are alone.
+fn fits_beside(taken: u64, bytes: u64, most: u64) -> bool {
+    taken == 0 || taken.saturating_add(bytes) <= most
 }
 
 /// The asset and the rendering of a file named as [`Derived::trimmed_copy_path`] does.
@@ -434,6 +513,8 @@ impl Probes {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime};
+
     use uuid::Uuid;
 
     use super::{Derived, Rendition};
@@ -525,5 +606,38 @@ mod tests {
         derived.remove_other_transcodes(asset, &new).await.expect("removed");
 
         assert_eq!((old.exists(), first.exists(), new.exists(), thumbnail.exists()), (false, false, true, true));
+    }
+
+    #[test]
+    fn makes_room_for_others_by_what_was_not_used_for_longest() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let derived = Derived::open(&dir.path().join("derived")).expect("open");
+        assert!(derived.bare_would_fit(100, 100).expect("nothing there"));
+        derived.make_bare_fit(100, 100).expect("nothing to remove");
+        std::fs::create_dir_all(derived.bare_dir()).expect("directory");
+        let left = |name: String, size: usize, minutes: u64| {
+            let path = derived.bare_dir().join(name);
+            std::fs::write(&path, vec![0; size]).expect("written");
+            let file = std::fs::File::options().write(true).open(&path).expect("the file");
+            file.set_modified(SystemTime::now() - Duration::from_mins(minutes)).expect("a time");
+            path
+        };
+        let (hash, id) = ("a".repeat(64), Uuid::now_v7());
+        let old = left(format!("{id}_{hash}.mp4"), 40, 300);
+        let older = left(format!("{id}_{hash}_unknown.jpg"), 30, 400);
+        let playing = left(format!("{id}_{}_20240102T030405.jpg", Uuid::now_v7()), 20, 50);
+        let foreign = left("notes.txt".to_owned(), 1000, 5000);
+
+        derived.make_bare_fit(100, 10).expect("room");
+        assert!([&old, &older, &playing].iter().all(|path| path.exists()), "there was enough");
+        assert!(derived.bare_would_fit(100, 80).expect("asked"));
+        assert!(!derived.bare_would_fit(100, 81).expect("asked"));
+        assert!(older.exists(), "asking removes nothing");
+        derived.make_bare_fit(100, 40).expect("room");
+        assert!(!older.exists() && old.exists());
+        derived.make_bare_fit(100, 81).expect("as much as goes");
+        assert!(!old.exists() && playing.exists() && foreign.exists(), "what is loaded at the moment stays");
+        std::fs::remove_file(&playing).expect("removed");
+        assert!(derived.bare_would_fit(100, 500).expect("asked"), "a larger file may be there alone");
     }
 }

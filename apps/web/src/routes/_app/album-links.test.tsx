@@ -34,6 +34,7 @@ const grandma: AlbumLink = {
   expiresAt: '2099-01-31T22:59:59Z',
   hasPassword: true,
   allowDownloads: false,
+  originals: false,
   access: 'view',
 }
 const open: AlbumLink = {
@@ -43,6 +44,7 @@ const open: AlbumLink = {
   expiresAt: null,
   hasPassword: false,
   allowDownloads: true,
+  originals: true,
   access: 'view',
 }
 const TOKEN = 'k3J9q0bW6yLx2Pz5Rt8Uv1Hs4Dg7Fj0Ac3Eb6Ni9Ml2'

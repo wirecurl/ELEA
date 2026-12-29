@@ -89,6 +89,7 @@ pub(super) async fn create(
                 password_hash: password_hash.as_deref(),
                 expires_at,
                 allow_downloads: body.allow_downloads,
+                originals: body.originals,
                 access: body.access,
             };
             Ok(db::album_links::create(tx, auth.user, &new, now)?)
@@ -152,6 +153,7 @@ pub(super) async fn update(
                 expires_at,
                 password_hash: as_str(&password_hash),
                 allow_downloads: body.allow_downloads,
+                originals: body.originals,
                 access: body.access,
             };
             db::album_links::update(tx, auth.user, album, id, &update)?.ok_or_else(link_not_found)
@@ -322,7 +324,9 @@ pub(crate) mod tests {
         assert_eq!(list(&app, &anna, album).await.json(), json!([link]));
         let stored = app.query_text("SELECT hex(token_hash) || password_hash FROM album_links").await;
         assert!(!stored.contains(token) && !stored.contains("a long secret"), "only hashes are stored");
-        let second = create(&app, &anna, album, &json!({})).await.json();
+        assert_eq!(link["originals"], false, "downloads tell nothing unless somebody wants them to");
+        let second = create(&app, &anna, album, &json!({ "originals": true })).await.json();
+        assert_eq!(second["link"]["originals"], true);
         assert_eq!(
             (&second["link"]["label"], &second["link"]["hasPassword"], &second["link"]["allowDownloads"]),
             (&Value::Null, &json!(false), &json!(false))
@@ -345,7 +349,13 @@ pub(crate) mod tests {
             (&changed["label"], &changed["expiresAt"], &changed["hasPassword"], &changed["allowDownloads"]),
             (&Value::Null, &Value::Null, &json!(false), &json!(false))
         );
+        for originals in [true, false] {
+            let changed = update(&app, &anna, album, id, &json!({ "originals": originals })).await.json();
+            assert_eq!(changed["originals"], originals);
+        }
+        update(&app, &anna, album, id, &json!({ "originals": true })).await;
         let relabelled = update(&app, &anna, album, id, &json!({ "label": "Ben", "password": "another secret" })).await;
+        assert_eq!(relabelled.json()["originals"], true, "what an update does not name stays");
         assert_eq!((&relabelled.json()["label"], &relabelled.json()["hasPassword"]), (&json!("Ben"), &json!(true)));
 
         assert_eq!(revoke(&app, &anna, album, id).await.status, StatusCode::NO_CONTENT);

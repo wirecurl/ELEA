@@ -79,11 +79,14 @@ const TRANSCODE: &str = "transcode";
 const CUT_VIDEO: &str = "cut_video";
 const DRAW_COPY: &str = "draw_copy";
 const BARE_VIDEO: &str = "bare_video";
+const BARE_PHOTO: &str = "bare_photo";
 /// The kinds that may take long, so they never take every place.
 const LONG_KINDS: [&str; 2] = [TRANSCODE, CUT_VIDEO];
+/// The kinds that make files for those who see an album alone.
+const BARE_KINDS: [&str; 2] = [BARE_VIDEO, BARE_PHOTO];
 /// Jobs that write derived files or what is made from them, which can wait for space. Copies to pass on are none of them:
 /// they look themselves, so that whoever waits for them is told.
-const DERIVED_KINDS: [&str; 16] = [
+const DERIVED_KINDS: [&str; 17] = [
     "derive",
     "preview_resource",
     "draw_unedited",
@@ -92,6 +95,7 @@ const DERIVED_KINDS: [&str; 16] = [
     CUT_VIDEO,
     "copy_part",
     BARE_VIDEO,
+    BARE_PHOTO,
     "download_models",
     "embed",
     "download_face_models",
@@ -131,6 +135,8 @@ pub enum Job {
     CopyPart(CopyPart),
     /// Make a light video without what its file tells, for those who see it through an album alone.
     BareVideo(BareVideo),
+    /// Draw a photo anew without what its file tells, for guests who download it.
+    BarePhoto(BarePhoto),
     /// Make the next of the copies that a user passes on.
     DrawCopy(DrawCopy),
     /// Queue the light versions that are missing.
@@ -288,6 +294,12 @@ pub struct BareVideo {
     pub asset: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BarePhoto {
+    pub asset: Uuid,
+}
+
 impl Job {
     pub(crate) fn kind(&self) -> &'static str {
         match self {
@@ -302,6 +314,7 @@ impl Job {
             Self::CutVideo(_) => CUT_VIDEO,
             Self::CopyPart(_) => "copy_part",
             Self::BareVideo(_) => BARE_VIDEO,
+            Self::BarePhoto(_) => BARE_PHOTO,
             Self::DrawCopy(_) => DRAW_COPY,
             Self::FindHeavyVideos => "find_heavy_videos",
             Self::Prune => "prune",
@@ -344,6 +357,7 @@ impl Job {
             Self::CutVideo(payload) => serde_json::to_string(payload),
             Self::CopyPart(payload) => serde_json::to_string(payload),
             Self::BareVideo(payload) => serde_json::to_string(payload),
+            Self::BarePhoto(payload) => serde_json::to_string(payload),
             Self::DrawCopy(payload) => serde_json::to_string(payload),
             Self::FindHeavyVideos
             | Self::Prune
@@ -387,6 +401,7 @@ impl Job {
             CUT_VIDEO => Ok(Self::CutVideo(serde_json::from_str(payload)?)),
             "copy_part" => Ok(Self::CopyPart(serde_json::from_str(payload)?)),
             BARE_VIDEO => Ok(Self::BareVideo(serde_json::from_str(payload)?)),
+            BARE_PHOTO => Ok(Self::BarePhoto(serde_json::from_str(payload)?)),
             DRAW_COPY => Ok(Self::DrawCopy(serde_json::from_str(payload)?)),
             "find_heavy_videos" => unit(Self::FindHeavyVideos),
             "prune" => unit(Self::Prune),
@@ -556,7 +571,8 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
         Job::CutVideo(CutVideo { asset }) => trim::run(&state, asset).await,
         Job::CopyPart(CopyPart { asset }) => trim::copy(&state, asset).await,
-        Job::BareVideo(BareVideo { asset }) => bare::run(&state, asset).await,
+        Job::BareVideo(BareVideo { asset }) => bare::video(&state, asset).await,
+        Job::BarePhoto(BarePhoto { asset }) => bare::photo(&state, asset).await,
         Job::DrawCopy(DrawCopy { copy }) => copies::run(&state, copy).await,
         Job::FindHeavyVideos => transcode::find(&state).await,
         Job::Prune => prune::run(&state).await,
@@ -672,8 +688,8 @@ impl Runner {
                 let now = db::now();
                 let mut eligible = eligible(&state, room).await;
                 // Whoever goes through an album asks for many, and nothing of the household waits for them.
-                if claimed.values().any(|job| job.kind == BARE_VIDEO) {
-                    eligible.waiting.push(BARE_VIDEO);
+                if claimed.values().any(|job| BARE_KINDS.contains(&job.kind.as_str())) {
+                    eligible.waiting.extend(BARE_KINDS);
                 }
                 let first = without_copies(&eligible);
                 if claimed.values().any(|job| job.kind == DRAW_COPY) {
@@ -844,8 +860,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        BARE_VIDEO, BareVideo, CopyPart, CutVideo, Derive, DrawCopy, DrawEdit, DrawUnedited, Import, Job, JobError,
-        PreviewResource, Priority, Room, Runner, TRANSCODE, Transcode, enqueue, handle,
+        BARE_VIDEO, BarePhoto, BareVideo, CopyPart, CutVideo, Derive, DrawCopy, DrawEdit, DrawUnedited, Import, Job,
+        JobError, PreviewResource, Priority, Room, Runner, TRANSCODE, Transcode, enqueue, handle,
     };
     use crate::db::jobs::Claimed;
     use crate::error::Error;
@@ -924,6 +940,7 @@ mod tests {
             | Job::CopyPart(_)
             | Job::DrawCopy(_)
             | Job::BareVideo(_)
+            | Job::BarePhoto(_)
             | Job::FindHeavyVideos
             | Job::Prune
             | Job::TidyImports
@@ -962,6 +979,7 @@ mod tests {
             Job::CutVideo(CutVideo { asset: Uuid::now_v7() }),
             Job::CopyPart(CopyPart { asset: Uuid::now_v7() }),
             Job::BareVideo(BareVideo { asset: Uuid::now_v7() }),
+            Job::BarePhoto(BarePhoto { asset: Uuid::now_v7() }),
             Job::DrawCopy(DrawCopy { copy: Uuid::now_v7() }),
             Job::FindHeavyVideos,
             Job::Prune,

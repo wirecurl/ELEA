@@ -15,6 +15,8 @@ use crate::{space, store};
 
 /// Somebody has to make room first, which takes a while.
 const FULL_RETRY_AFTER: &str = "600";
+/// The next of the files that wait is made before long.
+const FILES_RETRY_AFTER: &str = "5";
 
 /// A failed request.
 #[derive(Debug)]
@@ -25,6 +27,8 @@ pub enum Error {
     Assets { status: StatusCode, code: &'static str, message: &'static str, asset_ids: Vec<Uuid> },
     /// Too many failed sign-ins; the client may try again after the given time.
     TooManyAttempts { retry_after: Duration },
+    /// Too many files are being made for guests of album links; the client asks again after a while.
+    TooManyFiles,
     /// Too little space is left on the server's disk; the client waits and tries again.
     InsufficientStorage,
     /// Something failed on the server. The cause is logged, never sent.
@@ -89,6 +93,7 @@ impl fmt::Display for Error {
                 write!(f, "{code}: {message} ({} assets)", asset_ids.len())
             }
             Self::TooManyAttempts { retry_after } => write!(f, "too many attempts, retry after {retry_after:?}"),
+            Self::TooManyFiles => f.write_str("too many files are being made"),
             Self::InsufficientStorage => f.write_str("too little space is left on the server's disk"),
             Self::Internal(cause) => write!(f, "internal error: {cause}"),
         }
@@ -114,6 +119,12 @@ impl IntoResponse for Error {
                 // Whole seconds, rounded up, so a client that waits exactly this long is let through.
                 let seconds = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
                 return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, seconds.to_string())], Json(body))
+                    .into_response();
+            }
+            Self::TooManyFiles => {
+                let body =
+                    ErrorBody { error: "too_many_files".to_owned(), message: self.to_string(), asset_ids: Vec::new() };
+                return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, FILES_RETRY_AFTER)], Json(body))
                     .into_response();
             }
             Self::InsufficientStorage => {

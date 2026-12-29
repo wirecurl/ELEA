@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{ErrorBody, GuestAdding, LinkUnlock, Paging, PublicAlbum, PublicAssetPage};
 use rusqlite::Connection;
@@ -21,7 +22,7 @@ use super::album_links::link_not_found;
 use super::guest_uploads;
 use super::shown;
 use super::uploads::receive;
-use super::video::Gets;
+use super::video::{Asker, Gets};
 use crate::auth::throttle::Key;
 use crate::auth::token::{Token, TokenHash};
 use crate::config::PublicUrl;
@@ -51,8 +52,15 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(original))
         .merge(guest_uploads::routes())
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
+        .layer(map_response(untimed))
         .layer(noindex())
         .layer(no_referrer())
+}
+
+/// When a file was written tells about when the photo came into the library.
+async fn untimed(mut response: Response) -> Response {
+    response.headers_mut().remove(header::LAST_MODIFIED);
+    response
 }
 
 pub(super) fn noindex() -> SetResponseHeaderLayer<HeaderValue> {
@@ -241,7 +249,7 @@ pub(super) async fn preview(
         (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the video, which is made once there is", body = ErrorBody),
         (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
-        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`", body = ErrorBody),
+        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again", body = ErrorBody),
     )
 )]
 pub(super) async fn video(
@@ -252,7 +260,7 @@ pub(super) async fn video(
     request: Request,
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
-    shown::video(&state, asset, GUESTS, request, move |conn| {
+    shown::video(&state, asset, Asker::Guest(link.id), request, move |conn| {
         Ok(db::album_links::shows(conn, &link, asset)?.then_some(Gets::Bare))
     })
     .await
@@ -266,14 +274,16 @@ pub(super) async fn video(
     security((), ("link" = [])),
     params(("token" = String, Path, description = "The link's token"), ("id" = Uuid, Path, description = "An asset the link shows")),
     responses(
-        (status = OK, description = "The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset", content_type = "application/octet-stream"),
+        (status = OK, description = "What the asset shows, as a download named after when it was taken. A photo comes in full size as a JPEG, which tells the time without its offset from UTC, the artist and the copyright and nothing else, and a video as it plays, which tells nothing. By a link with `originals` it is the original, unchanged with all its metadata, and still an edited photo or a trimmed video without them", content_type = "application/octet-stream"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = FORBIDDEN, description = "`downloads_not_allowed`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`link_not_found` or `asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn", body = ErrorBody),
+        (status = NOT_FOUND, description = "`link_not_found` or `asset_not_found`; `not_ready` while the file is made, for the first download and for one after a week; `rendition_unavailable` when it cannot be", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the file", body = ErrorBody),
+        (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
-        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`", body = ErrorBody),
+        (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again", body = ErrorBody),
     )
 )]
 pub(super) async fn original(
@@ -287,10 +297,15 @@ pub(super) async fn original(
     if !link.allow_downloads {
         return Err(Error::client(StatusCode::FORBIDDEN, "downloads_not_allowed", "this link allows no downloads"));
     }
-    shown::original(&state, asset, GUESTS, request, move |conn| {
-        if db::album_links::shows(conn, &link, asset)? { Ok(()) } else { Err(Error::not_found("asset_not_found")) }
-    })
-    .await
+    let (id, originals) = (link.id, link.originals);
+    let named = move |conn: &Connection| {
+        db::album_links::download_name(conn, &link, asset)?.ok_or_else(|| Error::not_found("asset_not_found"))
+    };
+    if originals {
+        shown::original(&state, asset, GUESTS, request, named).await
+    } else {
+        shown::copy(&state, asset, id, request, named).await
+    }
 }
 
 /// The link a token opens, with the password entered when it has one.
@@ -541,6 +556,7 @@ mod tests {
             assert_eq!(response.status, StatusCode::OK);
             assert_eq!(response.body, "jpeg bytes");
             assert_eq!(response.headers[header::CACHE_CONTROL], "private, no-cache");
+            assert_eq!(response.headers.get(header::LAST_MODIFIED), None);
             assert_eq!(response.headers["x-robots-tag"], "noindex");
             assert_eq!(response.headers[header::REFERRER_POLICY], "no-referrer");
         }
@@ -579,6 +595,7 @@ mod tests {
             for path in ["", "/assets", &format!("/assets/{}/thumbnail", Uuid::now_v7())] {
                 let response = get(&app, &format!("/api/public/links/{token}{path}")).await;
                 assert_eq!(error(&response), (StatusCode::NOT_FOUND, "link_not_found".to_owned()), "{token}{path}");
+                assert_eq!(response.headers.get(header::LAST_MODIFIED), None);
                 assert_eq!(response.headers["x-robots-tag"], "noindex");
             }
         }
@@ -698,7 +715,7 @@ mod tests {
         let anna = app.sign_up("anna", false).await;
         let shown = asset(&app, &anna).await;
         let annas = album(&app, &anna, &[shown]).await;
-        let (id, token) = link(&app, &anna, annas, &json!({})).await;
+        let (id, token) = link(&app, &anna, annas, &json!({ "originals": true })).await;
         app.sql("UPDATE resources SET original_filename = 'IMG_0001.JPG', mime_type = 'image/jpeg'", []).await;
         let original = app.state().storage().original_path("a".repeat(64).parse().expect("a hash"));
         std::fs::create_dir_all(original.parent().expect("parent")).expect("directory");
@@ -713,7 +730,8 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(response.body, "jpeg");
         assert_eq!(response.headers[header::CONTENT_TYPE], "image/jpeg");
-        assert_eq!(response.headers[header::CONTENT_DISPOSITION], format!("attachment; filename=\"{shown}.jpg\""));
+        assert_eq!(response.headers[header::CONTENT_DISPOSITION], "attachment; filename=\"photo.jpg\"");
+        assert_eq!(response.headers.get(header::LAST_MODIFIED), None, "not when it came into the library");
         assert_eq!(response.headers[header::CACHE_CONTROL], "private, no-cache");
         assert_eq!(response.headers[header::CONTENT_SECURITY_POLICY], "default-src 'none'; sandbox");
         assert_eq!(get(&app, &format!("/api/public/links/{token}")).await.json()["allowDownloads"], true);

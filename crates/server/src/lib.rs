@@ -21,6 +21,7 @@ mod faces;
 mod fitting;
 mod folding;
 mod geocoding;
+mod guest_work;
 mod guests;
 mod immich;
 mod imports;

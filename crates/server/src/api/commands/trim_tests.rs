@@ -271,7 +271,8 @@ async fn guests_and_members_of_an_album_never_get_what_a_trim_took_away() {
     cut(&app, asset).await;
     copy(&app, asset).await;
 
-    for root in &roots {
+    let names = ["2024-06-05_12-00-00".to_owned(), asset.to_string()];
+    for (root, name) in roots.iter().zip(names) {
         let listed = listed(root).await;
         assert_ne!(listed["thumbhash"], Value::Null);
         assert_eq!(listed.get("trim"), None, "nobody is told that there was more");
@@ -284,7 +285,7 @@ async fn guests_and_members_of_an_album_never_get_what_a_trim_took_away() {
         }
         assert_eq!(visit(root, &format!("{}&whole=true", files[3])).await.error(), "video_not_found");
         let saved = visit(root, &files[2]).await;
-        let name = format!("attachment; filename=\"{asset}.mp4\"");
+        let name = format!("attachment; filename=\"{name}.mp4\"");
         assert_eq!(
             (&saved.headers[header::CONTENT_DISPOSITION], &saved.headers[header::CONTENT_TYPE]),
             (&name.parse().expect("a header"), &"video/mp4".parse().expect("a header"),)

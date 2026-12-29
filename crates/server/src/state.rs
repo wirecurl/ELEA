@@ -24,6 +24,7 @@ use crate::downloads::Downloads;
 use crate::error::Error;
 use crate::export::parts::Exports;
 use crate::faces::Faces;
+use crate::guest_work::GuestWork;
 use crate::guests::Guests;
 use crate::imports::Turn;
 use crate::oidc::Oidc;
@@ -58,6 +59,7 @@ struct Inner {
     media: Media,
     strangers_media: Media,
     guests: Guests,
+    guest_work: GuestWork,
     passwords: Passwords,
     search: Search,
     faces: Faces,
@@ -120,6 +122,7 @@ impl AppState {
                 derived,
                 strangers_media: media.for_strangers(),
                 guests: Guests::default(),
+                guest_work: GuestWork::default(),
                 media,
                 passwords,
                 search,
@@ -229,6 +232,10 @@ impl AppState {
 
     pub(crate) fn guests(&self) -> &Guests {
         &self.inner.guests
+    }
+
+    pub(crate) fn guest_work(&self) -> &GuestWork {
+        &self.inner.guest_work
     }
 
     pub(crate) fn passwords(&self) -> &Passwords {

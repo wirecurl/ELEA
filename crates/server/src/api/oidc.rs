@@ -338,6 +338,7 @@ pub(super) async fn callback(
                     *code
                 }
                 Error::TooManyAttempts { .. } => "too_many_attempts",
+                Error::TooManyFiles => "too_many_files",
                 Error::Assets { code, .. } => code,
                 Error::InsufficientStorage => "insufficient_storage",
                 Error::Internal(cause) => {

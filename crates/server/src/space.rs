@@ -25,6 +25,9 @@ const LOW_SHARE: u64 = 20;
 const LOW_MARGIN: (u64, u64) = (5 * GIB, 50 * GIB);
 /// A snapshot leaves at least this much.
 const AFTER_SNAPSHOT: u64 = GIB;
+/// Files made for those who see an album alone take up to this much, or a tenth of a smaller volume.
+const MOST_BARE: u64 = 10 * GIB;
+const BARE_SHARE: u64 = 10;
 /// Work that writes for long looks at the free space again each time it wrote this much.
 pub const RECHECK: u64 = 64 << 20;
 
@@ -52,6 +55,11 @@ impl Volume {
     pub fn low_below(&self) -> u64 {
         let (least, most) = LOW_MARGIN;
         self.reserve.saturating_add((self.room.total / LOW_SHARE).clamp(least, most))
+    }
+
+    /// Whether the space is not low once `bytes` more are taken.
+    fn stays_enough(&self, bytes: u64) -> bool {
+        self.room.free >= self.low_below().saturating_add(bytes)
     }
 
     #[must_use]
@@ -124,12 +132,20 @@ impl Space {
 
     /// Refuses `bytes` more from a guest when that would make the space low, long before the household has to stop.
     pub async fn check_guest_upload(&self, bytes: u64) -> Result<(), Error> {
-        let fits = self
-            .blocking(move |inner| {
-                inner.data().is_none_or(|volume| volume.room.free >= volume.low_below().saturating_add(bytes))
-            })
-            .await;
+        let fits = self.blocking(move |inner| inner.data().is_none_or(|volume| volume.stays_enough(bytes))).await;
         if fits.unwrap_or(true) { Ok(()) } else { Err(Error::InsufficientStorage) }
+    }
+
+    /// The same for `bytes` of derived files that a guest has made to download them.
+    pub async fn check_guest_copy(&self, bytes: u64) -> Result<(), Error> {
+        let fits = self.blocking(move |inner| inner.derived().is_none_or(|volume| volume.stays_enough(bytes))).await;
+        if fits.unwrap_or(true) { Ok(()) } else { Err(Error::InsufficientStorage) }
+    }
+
+    /// How many bytes the files made for those who see an album alone may take.
+    pub async fn most_bare(&self) -> u64 {
+        let total = self.blocking(|inner| inner.derived().map(|volume| volume.room.total)).await.flatten();
+        total.map_or(MOST_BARE, |total| (total / BARE_SHARE).min(MOST_BARE))
     }
 
     /// Whether `bytes` of derived files fit without making it tight for the originals.
@@ -322,12 +338,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn files_for_guests_stop_when_space_gets_low_and_take_a_share_of_the_volume() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        // It is low below 2 GiB, 1000 bytes and another 5 GiB.
+        let space = space(&dir, 8 * GIB);
+
+        assert!(space.check_guest_copy(GIB - 1000).await.is_ok());
+        assert!(matches!(space.check_guest_copy(GIB - 999).await, Err(Error::InsufficientStorage)));
+        assert_eq!(space.most_bare().await, 10 * GIB);
+        let of = |total| {
+            let path = || dir.path().to_owned();
+            Space::with_probe(path(), path(), path(), move |_| Ok(Room { total, free: total }))
+        };
+        assert_eq!(of(20 * GIB).most_bare().await, 2 * GIB);
+        assert_eq!(of(4000 * GIB).most_bare().await, 10 * GIB);
+    }
+
+    #[tokio::test]
     async fn a_volume_that_cannot_be_asked_stops_nothing() {
         let missing = || PathBuf::from("/nonexistent");
         let space = Space::with_probe(missing(), missing(), missing(), |_| Err(io::Error::other("no answer")));
 
         assert!(space.check_upload(u64::MAX).await.is_ok());
         assert!(space.fits_derived(u64::MAX).await);
+        assert!(space.check_guest_copy(u64::MAX).await.is_ok());
+        assert_eq!(space.most_bare().await, 10 * GIB);
         assert!(space.fits_snapshot());
         assert_eq!(space.volumes().await, []);
         assert_eq!(space.levels().await, (SpaceLevel::Enough, SpaceLevel::Enough));

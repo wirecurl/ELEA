@@ -1,13 +1,16 @@
 //! Links that show an album to people without an account. A link shows what the album's owner sees in it now, so it
 //! follows every change of the album, and it stops working once it expires, is revoked or its owner is disabled.
 
-use elea_protocol::{AlbumLink, Change, GuestAdding, LinkAccess, PublicAlbum, PublicAsset};
+use elea_protocol::{AlbumLink, AssetKind, Change, GuestAdding, LinkAccess, PublicAlbum, PublicAsset};
+use jiff::Timestamp;
+use jiff::tz::Offset;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::album_access::{Source, picture, picture_columns, selection, source};
 use super::albums::BY_CAPTURE;
+use super::assets::asset_kind;
 use super::sight::join_seen_by;
 use super::{next_seq, time, unknown, uuid};
 use crate::auth::token::TokenHash;
@@ -15,7 +18,8 @@ use crate::auth::token::TokenHash;
 /// How long a visitor who entered a link's password may go on without entering it again, in seconds.
 pub const GRANT_LIFETIME: i64 = 12 * 60 * 60;
 
-const COLUMNS: &str = "id, label, created_at, expires_at, password_hash IS NOT NULL, allow_downloads, access";
+const COLUMNS: &str =
+    "id, label, created_at, expires_at, password_hash IS NOT NULL, allow_downloads, access, originals";
 
 fn stored(access: LinkAccess) -> &'static str {
     match access {
@@ -44,6 +48,7 @@ fn link(row: &Row<'_>) -> rusqlite::Result<AlbumLink> {
         has_password: row.get(4)?,
         allow_downloads: row.get(5)?,
         access: access(row, 6)?,
+        originals: row.get(7)?,
     })
 }
 
@@ -56,6 +61,7 @@ pub struct NewLink<'a> {
     pub password_hash: Option<&'a str>,
     pub expires_at: Option<i64>,
     pub allow_downloads: bool,
+    pub originals: bool,
     pub access: LinkAccess,
 }
 
@@ -63,8 +69,8 @@ pub fn create(conn: &Connection, owner: Uuid, new: &NewLink<'_>, now: i64) -> ru
     let id = Uuid::now_v7();
     conn.execute(
         "INSERT INTO album_links (id, album_id, token_hash, label, password_hash, allow_downloads, expires_at, \
-           created_at, access) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+           created_at, access, originals) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         (
             id.to_string(),
             new.album.to_string(),
@@ -75,6 +81,7 @@ pub fn create(conn: &Connection, owner: Uuid, new: &NewLink<'_>, now: i64) -> ru
             new.expires_at,
             now,
             stored(new.access),
+            new.originals,
         ),
     )?;
     touch(conn, owner)?;
@@ -104,6 +111,7 @@ pub struct Update<'a> {
     pub expires_at: Change<i64>,
     pub password_hash: Change<&'a str>,
     pub allow_downloads: Option<bool>,
+    pub originals: Option<bool>,
     pub access: Option<LinkAccess>,
 }
 
@@ -118,7 +126,7 @@ pub fn update(
 ) -> rusqlite::Result<Option<AlbumLink>> {
     let current = conn
         .query_row(
-            "SELECT label, expires_at, password_hash, allow_downloads, access FROM album_links \
+            "SELECT label, expires_at, password_hash, allow_downloads, access, originals FROM album_links \
              WHERE id = ?1 AND album_id = ?2",
             (id.to_string(), album.to_string()),
             |row| {
@@ -128,11 +136,12 @@ pub fn update(
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, bool>(3)?,
                     access(row, 4)?,
+                    row.get::<_, bool>(5)?,
                 ))
             },
         )
         .optional()?;
-    let Some((label, expires_at, password_hash, allow_downloads, access)) = current else {
+    let Some((label, expires_at, password_hash, allow_downloads, access, originals)) = current else {
         return Ok(None);
     };
     let password_changed = match update.password_hash {
@@ -144,10 +153,12 @@ pub fn update(
     let next_expiry = changed(update.expires_at, expires_at);
     let next_downloads = update.allow_downloads.unwrap_or(allow_downloads);
     let next_access = update.access.unwrap_or(access);
+    let next_originals = update.originals.unwrap_or(originals);
     if next_label == label.as_deref()
         && next_expiry == expires_at
         && next_downloads == allow_downloads
         && next_access == access
+        && next_originals == originals
         && !password_changed
     {
         return get(conn, album, id);
@@ -156,14 +167,15 @@ pub fn update(
         conn.execute("DELETE FROM album_link_grants WHERE link_id = ?1", [id.to_string()])?;
     }
     conn.execute(
-        "UPDATE album_links SET label = ?1, expires_at = ?2, password_hash = ?3, allow_downloads = ?4, access = ?5 \
-         WHERE id = ?6",
+        "UPDATE album_links SET label = ?1, expires_at = ?2, password_hash = ?3, allow_downloads = ?4, access = ?5, \
+           originals = ?6 WHERE id = ?7",
         (
             next_label,
             next_expiry,
             changed(update.password_hash, password_hash.as_deref()),
             next_downloads,
             stored(next_access),
+            next_originals,
             id.to_string(),
         ),
     )?;
@@ -203,6 +215,8 @@ pub struct Live {
     pub owner: Uuid,
     pub password_hash: Option<String>,
     pub allow_downloads: bool,
+    /// Downloads are the originals, with all that their files tell.
+    pub originals: bool,
     pub access: LinkAccess,
     /// Guests may add: the link is for that, and an admin lets links be.
     pub adds: bool,
@@ -220,7 +234,7 @@ pub(super) fn linked(album: &str, now: &str) -> String {
 pub fn find_live(conn: &Connection, token: TokenHash, now: i64) -> rusqlite::Result<Option<Live>> {
     conn.query_row(
         "SELECT l.id, l.album_id, al.user_id, l.password_hash, l.allow_downloads, l.access, \
-           (SELECT guests_may_add FROM settings WHERE id = 1) \
+           (SELECT guests_may_add FROM settings WHERE id = 1), l.originals \
          FROM album_links l JOIN albums al ON al.id = l.album_id JOIN users u ON u.id = al.user_id \
          WHERE l.token_hash = ?1 AND (l.expires_at IS NULL OR l.expires_at > ?2) AND u.disabled_at IS NULL",
         (token, now),
@@ -232,6 +246,7 @@ pub fn find_live(conn: &Connection, token: TokenHash, now: i64) -> rusqlite::Res
                 owner: uuid(row, 2)?,
                 password_hash: row.get(3)?,
                 allow_downloads: row.get(4)?,
+                originals: row.get(7)?,
                 access,
                 adds: access.adds() && row.get(6)?,
             })
@@ -310,6 +325,42 @@ pub fn assets(conn: &Connection, link: &Live, offset: u32, limit: u16) -> rusqli
     let has_more = assets.len() > usize::from(limit);
     assets.truncate(usize::from(limit));
     Ok((assets, has_more))
+}
+
+/// What a download of the asset is called, without its extension: when it was taken by the clock there, and which of
+/// those that is which the link shows of that second. `None` when the link does not show the asset.
+pub fn download_name(conn: &Connection, link: &Live, asset: Uuid) -> rusqlite::Result<Option<String>> {
+    let Source { from, params } = shown(conn, link)?;
+    let columns = "a.captured_local, a.captured_nanos, a.kind";
+    let mut of_asset = params.clone();
+    of_asset.push((":asset", Value::Text(asset.to_string())));
+    let found = conn
+        .query_row(&format!("SELECT {columns} FROM {from} AND a.id = :asset"), &*of_asset, |row| {
+            Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, Option<i64>>(1)?, asset_kind(row, 2)?))
+        })
+        .optional()?;
+    let Some((taken, nanos, kind)) = found else { return Ok(None) };
+    let mut up_to_it = params;
+    up_to_it.extend([
+        (":asset", Value::Text(asset.to_string())),
+        (":taken", taken.into()),
+        (":nanos", nanos.unwrap_or_default().into()),
+    ]);
+    let position: i64 = conn.query_row(
+        &format!(
+            "SELECT count(*) FROM {from} AND a.captured_local IS :taken \
+               AND (ifnull(a.captured_nanos, 0), a.id) <= (:nanos, :asset)"
+        ),
+        &*up_to_it,
+        |row| row.get(0),
+    )?;
+    let taken = taken.and_then(|seconds| Timestamp::from_second(seconds).ok());
+    let name = match (taken, kind) {
+        (Some(taken), _) => Offset::UTC.to_datetime(taken).strftime("%Y-%m-%d_%H-%M-%S").to_string(),
+        (None, AssetKind::Image) => "photo".to_owned(),
+        (None, AssetKind::Video) => "video".to_owned(),
+    };
+    Ok(Some(if position > 1 { format!("{name}_{position}") } else { name }))
 }
 
 /// Whether the link shows the asset.

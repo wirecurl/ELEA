@@ -86,10 +86,17 @@ pub struct ServerInfo {
     /// Whether the server makes copies to pass on: from 1 on it does, 0 stands for one that does not.
     #[serde(default)]
     pub copying: u32,
+    /// Whether album links let visitors download copies without the place: from 1 on they do unless `originals` is set,
+    /// 0 stands for a server whose links always give the originals.
+    #[serde(default)]
+    pub linking: u32,
 }
 
 /// What this version has for [`ServerInfo::copying`].
 pub const COPYING: u32 = 1;
+
+/// What this version has for [`ServerInfo::linking`].
+pub const LINKING: u32 = 1;
 
 /// What this version has for [`ServerInfo::searching`].
 pub const SEARCHING: u32 = 1;
@@ -4568,12 +4575,22 @@ pub struct AlbumLink {
     pub expires_at: Option<OffsetDateTime>,
     /// Visitors enter a password first.
     pub has_password: bool,
-    /// Visitors may download the originals, with all their metadata.
+    /// Visitors may download what they see.
     pub allow_downloads: bool,
+    /// What they download are the originals, with all their metadata such as the place. Else photos are drawn anew as
+    /// JPEGs in full size that tell when they were taken, the artist and the copyright, and videos come as they play.
+    // Every link of a server from before there was a choice gives the originals.
+    #[serde(default = "yes")]
+    #[schema(required)]
+    pub originals: bool,
     // A server from before guests could add sends none, and a client may be newer than its server.
     #[serde(default)]
     #[schema(required)]
     pub access: LinkAccess,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What a link is for. Guests only add while an admin lets them (`GET /api/guest-files` says whether); until then a
@@ -4617,6 +4634,10 @@ pub struct AlbumLinkCreate {
     pub password: Option<String>,
     #[serde(default)]
     pub allow_downloads: bool,
+    /// Downloads are the originals, with all their metadata such as the place.
+    // A server from before there was a choice refuses what it does not know.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub originals: bool,
     /// Needed for a smart album: the user was told that it hands out whatever matches its criteria later, without
     /// anybody looking.
     #[serde(default)]
@@ -4632,6 +4653,7 @@ impl fmt::Debug for AlbumLinkCreate {
             .field("label", &self.label)
             .field("expires_at", &self.expires_at)
             .field("allow_downloads", &self.allow_downloads)
+            .field("originals", &self.originals)
             .field("accepts_future_photos", &self.accepts_future_photos)
             .field("access", &self.access)
             .finish_non_exhaustive()
@@ -4667,6 +4689,8 @@ pub struct AlbumLinkUpdate {
     pub password: Change<String>,
     #[serde(default)]
     pub allow_downloads: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub originals: Option<bool>,
     #[serde(default)]
     pub access: Option<LinkAccess>,
 }
@@ -4707,6 +4731,7 @@ impl fmt::Debug for AlbumLinkUpdate {
             .field("label", &self.label)
             .field("expires_at", &self.expires_at)
             .field("allow_downloads", &self.allow_downloads)
+            .field("originals", &self.originals)
             .field("access", &self.access)
             .finish_non_exhaustive()
     }
@@ -5008,9 +5033,9 @@ mod tests {
     use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
     use super::{
-        AlbumLinkCreate, AlbumLinkUpdate, Capture, CaptureSource, Change, Command, CommandRequest, FavouriteChange,
-        ImmichSourceCreate, ImmichSourceUpdate, LinkAccess, LinkUnlock, OidcProviderCreate, OidcProviderUpdate,
-        PublicAsset, ServerInfo,
+        AlbumLink, AlbumLinkCreate, AlbumLinkUpdate, Capture, CaptureSource, Change, Command, CommandRequest,
+        FavouriteChange, ImmichSourceCreate, ImmichSourceUpdate, LinkAccess, LinkUnlock, OidcProviderCreate,
+        OidcProviderUpdate, PublicAsset, ServerInfo,
     };
 
     #[test]
@@ -5118,12 +5143,28 @@ mod tests {
     }
 
     #[test]
+    fn a_server_from_before_the_choice_gives_originals_and_hears_of_none() {
+        let link = json!({
+            "id": uuid::Uuid::nil(), "label": null, "createdAt": "2027-01-31T22:59:59Z", "expiresAt": null,
+            "hasPassword": false, "allowDownloads": true, "access": "view"
+        });
+        let link: AlbumLink = serde_json::from_value(link).expect("parsed");
+        assert!(link.originals);
+        let create: AlbumLinkCreate = serde_json::from_value(json!({ "allowDownloads": true })).expect("parsed");
+        assert!(!create.originals);
+        for sent in [serde_json::to_value(&create), serde_json::to_value(AlbumLinkUpdate::default())] {
+            assert_eq!(sent.expect("serialized").get("originals"), None);
+        }
+    }
+
+    #[test]
     fn link_passwords_never_show_up_in_debug_output() {
         let create = AlbumLinkCreate {
             label: Some("Grandma".to_owned()),
             expires_at: None,
             password: Some("secret-value".to_owned()),
             allow_downloads: false,
+            originals: false,
             accepts_future_photos: false,
             access: LinkAccess::View,
         };
@@ -5140,7 +5181,7 @@ mod tests {
     fn a_server_that_says_nothing_of_editing_knows_what_all_do() {
         let info: ServerInfo =
             serde_json::from_value(json!({ "version": "1", "needsSetup": false, "passkeys": true })).expect("parsed");
-        assert_eq!(info.editing, 0);
+        assert_eq!((info.editing, info.linking), (0, 0));
     }
 
     #[test]

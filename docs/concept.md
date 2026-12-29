@@ -86,7 +86,9 @@ from it.
   within a week. A link shows the album's title and what the owner sees in it now,
   outside the trash and in its order: photos and videos with their capture time, nothing of place,
   camera, captions, people or file names. The file of a video that plays tells nothing beside the picture and the sound.
-  A downloaded original is the unchanged file, metadata included, which the owner is told. Of a photo edited in
+  Downloads tell nothing of place and camera either, unless the owner chooses the originals for a link: a photo comes in
+  full size as a JPEG with its capture time without the offset from UTC, artist and copyright, a video as it plays. The
+  list marks links that give originals. Links from before the choice go on giving them. Of a photo edited in
   Elea a link gives only the edited picture, as what a crop took away may have been taken away on purpose; the link
   dialog says so. A link stops working when it expires, is revoked, its album is deleted or its owner disabled, and
   its visitors cannot tell these apart.
@@ -1836,9 +1838,22 @@ Choices made when building stage 1, with the reason for each.
   copied the server makes another copy without tags, further tracks and what the camera wrote into the picture (`SEI`
   and parameter sets), or encodes it anew where that cannot be taken out. The copy is made when somebody first asks,
   which takes about as long as reading the file, one at a time, so an album of many videos does not hold up the
-  household. It lies in `bare/` of the derived directory until nobody played it for a week. While it is made the answer
-  is `202`, on a full disk `507` and after a failure `404`: never the original instead. Such a copy of a phone's
-  recording may start at a key frame up to about a second later than the original.
+  household. While it is made the answer is `202`, on a full disk `507` and after a failure `404`: never the original
+  instead. Such a copy of a phone's recording may start at a key frame up to about a second later than the original.
+- **Downloads by a link** that gives no originals (`originals` of the link, `linking` in `GET /api/server`) are that
+  video, and of a photo a JPEG in quality 92 drawn anew in full size, which also gets rid of what a camera hides outside
+  the metadata. The first guest who asks has it made, `not_ready` until then, and all links share it.
+  - **Space:** these photos and the videos for others lie in `bare/` of the derived directory until nobody used them
+    for a week. Nothing more is made for guests that would take them beyond 10 GiB, or a tenth of a smaller volume:
+    `507`. Members are never refused for that, so they and what waits for guests already may take it a little further.
+    What was not used for longest makes room, but nothing that was used within the hour, as somebody may still be
+    loading it. Once space is low nothing more is made to be saved by guests either, as with what they send.
+  - **Limits:** 8 files wait at most for the guests of a link and 64 for those of all, whether to play or to save.
+    Beyond that the answer is `429` (`too_many_files`), and the web app asks again.
+  - **Names** are the capture time by the clock there. Of several from one second the later ones are numbered, counting
+    only what the link shows, so that no name tells of a photo that it does not.
+  - **What still tells something:** the ID of an asset, which is in every address, and the `ETag` of a derived file hold
+    the time when the photo arrived or the file was made. There is no `Last-Modified` on any answer to a guest.
 - **Motion photos:** the server keeps only where the clip lies, its offset and length, and serves that range of
   the original: a second copy of a clip of several megabytes per photo would buy nothing, and the original never
   changes. ffmpeg reads the same range through its `subfile` protocol for probes and transcodes. No offset is
