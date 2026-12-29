@@ -7,7 +7,9 @@ import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.PhotosState
+import elea.android.ui.photos.offer
 import elea.core.Comparison
+import elea.store.Change
 import elea.store.Timeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -30,6 +32,8 @@ internal class Comparisons(
     private val resources: Resources,
     private val scope: CoroutineScope,
 ) : ComparisonActions {
+    private val library get() = photos.library
+
     /** Compares the photos of [timeline] with these [keys], and says when videos among them are left out. */
     fun start(
         timeline: Timeline,
@@ -51,6 +55,16 @@ internal class Comparisons(
 
     override fun tellGone(many: Int) {
         scope.launch { say(labels.count(R.plurals.comparison_gone, many)) }
+    }
+
+    override fun trash(keys: LongArray) {
+        scope.launch {
+            if (!library.change(Change.TRASH, keys)) return@launch
+            finish()
+            val text = labels.count(R.plurals.comparison_trashed, keys.size)
+            if (!messages.offer(text, resources.getString(R.string.undo))) return@launch
+            if (library.change(Change.RESTORE, keys)) say(labels.count(R.plurals.comparison_restored, keys.size))
+        }
     }
 
     override fun finish() {

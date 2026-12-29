@@ -112,6 +112,9 @@ internal interface ComparisonActions {
     /** Tells that so [many] photos of the comparison are no longer there. */
     fun tellGone(many: Int)
 
+    /** Moves the photos with these [keys] to the trash and ends the comparison. */
+    fun trash(keys: LongArray)
+
     /** Ends the comparison as the user wanted, with all photos where they are. */
     fun finish()
 
@@ -121,7 +124,7 @@ internal interface ComparisonActions {
 
 /**
  * The photos of a [comparison] beside each other on the whole screen, enlarged and moved together. Taking one out only
- * makes room for the others.
+ * makes room for the others; what becomes of those is asked at the end.
  */
 @Composable
 internal fun ComparisonPage(
@@ -132,9 +135,11 @@ internal fun ComparisonPage(
     actions: ComparisonActions,
 ) {
     val compared = rememberCompared(library, comparison, actions)
+    var finishes by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = actions::close)
     val gone = remember(compared, comparison.keys) { compared?.let(comparison::goneFrom).orEmpty() }
     val shown = comparison.shown(gone)
+    val out = comparison.out - gone
     if (compared != null) TellsGone(gone.count { it !in comparison.out }, shown.isEmpty(), actions)
 
     BoxWithConstraints(
@@ -152,7 +157,10 @@ internal fun ComparisonPage(
                 (most / minOf(comparison.keys.size, if (isWide) Comparison.MOST else AROUND)).toInt()
             }
         Column(Modifier.fillMaxSize()) {
-            TopBar(shown.size, labels, actions::close, canFinish = compared != null, actions::finish)
+            TopBar(shown.size, labels, actions::close, canFinish = compared != null) {
+                if (compared == null) return@TopBar
+                if (out.any { compared.timeline.originOf(it) == Origin.LIBRARY }) finishes = true else actions.finish()
+            }
             if (compared == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                     if (isLate(true)) CircularProgressIndicator()
@@ -172,6 +180,24 @@ internal fun ComparisonPage(
                 )
             }
         }
+    }
+    // Those it asks about may go while it is open.
+    if (finishes && compared != null && out.any { compared.timeline.originOf(it) == Origin.LIBRARY }) {
+        FinishDialog(
+            taken = out.map { compared.timeline.originOf(it) },
+            isShared = out.any { compared.timeline.isShared(compared.timeline.indexOf(it)) },
+            labels,
+            onTrash = {
+                finishes = false
+                val own = out.filter { compared.timeline.originOf(it) == Origin.LIBRARY }
+                actions.trash(own.toLongArray())
+            },
+            onLeave = {
+                finishes = false
+                actions.finish()
+            },
+            onDismiss = { finishes = false },
+        )
     }
 }
 

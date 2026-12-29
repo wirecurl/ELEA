@@ -34,4 +34,33 @@
     <string name="comparison_only_on_phone">Nur auf dem Telefon: ohne Favorit und Sterne, bis es gesichert ist.</string>
     <string name="comparison_only_in_album">Nur im Album und nur als Vorschau: ohne Favorit und Sterne.</string>
     <string name="comparison_keep">Diese behalten</string>
+    <plurals name="comparison_finish_title">
+        <item quantity="one">Was wird aus dem herausgenommenen Foto?</item>
+        <item quantity="other">Was wird aus den %1$s herausgenommenen Fotos?</item>
+    </plurals>
+    <plurals name="comparison_finish_text">
+        <item quantity="one">%1$s Foto liegt noch in deiner Mediathek.</item>
+        <item quantity="other">%1$s Fotos liegen noch in deiner Mediathek.</item>
+    </plurals>
+    <plurals name="comparison_finish_phone">
+        <item quantity="one">%1$s weiteres ist nur auf diesem Telefon und bleibt dort.</item>
+        <item quantity="other">%1$s weitere sind nur auf diesem Telefon und bleiben dort.</item>
+    </plurals>
+    <plurals name="comparison_finish_album">
+        <item quantity="one">%1$s weiteres ist nicht in deinen Mediatheken und bleibt im Album.</item>
+        <item quantity="other">%1$s weitere sind nicht in deinen Mediatheken und bleiben im Album.</item>
+    </plurals>
+    <string name="comparison_finish_leave">In der Mediathek lassen</string>
+    <plurals name="comparison_finish_trash">
+        <item quantity="one">%1$s in den Papierkorb legen</item>
+        <item quantity="other">%1$s in den Papierkorb legen</item>
+    </plurals>
+    <plurals name="comparison_trashed">
+        <item quantity="one">%1$s Foto liegt im Papierkorb.</item>
+        <item quantity="other">%1$s Fotos liegen im Papierkorb.</item>
+    </plurals>
+    <plurals name="comparison_restored">
+        <item quantity="one">%1$s Foto ist wieder da.</item>
+        <item quantity="other">%1$s Fotos sind wieder da.</item>
+    </plurals>
 </resources>

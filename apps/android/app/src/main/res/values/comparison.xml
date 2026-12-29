@@ -34,4 +34,33 @@
     <string name="comparison_only_on_phone">Only on this phone, so without favourites and stars until it is backed up.</string>
     <string name="comparison_only_in_album">Only in the album and only as a preview, so without favourites and stars.</string>
     <string name="comparison_keep">Keep these</string>
+    <plurals name="comparison_finish_title">
+        <item quantity="one">What happens to the photo you took out?</item>
+        <item quantity="other">What happens to the %1$s photos you took out?</item>
+    </plurals>
+    <plurals name="comparison_finish_text">
+        <item quantity="one">%1$s photo is still in your library.</item>
+        <item quantity="other">%1$s photos are still in your library.</item>
+    </plurals>
+    <plurals name="comparison_finish_phone">
+        <item quantity="one">%1$s more is only on this phone and stays there.</item>
+        <item quantity="other">%1$s more are only on this phone and stay there.</item>
+    </plurals>
+    <plurals name="comparison_finish_album">
+        <item quantity="one">%1$s more is not in your libraries and stays in the album.</item>
+        <item quantity="other">%1$s more are not in your libraries and stay in the album.</item>
+    </plurals>
+    <string name="comparison_finish_leave">Leave in the library</string>
+    <plurals name="comparison_finish_trash">
+        <item quantity="one">Move %1$s to the trash</item>
+        <item quantity="other">Move %1$s to the trash</item>
+    </plurals>
+    <plurals name="comparison_trashed">
+        <item quantity="one">%1$s photo is in the trash.</item>
+        <item quantity="other">%1$s photos are in the trash.</item>
+    </plurals>
+    <plurals name="comparison_restored">
+        <item quantity="one">%1$s photo is back.</item>
+        <item quantity="other">%1$s photos are back.</item>
+    </plurals>
 </resources>
