@@ -3,29 +3,22 @@ package elea.android.ui.corrections
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,14 +27,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
-import elea.android.ui.components.MainButton
-import elea.android.ui.components.announced
+import elea.android.ui.components.FormSheet
 import elea.android.ui.photos.Labels
 import elea.core.ApiException
 import elea.store.Asset
@@ -89,9 +80,6 @@ internal fun rememberMetadata(
             // The rest is there all the same.
         }
     }
-
-/** The room a button needs beside what it is for; with less, such as beside a keyboard, it scrolls with the rest. */
-private val Cramped = 420.dp
 
 /** Where an [asset] was taken, as far as the phone knows; the server's [metadata] lags behind what waits for it. */
 internal fun positionOf(
@@ -157,11 +145,7 @@ internal fun locationInFile(
 internal fun FileValue(text: String) =
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 
-/**
- * A sheet to correct something in, which stays open while the server is busy. With [fills] it is as high as it can be
- * from the start, so that nothing moves away from the finger when there is more in it.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** A sheet to correct something in, which stays open while the server is busy; [fills] as in a [FormSheet]. */
 @Composable
 internal fun CorrectionSheet(
     title: String,
@@ -171,49 +155,19 @@ internal fun CorrectionSheet(
     onSave: () -> Unit,
     fills: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
-) {
-    val stays by rememberUpdatedState(edits.busy)
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !stays })
-    ModalBottomSheet(
-        edits::dismiss,
-        sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        BoxWithConstraints {
-            val cramped = maxHeight < Cramped
-            val button: @Composable () -> Unit = {
-                MainButton(stringResource(R.string.save), canSave, edits.busy, onSave)
-            }
-            Column {
-                Column(
-                    Modifier
-                        .weight(1f, fill = fills)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp)
-                        .padding(bottom = 12.dp),
-                    Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        description,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    content()
-                    edits.failure?.let {
-                        Text(
-                            it.correctionText(LocalResources.current),
-                            Modifier.announced(),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    if (cramped) button()
-                }
-                if (!cramped) Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) { button() }
-            }
-        }
-    }
-}
+) = FormSheet(
+    title,
+    description,
+    stringResource(R.string.save),
+    canSave,
+    edits.busy,
+    edits.failure?.correctionText(LocalResources.current),
+    onSave,
+    edits::dismiss,
+    stays = edits.busy,
+    fills,
+    content,
+)
 
 /** What something was and what it becomes, with the [term] it is told by if there are several. */
 internal class Becomes(

@@ -2,12 +2,9 @@ package elea.android.ui.albums
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -16,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,11 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +40,7 @@ import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Form
 import elea.android.ui.components.MainButton
+import elea.android.ui.components.Toggle
 import elea.android.ui.components.announced
 import elea.android.ui.components.toEpochMillis
 import elea.android.ui.household.Asked
@@ -224,40 +219,6 @@ private fun Hint(
     text: Int,
 ) {
     if (error == null) Text(stringResource(text)) else Text(stringResource(error), Modifier.announced())
-}
-
-@Composable
-private fun Toggle(
-    title: String,
-    on: Boolean,
-    onChange: (Boolean) -> Unit,
-    enabled: Boolean,
-    text: String? = null,
-    details: @Composable ColumnScope.() -> Unit = {},
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .toggleable(on, enabled, Role.Switch, onValueChange = onChange)
-                .heightIn(min = 48.dp),
-            Arrangement.spacedBy(16.dp),
-            Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                text?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            Switch(on, onCheckedChange = null, enabled = enabled)
-        }
-        if (on) details()
-    }
 }
 
 @Composable
