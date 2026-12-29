@@ -10,6 +10,7 @@ import elea.android.ui.photos.edit.unlessRefused
 import elea.core.ApiException
 import elea.store.Library
 import elea.store.Rendition
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,14 @@ import kotlin.math.sqrt
 
 /** Decoding many images at once must leave room for the threads that draw. */
 internal val decoding = Dispatchers.Default.limitedParallelism(4)
+
+/**
+ * For the types [HELD_WHOLE], of which Android has all pixels in memory with 16 bytes each, however few are asked for, and
+ * for which it needs one of the few decoders of the chip: several at once fail or push other apps out of memory.
+ */
+internal val oneByOne = Dispatchers.Default.limitedParallelism(1)
+
+internal val HELD_WHOLE = setOf("image/heic", "image/heif", "image/avif")
 
 /** Smaller images are drawn faster, and in greater numbers than the graphics chip likes to have open. */
 internal const val HARDWARE_FROM = 128
@@ -200,8 +209,9 @@ internal suspend fun decodeWithin(
     source: ImageDecoder.Source,
     bytes: Int,
     space: ColorSpace? = null,
+    dispatcher: CoroutineDispatcher = decoding,
 ): Bitmap? =
-    withContext(decoding) {
+    withContext(dispatcher) {
         try {
             // Photos with more than 8 bits a channel take twice as much, which shows only afterwards.
             generateSequence(4) { it * 2 }
