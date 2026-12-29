@@ -1922,6 +1922,34 @@ Choices made when building stage 1, with the reason for each.
   resource the asset shows, or the edited picture, named after the file the asset arrived with and the extension of
   the one it shows, made safe as in the export; names that clash regardless of case get ` (n)`. Assets the user no
   longer sees are left out, and the response breaks off when its session or device is signed out or the server stops.
+- **Copies to pass on:** `POST /api/copies` orders copies of up to 500 assets, `GET /api/copies/{id}` says how many are
+  made, `GET /api/copies/{id}/archive` gives all as a ZIP and `GET /api/copies/{id}/files/{assetId}` one of them as soon
+  as it is made. A client offers them where the server reports `copying` (`GET /api/server`). They are the photo or
+  video as the library shows it: edited, trimmed, never what was cut off. An edit or a part that could not be made fails
+  its copy, and no original takes its place.
+  - **What they tell** is listed, not what they leave out: when the photo was taken by the clock there, artist and
+    copyright of its file, and the colour profile. With `keepPlace` also the position and the offset from UTC, which
+    alone names the part of the world. Never the camera, the lens, names, keywords or captions. Only the name of the file
+    stays, since the user chose or sees it. Of a Live Photo the still picture is copied.
+  - **Photos** are drawn anew as upright JPEGs, in full size or with 2048 or 4096 pixels on the longer side; none is
+    enlarged. So nothing of a file, its maker notes or a clip behind it gets into its copy. The smaller size is taken from
+    the preview.
+  - **Videos** in full size have the picture and the sound as they were recorded, and no other track: phones, drones and
+    action cameras write their position into tracks of their own. Camcorders write it among the pictures (SEI messages),
+    which is taken out of H.264 and HEVC. Of a codec for which that is not known, such as AV1, and at the smaller sizes a
+    copy is the light version, from which the same is taken out.
+  - **A line of text** of up to 80 characters stands in the lower right corner of photos. It comes from a person, so it is
+    checked at the API and set by vips in its confined process, with a font of the server and only with characters which
+    that has; `text_not_drawable` refuses others, such as emoji.
+  - **Turns:** the copies are jobs at the priority of edits, one photo each. One is made at a time on the whole server,
+    orders take turns, and after each copy it is the turn of what a user just added. So the edit of somebody else waits for
+    one copy at most, and a backup gets on while hundreds are made.
+  - **Space:** they lie in `copies/` of the derived directory, count as derived files there, and are looked at against the
+    free space before each one. When it runs short the order ends with `insufficient_storage`, over 4 GiB for a user with
+    `copy_too_large`, and what was made goes. An order nobody asked about for 2 minutes is given up; finished ones go
+    10 minutes after the last request. A user has at most 4. None outlasts the server.
+  - **Who sees them:** whoever ordered them. That they see each photo is checked when it is ordered, before it is copied
+    and when it is fetched.
 - **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
