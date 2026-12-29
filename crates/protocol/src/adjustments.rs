@@ -410,6 +410,19 @@ impl Adjustments {
         is_neutral(self)
     }
 
+    /// The settings without curves that are the straight line, which are as good as none.
+    #[must_use]
+    pub fn tidied(mut self) -> Self {
+        for curve in self.curves.all_mut() {
+            // Points between the ends change nothing either, but somebody put them there to drag them next.
+            #[expect(clippy::float_cmp, reason = "a point is on the line or not")]
+            if curve.len() == 2 && curve.iter().all(|point| point.x == point.y) {
+                curve.clear();
+            }
+        }
+        self
+    }
+
     /// Whether both are the same but for what rounding does.
     #[must_use]
     pub fn is_nearly(&self, other: &Self) -> bool {

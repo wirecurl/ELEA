@@ -441,6 +441,29 @@ impl PhotoEdit {
         }
     }
 
+    /// Whether both show a photo alike and with the same style in it, however they are written: an app may leave out what
+    /// changes nothing, list masks in another order or, from before styles were kept, tell only of a look.
+    #[must_use]
+    pub fn is_same_state(&self, style: Option<&EditStyle>, other: &Self, other_style: Option<&EditStyle>) -> bool {
+        let normal = |edit: &Self, style: Option<&EditStyle>| {
+            let edit = Self { adjustments: edit.adjustments.clone().tidied(), masks: None, ..edit.clone().tidied() };
+            let style = EditStyle::in_adjustments(&edit.adjustments, style).map(|style| EditStyle {
+                adjustments: style.adjustments.tidied(),
+                own: style.own.tidied(),
+                fitted: style.fitted.tidied(),
+                ..style
+            });
+            (edit, style)
+        };
+        let mut masks: Vec<&Mask> = other.masks().iter().collect();
+        self.masks().len() == masks.len()
+            && self.masks().iter().all(|mask| {
+                let place = masks.iter().position(|other| *other == mask);
+                place.map(|place| masks.swap_remove(place)).is_some()
+            })
+            && normal(self, style) == normal(other, other_style)
+    }
+
     /// Whether the numbers are in their ranges and the crop fits a photo of `width` x `height` pixels as displayed.
     #[must_use]
     pub fn is_valid(&self, width: u32, height: u32) -> bool {
@@ -665,7 +688,7 @@ fn pixels(start: f64, length: f64, side: u32) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -1077,6 +1100,54 @@ mod tests {
         assert_eq!(serde_json::to_value(edit.clone().tidied()).expect("JSON"), healed);
         assert_eq!(edit.clone().turned_by(1).retouch, edit.retouch, "they lie in the file");
         assert!(edit.turned_by(1).is_valid(4000, 3000), "whatever way it is turned");
+    }
+
+    #[test]
+    fn two_states_are_the_same_however_they_are_written() {
+        let edit = |fields: Value| {
+            let mut edit = serde_json::to_value(PhotoEdit::none().turned_by(1)).expect("JSON");
+            edit.as_object_mut().expect("an object").extend(fields.as_object().expect("an object").clone());
+            serde_json::from_value::<PhotoEdit>(edit).expect("an edit")
+        };
+        let same = |a: &PhotoEdit, b: &PhotoEdit| a.is_same_state(None, b, None) && b.is_same_state(None, a, None);
+        let circle = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20.0 } });
+        let brush = json!({ "strokes": [{ "radius": 0.1, "softness": 50.0, "points": [[0.2, 0.2]] }] });
+        let bare = edit(json!({}));
+
+        let spelled = json!({
+            "perspective": {}, "masks": [], "retouch": [],
+            "adjustments": { "contrast": 0.0, "sharpness": { "radius": 1.0 }, "ranges": { "red": {} },
+                "curves": { "master": [{ "x": 0, "y": 0 }, { "x": 255, "y": 255 }] } },
+        });
+        assert!(same(&bare, &edit(spelled)));
+        assert!(same(&edit(json!({ "masks": [circle, brush] })), &edit(json!({ "masks": [brush, circle] }))));
+        for other in [
+            json!({ "quarterTurns": 2 }),
+            json!({ "adjustments": { "contrast": 1.0 } }),
+            json!({ "adjustments": { "curves": { "red": [{ "x": 0, "y": 1 }, { "x": 255, "y": 255 }] } } }),
+            json!({ "masks": [circle] }),
+            json!({ "perspective": { "vertical": 1.0 } }),
+        ] {
+            assert!(!same(&bare, &edit(other.clone())), "{other}");
+        }
+        assert!(!same(&edit(json!({ "masks": [circle, circle] })), &edit(json!({ "masks": [circle, brush] }))));
+        assert!(!same(&edit(json!({ "masks": [circle] })), &edit(json!({ "masks": [circle, circle] }))));
+    }
+
+    #[test]
+    fn a_style_tells_two_states_apart_unless_it_is_the_look_they_have() {
+        let look = |strength| Look { name: "silver".to_owned(), strength, lut: None };
+        let edit = PhotoEdit {
+            adjustments: Adjustments { contrast: 10.0, look: Some(look(60.0)), ..Adjustments::default() },
+            ..PhotoEdit::none()
+        };
+        let kept = EditStyle::in_adjustments(&edit.adjustments, None).expect("a style");
+        let named = EditStyle { name: Some("Mine".to_owned()), ..kept.clone() };
+
+        assert!(edit.is_same_state(Some(&kept), &edit, None) && edit.is_same_state(None, &edit, Some(&kept)));
+        assert!(!edit.is_same_state(Some(&named), &edit, None));
+        assert!(!edit.is_same_state(Some(&named), &edit, Some(&kept)));
+        assert!(edit.is_same_state(Some(&named), &edit, Some(&named)));
     }
 
     #[test]
