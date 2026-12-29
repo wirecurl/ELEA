@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -211,6 +213,9 @@ internal data class Recipe(
     /** Whether a mask is only where the photo is so bright. */
     val hasRanges: Boolean get() = masks.any { it.brightness != null }
 
+    /** Whether one is only where the photo has such a colour. */
+    val hasTints: Boolean get() = masks.any { it.color != null }
+
     companion object {
         /** What of the detail of a photo can be changed, as the shader has it. */
         val DETAILS = listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE)
@@ -272,10 +277,20 @@ internal class Darkroom(
     private var newest: Recipe? = null
     private var isExact = false
     private val expectsDetail = CompletableDeferred<Unit>()
+    private val expectsTints = CompletableDeferred<Unit>()
+
+    /** What came of that; null until then. */
+    private val tints = MutableStateFlow<Boolean?>(null)
 
     /** Has what is needed for a change of detail ready before the first one, which would wait for it. */
     fun expectDetail() {
         expectsDetail.complete(Unit)
+    }
+
+    /** Has what the colour ranges of masks go by ready, and tells whether there is memory for it. */
+    suspend fun canTint(): Boolean {
+        expectsTints.complete(Unit)
+        return tints.filterNotNull().first()
     }
 
     /**
@@ -302,6 +317,10 @@ internal class Darkroom(
                 launch {
                     expectsDetail.await()
                     developer.value.prepareDetail()
+                }
+                launch {
+                    expectsTints.await()
+                    tints.value = developer.value.prepareTints()
                 }
                 launch {
                     LastTable(find).use { table ->
@@ -398,6 +417,9 @@ internal fun Bitmap.drawable(): Bitmap {
 internal interface Developer : AutoCloseable {
     fun prepareDetail()
 
+    /** Whether there is memory for it. Without it a mask with a range of colours does nothing. */
+    fun prepareTints(): Boolean
+
     /** Null when it cannot draw [recipe] with the [table] there is. Rough ones are asked for one after the other. */
     fun develop(
         recipe: Recipe,
@@ -434,6 +456,8 @@ internal class PixelDeveloper(
         detail.value
     }
 
+    override fun prepareTints(): Boolean = ground.tints != null
+
     override fun develop(
         recipe: Recipe,
         table: LookTable?,
@@ -443,7 +467,8 @@ internal class PixelDeveloper(
         val even = if (recipe.evensLight) light.value else null
         val detail = if (recipe.changesDetail) detail.value else null
         val brightness = if (recipe.hasRanges) ground.brightness else null
-        val masks = recipe.masks.ifEmpty { null }?.let { PhotoMasks(it, ground.places, brightness) }
+        val tints = if (recipe.hasTints) ground.tints else null
+        val masks = recipe.masks.ifEmpty { null }?.let { PhotoMasks(it, ground.places, brightness, tints) }
         val development =
             Development.of(recipe.colour.adjustments, photo.space, even, detail, table, fineness, masks) ?: return null
         val picture = if (isExact) whole(development) else quick(development)

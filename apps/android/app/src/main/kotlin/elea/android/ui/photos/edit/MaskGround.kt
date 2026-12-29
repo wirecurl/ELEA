@@ -10,6 +10,7 @@ import elea.core.Place
 import elea.engine.BrightnessMap
 import elea.engine.Brush
 import elea.engine.MaskPlaces
+import elea.engine.TintMap
 import java.nio.ByteBuffer
 
 /** A stroke of the [brush] while a finger draws it along a [path], and that finger. */
@@ -42,18 +43,24 @@ internal class MaskGround(
     photo: Bitmap,
 ) : AutoCloseable {
     private val map = lazy { photo.brightnessMap() }
+    private val colours = lazy { photo.tintMap() }
     private val coverages = lazy { MaskPlaces(photo.width, photo.height) }
     val brightness: BrightnessMap get() = map.value
+
+    /** Null when there is no memory for it. */
+    val tints: TintMap? get() = colours.value
     val places: MaskPlaces get() = coverages.value
 
     /** How much of a mask is where, for laying a colour over the photo. */
     fun draw(area: MaskArea): Bitmap {
         val (mask, stroke, room) = area
-        val cells = places.area(mask, stroke?.within(room), if (mask.brightness == null) null else brightness)
+        val brightness = if (mask.brightness == null) null else brightness
+        val tints = if (mask.color == null) null else tints
+        val cells = places.area(mask, stroke?.within(room), brightness, tints)
         return createBitmap(cells.width, cells.height, Bitmap.Config.ALPHA_8).also {
             it.copyPixelsFromBuffer(ByteBuffer.wrap(cells.bytes))
         }
     }
 
-    override fun close() = listOf(map, coverages).filter { it.isInitialized() }.forEach { it.value.close() }
+    override fun close() = listOf(map, colours, coverages).filter { it.isInitialized() }.forEach { it.value?.close() }
 }

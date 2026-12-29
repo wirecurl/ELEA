@@ -134,6 +134,11 @@
     <string name="edit_mask_feather">Weiche Kante</string>
     <string name="edit_mask_brightness">Helligkeitsbereich</string>
     <string name="edit_mask_range">%1$s–%2$s</string>
+    <string name="edit_mask_tolerance">Farbtoleranz</string>
+    <string name="edit_mask_tint_pick">Farbe für die Maske im Foto wählen</string>
+    <string name="edit_mask_tint_about">Tippe im Foto auf die Farbe, auf der die Maske bleiben soll.</string>
+    <string name="edit_mask_tint_remove">Farbe weglassen</string>
+    <string name="edit_mask_tint_large">Für dieses Foto reicht der Speicher nicht, um darin eine Farbe zu wählen.</string>
     <string name="edit_mask_place">%1$s %% von links, %2$s %% von oben</string>
     <string name="edit_mask_move">Maske bewegen</string>
     <string name="edit_mask_from">Ab hier läuft sie aus</string>

@@ -7,6 +7,7 @@ import elea.core.Gradient
 import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.Place
+import elea.core.TintRange
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,10 +45,11 @@ class MasksTest {
     private fun drawn(
         masks: List<Mask>,
         brightness: BrightnessMap? = null,
+        tints: TintMap? = null,
     ) = photo.copyOf().also { pixels ->
         MaskPlaces(WIDTH, HEIGHT).use { places ->
             val development =
-                Development.of("{}", Space.SRGB, null, null, masks = PhotoMasks(masks, places, brightness))
+                Development.of("{}", Space.SRGB, null, null, masks = PhotoMasks(masks, places, brightness, tints))
             checkNotNull(development).use { it.draw(pixels, whole) }
         }
     }
@@ -89,8 +91,8 @@ class MasksTest {
             assertEquals(40, darker.at(20, 250))
             assertTrue(darker.at(380, 250) < 200)
             MaskPlaces(WIDTH, HEIGHT).use { places ->
-                assertEquals(255, places.area(bright, null, null).at(20, 250))
-                val area = places.area(bright, null, map)
+                assertEquals(255, places.area(bright, null, null, null).at(20, 250))
+                val area = places.area(bright, null, map, null)
                 assertEquals(0 to 255, area.at(20, 250) to area.at(380, 250))
             }
             assertEquals(WIDTH to HEIGHT, map.texture().run { width to height })
@@ -98,9 +100,35 @@ class MasksTest {
     }
 
     @Test
+    fun `a mask is left in a colour with the map of the photo`() {
+        val wall = pixelsOf(210, 210, 180)
+        val yellow = (tintOf(wall, Part(0, 0, 5, 5), Space.SRGB) as Chosen).what
+        assertEquals(TintRange.USUAL, yellow.tolerance, 0.0)
+        assertEquals(6, yellow.rows.size)
+        val blue = (tintOf(pixelsOf(60, 90, 200), Part(0, 0, 5, 5), Space.SRGB) as Chosen).what
+        assertTrue("${blue.swatch}", blue.swatch and 0xff > blue.swatch shr 16 and 0xff)
+        val darker = Mask(strokes = listOf(stroke), inverted = true).with(Setting.EXPOSURE, -1.0)
+        assertArrayEquals("not without it", photo, drawn(listOf(darker.copy(color = yellow))))
+        TintMap(WIDTH, HEIGHT, Space.SRGB).use { map ->
+            map.add(photo, whole)
+            assertTrue(drawn(listOf(darker.copy(color = yellow)), tints = map).at(380, 250) < 200)
+            assertArrayEquals(photo, drawn(listOf(darker.copy(color = blue)), tints = map))
+            MaskPlaces(WIDTH, HEIGHT).use { places ->
+                assertEquals(255, places.area(darker.copy(color = blue), null, null, null).at(380, 250))
+                assertEquals(0, places.area(darker.copy(color = blue), null, null, map).at(380, 250))
+                assertEquals(255, places.area(darker.copy(color = yellow), null, null, map).at(380, 250))
+            }
+            val texture = map.texture()
+            assertEquals("one half for each", 0, texture.height % 2)
+        }
+    }
+
+    private fun pixelsOf(vararg colour: Int) = ByteArray(100) { (colour + 255)[it % 4].toByte() }
+
+    @Test
     fun `there is a table for the photo and for each mask that changes something`() {
         MaskPlaces(WIDTH, HEIGHT).use { places ->
-            val masks = PhotoMasks(listOf(round, upper.with(Setting.CONTRAST, 50.0)), places, null)
+            val masks = PhotoMasks(listOf(round, upper.with(Setting.CONTRAST, 50.0)), places, null, null)
             checkNotNull(Development.of("{}", Space.SRGB, null, null, masks = masks)).use {
                 assertFalse(it.texture().texels.contentEquals(it.texture(1).texels))
                 assertThrows(RuntimeException::class.java) { it.texture(2) }
@@ -113,7 +141,7 @@ class MasksTest {
         MaskPlaces(WIDTH, HEIGHT).use { places ->
             val before = places.coverage(round)
             assertEquals(WIDTH to HEIGHT, before.width to before.height)
-            val drawn = places.area(round, stroke, null)
+            val drawn = places.area(round, stroke, null, null)
             assertEquals(0 to 255, before.at(100, 80) to drawn.at(100, 80))
             assertArrayEquals(places.coverage(round.copy(strokes = listOf(stroke))).bytes, drawn.bytes)
         }
@@ -141,7 +169,7 @@ class MasksTest {
                 val rough = ByteArray(photo.size) { if (it % 4 == 3) -1 else (90 + it / 4 * 37 % 60).toByte() }
                 detail.add(rough, whole)
                 MaskPlaces(WIDTH, HEIGHT).use { places ->
-                    val masks = PhotoMasks(listOf(mask), places, null)
+                    val masks = PhotoMasks(listOf(mask), places, null, null)
                     checkNotNull(Development.of("{}", Space.SRGB, null, detail, masks = masks)).use {
                         it.draw(pixels, whole)
                     }

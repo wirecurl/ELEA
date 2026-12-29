@@ -132,9 +132,10 @@ internal class BitmapPainter(
             val needsDetail = Development.needsDetail(adjustments) || recipe.changesDetail
             val detail = if (needsDetail) photo.detailMap().closedLater() else null
             val brightness = if (recipe.hasRanges) photo.brightnessMap().closedLater() else null
+            val tints = if (recipe.hasTints) photo.tintMap()?.closedLater() ?: return null else null
             val masks =
                 recipe.masks.ifEmpty { null }?.let {
-                    PhotoMasks(it, MaskPlaces(photo.width, photo.height).closedLater(), brightness)
+                    PhotoMasks(it, MaskPlaces(photo.width, photo.height).closedLater(), brightness, tints)
                 }
             Development
                 .of(adjustments, photo.space, even, detail, look, masks = masks)

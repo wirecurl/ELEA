@@ -4,6 +4,7 @@ import elea.core.BrushStroke
 import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.Place
+import elea.core.TintRange
 import kotlinx.serialization.Serializable
 
 /** What a mask can change, in the order in which it is offered. */
@@ -196,6 +197,37 @@ public class BrightnessMap(
     override fun close(): Unit = Native.closeBrightness(number)
 }
 
+/** What colour a photo has around each place, for the colour ranges of its masks. */
+public class TintMap(
+    width: Int,
+    height: Int,
+    space: Space,
+) : PhotoMap {
+    internal val number = Native.tints(width, height, space.isDisplayP3)
+
+    override fun add(
+        pixels: ByteArray,
+        rows: Rows,
+    ): Unit = Native.surveyTints(number, pixels, rows.first, rows.count, rows.width, rows.height)
+
+    /**
+     * What the roots of the light of a pixel are multiplied with, and what is added: in the upper half for how red it is
+     * and in the lower one for how yellow.
+     */
+    public fun texture(): Texture = Texture(Native.tintWidth(number), Native.tintMap(number))
+
+    override fun close(): Unit = Native.closeTints(number)
+}
+
+/**
+ * Two rows of three numbers for a shader, which take how red and how yellow a pixel is and 1 to where the colours of the
+ * range are within 1 of the middle; it fades up to 2.
+ */
+public val TintRange.rows: FloatArray get() = Native.tintRows(red, yellow, tolerance)
+
+/** What its colour looks like, as Android has colours. */
+public val TintRange.swatch: Int get() = Native.swatch(red, yellow) or (0xff shl 24)
+
 /** Where the masks of a photo of this size are. It keeps what takes a while to work out. */
 public class MaskPlaces(
     width: Int,
@@ -204,25 +236,30 @@ public class MaskPlaces(
     internal val number = Native.maskPlaces(width, height)
     private val across by lazy { Native.coverageWidth(number) }
 
-    /** How much of a [mask] is where, in 255 steps, without its brightness range. */
+    /** How much of a [mask] is where, in 255 steps, without its ranges. */
     public fun coverage(mask: Mask): Cells = Cells(across, Native.coverage(number, mask.text))
 
-    /** The same as it shows: with the brightness range once there is a map for it, and a [stroke] that is being drawn. */
+    /** The same as it shows: with each of its ranges once there is a map for it, and a [stroke] that is being drawn. */
     public fun area(
         mask: Mask,
         stroke: BrushStroke?,
         brightness: BrightnessMap?,
+        tints: TintMap?,
     ): Cells {
         val drawn = stroke?.let { FORMAT.encodeToString(it) }
-        return Cells(across, Native.maskArea(number, mask.text, drawn, brightness?.number ?: 0))
+        return Cells(across, Native.maskArea(number, mask.text, drawn, brightness?.number ?: 0, tints?.number ?: 0))
     }
 
     override fun close(): Unit = Native.closeMaskPlaces(number)
 }
 
-/** The [masks] of a photo with their [places], and the map their brightness ranges need if they have any. */
+/**
+ * The [masks] of a photo with their [places], and the maps their ranges need if they have any. One without the map for a
+ * range of it does nothing.
+ */
 public class PhotoMasks(
     internal val masks: List<Mask>,
     internal val places: MaskPlaces,
     internal val brightness: BrightnessMap?,
+    internal val tints: TintMap?,
 )

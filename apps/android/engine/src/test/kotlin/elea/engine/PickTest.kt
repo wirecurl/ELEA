@@ -22,10 +22,22 @@ class PickTest {
 
     @Test
     fun `grey in the light of a lamp becomes grey, in either space`() {
-        assertEquals(Balance(0.0, 0.0), whiteOf(pixels(128, 128, 128), part, Space.SRGB))
-        val lamplit = whiteOf(pixels(200, 180, 150), part, Space.SRGB) as Balance
-        val wide = whiteOf(pixels(200, 180, 150), part, Space.DISPLAY_P3) as Balance
+        assertEquals(Chosen(Balance(0.0, 0.0)), whiteOf(pixels(128, 128, 128), part, Space.SRGB))
+        val lamplit = balanceOf(Space.SRGB)
+        val wide = balanceOf(Space.DISPLAY_P3)
         assert(lamplit.temperature < -20 && wide.temperature < lamplit.temperature) { "$lamplit, $wide" }
+    }
+
+    private fun balanceOf(space: Space) = (whiteOf(pixels(200, 180, 150), part, space) as Chosen).what
+
+    @Test
+    fun `a colour for a mask is that of the surface, whatever light falls on it`() {
+        val (bright, shaded) = listOf(pixels(200, 60, 50), pixels(110, 30, 25)).map { tintOf(it, part, Space.SRGB) }
+        val (red, inShade) = listOf(bright, shaded).map { (it as Chosen).what }
+        assertEquals(red.red, inShade.red, 1.0)
+        assertEquals(red.yellow, inShade.yellow, 1.0)
+        assertEquals(Unpicked.TOO_DARK, tintOf(pixels(3, 2, 2), part, Space.SRGB))
+        assertThrows(RuntimeException::class.java) { tintOf(ByteArray(8), part, Space.SRGB) }
     }
 
     @Test

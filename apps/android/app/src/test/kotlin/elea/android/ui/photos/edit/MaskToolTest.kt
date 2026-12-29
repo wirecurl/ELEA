@@ -12,6 +12,7 @@ import elea.core.MaskKind
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
+import elea.core.TintRange
 import elea.engine.MASK_SETTINGS
 import elea.engine.MaskGrip
 import elea.engine.Setting
@@ -63,6 +64,22 @@ class MaskToolTest {
         assertEquals(MaskPart.FEATHER, tool.part)
         tool.choose(0)
         assertEquals("a gradient has no edge", MaskPart.EXPOSURE, tool.part)
+    }
+
+    @Test
+    fun `how far a colour goes is asked for while there is one`() {
+        tool.tint(TintRange(0.1, 0.0, 30.0))
+        assertFalse("there is no mask", state.isChanged)
+        tool.add(MaskKind.GRADIENT)
+        assertFalse(MaskPart.TOLERANCE in tool.parts)
+        tool.tint(TintRange(0.1, 0.0, 30.0))
+        assertEquals(0.1, checkNotNull(tool.mask?.color).red, 0.0)
+        assertEquals(MaskPart.TOLERANCE, tool.part)
+        tool.untint()
+        assertNull(tool.mask?.color)
+        assertEquals(MaskPart.BRIGHTNESS, tool.part)
+        state.undo()
+        assertNotNull("in one step", tool.mask?.color)
     }
 
     @Test

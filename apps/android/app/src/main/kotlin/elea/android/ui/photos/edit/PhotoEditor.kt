@@ -98,14 +98,18 @@ import elea.core.ApiException
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.TintRange
 import elea.core.photoSizeOf
+import elea.engine.Balance
 import elea.engine.Colour
 import elea.engine.RangePart
 import elea.engine.Setting
+import elea.engine.Unpicked
 import elea.store.Asset
 import elea.store.EditState
 import elea.store.Library
 import elea.store.MASKS_SINCE
+import elea.store.MASK_COLOURS_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.RETOUCH_SINCE
 import elea.store.Resource
@@ -166,13 +170,17 @@ internal fun PhotoEditor(
                 val masks = rememberSaveable(asset.key, saver = MaskTool.saver(state)) { MaskTool(state) }
                 val spots = rememberSaveable(asset.key, saver = SpotTool.saver(state)) { SpotTool(state) }
                 LaunchedEffect(photo, spots) { spots.search { photo.image.toFinder(photo.size) } }
-                val white = remember(state) { WhitePicker(state) }
+                val white = remember(state) { PhotoPicker(state::balance) }
                 LaunchedEffect(photo, white) { white.follow { photo.retouched.whiteAt(it) } }
                 val ranges = rememberRangeTool(state)
                 LaunchedEffect(photo, ranges) { ranges.follow { at, colour -> photo.retouched.rangesAt(at, colour) } }
                 val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
                 val magnifier = rememberMagnifier(state, zoom)
                 val darkroom = rememberDarkroom(photo, state, library, masks::area, magnifier::excerpt)
+                val tint = remember(masks) { PhotoPicker(masks::tint) }
+                LaunchedEffect(photo, tint, darkroom) {
+                    tint.follow { if (darkroom.canTint()) photo.retouched.tintAt(it) else Unpicked.TOO_LARGE }
+                }
                 val looks = rememberLooks(photo, state, library, asset.key)
                 val presets = retain(library) { NewPresets(create = library.presets::create) }
                 val small = with(LocalDensity.current) { HistoryTile.roundToPx() }
@@ -188,6 +196,7 @@ internal fun PhotoEditor(
                         EditorTab.entries.filter { editing >= it.since },
                         detailOn(editing),
                         editing >= PERSPECTIVE_SINCE,
+                        editing >= MASK_COLOURS_SINCE,
                         photo,
                         state,
                         masks,
@@ -195,6 +204,7 @@ internal fun PhotoEditor(
                         magnifier,
                         white,
                         ranges,
+                        tint,
                         darkroom,
                         looks,
                         history,
@@ -387,13 +397,16 @@ internal class Desk(
     val tabs: List<EditorTab>,
     val detail: List<Setting>,
     val tilts: Boolean,
+    val tints: Boolean,
     val photo: Source.Ready,
     val state: EditorState,
     val masks: MaskTool,
     val spots: SpotTool,
     val magnifier: Magnifier,
-    val white: WhitePicker,
+    val white: PhotoPicker<Balance>,
     val ranges: RangeTool,
+    /** Of the colour that the chosen mask is left in. */
+    val tint: PhotoPicker<TintRange>,
     val darkroom: Darkroom,
     val looks: Looks,
     val history: EditHistory,
@@ -463,20 +476,24 @@ private fun Editor(
     var chosen by rememberSaveable { mutableStateOf(emptyMap<EditorTab, Enum<*>>()) }
     val offered = desk.offered(tab, chosen[tab])
     SideEffect { desk.magnifier.setting = if (showsHistory) null else offered?.chosen as? Setting }
-    val (white, ranges) = desk.white to desk.ranges
-    LaunchedEffect(white, ranges, showsHistory, offered?.chosen) {
+    val (white, ranges, tint) = Triple(desk.white, desk.ranges, desk.tint)
+    LaunchedEffect(white, ranges, tint, showsHistory, tab, offered?.chosen, desk.masks.index, desk.masks.paints) {
         white.turn(false)
         ranges.turn(false)
+        tint.turn(false)
     }
+    // It takes a while, which begins before the tap.
+    LaunchedEffect(tint.isOn, darkroom) { if (tint.isOn) darkroom.canTint() }
     LaunchedEffect(white.isOn) { if (white.isOn) ranges.turn(false) }
     LaunchedEffect(ranges.isOn) { if (ranges.isOn) white.turn(false) }
     BackHandler(white.isOn) { white.turn(false) }
     BackHandler(ranges.isOn) { ranges.turn(false) }
+    BackHandler(tint.isOn) { tint.turn(false) }
     val sign =
-        when {
-            ranges.isOn -> ranges.told()
-            white.isOn -> stringResource(white.unpicked?.text ?: R.string.edit_white_about)
-            else -> null
+        if (ranges.isOn) {
+            ranges.told()
+        } else {
+            white.told(R.string.edit_white_about) ?: tint.told(R.string.edit_mask_tint_about)
         }
     val dial = if (showsHistory) null else dialOn(tab, offered, desk)
     var turns by remember { mutableStateOf(false) }
@@ -684,7 +701,8 @@ private fun Tools(
             }
 
             tab == EditorTab.MASKS -> {
-                MaskControls(state, desk.masks, labels, space, if (isBeside) Modifier.fillMaxSize() else low)
+                val tint = desk.tint.takeIf { desk.tints }
+                MaskControls(state, desk.masks, tint, labels, space, if (isBeside) Modifier.fillMaxSize() else low)
             }
 
             tab == EditorTab.RETOUCH -> {
@@ -725,9 +743,11 @@ private fun Stage(
     if (isCrop) {
         CropStage(desk.state, desk.darkroom, desk.photo.negative, zoom, desk.labels, whole)
     } else {
+        // The red and the handles of a mask would cover the colours to choose from.
+        val picks = desk.tint.isOn
         val tool =
             when (tab) {
-                EditorTab.MASKS -> desk.masks
+                EditorTab.MASKS -> if (picks) desk.tint else desk.masks
                 EditorTab.RETOUCH -> desk.spots
                 EditorTab.DETAIL -> desk.magnifier
                 EditorTab.COLOUR -> if (desk.ranges.isOn) desk.ranges else desk.white
@@ -735,7 +755,7 @@ private fun Stage(
             }
         PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, tool, onTurn)
         when (tab) {
-            EditorTab.MASKS -> MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)
+            EditorTab.MASKS -> if (!picks) MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)
             EditorTab.RETOUCH -> SpotStage(desk.state, desk.spots, desk.darkroom, zoom, desk.labels, whole)
             EditorTab.DETAIL -> MagnifierLayer(desk.state, desk.magnifier, desk.darkroom, whole)
             else -> Unit

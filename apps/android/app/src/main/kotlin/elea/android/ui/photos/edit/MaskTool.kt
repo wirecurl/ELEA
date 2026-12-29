@@ -12,6 +12,7 @@ import elea.core.MOST_MASKS
 import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.PhotoDraft
+import elea.core.TintRange
 import elea.engine.Brush
 import elea.engine.MaskName
 import elea.engine.MaskOutline
@@ -27,6 +28,7 @@ internal enum class MaskPart(
     val setting: Setting? = null,
 ) {
     BRIGHTNESS,
+    TOLERANCE,
     FEATHER,
     EXPOSURE(Setting.EXPOSURE),
     CONTRAST(Setting.CONTRAST),
@@ -83,7 +85,14 @@ internal class MaskTool(
     val brush: Brush get() = view.brush
 
     val parts: List<MaskPart>
-        get() = MaskPart.entries.filter { it != MaskPart.FEATHER || mask?.circle != null }
+        get() =
+            MaskPart.entries.filter {
+                when (it) {
+                    MaskPart.TOLERANCE -> mask?.color != null
+                    MaskPart.FEATHER -> mask?.circle != null
+                    else -> true
+                }
+            }
     val part: MaskPart get() = view.part.takeIf { it in parts } ?: MaskPart.EXPOSURE
 
     /** Whether the user wants to see where the mask is. */
@@ -167,6 +176,19 @@ internal class MaskTool(
 
     fun invert() {
         mask?.let { state.change(with(it.copy(inverted = !it.inverted))) }
+    }
+
+    /** Leaves the mask only where the photo has colours in this [range], and shows where that is. */
+    fun tint(range: TintRange) {
+        val mask = mask ?: return
+        state.change(with(mask.copy(color = range)))
+        view = view.copy(part = MaskPart.TOLERANCE, showsArea = true)
+    }
+
+    fun untint() {
+        val mask = mask ?: return
+        state.change(with(mask.copy(color = null)))
+        view = view.copy(part = MaskPart.BRIGHTNESS)
     }
 
     fun duplicate() {

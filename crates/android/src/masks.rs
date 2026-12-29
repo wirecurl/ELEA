@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::colour::text;
 use crate::export::exported;
 use crate::held::Held;
-use crate::{BRIGHTNESSES, Error, Rows, table_for};
+use crate::{BRIGHTNESSES, Error, Rows, TINTS, table_for};
 
 /// What is worked out of the masks of one photo.
 pub(crate) struct Places {
@@ -183,13 +183,13 @@ exported! { "elea.engine.Native"
         jint::try_from(PLACES.get(places)?.coverages.of(&empty).size().0).map_err(|_| Error::Rows)
     }
 
-    /// How much of a mask is in each cell, in 255 steps, without its brightness range.
+    /// How much of a mask is in each cell, in 255 steps, without its ranges.
     fn coverage<'local>(env, places: jlong, mask: JString<'local>) -> JByteArray<'local> {
         let mask = read(env, &mask)?;
         cells(env, &PLACES.get(places)?.coverages.of(&mask))
     }
 
-    /// The same with its brightness range, for which `brightness` is a map or 0 while there is none, and with a `stroke`
+    /// The same with its ranges, for which `brightness` and `tints` are maps or 0 while there is none, and with a `stroke`
     /// that is being drawn, or null.
     fn mask_area<'local>(
         env,
@@ -197,6 +197,7 @@ exported! { "elea.engine.Native"
         mask: JString<'local>,
         stroke: JString<'local>,
         brightness: jlong,
+        tints: jlong,
     ) -> JByteArray<'local> {
         let mask: Mask = read(env, &mask)?;
         let places = PLACES.get(places)?;
@@ -207,6 +208,9 @@ exported! { "elea.engine.Native"
         };
         if let Some(range) = mask.brightness.filter(|_| brightness != 0) {
             area = area.within(range, BRIGHTNESSES.get(brightness)?.map()?);
+        }
+        if let Some(range) = mask.color.filter(|_| tints != 0) {
+            area = area.tinted(range, TINTS.get(tints)?.map()?);
         }
         cells(env, &area)
     }

@@ -9,6 +9,8 @@ uniform shader fine;
 uniform shader brightness;
 // Three masks in the colours, and the next ones below them.
 uniform shader coverage;
+// How red a pixel is, and below that how yellow.
+uniform shader tints;
 // Where the first pixel of it lies on the photo, from 0 to 1, and how far one goes on along a row and a column.
 uniform float2 corner;
 uniform float2 across;
@@ -18,6 +20,7 @@ uniform float2 areasSize;
 uniform float2 fineSize;
 uniform float2 brightnessSize;
 uniform float2 coverageSize;
+uniform float2 tintsSize;
 uniform float tableSize;
 // 0 to 1
 uniform float evenLight;
@@ -29,6 +32,10 @@ uniform int planes;
 uniform float3 low[3];
 uniform float3 high[3];
 uniform float4x4 more[3];
+// What takes a tint to where the colours of their ranges are within 1 of the middle: for every three masks the first
+// number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
+uniform float3 tinted[18];
+uniform int hasTints;
 // The light in the haze, and how many stops the photo gets darker without it.
 uniform float4 haze;
 // Of the space the photo and the table are in.
@@ -145,6 +152,14 @@ vec3 covered(int plane, vec2 place)
     return coverage.eval(cell).rgb;
 }
 
+// How red a pixel is or how yellow, in the upper or the lower half of the map, by the roots of its light.
+float tintIn(float lower, vec2 place, vec3 roots)
+{
+    float height = tintsSize.y / 2.0;
+    vec2 cell = vec2(place.x * tintsSize.x, clamp(place.y * height, 0.5, height - 0.5) + lower * height);
+    return dot(vec4(tints.eval(cell)), vec4(roots, 1.0));
+}
+
 // Between the four corners of the tetrahedron of a cell that a colour lies in.
 vec3 lookedUp(vec3 color, int left)
 {
@@ -196,11 +211,17 @@ half4 main(float2 at)
     if (planes > 0) {
         vec2 cell = brightness.eval(place * brightnessSize).xy;
         float bright = clamp(cell.x * sqrt(whole) + cell.y, 0.0, 1.0);
+        vec2 tint = vec2(0.0);
+        if (hasTints > 0)
+            tint = vec2(tintIn(0.0, place, sqrt(light)), tintIn(1.0, place, sqrt(light)));
         for (int plane = 0; plane < 3; plane++) {
             if (plane >= planes)
                 break;
             parts[plane] = covered(plane, place) * smoothstep(0.0, 1.0, 1.0 + (bright - low[plane]) / FADING)
                 * (1.0 - smoothstep(0.0, 1.0, (bright - high[plane]) / FADING));
+            vec3 along = tinted[6 * plane] * tint.x + tinted[6 * plane + 1] * tint.y + tinted[6 * plane + 2];
+            vec3 beside = tinted[6 * plane + 3] * tint.x + tinted[6 * plane + 4] * tint.y + tinted[6 * plane + 5];
+            parts[plane] *= 1.0 - smoothstep(0.0, 1.0, sqrt(along * along + beside * beside) - 1.0);
             here += more[plane] * vec4(parts[plane], 0.0);
         }
         here = clamp(here, vec4(-1.0, -1.0, -1.0, -MAX_EXPOSURE), vec4(1.0, 1.0, 1.0, MAX_EXPOSURE));

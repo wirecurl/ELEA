@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use elea_color::{
     BrightnessMap, BrightnessSurvey, Corners, Cube, DetailMap, DetailSurvey, GrainPattern, LightMap, Lut, Maps,
-    MaskLayer, Needs, Space, Survey, built_in_look_keys,
+    MaskLayer, Needs, Space, Survey, TintMap, TintSurvey, built_in_look_keys,
 };
 use elea_editing::FittingProblem;
 use elea_editing::draw::{self, Recipe};
@@ -70,6 +70,8 @@ type Light = Seen<Survey, LightMap>;
 type Detail = Seen<DetailSurvey, DetailMap>;
 /// For the brightness ranges of its masks.
 type Brightness = Seen<BrightnessSurvey, BrightnessMap>;
+/// For the colour ranges of its masks.
+type Tints = Seen<TintSurvey, TintMap>;
 
 /// Light and colour, ready to be drawn with.
 struct Development {
@@ -81,6 +83,7 @@ struct Development {
     light: Option<Arc<Light>>,
     detail: Option<Arc<Detail>>,
     brightness: Option<Arc<Brightness>>,
+    tints: Option<Arc<Tints>>,
 }
 
 /// The vignette of a picture of this size.
@@ -104,6 +107,7 @@ struct Table {
 static LIGHTS: Held<Light> = Held::new();
 static DETAILS: Held<Detail> = Held::new();
 static BRIGHTNESSES: Held<Brightness> = Held::new();
+static TINTS: Held<Tints> = Held::new();
 static TABLES: Held<Table> = Held::new();
 static DEVELOPMENTS: Held<Development> = Held::new();
 static VIGNETTES: Held<Vignette> = Held::new();
@@ -134,12 +138,12 @@ impl<S, M> Seen<S, M> {
 impl Development {
     /// The maps it was given, as far as it needs them.
     fn maps(&self) -> Result<Maps<'_>, Error> {
-        let Needs { light, detail, brightness, .. } = self.needs;
+        let Needs { light, detail, brightness, tints, .. } = self.needs;
         Ok(Maps {
             light: self.light.as_ref().filter(|_| light).map(|light| light.map()).transpose()?,
             detail: self.detail.as_ref().filter(|_| detail).map(|detail| detail.map()).transpose()?,
             brightness: self.brightness.as_ref().filter(|_| brightness).map(|map| map.map()).transpose()?,
-            tints: None,
+            tints: self.tints.as_ref().filter(|_| tints).map(|map| map.map()).transpose()?,
         })
     }
 }
@@ -283,6 +287,43 @@ exported! { "elea.engine.Native"
         Ok(())
     }
 
+    /// Begins to look at the colours of a photo of this size.
+    fn tints<'local>(_env, width: jint, height: jint, is_display_p3: jboolean) -> jlong {
+        let Rows { full, .. } = Rows::new(0..height, width, height)?;
+        Ok(TINTS.keep(Tints::new(TintSurvey::new(full, space(is_display_p3)), TintSurvey::map)))
+    }
+
+    /// Its next rows, from the first to the last.
+    fn survey_tints<'local>(
+        env,
+        tints: jlong,
+        pixels: JByteArray<'local>,
+        row: jint,
+        rows: jint,
+        width: jint,
+        height: jint,
+    ) -> () {
+        let bytes = Rows::new(row..row.saturating_add(rows), width, height)?.read(env, &pixels)?;
+        TINTS.get(tints)?.look(|survey| draw::survey_tints(survey, &bytes))
+    }
+
+    /// How many cells its map has across, once it is known whole.
+    fn tint_width<'local>(_env, tints: jlong) -> jint {
+        jint::try_from(TINTS.get(tints)?.map()?.size().0).map_err(|_| Error::Rows)
+    }
+
+    /// The map as a texture: how red, and below it how yellow.
+    fn tint_map<'local>(env, tints: jlong) -> JByteArray<'local> {
+        let tints = TINTS.get(tints)?;
+        let map = tints.map()?;
+        Ok(env.byte_array_from_slice(&texture(map.texels(), map.size().0))?)
+    }
+
+    fn close_tints<'local>(_env, tints: jlong) -> () {
+        TINTS.close(tints);
+        Ok(())
+    }
+
     /// Begins to look at the detail of a photo of this size.
     fn detail<'local>(_env, width: jint, height: jint, is_display_p3: jboolean) -> jlong {
         let Rows { full, .. } = Rows::new(0..height, width, height)?;
@@ -382,7 +423,7 @@ exported! { "elea.engine.Native"
 
     /// 0 with a look or a form of settings this version does not know, and without the `table` the look needs. `light`
     /// and `detail` are 0 without a survey, which leaves what goes by it as it is. With `places`, which is 0 for none, come
-    /// the masks of the photo, and `brightness` where they have ranges.
+    /// the masks of the photo, and `brightness` and `tints` where they have ranges.
     fn development<'local>(
         env,
         adjustments: JString<'local>,
@@ -394,6 +435,7 @@ exported! { "elea.engine.Native"
         masks: JString<'local>,
         places: jlong,
         brightness: jlong,
+        tints: jlong,
     ) -> jlong {
         let Ok(adjustments) = serde_json::from_str(&adjustments.try_to_string(env)?) else { return Ok(0) };
         let Ok(cube) = table_for(&adjustments, table) else { return Ok(0) };
@@ -402,6 +444,7 @@ exported! { "elea.engine.Native"
         let light = if light == 0 { None } else { Some(LIGHTS.get(light)?) };
         let detail = if detail == 0 { None } else { Some(DETAILS.get(detail)?) };
         let brightness = if brightness == 0 { None } else { Some(BRIGHTNESSES.get(brightness)?) };
+        let tints = if tints == 0 { None } else { Some(TINTS.get(tints)?) };
         let Some(lut) = draw::lut(&adjustments, cube, space, size) else { return Ok(0) };
         let masks: Vec<Mask> = if places == 0 { Vec::new() } else { masks::read(env, &masks)? };
         let needs = Needs::of(&adjustments, &masks);
@@ -411,7 +454,7 @@ exported! { "elea.engine.Native"
             PLACES.get(places)?.layers(&masks, &adjustments, space, size, table)
         };
         let Some(masks) = layers else { return Ok(0) };
-        Ok(DEVELOPMENTS.keep(Development { adjustments, space, lut, masks, needs, light, detail, brightness }))
+        Ok(DEVELOPMENTS.keep(Development { adjustments, space, lut, masks, needs, light, detail, brightness, tints }))
     }
 
     /// Changes rows of the photo in place.

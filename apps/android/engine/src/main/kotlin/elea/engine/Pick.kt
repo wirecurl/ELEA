@@ -1,22 +1,31 @@
 package elea.engine
 
 import elea.core.Place
+import elea.core.TintRange
 
-/** What white balance makes of something in a photo that should be grey. */
-public sealed interface White
+/** What comes of picking something in a photo. */
+public sealed interface Picked<out T>
 
-/** It is grey with these. */
-public data class Balance(
-    val temperature: Double,
-    val tint: Double,
-) : White
+public data class Chosen<T>(
+    val what: T,
+) : Picked<T>
 
-/** Why nothing makes it so, in the order of the numbers that Rust has for them. */
-public enum class Unpicked : White {
+/** Why nothing does. */
+public enum class Unpicked : Picked<Nothing> {
+    // In the order of the numbers that Rust has for these.
     TOO_BRIGHT,
     TOO_DARK,
     TOO_COLOURFUL,
+
+    /** There is not enough memory for what goes by it. */
+    TOO_LARGE,
 }
+
+/** White balance. */
+public data class Balance(
+    val temperature: Double,
+    val tint: Double,
+)
 
 /** The pixels that count for a [place] in a photo, or a picture of all of it, of this size; null beside it. */
 public fun patchAround(
@@ -35,10 +44,26 @@ public fun whiteOf(
     pixels: ByteArray,
     part: Part,
     space: Space,
-): White {
-    val numbers = Native.white(pixels, part.width, part.height, space.isDisplayP3)
-    return if (numbers.size == 1) Unpicked.entries[numbers[0].toInt()] else Balance(numbers[0], numbers[1])
-}
+): Picked<Balance> =
+    Native.white(pixels, part.width, part.height, space.isDisplayP3).picked { (temperature, tint) ->
+        Balance(temperature, tint)
+    }
+
+/**
+ * The colours around that of what the [pixels] at a [part] of a photo show, for a mask. They are in RGBA with 8 bits each
+ * in this [space].
+ */
+public fun tintOf(
+    pixels: ByteArray,
+    part: Part,
+    space: Space,
+): Picked<TintRange> =
+    Native.tint(pixels, part.width, part.height, space.isDisplayP3).picked { (red, yellow, tolerance) ->
+        TintRange(red, yellow, tolerance)
+    }
+
+private inline fun <T> DoubleArray.picked(what: (DoubleArray) -> T): Picked<T> =
+    if (size == 1) Unpicked.entries[this[0].toInt()] else Chosen(what(this))
 
 /** A range that changes a colour, and how far it goes along with the one that does so the most: up to 1. */
 public data class AimedRange(

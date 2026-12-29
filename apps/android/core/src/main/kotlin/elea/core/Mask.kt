@@ -54,6 +54,8 @@ public data class Mask(
     val inverted: Boolean = false,
     /** Only where the photo is so bright; null for everywhere. */
     val brightness: BrightnessRange? = null,
+    /** Only where the photo has such a colour; null for any. */
+    val color: TintRange? = null,
     /** What it adds to the light and colour of the photo by the name of each, without those it leaves as they are. */
     val adjustments: Map<String, Double> = emptyMap(),
 ) {
@@ -132,5 +134,19 @@ public data class BrightnessRange(
 ) {
     public companion object {
         public val ALL: BrightnessRange = BrightnessRange(0.0, 100.0)
+    }
+}
+
+/** A colour of the photo that a mask is left in: how red and how yellow it is for its lightness, -100 to 100. */
+@Serializable
+public data class TintRange(
+    val red: Double,
+    val yellow: Double,
+    /** How different others may be, from 0 to 100. */
+    val tolerance: Double,
+) {
+    public companion object {
+        /** The tolerance a range begins with. */
+        public const val USUAL: Double = 40.0
     }
 }

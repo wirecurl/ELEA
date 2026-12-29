@@ -3,6 +3,7 @@ package elea.android.ui.photos.edit
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -63,9 +67,11 @@ import elea.core.BrightnessRange
 import elea.core.MOST_MASKS
 import elea.core.Mask
 import elea.core.MaskKind
+import elea.core.TintRange
 import elea.engine.Brush
 import elea.engine.MaskName
 import elea.engine.get
+import elea.engine.swatch
 import elea.engine.with
 import kotlin.math.roundToInt
 
@@ -93,6 +99,7 @@ private val MaskPart.label: Int
     get() =
         when (this) {
             MaskPart.BRIGHTNESS -> R.string.edit_mask_brightness
+            MaskPart.TOLERANCE -> R.string.edit_mask_tolerance
             MaskPart.FEATHER -> R.string.edit_mask_feather
             else -> checkNotNull(setting).label
         }
@@ -107,6 +114,10 @@ private fun MaskPart.toldOf(
     return when {
         this == MaskPart.BRIGHTNESS -> {
             mask.brightness?.told(labels).orEmpty()
+        }
+
+        this == MaskPart.TOLERANCE -> {
+            mask.color?.let { labels.number(it.tolerance.roundToInt()) }.orEmpty()
         }
 
         setting == null -> {
@@ -146,13 +157,19 @@ private fun dialOf(
     part: MaskPart,
     labels: Labels,
 ): Dial? {
-    val (setting, circle) = part.setting to mask.circle
+    val (setting, circle, colour) = Triple(part.setting, mask.circle, mask.color)
     val name = stringResource(part.label)
     return when {
         setting != null -> {
             val value = mask[setting]
             val amount = Amount(value, labels.amount(setting, value), setting.range, setting.step, mark = setting.mark)
             Dial(name, amount) { tool.with(mask.with(setting, it)) }
+        }
+
+        part == MaskPart.TOLERANCE && colour != null -> {
+            val told = labels.number(colour.tolerance.roundToInt())
+            val amount = Amount(colour.tolerance, told, PERCENT, 1.0, TintRange.USUAL)
+            Dial(name, amount) { tool.with(mask.copy(color = colour.copy(tolerance = it))) }
         }
 
         part == MaskPart.FEATHER && circle != null -> {
@@ -166,11 +183,15 @@ private fun dialOf(
     }
 }
 
-/** The masks of a photo, and what the chosen one of them changes. */
+/**
+ * The masks of a photo, and what the chosen one of them changes. By [tint] the user picks what colour it is left in, which
+ * is null where the server does not draw that.
+ */
 @Composable
 internal fun MaskControls(
     state: EditorState,
     tool: MaskTool,
+    tint: PhotoPicker<TintRange>?,
     labels: Labels,
     space: ToolSpace,
     modifier: Modifier = Modifier,
@@ -187,20 +208,21 @@ internal fun MaskControls(
             when {
                 tool.paints -> BrushControls(tool, labels, isInLine = space == ToolSpace.BESIDE && fitsInLine())
                 mask == null -> About()
-                space == ToolSpace.NARROW -> PartList(state, tool, mask, labels)
-                else -> PartSliders(state, tool, mask, labels)
+                space == ToolSpace.NARROW -> PartList(state, tool, tint, mask, labels)
+                else -> PartSliders(state, tool, tint, mask, labels)
             }
         }
         return
     }
     val isInLine = space == ToolSpace.LOW && fitsInLine()
+    val apart = Modifier.padding(horizontal = 24.dp)
     Column(modifier, Arrangement.spacedBy(if (space == ToolSpace.LOW) 0.dp else 8.dp)) {
         // What is chosen among stays in sight, however large the text makes the controls.
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when {
                 tool.paints -> BrushControls(tool, labels, fitsInLine())
                 mask == null -> About()
-                else -> PartSlider(state, tool, mask, tool.part, labels, Modifier.padding(horizontal = 24.dp), isInLine)
+                else -> PartSlider(state, tool, tint, mask, tool.part, labels, apart, isInLine)
             }
         }
         if (mask != null && !tool.paints) PartChips(tool, mask, labels)
@@ -381,6 +403,7 @@ private fun PartChips(
 private fun PartSliders(
     state: EditorState,
     tool: MaskTool,
+    tint: PhotoPicker<TintRange>?,
     mask: Mask,
     labels: Labels,
 ) = Column(Modifier.padding(horizontal = 16.dp)) {
@@ -393,7 +416,7 @@ private fun PartSliders(
                     tool.choose(part)
                 }
             }
-        PartSlider(state, tool, mask, part, labels, touched, isInLine, isChosen = part == tool.part)
+        PartSlider(state, tool, tint, mask, part, labels, touched, isInLine, isChosen = part == tool.part)
     }
 }
 
@@ -402,6 +425,7 @@ private fun PartSliders(
 private fun PartList(
     state: EditorState,
     tool: MaskTool,
+    tint: PhotoPicker<TintRange>?,
     mask: Mask,
     labels: Labels,
 ) = Column(Modifier.padding(4.dp).selectableGroup()) {
@@ -412,7 +436,7 @@ private fun PartList(
                     .clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .padding(horizontal = 12.dp)
-            PartSlider(state, tool, mask, part, labels, shown)
+            PartSlider(state, tool, tint, mask, part, labels, shown)
         } else {
             Item(
                 stringResource(part.label),
@@ -427,6 +451,7 @@ private fun PartList(
 private fun PartSlider(
     state: EditorState,
     tool: MaskTool,
+    tint: PhotoPicker<TintRange>?,
     mask: Mask,
     part: MaskPart,
     labels: Labels,
@@ -436,10 +461,28 @@ private fun PartSlider(
 ) {
     val dial = dialOf(tool, mask, part, labels)
     if (dial == null) {
-        BrightnessSlider(state, tool, mask, labels, modifier, isInLine, isChosen)
+        BrightnessSlider(state, tool, mask, labels, modifier, isInLine, isChosen) {
+            if (tint != null) {
+                val name = stringResource(R.string.edit_mask_tint_pick)
+                IconSwitch(R.drawable.lucide_pipette, name, tint.isOn, onChange = tint::turn)
+            }
+        }
     } else {
-        AmountSlider(state, dial, modifier, isInLine, track = part.setting?.track(), isChosen = isChosen)
+        AmountSlider(state, dial, modifier, isInLine, track = part.setting?.track(), isChosen = isChosen) {
+            mask.color?.takeIf { part == MaskPart.TOLERANCE }?.let { TintMark(it, onRemove = tool::untint) }
+        }
     }
+}
+
+/** What the colour of a [range] looks like, and what does without it. */
+@Composable
+private fun TintMark(
+    range: TintRange,
+    onRemove: () -> Unit,
+) = Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val outline = MaterialTheme.colorScheme.outline
+    Box(Modifier.size(18.dp).background(Color(range.swatch), CircleShape).border(1.dp, outline, CircleShape))
+    IconAction(R.drawable.lucide_x, stringResource(R.string.edit_mask_tint_remove), onClick = onRemove)
 }
 
 /** A slider with two ends for how bright the photo has to be where the [mask] is. All of it is no range. */
@@ -453,6 +496,7 @@ private fun BrightnessSlider(
     modifier: Modifier,
     isInLine: Boolean,
     isChosen: Boolean,
+    beside: @Composable () -> Unit,
 ) {
     val name = stringResource(R.string.edit_mask_brightness)
     val back = stringResource(R.string.edit_neutral, name)
@@ -491,6 +535,7 @@ private fun BrightnessSlider(
         },
         isInLine,
         modifier,
+        beside,
     )
 }
 

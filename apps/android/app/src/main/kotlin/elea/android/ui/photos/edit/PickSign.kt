@@ -1,5 +1,6 @@
 package elea.android.ui.photos.edit
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,6 +54,12 @@ internal fun BoxScope.PickSign(what: String?) {
         )
     }
 }
+
+/** What to tap, or why nothing came of it; null while it is off. */
+@Composable
+internal fun PhotoPicker<*>.told(
+    @StringRes about: Int,
+): String? = if (isOn) stringResource(unpicked?.text ?: about) else null
 
 /** The names of the ranges that were touched, or what to touch. */
 @Composable

@@ -64,6 +64,7 @@ import elea.android.ui.components.IconSwitch
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
 import elea.engine.Adjustable
+import elea.engine.Balance
 import elea.engine.ColourPart
 import elea.engine.RangePart
 import elea.engine.Section
@@ -123,7 +124,7 @@ internal class Offered(
     val sections: List<Section>,
     chosen: Enum<*>?,
     /** What finds the temperature and the tint, where those are offered. */
-    val white: WhitePicker? = null,
+    val white: PhotoPicker<Balance>? = null,
     /** What changes the colour ranges by the photo, where those are offered. */
     val ranges: RangeTool? = null,
 ) {
@@ -245,7 +246,7 @@ internal fun Amounts(
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
     isChosen: Boolean = false,
-    white: WhitePicker? = null,
+    white: PhotoPicker<Balance>? = null,
 ) {
     val shape =
         SHAPES[setting] ?: return Amount(state, setting, labels, modifier, isInLine, isChosen = isChosen) {

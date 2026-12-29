@@ -16,6 +16,7 @@ import elea.engine.Part
 import elea.engine.PhotoMap
 import elea.engine.Rows
 import elea.engine.Space
+import elea.engine.TintMap
 import elea.engine.Vignette
 import java.nio.ByteBuffer
 import kotlin.math.min
@@ -59,6 +60,17 @@ internal fun Bitmap.detailMap(): DetailMap = DetailMap(width, height, space).als
 
 /** How bright it is around each place of this photo, which is in the memory of the app. */
 internal fun Bitmap.brightnessMap(): BrightnessMap = BrightnessMap(width, height, space).also(::tell)
+
+/** What colour this photo, which is in the memory of the app, has around each place; null without room there. */
+internal fun Bitmap.tintMap(): TintMap? {
+    val map = TintMap(width, height, space)
+    return try {
+        map.also(::tell)
+    } catch (_: OutOfMemoryError) {
+        map.close()
+        null
+    }
+}
 
 private fun Bitmap.tell(map: PhotoMap) = strips { _, pixels, rows -> map.add(pixels, rows) }
 

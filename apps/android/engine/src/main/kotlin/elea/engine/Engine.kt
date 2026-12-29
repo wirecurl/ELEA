@@ -226,6 +226,7 @@ public class Development private constructor(
                     masks?.let { FORMAT.encodeToString(it.masks) },
                     masks?.places?.number ?: 0,
                     masks?.brightness?.number ?: 0,
+                    masks?.tints?.number ?: 0,
                 ).takeIf { it != 0L }
                 ?.let(::Development)
     }
@@ -320,6 +321,7 @@ internal object Native {
         masks: String?,
         places: Long,
         brightness: Long,
+        tints: Long,
     ): Long
 
     @JvmStatic
@@ -667,6 +669,45 @@ internal object Native {
     external fun closeBrightness(brightness: Long)
 
     @JvmStatic
+    external fun tints(
+        width: Int,
+        height: Int,
+        isDisplayP3: Boolean,
+    ): Long
+
+    @JvmStatic
+    external fun surveyTints(
+        tints: Long,
+        pixels: ByteArray,
+        row: Int,
+        rows: Int,
+        width: Int,
+        height: Int,
+    )
+
+    @JvmStatic
+    external fun tintWidth(tints: Long): Int
+
+    @JvmStatic
+    external fun tintMap(tints: Long): ByteArray
+
+    @JvmStatic
+    external fun closeTints(tints: Long)
+
+    @JvmStatic
+    external fun tintRows(
+        red: Double,
+        yellow: Double,
+        tolerance: Double,
+    ): FloatArray
+
+    @JvmStatic
+    external fun swatch(
+        red: Double,
+        yellow: Double,
+    ): Int
+
+    @JvmStatic
     external fun newMask(
         isCircle: Boolean,
         geometry: String,
@@ -749,6 +790,7 @@ internal object Native {
         mask: String,
         stroke: String?,
         brightness: Long,
+        tints: Long,
     ): ByteArray
 
     @JvmStatic
@@ -773,6 +815,14 @@ internal object Native {
 
     @JvmStatic
     external fun white(
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        isDisplayP3: Boolean,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun tint(
         pixels: ByteArray,
         width: Int,
         height: Int,

@@ -27,6 +27,7 @@ import elea.engine.Setting
 import elea.engine.Space
 import elea.engine.Texture
 import elea.engine.get
+import elea.engine.rows
 import java.nio.ByteBuffer
 
 /** Has the graphics chip do it, by tables from the same code as on the server. */
@@ -47,6 +48,13 @@ internal class ShaderDeveloper(
     private val detail = lazy { photo.detailMap().use(::DetailBitmaps) }
     private val ground = MaskGround(photo)
     private val brightness by lazy { ground.brightness.texture().toBitmap() }
+    private val tints by lazy {
+        try {
+            ground.tints?.texture()?.toBitmap()
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
     private val covering = Any()
 
     /** Where the last masks were, and what the shader reads that from. */
@@ -56,6 +64,8 @@ internal class ShaderDeveloper(
         detail.value
     }
 
+    override fun prepareTints(): Boolean = tints != null
+
     override fun develop(
         recipe: Recipe,
         table: LookTable?,
@@ -63,7 +73,7 @@ internal class ShaderDeveloper(
     ): Shown? {
         val (colour, masks) = recipe
         val fineness = if (isExact) Fineness.FINE else Fineness.LIVE
-        val drawn = if (masks.isEmpty()) null else PhotoMasks(masks, ground.places, brightness = null)
+        val drawn = if (masks.isEmpty()) null else PhotoMasks(masks, ground.places, brightness = null, tints = null)
         val development =
             Development.of(colour.adjustments, photo.space, light = null, detail = null, table, fineness, drawn)
                 ?: return null
@@ -73,14 +83,22 @@ internal class ShaderDeveloper(
             if (recipe.evensLight) map else null,
             if (recipe.changesDetail) detail.value else null,
             colour,
-            if (masks.isEmpty()) null else Masks(masks, coverageOf(masks), if (recipe.hasRanges) brightness else null),
+            if (masks.isEmpty()) null else drawn(recipe),
         )
     }
+
+    private fun drawn(recipe: Recipe) =
+        Masks(
+            recipe.masks,
+            coverageOf(recipe.masks),
+            if (recipe.hasRanges) brightness else null,
+            if (recipe.hasTints) tints else null,
+        )
 
     private fun coverageOf(masks: List<Mask>): Bitmap =
         synchronized(covering) {
             // Whatever else is changed about them is no part of where they are.
-            val shapes = masks.map { it.copy(brightness = null, adjustments = emptyMap()) }
+            val shapes = masks.map { it.copy(brightness = null, color = null, adjustments = emptyMap()) }
             covered?.takeIf { it.first == shapes }?.second
                 ?: shapes.map(ground.places::coverage).toBitmap().also { covered = shapes to it }
         }
@@ -94,6 +112,7 @@ internal class ShaderDeveloper(
         masks: List<Mask>,
         val coverage: Bitmap,
         val brightness: Bitmap?,
+        val tints: Bitmap?,
     ) {
         val planes = (masks.size + CHANNELS - 1) / CHANNELS
         val low = FloatArray(MOST_PLANES * CHANNELS)
@@ -102,6 +121,9 @@ internal class ShaderDeveloper(
         /** What each adds to the amounts of the photo, those of a plane in the columns of a matrix. */
         val more = FloatArray(MOST_PLANES * COLUMNS * COLUMNS)
 
+        /** For the masks of a plane the first number of the rows of each, then the second and so on. */
+        val tinted = FloatArray(MOST_PLANES * CHANNELS * NOWHERE.size)
+
         init {
             for ((index, mask) in masks.withIndex()) {
                 val range = mask.brightness ?: BrightnessRange.ALL
@@ -109,6 +131,9 @@ internal class ShaderDeveloper(
                 high[index] = (range.high / 100).toFloat()
                 val column = (index / CHANNELS * COLUMNS + index % CHANNELS) * COLUMNS
                 amountsOf(mask::get).copyInto(more, column)
+                val rows = mask.color?.let { if (tints == null) NOWHERE else it.rows } ?: continue
+                val first = index / CHANNELS * CHANNELS * rows.size + index % CHANNELS
+                rows.forEachIndexed { place, number -> tinted[first + place * CHANNELS] = number }
             }
         }
     }
@@ -146,11 +171,14 @@ internal class ShaderDeveloper(
             shader.setFloatUniform("evenLight", evenLight)
             shader.setMap("brightness", masks?.brightness ?: table)
             shader.setMap("coverage", masks?.coverage ?: table)
+            shader.setMap("tints", masks?.tints ?: table)
+            shader.setIntUniform("hasTints", if (masks?.tints == null) 0 else 1)
             shader.setIntUniform("planes", masks?.planes ?: 0)
             masks?.run {
                 shader.setFloatUniform("low", low)
                 shader.setFloatUniform("high", high)
                 shader.setFloatUniform("more", more)
+                shader.setFloatUniform("tinted", tinted)
             }
             for (piece in negative.piecesOn(canvas, photo, matrix, size, scale, near ?: negative.closeUp?.piece)) {
                 val (pixels, lie) = piece.bitmap to piece.lie
@@ -173,6 +201,9 @@ private const val HAZE = 4
 /** Masks the shader reads from the colours of one place, and the most planes of so many it takes. */
 private const val CHANNELS = 3
 private const val MOST_PLANES = 3
+
+/** The rows of a range that has no colour in it. */
+private val NOWHERE = floatArrayOf(0f, 0f, 2f, 0f, 0f, 0f)
 
 /** Of a matrix of the shader. */
 private const val COLUMNS = 4

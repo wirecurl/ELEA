@@ -14,6 +14,7 @@ import elea.engine.LookTable
 import elea.engine.Setting
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -64,10 +65,13 @@ class DarkroomTest {
         val made = mutableListOf<Drawn>()
         var prepared = 0
         var isClosed = false
+        var hasRoom = true
 
         override fun prepareDetail() {
             prepared += 1
         }
+
+        override fun prepareTints(): Boolean = hasRoom
 
         override fun develop(
             recipe: Recipe,
@@ -191,6 +195,19 @@ class DarkroomTest {
             advanceTimeBy(200)
             assertEquals(Drawn(1.0, isExact = true), room.shown)
             assertEquals(2, developer.made.count { it.isExact })
+        }
+
+    @Test
+    fun `it tells whether there is memory for the colours of masks`() =
+        runTest {
+            for (hasRoom in listOf(true, false)) {
+                developer.hasRoom = hasRoom
+                val room = darkroom()
+                val answer = async { room.canTint() }
+                advanceTimeBy(200)
+                assertEquals(hasRoom, answer.await())
+                assertSame("the photo is there either way", plain, room.shown)
+            }
         }
 
     @Test

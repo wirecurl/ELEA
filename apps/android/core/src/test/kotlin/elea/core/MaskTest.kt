@@ -21,7 +21,7 @@ class MaskTest {
                 """{"gradient":{"from":[0.5,0.1],"to":[0.5,0.4]},"inverted":true,"adjustments":{"exposure":-1.0}}""",
                 """{"circle":{"centre":[0.5,0.3],"radii":[0.2,0.1],"angle":30.0,"feather":50.0}}""",
                 """{"strokes":[{"radius":0.1,"softness":50.0,"erases":true,"points":[[0.1,0.2],[0.3,0.4]]}],""" +
-                    """"brightness":{"low":20.0,"high":100.0}}""",
+                    """"brightness":{"low":20.0,"high":100.0},"color":{"red":0.1,"yellow":-0.05,"tolerance":30.0}}""",
             )
         val read = checkNotNull(known(*masks.toTypedArray()))
         assertEquals(MaskKind.entries, read.map { it.kind })
@@ -43,6 +43,7 @@ class MaskTest {
         assertNull("a field", known("""$gradient,"subject":true}"""))
         assertNull("an amount", known("""$gradient,"adjustments":{"grain":10.0}}"""))
         assertNull("in a part of one", known("""{"circle":{"centre":[0,0],"radii":[1,1],"feather":1,"corners":2}}"""))
+        assertNull("of a colour", known("""$gradient,"color":{"red":0,"yellow":0,"tolerance":1,"hue":1}}"""))
         assertNull("no place in a photo", known("""{"gradient":{"from":[0.5,0.1,0.2],"to":[0.5,0.4]}}"""))
         assertNull("something else", known("\"sky\""))
         assertNull(Mask.allKnown(Json.parseToJsonElement("{}")))

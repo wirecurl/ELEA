@@ -7,9 +7,10 @@ import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.engine.Balance
+import elea.engine.Chosen
+import elea.engine.Picked
 import elea.engine.Setting
 import elea.engine.Unpicked
-import elea.engine.White
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -23,12 +24,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class WhitePickerTest {
+class PhotoPickerTest {
     private val state =
         EditorState(Step(PhotoDraft(PhotoSize(4000, 3000)))).also { it.stage = Rect(0f, 0f, 400f, 300f) }
-    private val picker = WhitePicker(state)
+    private val picker = PhotoPicker(state::balance)
     private val reach = MaskReach(handle = 28f, line = 20f, gap = 32f)
-    private val found = Balance(-32.0, 4.0)
+    private val found = Chosen(Balance(-32.0, 4.0))
 
     private fun tap(at: Offset) = picker.tap(at, StageMap(state.draft, state.placement), reach)
 
@@ -37,7 +38,7 @@ class WhitePickerTest {
         runCurrent()
     }
 
-    private fun TestScope.follow(find: suspend (Place) -> White?) {
+    private fun TestScope.follow(find: suspend (Place) -> Picked<Balance>?) {
         backgroundScope.launch { picker.follow(find) }
         settle()
     }
@@ -96,7 +97,7 @@ class WhitePickerTest {
     @Test
     fun `what is found once it is off changes nothing`() =
         runTest {
-            val answer = CompletableDeferred<White>()
+            val answer = CompletableDeferred<Picked<Balance>>()
             follow { answer.await() }
             picker.turn(true)
             tap(Offset(100f, 200f))
