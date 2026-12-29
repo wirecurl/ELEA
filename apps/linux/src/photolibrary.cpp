@@ -270,6 +270,12 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::NotInAlbum;
     case ErrorKind::DownloadsForbidden:
         return PhotoLibrary::Problem::DownloadsForbidden;
+    case ErrorKind::DiskFull:
+        return PhotoLibrary::Problem::DiskFull;
+    case ErrorKind::FolderForbidden:
+        return PhotoLibrary::Problem::FolderForbidden;
+    case ErrorKind::FolderGone:
+        return PhotoLibrary::Problem::FolderGone;
     case ErrorKind::Other:
         break;
     }
@@ -1718,6 +1724,12 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("This photo is not in the album any more.");
     case Problem::DownloadsForbidden:
         return tr("This album doesn’t allow downloads of what others added.");
+    case Problem::DiskFull:
+        return tr("There is no space left for it in this folder.");
+    case Problem::FolderForbidden:
+        return tr("You may not save files in this folder.");
+    case Problem::FolderGone:
+        return tr("This folder is not there any more.");
     case Problem::Other:
         break;
     }

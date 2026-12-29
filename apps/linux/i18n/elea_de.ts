@@ -4768,6 +4768,18 @@
         <translation>Dieses Album erlaubt keine Downloads von dem, was andere hinzugefügt haben.</translation>
     </message>
     <message>
+        <source>There is no space left for it in this folder.</source>
+        <translation>In diesem Ordner ist kein Platz mehr dafür.</translation>
+    </message>
+    <message>
+        <source>You may not save files in this folder.</source>
+        <translation>In diesem Ordner darfst du keine Dateien speichern.</translation>
+    </message>
+    <message>
+        <source>This folder is not there any more.</source>
+        <translation>Diesen Ordner gibt es nicht mehr.</translation>
+    </message>
+    <message>
         <source>Something went wrong.</source>
         <translation>Etwas ist schiefgelaufen.</translation>
     </message>

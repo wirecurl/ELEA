@@ -1653,6 +1653,9 @@ mod ffi {
         CriteriaGone,
         NotInAlbum,
         DownloadsForbidden,
+        DiskFull,
+        FolderForbidden,
+        FolderGone,
         Other,
     }
 
@@ -5297,6 +5300,9 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::CriteriaGone => ffi::ErrorKind::CriteriaGone,
         elea_library::ErrorKind::NotInAlbum => ffi::ErrorKind::NotInAlbum,
         elea_library::ErrorKind::DownloadsForbidden => ffi::ErrorKind::DownloadsForbidden,
+        elea_library::ErrorKind::DiskFull => ffi::ErrorKind::DiskFull,
+        elea_library::ErrorKind::FolderForbidden => ffi::ErrorKind::FolderForbidden,
+        elea_library::ErrorKind::FolderGone => ffi::ErrorKind::FolderGone,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }

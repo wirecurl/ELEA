@@ -217,6 +217,9 @@ public:
         CriteriaGone,
         NotInAlbum,
         DownloadsForbidden,
+        DiskFull,
+        FolderForbidden,
+        FolderGone,
         Other
     };
     Q_ENUM(Problem)

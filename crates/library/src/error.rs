@@ -9,6 +9,9 @@ pub enum Error {
     Store(#[from] rusqlite::Error),
     #[error("a file could not be read or written: {0}")]
     Io(#[from] std::io::Error),
+    /// In the folder the user chose for it.
+    #[error("the file could not be saved: {0}")]
+    Unsaved(#[source] std::io::Error),
     #[error("the image could not be decoded: {0}")]
     Decode(String),
     #[error("no account is signed in")]
@@ -194,6 +197,12 @@ pub enum ErrorKind {
     TimedOut,
     /// The server's smart search is turned off, still getting its model ready, or cannot run it.
     SearchUnavailable,
+    /// No space is left where a file was to be saved.
+    DiskFull,
+    /// The user may not save files in the folder they chose.
+    FolderForbidden,
+    /// The folder a file was to be saved in is not there, or not any more.
+    FolderGone,
     Other,
 }
 
@@ -271,6 +280,7 @@ impl Error {
                 _ if error.is_transient() => ErrorKind::Offline,
                 _ => ErrorKind::Other,
             },
+            Self::Unsaved(error) => unsaved(error.kind()),
             Self::Keyring(_) => ErrorKind::Keyring,
             Self::NotInAlbum => ErrorKind::NotInAlbum,
             Self::Unmovable => ErrorKind::Unmovable,
@@ -294,6 +304,18 @@ impl Error {
             Self::SignInTimedOut => ErrorKind::TimedOut,
             _ => ErrorKind::Other,
         }
+    }
+}
+
+/// Why a file could not be saved where the user wants it.
+fn unsaved(reason: std::io::ErrorKind) -> ErrorKind {
+    use std::io::ErrorKind as Io;
+
+    match reason {
+        Io::StorageFull | Io::QuotaExceeded => ErrorKind::DiskFull,
+        Io::PermissionDenied | Io::ReadOnlyFilesystem => ErrorKind::FolderForbidden,
+        Io::NotFound | Io::NotADirectory => ErrorKind::FolderGone,
+        _ => ErrorKind::Other,
     }
 }
 

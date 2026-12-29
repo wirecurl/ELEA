@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use reqwest::header::HeaderValue;
 use tokio::sync::Notify;
+use uuid::Uuid;
 
 use crate::backend::Download;
 use crate::error::{Error, Result};
@@ -77,11 +78,11 @@ fn numbered(name: &str, n: u32) -> String {
 }
 
 /// Creates a new file for `name` in `directory`, numbering the name while one exists.
-fn create_unique(directory: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+fn create_unique(directory: &Path, name: &str) -> io::Result<PathBuf> {
     for n in 1..10_000 {
         let path = directory.join(numbered(name, n));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => return Ok((path, file)),
+            Ok(_) => return Ok(path),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
@@ -102,41 +103,65 @@ pub(crate) async fn save(
     name: &str,
     download: impl Future<Output = Result<Download>>,
 ) -> Result<PathBuf> {
-    let (path, file) = create_unique(directory, name)?;
-    let begun = Begun(Some(path));
-    write(download.await?, file).await?;
-    begun.finish()
+    save_following(directory, name, download, |_| ()).await
 }
 
-/// A file that is deleted unless it is finished, also when whoever writes it is dropped.
-struct Begun(Option<PathBuf>);
+/// The same, and tells `arrived` how many bytes each part has.
+pub(crate) async fn save_following(
+    directory: &Path,
+    name: &str,
+    download: impl Future<Output = Result<Download>>,
+    arrived: impl Fn(u64),
+) -> Result<PathBuf> {
+    let mut begun = Begun::create(directory).map_err(Error::Unsaved)?;
+    let mut download = download.await?;
+    while let Some(chunk) = download.chunk().await? {
+        begun.file.write_all(&chunk).map_err(Error::Unsaved)?;
+        arrived(chunk.len() as u64);
+    }
+    begun.finish(directory, name).map_err(Error::Unsaved)
+}
+
+/// A file under a name of its own that nobody takes for the whole one. It is deleted unless it is finished, also when
+/// whoever writes it is dropped.
+struct Begun {
+    path: PathBuf,
+    file: File,
+}
 
 impl Begun {
-    fn finish(mut self) -> Result<PathBuf> {
-        self.0.take().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound).into())
+    fn create(directory: &Path) -> io::Result<Self> {
+        let path = directory.join(format!(".{}.part", Uuid::now_v7()));
+        let file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+        Ok(Self { path, file })
+    }
+
+    /// Gives it its name. An empty file keeps that free, which is the only one to be replaced: not every file system
+    /// can rename without replacing.
+    fn finish(self, directory: &Path, name: &str) -> io::Result<PathBuf> {
+        self.file.sync_all()?;
+        let path = create_unique(directory, name)?;
+        if let Err(error) = std::fs::rename(&self.path, &path) {
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(path)
     }
 }
 
 impl Drop for Begun {
     fn drop(&mut self) {
-        if let Some(path) = &self.0 {
-            let _ = std::fs::remove_file(path);
-        }
+        // Under its own name it is gone once it is finished.
+        let _ = std::fs::remove_file(&self.path);
     }
-}
-
-/// Writes the download into the file.
-async fn write(mut download: Download, mut file: File) -> Result<()> {
-    while let Some(chunk) = download.chunk().await? {
-        file.write_all(&chunk)?;
-    }
-    file.sync_all()?;
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
+    use crate::ErrorKind;
 
     #[test]
     fn keeps_only_the_last_part_of_the_original_name() {
@@ -169,10 +194,44 @@ mod tests {
     fn never_replaces_a_file() {
         let directory = tempfile::tempdir().expect("temp dir");
         std::fs::write(directory.path().join("a.jpg"), b"mine").expect("existing");
-        let (first, _) = create_unique(directory.path(), "a.jpg").expect("first");
-        let (second, _) = create_unique(directory.path(), "a.jpg").expect("second");
-        assert_eq!(first, directory.path().join("a (2).jpg"));
-        assert_eq!(second, directory.path().join("a (3).jpg"));
-        assert_eq!(std::fs::read(directory.path().join("a.jpg")).expect("read"), b"mine");
+        let mut saved = Vec::new();
+        for bytes in [b"first", b"other"] {
+            let mut begun = Begun::create(directory.path()).expect("a file");
+            begun.file.write_all(bytes).expect("written");
+            saved.push(begun.finish(directory.path(), "a.jpg").expect("saved"));
+        }
+        assert_eq!(saved, [directory.path().join("a (2).jpg"), directory.path().join("a (3).jpg")]);
+        let read = |name: &str| std::fs::read(directory.path().join(name)).expect("read");
+        assert_eq!((read("a.jpg"), read("a (2).jpg")), (b"mine".to_vec(), b"first".to_vec()));
+        assert_eq!(std::fs::read_dir(directory.path()).expect("the folder").count(), 3, "nothing else is left");
+    }
+
+    #[test]
+    fn a_file_that_does_not_fit_leaves_nothing() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let mut begun = Begun::create(directory.path()).expect("a file");
+        begun.file = OpenOptions::new().write(true).open("/dev/full").expect("a disk that is full");
+        let refused = begun.file.write_all(b"photo").map_err(Error::Unsaved).expect_err("no space");
+        drop(begun);
+        assert_eq!(refused.kind(), ErrorKind::DiskFull);
+        assert_eq!(std::fs::read_dir(directory.path()).expect("the folder").count(), 0);
+    }
+
+    #[tokio::test]
+    async fn says_what_is_wrong_with_the_folder() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let closed = directory.path().join("closed");
+        std::fs::create_dir(&closed).expect("a folder");
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o500)).expect("closed");
+        let file = directory.path().join("file");
+        std::fs::write(&file, b"no folder").expect("a file");
+        for (folder, kind) in [
+            (closed, ErrorKind::FolderForbidden),
+            (directory.path().join("gone"), ErrorKind::FolderGone),
+            (file, ErrorKind::FolderGone),
+        ] {
+            let refused = save(&folder, "a.jpg", std::future::pending()).await.expect_err("no file there");
+            assert_eq!(refused.kind(), kind, "{}", folder.display());
+        }
     }
 }
