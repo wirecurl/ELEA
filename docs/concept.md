@@ -708,6 +708,11 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **It says so where a place is no use:** too bright, too dark, or a colour that white balance cannot make grey. Skin
   cannot be told from grey in a warm light and is taken for that, which one undo takes back. `pick-cases.json` holds
   examples, so a tap finds the same numbers in every client.
+- **A colour can be changed on the photo itself.** Behind an icon in the colour ranges, a drag up or down changes the hue,
+  the saturation or the luminance of the ranges that lie where it began: that with the largest part in the colour there,
+  and its neighbour in proportion once that has more than 15 % of it. The colour counts as it comes to the ranges, after
+  white balance, light and curves, so what they do themselves never leads to others. A tap only shows the sliders of the
+  range, and those reach everything the drag does.
 - **Even light** brightens dark areas and darkens bright ones, which goes by the place of a pixel and comes before the
   table. A map of at most 256 cells a side tells how bright the area around each place is, sharp at edges, so no light
   bleeds around a person. A dark area without any differences in it, such as an outline against the sky or a night,
