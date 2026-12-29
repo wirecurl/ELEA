@@ -4,18 +4,37 @@ use std::path::Path;
 
 use elea_protocol::{Camera, Coordinates};
 use jiff::civil::DateTime;
+use serde_json::{Map, Value};
 
 use crate::Media;
 use crate::error::Error;
 use crate::files::regular_file;
+use crate::metadata::Tags;
 
-/// When, where and with what a picture was taken.
+/// What a file says of whose picture it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Credit {
+    pub artist: Option<String>,
+    pub copyright: Option<String>,
+}
+
+impl Credit {
+    /// What the EXIF of a file says, from exiftool's JSON object for it.
+    #[must_use]
+    pub fn of(raw: &Map<String, Value>) -> Self {
+        let tags = Tags::new(raw);
+        Self { artist: tags.string(&["IFD0:Artist"]), copyright: tags.string(&["IFD0:Copyright"]) }
+    }
+}
+
+/// When, where, with what and by whom a picture was taken.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Facts<'a> {
     /// The wall-clock time where it was taken, and the UTC offset in seconds when known.
     pub taken: Option<(DateTime, Option<i32>)>,
     pub position: Option<Coordinates>,
     pub camera: Option<&'a Camera>,
+    pub credit: Option<&'a Credit>,
 }
 
 impl Media {
@@ -30,8 +49,8 @@ impl Media {
 }
 
 /// The assignments for exiftool, with numeric values.
-fn tags(Facts { taken, position, camera }: &Facts<'_>) -> Vec<String> {
-    let mut tags = Vec::new();
+fn tags(Facts { taken, position, camera, credit }: &Facts<'_>) -> Vec<String> {
+    let (mut tags, mut texts) = (Vec::new(), Vec::new());
     // EXIF has four digits for the year.
     if let Some((local, offset)) = taken.filter(|(local, _)| (1..=9999).contains(&local.year())) {
         tags.push(format!("-ExifIFD:DateTimeOriginal={}", local.strftime("%Y:%m:%d %H:%M:%S")));
@@ -56,12 +75,16 @@ fn tags(Facts { taken, position, camera }: &Facts<'_>) -> Vec<String> {
         }
     }
     if let Some(Camera { make, model, lens }) = camera {
-        for (tag, value) in [("IFD0:Make", make), ("IFD0:Model", model), ("ExifIFD:LensModel", lens)] {
-            // Each argument is a line, and the names come from files of strangers.
-            let value = value.as_deref().unwrap_or_default().replace(char::is_control, " ");
-            if !value.trim().is_empty() {
-                tags.push(format!("-{tag}={}", value.trim()));
-            }
+        texts.extend([("IFD0:Make", make), ("IFD0:Model", model), ("ExifIFD:LensModel", lens)]);
+    }
+    if let Some(Credit { artist, copyright }) = credit {
+        texts.extend([("IFD0:Artist", artist), ("IFD0:Copyright", copyright)]);
+    }
+    for (tag, value) in texts {
+        // Each argument is a line, and the values come from files of strangers.
+        let value = value.as_deref().unwrap_or_default().replace(char::is_control, " ");
+        if !value.trim().is_empty() {
+            tags.push(format!("-{tag}={}", value.trim()));
         }
     }
     tags

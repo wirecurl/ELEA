@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use elea_media::{
-    Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, Probe, Reach, Renditions, Share, Tools,
-    VideoCodec, Workplaces, parse,
+    Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, PhotoCopy, PhotoSource, Probe, Reach,
+    Renditions, Share, TextLine, Tools, VideoCodec, VideoFacts, Workplaces, parse,
 };
 use elea_protocol::{Camera, PhotoEdit};
 use serde_json::json;
@@ -321,6 +321,16 @@ async fn every_use_of_a_tool_is_confined_to_its_file() {
         let edited = EditedFiles { full, renditions };
         saw_nothing(&media.render_edit(&house.photo, &read, &edit, None, edited).await);
         saw_nothing(&media.write_facts(&house.photo, &facts).await);
+        let (text, copy) = (TextLine::new("Anna").expect("a line"), out.join("copy"));
+        let original = PhotoSource::Original { path: &house.photo, metadata: &read };
+        let small = PhotoCopy { edge: Some(2048), facts, ..PhotoCopy::default() };
+        saw_nothing(&media.copy_photo(original, small, &copy).await);
+        for text in [None, Some(&text)] {
+            let made = PhotoCopy { text, facts, ..PhotoCopy::default() };
+            saw_nothing(&media.copy_photo(PhotoSource::Made(&house.photo), made, &copy).await);
+        }
+        saw_nothing(&media.copy_video(&house.photo, &probe, None, VideoFacts::default(), &copy).await);
+        saw_nothing(&media.copy_light_video(&house.photo, VideoFacts::default(), &copy).await);
     }
     saw_nothing(&media.render_image(&house.photo, &raw, renditions).await);
     // The process that stays sees one file at a time, a copy.

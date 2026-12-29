@@ -46,7 +46,7 @@ RUN set -eu; \
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
-# The names on the map are drawn with the font of the desktop app.
+# The names on the map and the text on copies are drawn with the font of the desktop app.
 COPY apps/linux/fonts apps/linux/fonts
 RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=elea-target-$TARGETARCH,target=/src/target,sharing=locked \

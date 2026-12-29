@@ -32,6 +32,7 @@ fn facts(asset: &Asset) -> Facts<'_> {
         taken: asset.capture.as_ref().map(|capture| (capture.local, capture.offset)),
         position: asset.location,
         camera: asset.camera.as_ref(),
+        credit: None,
     }
 }
 
@@ -117,7 +118,7 @@ pub(super) fn recipe(asset: &Asset) -> io::Result<Option<String>> {
         }
         None => return Ok(None),
     };
-    let Facts { taken, position, camera } = facts(asset);
+    let Facts { taken, position, camera, credit: _ } = facts(asset);
     let taken = taken.map(|(local, offset)| (local.to_string(), offset));
     let text = serde_json::to_vec(&(drawn.sha256.to_string(), taken, position, camera))?;
     Ok(Some(Sha256::of(&text).to_string()))

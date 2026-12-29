@@ -1256,6 +1256,9 @@ pub struct Download {
     pub id: Uuid,
 }
 
+/// The most characters of the line of text on a copy.
+pub const COPY_TEXT_LENGTH: usize = 80;
+
 /// Whether an asset is a photo or a video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]

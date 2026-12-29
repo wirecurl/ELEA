@@ -19,7 +19,7 @@ use crate::raster::{Depth, Kind, Profile, Raster};
 use crate::render::{PREVIEW, Renditions, VIPS_TIMEOUT, strings};
 
 /// The full-size JPEG is what an edited photo is downloaded as: colour in full resolution and no loss one can see.
-const FULL_QUALITY: u8 = 92;
+pub(crate) const FULL_QUALITY: u8 = 92;
 
 /// Where the pictures of an edited photo go, under the rules of [`Renditions`].
 #[derive(Debug, Clone, Copy)]
@@ -183,22 +183,27 @@ fn cut(edit: &PhotoEdit, crop: PixelArea, width: u32, height: u32, margin: u32) 
 }
 
 /// Runs of vips, each on the picture the one before left.
-struct Steps<'a> {
+pub(crate) struct Steps<'a> {
     media: &'a Media,
     dir: &'a Path,
-    picture: PathBuf,
+    pub picture: PathBuf,
     count: u8,
 }
 
 impl<'a> Steps<'a> {
     /// No step yet on the picture of `source`.
-    async fn of(media: &'a Media, source: &Path, metadata: &Metadata, dir: &'a Path) -> Result<Self, Error> {
+    pub async fn of(media: &'a Media, source: &Path, metadata: &Metadata, dir: &'a Path) -> Result<Self, Error> {
         let source = regular_file(source).await?;
         let picture = if metadata.parsed.camera_raw { media.raw_input(&source, metadata, dir).await? } else { source };
-        Ok(Self { media, dir, picture, count: 0 })
+        Ok(Self::on(media, picture, dir))
     }
 
-    async fn run(&mut self, operation: &str, args: &[&str]) -> Result<(), Error> {
+    /// No step yet on a picture that vips reads as it is.
+    pub fn on(media: &'a Media, picture: PathBuf, dir: &'a Path) -> Self {
+        Self { media, dir, picture, count: 0 }
+    }
+
+    pub async fn run(&mut self, operation: &str, args: &[&str]) -> Result<(), Error> {
         let output = self.next();
         self.apply(operation, &strings(args), output.clone().into()).await?;
         self.take(output).await
@@ -269,7 +274,7 @@ impl<'a> Steps<'a> {
 
     /// Makes the picture one of three channels in a space that light and colour are defined in. A photo in another one
     /// goes to Display P3, which holds nearly all that cameras write.
-    async fn bring_into_known_space(&mut self) -> Result<Space, Error> {
+    pub async fn bring_into_known_space(&mut self) -> Result<Space, Error> {
         let mut raster = raster_of(&self.picture).await?;
         if raster.has_transparency() {
             self.run("flatten", &["--background=255"]).await?;
@@ -373,7 +378,7 @@ impl<'a> Steps<'a> {
         .await
     }
 
-    async fn save(&self, operation: &str, args: &[String], output: &Path, quality: u8) -> Result<(), Error> {
+    pub async fn save(&self, operation: &str, args: &[String], output: &Path, quality: u8) -> Result<(), Error> {
         let mut target = output.as_os_str().to_owned();
         // Without `optimize_coding`, for which libjpeg holds the whole picture in memory.
         target.push(format!("[Q={quality},keep=icc,background=255]"));
@@ -399,11 +404,13 @@ impl<'a> Steps<'a> {
     }
 }
 
-async fn raster_of(picture: &Path) -> Result<Raster, Error> {
+pub(crate) async fn raster_of(picture: &Path) -> Result<Raster, Error> {
     let picture = picture.to_owned();
     blocking(move || Raster::read(&picture)).await
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
     tokio::task::spawn_blocking(work).await.map_err(io::Error::other)?
 }

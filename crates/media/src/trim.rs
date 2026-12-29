@@ -119,7 +119,8 @@ impl Media {
         } else {
             filters.extend(strings(&["-bsf:a", &part.sound_filter()]));
         }
-        self.copy(&source, part.key + 1, filters, recorded, probe.copy_format(), &output).await?;
+        let told = recorded.map(Recorded::options).unwrap_or_default();
+        self.copy(&source, part.key + 1, filters, told, probe.copy_format(), &output).await?;
         let picture = self.packets(&output, Stream::Picture, true).await?;
         let sound = self.packets(&output, Stream::Sound, true).await?;
         if !part.is_all_in(&picture, &sound) {
@@ -135,16 +136,18 @@ impl Media {
         let source = regular_file(source).await?;
         let work = self.work_dir()?;
         let output = work.path().join("copy");
-        self.copy(&source, 0, Vec::new(), recorded, CopyFormat::Mp4, &output).await?;
+        let told = recorded.map(Recorded::options).unwrap_or_default();
+        self.copy(&source, 0, Vec::new(), told, CopyFormat::Mp4, &output).await?;
         persist(&output, destination, private()).await
     }
 
-    async fn copy(
+    /// Copies the picture and the sound from `from` on, through `filters`, with nothing but `told` about them.
+    pub(crate) async fn copy(
         &self,
         source: &Path,
         from: i64,
         filters: Vec<OsString>,
-        recorded: Option<Recorded>,
+        told: Vec<OsString>,
         format: CopyFormat,
         output: &Path,
     ) -> Result<(), Error> {
@@ -153,7 +156,7 @@ impl Media {
         args.extend(strings(&["-map", "0:V:0", "-map", "0:a:0?", "-c", "copy"]));
         args.extend(strings(&["-map_metadata", "-1", "-map_chapters", "-1"]));
         args.extend(filters);
-        args.extend(recorded.into_iter().flat_map(Recorded::options));
+        args.extend(told);
         // Unofficial is only how ffmpeg calls what tells players of Dolby Vision.
         args.extend(strings(&["-strict", "unofficial", "-movflags", "+faststart+use_metadata_tags", "-y", "-f"]));
         args.push(format.extension().into());
@@ -181,7 +184,7 @@ impl Media {
 
     /// The packets of the picture or the sound in the order they are stored, by the time the file plays them, or with
     /// those that an edit list hides.
-    async fn packets(&self, source: &Path, stream: Stream, with_hidden: bool) -> Result<Listing, Error> {
+    pub(crate) async fn packets(&self, source: &Path, stream: Stream, with_hidden: bool) -> Result<Listing, Error> {
         let mut args = strings(&["-v", "error", "-select_streams", stream.specifier()]);
         args.extend(strings(&[
             "-show_entries",
@@ -208,7 +211,7 @@ impl Media {
 }
 
 impl Recorded {
-    fn options(self) -> Vec<OsString> {
+    pub(crate) fn options(self) -> Vec<OsString> {
         let Self { local, offset } = self;
         let local = local.round(jiff::Unit::Second).unwrap_or(local);
         // The field of the format is in UTC, and cameras that know no offset write their own time there. The other tells
@@ -227,7 +230,7 @@ impl Recorded {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Stream {
+pub(crate) enum Stream {
     Picture,
     Sound,
 }
@@ -243,7 +246,7 @@ impl Stream {
 
 /// A packet of a stream. Times are in microseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Packet {
+pub(crate) struct Packet {
     /// When it plays, and when it is decoded.
     shown: i64,
     decoded: i64,
@@ -255,10 +258,10 @@ struct Packet {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Listing {
+pub(crate) struct Listing {
     /// The time the file begins with, from which players and ffmpeg count.
     start: i64,
-    packets: Vec<Packet>,
+    pub packets: Vec<Packet>,
 }
 
 impl Listing {
