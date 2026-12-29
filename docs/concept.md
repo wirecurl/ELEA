@@ -831,7 +831,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 
 - **A mask gives a part of a photo light and colour of its own:** exposure, contrast, highlights, shadows, whites,
   blacks, temperature, tint, saturation, texture, clarity and dehazing, on top of those of the photo. It is a gradient, a
-  circle or strokes of a brush, may be inverted, and a brightness range can narrow it. A photo has at most eight.
+  circle or strokes of a brush, may be inverted, and a brightness range and a colour can narrow it. Inverting turns only
+  the shape, never what narrows it. A photo has at most eight.
 - **It lies in the photo as its file is displayed,** in parts of the longer side, so it stays on what it was made for
   whatever is cropped, turned or straightened later.
 - **Its sliders are those of the photo.** A mask over all of a photo does the same as moving the sliders of the photo as
@@ -842,6 +843,14 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   the brightest thing right around a pixel is: judged by itself, each twig in front of the sky would be left out. A
   guided filter carries that to the edges of the photo itself in every size, so nothing shines around a roof, also at
   200 megapixels. `mask-cases.json` in `crates/color` holds examples of all of this.
+- **A colour tapped in the photo** narrows a mask, too, with a tolerance. It goes by the file and to the edges as the
+  brightness range does. What counts is how red and how yellow a surface is for how light it is, in Oklab, so that
+  its shaded side belongs to it as well; along its own colour, from pale to vivid, others may differ twice as much as
+  across. On photos of people a tap with the tolerance it begins with, 40, takes about 95 % of light skin and 87 % of dark
+  skin, less where a cool light shines on it. A lower one leaves out more of dark skin than of light. In return it takes
+  part of a white wall behind pale skin, for which there is the slider. What is almost black has no colour that could be
+  told, and nothing tells two things of the same colour apart. What this needs is worked out only for a photo with such a
+  mask, and takes some 10 MB however large the photo is.
 - **Copying light and colour**, a look, a correction and a preset leave the masks of a photo alone, and what is copied
   has none. Only setting everything back takes them away. As with the perspective the server refuses an edit that does
   not mention the masks a photo has.
@@ -849,7 +858,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   each step only the masks and strokes that changed.
 - **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
-  photo in red, which also shows while the shape or the brightness range changes and goes as soon as a slider changes
+  photo in red, which also shows while the shape or what narrows it changes and goes as soon as a slider changes
   light or colour, as nobody could judge that under it.
 - **The brush** in the web app begins a mask with its first stroke, or paints and erases on a gradient or circle. It has
   a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
@@ -1619,7 +1628,7 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
 - **[Masks](#masks)** lie on the photo with handles for one finger, which takes the closest one within 28 dp or the line
   of a shape within 20 dp; anywhere else it swipes the chosen setting of the mask. While the brush is on, one finger
   paints instead. Two still move and zoom, and a second one within 300 ms takes back the shape or the stroke. The area
-  shows in red while a shape, a stroke or the brightness range changes, and on demand. A screen reader finds each handle
+  shows in red while a shape, a stroke or what narrows it changes, and on demand. A screen reader finds each handle
   and moves it with actions.
 - **[Retouching](#retouching)** takes all that one finger does on the photo. It takes hold of what is closest within
   20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
