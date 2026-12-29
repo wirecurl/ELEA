@@ -1893,6 +1893,8 @@ mod ffi {
         fn refresh(self: &Library);
         fn refresh_members(self: &Library, scope: &Scope);
         fn timeline(self: &Library, scope: &Scope) -> Result<Vec<AssetRow>>;
+        /// These assets in the same order, wherever they are shown; without those that are gone, in the trash or hidden.
+        fn assets(self: &Library, keys: &[i64]) -> Result<Vec<AssetRow>>;
         /// The stack an asset is in.
         fn stack(self: &Library, scope: &Scope, key: i64) -> Result<Stack>;
         /// The assets with what else the scope shows of their stacks.
@@ -2622,6 +2624,10 @@ impl Library {
 
     fn timeline(&self, scope: &ffi::Scope) -> elea_library::Result<Vec<ffi::AssetRow>> {
         Ok(self.0.timeline(&scope.try_into()?)?.into_iter().map(Into::into).collect())
+    }
+
+    fn assets(&self, keys: &[i64]) -> elea_library::Result<Vec<ffi::AssetRow>> {
+        Ok(self.0.assets(keys)?.into_iter().map(Into::into).collect())
     }
 
     fn stack(&self, scope: &ffi::Scope, key: i64) -> elea_library::Result<ffi::Stack> {

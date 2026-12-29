@@ -541,6 +541,12 @@ impl Library {
         }
     }
 
+    /// The assets with these `keys` in the same order, wherever they are shown; without those that are gone, in the trash
+    /// or hidden.
+    pub fn assets(&self, keys: &[i64]) -> Result<Vec<AssetRow>> {
+        self.inner.store.assets(keys)
+    }
+
     /// The photos `scope` shows of the stack of an asset, the earliest first; empty when it shows the asset on its own.
     pub fn stack(&self, scope: &Scope, key: i64) -> Result<Vec<StackMember>> {
         let filter = *lock(&self.inner.filter);

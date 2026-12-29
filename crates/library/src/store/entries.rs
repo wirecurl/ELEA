@@ -6,9 +6,9 @@ use std::sync::atomic::Ordering;
 use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, AssetKind};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use super::{List, Store, albums, average_color, json_list, lock, replay};
+use super::{COLUMNS, List, Store, albums, asset_row, average_color, json_list, lock, replay};
 use crate::error::Result;
-use crate::model::{AlbumEntry, flags};
+use crate::model::{AlbumEntry, AssetRow, flags};
 
 /// The key of the first entry; those before are of assets. Apart for good, since assets count up from one, and the
 /// highest the interface can take: QML holds keys as doubles, which are exact up to twice this.
@@ -279,6 +279,28 @@ impl Store {
             .optional()?)
     }
 
+    /// The assets with these `keys` in the same order, those the user sees through an album alone among them. Whatever is
+    /// gone, in the trash or hidden is left out.
+    pub fn assets(&self, keys: &[i64]) -> Result<Vec<AssetRow>> {
+        let sql = format!(
+            "SELECT {COLUMNS}, 0, n.key FROM json_each(?1) n JOIN assets a ON a.key = n.value
+             WHERE a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive')
+             UNION ALL
+             SELECT {}, n.key FROM json_each(?1) n CROSS JOIN online_entries o ON o.number = n.value - {ENTRY_KEYS}
+             WHERE o.is_listed = 1 AND o.is_shown = 1 AND o.in_library = 0
+             ORDER BY 16",
+            seen_columns()
+        );
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(&sql)?;
+        let rows = statement.query_map([serde_json::Value::from(keys).to_string()], |row| {
+            let mut asset = asset_row(row)?;
+            asset.flags |= row.get::<_, u32>(14)?;
+            Ok(asset)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Whether an album shows the user an asset with this id that is not in their libraries.
     pub fn is_seen(&self, id: &str) -> Result<bool> {
         let connection = lock(&self.reader);
@@ -524,7 +546,7 @@ mod tests {
     use super::*;
     use crate::changes::{AlbumUndo, Change};
     use crate::error::Error;
-    use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, LibraryFilter, Scope};
+    use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, LibraryFilter, Scope};
     use crate::store::mirror::tests::Household;
 
     /// An album of Ben's that he shares with Anna.
@@ -1592,6 +1614,29 @@ mod tests {
         assert_eq!(outdated(&album, READ_KEEPS + 2), [album.id.to_string()]);
         album.list(&json!({ "assetCount": 2 }));
         assert_eq!(outdated(&album, 2), [album.id.to_string()]);
+    }
+
+    #[test]
+    fn tells_about_given_assets_wherever_they_are_seen() {
+        let mut album = Shared::new();
+        let (first, _) = album.add(1);
+        let (second, trashed) = album.add(2);
+        album.list(&json!({}));
+        album.read(&[album.own(first), album.seen(Uuid::now_v7(), Some(3)), album.own(second)]);
+        let shown = album.rows();
+        let through = shown.iter().find(|row| row.key >= ENTRY_KEYS).expect("seen");
+        let keys: Vec<i64> = shown.iter().rev().map(|row| row.key).collect();
+
+        let given = album.home.store.assets(&[&keys[..], &[4711, ENTRY_KEYS + 99]].concat()).expect("assets");
+        assert_eq!(given.iter().map(|row| row.key).collect::<Vec<_>>(), keys, "in the order asked for");
+        assert_eq!(*given.iter().find(|row| row.key == through.key).expect("seen"), *through);
+        assert_eq!(album.home.store.assets(&[]).expect("none"), []);
+
+        album.home.store.enqueue(&[Change::Trash { ids: vec![second.to_string()] }]).expect("trash");
+        assert!(album.home.store.assets(&keys).expect("assets").iter().all(|row| row.key != trashed));
+        album.read(&[album.own(first)]);
+        let left = album.home.store.assets(&keys).expect("assets");
+        assert_eq!(left.len(), 1, "the album no longer shows what others had in it");
     }
 
     #[test]
