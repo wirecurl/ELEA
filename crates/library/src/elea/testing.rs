@@ -96,7 +96,13 @@ impl TestServer {
             .envs(environment(server.directory.path(), port))
             .output()
             .expect("invite-admin runs");
-        assert!(output.status.success(), "invite-admin failed");
+        assert!(
+            output.status.success(),
+            "invite-admin failed with {}\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
         // The log goes to standard output as well, so the link is the line that starts with the server's address.
         let output = String::from_utf8(output.stdout).expect("text");
         let link = output.lines().find(|line| line.starts_with(&server.url)).expect("an invitation link");
