@@ -1164,7 +1164,7 @@
     </message>
     <message>
         <source>Favorite</source>
-        <translation>Favorisieren</translation>
+        <translation>Favorit</translation>
     </message>
     <message numerus="yes">
         <source>%Ln star(s)</source>
