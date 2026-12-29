@@ -148,7 +148,8 @@ exports and sync know the libraries alone.
 - **What a member sees** of a photo they do not have is what a link shows: the picture, the capture time and who added
   it. Not the place, as it often is somebody's home; not camera, caption, file name, favourite, stars or keywords; and
   no people, whose names are written for the members of a library. Of an edited photo they get the edited picture alone,
-  neither the history with who edited it nor the tables of its looks: what somebody tried and took back is theirs.
+  neither the history with who edited it, its [versions](#versions) nor the tables of its looks: what somebody tried and
+  took back is theirs.
 - **Downloads** of originals are off until the owner allows them, since an original carries its place. While they are
   off, a video plays as it does by a link, from a file without its place. Switched on, it covers what the owner added
   and what others add from then on: somebody who added a photo while nobody could download it did not agree to more.
@@ -522,10 +523,11 @@ Clients keep a full local store and read only from it; the server is the source 
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7: favourite, archive,
   caption, stars, keywords, which file of a RAW pair to show, the key photo of a stack, trash, restore, delete for good,
   correct, reset and undo a correction of capture times and locations, set, turn, adjust, reset and undo the edit of
-  photos, create, rename, delete, fill and empty an album, undo filling and emptying it, and hide photos and undo that.
-  A command over several assets applies to all or none. Applied commands are kept for 30 days: the same id with the same
-  content answers with the first result, with other content `409 command_conflict`. A refused command changed nothing
-  and may be sent again. This fits the persistent change queue the desktop client already has.
+  photos, keep, rename and drop versions of one, create, rename, delete, fill and empty an album, undo filling and
+  emptying it, and hide photos and undo that. A command over several assets applies to all or none. Applied commands are
+  kept for 30 days: the same id with the same content answers with the first result, with other content
+  `409 command_conflict`. A refused command changed nothing and may be sent again. This fits the persistent change queue
+  the desktop client already has.
 - **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.
@@ -1006,6 +1008,35 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   when it is asked for.
 - When duplicates are merged, the kept photo keeps its history, and an edit it takes over becomes an entry. The history
   goes when the photo is deleted for good.
+
+### Versions
+
+- **A version is a name on an entry of the history:** "Square for Grandma", "Black and white". The photo stays one photo,
+  which shows one state everywhere, and to show another is an ordinary edit with its settings, so it can be undone like
+  any other. To give a name or take it away draws nothing and changes nothing of what is shown.
+- **A state has one name, and a name one state.** A name given anew goes to the state it is given to; the one that had
+  it stays in the history, as one does whose name is taken away. The original is always there and needs none. A photo has
+  at most 20 versions, a name 1 to 80 characters without line breaks and the like.
+- **Two states are the same** if they show the same with the same style, however they are written: compared are the
+  settings in one form, without what changes nothing, so that an edit of an older app is found again.
+- **Saving as a new version** (`keep` in `setPhotoEdit`) gives the new state its name and, if it has none, the state
+  before it too, so that both stay within reach. That second name (`earlier`) is chosen by the app and never taken from
+  another version: if it is no longer free, the state stays in the history without one. A name that cannot be kept does
+  not cost the edit. The server saves it in the same step and says why in the result (`versionRefused`).
+- **The commands** are `keepPhotoVersion`, for any state in the history, `renamePhotoVersion` and `dropPhotoVersion`.
+  They are refused for a photo in the trash, as edits are. In the shared library every member may name, rename and drop,
+  as every member may edit. Undoing an edit also takes back the names it gave.
+- **Who sees them:** the members of the library, in the sync (`versions` of an asset, left out when there are none) and
+  in the history. Links and shared albums are told neither the names nor that there are any, and give no version but the
+  one that shows, also as a download. Search does not know them.
+- **They go along** with the history: into another library, into the sidecar of an export and into snapshots. Going back
+  to a snapshot brings back its names, and a photo counts as changed when only those differ.
+- **In the web app** "View" in the menu of an edited photo opens them as a strip below it (Shift+V), each drawn from the
+  preview. One that is tapped or reached with the arrows shows in the viewer alone, and "Show this one" makes it the one
+  shown everywhere. A right click or long press renames it or lets go of it, a plus keeps what is shown now. The ⋮ of
+  the editor saves as a new version, and the history marks what is one and makes one of any other state.
+- **An app that does not know them** goes on as before: it skips the field, and its edits leave the versions as they are.
+  A server keeps them from `editing` 9 on.
 
 ## Import from Immich
 
