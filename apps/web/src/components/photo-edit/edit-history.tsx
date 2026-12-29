@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { CheckIcon, ChevronDownIcon } from 'lucide-react'
+import { ChevronDownIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { HistoryPart, HistoryState } from '@/components/history-list'
 import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { editHistoryQuery } from '@/lib/api/endpoints'
-import type { EditHistoryEntry } from '@/lib/api/schema.gen'
 import type { Session } from '@/lib/edit-steps'
-import { changeWords, type HistoryStep, versionsOf } from '@/lib/edit-words'
-import { formatCount, formatDateTime } from '@/lib/format'
+import { changeWords, historyDetail, type HistoryStep, versionsOf } from '@/lib/edit-words'
+import { formatCount } from '@/lib/format'
 import { type EditState, sameState, stateOf, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
@@ -53,7 +53,7 @@ export function EditHistory({
   return (
     <div className="flex flex-col gap-4">
       {(steps.length > 0 || showsOpened) && (
-        <Part name={m.history_now()}>
+        <HistoryPart name={m.history_now()}>
           {steps
             .map((step, index) => (
               <State
@@ -73,21 +73,21 @@ export function EditHistory({
               onChoose={() => onStep(0)}
             />
           )}
-        </Part>
+        </HistoryPart>
       )}
       {history.isError ? (
         <LoadError error={history.error} onRetry={() => void history.refetch()} />
       ) : history.isPending ? (
         <Skeleton role="status" aria-label={m.ui_loading()} className="h-32" />
       ) : (
-        <Part name={m.history_saved()}>
+        <HistoryPart name={m.history_saved()}>
           {versions
             .map((version) => (
               <State
                 key={version.entry.id}
                 source={source}
                 step={version}
-                detail={detailOf(version.entry)}
+                detail={historyDetail(version.entry)}
                 current={isCurrent(version, version === newest)}
                 onChoose={saved(version, version === newest)}
               >
@@ -101,7 +101,7 @@ export function EditHistory({
             current={isCurrent(original, newest === undefined)}
             onChoose={saved(original, newest === undefined)}
           />
-        </Part>
+        </HistoryPart>
       )}
     </div>
   )
@@ -113,22 +113,6 @@ const stepsOf = ({ steps }: Session, { size }: PreviewSource): HistoryStep[] =>
     const state = stateOf(draft, size)
     return { ...state, title: changeWords(stateOf(steps[index].draft, size), state, size) }
   })
-
-const detailOf = ({ author, createdAt, undone }: EditHistoryEntry) =>
-  [
-    author?.name ?? m.history_author_gone(),
-    formatDateTime(createdAt),
-    ...(undone ? [m.history_undone_since()] : []),
-  ].join(' · ')
-
-function Part({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <section aria-label={name} className="flex flex-col gap-1">
-      <h3 className="px-2 text-xs font-medium text-muted-foreground">{name}</h3>
-      <ol className="flex flex-col">{children}</ol>
-    </section>
-  )
-}
 
 function State({
   source,
@@ -146,22 +130,15 @@ function State({
   children?: ReactNode
 }) {
   return (
-    <li>
-      <Button
-        variant="ghost"
-        aria-current={current || undefined}
-        onClick={onChoose}
-        className="h-auto w-full justify-start gap-3 rounded-xl p-2 text-left whitespace-normal aria-[current]:bg-muted"
-      >
-        <EditPreview source={source} edit={edit} className="size-11 shrink-0 rounded-md" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="line-clamp-2 text-sm font-medium text-pretty">{title}</span>
-          {detail !== undefined && <span className="text-xs font-normal text-muted-foreground">{detail}</span>}
-        </span>
-        {current && <CheckIcon className="text-primary" />}
-      </Button>
+    <HistoryState
+      title={title}
+      detail={detail}
+      picture={<EditPreview source={source} edit={edit} className="size-11 shrink-0 rounded-md" />}
+      current={current}
+      onChoose={onChoose}
+    >
       {children}
-    </li>
+    </HistoryState>
   )
 }
 

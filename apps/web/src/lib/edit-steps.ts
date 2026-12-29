@@ -3,9 +3,9 @@ import type { EditStep } from '@/lib/api/schema.gen'
 import { sameStyle } from './edit-style'
 import { type Draft, type EditState, sameState, type Size, stateOf } from './photo-edit'
 
-/** A state of the photo in the editor. */
-export interface Step {
-  draft: Draft
+/** A state of the photo, or of what else is edited, in its editor. */
+export interface Step<D = Draft> {
+  draft: D
   /** What was changed: one change after the other of the same thing is one step. */
   subject?: string
   /** The step an undo leads to. */
@@ -13,11 +13,11 @@ export interface Step {
 }
 
 /**
- * All steps since the photo was opened in the editor, the first of them as it was saved. Going back only moves `at`:
+ * All steps since it was opened in the editor, the first of them as it was saved. Going back only moves `at`:
  * nothing is ever taken out, so everything that was seen can be seen again.
  */
-export interface Session {
-  steps: readonly Step[]
+export interface Session<D = Draft> {
+  steps: readonly Step<D>[]
   at: number
   /** The steps a redo leads to, the next one last. */
   ahead: readonly number[]
@@ -32,17 +32,17 @@ const PAUSE_MS = 1000
 export const MAX_STEPS = 200
 const MAX_BYTES = 800_000
 
-export const begin = (draft: Draft): Session => ({ steps: [{ draft, before: 0 }], at: 0, ahead: [], joins: 0 })
+export const begin = <D>(draft: D): Session<D> => ({ steps: [{ draft, before: 0 }], at: 0, ahead: [], joins: 0 })
 
-export const current = ({ steps, at }: Session): Step => steps[at] ?? steps[0]
+export const current = <D>({ steps, at }: Session<D>): Step<D> => steps[at] ?? steps[0]
 
-export interface Change {
-  draft: Draft
+export interface Change<D = Draft> {
+  draft: D
   subject?: string
 }
 
 /** The session with a new state at its end. */
-export function changed(session: Session, change: Change, now: number): Session {
+export function changed<D>(session: Session<D>, change: Change<D>, now: number): Session<D> {
   const { steps, at, joins } = session
   const last = steps.length - 1
   const joined = change.subject !== undefined && at === last && at > 0 && current(session).subject === change.subject
@@ -62,18 +62,18 @@ export function changed(session: Session, change: Change, now: number): Session 
 }
 
 /** The end of a drag or of a key press. */
-export const settled = (session: Session, now: number): Session =>
+export const settled = <D>(session: Session<D>, now: number): Session<D> =>
   session.joins === Infinity ? { ...session, joins: now + PAUSE_MS } : session
 
-export const canUndo = ({ at }: Session): boolean => at > 0
-export const canRedo = ({ ahead }: Session): boolean => ahead.length > 0
+export const canUndo = ({ at }: Pick<Session, 'at'>): boolean => at > 0
+export const canRedo = ({ ahead }: Pick<Session, 'ahead'>): boolean => ahead.length > 0
 
-export const undone = (session: Session): Session =>
+export const undone = <D>(session: Session<D>): Session<D> =>
   canUndo(session)
     ? { ...session, at: current(session).before, ahead: [...session.ahead, session.at], joins: 0 }
     : session
 
-export function redone(session: Session): Session {
+export function redone<D>(session: Session<D>): Session<D> {
   const next = session.ahead.at(-1)
   return next === undefined ? session : { ...session, at: next, ahead: session.ahead.slice(0, -1), joins: 0 }
 }

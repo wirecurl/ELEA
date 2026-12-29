@@ -1,4 +1,3 @@
-import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
 import {
   BandageIcon,
@@ -15,20 +14,11 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
-import {
-  type KeyboardEvent,
-  type RefObject,
-  type SyntheticEvent,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type KeyboardEvent, type SyntheticEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ActionAlert } from '@/components/action-alert'
-import { ConfirmDialog } from '@/components/confirm-dialog'
+import { EDITOR_BAR, EditorDialog, EditorHistory, EditorTitle, type InEditorDialog } from '@/components/editor-dialog'
 import { EntryMenu } from '@/components/entry-menus'
 import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
@@ -37,7 +27,6 @@ import { ASSET_KEYS } from '@/components/selection/asset-keys'
 import { AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ShortcutsDialog } from '@/components/shortcuts'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -147,47 +136,10 @@ export function PhotoEditor({
   history: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const editor = useRef<HTMLDivElement>(null)
-  // Whether closing would lose something, and whether that is being asked about.
-  const [unsaved, setUnsaved] = useState(false)
-  const [asking, setAsking] = useState(false)
-  const close = () => {
-    setUnsaved(false)
-    setAsking(false)
-    onOpenChange(false)
-  }
-  const ask = () => (unsaved ? setAsking(true) : close())
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(next) => (next ? onOpenChange(true) : ask())}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Popup
-          // On the editor itself its shortcuts work at once; a focused button would show its tooltip first.
-          initialFocus={editor}
-          className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-background text-foreground outline-none data-open:animate-in data-open:fade-in-0"
-        >
-          <Editor
-            ref={editor}
-            assetId={assetId}
-            history={history}
-            onUnsaved={setUnsaved}
-            onCancel={ask}
-            onSaved={close}
-          />
-          <ConfirmDialog
-            open={asking}
-            onOpenChange={setAsking}
-            pending={false}
-            onConfirm={close}
-            confirmation={{
-              title: m.edit_discard_title(),
-              description: m.edit_discard_text(),
-              confirm: m.edit_discard(),
-              destructive: true,
-            }}
-          />
-        </DialogPrimitive.Popup>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+    <EditorDialog open={open} onOpenChange={onOpenChange}>
+      {(dialog) => <Editor assetId={assetId} history={history} {...dialog} />}
+    </EditorDialog>
   )
 }
 
@@ -206,11 +158,7 @@ function Editor({
 }: {
   assetId: string
   history: boolean
-  onUnsaved: (unsaved: boolean) => void
-  onCancel: () => void
-  onSaved: () => void
-  ref: RefObject<HTMLDivElement | null>
-}) {
+} & InEditorDialog) {
   const asset = useQuery(assetQuery(assetId))
   const server = useQuery(serverInfoQuery)
   const canvas = useRef<CanvasKeys>(null)
@@ -504,14 +452,11 @@ function Editor({
       onKeyDownCapture={onKeyDownCapture}
       onKeyDown={onKeyDown}
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-2 max-[16rem]:gap-0 max-[16rem]:px-1 py-2 pt-[max(--spacing(2),env(safe-area-inset-top))] sm:gap-2 sm:px-3">
+      <header className={EDITOR_BAR}>
         <IconButton size="icon-lg" label={m.ui_cancel()} onClick={onCancel}>
           <XIcon />
         </IconButton>
-        <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-center font-medium max-sm:sr-only">
-          {m.edit_title()}
-        </DialogPrimitive.Title>
-        <span className="flex-1 sm:hidden" />
+        <EditorTitle>{m.edit_title()}</EditorTitle>
         <ActionButton
           label={m.edit_undo()}
           shortcut={EDITOR_KEYS.undo}
@@ -582,22 +527,9 @@ function Editor({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-          {wide && showsHistory && (
-            <aside aria-label={m.history_title()} className="w-72 shrink-0 overflow-y-auto border-r p-2 pt-4">
-              {states}
-            </aside>
-          )}
-          <Sheet open={!wide && showsHistory} onOpenChange={setShowsHistory}>
-            <SheetContent side="bottom" className="max-h-[70svh]">
-              <SheetHeader className="pb-2">
-                <SheetTitle>{m.history_title()}</SheetTitle>
-                <SheetDescription>{m.history_description()}</SheetDescription>
-              </SheetHeader>
-              <div className="min-h-0 overflow-y-auto px-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
-                {states}
-              </div>
-            </SheetContent>
-          </Sheet>
+          <EditorHistory wide={wide} open={showsHistory} onOpenChange={setShowsHistory}>
+            {states}
+          </EditorHistory>
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
               <PictureNote>{comparing ? (COMPARED[part]?.note() ?? m.edit_without_colour()) : pickingNote}</PictureNote>

@@ -280,3 +280,15 @@ function stepsOf({ steps }: EditHistoryEntry, start: EditState, size: Size): His
     return { title, ...after }
   })
 }
+
+/** Who saved a state and when. */
+export const historyDetail = ({
+  author,
+  createdAt,
+  undone,
+}: Pick<EditHistoryEntry, 'author' | 'createdAt' | 'undone'>) =>
+  [
+    author?.name ?? m.history_author_gone(),
+    formatDateTime(createdAt),
+    ...(undone ? [m.history_undone_since()] : []),
+  ].join(' · ')
