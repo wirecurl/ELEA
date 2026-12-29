@@ -1,7 +1,7 @@
 //! Forgetting what is kept only for a while: applied commands after 30 days, and with them how to undo corrections and
 //! what was said about people, tombstones of sync after 90, notices once the trash period passed after they were seen,
-//! exports after 30, photos made without their edits and copied parts of videos after 7, and the tables of looks that
-//! nothing uses any more.
+//! exports after 30, photos made without their edits and copied parts of videos after 7, videos made for others 7 after
+//! somebody last played them, and the tables of looks that nothing uses any more.
 
 use std::time::{Duration, SystemTime};
 
@@ -17,7 +17,7 @@ const COMMAND_DAYS: i64 = 30;
 const TOMBSTONE_DAYS: i64 = 90;
 const DAY: i64 = 24 * 60 * 60;
 /// How long a photo made without its edit is kept, in full size or as a preview for editors, and the copied part of a
-/// video.
+/// video. One made for others is kept as long after somebody last played it.
 const MADE_ON_REQUEST_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
@@ -38,7 +38,8 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
     let old = |made: SystemTime| made.elapsed().is_ok_and(|age| age > MADE_ON_REQUEST_FOR);
     tokio::task::spawn_blocking(move || {
         derived.remove_unedited(|_, made| old(made))?;
-        derived.remove_trimmed_copies(|_, made| old(made))
+        derived.remove_trimmed_copies(|_, made| old(made))?;
+        derived.remove_bare(|_, used| old(used))
     })
     .await??;
     Ok(())
@@ -57,6 +58,7 @@ mod tests {
     use crate::api::{command, notices, shared_assets, shared_with};
     use crate::db;
     use crate::derived::Rendition;
+    use crate::storage::Sha256;
     use crate::testing::TestApp;
 
     #[tokio::test]
@@ -70,6 +72,8 @@ mod tests {
         let asset = Uuid::now_v7();
         let others = [
             derived.unedited_dir().join("notes.jpg"),
+            derived.bare_dir().join("notes.mp4"),
+            derived.bare_dir().join(format!("{asset}_{asset}.mp4")),
             derived.unedited_dir().join(format!("{asset}.jpg")),
             derived.unedited_dir().join(format!("{asset}_{asset}.png")),
             derived.unedited_dir().join(format!("{asset}_{asset}.jpg/inside.jpg")),
@@ -82,7 +86,16 @@ mod tests {
         let lately = now - MADE_ON_REQUEST_FOR + minute;
         let part = || derived.trimmed_copy_path(Uuid::now_v7(), Uuid::now_v7(), "unknown", "mp4");
         let (old_part, recent_part) = (part(), part());
-        let made = [(&old_preview, long_ago), (&recent_preview, lately), (&old_part, long_ago), (&recent_part, lately)];
+        let bare = || derived.bare_path(Uuid::now_v7(), Sha256::of(b"a video"));
+        let (old_bare, recent_bare) = (bare(), bare());
+        let made = [
+            (&old_preview, long_ago),
+            (&recent_preview, lately),
+            (&old_part, long_ago),
+            (&recent_part, lately),
+            (&old_bare, long_ago),
+            (&recent_bare, lately),
+        ];
         for (path, made) in [(&old, long_ago), (&recent, lately), (&ahead, now + 60 * minute)]
             .into_iter()
             .chain(made)
@@ -95,8 +108,8 @@ mod tests {
         run(app.state()).await.expect("prune");
 
         assert_eq!([&old, &recent, &ahead].map(|path| path.exists()), [false, true, true]);
-        let left = [&old_preview, &recent_preview, &old_part, &recent_part].map(|path| path.exists());
-        assert_eq!(left, [false, true, false, true]);
+        let left = made.map(|(path, _)| path.exists());
+        assert_eq!(left, [false, true, false, true, false, true]);
         assert!(others.iter().all(|path| path.exists()));
     }
 

@@ -12,7 +12,7 @@ use crate::auth::Auth;
 use crate::downloads::{self, Contents, Listing};
 use crate::error::Error;
 use crate::extract::{Json, Path};
-use crate::jobs::is_coming;
+use crate::jobs::{Priority, is_coming};
 use crate::state::AppState;
 
 const MAX_ASSETS: usize = 1000;
@@ -67,7 +67,7 @@ pub(super) async fn create(
         .await?;
     let mut waits = false;
     for job in to_make {
-        waits |= is_coming(&state, job).await?;
+        waits |= is_coming(&state, job, Priority::Upload).await?;
     }
     if waits {
         return Ok((StatusCode::ACCEPTED, [(header::RETRY_AFTER, ASK_AGAIN_AFTER)]).into_response());

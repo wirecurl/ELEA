@@ -59,7 +59,8 @@ impl Probe {
     }
 
     /// Whether a light version may keep the picture as it is, as far as this tells: its key frames may lie far apart.
-    pub(crate) fn has_light_picture(&self) -> bool {
+    #[must_use]
+    pub fn has_light_picture(&self) -> bool {
         self.video_codec == VideoCodec::H264
             && self.common_pixels
             && self.hdr.is_none()

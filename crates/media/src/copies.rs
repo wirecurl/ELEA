@@ -2,19 +2,23 @@
 //! drawn anew, of a video the two streams are copied. What a copy tells beside that is written into it afterwards.
 
 use std::ffi::OsString;
+use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use elea_protocol::Coordinates;
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::Media;
 use crate::edit::{FULL_QUALITY, Steps, blocking, raster_of};
 use crate::error::{Error, Tool};
 use crate::facts::Facts;
-use crate::files::{persist, private, regular_file};
+use crate::files::{ffmpeg_file, persist, private, regular_file};
 use crate::hevc;
 use crate::lettering::TextLine;
 use crate::metadata::Metadata;
+use crate::motion::Clip;
 use crate::raster::Raster;
 use crate::render::strings;
 use crate::trim::{CopyFormat, Cut, Recorded, Stream};
@@ -80,6 +84,14 @@ fn messages(codec: &VideoCodec) -> Option<Vec<OsString>> {
         VideoCodec::Other(name) if name == "prores" => Some(Vec::new()),
         VideoCodec::Av1 | VideoCodec::Other(_) => None,
     }
+}
+
+/// Copies the bytes of `clip` to a file of their own.
+async fn cut_out(source: &Path, clip: Clip, to: &Path) -> Result<(), Error> {
+    let mut file = File::open(source).await?;
+    file.seek(SeekFrom::Start(clip.offset)).await?;
+    tokio::io::copy(&mut file.take(clip.length), &mut File::create(to).await?).await?;
+    Ok(())
 }
 
 impl Media {
@@ -164,6 +176,34 @@ impl Media {
         let probe = self.probe(&light, None).await?;
         let work = self.work_dir()?;
         self.pass_streams(&light, &probe.video_codec, CopyFormat::Mp4, facts, work.path().join("copy"), out).await
+    }
+
+    /// Copies the picture and the sound of a light video, or of the clip inside a motion photo, for whoever may not
+    /// learn what else the file tells. One that cannot be copied is made anew.
+    pub async fn copy_bare_video(
+        &self,
+        source: &Path,
+        clip: Option<Clip>,
+        probe: &Probe,
+        out: &Path,
+    ) -> Result<(), Error> {
+        let source = regular_file(source).await?;
+        let work = self.work_dir()?;
+        let video = match clip {
+            Some(clip) => {
+                let alone = work.path().join("clip.mp4");
+                cut_out(&source, clip, &alone).await?;
+                alone
+            }
+            None => source,
+        };
+        match self.copy_video(&video, probe, None, VideoFacts::default(), out).await {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) | Err(Error::Failed { .. } | Error::Output { .. }) => {
+                self.make_light(&video, ffmpeg_file(&video), probe, None, false, out).await
+            }
+            Err(error) => Err(error),
+        }
     }
 
     async fn pass_streams(

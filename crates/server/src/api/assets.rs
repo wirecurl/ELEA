@@ -127,7 +127,7 @@ pub(super) async fn thumbnail(
     request: Request,
 ) -> Result<Response, Error> {
     let visible = move |conn: &Connection| db::assets::is_visible(conn, auth.user, id);
-    rendition(&state, id, Rendition::Thumbnail, asked.picture(), request, visible).await
+    rendition(&state, id, Rendition::Thumbnail, asked.picture(), Priority::Upload, request, visible).await
 }
 
 #[utoipa::path(
@@ -152,7 +152,7 @@ pub(super) async fn preview(
     request: Request,
 ) -> Result<Response, Error> {
     let visible = move |conn: &Connection| db::assets::is_visible(conn, auth.user, id);
-    rendition(&state, id, Rendition::Preview, asked.picture(), request, visible).await
+    rendition(&state, id, Rendition::Preview, asked.picture(), Priority::Upload, request, visible).await
 }
 
 /// What to serve of a photo that may be edited.
@@ -221,6 +221,7 @@ pub(super) async fn rendition(
     asset: Uuid,
     rendition: Rendition,
     picture: Picture,
+    priority: Priority,
     request: Request,
     visible: impl Fn(&Connection) -> rusqlite::Result<bool> + Clone + Send + 'static,
 ) -> Result<Response, Error> {
@@ -244,7 +245,7 @@ pub(super) async fn rendition(
     {
         return Ok(response);
     }
-    Err(render(state, job).await?)
+    Err(render(state, job, priority).await?)
 }
 
 /// Serves a derived file, which clients keep and ask about again, as it may be made anew.
@@ -269,9 +270,13 @@ pub(super) async fn serve_derived(path: &FilePath, mut request: Request) -> Opti
     Some(response)
 }
 
-/// Has the missing files made that `job` makes and returns what to answer meanwhile.
-pub(super) async fn render(state: &AppState, job: Job) -> Result<Error, Error> {
-    Ok(if jobs::is_coming(state, job).await? { not_ready() } else { Error::not_found("rendition_unavailable") })
+/// Has the missing files made that `job` makes, at `priority`, and returns what to answer meanwhile.
+pub(super) async fn render(state: &AppState, job: Job, priority: Priority) -> Result<Error, Error> {
+    Ok(if jobs::is_coming(state, job, priority).await? {
+        not_ready()
+    } else {
+        Error::not_found("rendition_unavailable")
+    })
 }
 
 fn not_ready() -> Error {
@@ -335,7 +340,7 @@ pub(super) async fn original(
         }
         Full::Edited(edited) => {
             let Some(served) = serve(&state.derived().edited_path(asset, edited.id, None), request).await else {
-                return Err(render(&state, Job::DrawEdit(DrawEdit { asset })).await?);
+                return Err(render(&state, Job::DrawEdit(DrawEdit { asset }), Priority::Upload).await?);
             };
             (served, edited.mime_type, edited.original_filename)
         }
@@ -387,7 +392,7 @@ pub(super) async fn resource_preview(
     let path = state.derived().resource_preview_path(asset, resource);
     match serve_derived(&path, request).await {
         Some(response) => Ok(response),
-        None => Err(render(&state, Job::PreviewResource(PreviewResource { asset, resource })).await?),
+        None => Err(render(&state, Job::PreviewResource(PreviewResource { asset, resource }), Priority::Upload).await?),
     }
 }
 
@@ -415,7 +420,10 @@ pub(super) async fn unedited(
     let path = state.derived().unedited_path(asset, resource);
     match serve_derived(&path, request).await {
         Some(response) => Ok(response),
-        None => Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource, preview: false })).await?),
+        None => {
+            Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource, preview: false }), Priority::Upload)
+                .await?)
+        }
     }
 }
 
@@ -458,7 +466,10 @@ pub(super) async fn unedited_preview(
     }
     match serve_derived(&path, request).await {
         Some(response) => Ok(response),
-        None => Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource, preview: true })).await?),
+        None => {
+            Err(render(&state, Job::DrawUnedited(DrawUnedited { asset, resource, preview: true }), Priority::Upload)
+                .await?)
+        }
     }
 }
 
@@ -657,7 +668,8 @@ pub(crate) mod tests {
         };
 
         let asked = get(&format!("/api/assets/{id}/preview"), &anna);
-        let response = rendition(app.state(), id, Rendition::Preview, Picture::Shown, asked, visible).await;
+        let response =
+            rendition(app.state(), id, Rendition::Preview, Picture::Shown, Priority::Upload, asked, visible).await;
 
         assert_eq!(response.expect("found").status(), StatusCode::OK);
         assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0);

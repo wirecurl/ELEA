@@ -242,6 +242,6 @@ pub(super) async fn delete(
 }
 
 #[cfg(test)]
-mod secrecy_tests;
+pub(super) mod secrecy_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

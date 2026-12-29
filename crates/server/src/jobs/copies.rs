@@ -237,6 +237,6 @@ impl Work<'_> {
         let checked = job.clone();
         let status = self.state.store().read(move |conn| super::status(conn, &checked)).await?;
         let failed = matches!(status, Status::Queued { failed: true, .. });
-        Ok(!failed && is_coming(self.state, job).await?)
+        Ok(!failed && is_coming(self.state, job, Priority::Upload).await?)
     }
 }

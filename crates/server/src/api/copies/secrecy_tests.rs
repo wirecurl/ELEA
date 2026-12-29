@@ -26,7 +26,7 @@ const DEGREES: [[u32; 4]; 2] = [[47, 1, 29, 1], [8, 1, 43, 1]];
 
 /// Every tag a copy may have beside those of the file system, whatever exiftool finds. What a copy has more than these
 /// has to be thought about.
-const PHOTO_TAGS: &[&str] = &[
+pub(in crate::api) const PHOTO_TAGS: &[&str] = &[
     "ExifIFD:ColorSpace",
     "ExifIFD:ComponentsConfiguration",
     "ExifIFD:DateTimeOriginal",
@@ -55,7 +55,7 @@ const PHOTO_TAGS: &[&str] = &[
 ];
 
 /// The same for videos, whose container also has [`numbers`](Found::beside) for each track.
-const VIDEO_TAGS: &[&str] = &[
+pub(in crate::api) const VIDEO_TAGS: &[&str] = &[
     "File:FileType",
     "File:FileTypeExtension",
     "File:MIMEType",
@@ -102,14 +102,14 @@ const VIDEO_TAGS: &[&str] = &[
     "Track:VideoFieldOrder",
 ];
 
-struct Found {
+pub(in crate::api) struct Found {
     /// The words and numbers that must not be there.
-    secrets: Vec<String>,
-    tags: Map<String, Value>,
+    pub secrets: Vec<String>,
+    pub tags: Map<String, Value>,
 }
 
-fn look(path: &Path) -> Found {
-    let bytes = std::fs::read(path).expect("the file");
+/// The words and numbers of `bytes` that tell of the place or the offset.
+pub(in crate::api) fn secrets(bytes: &[u8]) -> Vec<String> {
     let has = |wanted: &[u8]| bytes.windows(wanted.len()).any(|window| window == wanted);
     let mut secrets = Vec::new();
     for word in COORDINATES.into_iter().chain(OFFSETS).chain([PLACE]) {
@@ -123,6 +123,11 @@ fn look(path: &Path) -> Found {
             secrets.push(format!("{degrees:?}"));
         }
     }
+    secrets
+}
+
+pub(in crate::api) fn look(path: &Path) -> Found {
+    let secrets = secrets(&std::fs::read(path).expect("the file"));
     let args = ["-ee", "-a", "-u", "-G1", "-n", "-j", "-x", "System:all", "-x", "ExifTool:all", "-x", "Composite:all"];
     let output = Command::new("exiftool").args(args).arg(path).output().expect("exiftool runs");
     let mut read: Vec<Map<String, Value>> = serde_json::from_slice(&output.stdout).expect("JSON");
@@ -134,7 +139,7 @@ fn look(path: &Path) -> Found {
 impl Found {
     /// What is there beside the `allowed`. The tables of a container are full of numbers, and other versions of ffmpeg
     /// write others: those may be there, as long as they are of the two tracks of a copy or of the whole.
-    fn beside(&self, allowed: &[&str]) -> BTreeMap<&str, &Value> {
+    pub fn beside(&self, allowed: &[&str]) -> BTreeMap<&str, &Value> {
         let is_allowed = |name: &str, value: &Value| {
             let (group, tag) = name.split_once(':').expect("a group");
             let is_track = ["Track1", "Track2"].contains(&group);
@@ -179,7 +184,7 @@ fn tag(photo: &Path) {
 
 /// A video that tells of the place in its container, among its pictures as camcorders do, and in a track of its own as
 /// drones do.
-fn film(dir: &Path, name: &str, codec: &[&str]) -> PathBuf {
+pub(in crate::api) fn film(dir: &Path, name: &str, codec: &[&str]) -> PathBuf {
     let (path, track) = (dir.join(name), dir.join("track.srt"));
     std::fs::write(&track, "1\n00:00:00,000 --> 00:00:03,000\nGPS(47.4999,8.7245) Winterthur\n").expect("written");
     let mut args = vec!["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25"];
@@ -212,7 +217,7 @@ fn film(dir: &Path, name: &str, codec: &[&str]) -> PathBuf {
     path
 }
 
-const H264: [&str; 4] = [
+pub(in crate::api) const H264: [&str; 4] = [
     "-c:v",
     "libx264",
     "-bsf:v",
@@ -221,7 +226,7 @@ const H264: [&str; 4] = [
 const HEVC: [&str; 6] = ["-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hvc1"];
 
 /// One asset of every kind, each of which tells of the place, by what it is.
-async fn library(app: &TestApp, user: &str) -> Vec<(&'static str, Uuid)> {
+pub(in crate::api) async fn library(app: &TestApp, user: &str) -> Vec<(&'static str, Uuid)> {
     let dir = tempfile::tempdir().expect("temporary directory");
     let dir = dir.path();
     let png = fixtures::picture(dir, "a.png", 1);

@@ -10679,7 +10679,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The video, as for `GET /api/assets/{id}/video` */
+            /** @description The video, as for `GET /api/assets/{id}/video`, to those who may download its original. For others it is one that every client plays, whatever `codecs` and `quality` ask for, whose file tells nothing beside the picture and the sound, such as the place */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10688,7 +10688,7 @@ export interface operations {
                     "video/mp4": unknown;
                 };
             };
-            /** @description The light version is being made; ask again after `Retry-After` seconds */
+            /** @description The video is being made; ask again after `Retry-After` seconds */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -10750,7 +10750,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the light version, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the video, which is made once there is */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -19788,9 +19788,9 @@ export interface operations {
     link_asset_video: {
         parameters: {
             query: {
-                /** @description The codecs the client decodes, as for `GET /api/assets/{id}/video` */
+                /** @description As for `GET /api/assets/{id}/video`; the video that comes needs none but `h264` and `aac` */
                 codecs: string;
-                /** @description `light` for the light version, as for `GET /api/assets/{id}/video` */
+                /** @description As for `GET /api/assets/{id}/video`; the video is always a light one */
                 quality?: string;
                 /** @description As for `GET /api/assets/{id}/video` */
                 v?: string;
@@ -19806,7 +19806,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The video, as for `GET /api/assets/{id}/video` */
+            /** @description The video as one that every client plays, whatever `codecs` and `quality` ask for, whose file tells nothing beside the picture and the sound, such as the place. `Range` and conditional requests are supported */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -19815,7 +19815,7 @@ export interface operations {
                     "video/mp4": unknown;
                 };
             };
-            /** @description The light version is being made; ask again after `Retry-After` seconds */
+            /** @description The video is being made; ask again after `Retry-After` seconds */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -19886,7 +19886,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the light version, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the video, which is made once there is */
             507: {
                 headers: {
                     [name: string]: unknown;

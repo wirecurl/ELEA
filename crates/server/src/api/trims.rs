@@ -14,7 +14,7 @@ use crate::db;
 use crate::db::trims::Download;
 use crate::error::Error;
 use crate::extract::Path;
-use crate::jobs::{CopyPart, CutVideo, Job};
+use crate::jobs::{CopyPart, CutVideo, Job, Priority};
 use crate::state::AppState;
 
 /// The part that a trimmed video shows, as a download.
@@ -40,14 +40,20 @@ impl Part {
         }
     }
 
-    /// Serves the file once it is made and has it made before.
-    pub async fn serve(&self, state: &AppState, asset: Uuid, request: Request) -> Result<Response, Error> {
+    /// Serves the file once it is made and has it made before, at `priority`.
+    pub async fn serve(
+        &self,
+        state: &AppState,
+        asset: Uuid,
+        priority: Priority,
+        request: Request,
+    ) -> Result<Response, Error> {
         let Self::Made(download) = self else {
-            return Err(render(state, Job::CutVideo(CutVideo { asset })).await?);
+            return Err(render(state, Job::CutVideo(CutVideo { asset }), priority).await?);
         };
         match serve(&download.path(state.derived(), asset), request).await {
             Some(served) => Ok(served),
-            None => Err(render(state, Job::CopyPart(CopyPart { asset })).await?),
+            None => Err(render(state, Job::CopyPart(CopyPart { asset }), priority).await?),
         }
     }
 }
@@ -83,7 +89,7 @@ pub(super) async fn download(
             Part::of(conn, asset)?.ok_or_else(|| Error::not_found("not_trimmed"))
         })
         .await?;
-    let mut response = part.serve(&state, asset, request).await?;
+    let mut response = part.serve(&state, asset, Priority::Upload, request).await?;
     let filename = match &part {
         Part::Made(download) => Some(download.filename()),
         Part::Missing => None,

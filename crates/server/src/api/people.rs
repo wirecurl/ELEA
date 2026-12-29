@@ -16,7 +16,7 @@ use crate::derived::Rendition;
 use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::faces::CutError;
-use crate::jobs::{Derive, Job};
+use crate::jobs::{Derive, Job, Priority};
 use crate::state::AppState;
 
 pub(super) fn routes() -> OpenApiRouter<AppState> {
@@ -186,7 +186,9 @@ async fn face_thumbnail(
         let preview = state.derived().path(asset, Rendition::Preview);
         match state.faces().cut_out(preview, area, turn, path.clone()).await {
             Ok(()) => state.derived().remove_other_cut_outs(asset, id, &path).await.map_err(Error::internal)?,
-            Err(CutError::Missing) => return Err(render(&state, Job::Derive(Derive { asset })).await?),
+            Err(CutError::Missing) => {
+                return Err(render(&state, Job::Derive(Derive { asset }), Priority::Upload).await?);
+            }
             Err(error) => {
                 tracing::warn!(%asset, face = %id, %error, "cannot cut out a face");
                 return Err(Error::not_found("rendition_unavailable"));

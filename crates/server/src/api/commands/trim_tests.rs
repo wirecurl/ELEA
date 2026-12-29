@@ -13,7 +13,7 @@ use crate::api::album_members::tests::share;
 use crate::api::assets::tests::move_to;
 use crate::api::duplicates::tests::group;
 use crate::api::libraries::tests::{leave, shared_with};
-use crate::jobs::{CopyPart, CutVideo, Derive, Job, run_now};
+use crate::jobs::{BareVideo, CopyPart, CutVideo, Derive, Job, run_now};
 use crate::storage::Sha256;
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
@@ -235,6 +235,8 @@ async fn guests_and_members_of_an_album_never_get_what_a_trim_took_away() {
             page["assets"][0].clone()
         }
     };
+    assert_eq!(visit(&roots[0], &files[3]).await.status, StatusCode::ACCEPTED, "a guest gets another file than Ben");
+    run_now(app.state(), Job::BareVideo(BareVideo { asset })).await.expect("made");
     for root in &roots {
         assert_eq!(played(&visit(root, &files[2]).await), ALL);
         assert_eq!(played(&visit(root, &files[3]).await), ALL);

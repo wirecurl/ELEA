@@ -198,6 +198,25 @@ impl Derived {
         remove_made(&self.trimmed_dir(), |name| trimmed_copy(name).map(|(asset, _)| asset), which)
     }
 
+    /// Light videos without what their files tell beside the picture and the sound, made as others than those who have
+    /// them in a library play them. They go when nobody played them for a while.
+    #[must_use]
+    pub fn bare_dir(&self) -> PathBuf {
+        self.root.join("bare")
+    }
+
+    /// The one of the video with this hash, as the asset shows it.
+    #[must_use]
+    pub fn bare_path(&self, asset: Uuid, sha256: Sha256) -> PathBuf {
+        self.bare_dir().join(format!("{asset}_{sha256}.mp4"))
+    }
+
+    /// Removes the videos in [`bare_dir`](Self::bare_dir) that `which` picks by their asset and the time they were last
+    /// used. Blocks.
+    pub fn remove_bare(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
+        remove_made(&self.bare_dir(), bare_asset, which)
+    }
+
     /// Photos as their files are, in full size, made for clients that cannot read these. They are large and wanted for a
     /// moment, so they go again after a while and lie apart: finding the old ones reads this directory alone.
     #[must_use]
@@ -323,6 +342,13 @@ impl Derived {
 fn unedited_asset(name: &str) -> Option<Uuid> {
     let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
     resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
+    asset.parse().ok()
+}
+
+/// The asset of a file named as [`Derived::bare_path`] does.
+fn bare_asset(name: &str) -> Option<Uuid> {
+    let (asset, sha256) = name.strip_suffix(".mp4")?.split_once('_')?;
+    sha256.parse::<Sha256>().ok()?;
     asset.parse().ok()
 }
 

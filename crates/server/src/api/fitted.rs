@@ -12,7 +12,7 @@ use crate::auth::Auth;
 use crate::error::Error;
 use crate::extract::{Json, Path};
 use crate::fitting::{self, Subject};
-use crate::jobs::{Derive, Job};
+use crate::jobs::{Derive, Job, Priority};
 use crate::state::AppState;
 use crate::{api, db};
 
@@ -64,7 +64,7 @@ pub(super) async fn fit(
             Ok::<_, Error>(Some((Subject::new(conn, &derived, asset, &edit)?, presets)))
         })
         .await?;
-    let not_ready = async || api::assets::render(&state, Job::Derive(Derive { asset })).await;
+    let not_ready = async || api::assets::render(&state, Job::Derive(Derive { asset }), Priority::Upload).await;
     let Some((subject, presets)) = found else { return Err(not_ready().await?) };
 
     let own_table = fitting::table(&state, &own).await?;

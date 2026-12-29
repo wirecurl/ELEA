@@ -2,7 +2,7 @@
 //! the motion video of a Live Photo, which may lie inside the photo's own file.
 
 use std::path::{Path as FilePath, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -13,7 +13,7 @@ use elea_protocol::ErrorBody;
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::assets::{Picture, media_type};
+use super::assets::media_type;
 use super::clip;
 use crate::auth::Auth;
 use crate::db;
@@ -21,11 +21,14 @@ use crate::db::assets::VideoSource;
 use crate::db::jobs::Status;
 use crate::error::Error;
 use crate::extract::Path;
-use crate::jobs::{self, CutVideo, Job, Priority, Transcode};
+use crate::jobs::bare::{Origin, needs};
+use crate::jobs::{self, BareVideo, CutVideo, Job, Priority, Transcode};
 use crate::state::AppState;
 
 /// How long a client waits before it asks again for a transcode being made.
 const RETRY_AFTER_SECONDS: &str = "1";
+/// How long after its last use a bare video is marked as used again, well before the seven days after which it goes.
+const USED_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 /// Set on an original that is not light, so that a client which shows the light version knows of a better one.
 const HAS_LIGHT_VERSION: HeaderName = HeaderName::from_static("elea-has-light-version");
 
@@ -62,41 +65,59 @@ pub(super) async fn video(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    play(&state, asset, Picture::Shown, request, move |conn| {
-        if db::assets::is_visible(conn, auth.user, asset)? { Ok(()) } else { Err(Error::not_found("asset_not_found")) }
+    play(&state, asset, Priority::Upload, request, move |conn| {
+        if db::assets::is_visible(conn, auth.user, asset)? {
+            Ok(Gets::Everything)
+        } else {
+            Err(Error::not_found("asset_not_found"))
+        }
     })
     .await
 }
 
-/// Plays the video of an asset unless `check` refuses. Who may not see what a trim took away gets the part alone.
+/// What of a video somebody gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Gets {
+    /// All of its file, also what a trim took away.
+    Everything,
+    /// The part a trim left, and its file without one.
+    Shown,
+    /// The picture and the sound of that, and nothing else that the file tells, such as the place.
+    Bare,
+}
+
+/// Plays what `check` grants of the video of an asset. What has to be made for it is made at `priority`.
 pub(super) async fn play(
     state: &AppState,
     asset: Uuid,
-    picture: Picture,
+    priority: Priority,
     request: Request,
-    check: impl FnOnce(&Connection) -> Result<(), Error> + Send + 'static,
+    check: impl FnOnce(&Connection) -> Result<Gets, Error> + Send + 'static,
 ) -> Result<Response, Error> {
     let Wish { playback, light, extent } = wish(request.uri().query())?;
-    let (source, played) = state
+    let (source, gets, played) = state
         .store()
         .read(move |conn| {
-            check(conn)?;
+            let gets = check(conn)?;
             let source = db::assets::video_source(conn, asset)?.ok_or_else(|| Error::not_found("video_not_found"))?;
-            Ok::<_, Error>((source, played(conn, asset, picture, extent)?))
+            Ok::<_, Error>((source, gets, played(conn, asset, gets, extent)?))
         })
         .await?;
     let derived = state.derived();
     let job = Job::CutVideo(CutVideo { asset });
     match played {
         Played::Whole => {}
-        Played::Nothing => return prepare(state, job, None).await,
+        Played::Nothing => return prepare(state, job, priority, None, 0).await,
         Played::Part(id) => {
             let made = derived.trimmed_path(asset, id, None);
             return match transcoded(&made, request.headers()).await {
                 Some(response) => Ok(response),
-                None => prepare(state, job, Some(made)).await,
+                None => prepare(state, job, priority, Some(made), 0).await,
             };
         }
+    }
+    if gets == Gets::Bare {
+        return bare(state, asset, &source, priority, request.headers()).await;
     }
     let made = derived.transcode_path(asset, source.sha256);
     if light {
@@ -127,7 +148,33 @@ pub(super) async fn play(
             }
         }
     }
-    prepare(state, Job::Transcode(Transcode { asset }), Some(made)).await
+    prepare(state, Job::Transcode(Transcode { asset }), priority, Some(made), 0).await
+}
+
+/// The light version without anything its file tells beside the picture and the sound. Nothing stands in for it while
+/// it is made or when it cannot be.
+async fn bare(
+    state: &AppState,
+    asset: Uuid,
+    source: &VideoSource,
+    priority: Priority,
+    request: &HeaderMap,
+) -> Result<Response, Error> {
+    let made = state.derived().bare_path(asset, source.sha256);
+    if let Some(response) = kept(&made, request).await {
+        return Ok(response);
+    }
+    let bare = Job::BareVideo(BareVideo { asset });
+    match Origin::of(state, asset, source).await.map_err(unreadable)? {
+        Origin::Light(light) => match transcoded(&light, request).await {
+            Some(response) => Ok(response),
+            None => prepare(state, Job::Transcode(Transcode { asset }), priority, Some(light), 0).await,
+        },
+        Origin::Unmade(light) => prepare(state, Job::Transcode(Transcode { asset }), priority, Some(light), 0).await,
+        Origin::Kept { size, .. } | Origin::Original { size, .. } => {
+            prepare(state, bare, priority, Some(made), needs(size)).await
+        }
+    }
 }
 
 /// What of a trimmed video to play.
@@ -138,10 +185,10 @@ enum Played {
     Nothing,
 }
 
-fn played(conn: &Connection, asset: Uuid, picture: Picture, extent: Extent) -> Result<Played, Error> {
+fn played(conn: &Connection, asset: Uuid, gets: Gets, extent: Extent) -> Result<Played, Error> {
     let is_trimmed = db::trims::current(conn, asset)?.is_some();
     let made = db::trims::ready(conn, asset)?.map(|made| made.id);
-    let sees_all = !is_trimmed || picture != Picture::EditedOnly;
+    let sees_all = !is_trimmed || gets == Gets::Everything;
     match (extent, made) {
         (Extent::Whole, _) | (Extent::Shown, None) if sees_all => Ok(Played::Whole),
         (Extent::Shown, None) => Ok(Played::Nothing),
@@ -174,14 +221,42 @@ async fn transcoded(path: &FilePath, request: &HeaderMap) -> Option<Response> {
     // One that is made again may have other bytes.
     let modified = tokio::fs::metadata(path).await.ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     let etag = format!("\"{}-{:x}\"", path.file_stem()?.to_str()?, modified.as_nanos());
-    let mut response = clip::serve(path, None, &etag, request).await?;
+    made(path, &etag, request).await
+}
+
+/// The bare video at `path`, if it is there. It stays for as long as somebody plays it now and then, so that it never
+/// goes while it plays.
+async fn kept(path: &FilePath, request: &HeaderMap) -> Option<Response> {
+    let file = tokio::fs::metadata(path).await.ok()?;
+    if file.modified().ok()?.elapsed().is_ok_and(|unused| unused > USED_AGAIN) {
+        let used = path.to_owned();
+        let marked = tokio::task::spawn_blocking(move || {
+            std::fs::File::options().write(true).open(used)?.set_modified(SystemTime::now())
+        });
+        if let Ok(Err(error)) = marked.await {
+            tracing::warn!(%error, "a video that plays may go as if nobody used it");
+        }
+    }
+    // Its time changes, so the length has to tell it from one made anew.
+    let etag = format!("\"{}-{:x}\"", path.file_stem()?.to_str()?, file.len());
+    made(path, &etag, request).await
+}
+
+async fn made(path: &FilePath, etag: &str, request: &HeaderMap) -> Option<Response> {
+    let mut response = clip::serve(path, None, etag, request).await?;
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
     Some(revalidated(response))
 }
 
-/// Has the video made that `job` makes, at `made` if that is known, before those nobody waits for, and says when to ask
-/// again.
-async fn prepare(state: &AppState, job: Job, made: Option<PathBuf>) -> Result<Response, Error> {
+/// Has the video made that `job` makes, at `made` if that is known, at `priority` at least, and says when to ask again.
+/// It `needs` as many bytes of space.
+async fn prepare(
+    state: &AppState,
+    job: Job,
+    priority: Priority,
+    made: Option<PathBuf>,
+    needs: u64,
+) -> Result<Response, Error> {
     // Status and queueing share one write transaction: a job that finished in between has left its file, so two
     // requests never queue the same work twice.
     let queued = state
@@ -190,8 +265,8 @@ async fn prepare(state: &AppState, job: Job, made: Option<PathBuf>) -> Result<Re
             let status = jobs::status(tx, &job)?;
             match status {
                 Status::Failed => return Err(Error::not_found("rendition_unavailable")),
-                Status::Queued { .. } if jobs::waits_behind(status, Priority::Upload) => {
-                    jobs::raise(tx, &job, Priority::Upload)?;
+                Status::Queued { .. } if jobs::waits_behind(status, priority) => {
+                    jobs::raise(tx, &job, priority)?;
                 }
                 Status::Queued { .. } | Status::Running => return Ok(false),
                 Status::Absent => {
@@ -200,7 +275,7 @@ async fn prepare(state: &AppState, job: Job, made: Option<PathBuf>) -> Result<Re
                     {
                         return Ok(false);
                     }
-                    jobs::enqueue(tx, &job, Priority::Upload)?;
+                    jobs::enqueue(tx, &job, priority)?;
                 }
             }
             Ok(true)
@@ -210,7 +285,7 @@ async fn prepare(state: &AppState, job: Job, made: Option<PathBuf>) -> Result<Re
         // Raised, it may start beside a transcode that nobody waits for.
         state.jobs_queued();
     }
-    if !state.space().fits_derived(0).await {
+    if !state.space().fits_derived(needs).await {
         // It stays queued, but nobody should wait for it.
         return Err(Error::InsufficientStorage);
     }

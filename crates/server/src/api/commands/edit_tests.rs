@@ -13,7 +13,7 @@ use crate::api::assets::tests::move_to;
 use crate::api::duplicates::tests::group;
 use crate::api::libraries::tests::{leave, shared_with};
 use crate::derived::Rendition;
-use crate::jobs::{Derive, DrawEdit, Job, run_now};
+use crate::jobs::{BareVideo, Derive, DrawEdit, Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// The colours of a photo's quarters: top left, top right, bottom left, bottom right.
@@ -775,6 +775,7 @@ async fn a_visitor_of_a_link_never_gets_what_an_edit_took_away() {
     let of_asset = |what: &str| format!("/{asset}/{what}");
     let files = ["thumbnail", "preview", "original"];
     assert_eq!(visit("").await.json()["assets"][0]["livePhoto"], true);
+    run_now(app.state(), Job::BareVideo(BareVideo { asset })).await.expect("made");
     assert_eq!(visit(&of_asset("video?codecs=h264")).await.status, StatusCode::OK);
 
     let crop = edit(0, (0.0, 0.0, 0.5, 1.0));

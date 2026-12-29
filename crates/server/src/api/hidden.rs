@@ -18,7 +18,8 @@ use uuid::Uuid;
 use super::Window;
 use super::assets::{Picture, rendition};
 use super::commands::asset_ids_of;
-use super::{shown, video};
+use super::shown;
+use super::video::{self, Gets};
 use crate::auth::Auth;
 use crate::auth::token::Token;
 use crate::db;
@@ -106,7 +107,7 @@ async fn thumbnail(
     request: Request,
 ) -> Result<Response, Error> {
     let hidden = move |conn: &Connection| db::hidden::is_hidden(conn, user, id);
-    rendition(&state, id, Rendition::Thumbnail, Picture::Shown, request, hidden).await
+    rendition(&state, id, Rendition::Thumbnail, Picture::Shown, Priority::Upload, request, hidden).await
 }
 
 #[utoipa::path(
@@ -131,7 +132,7 @@ async fn preview(
     request: Request,
 ) -> Result<Response, Error> {
     let hidden = move |conn: &Connection| db::hidden::is_hidden(conn, user, id);
-    rendition(&state, id, Rendition::Preview, Picture::Shown, request, hidden).await
+    rendition(&state, id, Rendition::Preview, Picture::Shown, Priority::Upload, request, hidden).await
 }
 
 #[utoipa::path(
@@ -165,7 +166,7 @@ async fn play(
     request: Request,
 ) -> Result<Response, Error> {
     // This page does not know of the part to play of the whole video while there is no other.
-    video::play(&state, id, Picture::EditedOnly, request, move |conn| check(conn, user, id)).await
+    video::play(&state, id, Priority::Upload, request, move |conn| check(conn, user, id).map(|()| Gets::Shown)).await
 }
 
 #[utoipa::path(
@@ -191,7 +192,7 @@ async fn original(
     Path(id): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    shown::original(&state, id, request, move |conn| check(conn, user, id)).await
+    shown::original(&state, id, Priority::Upload, request, move |conn| check(conn, user, id)).await
 }
 
 fn check(conn: &Connection, user: Uuid, asset: Uuid) -> Result<(), Error> {

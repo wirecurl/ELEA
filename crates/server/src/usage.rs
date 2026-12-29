@@ -76,7 +76,7 @@ async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
                 + size(&derived.guests_dir())
                 + size(&derived.unedited_dir())
                 + size(&derived.copies_dir()),
-            transcodes: transcodes + size(&derived.trimmed_dir()),
+            transcodes: transcodes + size(&derived.trimmed_dir()) + size(&derived.bare_dir()),
             faces: size(&derived.all_faces_dir()),
             map_tiles: size(&derived.map_tiles_dir()),
             models: size(&derived.models_dir()),

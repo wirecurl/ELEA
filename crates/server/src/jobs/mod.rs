@@ -21,6 +21,7 @@ use crate::error::Error;
 use crate::state::AppState;
 use crate::{scrub, snapshots};
 
+pub mod bare;
 mod clips;
 pub mod codes;
 pub mod contents;
@@ -77,11 +78,12 @@ const POSTPONED: i64 = 10 * 60;
 const TRANSCODE: &str = "transcode";
 const CUT_VIDEO: &str = "cut_video";
 const DRAW_COPY: &str = "draw_copy";
+const BARE_VIDEO: &str = "bare_video";
 /// The kinds that may take long, so they never take every place.
 const LONG_KINDS: [&str; 2] = [TRANSCODE, CUT_VIDEO];
 /// Jobs that write derived files or what is made from them, which can wait for space. Copies to pass on are none of them:
 /// they look themselves, so that whoever waits for them is told.
-const DERIVED_KINDS: [&str; 15] = [
+const DERIVED_KINDS: [&str; 16] = [
     "derive",
     "preview_resource",
     "draw_unedited",
@@ -89,6 +91,7 @@ const DERIVED_KINDS: [&str; 15] = [
     TRANSCODE,
     CUT_VIDEO,
     "copy_part",
+    BARE_VIDEO,
     "download_models",
     "embed",
     "download_face_models",
@@ -126,6 +129,8 @@ pub enum Job {
     CutVideo(CutVideo),
     /// Copy that part as it was recorded, for a download.
     CopyPart(CopyPart),
+    /// Make a light video without what its file tells, for those who see it through an album alone.
+    BareVideo(BareVideo),
     /// Make the next of the copies that a user passes on.
     DrawCopy(DrawCopy),
     /// Queue the light versions that are missing.
@@ -277,6 +282,12 @@ pub struct DrawCopy {
     pub copy: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BareVideo {
+    pub asset: Uuid,
+}
+
 impl Job {
     pub(crate) fn kind(&self) -> &'static str {
         match self {
@@ -290,6 +301,7 @@ impl Job {
             Self::Transcode(_) => TRANSCODE,
             Self::CutVideo(_) => CUT_VIDEO,
             Self::CopyPart(_) => "copy_part",
+            Self::BareVideo(_) => BARE_VIDEO,
             Self::DrawCopy(_) => DRAW_COPY,
             Self::FindHeavyVideos => "find_heavy_videos",
             Self::Prune => "prune",
@@ -331,6 +343,7 @@ impl Job {
             Self::Transcode(payload) => serde_json::to_string(payload),
             Self::CutVideo(payload) => serde_json::to_string(payload),
             Self::CopyPart(payload) => serde_json::to_string(payload),
+            Self::BareVideo(payload) => serde_json::to_string(payload),
             Self::DrawCopy(payload) => serde_json::to_string(payload),
             Self::FindHeavyVideos
             | Self::Prune
@@ -373,6 +386,7 @@ impl Job {
             TRANSCODE => Ok(Self::Transcode(serde_json::from_str(payload)?)),
             CUT_VIDEO => Ok(Self::CutVideo(serde_json::from_str(payload)?)),
             "copy_part" => Ok(Self::CopyPart(serde_json::from_str(payload)?)),
+            BARE_VIDEO => Ok(Self::BareVideo(serde_json::from_str(payload)?)),
             DRAW_COPY => Ok(Self::DrawCopy(serde_json::from_str(payload)?)),
             "find_heavy_videos" => unit(Self::FindHeavyVideos),
             "prune" => unit(Self::Prune),
@@ -412,7 +426,7 @@ pub enum Priority {
     Edit,
     /// For what a user just added or is looking at.
     Upload,
-    /// For the light versions of videos that just arrived.
+    /// For the light versions of videos that just arrived, and for what guests of an album link look at.
     Arrived,
     /// For work nobody waits for, such as the copies a member keeps when leaving the shared library, or an import.
     Backlog,
@@ -482,19 +496,20 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
     matches!(status, db::jobs::Status::Queued { priority: queued, .. } if queued > priority.value())
 }
 
-/// Has the missing files made that `job` makes; `false` when they cannot be.
-pub async fn is_coming(state: &AppState, job: Job) -> Result<bool, Error> {
+/// Has the missing files made that `job` makes, at `priority` or a more urgent one that it has already; `false` when
+/// they cannot be.
+pub async fn is_coming(state: &AppState, job: Job, priority: Priority) -> Result<bool, Error> {
     let checked = job.clone();
     let status = state.store().read(move |conn| status(conn, &checked)).await?;
     match status {
         // Copies of a member who left wait in the backlog; one a client asks for moves up.
-        Status::Queued { .. } if waits_behind(status, Priority::Upload) => {
-            state.store().write(move |tx| raise(tx, &job, Priority::Upload)).await?;
+        Status::Queued { .. } if waits_behind(status, priority) => {
+            state.store().write(move |tx| raise(tx, &job, priority)).await?;
         }
         Status::Queued { .. } | Status::Running => {}
         Status::Failed => return Ok(false),
         Status::Absent => {
-            state.store().write(move |tx| enqueue(tx, &job, Priority::Upload)).await?;
+            state.store().write(move |tx| enqueue(tx, &job, priority)).await?;
             state.jobs_queued();
         }
     }
@@ -541,6 +556,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
         Job::CutVideo(CutVideo { asset }) => trim::run(&state, asset).await,
         Job::CopyPart(CopyPart { asset }) => trim::copy(&state, asset).await,
+        Job::BareVideo(BareVideo { asset }) => bare::run(&state, asset).await,
         Job::DrawCopy(DrawCopy { copy }) => copies::run(&state, copy).await,
         Job::FindHeavyVideos => transcode::find(&state).await,
         Job::Prune => prune::run(&state).await,
@@ -655,6 +671,10 @@ impl Runner {
             while let Some(room) = self.room(claimed.values()) {
                 let now = db::now();
                 let mut eligible = eligible(&state, room).await;
+                // Whoever goes through an album asks for many, and nothing of the household waits for them.
+                if claimed.values().any(|job| job.kind == BARE_VIDEO) {
+                    eligible.waiting.push(BARE_VIDEO);
+                }
                 let first = without_copies(&eligible);
                 if claimed.values().any(|job| job.kind == DRAW_COPY) {
                     eligible.waiting.push(DRAW_COPY);
@@ -824,8 +844,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CopyPart, CutVideo, Derive, DrawCopy, DrawEdit, DrawUnedited, Import, Job, JobError, PreviewResource, Priority,
-        Room, Runner, TRANSCODE, Transcode, enqueue, handle,
+        BARE_VIDEO, BareVideo, CopyPart, CutVideo, Derive, DrawCopy, DrawEdit, DrawUnedited, Import, Job, JobError,
+        PreviewResource, Priority, Room, Runner, TRANSCODE, Transcode, enqueue, handle,
     };
     use crate::db::jobs::Claimed;
     use crate::error::Error;
@@ -903,6 +923,7 @@ mod tests {
             | Job::CutVideo(_)
             | Job::CopyPart(_)
             | Job::DrawCopy(_)
+            | Job::BareVideo(_)
             | Job::FindHeavyVideos
             | Job::Prune
             | Job::TidyImports
@@ -940,6 +961,7 @@ mod tests {
             Job::Import(Import { import: Uuid::now_v7() }),
             Job::CutVideo(CutVideo { asset: Uuid::now_v7() }),
             Job::CopyPart(CopyPart { asset: Uuid::now_v7() }),
+            Job::BareVideo(BareVideo { asset: Uuid::now_v7() }),
             Job::DrawCopy(DrawCopy { copy: Uuid::now_v7() }),
             Job::FindHeavyVideos,
             Job::Prune,
@@ -1427,6 +1449,46 @@ mod tests {
             assert!(between <= 1, "on {places} places: {starts:?}");
             assert!(edit - third <= places + 1, "on {places} places: {starts:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_video_for_others_leaves_the_places_beside_it_to_the_household() {
+        let app = TestApp::new();
+        let bare = || Job::BareVideo(BareVideo { asset: Uuid::now_v7() });
+        app.store()
+            .write(move |tx| {
+                enqueue(tx, &bare(), Priority::Arrived)?;
+                enqueue(tx, &bare(), Priority::Arrived)?;
+                enqueue(tx, &bare(), Priority::Upload)?;
+                enqueue(tx, &derive(Uuid::now_v7()), Priority::Backlog)
+            })
+            .await
+            .expect("queued");
+        let release = Arc::new(Semaphore::new(0));
+        let (sender, mut started) = mpsc::unbounded_channel();
+        let (stop, task) = start_with(&app, 3, true, {
+            let release = Arc::clone(&release);
+            move |_, job| {
+                let (release, sender) = (Arc::clone(&release), sender.clone());
+                async move {
+                    sender.send(job.kind()).expect("send");
+                    if job.kind() == BARE_VIDEO {
+                        release.acquire().await.expect("open").forget();
+                    }
+                    Ok(())
+                }
+            }
+        });
+
+        assert_eq!(next_starts(&mut started, 2).await, [BARE_VIDEO, "derive"], "one, whoever waits for the others");
+        for _ in 0..2 {
+            release.add_permits(1);
+            assert_eq!(next_starts(&mut started, 1).await, [BARE_VIDEO], "the next once it is made");
+        }
+
+        release.add_permits(1);
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
     }
 
     #[tokio::test]

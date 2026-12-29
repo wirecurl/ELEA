@@ -21,6 +21,7 @@ use super::album_links::link_not_found;
 use super::guest_uploads;
 use super::shown;
 use super::uploads::receive;
+use super::video::Gets;
 use crate::auth::throttle::Key;
 use crate::auth::token::{Token, TokenHash};
 use crate::config::PublicUrl;
@@ -28,12 +29,15 @@ use crate::db::album_links::{GRANT_LIFETIME, Live};
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
+use crate::jobs::Priority;
 use crate::proxies::ClientAddress;
 use crate::state::AppState;
 use crate::{auth, db, validate};
 
 /// The cookie that shows a visitor entered a link's password, scoped to that link's routes.
 pub(super) const LINK_COOKIE: &str = "elea_link";
+/// How urgent it is what has to be made for strangers: whoever added something of their own comes first.
+const GUESTS: Priority = Priority::Arrived;
 
 /// The link routes, with headers that keep their pages out of search engines and their tokens out of `Referer`.
 pub(super) fn routes() -> OpenApiRouter<AppState> {
@@ -184,7 +188,7 @@ pub(super) async fn thumbnail(
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
     let visible = move |conn: &Connection| db::album_links::shows(conn, &link, asset);
-    shown::image(&state, asset, Rendition::Thumbnail, request, visible).await
+    shown::image(&state, asset, Rendition::Thumbnail, GUESTS, request, visible).await
 }
 
 #[utoipa::path(
@@ -210,7 +214,7 @@ pub(super) async fn preview(
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
     let visible = move |conn: &Connection| db::album_links::shows(conn, &link, asset);
-    shown::image(&state, asset, Rendition::Preview, request, visible).await
+    shown::image(&state, asset, Rendition::Preview, GUESTS, request, visible).await
 }
 
 #[utoipa::path(
@@ -222,19 +226,19 @@ pub(super) async fn preview(
     params(
         ("token" = String, Path, description = "The link's token"),
         ("id" = Uuid, Path, description = "An asset the link shows"),
-        ("codecs" = String, Query, description = "The codecs the client decodes, as for `GET /api/assets/{id}/video`"),
-        ("quality" = Option<String>, Query, description = "`light` for the light version, as for `GET /api/assets/{id}/video`"),
+        ("codecs" = String, Query, description = "As for `GET /api/assets/{id}/video`; the video that comes needs none but `h264` and `aac`"),
+        ("quality" = Option<String>, Query, description = "As for `GET /api/assets/{id}/video`; the video is always a light one"),
         ("v" = Option<String>, Query, description = "As for `GET /api/assets/{id}/video`"),
     ),
     responses(
-        (status = OK, description = "The video, as for `GET /api/assets/{id}/video`", content_type = "video/mp4"),
+        (status = OK, description = "The video as one that every client plays, whatever `codecs` and `quality` ask for, whose file tells nothing beside the picture and the sound, such as the place. `Range` and conditional requests are supported", content_type = "video/mp4"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = NOT_MODIFIED, description = "The video is the one the client has"),
-        (status = ACCEPTED, description = "The light version is being made; ask again after `Retry-After` seconds"),
+        (status = ACCEPTED, description = "The video is being made; ask again after `Retry-After` seconds"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`link_not_found`, `asset_not_found`, `video_not_found` or `rendition_unavailable`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the video, which is made once there is", body = ErrorBody),
         (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`", body = ErrorBody),
@@ -248,7 +252,10 @@ pub(super) async fn video(
     request: Request,
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
-    shown::video(&state, asset, request, move |conn| db::album_links::shows(conn, &link, asset)).await
+    shown::video(&state, asset, GUESTS, request, move |conn| {
+        Ok(db::album_links::shows(conn, &link, asset)?.then_some(Gets::Bare))
+    })
+    .await
 }
 
 #[utoipa::path(
@@ -280,7 +287,7 @@ pub(super) async fn original(
     if !link.allow_downloads {
         return Err(Error::client(StatusCode::FORBIDDEN, "downloads_not_allowed", "this link allows no downloads"));
     }
-    shown::original(&state, asset, request, move |conn| {
+    shown::original(&state, asset, GUESTS, request, move |conn| {
         if db::album_links::shows(conn, &link, asset)? { Ok(()) } else { Err(Error::not_found("asset_not_found")) }
     })
     .await
@@ -356,6 +363,7 @@ mod tests {
     use crate::api::commands::tests::command;
     use crate::api::libraries::tests::shared_with;
     use crate::derived::Rendition;
+    use crate::jobs::{BareVideo, Job, run_now};
     use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
     async fn get(app: &TestApp, uri: &str) -> TestResponse {
@@ -735,7 +743,10 @@ mod tests {
         };
         assert_eq!([video, live, motion, still].map(live_photo), [false, true, true, false].map(|live| json!(live)));
         for playing in [video, live, motion] {
-            let response = get(&app, &format!("/api/public/links/{token}/assets/{playing}/video?codecs=h264")).await;
+            let uri = format!("/api/public/links/{token}/assets/{playing}/video?codecs=h264");
+            assert_eq!(get(&app, &uri).await.status, StatusCode::ACCEPTED);
+            run_now(app.state(), Job::BareVideo(BareVideo { asset: playing })).await.expect("made");
+            let response = get(&app, &uri).await;
             assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
             assert_eq!(response.headers[header::CACHE_CONTROL], "private, no-cache");
         }

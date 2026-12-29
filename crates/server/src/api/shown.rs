@@ -1,7 +1,8 @@
 //! What of an asset comes to somebody it is shown to through an album, by a link or as a member, rather than through a
 //! library of theirs. Of an edited photo that is the edited picture, and of a trimmed video its part, and nothing else:
-//! what was cut away may have been cut away on purpose. Every function takes the check that the asset shows to the one
-//! who asks.
+//! what was cut away may have been cut away on purpose. A video plays without what else its file tells, such as the
+//! place, unless they may download the original. Every function takes the check that the asset shows to the one who
+//! asks, and how urgent it is what has to be made for them.
 
 use axum::extract::Request;
 use axum::http::{HeaderValue, header};
@@ -11,37 +12,39 @@ use uuid::Uuid;
 
 use super::assets::{Picture, edited, media_type, render, rendition, serve};
 use super::trims;
-use super::video::play;
+use super::video::{Gets, play};
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
+use crate::jobs::Priority;
 use crate::state::AppState;
 
 pub(super) async fn image(
     state: &AppState,
     asset: Uuid,
     size: Rendition,
+    priority: Priority,
     request: Request,
     visible: impl Fn(&Connection) -> rusqlite::Result<bool> + Clone + Send + 'static,
 ) -> Result<Response, Error> {
-    rendition(state, asset, size, Picture::EditedOnly, request, visible).await
+    rendition(state, asset, size, Picture::EditedOnly, priority, request, visible).await
 }
 
-/// The video or the motion of a Live Photo, unless that was edited: the motion would show what a crop took away.
+/// The video or the motion of a Live Photo, unless that was edited: the motion would show what a crop took away. `gets`
+/// says what of it they get; `None` when the asset does not show.
 pub(super) async fn video(
     state: &AppState,
     asset: Uuid,
+    priority: Priority,
     request: Request,
-    visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
+    gets: impl FnOnce(&Connection) -> rusqlite::Result<Option<Gets>> + Send + 'static,
 ) -> Result<Response, Error> {
-    play(state, asset, Picture::EditedOnly, request, move |conn| {
-        if !visible(conn)? {
-            return Err(Error::not_found("asset_not_found"));
-        }
+    play(state, asset, priority, request, move |conn| {
+        let gets = gets(conn)?.ok_or_else(|| Error::not_found("asset_not_found"))?;
         if db::edits::settings(conn, asset)?.is_some() {
             return Err(Error::not_found("video_not_found"));
         }
-        Ok(())
+        Ok(gets)
     })
     .await
 }
@@ -51,6 +54,7 @@ pub(super) async fn video(
 pub(super) async fn original(
     state: &AppState,
     asset: Uuid,
+    priority: Priority,
     request: Request,
     check: impl FnOnce(&Connection) -> Result<(), Error> + Send + 'static,
 ) -> Result<Response, Error> {
@@ -66,7 +70,7 @@ pub(super) async fn original(
         .await?;
     let (mut response, mime_type, filename) = if let Some(part) = part {
         let format = part.format();
-        let served = part.serve(state, asset, request).await?;
+        let served = part.serve(state, asset, priority, request).await?;
         (served, Some(format.mime_type().to_owned()), Some(format!("video.{}", format.extension())))
     } else if let Some((path, job)) = edited {
         let served = match path {
@@ -74,7 +78,7 @@ pub(super) async fn original(
             None => None,
         };
         let Some(served) = served else {
-            return Err(render(state, job).await?);
+            return Err(render(state, job, priority).await?);
         };
         (served, Some(db::edits::MIME_TYPE.to_owned()), Some(db::edits::filename(None)))
     } else {
@@ -109,6 +113,11 @@ fn attachment(asset: Uuid, filename: Option<&str>) -> HeaderValue {
         Err(error) => unreachable!("invalid content disposition: {error}"),
     }
 }
+
+#[cfg(test)]
+mod secrecy_tests;
+#[cfg(test)]
+mod video_tests;
 
 #[cfg(test)]
 mod tests {

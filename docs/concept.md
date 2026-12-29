@@ -85,10 +85,11 @@ from it.
   suggested), an optional password, and downloads off unless allowed. The list marks links that expire
   within a week. A link shows the album's title and what the owner sees in it now,
   outside the trash and in its order: photos and videos with their capture time, nothing of place,
-  camera, captions, people or file names. A downloaded original is the unchanged file, metadata
-  included, which the owner is told. Of a photo edited in Elea a link gives only the edited picture, as what a
-  crop took away may have been taken away on purpose; the link dialog says so. A link stops working when it
-  expires, is revoked, its album is deleted or its owner disabled, and its visitors cannot tell these apart.
+  camera, captions, people or file names. The file of a video that plays tells nothing beside the picture and the sound.
+  A downloaded original is the unchanged file, metadata included, which the owner is told. Of a photo edited in
+  Elea a link gives only the edited picture, as what a crop took away may have been taken away on purpose; the link
+  dialog says so. A link stops working when it expires, is revoked, its album is deleted or its owner disabled, and
+  its visitors cannot tell these apart.
 - **Guests add photos** through an album link whose owner allows it, once an admin has allowed it for the server. The
   owner looks at them first. See [Photos of guests](#photos-of-guests).
 
@@ -146,9 +147,9 @@ exports and sync know the libraries alone.
   it. Not the place, as it often is somebody's home; not camera, caption, file name, favourite, stars or keywords; and
   no people, whose names are written for the members of a library. Of an edited photo they get the edited picture alone,
   neither the history with who edited it nor the tables of its looks: what somebody tried and took back is theirs.
-- **Downloads** of originals are off until the owner allows them, since an original carries its place. Switched on, it
-  covers what the owner added and what others add from then on: somebody who added a photo while nobody could download
-  it did not agree to more.
+- **Downloads** of originals are off until the owner allows them, since an original carries its place. While they are
+  off, a video plays as it does by a link, from a file without its place. Switched on, it covers what the owner added
+  and what others add from then on: somebody who added a photo while nobody could download it did not agree to more.
 - **Changing:** a member changes nothing about photos that are not in their libraries: no caption, favourite, archive or
   trash, no turning, cropping, light or colour. They take out what they added, the owner takes out anything. Only the
   owner renames and deletes the album and makes links.
@@ -1785,9 +1786,9 @@ Choices made when building stage 1, with the reason for each.
   most 12 Mbit/s: every client decodes it, and a connection of 20 Mbit/s brings it 1.6 times as fast as it plays. In a
   file of up to 4 MB the index may come last, since its end is there about as soon. Anything else is transcoded to at most
   1080p and 60 frames a second, tone-mapped to SDR, at constant quality with a bound of 8 Mbit/s, 5 for 720p and 2.5
-  below, and a key frame every 2 seconds for jumps. Metadata such as the place is left out, since visitors of links get
-  this file. A picture that is light already, with key frames at most 3 seconds apart, is copied and only the rest made
-  new. A job at the lowest priority looks for videos without a light version whenever the server starts.
+  below, and a key frame every 2 seconds for jumps. Metadata such as the place is left out. A picture that is light
+  already, with key frames at most 3 seconds apart, is copied with whatever the camera wrote into it, and only the rest
+  made new. A job at the lowest priority looks for videos without a light version whenever the server starts.
 - **Transcodes beside other work:** ffmpeg runs with the lowest priority, at most one transcode runs that nobody waits
   for, and all of them leave a place for other jobs, or one job runs beside them where there is only one place. Opening
   a video whose light version is missing moves that to the front; on a machine with one or two places
@@ -1801,6 +1802,15 @@ Choices made when building stage 1, with the reason for each.
   offer. `ETag` tells the files apart: with `If-Range` or `If-Match` a client never mixes two of them. Probes are kept in
   memory by hash, so range requests do not rerun ffprobe. An asset that shows a photo plays the motion video of its Live
   Photo, one edited on the device before the original.
+- **Video for others:** guests of a link always play a light video that tells nothing beside the picture and the
+  sound, and so do members of an album who may not download, whatever they ask for. A light version that was encoded
+  anew is one. Of an original that is light itself, of a clip inside a photo and of a light version whose picture was
+  copied the server makes another copy without tags, further tracks and what the camera wrote into the picture (`SEI`
+  and parameter sets), or encodes it anew where that cannot be taken out. The copy is made when somebody first asks,
+  which takes about as long as reading the file, one at a time, so an album of many videos does not hold up the
+  household. It lies in `bare/` of the derived directory until nobody played it for a week. While it is made the answer
+  is `202`, on a full disk `507` and after a failure `404`: never the original instead. Such a copy of a phone's
+  recording may start at a key frame up to about a second later than the original.
 - **Motion photos:** the server keeps only where the clip lies, its offset and length, and serves that range of
   the original: a second copy of a clip of several megabytes per photo would buy nothing, and the original never
   changes. ffmpeg reads the same range through its `subfile` protocol for probes and transcodes. No offset is
@@ -1838,7 +1848,8 @@ Choices made when building stage 1, with the reason for each.
   the rest comes in.
 - **Jobs:** rows in a table with kind, typed payload, priority and attempts; the same work is queued
   once. Uploads come first, then the light versions of new videos, the backlog (the copies a leaving member keeps) and
-  the light versions of older videos; work a client waits for moves up. A failed job is retried after 30 seconds, four times as long each
+  the light versions of older videos; work a client waits for moves up, that for a guest of a link no further than to
+  the light versions of new videos. A failed job is retried after 30 seconds, four times as long each
   time, and fails for good after five attempts. Jobs running at a crash or shutdown run again; a
   shutdown gives running jobs five seconds.
 - **Nightly jobs** (snapshot, scrub, an import run of each Immich source unless one is waiting or running) are queued

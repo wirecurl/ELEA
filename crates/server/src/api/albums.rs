@@ -9,12 +9,14 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
+use super::video::Gets;
 use super::{Window, album_links, album_members, album_rules, shown};
 use crate::auth::Auth;
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::extract::{Path, Query};
+use crate::jobs::Priority;
 use crate::state::AppState;
 
 /// The routes of the albums, of the criteria of smart ones, of sharing them with users and of their links.
@@ -138,7 +140,7 @@ async fn thumbnail(
     request: Request,
 ) -> Result<Response, Error> {
     let visible = move |conn: &Connection| db::album_access::shows(conn, auth.user, album, asset);
-    shown::image(&state, asset, Rendition::Thumbnail, request, visible).await
+    shown::image(&state, asset, Rendition::Thumbnail, Priority::Upload, request, visible).await
 }
 
 #[utoipa::path(
@@ -161,7 +163,7 @@ async fn preview(
     request: Request,
 ) -> Result<Response, Error> {
     let visible = move |conn: &Connection| db::album_access::shows(conn, auth.user, album, asset);
-    shown::image(&state, asset, Rendition::Preview, request, visible).await
+    shown::image(&state, asset, Rendition::Preview, Priority::Upload, request, visible).await
 }
 
 #[utoipa::path(
@@ -178,14 +180,14 @@ async fn preview(
         ("v" = Option<String>, Query, description = "As for `GET /api/assets/{id}/video`"),
     ),
     responses(
-        (status = OK, description = "The video, as for `GET /api/assets/{id}/video`", content_type = "video/mp4"),
+        (status = OK, description = "The video, as for `GET /api/assets/{id}/video`, to those who may download its original. For others it is one that every client plays, whatever `codecs` and `quality` ask for, whose file tells nothing beside the picture and the sound, such as the place", content_type = "video/mp4"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = NOT_MODIFIED, description = "The video is the one the client has"),
-        (status = ACCEPTED, description = "The light version is being made; ask again after `Retry-After` seconds"),
+        (status = ACCEPTED, description = "The video is being made; ask again after `Retry-After` seconds"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`, `video_not_found`, also for an edited photo, or `rendition_unavailable`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the video, which is made once there is", body = ErrorBody),
         (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
@@ -196,7 +198,16 @@ async fn video(
     Path((album, asset)): Path<(Uuid, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    shown::video(&state, asset, request, move |conn| db::album_access::shows(conn, auth.user, album, asset)).await
+    shown::video(&state, asset, Priority::Upload, request, move |conn| {
+        if !db::album_access::shows(conn, auth.user, album, asset)? {
+            return Ok(None);
+        }
+        // Whoever may have the original loses nothing to a file that tells less.
+        let has_original =
+            db::album_access::is_downloadable(conn, album, asset)? || db::assets::is_visible(conn, auth.user, asset)?;
+        Ok(Some(if has_original { Gets::Shown } else { Gets::Bare }))
+    })
+    .await
 }
 
 #[utoipa::path(
@@ -221,7 +232,7 @@ async fn original(
     Path((album, asset)): Path<(Uuid, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    shown::original(&state, asset, request, move |conn| {
+    shown::original(&state, asset, Priority::Upload, request, move |conn| {
         if !db::album_access::shows(conn, auth.user, album, asset)? {
             return Err(Error::not_found("asset_not_found"));
         }

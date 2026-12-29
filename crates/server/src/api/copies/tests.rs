@@ -19,11 +19,11 @@ use crate::jobs::{self, Derive, DrawCopy, Job, Transcode, run_now};
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// Runs the jobs of a server until dropped.
-pub(super) struct Running {
+pub(in crate::api) struct Running {
     _stop: oneshot::Sender<()>,
 }
 
-pub(super) fn run_jobs(app: &TestApp) -> Running {
+pub(in crate::api) fn run_jobs(app: &TestApp) -> Running {
     let (stop, stopped) = oneshot::channel::<()>();
     let state = app.state().clone();
     tokio::spawn(async move { jobs::run(state, async move { stopped.await.unwrap_or(()) }).await });

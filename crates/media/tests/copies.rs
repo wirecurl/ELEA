@@ -7,8 +7,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use elea_media::{
-    CaptureTimeSource, Confine, CopyFormat, Credit, Cut, Error, Facts, Limits, Media, PhotoCopy, PhotoSource, Recorded,
-    TextLine, Tools, VideoCodec, VideoFacts, Workplaces,
+    CaptureTimeSource, Clip, Confine, CopyFormat, Credit, Cut, Error, Facts, Limits, Media, PhotoCopy, PhotoSource,
+    Recorded, TextLine, Tools, VideoCodec, VideoFacts, Workplaces,
 };
 use elea_protocol::Coordinates;
 use jiff::civil::date;
@@ -196,6 +196,37 @@ async fn a_copied_video_has_the_streams_and_none_of_what_the_camera_says() {
             media.copy_light_video(&source, facts, &copy).await.expect("copied");
             assert_eq!(secrets(&copy), [""; 0], "{name}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_bare_video_plays_as_before_and_tells_nothing() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let light = film(dir.path(), "light.mp4", &H264);
+    let bytes = std::fs::read(&light).expect("readable");
+    let around = dir.path().join("photo.jpg");
+    std::fs::write(&around, [b"47.4999 before".as_slice(), &bytes, b"Winterthur"].concat()).expect("written");
+    let clip = Clip { offset: 14, length: bytes.len() as u64 };
+    // Cut on a phone: what lies before the beginning is still there, and no key frame comes after it to begin with.
+    let (sparse, cut) =
+        (film(dir.path(), "sparse.mp4", &[&H264[..], &["-g", "300"]].concat()), dir.path().join("c.mp4"));
+    let args = ["-v", "error", "-ss", "1.5", "-i"].map(OsStr::new).into_iter().chain([sparse.as_os_str()]);
+    let rest = ["-c", "copy", "-map_metadata", "0", "-movflags", "use_metadata_tags"].map(OsStr::new);
+    tool("ffmpeg", args.chain(rest).chain([cut.as_os_str()]));
+    for (source, clip, seconds) in [(&light, None, 4.0), (&around, Some(clip), 4.0), (&cut, None, 2.5)] {
+        let named = source.display();
+        assert_eq!(secrets(source).len(), 3, "{named}");
+        let probe = media.probe(source, clip).await.expect("probed");
+        assert!(probe.is_light(), "{named}");
+        let out = dir.path().join("bare.mp4");
+        media.copy_bare_video(source, clip, &probe, &out).await.expect("copied");
+        assert_eq!(secrets(&out), [""; 0], "{named}");
+        assert_eq!(media.read(&out).await.expect("readable").parsed.capture_time, None, "{named}");
+        let made = media.probe(&out, None).await.expect("probed");
+        assert!(made.is_light(), "{named}");
+        let length = made.duration.expect("a length").as_secs_f64();
+        assert!((length - seconds).abs() < 0.15, "{named}: {length}");
     }
 }
 

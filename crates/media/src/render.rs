@@ -136,7 +136,7 @@ impl Media {
         self.make_light(&source, ffmpeg_file(&source), probe, Some(cut), false, destination).await
     }
 
-    async fn make_light(
+    pub(crate) async fn make_light(
         &self,
         source: &Path,
         input: OsString,
