@@ -6,15 +6,16 @@ import { apart, colorAt, lutOf, pictureOf } from '@/test/scene'
 import { masks as cases, scene } from '../../../../../crates/color/mask-cases.json'
 import { brightnessMap, leaves } from './brightness'
 import { cellsOfMask, coverageOf, coverageSize, openStroke } from './coverage'
-import { drawPicture, needsBrightness, needsDetail } from './local'
+import { drawPicture, needsBrightness, needsDetail, needsTints } from './local'
+import { leavesTint, rowsOf, tintMap } from './tint'
 
 describe('masks', () => {
   const photo = pictureOf(scene)
-  const brightness = brightnessMap(photo)
+  const maps = { brightness: brightnessMap(photo), tints: tintMap(photo) }
 
   it.each(cases)('draw $adjustments with $masks like the server', ({ adjustments, masks, pixels }) => {
     const drawn = { ...photo, data: photo.data.slice() }
-    drawPicture(lutOf(adjustments, masks, photo), drawn, { brightness })
+    drawPicture(lutOf(adjustments, masks, photo), drawn, maps)
     for (const [place, expected] of pixels) {
       const color = colorAt(drawn, place)
       expect(apart(color, expected), `${place.join()} is ${color.join()}`).toBeLessThanOrEqual(2)
@@ -22,6 +23,7 @@ describe('masks', () => {
     expect(drawn.data[3]).toBe(255)
   })
 
+  const red = { red: 30, yellow: 15, tolerance: 30 }
   const all: Mask['gradient'] = { from: [2.5, 0], to: [2.9, 0] }
 
   it('over all of a photo do what its own settings do', () => {
@@ -87,11 +89,12 @@ describe('masks', () => {
   it('ask only for the maps they need', () => {
     const needs = (mask: Mask) => {
       const lut = lutOf({}, [{ gradient: all, ...mask }], photo)
-      return [needsDetail(lut), needsBrightness(lut)]
+      return [needsDetail(lut), needsBrightness(lut), needsTints(lut)]
     }
-    expect(needs({ adjustments: { exposure: 1 } })).toEqual([false, false])
-    expect(needs({ adjustments: { exposure: 1, clarity: -5 } })).toEqual([true, false])
-    expect(needs({ adjustments: { exposure: 1 }, brightness: { low: 0, high: 50 } })).toEqual([false, true])
+    expect(needs({ adjustments: { exposure: 1 } })).toEqual([false, false, false])
+    expect(needs({ adjustments: { exposure: 1, clarity: -5 } })).toEqual([true, false, false])
+    expect(needs({ adjustments: { exposure: 1 }, brightness: { low: 0, high: 50 } })).toEqual([false, true, false])
+    expect(needs({ adjustments: { exposure: 1 }, color: red })).toEqual([false, false, true])
   })
 
   it('can be drawn on pictures of any shape', () => {
@@ -104,7 +107,9 @@ describe('masks', () => {
       const data = Uint8ClampedArray.from({ length: 4 * width * height }, (_, index) => (index * 31) % 256)
       const picture = { data, width, height }
       expect(brightnessMap(picture).cells.every(Number.isFinite)).toBe(true)
-      const mask: Mask = { gradient: all, brightness: { low: 20, high: 80 }, adjustments: { exposure: 1 } }
+      expect(tintMap(picture).cells.every(Number.isFinite)).toBe(true)
+      const ranges = { brightness: { low: 20, high: 80 }, color: red }
+      const mask: Mask = { gradient: all, ...ranges, adjustments: { exposure: 1 } }
       drawPicture(lutOf({}, [mask], picture), picture)
     }
   })
@@ -201,6 +206,34 @@ describe('a brightness range', () => {
       [0.9, 0],
     ])
       expect(leaves({ low: 50, high: 70 }, brightness)).toBeCloseTo(left)
+  })
+})
+
+describe('a colour range', () => {
+  it('is whole near its colour, fades beyond that, and further off along the strength of it', () => {
+    // 0.045 across, and twice that along.
+    const rows = rowsOf({ red: 20, yellow: 0, tolerance: 50 })
+    for (const [red, yellow, left] of [
+      [0.2, 0, 1],
+      [0.2, 0.044, 1],
+      [0.2, 0.0675, 0.5],
+      [0.2, 0.091, 0],
+      [0.111, 0, 1],
+      [0.289, 0, 1],
+      [0.065, 0, 0.5],
+      [0.019, 0, 0],
+    ])
+      expect(leavesTint(rows, red, yellow), `${red}, ${yellow}`).toBeCloseTo(left, 2)
+  })
+
+  it('of grey is as wide everywhere, and nothing is too narrow to be there', () => {
+    const rows = rowsOf({ red: 0, yellow: 0, tolerance: 0 })
+    for (const [red, yellow] of [
+      [0.015, 0],
+      [0, -0.015],
+    ])
+      expect(leavesTint(rows, red, yellow)).toBeCloseTo(0.5)
+    expect(leavesTint(rows, 0, 0)).toBe(1)
   })
 })
 

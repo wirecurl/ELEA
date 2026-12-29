@@ -2,9 +2,10 @@ import { cn } from 'cn'
 import { type CSSProperties, type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 
 import type { Mask } from '@/lib/api/schema.gen'
-import { areaOf, type Narrowed } from '@/lib/color/area'
+import { areaOf, type Left, leftByBrightness, leftByTint, tintsIn } from '@/lib/color/area'
 import { cellsOfMask, coverageSize } from '@/lib/color/coverage'
 import { findMap, mapsOf, pictureIn, sizeOf, type Source } from '@/lib/color/painter'
+import type { MapKind, PhotoMaps } from '@/lib/color/photo-maps'
 import type { Rect, Size } from '@/lib/photo-edit'
 
 /** Shows other cells than those of the mask, as they are while a stroke is drawn, where they changed. */
@@ -25,41 +26,42 @@ export function MaskArea({
   ref?: Ref<ShowCells>
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const { gradient, circle, strokes, inverted, brightness: range } = mask
+  const { gradient, circle, strokes, inverted, brightness, color } = mask
   const size = useMemo(() => sizeOf(image), [image])
   // Many strokes take a while, which the range must not wait for.
   const cells = useMemo(
     () => cellsOfMask({ gradient, circle, strokes, inverted }, size),
     [gradient, circle, strokes, inverted, size],
   )
-  const narrows = range !== undefined
-  const [map, setMap] = useState(mapsOf(image).brightness)
+  const brightnessMap = useMap(image, 'brightness', brightness !== undefined)
+  const tintMap = useMap(image, 'tints', color !== undefined)
+  const narrows = brightness !== undefined || color !== undefined
   const picture = useMemo(() => (narrows ? pictureIn(image, coverageSize(size)) : undefined), [image, narrows, size])
-  const narrowed = useMemo(() => range && map && picture && { range, map, picture }, [range, map, picture])
+  // The colour of every cell takes a while, too, and a tolerance changes with every move.
+  const tints = useMemo(() => tintMap && picture && tintsIn(tintMap, picture), [tintMap, picture])
+  /** Nothing until all that a range is judged by is there. */
+  const ranges = useMemo(() => {
+    if ((brightness && !(brightnessMap && picture)) || (color && !tints)) return undefined
+    return [
+      ...(brightness && brightnessMap && picture ? [leftByBrightness(brightness, brightnessMap, picture)] : []),
+      ...(color && tints ? [leftByTint(color, tints)] : []),
+    ]
+  }, [brightness, brightnessMap, picture, color, tints])
 
   useEffect(() => {
-    if (!narrows) return
-    let current = true
-    void findMap(image, 'brightness').then(() => current && setMap(mapsOf(image).brightness))
-    return () => {
-      current = false
-    }
-  }, [image, narrows])
-
-  useEffect(() => {
-    if (!canvas.current || (narrows && !narrowed)) return
+    if (!canvas.current || !ranges) return
     const whole = coverageSize(size)
     // Sizing it empties it, so both happen before the next frame.
     Object.assign(canvas.current, whole)
-    draw(canvas.current, cells, whole, { left: 0, top: 0, ...whole }, narrowed)
-  }, [cells, size, narrows, narrowed])
+    draw(canvas.current, cells, whole, { left: 0, top: 0, ...whole }, ranges)
+  }, [cells, size, ranges])
 
   useImperativeHandle(
     ref,
     () => (shown, changed) => {
-      if (canvas.current) draw(canvas.current, shown, coverageSize(size), changed, narrowed)
+      if (canvas.current) draw(canvas.current, shown, coverageSize(size), changed, ranges)
     },
-    [size, narrowed],
+    [size, ranges],
   )
 
   return (
@@ -72,11 +74,25 @@ export function MaskArea({
   )
 }
 
-function draw(canvas: HTMLCanvasElement, cells: Uint8Array, whole: Size, part: Rect, narrowed?: Narrowed): void {
+/** A map of the photo once it is there, if it `isNeeded`. */
+function useMap<Kind extends MapKind>(image: Source, kind: Kind, isNeeded: boolean): PhotoMaps[Kind] | undefined {
+  const [map, setMap] = useState<PhotoMaps[Kind] | undefined>(mapsOf(image)[kind])
+  useEffect(() => {
+    if (!isNeeded) return
+    let current = true
+    void findMap(image, kind).then(() => current && setMap(mapsOf(image)[kind]))
+    return () => {
+      current = false
+    }
+  }, [image, kind, isNeeded])
+  return isNeeded ? map : undefined
+}
+
+function draw(canvas: HTMLCanvasElement, cells: Uint8Array, whole: Size, part: Rect, ranges?: readonly Left[]): void {
   const context = canvas.getContext('2d')
   const { left, top, width, height } = part
   if (!context || width === 0 || height === 0) return
-  context.putImageData(areaOf(cells, whole, part, narrowed), left, top)
+  context.putImageData(areaOf(cells, whole, part, ranges), left, top)
   context.save()
   context.beginPath()
   context.rect(left, top, width, height)

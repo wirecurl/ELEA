@@ -1,15 +1,21 @@
 import { brightnessMap } from './brightness'
 import { detailMap } from './detail'
-import type { MapAnswer, MapRequest } from './photo-maps'
+import type { MapAnswer, MapRequest, PhotoMaps } from './photo-maps'
+import { tintMap } from './tint'
 
 addEventListener('message', ({ data: { id, kind, picture } }: MessageEvent<MapRequest>) => {
+  const send = (maps: Partial<PhotoMaps>, ...transfer: ArrayBuffer[]) => {
+    const answer: MapAnswer = { id, maps }
+    postMessage(answer, { transfer })
+  }
   if (kind === 'detail') {
     const detail = detailMap(picture)
-    const answer: MapAnswer = { id, maps: { detail } }
-    postMessage(answer, { transfer: [detail.cells.buffer, detail.fine.cells.buffer] })
-  } else {
+    send({ detail }, detail.cells.buffer, detail.fine.cells.buffer)
+  } else if (kind === 'brightness') {
     const brightness = brightnessMap(picture)
-    const answer: MapAnswer = { id, maps: { brightness } }
-    postMessage(answer, { transfer: [brightness.cells.buffer] })
+    send({ brightness }, brightness.cells.buffer)
+  } else {
+    const tints = tintMap(picture)
+    send({ tints }, tints.cells.buffer)
   }
 })

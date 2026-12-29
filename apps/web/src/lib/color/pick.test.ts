@@ -5,7 +5,8 @@ import type { Adjustments } from '@/lib/api/schema.gen'
 import cases from '../../../../../crates/color/pick-cases.json'
 
 import { RANGES } from './color'
-import { aimOf, patchAround, whiteOf } from './pick'
+import { aimOf, patchAround, rangeOf, whiteOf } from './pick'
+import { swatchOf } from './tint'
 
 const patchOf = (pixels: number[][]) =>
   new Uint8ClampedArray(
@@ -32,4 +33,13 @@ it.each(cases.aims)('aims at the same ranges as the crate: $name in $space', ({ 
   if (!Array.isArray(beside)) return expect(found?.beside).toBeUndefined()
   expect(found?.beside?.range).toBe(RANGES[beside[0]])
   expect(found?.beside?.share).toBeCloseTo(beside[1], 9)
+})
+
+it.each(cases.ranges)('finds the same colour as the crate: $name in $space', ({ space, pixels, range }) => {
+  const found = rangeOf(patchOf(pixels), spaceOf(space))
+  expect(found).toEqual(typeof range === 'string' ? { unpicked: range } : range.range)
+})
+
+it.each(cases.swatches)('shows the colour %j as %j', ([red, yellow], shown) => {
+  expect(swatchOf({ red, yellow })).toEqual(shown)
 })

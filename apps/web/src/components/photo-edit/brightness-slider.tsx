@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { type ReactNode, useId } from 'react'
 
 import { Slider } from '@/components/ui/slider'
 import type { BrightnessRange } from '@/lib/api/schema.gen'
@@ -9,10 +9,13 @@ import { m } from '@/paraglide/messages'
 /** A slider with two thumbs for how bright the photo has to be where a mask is. All of it is no range. */
 export function BrightnessSlider({
   range = ALL_BRIGHTNESS,
+  labelEnd,
   onChange,
   onSettle,
 }: {
   range: BrightnessRange | undefined
+  /** A small button behind the name. */
+  labelEnd: ReactNode
   onChange: (range: BrightnessRange | undefined) => void
   onSettle: () => void
 }) {
@@ -24,12 +27,15 @@ export function BrightnessSlider({
   }
   return (
     <div className="grid grid-cols-[7rem_minmax(0,1fr)_3.75rem] items-center gap-2.5" onDoubleClick={reset}>
-      <span
-        id={id}
-        title={m.edit_neutral({ name: m.edit_mask_brightness() })}
-        className="text-sm leading-tight text-pretty select-none"
-      >
-        {m.edit_mask_brightness()}
+      <span className="flex min-w-0 items-center gap-1">
+        <span
+          id={id}
+          title={m.edit_neutral({ name: m.edit_mask_brightness() })}
+          className="text-sm leading-tight text-pretty select-none"
+        >
+          {m.edit_mask_brightness()}
+        </span>
+        {labelEnd}
       </span>
       <Slider
         aria-labelledby={id}

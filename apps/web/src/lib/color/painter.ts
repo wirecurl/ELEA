@@ -31,6 +31,7 @@ import {
   needsBrightness,
   needsDetail,
   needsLight,
+  needsTints,
   REPAID,
   SMOOTHED,
   SPARED,
@@ -41,6 +42,7 @@ import { type Amounts, type Lut, type MaskLayers, SHAPER } from './lut'
 import { type MapKind, type PhotoMaps, requestMap } from './photo-maps'
 import { spaceOf } from './source-space'
 import { LUMINANCE, P3_TO_SRGB, type Space } from './space'
+import { rowsOf, TINT_CHANNELS } from './tint'
 import { halvings, warp } from './warp'
 
 /** A photo or a part of it, in any size. */
@@ -117,9 +119,14 @@ uniform int masks;
 uniform sampler3D maskTables;
 uniform sampler2DArray coverage;
 uniform sampler2D brightness;
+// How red a pixel is by its light, and below that how yellow.
+uniform sampler2D tints;
+uniform bool isTinted;
 // The ends of their brightness ranges, and what they add to the amounts.
 uniform vec2 ranges[${MAX_MASKS}];
 uniform vec4 added[${MAX_MASKS}];
+// The two rows of each colour range, all 0 where there is none.
+uniform vec3 tinted[${2 * MAX_MASKS}];
 out vec4 result;
 
 // The light each channel of the photo adds.
@@ -169,6 +176,22 @@ vec4 coveredAt(int plane, ivec2 at) {
   vec4 below = mix(texelFetch(coverage, ivec3(first.x, second.y, plane), 0),
     texelFetch(coverage, ivec3(second, plane), 0), part.x);
   return mix(above, below, part.y);
+}
+
+// How red and how yellow the photo is around a pixel, whose light has these roots, and 1.
+vec3 tintAt(ivec2 at, vec3 roots) {
+  ivec2 first, second;
+  ivec2 size = textureSize(tints, 0) / ivec2(1, 2);
+  vec2 part = between(at, size, first, second);
+  vec3 tint = vec3(1);
+  for (int half = 0; half < 2; half++) {
+    ivec2 one = first + ivec2(0, half * size.y);
+    ivec2 other = second + ivec2(0, half * size.y);
+    vec4 above = mix(texelFetch(tints, one, 0), texelFetch(tints, ivec2(other.x, one.y), 0), part.x);
+    vec4 below = mix(texelFetch(tints, ivec2(one.x, other.y), 0), texelFetch(tints, other, 0), part.x);
+    tint[half] = dot(mix(above, below, part.y), vec4(roots, 1));
+  }
+  return tint;
 }
 
 vec4 clear(vec4 light, vec4 air, float more) {
@@ -250,13 +273,16 @@ void main() {
   if (masks > 0) {
     vec2 cell = cellAt(brightness, at).xy;
     float bright = clamp(cell.x * sqrt(whole) + cell.y, 0.0, 1.0);
+    vec3 tint = isTinted ? tintAt(at, sqrt(light)) : vec3(0);
     vec4 plane;
     for (int index = 0; index < masks; index++) {
       if (index % ${PER_PLANE} == 0) plane = coveredAt(index / ${PER_PLANE}, at);
       vec2 ends = ranges[index];
       parts[index] = plane[index % ${PER_PLANE}]
         * smoothstep(0.0, 1.0, 1.0 + (bright - ends.x) / float(${RANGE_FADE}))
-        * (1.0 - smoothstep(0.0, 1.0, (bright - ends.y) / float(${RANGE_FADE})));
+        * (1.0 - smoothstep(0.0, 1.0, (bright - ends.y) / float(${RANGE_FADE})))
+        * (1.0 - smoothstep(0.0, 1.0,
+          length(vec2(dot(tinted[2 * index], tint), dot(tinted[2 * index + 1], tint))) - 1.0));
       here += parts[index] * added[index];
     }
     here = clamp(here, vec4(-1, -1, -1, -${MAX_EXPOSURE}), vec4(1, 1, 1, ${MAX_EXPOSURE}));
@@ -320,6 +346,7 @@ function hardPainter(image: Source): Painter | undefined {
     [6, 'maskTables', gl.TEXTURE_3D],
     [7, 'coverage', gl.TEXTURE_2D_ARRAY],
     [8, 'brightness', gl.TEXTURE_2D],
+    [9, 'tints', gl.TEXTURE_2D],
   ] as const) {
     gl.uniform1i(gl.getUniformLocation(program, name), unit)
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -329,15 +356,19 @@ function hardPainter(image: Source): Painter | undefined {
     gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   }
-  const [wholePlace, evenPlace, amountsPlace, hazePlace, masksPlace, rangesPlace, addedPlace] = [
-    'whole',
-    'even',
-    'amounts',
-    'haze',
-    'masks',
-    'ranges',
-    'added',
-  ].map((name) => gl.getUniformLocation(program, name))
+  const [
+    wholePlace,
+    evenPlace,
+    amountsPlace,
+    hazePlace,
+    masksPlace,
+    rangesPlace,
+    addedPlace,
+    isTintedPlace,
+    tintedPlace,
+  ] = ['whole', 'even', 'amounts', 'haze', 'masks', 'ranges', 'added', 'isTinted', 'tinted'].map((name) =>
+    gl.getUniformLocation(program, name),
+  )
   const space = spaceOf(image)
   gl.uniform3fv(gl.getUniformLocation(program, 'luminance'), LUMINANCE[space])
   gl.uniform1i(gl.getUniformLocation(program, 'isWide'), space === 'srgb' ? 0 : 1)
@@ -392,6 +423,16 @@ function hardPainter(image: Source): Painter | undefined {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, map.width, map.height, 0, gl.RG, gl.FLOAT, map.cells)
     hasBrightness = true
   }
+  let hasTints = false
+  const bringTints = () => {
+    const map = mapsOf(image).tints
+    if (!map) return
+    const { width: across, height: down, cells } = map
+    const half = (from: number) => cells.filter((_, index) => (index % TINT_CHANNELS) >> 2 === from)
+    gl.activeTexture(gl.TEXTURE9)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, across, 2 * down, 0, gl.RGBA, gl.FLOAT, joined([half(0), half(1)]))
+    hasTints = true
+  }
   const bringMasks = ({ layers, coverage: { width: across, height: down, planes } }: MaskLayers) => {
     const { size } = layers[0].table
     gl.activeTexture(gl.TEXTURE6)
@@ -412,6 +453,12 @@ function hardPainter(image: Source): Painter | undefined {
       return hasBrightness ? [range.low / 100, range.high / 100] : NOWHERE
     })
     gl.uniform2fv(rangesPlace, ends)
+    const isTinted = layers.some(({ color }) => color)
+    gl.uniform1i(isTintedPlace, isTinted ? 1 : 0)
+    if (isTinted) {
+      const rows = layers.flatMap(({ color }) => (color ? (hasTints ? rowsOf(color).flat() : COLOURLESS) : UNTINTED))
+      gl.uniform3fv(tintedPlace, rows)
+    }
     gl.uniform4fv(
       addedPlace,
       layers.flatMap(({ more }) => vectorOf(more, hasDetail)),
@@ -435,6 +482,7 @@ function hardPainter(image: Source): Painter | undefined {
       if (needsLight(lut) && !hasLight) bringLight()
       if (needsDetail(lut) && !hasDetail) bringDetail()
       if (needsBrightness(lut) && !hasBrightness) bringBrightness()
+      if (needsTints(lut) && !hasTints) bringTints()
       gl.uniform1f(evenPlace, hasLight && local ? local.even : 0)
       gl.uniform4fv(amountsPlace, local ? vectorOf(local, hasDetail) : [0, 0, 0, 0])
       if (masks) bringMasks(masks)
@@ -460,6 +508,9 @@ function hardPainter(image: Source): Painter | undefined {
 
 /** The ends of a brightness range that leaves nothing of a mask. */
 const NOWHERE = [2, 2]
+/** The rows of a colour range that leaves everything of a mask, and those of one that leaves nothing. */
+const UNTINTED = [0, 0, 0, 0, 0, 0]
+const COLOURLESS = [0, 0, 2, 0, 0, 0]
 
 /** The amounts as the shader takes them, those that need the detail of the photo only once that is there. */
 const vectorOf = ({ texture, clarity, dehaze, exposure }: Amounts, hasDetail: boolean): number[] =>
@@ -651,6 +702,7 @@ export async function findMaps(source: Source, lut: Lut): Promise<void> {
   await Promise.all([
     needsDetail(lut) && findMap(source, 'detail'),
     needsBrightness(lut) && findMap(source, 'brightness'),
+    needsTints(lut) && findMap(source, 'tints'),
   ])
 }
 

@@ -272,7 +272,7 @@ export function EditorCanvas({
           )}
         </div>
         {/* Its handles may lie beyond what the crop leaves. */}
-        {mask && !mask.painting && draft && size && view && corner && scale > 0 && !comparing && (
+        {mask && !mask.painting && !onPick && draft && size && view && corner && scale > 0 && !comparing && (
           <div
             className="absolute"
             style={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
@@ -288,7 +288,7 @@ export function EditorCanvas({
             />
           </div>
         )}
-        {mask?.painting && photo && draft && size && view && corner && scale > 0 && !comparing && (
+        {mask?.painting && !onPick && photo && draft && size && view && corner && scale > 0 && !comparing && (
           <BrushLayer
             {...mask.painting}
             image={photo}

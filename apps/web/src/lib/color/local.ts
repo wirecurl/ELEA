@@ -8,6 +8,7 @@ import { change, type LightMap, lightMap } from './even'
 import { between, type Cells, LEVELS, lightOf, mixRow, type Pixels, stops, type Whole, wholeOf } from './grid'
 import { type Amounts, drawThrough, type Local, type Lut, type MaskLayers, put, shape, type Table } from './lut'
 import { dot, encode, LUMINANCE, type Space } from './space'
+import { leavesTint, rowsOf, TINT_CHANNELS, type TintMap, tintMap } from './tint'
 
 /*
  * What a pixel becomes by where it is: what is around it counts before the table, and masks have tables of their own
@@ -59,19 +60,22 @@ export const needsDetail = ({ local, masks }: Lut): boolean =>
 export const needsBrightness = ({ masks }: Lut): boolean =>
   masks?.layers.some(({ range }) => range !== undefined) ?? false
 
+export const needsTints = ({ masks }: Lut): boolean => masks?.layers.some(({ color }) => color !== undefined) ?? false
+
 export interface Maps {
   light?: LightMap
   detail?: DetailMap
   brightness?: BrightnessMap
+  tints?: TintMap
 }
 
 /** The pixels of a picture, and what it is a part of. */
-interface Shown extends Cells {
+export interface Shown extends Cells {
   whole: Whole
 }
 
 /** Reads a map pixel by pixel, row by row, mixing the cells a pixel lies between. */
-function reader(cells: ArrayLike<number>, size: Cells, channels: number, { width, height, whole }: Shown) {
+export function reader(cells: ArrayLike<number>, size: Cells, channels: number, { width, height, whole }: Shown) {
   const columns = between(whole.width, size.width, whole.left, width)
   const rows = between(whole.height, size.height, whole.top, height)
   const line = new Float64Array(channels * size.width)
@@ -182,9 +186,11 @@ function placer(table: Table, exposure: number) {
 }
 
 /** Tells how much of each mask is at a pixel, and what they make of it. */
-function masked({ layers, coverage }: MaskLayers, photo: Local, map: BrightnessMap | undefined, size: Shown) {
+function masked({ layers, coverage }: MaskLayers, photo: Local, { brightness, tints }: Maps, size: Shown) {
   const planes = coverage.planes.map((cells) => reader(cells, coverage, PER_PLANE, size))
-  const bright = map && reader(map.cells, map, 2, size)
+  const bright = brightness && reader(brightness.cells, brightness, 2, size)
+  const tinted = tints && reader(tints.cells, tints, TINT_CHANNELS, size)
+  const rows = layers.map(({ color }) => color && rowsOf(color))
   const puts = layers.map(({ table, exposure }) => placer(table, exposure))
   const parts = new Float64Array(layers.length)
   const amounts: Amounts = { ...photo }
@@ -195,15 +201,25 @@ function masked({ layers, coverage }: MaskLayers, photo: Local, map: BrightnessM
     row: (row: number) => {
       for (const plane of planes) plane.row(row)
       bright?.row(row)
+      tinted?.row(row)
     },
-    /** The amounts of a pixel whose light is `luminance`. */
-    amountsAt: (column: number, luminance: number): Amounts => {
+    /** The amounts of a pixel with this `light`, which is `luminance` in all. */
+    amountsAt: (column: number, light: Float64Array, luminance: number): Amounts => {
       for (const plane of planes) plane.column(column)
       bright?.column(column)
+      tinted?.column(column)
       covers = false
+      let [red, yellow] = [0, 0]
+      if (tinted) {
+        const [r, g, b] = [Math.sqrt(light[0]), Math.sqrt(light[1]), Math.sqrt(light[2])]
+        red = tinted.at(0) * r + tinted.at(1) * g + tinted.at(2) * b + tinted.at(3)
+        yellow = tinted.at(4) * r + tinted.at(5) * g + tinted.at(6) * b + tinted.at(7)
+      }
       for (const [index, { range }] of layers.entries()) {
         let part = planes[Math.floor(index / PER_PLANE)].at(index % PER_PLANE) / 255
         if (range && bright && part > 0) part *= leaves(range, bright.at(0) * Math.sqrt(luminance) + bright.at(1))
+        const own = rows[index]
+        if (own && tinted && part > 0) part *= leavesTint(own, red, yellow)
         parts[index] = part
         covers ||= part > 0
       }
@@ -256,8 +272,11 @@ export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}, whole = 
     ...(needsDetail(lut) ? [detailed(maps.detail ?? detailMap(picture), space, shown)] : []),
     ...(needsLight(lut) ? [evenly(local, maps.light ?? lightMap(picture), shown)] : []),
   ]
-  const brightness = needsBrightness(lut) ? (maps.brightness ?? brightnessMap(picture)) : undefined
-  const masks = lut.masks && masked(lut.masks, local, brightness, shown)
+  const ranges = {
+    brightness: needsBrightness(lut) ? (maps.brightness ?? brightnessMap(picture)) : undefined,
+    tints: needsTints(lut) ? (maps.tints ?? tintMap(picture)) : undefined,
+  }
+  const masks = lut.masks && masked(lut.masks, local, ranges, shown)
   const place = placer(lut, local.exposure)
   const lightAt = lightOf(picture)
   const light = new Float64Array(3)
@@ -272,7 +291,7 @@ export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}, whole = 
       light[0] = LEVELS[data[index]]
       light[1] = LEVELS[data[index + 1]]
       light[2] = LEVELS[data[index + 2]]
-      const amounts = masks?.amountsAt(column, luminance) ?? local
+      const amounts = masks?.amountsAt(column, light, luminance) ?? local
       let more = 0
       for (const layer of layers) more += layer.step(column)(light, own, amounts)
       const gain = 2 ** more

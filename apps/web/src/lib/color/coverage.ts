@@ -5,7 +5,7 @@ import { MASK_SIDE } from './brightness'
 import { type Cells, cellsOf, smooth } from './grid'
 
 /*
- * How much of a mask is where, without its brightness range. Why and how is told in the crate `elea-color` (`mask.rs`),
+ * How much of a mask is where, without its ranges. Why and how is told in the crate `elea-color` (`mask.rs`),
  * which this follows and whose `mask-cases.json` it is tested against.
  */
 

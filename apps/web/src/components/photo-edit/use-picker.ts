@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { partOf, sizeOf, type Source } from '@/lib/color/painter'
-import { patchAround, type Unpicked, whiteOf } from '@/lib/color/pick'
+import { patchAround, type Unpicked } from '@/lib/color/pick'
 import { spaceOf } from '@/lib/color/source-space'
+import type { Space } from '@/lib/color/space'
 import { m } from '@/paraglide/messages'
 
 const REASONS: Record<Unpicked, () => string> = {
@@ -12,8 +13,8 @@ const REASONS: Record<Unpicked, () => string> = {
   tooColourful: m.edit_white_colourful,
 }
 
-export interface WhitePicker {
-  /** Whether the next tap on the photo says what is grey. */
+export interface Picker {
+  /** Whether the next tap on the photo picks something. */
   isOn: boolean
   toggle: () => void
   stop: () => void
@@ -21,11 +22,21 @@ export interface WhitePicker {
   pick: (place: readonly number[]) => void
 }
 
-/** Finds the white balance by something grey in `photo`, which has no light and colour yet. */
-export function useWhitePicker(
-  photo: Source | undefined,
-  onFound: (white: { temperature: number; tint: number }) => void,
-): WhitePicker {
+/**
+ * Lets a tap find something in `photo`, which has no light and colour yet. Where there is nothing to `find`, it tells the
+ * reason in the notice `id` and waits for another tap.
+ */
+export function usePicker<Found extends object>({
+  id,
+  photo,
+  find,
+  onFound,
+}: {
+  id: string
+  photo: Source | undefined
+  find: (pixels: Uint8ClampedArray, space: Space) => Found | { unpicked: Unpicked }
+  onFound: (found: Found) => void
+}): Picker {
   const [isOn, setIsOn] = useState(false)
   return {
     isOn,
@@ -35,13 +46,13 @@ export function useWhitePicker(
       const patch = photo && patchAround(place, sizeOf(photo))
       const pixels = patch && partOf(photo, patch)
       if (!pixels) return
-      const found = whiteOf(pixels.data, spaceOf(photo))
+      const found = find(pixels.data, spaceOf(photo))
       if ('unpicked' in found) {
         // Another place may do.
-        toast.info(REASONS[found.unpicked](), { id: 'white' })
+        toast.info(REASONS[found.unpicked](), { id })
         return
       }
-      toast.dismiss('white')
+      toast.dismiss(id)
       setIsOn(false)
       onFound(found)
     },

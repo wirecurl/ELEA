@@ -75,7 +75,7 @@ export function tableMaker() {
         dehaze: dehaze - local.dehaze,
         exposure: exposure - local.exposure,
       }
-      return own ? [{ table: own, exposure, more, range: mask.brightness }] : []
+      return own ? [{ table: own, exposure, more, range: mask.brightness, color: mask.color }] : []
     })
     return { ...table, local, masks: { layers, coverage: coverageOf(active.map(cellsFor), coverageSize(photo)) } }
   }

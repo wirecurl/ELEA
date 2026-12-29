@@ -48,7 +48,7 @@ const tidyCircle = ({ centre, radii, angle, feather }: MaskCircle): MaskCircle =
 })
 
 /** A mask without anything that is neutral, its fields always in the same order. */
-export function tidyMask({ gradient, circle, strokes, inverted, brightness, adjustments = {} }: Mask): Mask {
+export function tidyMask({ gradient, circle, strokes, inverted, brightness, color, adjustments = {} }: Mask): Mask {
   const amounts = tidyAmounts(adjustments)
   return {
     ...(gradient && { gradient: { from: gradient.from, to: gradient.to } }),
@@ -63,6 +63,7 @@ export function tidyMask({ gradient, circle, strokes, inverted, brightness, adju
     }),
     ...(inverted && { inverted }),
     ...(brightness && { brightness: { low: brightness.low, high: brightness.high } }),
+    ...(color && { color: { red: color.red, yellow: color.yellow, tolerance: color.tolerance } }),
     ...(amounts && { adjustments: amounts }),
   }
 }
@@ -92,6 +93,7 @@ const isPair =
     Array.isArray(value) && value.length === 2 && value.every(check)
 
 const part = between(0, MAX_AMOUNT)
+const amount = between(-MAX_AMOUNT, MAX_AMOUNT)
 const place = isPair(between(-REACH, REACH))
 const maskFields = fields({
   gradient: fields({ from: place, to: place }, ['from', 'to']),
@@ -116,8 +118,9 @@ const maskFields = fields({
     ),
   inverted: (value) => typeof value === 'boolean',
   brightness: fields({ low: part, high: part }, ['low', 'high']),
+  color: fields({ red: amount, yellow: amount, tolerance: part }, ['red', 'yellow', 'tolerance']),
   adjustments: fields({
-    ...all(MASK_AMOUNTS, between(-MAX_AMOUNT, MAX_AMOUNT)),
+    ...all(MASK_AMOUNTS, amount),
     exposure: between(-MAX_EXPOSURE, MAX_EXPOSURE),
   }),
 })

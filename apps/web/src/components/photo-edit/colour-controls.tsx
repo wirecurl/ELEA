@@ -13,7 +13,7 @@ import { EDITOR_KEYS } from './editor-shortcuts'
 import type { AdjustProps } from './light-controls'
 import { css, gradient, TRACKS } from './slider-ranges'
 import { type AimTool, RANGE_PARTS, type RangePart } from './use-aim'
-import type { WhitePicker } from './use-white-picker'
+import type { Picker } from './use-picker'
 import { AMOUNT_NAMES, RANGE_NAMES, TONE_NAMES } from '@/lib/setting-names'
 
 /** Where the ranges lie on the colour wheel. */
@@ -53,7 +53,7 @@ export function ColourControls({
   onAdjust,
   onSettle,
 }: AdjustProps & {
-  white: Pick<WhitePicker, 'isOn' | 'toggle'>
+  white: Pick<Picker, 'isOn' | 'toggle'>
   aim: Omit<AimTool, 'begin' | 'move' | 'end' | 'stop' | 'aimed'>
 }) {
   const { range, setRange } = aim

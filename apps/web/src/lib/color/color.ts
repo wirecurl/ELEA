@@ -56,6 +56,11 @@ export function oklab(working: Rgb): Rgb {
   return apply(LMS_TO_LAB, [Math.cbrt(l), Math.cbrt(m), Math.cbrt(s)])
 }
 
+export function fromOklab(lab: Rgb): Rgb {
+  const [l, m, s] = apply(FROM_LAB, lab)
+  return apply(FROM_LMS, [l * l * l, m * m * m, s * s * s])
+}
+
 /** How far a colour is from grey towards red and towards yellow over its lightness, in linear light of a space. */
 export function tint(space: Space, color: Rgb): readonly [red: number, yellow: number] {
   const [lightness, a, b] = oklab(apply(TO_WORKING[space], color))
@@ -81,8 +86,7 @@ export function color(adjustments: Adjustments): ((working: Rgb) => Rgb) | undef
     a = chroma * Math.cos(angle)
     b = chroma * Math.sin(angle)
     if (grade) [lightness, a, b] = grade(lightness, a, b)
-    const [l, m, s] = apply(FROM_LAB, [lightness, a, b])
-    return apply(FROM_LMS, [l * l * l, m * m * m, s * s * s])
+    return fromOklab([lightness, a, b])
   }
 }
 

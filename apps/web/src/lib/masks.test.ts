@@ -33,6 +33,9 @@ describe('a mask', () => {
     expect(sameMasks(masks, masks.toReversed())).toBe(false)
     expect(sameMasks(masks, masks.slice(0, 1))).toBe(false)
     expect(sameMasks([{ gradient }], [{ gradient, brightness: { low: 0, high: 50 } }])).toBe(false)
+    const color = { red: 8.6, yellow: 12.1, tolerance: 30 }
+    expect(sameMasks([{ gradient }], [{ gradient, color }])).toBe(false)
+    expect(sameMasks([{ gradient, color }], [{ color: { ...color, tolerance: 31 }, gradient }])).toBe(false)
   })
 
   it('does something only with an amount', () => {
@@ -58,6 +61,7 @@ describe('masks this version knows', () => {
     strokes: [{ ...stroke, erases: true }],
     inverted: true,
     brightness: { low: 20, high: 80 },
+    color: { red: -100, yellow: 100, tolerance: 0 },
     adjustments: { exposure: -5, dehaze: 100 },
   }
 
@@ -83,6 +87,8 @@ describe('masks this version knows', () => {
     ['a stroke without points', [{ strokes: [{ ...stroke, points: [] }] }]],
     ['too many points', [{ strokes: [{ ...stroke, points: Array.from({ length: 3001 }, () => [0, 0]) }] }]],
     ['a range that is none', [{ gradient, brightness: { low: 'dark', high: 80 } }]],
+    ['a colour that is none', [{ gradient, color: { red: 101, yellow: 0, tolerance: 30 } }]],
+    ['a colour without a tolerance', [{ gradient, color: { red: 0, yellow: 0 } }]],
   ])('are not those with %s', (_, masks) => {
     expect(areMasks(masks)).toBe(false)
   })

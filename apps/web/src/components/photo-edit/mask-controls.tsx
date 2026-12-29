@@ -5,6 +5,7 @@ import {
   CopyIcon,
   EraserIcon,
   EyeIcon,
+  PipetteIcon,
   PlusIcon,
   SquareSplitVerticalIcon,
   Trash2Icon,
@@ -28,6 +29,8 @@ import { BrightnessSlider } from './brightness-slider'
 import { EDITOR_KEYS } from './editor-shortcuts'
 import { MaskPicture } from './mask-picture'
 import { EXPOSURE_RANGE, TRACKS } from './slider-ranges'
+import { TintControls } from './tint-controls'
+import type { Picker } from './use-picker'
 
 const KINDS = [
   { kind: 'gradient', icon: SquareSplitVerticalIcon },
@@ -42,6 +45,7 @@ export function MaskControls({
   showsArea,
   painting,
   brush,
+  tint,
   onPainting,
   onBrush,
   onBeginBrush,
@@ -61,6 +65,8 @@ export function MaskControls({
   /** Whether the brush has the pointer over the photo. */
   painting: boolean
   brush: Brush
+  /** Picks the colour a mask is left in, where the server knows that. */
+  tint: Pick<Picker, 'isOn' | 'toggle'> | undefined
   onPainting: (paints: boolean) => void
   onBrush: (brush: Brush) => void
   onBeginBrush: () => void
@@ -204,6 +210,20 @@ export function MaskControls({
           {painting && <BrushControls brush={brush} onBrush={onBrush} erasable full={roomIn(masks, mask) < 1} />}
           <BrightnessSlider
             range={mask.brightness}
+            labelEnd={
+              tint && (
+                <IconButton
+                  size="icon-sm"
+                  label={m.edit_mask_tint_pick()}
+                  aria-pressed={tint.isOn}
+                  className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+                  onClick={tint.toggle}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                >
+                  <PipetteIcon />
+                </IconButton>
+              )
+            }
             onChange={(brightness) => {
               onMoving(true)
               change({ brightness }, 'brightness')
@@ -213,6 +233,19 @@ export function MaskControls({
               onSettle()
             }}
           />
+          {mask.color && (
+            <TintControls
+              range={mask.color}
+              onChange={(color) => {
+                onMoving(true)
+                change({ color }, 'color')
+              }}
+              onSettle={() => {
+                onMoving(false)
+                onSettle()
+              }}
+            />
+          )}
           {mask.circle && (
             <AmountSlider
               label={m.edit_mask_feather()}

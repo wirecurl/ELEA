@@ -96,6 +96,18 @@ fn settings() -> Vec<(Value, Value)> {
                 {"circle": circle(), "adjustments": {"exposure": 1.2, "temperature": -40, "texture": 50}},
             ]),
         ),
+        (
+            json!({}),
+            json!([{"circle": circle(), "color": {"red": 1.6, "yellow": 10.4, "tolerance": 30}, "adjustments": {"exposure": -1.5}}]),
+        ),
+        (
+            json!({"clarity": 20}),
+            json!([
+                {"gradient": gradient(), "inverted": true, "color": {"red": -4.8, "yellow": 6.6, "tolerance": 0}, "adjustments": {"saturation": 80}},
+                {"circle": circle(), "brightness": {"low": 30, "high": 100}, "color": {"red": 1.5, "yellow": 1.5, "tolerance": 60},
+                    "adjustments": {"exposure": -1, "temperature": -30}},
+            ]),
+        ),
     ]
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import type { BrightnessRange } from '@/lib/api/schema.gen'
+import type { BrightnessRange, TintRange } from '@/lib/api/schema.gen'
 
 import { type Lut, SHAPER } from './lut'
 import { findMap, inSrgb, mapsOf, painterFor, smallPicture } from './painter'
@@ -124,11 +124,11 @@ test('without the graphics card it draws the same', () => {
 })
 
 /** A photo without changes, half of which goes over to white all over. */
-function masked(range?: BrightnessRange): Lut {
+function masked(range?: BrightnessRange, color?: TintRange): Lut {
   const none = { texture: 0, clarity: 0, dehaze: 0 }
   const table = plain(3)
   const white = { ...table, values: table.values.map(() => 1) }
-  const layer = { table: white, exposure: 0, more: { ...none, exposure: 0 }, range }
+  const layer = { table: white, exposure: 0, more: { ...none, exposure: 0 }, range, color }
   const coverage = { width: 1, height: 1, planes: [Uint8Array.of(128, 0, 0, 0)] }
   return { ...table, local: { ...none, exposure: 0, even: 0 }, masks: { layers: [layer], coverage } }
 }
@@ -143,6 +143,16 @@ test('a mask leaves out what its brightness range does', () => {
   const painter = painterFor(image(), true)
   painter?.draw(masked({ low: 90, high: 100 }))
   expect(painter && greys.get(painter.canvas)).toBe(150)
+})
+
+test('a mask leaves out what its colour range does', () => {
+  const painter = painterFor(image(), true)
+  const drawnIn = (red: number) => {
+    painter?.draw(masked(undefined, { red, yellow: 0, tolerance: 30 }))
+    return painter && greys.get(painter.canvas)
+  }
+  expect(drawnIn(0)).toBe(203)
+  expect(drawnIn(20)).toBe(150)
 })
 
 test('a piece of the photo has the masks that are there', () => {

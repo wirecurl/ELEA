@@ -1,9 +1,10 @@
-import type { Adjustments } from '@/lib/api/schema.gen'
+import type { Adjustments, TintRange } from '@/lib/api/schema.gen'
 
 import { type Aim, oklab } from './color'
 import { aimAt, balanced, balancing } from './develop'
 import { LEVELS } from './grid'
 import { apply, luminance, type Rgb, type Space, TO_WORKING } from './space'
+import { DARK as TINTLESS, tintOf } from './tint'
 
 /** How far a patch reaches around the place that was tapped, as a part of the longer side. */
 const REACH = 1 / 150
@@ -16,6 +17,8 @@ const APART = 2.5
 const DARK = 0.015
 /** The colour, over its lightness in Oklab, that white balance may leave to something for that to count as grey. */
 const LEFT = 0.02
+/** The tolerance of a colour range to begin with. With less, dark skin loses more than light skin. */
+export const NEW_TOLERANCE = 40
 
 /** The pixels of a photo that count for a place in it. */
 export interface Patch {
@@ -66,6 +69,19 @@ export function aimOf(pixels: Uint8ClampedArray, space: Space, adjustments: Adju
   // What is as vivid as the file can be still has its hue.
   const color = colorOf(pixels, space, 255)
   return color && aimAt(adjustments, color)
+}
+
+/**
+ * The range of colours around that of what lies in a patch of a photo, or why there is none. `pixels` are those of the
+ * patch, RGBA in `space`.
+ */
+export function rangeOf(pixels: Uint8ClampedArray, space: Space): TintRange | { unpicked: Unpicked } {
+  // White is a colour, too, and what is as vivid as the file can be still has its hue.
+  const color = colorOf(pixels, space, 255)
+  if (!color) return { unpicked: 'tooBright' }
+  if (oklab(color)[0] < TINTLESS) return { unpicked: 'tooDark' }
+  const [red, yellow] = tintOf(color).map((part) => away(part * 1000) / 10)
+  return { red, yellow, tolerance: NEW_TOLERANCE }
 }
 
 /** The nearest whole number, of two the one further from 0, and never -0. */

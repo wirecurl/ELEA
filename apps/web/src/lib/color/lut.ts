@@ -1,4 +1,4 @@
-import type { BrightnessRange } from '@/lib/api/schema.gen'
+import type { BrightnessRange, TintRange } from '@/lib/api/schema.gen'
 
 import type { Coverage } from './coverage'
 import type { Develop } from './develop'
@@ -46,6 +46,7 @@ export interface MaskLayer {
   /** What it adds to the amounts of the photo. */
   more: Amounts
   range?: BrightnessRange
+  color?: TintRange
 }
 
 export interface MaskLayers {

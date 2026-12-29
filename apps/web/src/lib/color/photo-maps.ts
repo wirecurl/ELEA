@@ -1,11 +1,13 @@
 import type { BrightnessMap } from './brightness'
 import type { DetailMap } from './detail'
 import type { Pixels } from './grid'
+import type { TintMap } from './tint'
 
 /** The maps of a photo that take too long to be made while the user waits. */
 export interface PhotoMaps {
   detail: DetailMap
   brightness: BrightnessMap
+  tints: TintMap
 }
 export type MapKind = keyof PhotoMaps
 

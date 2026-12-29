@@ -37,6 +37,7 @@ import { tidy } from '@/lib/adjustments'
 import { assetQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import type { Adjustments, BrushStroke, EditStyle, Mask } from '@/lib/api/schema.gen'
 import { findMap, smallPicture } from '@/lib/color/painter'
+import { rangeOf, whiteOf } from '@/lib/color/pick'
 import { useCopiedColour } from '@/lib/copied-colour'
 import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
 import {
@@ -97,11 +98,11 @@ import { useLut } from './use-lut'
 import { useMagnifier } from './use-magnifier'
 import { usePhotoEdits } from './use-photo-edits'
 import { LeapsContext } from './use-let-go'
+import { usePicker } from './use-picker'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSpots } from './use-spots'
 import { useWidePreview } from './use-wide-preview'
-import { useWhitePicker } from './use-white-picker'
 import { useWithSpots } from './use-with-spots'
 
 /** How many pixels of the photo the histogram counts. */
@@ -269,13 +270,19 @@ function Editor({
       subject,
     )
   const setMasks = (masks: readonly Mask[], subject?: string) => change((held) => ({ ...held, masks }), subject)
-  const white = useWhitePicker(healed, (found) => {
-    adjust(tidy({ ...adjustments, ...found }), 'white')
-    settle()
+  const white = usePicker({
+    id: 'white',
+    photo: healed,
+    find: whiteOf,
+    onFound: (found) => {
+      adjust(tidy({ ...adjustments, ...found }), 'white')
+      settle()
+    },
   })
   const aim = useAim({ photo: healed, adjustments, onAdjust: adjust, onSettle: settle })
   const stopPicking = () => {
     white.stop()
+    tint.stop()
     aim.stop()
   }
   const show = (next: Part) => {
@@ -316,7 +323,18 @@ function Editor({
   // There is nothing to erase yet.
   const brush = begins ? { ...heldBrush, erases: false } : heldBrush
   const painting = chosenMask !== undefined && (paints ?? !hasShape(chosenMask))
+  const tint = usePicker({
+    id: 'tint',
+    photo: healed,
+    find: rangeOf,
+    onFound: (color) => {
+      if (!chosenMask) return
+      setMasks(masks.with(chosen, { ...chosenMask, color }))
+      setShowsArea(true)
+    },
+  })
   const choose = (index: number) => {
+    tint.stop()
     setPicked(index)
     setBegun(undefined)
     setPaints(undefined)
@@ -384,7 +402,7 @@ function Editor({
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
     if (!isOwn(event)) return
     // Not the whole editor.
-    if ((white.isOn || aim.isOn) && event.key === 'Escape') stopPicking()
+    if ((white.isOn || aim.isOn || tint.isOn) && event.key === 'Escape') stopPicking()
     else if (!canvas.current?.onHoldKey(event)) return
     event.preventDefault()
     event.stopPropagation()
@@ -439,10 +457,12 @@ function Editor({
   const isOriginal = size !== undefined && draft !== undefined && sameState(stateOf(draft, size), { edit: UNEDITED })
   const pickingNote = white.isOn
     ? m.edit_white_about()
-    : aim.isOn &&
-      (!aim.aimed
-        ? m.edit_aim_about()
-        : aim.aimed.map((name) => RANGE_NAMES[name]()).join(', ') || m.edit_aim_colourless())
+    : tint.isOn
+      ? m.edit_mask_tint_about()
+      : aim.isOn &&
+        (!aim.aimed
+          ? m.edit_aim_about()
+          : aim.aimed.map((name) => RANGE_NAMES[name]()).join(', ') || m.edit_aim_colourless())
   const counted = picture && (
     <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} vignette={adjustments.vignette} />
   )
@@ -573,7 +593,8 @@ function Editor({
                 part === 'masks' && chosenMask
                   ? {
                       mask: chosenMask,
-                      showsArea: showsArea || moving,
+                      // Its red would hide the colours to choose from.
+                      showsArea: (showsArea || moving) && !tint.isOn,
                       painting: painting ? { brush, room: roomIn(masks, chosenMask), onStroke: addStroke } : undefined,
                       onChange: (mask) => setMasks(masks.with(chosen, mask), `masks.${chosen}.shape`),
                       onMoving: setMoving,
@@ -582,7 +603,7 @@ function Editor({
               }
               spots={part === 'retouch' && !comparing ? spots : undefined}
               image={image}
-              onPick={white.isOn ? white.pick : undefined}
+              onPick={white.isOn ? white.pick : tint.isOn ? tint.pick : undefined}
               aim={aim.isOn ? aim : undefined}
               magnifier={part === 'detail' && !comparing ? magnifier : undefined}
               caption={
@@ -675,6 +696,7 @@ function Editor({
                 showsArea={showsArea}
                 painting={painting}
                 brush={brush}
+                tint={(server.data?.editing ?? 0) >= MASK_COLOURS ? tint : undefined}
                 onPainting={setPaints}
                 onBrush={setBrush}
                 onBeginBrush={beginBrush}
@@ -710,6 +732,8 @@ function Editor({
 const NEUTRAL: Adjustments = {}
 /** From which `editing` of its server on a photo can be sharpened and lose noise. */
 const SHARPENING = 6
+/** From which on a mask can be left in one colour only. */
+const MASK_COLOURS = 8
 /** How much a key makes the brush larger. */
 const SIZE_STEP = 5
 // The part that is left goes at once, or both would share the height for a moment and the new one scroll.

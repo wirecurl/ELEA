@@ -5,8 +5,9 @@ import { brightnessMap } from '@/lib/color/brightness'
 import { detailMap } from '@/lib/color/detail'
 import { lightMap } from '@/lib/color/even'
 import { BINS, histogram } from '@/lib/color/histogram'
-import { drawPicture, needsBrightness, needsDetail, needsLight } from '@/lib/color/local'
+import { drawPicture, needsBrightness, needsDetail, needsLight, needsTints } from '@/lib/color/local'
 import type { Lut } from '@/lib/color/lut'
+import { tintMap } from '@/lib/color/tint'
 import { drawVignette } from '@/lib/color/vignette'
 import { m } from '@/paraglide/messages'
 
@@ -23,20 +24,21 @@ export function Histogram({
   lut: Lut | undefined
   vignette: Vignette | undefined
 }) {
-  const [hasLight, hasDetail, hasBrightness] = [needsLight, needsDetail, needsBrightness].map(
+  const [hasLight, hasDetail, hasBrightness, hasTints] = [needsLight, needsDetail, needsBrightness, needsTints].map(
     (needs) => lut !== undefined && needs(lut),
   )
   const light = useMemo(() => (hasLight ? lightMap(picture) : undefined), [picture, hasLight])
   const detail = useMemo(() => (hasDetail ? detailMap(picture) : undefined), [picture, hasDetail])
   const brightness = useMemo(() => (hasBrightness ? brightnessMap(picture) : undefined), [picture, hasBrightness])
+  const tints = useMemo(() => (hasTints ? tintMap(picture) : undefined), [picture, hasTints])
   const channels = useMemo(() => {
     if (!lut) return histogram(picture.data)
     const { width, height } = picture
     const data = new Uint8ClampedArray(picture.data)
-    drawPicture(lut, { data, width, height }, { light, detail, brightness })
+    drawPicture(lut, { data, width, height }, { light, detail, brightness, tints })
     if (vignette) drawVignette({ data, width, height }, vignette)
     return histogram(data)
-  }, [picture, lut, vignette, light, detail, brightness])
+  }, [picture, lut, vignette, light, detail, brightness, tints])
   return (
     <svg
       role="img"
