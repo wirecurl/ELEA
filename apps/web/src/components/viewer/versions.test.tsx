@@ -164,7 +164,7 @@ describe('the versions in the viewer', () => {
       {
         type: 'setPhotoEdit',
         assetId: 'a',
-        edit: { ...wall.edit, perspective: {}, masks: [], retouch: [] },
+        edit: { ...wall.edit, perspective: {}, masks: [], retouch: [], eyes: [] },
       },
     ])
     await waitFor(() => expect(tiles(part)).toEqual(['Print', everywhere('Wall'), m.history_original()]))

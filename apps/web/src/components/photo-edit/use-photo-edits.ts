@@ -1,11 +1,13 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { type CorrectOptions, useUndoable } from '@/components/corrections/use-correction'
-import type { CommandResult, EditStep, EditStyle, VersionNames, VersionRefusal } from '@/lib/api/schema.gen'
+import { serverInfoQuery } from '@/lib/api/endpoints'
+import type { CommandResult, EditStep, EditStyle, PhotoEdit, VersionNames, VersionRefusal } from '@/lib/api/schema.gen'
 import type { CopiedColour } from '@/lib/copied-colour'
 import { styleWords } from '@/lib/edit-words'
 import { formatCount } from '@/lib/format'
 import { type EditState, sameEdit, UNEDITED } from '@/lib/photo-edit'
+import { EYES_SINCE } from '@/lib/retouch/eyes'
 import { MAX_VERSIONS } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
@@ -28,6 +30,16 @@ const refusalOf = ([answer]: readonly CommandResult[]) => answer?.versionRefused
 /** Edits photos, shows them as edited at once and offers to undo it; what fails shows as a toast. */
 export function usePhotoEdits() {
   const queryClient = useQueryClient()
+  const { editing = 0 } = useQuery(serverInfoQuery).data ?? {}
+  /** Without a word about one of these the server takes an edit for that of an app that does not know them. */
+  const told = (edit: PhotoEdit): PhotoEdit => ({
+    perspective: {},
+    masks: [],
+    retouch: [],
+    // An older one refuses what it does not know.
+    ...(editing >= EYES_SINCE && { eyes: [] }),
+    ...edit,
+  })
   const { pending, correct } = useUndoable(
     (commandId) => ({ type: 'undoPhotoEdit', commandId }),
     (ids) => showEdits(queryClient, ids),
@@ -38,11 +50,7 @@ export function usePhotoEdits() {
     set: (assetId: string, { edit, style }: EditState, steps: EditStep[], keep?: VersionNames) =>
       correct(
         [assetId],
-        // Without a word about one of these the server takes it for the edit of an app that does not know them.
-        () => {
-          const told = { perspective: {}, masks: [], retouch: [], ...edit }
-          return { type: 'setPhotoEdit', assetId, edit: told, style, steps, keep }
-        },
+        () => ({ type: 'setPhotoEdit', assetId, edit: told(edit), style, steps, keep }),
         (_, answers) => {
           if (sameEdit(edit, UNEDITED)) return m.edit_reset_done()
           return keep && !refusalOf(answers) ? m.version_saved({ name: keep.name }) : m.edit_saved()
@@ -56,11 +64,7 @@ export function usePhotoEdits() {
       ),
     /** Goes to a state the photo had before; `name` is what that is called. */
     goTo: (assetId: string, { edit, style }: EditState, name: string) =>
-      correct(
-        [assetId],
-        () => ({ type: 'setPhotoEdit', assetId, edit: { perspective: {}, masks: [], retouch: [], ...edit }, style }),
-        m.version_shown({ name }),
-      ),
+      correct([assetId], () => ({ type: 'setPhotoEdit', assetId, edit: told(edit), style }), m.version_shown({ name })),
     /** Turns photos clockwise by quarters. */
     turn: (ids: readonly string[], quarterTurns: 1 | 3) =>
       correct(

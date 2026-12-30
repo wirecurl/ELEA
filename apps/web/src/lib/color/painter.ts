@@ -590,12 +590,16 @@ export function pictureIn(image: Source, size: Size): ImageData | undefined {
   return pixelsOfCanvas(drawnIn(image, size, settings), settings)
 }
 
-/** A part of a photo as it is, as numbers of the space it is drawn in. */
-export function partOf(image: Source, { left, top, width, height }: Rect): ImageData | undefined {
+/** A part of a photo as it is, as numbers of the space it is drawn in; that of a file has to be told. */
+export function partOf(
+  image: Source,
+  { left, top, width, height }: Rect,
+  colorSpace = spaceOf(image),
+): ImageData | undefined {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  const settings = { colorSpace: spaceOf(image) }
+  const settings = { colorSpace }
   canvas.getContext('2d', { ...settings, willReadFrequently: true })?.drawImage(image, -left, -top)
   return pixelsOfCanvas(canvas, settings)
 }

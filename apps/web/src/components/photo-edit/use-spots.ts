@@ -232,6 +232,11 @@ export function useSpots({
       setNext((held) => ({ ...held, copies }))
       if (spot) exchange(chosen, tidySpot({ ...spot, copies }))
     },
+    /** The next one is set as if none had been chosen. */
+    leave: () => {
+      setNotice(undefined)
+      setPicked({ index: NOBODY, byHand: false })
+    },
     /** Sets a spot where the pointer went. */
     add: (path: readonly number[][]) => {
       const news = waiting.filter(({ replaces }) => !replaces)

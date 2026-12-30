@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { PhotoEdit, RetouchSpot } from '@/lib/api/schema.gen'
+import type { PhotoEdit, RedEye, RetouchSpot } from '@/lib/api/schema.gen'
 
 import crops from '../../../../crates/protocol/crop-cases.json'
 import cases from '../../../../crates/protocol/edit-cases.json'
@@ -62,6 +62,7 @@ function expectValid(edit: PhotoEdit, size: Size) {
   }
 }
 
+const EYE: RedEye = { at: [0.4, 0.3], radius: 0.01, least: 2 }
 const SPOT: RetouchSpot = { radius: 0.01, pieces: [{ points: [[0.4, 0.3]], from: [0.1, 0] }] }
 
 describe('the picture the editor shows', () => {
@@ -438,6 +439,7 @@ describe('an edit of a later version', () => {
       adjustments: { exposure: 1, vignette: { amount: 5 }, look: { name: 'golden', strength: 50 } },
       masks: [{ gradient: { from: [0, 0], to: [0, 1] } }],
       retouch: [SPOT],
+      eyes: [EYE],
     }
     expect(isKnown(known)).toBe(true)
     expect(isKnown(UNEDITED)).toBe(true)
@@ -448,6 +450,10 @@ describe('an edit of a later version', () => {
       { ...known, adjustments: { vignette: { amount: 5, colour: 1 } } },
       { ...known, masks: [{ subject: {} }] },
       { ...known, retouch: [{ ...SPOT, softness: 5 }] },
+      { ...known, eyes: [{ ...EYE, animal: true }] },
+      { ...known, eyes: [{ at: [0.4, 0.3], radius: 0.01 }] },
+      { ...known, eyes: [{ ...EYE, radius: 0.06 }] },
+      { ...known, eyes: Array.from({ length: 101 }, () => EYE) },
     ]
     expect(later.filter((edit) => isKnown({ ...UNEDITED, ...edit }))).toEqual([])
   })
@@ -620,6 +626,23 @@ describe('spots', () => {
     expect(isPlain(edit)).toBe(true)
     const none = settingsOf(start(LANDSCAPE, { retouch: [] }), LANDSCAPE)
     expect('retouch' in none).toBe(false)
+  })
+})
+
+describe('red eyes', () => {
+  it('stay where they are in the photo when it is turned, straightened and cropped', () => {
+    const draft = straightenTo(mirror(turn(start(LANDSCAPE, { eyes: [EYE] }), 1)), PORTRAIT, 3)
+    expect(settingsOf(moved(draft, LANDSCAPE, 5, 5), LANDSCAPE).eyes).toEqual([EYE])
+  })
+
+  it('are part of what makes two edits the same, but not of their light and colour', () => {
+    const edit = { ...UNEDITED, eyes: [EYE] }
+    const { least, radius, at } = EYE
+    expect(sameEdit(edit, UNEDITED)).toBe(false)
+    expect(sameEdit(edit, { ...edit, eyes: [{ ...EYE, least: 3 }] })).toBe(false)
+    expect(sameEdit(edit, { ...edit, eyes: [{ least, radius, at }] })).toBe(true)
+    expect(isPlain(edit)).toBe(true)
+    expect('eyes' in settingsOf(start(LANDSCAPE, { eyes: [] }), LANDSCAPE)).toBe(false)
   })
 })
 

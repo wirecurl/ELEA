@@ -2519,7 +2519,7 @@
   "edit_spot_poor": "May not quite fit. Drag the source somewhere else.",
   "edit_spot_none": "Nothing in the photo fits there.",
   "edit_spot_full": "No further spot fits: a photo has at most 100, and long ones take more room.",
-  "edit_spot_switch": "Heal or copy",
+  "edit_spot_switch": "What a tap does",
   "edit_spot_heal": "Heal",
   "edit_spot_copy": "Copy",
   "edit_spot_show": "Show marks",
@@ -2527,6 +2527,14 @@
   "edit_spot_name": "Spot {number}",
   "edit_spot_handle": "spot, the arrow keys move its source, Delete removes it",
   "edit_spot_source": "Source at {position}",
+  "edit_eyes": "Eyes",
+  "edit_eye_about": "Tap a red pupil.",
+  "edit_eye_loading": "Looking at the photo in full size …",
+  "edit_eye_none": "No red pupil found there. Zoom in and tap right on the pupil.",
+  "edit_eye_full": "No further eye fits: a photo has at most 100.",
+  "edit_eye_delete": "Undo the correction of this eye",
+  "edit_eye_name": "Red eye {number}",
+  "edit_eye_handle": "Delete undoes its correction",
   "edit_vignette": "Vignette",
   "edit_vignette_shape": "Shape of the vignette",
   "edit_vignette_midpoint": "Midpoint",
@@ -2631,6 +2639,27 @@
     }
   ],
   "history_spot_changed": "Retouched spot changed",
+  "history_eyes_added": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Red eye corrected",
+        "category=*": "{shown} red eyes corrected"
+      }
+    }
+  ],
+  "history_eyes_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Correction of a red eye removed",
+        "category=*": "Correction of {shown} red eyes removed"
+      }
+    }
+  ],
+  "history_eye_changed": "Correction of a red eye changed",
   "history_preset": "Preset “{name}”",
   "history_copied": "Light and colour of another photo",
   "history_reset": "Reset",

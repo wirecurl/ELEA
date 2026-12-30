@@ -23,6 +23,7 @@ import {
 import { formatDateTime } from './format'
 import { kindOf, MASK_NAMES, maskName } from './mask-names'
 import { type Joining, joiningOf, MASK_AMOUNTS, sameMasks } from './masks'
+import { NO_EYES, sameEyes } from './retouch/eyes'
 import { NO_SPOTS, sameSpots } from './retouch/spots'
 import { styleName } from './presets'
 import { AMOUNT_NAMES } from './setting-names'
@@ -200,6 +201,16 @@ function spotWords(before: PhotoEdit, after: PhotoEdit): string[] {
   return [next.length > old.length ? m.history_spots_added(told) : m.history_spots_removed(told)]
 }
 
+/** What changed about the red eyes of a photo. */
+function eyeWords(before: PhotoEdit, after: PhotoEdit): string[] {
+  const [old, next] = [before, after].map(({ eyes = NO_EYES }) => eyes)
+  if (sameEyes(old, next)) return []
+  const count = Math.abs(next.length - old.length)
+  if (count === 0) return [m.history_eye_changed()]
+  const told = { count, shown: plain(count) }
+  return [next.length > old.length ? m.history_eyes_added(told) : m.history_eyes_removed(told)]
+}
+
 /** Two phrases say what it was about; more would only be long. */
 const PHRASES = 2
 
@@ -247,6 +258,7 @@ export function changeWords(
     ...colourWords(before, after),
     ...maskWords(before.edit, after.edit),
     ...spotWords(before.edit, after.edit),
+    ...eyeWords(before.edit, after.edit),
   ]
   const back = phrases.length > 1 ? earlier.findLast((version) => sameState(version, after)) : undefined
   return back ? m.history_back({ date: formatDateTime(back.createdAt) }) : joined(phrases)

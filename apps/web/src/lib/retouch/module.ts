@@ -1,4 +1,4 @@
-import type { RetouchPiece, RetouchSpot } from '@/lib/api/schema.gen'
+import type { RedEye, RetouchPiece, RetouchSpot } from '@/lib/api/schema.gen'
 import type { Rect, Size } from '@/lib/photo-edit'
 
 /** Spots to be drawn on a photo of `size` pixels, as far as they are `within` a part of it. */
@@ -27,6 +27,16 @@ export interface Stroke {
   others: readonly RetouchSpot[]
 }
 
+/** Where in a photo of `size` pixels a red pupil is looked for, in parts of its longer side. */
+export interface Aim {
+  size: Size
+  at: readonly number[]
+  /** How far away from there one may be. */
+  reach: number
+  /** The largest radius of one. */
+  most: number
+}
+
 /** What `crates/web` exports. */
 interface Exports {
   memory: WebAssembly.Memory
@@ -40,9 +50,27 @@ interface Exports {
   look: (width: number, height: number, fullWidth: number, fullHeight: number) => number
   find: (radius: number) => number
   misfit: () => number
+  around: (width: number, height: number, x: number, y: number, reach: number, most: number) => number
+  eye: (x: number, y: number, reach: number, most: number) => number
+  darken: (left: number, top: number, right: number, bottom: number) => number
 }
 
-const NAMES = ['memory', 'reserve', 'begin', 'part', 'length', 'areas', 'draw', 'changes', 'look', 'find', 'misfit']
+const NAMES = [
+  'memory',
+  'reserve',
+  'begin',
+  'part',
+  'length',
+  'areas',
+  'draw',
+  'changes',
+  'look',
+  'find',
+  'misfit',
+  'around',
+  'eye',
+  'darken',
+]
 
 const isExports = (exports: object): exports is Exports => NAMES.every((name) => name in exports)
 
@@ -74,7 +102,7 @@ const told = (spots: readonly RetouchSpot[]): number[] => [
 const inBytes = (numbers: readonly number[]) => new Uint8Array(Float64Array.from(numbers).buffer)
 
 function answered({ memory, length }: Exports, place: number): DataView<ArrayBuffer> {
-  if (place === 0) throw new Error('the spots do not belong to this photo')
+  if (place === 0) throw new Error('what was asked for does not belong to this photo')
   return new DataView(memory.buffer.slice(place, place + length()))
 }
 
@@ -107,14 +135,19 @@ export function changedAreas(
   return areasIn(answered(exports, exports.changes(size.width, size.height)))
 }
 
-/** What the spots change of a photo, of which `parts` have what that takes. */
-export function draw(instance: WebAssembly.Instance, { spots, size, within }: Drawing, parts: readonly Part[]): Part[] {
-  const exports = exportsOf(instance)
+/** Has the module go on with a photo of `size` pixels, of which it knows only these `parts`. */
+function take(exports: Exports, size: Size, parts: readonly Part[]): void {
   exports.begin(size.width, size.height)
   for (const { area, data } of parts) {
     give(exports, data)
     if (!exports.part(...bounds(area))) throw new Error('a part has not the pixels of its area')
   }
+}
+
+/** What the spots change of a photo, of which `parts` have what that takes. */
+export function draw(instance: WebAssembly.Instance, { spots, size, within }: Drawing, parts: readonly Part[]): Part[] {
+  const exports = exportsOf(instance)
+  take(exports, size, parts)
   give(exports, inBytes(told(spots)))
   const answer = answered(exports, exports.draw(...bounds(within)))
   const drawn: Part[] = []
@@ -171,4 +204,41 @@ export function misfitOf(
   give(exports, inBytes(told([spot, ...others])))
   const misfit = exports.misfit()
   return misfit < 0 ? undefined : misfit
+}
+
+/** The part of the photo that {@link findEye} has to be given. */
+export function areaAround(instance: WebAssembly.Instance, { size, at: [x, y], reach, most }: Aim): Rect {
+  const exports = exportsOf(instance)
+  return areaAt(answered(exports, exports.around(size.width, size.height, x, y, reach, most)), 0)
+}
+
+/** The red pupil of a photo that is closest to where one points at, if there is any. */
+export function findEye(
+  instance: WebAssembly.Instance,
+  { size, at: [x, y], reach, most }: Aim,
+  part: Part,
+): RedEye | undefined {
+  const exports = exportsOf(instance)
+  take(exports, size, [part])
+  const answer = answered(exports, exports.eye(x, y, reach, most))
+  if (answer.byteLength === 0) return undefined
+  const [left, top, radius, least] = [0, 1, 2, 3].map((index) => answer.getFloat64(index * NUMBER_BYTES, true))
+  return { at: [left, top], radius, least }
+}
+
+/** The same parts of a photo of `size` pixels, its spots already drawn, with these eyes darkened. */
+export function darken(
+  instance: WebAssembly.Instance,
+  eyes: readonly RedEye[],
+  size: Size,
+  parts: readonly Part[],
+): Part[] {
+  const exports = exportsOf(instance)
+  const numbers = inBytes([eyes.length, ...eyes.flatMap(({ at, radius, least }) => [...at, radius, least])])
+  return parts.map((part) => {
+    take(exports, size, [part])
+    give(exports, numbers)
+    const answer = answered(exports, exports.darken(...bounds(part.area)))
+    return { area: part.area, data: new Uint8ClampedArray(answer.buffer) }
+  })
 }

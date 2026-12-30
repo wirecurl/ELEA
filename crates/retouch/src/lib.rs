@@ -55,7 +55,7 @@ pub use heal::heal;
 pub use outline::outline;
 pub use parts::{Missing, Parts, needed};
 pub use photo::{Area, Photo, Picture, Rgb, colors, rgba};
-pub use pupil::find_eye;
+pub use pupil::{find_eye, searched};
 pub use redraw::to_redraw;
 pub use stroke::{off_stroke, simplified};
 

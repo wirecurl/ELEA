@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Mask, RetouchSpot } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
-import { withSpots } from '@/lib/retouch/retouched'
+import { withRetouch } from '@/lib/retouch/retouched'
 import { PatchSearch } from '@/lib/retouch/search'
 import { m } from '@/paraglide/messages'
 import { renderApp } from '@/test/app'
@@ -15,7 +15,7 @@ vi.mock('@/lib/retouch/search')
 
 editorEnvironment()
 beforeEach(() => {
-  vi.mocked(withSpots)
+  vi.mocked(withRetouch)
     .mockReset()
     .mockImplementation(async (source) => source as never)
   vi.mocked(PatchSearch.prototype.find)

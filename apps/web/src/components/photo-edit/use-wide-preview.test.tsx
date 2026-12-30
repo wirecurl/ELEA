@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { RetouchSpot } from '@/lib/api/schema.gen'
 import type { Source } from '@/lib/color/painter'
-import { withSpots } from '@/lib/retouch/retouched'
+import { NO_EYES } from '@/lib/retouch/eyes'
+import { withRetouch } from '@/lib/retouch/retouched'
 import { holdsWide, loadWidePreview } from '@/lib/wide-preview'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
@@ -13,7 +14,7 @@ import { renderApp } from '@/test/app'
 import { api, editorEnvironment, openEditor } from '@/test/photo-editor'
 
 import { useWidePreview } from './use-wide-preview'
-import { useWithSpots } from './use-with-spots'
+import { useWithRetouch } from './use-with-retouch'
 
 vi.mock('@/lib/wide-preview')
 vi.mock('@/lib/retouch/retouched')
@@ -24,7 +25,7 @@ const made = () => json(206, {})
 beforeEach(() => {
   vi.mocked(holdsWide).mockReset().mockReturnValue(true)
   vi.mocked(loadWidePreview).mockReset()
-  vi.mocked(withSpots).mockReset()
+  vi.mocked(withRetouch).mockReset()
 })
 
 describe('the preview in all colours', () => {
@@ -126,10 +127,10 @@ it('has spots at every moment while it takes the place of the usual one', async 
   const spots: RetouchSpot[] = [{ radius: 0.01, pieces: [{ points: [[0.4, 0.3]], from: [0.1, 0] }] }]
   const [narrow, wide] = [new Image(), document.createElement('canvas')]
   const drawn = new Map<Source, (picture: Source) => void>()
-  vi.mocked(withSpots).mockImplementation(
+  vi.mocked(withRetouch).mockImplementation(
     (source) => new Promise((resolve) => drawn.set(source, resolve as (picture: Source) => void)),
   )
-  const { result, rerender } = renderHook((image: Source) => useWithSpots(image, spots), {
+  const { result, rerender } = renderHook((image: Source) => useWithRetouch(image, spots, NO_EYES), {
     initialProps: narrow as Source,
   })
   expect(result.current).toBe(narrow)

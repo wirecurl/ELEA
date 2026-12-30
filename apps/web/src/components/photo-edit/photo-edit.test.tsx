@@ -139,7 +139,9 @@ describe('the photo editor', () => {
     await user.keyboard('{Delete}')
     await save(user, editor)
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
-    expect(commandsIn(calls)[0]).toMatchObject({ edit: { quarterTurns: 1, perspective: {}, masks: [], retouch: [] } })
+    expect(commandsIn(calls)[0]).toMatchObject({
+      edit: { quarterTurns: 1, perspective: {}, masks: [], retouch: [], eyes: [] },
+    })
     const [command] = commandsIn(calls)
     expect(command?.type === 'setPhotoEdit' && command.edit.perspective).toEqual({})
   })
@@ -240,7 +242,7 @@ describe('the photo editor', () => {
         {
           type: 'setPhotoEdit',
           assetId: 'a',
-          edit: { ...turned, perspective: {}, masks: [], retouch: [] },
+          edit: { ...turned, perspective: {}, masks: [], retouch: [], eyes: [] },
           steps: [{ edit: turned }],
         },
       ]),
@@ -278,7 +280,7 @@ describe('the photo editor', () => {
         {
           type: 'setPhotoEdit',
           assetId: 'a',
-          edit: { ...UNEDITED, perspective: {}, masks: [], retouch: [] },
+          edit: { ...UNEDITED, perspective: {}, masks: [], retouch: [], eyes: [] },
           steps: [{ edit: UNEDITED }],
         },
       ]),
@@ -326,6 +328,7 @@ describe('the photo editor', () => {
       perspective: {},
       masks: [],
       retouch: [],
+      eyes: [],
       adjustments: { exposure: 0.35, ...blue },
     })
   })

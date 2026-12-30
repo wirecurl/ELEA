@@ -18,6 +18,7 @@ import { uneditedPreviewUrl } from '@/lib/api/endpoints'
 import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
 import { inSrgb, type Piece, sizeOf, type Source } from '@/lib/color/painter'
+import { spaceOf } from '@/lib/color/source-space'
 import { shapeNames } from '@/lib/mask-names'
 import { maskMap } from '@/lib/mask-shape'
 import { shapesOf } from '@/lib/masks'
@@ -32,13 +33,16 @@ import { CanvasHost } from './canvas-host'
 import { CloseUpLayer } from './close-up-layer'
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
+import { EyeLayer } from './eye-layer'
 import { GrainLayer } from './grain-layer'
 import { Magnifier } from './magnifier'
 import { MaskArea, type ShowCells } from './mask-area'
 import { MaskFrame, OtherShapes } from './mask-frame'
+import { reachOf } from './near'
 import { SpotLayer } from './spot-layer'
 import type { AimTool } from './use-aim'
 import { useCloseUp, useCut } from './use-close-up'
+import type { Eyes } from './use-eyes'
 import { useFullPhoto } from './use-full-photo'
 import type { MagnifierTool } from './use-magnifier'
 import type { MaskTool } from './use-masks'
@@ -89,6 +93,7 @@ export function EditorCanvas({
   lut,
   masks,
   spots,
+  eyes,
   image,
   onPick,
   aim,
@@ -107,9 +112,9 @@ export function EditorCanvas({
   size: Size | undefined
   cropping: boolean
   comparing: boolean
-  /** Its preview with the spots and the detail of the draft, once these are drawn. */
+  /** Its preview with the spots, the eyes and the detail of the draft, once these are drawn. */
   photo: Source | undefined
-  /** The same with nothing but its spots. */
+  /** The same with nothing but its spots and eyes. */
   healed: Source | undefined
   /** What both are drawn from, which the preview of the file shows already. */
   ground: Source | undefined
@@ -118,6 +123,8 @@ export function EditorCanvas({
   masks: MasksOnPhoto | undefined
   /** The spots, while these are being set. */
   spots: Spots | undefined
+  /** The red eyes, while these are. */
+  eyes: Eyes | undefined
   /** The preview of its file. */
   image: HTMLImageElement | undefined
   /** Gets the place in the photo that is tapped, in parts of its longer side, while something is to be picked there. */
@@ -155,11 +162,14 @@ export function EditorCanvas({
   // On whole pixels of the screen, or the photo would lose its sharpness where each of its pixels is one of them.
   const whole = (length: number) => Math.round(length * window.devicePixelRatio) / window.devicePixelRatio
   const corner = shows && { left: whole(margin + shows.left), top: whole(margin + shows.top) }
-  const tap = (point: Point) => {
-    if (!onPick) pickPlace.current?.(point)
+  const tap = (point: Point, pointerType: string) => {
+    if (!onPick && !eyes) pickPlace.current?.(point)
     else if (draft && size && view && corner && scale > 0) {
       const at = { x: view.left + (point.x - corner.left) / scale, y: view.top + (point.y - corner.top) / scale }
-      if (isIn(view, at)) onPick(maskMap(draft, size).toPhoto(at))
+      if (!isIn(view, at)) return
+      const map = maskMap(draft, size)
+      if (onPick) onPick(map.toPhoto(at))
+      else eyes?.add({ at: map.toPhoto(at), reach: reachOf(pointerType, map.scaleAt(at) * scale) })
     }
   }
   const place = shown &&
@@ -189,7 +199,7 @@ export function EditorCanvas({
   const magnifies = magnifier?.state !== undefined && isReduced && !cropping
   // Also of a photo no larger than its preview, which has lost some of its noise.
   const full = useFullPhoto(file, part !== undefined || magnifies, size)
-  const closeUp = useCloseUp(full, part, draft, size)
+  const closeUp = useCloseUp(full, part, draft, size, photo ? spaceOf(photo) : 'srgb')
   const piece = comparing ? closeUp.healed : closeUp.piece
   // At rest all of it shows; the size it has on the way to a close-up does not matter.
   const sight: Sight | undefined =
@@ -202,12 +212,14 @@ export function EditorCanvas({
         onPointerUp={(event) => {
           const point = zoom.tapped(event)
           zoom.stage.onPointerUp(event)
-          if (point) tap(point)
+          if (point) tap(point, event.pointerType)
         }}
+        // Its first click has looked for an eye.
+        onDoubleClick={eyes ? undefined : zoom.stage.onDoubleClick}
         className={cn(
           'relative min-h-0 flex-1 overflow-hidden bg-viewer select-none',
           !cropping && 'touch-none',
-          onPick && 'cursor-crosshair',
+          (onPick ?? eyes) && 'cursor-crosshair',
           aim && 'cursor-ns-resize',
         )}
       >
@@ -321,6 +333,15 @@ export function EditorCanvas({
         {spots && draft && size && view && corner && scale > 0 && !comparing && (
           <SpotLayer
             tool={spots}
+            draft={draft}
+            size={size}
+            scale={scale}
+            corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
+          />
+        )}
+        {eyes && draft && size && view && corner && scale > 0 && !comparing && (
+          <EyeLayer
+            tool={eyes}
             draft={draft}
             size={size}
             scale={scale}

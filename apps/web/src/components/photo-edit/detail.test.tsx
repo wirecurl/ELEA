@@ -5,7 +5,7 @@ import type { Adjustments, RetouchSpot } from '@/lib/api/schema.gen'
 import type { Cut } from '@/lib/close-up'
 import { drawDetailed, withDetail } from '@/lib/detail/detailed'
 import { draftOf, UNEDITED } from '@/lib/photo-edit'
-import { drawSpots } from '@/lib/retouch/retouched'
+import { drawRetouch } from '@/lib/retouch/retouched'
 
 import { useCloseUp } from './use-close-up'
 import { useDetailed } from './use-detailed'
@@ -24,7 +24,9 @@ function answers<T>() {
 beforeEach(() => {
   vi.mocked(withDetail).mockReset()
   vi.mocked(drawDetailed).mockReset()
-  vi.mocked(drawSpots).mockReset()
+  vi.mocked(drawRetouch)
+    .mockReset()
+    .mockImplementation(async ({ picture }) => ({ spots: [], healed: picture, picture }))
 })
 
 describe('the detail of a photo that fits', () => {
@@ -97,9 +99,12 @@ describe('the detail of an enlarged photo', () => {
     })
   })
   const closeUp = (adjustments: Adjustments, retouch = NO_SPOTS) =>
-    renderHook((props) => useCloseUp({ image, state: 'loaded' }, cut, draftOf({ ...UNEDITED, ...props }, SIZE), SIZE), {
-      initialProps: { adjustments, retouch },
-    })
+    renderHook(
+      (props) => useCloseUp({ image, state: 'loaded' }, cut, draftOf({ ...UNEDITED, ...props }, SIZE), SIZE, 'srgb'),
+      {
+        initialProps: { adjustments, retouch },
+      },
+    )
 
   it('is drawn from some more of the photo, and shows without it as well', async () => {
     const drawn = canvas()
@@ -119,8 +124,8 @@ describe('the detail of an enlarged photo', () => {
     const { waiting, ask } = answers<HTMLCanvasElement>()
     vi.mocked(drawDetailed).mockImplementation(ask)
     const healed = canvas()
-    vi.mocked(drawSpots).mockResolvedValue(healed)
     const retouch = [SPOT]
+    vi.mocked(drawRetouch).mockResolvedValue({ spots: retouch, healed, picture: healed })
     const { result, rerender } = closeUp({ noise: 10 }, retouch)
     await waitFor(() => expect(waiting).toHaveLength(1))
     expect(result.current.state).toBe('loading')
@@ -132,7 +137,7 @@ describe('the detail of an enlarged photo', () => {
     expect(result.current).toMatchObject({ piece: { picture: first }, state: 'loaded' })
     await act(async () => waiting[1].resolve(second))
     expect(result.current.piece?.picture).toBe(second)
-    expect(drawSpots).toHaveBeenCalledTimes(1)
+    expect(drawRetouch).toHaveBeenCalledTimes(1)
     expect(vi.mocked(drawDetailed).mock.calls.map(([ground]) => ground)).toEqual([healed, healed])
   })
 

@@ -951,9 +951,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 
 ### Red eyes
 
-Only the server draws them so far; no app has the tool yet, and all show the server's picture of such a photo.
+The server and the web app draw them. The desktop and the Android app do not have the tool yet and show the server's
+picture of such a photo.
 
-- **One tap on an eye** is to be all it takes. `find_eye` in `crates/retouch` looks around it for a round thing clearly
+- **One tap on an eye** is all it takes. `find_eye` in `crates/retouch` looks around it for a round thing clearly
   redder than what is beside it. How red it is says little, as skin in candlelight is redder than a pale pupil in
   daylight. So around it there also has to be an iris: a colour that is no mixture of the pupil and what is further
   away. A red dot on skin has none.
@@ -962,7 +963,16 @@ Only the server draws them so far; no app has the tool yet, and all show the ser
 - **Drawn** pixel by pixel after the spots and before everything else, from `editing` 11 on. Red becomes what green and
   blue say, and that a third darker. A glint is not red and stays. Outside the circle and below the limit nothing changes,
   which is what keeps skin as it is.
-- **When nothing is found** nothing changes, and there is no setting by hand.
+- **When nothing is found** nothing changes, the tool says so and what to try, and there is no setting by hand.
+- **The tool** is a third choice beside healing and copying, if the server is new enough. The result shows at once, with a
+  ring around the pupil to take it away again or to drag it to another one. Where the ring is dropped is searched like a
+  tap; with no pupil there it stays where it was. A pupil that is already corrected is chosen, never darkened twice.
+- **How far around the tap** it looks depends on what is on the screen: 10 pixels for a mouse, 20 for a finger, at most
+  0.03 of the longer side. So a tap from close up is a precise one.
+- **The web app searches** the preview first. A pupil less than 8 pixels wide there, or none, is looked for again in the
+  part of the file around the tap, for HEIC and RAW in the large picture that the server makes of them. In a browser
+  that cannot draw in Display P3, and until the preview with all colours is loaded, the limit of a photo with more
+  colours than sRGB comes out a little too high, which leaves more of the red rim.
 - **Checked on drawn eyes only,** not on photos: ten tones of skin, four lights, exposure, noise, colour kept for every
   fourth pixel, half closed lids, glasses, the edge of the photo. In these no skin changed. Of clearly drawn pupils at
   least 8 pixels wide it finds nine in ten; pale ones before a dark brown iris are what it misses. Below 6 pixels it is

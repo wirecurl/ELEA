@@ -73,6 +73,7 @@ import {
   turnedSize,
   UNEDITED,
 } from '@/lib/photo-edit'
+import { EYES_SINCE, NO_EYES } from '@/lib/retouch/eyes'
 import { NO_SPOTS } from '@/lib/retouch/spots'
 import { RANGE_NAMES } from '@/lib/setting-names'
 import { asksForShortcuts, isForText, isShortcut, shortcutLabel } from '@/lib/shortcuts'
@@ -90,11 +91,12 @@ import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
 import { MaskControls } from './mask-controls'
-import { SpotControls } from './spot-controls'
+import { RetouchControls } from './retouch-controls'
 import { useAim } from './use-aim'
 import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
 import { useDetailed } from './use-detailed'
+import { useEyes } from './use-eyes'
 import { useLut } from './use-lut'
 import { type MaskTool, useMasks } from './use-masks'
 import { useMagnifier } from './use-magnifier'
@@ -105,7 +107,7 @@ import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSpots } from './use-spots'
 import { useWidePreview } from './use-wide-preview'
-import { useWithSpots } from './use-with-spots'
+import { useWithRetouch } from './use-with-retouch'
 import { SaveVersionDialog } from './version-dialog'
 
 /** How many pixels of the photo the histogram counts. */
@@ -178,6 +180,8 @@ function Editor({
   const [preview, setPreview] = useState<Preview | 'failed'>()
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('crop')
+  // Whether a tap is for a red eye instead of a spot.
+  const [isOnEyes, setIsOnEyes] = useState(false)
   const [compares, setComparing] = useState(false)
   // Whether it is to be saved once all patches are found, and as which version.
   const [waits, setWaits] = useState<{ keep?: VersionNames }>()
@@ -206,12 +210,12 @@ function Editor({
   const colours = { adjustments, masks: settings?.masks }
   const image = ready?.preview.image
   const comparing = compares && ready !== undefined
-  // Where they are set it is only the spots that are left out.
-  const isSpotless = comparing && part === 'retouch'
-  const seen = isSpotless && draft ? { ...draft, retouch: NO_SPOTS } : draft
+  // Where they are set it is only the spots and eyes that are left out.
+  const isBare = comparing && part === 'retouch'
+  const seen = isBare && draft ? { ...draft, retouch: NO_SPOTS, eyes: NO_EYES } : draft
   // What is drawn from: the preview that is shown, or the same in more colours.
   const ground = useWidePreview(assetId, ready && shownResource(ready.asset)?.id) ?? image
-  const healed = useWithSpots(ground, seen?.retouch ?? NO_SPOTS)
+  const healed = useWithRetouch(ground, seen?.retouch ?? NO_SPOTS, seen?.eyes ?? NO_EYES)
   const isReduced = image !== undefined && size !== undefined && image.naturalWidth < size.width
   const made = useLut(colours, useDetailed(healed, adjustments, size?.width, isReduced))
   const lut = made?.lut
@@ -303,15 +307,29 @@ function Editor({
     onSpots: (retouch, subject) => change((held) => ({ ...held, retouch }), subject),
     onSettle: settle,
   })
-  const isSearching = spots.waiting.length > 0
+  const file = asset.data && uneditedFile(asset.data)
+  const eyes = useEyes({
+    ground,
+    file,
+    size,
+    draft,
+    onEyes: (next) => change((held) => ({ ...held, eyes: next })),
+    onSettle: settle,
+  })
+  const hush = () => {
+    spots.hush()
+    eyes.hush()
+  }
+  const isSearching = spots.waiting.length > 0 || eyes.waiting.length > 0
   /** What is only being looked for goes first. */
   const undo = () => {
     letGo()
-    if (!spots.drop() && now) update(undone(now))
+    const [first, second] = isOnEyes ? [eyes, spots] : [spots, eyes]
+    if (!first.drop() && !second.drop() && now) update(undone(now))
   }
   const redo = () => {
     letGo()
-    spots.hush()
+    hush()
     if (now) update(redone(now))
   }
 
@@ -337,9 +355,10 @@ function Editor({
     ref.current?.focus()
   }
 
-  const removeSpot = () => {
+  const removeChosen = () => {
     letGo()
-    spots.remove(spots.chosen)
+    if (isOnEyes) eyes.remove(eyes.chosen)
+    else spots.remove(spots.chosen)
     // Its button goes with it.
     ref.current?.focus()
   }
@@ -363,8 +382,9 @@ function Editor({
     if (isDone) onSaved()
     return isDone
   }
-  // Closed at once, it could not say that there is nothing for the last spot.
-  const storeNow = useEffectEvent(async () => spots.notice !== 'none' && spots.notice !== 'full' && store(waits?.keep))
+  // Closed at once, it could not say that there is nothing for the last spot or eye.
+  const isMissed = [spots.notice, eyes.notice].some((notice) => notice === 'none' || notice === 'full')
+  const storeNow = useEffectEvent(async () => !isMissed && store(waits?.keep))
   useEffect(() => {
     if (waits && !isSearching) void storeNow().then((isDone) => !isDone && setWaits(undefined))
   }, [waits, isSearching])
@@ -397,10 +417,15 @@ function Editor({
     return true
   }
   /** Says whether it took the key. */
-  const onSpotKey = (event: KeyboardEvent) => {
+  const onRetouchKey = (event: KeyboardEvent) => {
+    if (isOnEyes) {
+      const removes = isShortcut(event, EDITOR_KEYS.removeEye) && eyes.chosen >= 0
+      if (removes) removeChosen()
+      return removes
+    }
     // Everywhere else an arrow key has its own use.
     const arrow = event.target === ref.current ? ARROWS.get(event.key) : undefined
-    if (isShortcut(event, EDITOR_KEYS.removeSpot) && spots.chosen >= 0) removeSpot()
+    if (isShortcut(event, EDITOR_KEYS.removeSpot) && spots.chosen >= 0) removeChosen()
     else if (isShortcut(event, EDITOR_KEYS.smaller)) spots.resizeBy(-SIZE_STEP)
     else if (isShortcut(event, EDITOR_KEYS.larger)) spots.resizeBy(SIZE_STEP)
     else if (arrow && !event.altKey && !event.ctrlKey && !event.metaKey) spots.nudge(...arrow, event.shiftKey)
@@ -408,7 +433,7 @@ function Editor({
     return true
   }
   const onPartKey = (event: KeyboardEvent) =>
-    part === 'masks' ? onMaskKey(event) : part === 'retouch' && onSpotKey(event)
+    part === 'masks' ? onMaskKey(event) : part === 'retouch' && onRetouchKey(event)
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!isOwn(event)) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
@@ -455,12 +480,12 @@ function Editor({
       kept={hasVersions ? versions : undefined}
       onStep={(index) => {
         letGo()
-        spots.hush()
+        hush()
         update(wentTo(now, index))
         if (!wide) setShowsHistory(false)
       }}
       onEdit={({ edit, style }) => {
-        spots.hush()
+        hush()
         replace((_, whole) => draftOf(edit, whole, style))
         if (!wide) setShowsHistory(false)
       }}
@@ -590,11 +615,11 @@ function Editor({
             <EditorCanvas
               ref={canvas}
               assetId={assetId}
-              file={asset.data && uneditedFile(asset.data)}
+              file={file}
               draft={seen}
               size={size}
               cropping={part === 'crop'}
-              comparing={comparing && !isSpotless}
+              comparing={comparing && !isBare}
               photo={photo}
               healed={healed}
               ground={ground}
@@ -602,7 +627,8 @@ function Editor({
               lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
               // Its red would hide the colours to choose from.
               masks={part === 'masks' ? { tool: masks, showsArea: !tint.isOn } : undefined}
-              spots={part === 'retouch' && !comparing ? spots : undefined}
+              spots={part === 'retouch' && !isOnEyes && !comparing ? spots : undefined}
+              eyes={part === 'retouch' && isOnEyes && !comparing ? eyes : undefined}
               image={image}
               onPick={white.isOn ? white.pick : tint.isOn ? tint.pick : undefined}
               aim={aim.isOn ? aim : undefined}
@@ -700,7 +726,14 @@ function Editor({
               />
             </TabsContent>
             <TabsContent value="retouch" className={PANEL}>
-              <SpotControls tool={spots} disabled={disabled} onRemove={removeSpot} />
+              <RetouchControls
+                spots={spots}
+                eyes={(server.data?.editing ?? 0) >= EYES_SINCE ? eyes : undefined}
+                isOnEyes={isOnEyes}
+                disabled={disabled}
+                onEyes={setIsOnEyes}
+                onRemove={removeChosen}
+              />
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>
               <LookControls

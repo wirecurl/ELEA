@@ -3,7 +3,9 @@
 //! All faces are drawn, so this says how the search deals with sizes, tones, light, noise and what lies in front of an
 //! eye, not how often it is right in photos.
 
-use elea_retouch::{Area, Eye, MAX_EYES, Photo, Picture, Place, Rgb, are_valid_eyes, darken, find_eye};
+use elea_retouch::{
+    Area, EYE_RADII, Eye, MAX_EYES, Parts, Photo, Picture, Place, Rgb, are_valid_eyes, darken, find_eye, searched,
+};
 
 use crate::face::{BROWN, DARK, IRISES, LIGHTS, Look, RED, TONES, Thing, eye};
 use crate::made::whole;
@@ -14,7 +16,8 @@ const MIDDLE: [f64; 2] = [160.3, 120.4];
 /// What is found where somebody points so many pupils beside the middle.
 fn found(photo: &Picture, at: [f64; 2], radius: f64, beside: [f64; 2]) -> Option<Eye> {
     let long = f64::from(photo.size().0.max(photo.size().1));
-    let Ok(found) = find_eye(photo, [0, 1].map(|axis| (at[axis] + beside[axis] * radius) / long), radius / long);
+    let place = [0, 1].map(|axis| (at[axis] + beside[axis] * radius) / long);
+    let Ok(found) = find_eye(photo, place, radius / long, EYE_RADII[1]);
     found
 }
 
@@ -148,6 +151,26 @@ fn a_smaller_copy_shows_the_same_eye() {
     assert!(redness(before) > 3.0 && redness(after) < 1.4, "{before:?} became {after:?}");
 }
 
+#[test]
+fn a_part_of_the_photo_is_enough_to_find_a_small_pupil() {
+    let (size, look) = ((1600, 1200), Look::of(eye(RED[0])));
+    let most = 12.0 / 1600.0;
+    for at in [[800.3, 600.4], [6.0, 600.0], [1596.0, 1195.0]] {
+        let photo = look.drawn(size, at, 5.0).picture;
+        let place = at.map(|at| at / 1600.0);
+        let area = searched(size, place, 0.005, most);
+        assert!(area.width() < 400 && area.height() < 400, "{area:?}");
+        let Ok(pixels) = photo.read(area);
+        let mut part = Parts::new(size);
+        assert!(part.add(area, pixels));
+        let found = find_eye(&part, place, 0.005, most).expect("no more than that is read");
+        let Ok(in_all) = find_eye(&photo, place, 0.005, EYE_RADII[1]);
+        assert!(found.is_some() && found == in_all, "{found:?} and {in_all:?}");
+        assert!(find_eye(&part, place, 0.005, EYE_RADII[1]).is_err(), "what is missing is not taken for the edge");
+    }
+    assert!(searched(size, [0.5, 0.5], 0.01, 0.001).is_empty(), "a radius of less than two pixels");
+}
+
 const PUPIL: Eye = Eye { at: [0.5, 0.375], radius: 0.05, least: 2.0 };
 
 #[test]
@@ -218,5 +241,5 @@ impl Photo for Broken {
 #[test]
 fn a_photo_that_cannot_be_read_is_no_photo_without_eyes() {
     let place: Place = [0.5, 0.3];
-    assert_eq!(find_eye(&Broken, place, 0.02), Err("no such file"));
+    assert_eq!(find_eye(&Broken, place, 0.02, EYE_RADII[1]), Err("no such file"));
 }

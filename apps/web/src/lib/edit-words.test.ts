@@ -150,6 +150,18 @@ describe('what an edit changed', () => {
     expect(words(retouched(2), retouched(2, 0.2))).toBe('Retouched spot changed')
   })
 
+  it('counts the red eyes that came or went', () => {
+    const corrected = (count: number, x = 0.4): PhotoEdit => ({
+      ...UNEDITED,
+      eyes: Array.from({ length: count }, () => ({ at: [x, 0.3], radius: 0.01, least: 2 })),
+    })
+    expect(words(UNEDITED, corrected(1))).toBe('Red eye corrected')
+    expect(words(corrected(1), corrected(3))).toBe('2 red eyes corrected')
+    expect(words(corrected(2), corrected(1))).toBe('Correction of a red eye removed')
+    expect(words(corrected(4), corrected(2))).toBe('Correction of 2 red eyes removed')
+    expect(words(corrected(2), corrected(2, 0.5))).toBe('Correction of a red eye changed')
+  })
+
   it('names masks by their kind and number, and what changed about one', () => {
     const [line, round]: Mask[] = [
       { gradient: { from: [0, 0], to: [0, 1] } },

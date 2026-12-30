@@ -1,13 +1,15 @@
 //! Drawing the spots of photos and finding what they are to show. `apps/web/src/lib/retouch` calls it.
 //!
 //! Spots come as numbers of 64 bits, one after the other: how many they are, then of each its radius, 1 if it copies,
-//! how many pieces it has, and of each piece the way to its patch, how many points it has, and these.
+//! how many pieces it has, and of each piece the way to its patch, how many points it has, and these. Eyes come as how
+//! many they are, then of each its place, its radius and its least glow.
 
 use std::ptr;
 use std::sync::Mutex;
 
 use elea_retouch::{
-    Area, Finder, Parts, Picture, Piece, Place, Spot, are_valid, colors, heal, needed, rgba, to_redraw,
+    Area, Eye, Finder, Parts, Photo, Picture, Piece, Place, Spot, are_valid, are_valid_eyes, colors, find_eye, heal,
+    needed, rgba, searched, to_redraw,
 };
 
 use crate::{held, taken};
@@ -53,7 +55,7 @@ pub extern "C" fn draw(left: u32, top: u32, right: u32, bottom: u32) -> *const u
     let numbers = taken();
     let parts = held(&PARTS);
     let drawn = parts.as_ref().and_then(|parts| {
-        let spots = spots(&numbers, elea_retouch::Photo::size(parts))?;
+        let spots = spots(&numbers, parts.size())?;
         let drawn = Mutex::new(Vec::new());
         let lay = |area, pixels: &[_]| {
             let mut drawn = held(&drawn);
@@ -121,6 +123,36 @@ pub extern "C" fn misfit() -> f64 {
     misfit.unwrap_or(-1.0)
 }
 
+/// The area of a photo of this size that [`eye`] has to be given to look for one there, as [`areas`] tells some.
+#[unsafe(no_mangle)]
+pub extern "C" fn around(width: u32, height: u32, x: f64, y: f64, reach: f64, most: f64) -> *const u8 {
+    answer(Some(bytes(searched((width, height), [x, y], reach, most)).collect()))
+}
+
+/// The red eye closest to a place in the photo, as numbers in the same order as in eyes, or nothing; null when something
+/// of the photo is missing.
+#[unsafe(no_mangle)]
+pub extern "C" fn eye(x: f64, y: f64, reach: f64, most: f64) -> *const u8 {
+    let found = held(&PARTS).as_ref().and_then(|parts| find_eye(parts, [x, y], reach, most).ok());
+    let told = |Eye { at: [x, y], radius, least }: Eye| [x, y, radius, least].map(f64::to_le_bytes).concat();
+    answer(found.map(|eye| eye.map(told).unwrap_or_default()))
+}
+
+/// Darkens red eyes in an area of the photo: its RGBA pixels; null when these are no eyes of it or something is missing.
+#[unsafe(no_mangle)]
+pub extern "C" fn darken(left: u32, top: u32, right: u32, bottom: u32) -> *const u8 {
+    let bytes = taken();
+    let area = Area { left, top, right, bottom };
+    let parts = held(&PARTS);
+    let drawn = parts.as_ref().and_then(|parts| {
+        let eyes = list(&mut numbers(&bytes), red_eye).filter(|eyes| are_valid_eyes(eyes, parts.size()))?;
+        let mut pixels = parts.read(area).ok()?;
+        elea_retouch::darken(&eyes, parts.size(), area, &mut pixels);
+        Some(rgba(&pixels))
+    });
+    answer(drawn)
+}
+
 fn answer(bytes: Option<Vec<u8>>) -> *const u8 {
     bytes.map_or(ptr::null(), |bytes| {
         let mut answer = held(&ANSWER);
@@ -140,6 +172,10 @@ fn numbers(bytes: &[u8]) -> impl Iterator<Item = f64> {
 /// The spots of a photo of this size; none when they may not be its.
 fn spots(bytes: &[u8], size: (u32, u32)) -> Option<Vec<Spot>> {
     list(&mut numbers(bytes), spot).filter(|spots| are_valid(spots, size))
+}
+
+fn red_eye(numbers: &mut impl Iterator<Item = f64>) -> Option<Eye> {
+    Some(Eye { at: place(numbers)?, radius: numbers.next()?, least: numbers.next()? })
 }
 
 fn spot(numbers: &mut impl Iterator<Item = f64>) -> Option<Spot> {

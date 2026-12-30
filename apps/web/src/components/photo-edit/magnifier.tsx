@@ -5,6 +5,7 @@ import { type Ref, useImperativeHandle, useMemo, useState } from 'react'
 import { cutFor } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
 import { type Piece, smallPicture, type Source } from '@/lib/color/painter'
+import { spaceOf } from '@/lib/color/source-space'
 import { boxFor, contrastPlace, MOST } from '@/lib/magnifier'
 import { cropOf, type Draft, lyingOf, photoTransform, type Rect, type Size, wayBackOf } from '@/lib/photo-edit'
 import { type Point, pointOf, type Projection } from '@/lib/projection'
@@ -100,6 +101,7 @@ export function Magnifier({
     box.side > 0 ? cutFor({ rect, scale: 1 }, draft, size) : undefined,
     draft,
     size,
+    spaceOf(photo),
   )
   const [developed, setDeveloped] = useState<Piece>()
   const { vignette, grain } = draft.adjustments

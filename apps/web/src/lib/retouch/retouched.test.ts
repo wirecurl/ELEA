@@ -1,27 +1,34 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import type { RetouchSpot } from '@/lib/api/schema.gen'
+import type { RedEye, RetouchSpot } from '@/lib/api/schema.gen'
 
 import { countAsWide, spaceOf } from '@/lib/color/source-space'
 
-import { requestChanges, requestSpots } from './requests'
-import { drawSpots, type Ground, withSpots } from './retouched'
+import { requestChanges, requestDarkened, requestSpots } from './requests'
+import { drawRetouch, type Ground, withRetouch } from './retouched'
 
 vi.mock('./requests')
 
 const spot = (x: number): RetouchSpot => ({ radius: 0.01, pieces: [{ points: [[x, 0.3]], from: [0.1, 0] }] })
+const eye = (x: number): RedEye => ({ at: [x, 0.3], radius: 0.05, least: 2 })
 const size = { width: 40, height: 30 }
 const picture = () => Object.assign(document.createElement('canvas'), size)
 
 const putImageData = vi.fn()
 const drawImage = vi.fn()
-const getImageData = vi.fn((_left: number, _top: number, width: number, height: number) => new ImageData(width, height))
+const getImageData = vi.fn(
+  (_left: number, _top: number, width: number, height: number, _settings?: ImageDataSettings) =>
+    new ImageData(width, height),
+)
 beforeEach(() => {
   putImageData.mockReset()
   drawImage.mockReset()
   vi.mocked(requestChanges).mockReset().mockResolvedValue([])
   getImageData.mockClear()
   vi.mocked(requestSpots).mockReset().mockResolvedValue([])
+  vi.mocked(requestDarkened)
+    .mockReset()
+    .mockImplementation(async (_eyes, _size, parts) => [...parts])
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
     () => ({ putImageData, getImageData, drawImage }) as never,
   )
@@ -32,6 +39,7 @@ const WITHIN = { left: 10, top: 10, width: 20, height: 10 }
 const ground = (readBeyond: Ground['readBeyond'] = vi.fn()): Ground => ({
   size,
   within: WITHIN,
+  space: 'srgb',
   picture: picture(),
   readBeyond,
 })
@@ -43,7 +51,7 @@ it('takes the photo from the canvas as far as that has it, and draws at the plac
   ]
   vi.mocked(requestSpots).mockImplementation(async (_, read) => [read(inside), read(beyond)])
   const readBeyond = vi.fn(() => new ImageData(4, 3))
-  await drawSpots(ground(readBeyond), [spot(0.4)])
+  await drawRetouch(ground(readBeyond), { retouch: [spot(0.4)] })
   expect(requestSpots).toHaveBeenCalledExactlyOnceWith({ spots: [spot(0.4)], size, within: WITHIN }, expect.anything())
   expect(getImageData).toHaveBeenCalledExactlyOnceWith(2, 1, 4, 3)
   expect(readBeyond).toHaveBeenCalledExactlyOnceWith(beyond)
@@ -60,13 +68,13 @@ it('goes on from the last picture, and draws the bare photo and its spots only w
   ])
   const part = { left: 11, top: 13, width: 2, height: 1 }
   vi.mocked(requestSpots).mockResolvedValue([{ area: part, data: new Uint8ClampedArray(8) }])
-  const [bare, last] = [ground(), { spots: [spot(0.4)], picture: picture() }]
-  await drawSpots(bare, [spot(0.3)], last)
+  const [bare, last] = [ground(), { spots: [spot(0.4)], healed: picture() }]
+  await drawRetouch(bare, { retouch: [spot(0.3)] }, last)
   expect(requestChanges).toHaveBeenCalledExactlyOnceWith(size, last.spots, [spot(0.3)])
   const within = { left: 10, top: 12, width: 4, height: 4 }
   expect(vi.mocked(requestSpots).mock.calls.map(([drawing]) => drawing)).toEqual([{ spots: [spot(0.3)], size, within }])
   expect(drawImage.mock.calls).toEqual([
-    [last.picture, 0, 0, 20, 10],
+    [last.healed, 0, 0, 20, 10],
     [bare.picture, 0, 2, 4, 4, 0, 2, 4, 4],
   ])
   expect(putImageData.mock.calls.map(([, left, top]) => [left, top])).toEqual([[1, 3]])
@@ -74,32 +82,73 @@ it('goes on from the last picture, and draws the bare photo and its spots only w
 
 it('leaves a photo in its space', async () => {
   const photos = [picture(), countAsWide(picture())]
-  const drawn = await Promise.all(photos.map((source) => withSpots(source, [spot(0.4)])))
+  const drawn = await Promise.all(photos.map((source) => withRetouch(source, { retouch: [spot(0.4)] })))
   expect(drawn.map(spaceOf)).toEqual(['srgb', 'display-p3'])
 })
 
 it('leaves a photo without spots as it is', async () => {
   const source = picture()
-  await expect(withSpots(source, [])).resolves.toBe(source)
-  await expect(withSpots(source, undefined)).resolves.toBe(source)
+  await expect(withRetouch(source, { retouch: [] })).resolves.toBe(source)
+  await expect(withRetouch(source, {})).resolves.toBe(source)
   expect(requestSpots).not.toHaveBeenCalled()
 })
 
 it('draws the same spots of a photo once, and makes another picture for others', async () => {
   const source = picture()
-  const first = await withSpots(source, [spot(0.1)])
+  const first = await withRetouch(source, { retouch: [spot(0.1)] })
   expect(first).not.toBe(source)
-  expect(await withSpots(source, [spot(0.2)])).not.toBe(first)
-  expect(await withSpots(source, [spot(0.1)])).toBe(first)
+  expect(await withRetouch(source, { retouch: [spot(0.2)] })).not.toBe(first)
+  expect(await withRetouch(source, { retouch: [spot(0.1)] })).toBe(first)
   expect(requestChanges).toHaveBeenCalledExactlyOnceWith(size, [spot(0.1)], [spot(0.2)])
   // Of many only the last ones are kept.
-  for (const x of [0.3, 0.4, 0.5, 0.6]) await withSpots(source, [spot(x)])
-  expect(await withSpots(source, [spot(0.1)])).not.toBe(first)
+  for (const x of [0.3, 0.4, 0.5, 0.6]) await withRetouch(source, { retouch: [spot(x)] })
+  expect(await withRetouch(source, { retouch: [spot(0.1)] })).not.toBe(first)
 })
 
 it('tries again what failed', async () => {
   const source = picture()
   vi.mocked(requestSpots).mockRejectedValueOnce(new Error('gone'))
-  await expect(withSpots(source, [spot(0.1)])).rejects.toThrow('gone')
-  await expect(withSpots(source, [spot(0.1)])).resolves.toBeInstanceOf(HTMLCanvasElement)
+  await expect(withRetouch(source, { retouch: [spot(0.1)] })).rejects.toThrow('gone')
+  await expect(withRetouch(source, { retouch: [spot(0.1)] })).resolves.toBeInstanceOf(HTMLCanvasElement)
+})
+
+it('darkens eyes in what the spots left, in the numbers the server has', async () => {
+  const bare: Ground = { ...ground(), space: 'display-p3' }
+  // The first reaches over the edge of what is drawn, the last is not in it.
+  const eyes = [eye(0.26), eye(0.5), eye(0.9)]
+  const last = { spots: [], healed: bare.picture }
+  const { healed, picture: drawn } = await drawRetouch(bare, { eyes }, last)
+  expect(requestSpots).not.toHaveBeenCalled()
+  expect(healed).toBe(bare.picture)
+  expect(drawn).not.toBe(healed)
+  expect(drawImage.mock.calls).toEqual([[healed, 0, 0, 20, 10]])
+  const settings = { colorSpace: 'display-p3' }
+  expect(getImageData.mock.calls).toEqual([
+    [0, 0, 3, 4, settings],
+    [8, 0, 4, 4, settings],
+  ])
+  const [told, of, parts] = vi.mocked(requestDarkened).mock.calls[0]
+  expect([told, of]).toEqual([eyes, size])
+  expect(parts.map(({ area }) => area)).toEqual([
+    { left: 10, top: 10, width: 3, height: 4 },
+    { left: 18, top: 10, width: 4, height: 4 },
+  ])
+  expect(putImageData.mock.calls.map(([, left, top]) => [left, top])).toEqual([
+    [0, 0],
+    [8, 0],
+  ])
+})
+
+it('draws the spots no more when only an eye changes, and nothing where there is none', async () => {
+  const source = picture()
+  const spots = [spot(0.4)]
+  const first = await withRetouch(source, { retouch: spots })
+  const second = await withRetouch(source, { retouch: spots, eyes: [eye(0.5)] })
+  expect(second).not.toBe(first)
+  expect(await withRetouch(source, { retouch: spots, eyes: [eye(0.5)] })).toBe(second)
+  expect(requestSpots).toHaveBeenCalledOnce()
+  expect(requestChanges).not.toHaveBeenCalled()
+  expect(requestDarkened).toHaveBeenCalledOnce()
+  const { healed, picture: drawn } = await drawRetouch(ground(), { retouch: spots, eyes: [eye(0.9)] })
+  expect(drawn).toBe(healed)
 })

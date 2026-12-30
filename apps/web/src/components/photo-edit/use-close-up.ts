@@ -2,14 +2,16 @@ import { useEffect, useMemo, useState } from 'react'
 
 import type { Load } from '@/components/zoom/resolution'
 import { detailOf } from '@/lib/adjustments'
-import type { RetouchSpot } from '@/lib/api/schema.gen'
+import type { RedEye, RetouchSpot } from '@/lib/api/schema.gen'
 import { type Cut, cutFor, grown, partOf, serves, type Sight } from '@/lib/close-up'
 import type { Piece } from '@/lib/color/painter'
+import type { Space } from '@/lib/color/space'
 import { readFor } from '@/lib/detail/area'
 import { drawDetailed } from '@/lib/detail/detailed'
 import type { Amounts } from '@/lib/detail/module'
 import type { Draft, Rect, Size } from '@/lib/photo-edit'
-import { COLOURS, type Drawn, drawSpots, type Ground } from '@/lib/retouch/retouched'
+import { NO_EYES } from '@/lib/retouch/eyes'
+import { COLOURS, type Drawn, drawRetouch, type Ground } from '@/lib/retouch/retouched'
 import { NO_SPOTS } from '@/lib/retouch/spots'
 
 import { useFollowing } from './use-following'
@@ -22,9 +24,9 @@ type Picture = Piece & { picture: HTMLCanvasElement }
 
 /** What an editor shows of a photo beyond its preview. */
 export interface CloseUp {
-  /** The photo there in the pixels of its file, with its spots, less noise and sharper. */
+  /** The photo there in the pixels of its file, retouched, less noise and sharper. */
   piece?: Picture
-  /** The same with nothing but its spots. */
+  /** The same with nothing but its spots and eyes. */
   healed?: Picture
   state: Load | 'unsupported'
 }
@@ -44,26 +46,34 @@ export function useCut(
   return { sight: held, cut: held && draft && size && preview && cutFor(held, draft, size, preview) }
 }
 
-/** What a cut has of a photo with the spots and the detail of the draft. While these are drawn, what the last one had. */
+/**
+ * What a cut has of a photo with the spots, the eyes and the detail of the draft. While these are drawn, what the last
+ * one had. `space` is the one the photo is drawn in.
+ */
 export function useCloseUp(
   photo: FullPhoto,
   cut: Cut | undefined,
   draft: Draft | undefined,
   size: Size | undefined,
+  space: Space,
 ): CloseUp {
   const { image } = photo
-  const spots = draft?.retouch ?? NO_SPOTS
+  const [spots, eyes] = [draft?.retouch ?? NO_SPOTS, draft?.eyes ?? NO_EYES]
   const amounts = JSON.stringify(detailOf(draft?.adjustments ?? {}))
   const wantedCut = JSON.stringify(cut)
   const width = size?.width
-  const [isDrawn, hasDetail] = [spots.length > 0 || amounts !== undefined, amounts !== undefined]
+  const hasDetail = amounts !== undefined
+  const isDrawn = spots.length > 0 || eyes.length > 0 || hasDetail
   const bare = useMemo(
-    () => (image && wantedCut && width ? groundOf(image, JSON.parse(wantedCut), width, isDrawn, hasDetail) : undefined),
-    [image, wantedCut, width, isDrawn, hasDetail],
+    () =>
+      image && wantedCut && width
+        ? groundOf(image, JSON.parse(wantedCut), width, space, isDrawn, hasDetail)
+        : undefined,
+    [image, wantedCut, width, space, isDrawn, hasDetail],
   )
   const wanted = useMemo<Wanted | undefined>(
-    () => (bare && isDrawn ? { ...bare, spots, amounts: amounts && JSON.parse(amounts) } : undefined),
-    [bare, isDrawn, spots, amounts],
+    () => (bare && isDrawn ? { ...bare, spots, eyes, amounts: amounts && JSON.parse(amounts) } : undefined),
+    [bare, isDrawn, spots, eyes, amounts],
   )
   const drawn = useFollowing(wanted, drawPiece)
   if (!cut) return { state: 'idle' }
@@ -74,7 +84,7 @@ export function useCloseUp(
   }
   const { piece, healed, failed } = drawn?.result ?? {}
   // That amounts are followed goes without saying.
-  const isThere = drawn?.wanted.ground === wanted.ground && drawn.wanted.spots === spots
+  const isThere = drawn?.wanted.ground === wanted.ground && drawn.wanted.spots === spots && drawn.wanted.eyes === eyes
   return {
     piece,
     healed,
@@ -93,26 +103,25 @@ interface Bare {
 
 interface Wanted extends Bare {
   spots: readonly RetouchSpot[]
+  eyes: readonly RedEye[]
   amounts: Amounts | undefined
 }
 
 interface Result {
   piece?: Picture
-  healed?: Drawn & Picture
+  healed?: Drawn & Picture & { eyes: readonly RedEye[] }
   /** Whether it is still the one before. */
   failed?: boolean
 }
 
 async function drawPiece(
-  { ground, area, cut, scale, spots, amounts }: Wanted,
+  { ground, area, cut, scale, spots, eyes, amounts }: Wanted,
   last: { wanted: Wanted; result: Result } | undefined,
 ): Promise<Result> {
   const before = last?.wanted.ground === ground && !last.result.failed ? last.result.healed : undefined
   try {
-    const isHealed = before?.spots === spots
-    const healed = isHealed
-      ? before
-      : { spots, picture: spots.length > 0 ? await drawSpots(ground, spots, before) : ground.picture, area }
+    const isHealed = before?.spots === spots && before.eyes === eyes
+    const healed = isHealed ? before : { ...(await drawRetouch(ground, { retouch: spots, eyes }, before)), eyes, area }
     if (!amounts) return { piece: healed, healed }
     const { pixels } = cut
     const within = { ...pixels, left: pixels.left - ground.within.left, top: pixels.top - ground.within.top }
@@ -156,6 +165,7 @@ function groundOf(
   image: HTMLImageElement,
   cut: Cut,
   fileWidth: number,
+  space: Space,
   isForReading: boolean,
   hasMore: boolean,
 ): Bare | undefined {
@@ -170,6 +180,6 @@ function groundOf(
     return part.getImageData(0, 0, beyond.width, beyond.height)
   }
   if (!context) return undefined
-  const ground = { size: whole, within, picture: context.canvas, readBeyond }
+  const ground = { size: whole, within, space, picture: context.canvas, readBeyond }
   return { ground, area: partOf(whole, within), cut, scale: whole.width / fileWidth }
 }

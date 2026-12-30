@@ -6,7 +6,7 @@ import { SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
 import { findMaps, paintCut } from '@/lib/color/painter'
 import { draftOf, isPlain } from '@/lib/photo-edit'
-import { withSpots } from '@/lib/retouch/retouched'
+import { withRetouch } from '@/lib/retouch/retouched'
 
 import type { PreviewSource } from './use-preview-source'
 
@@ -53,8 +53,8 @@ export function EditPreview({
     const draw = async () => {
       const plain = isPlain(settings)
       const lut = plain ? undefined : await requestLut(settings, SMALL_LUT_SIZE, source.picture, 'srgb', 'previews')
-      // Without its spots it still tells what the light and colour are like.
-      const photo = await withSpots(source.picture, settings.retouch).catch(() => source.picture)
+      // Without its retouching it still tells what the light and colour are like.
+      const photo = await withRetouch(source.picture, settings).catch(() => source.picture)
       if (lut) await findMaps(photo, lut)
       if (!current || !canvas.current || !(plain || lut)) return
       paintCut(canvas.current, photo, draftOf(settings, source.size), source.size, side, lut)

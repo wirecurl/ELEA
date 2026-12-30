@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RetouchSpot } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import type { Found, Stroke } from '@/lib/retouch/module'
-import { withSpots } from '@/lib/retouch/retouched'
+import { withRetouch } from '@/lib/retouch/retouched'
 import { PatchSearch } from '@/lib/retouch/search'
 import { radiusOfSize } from '@/lib/retouch/shape'
 import { MAX_SPOTS } from '@/lib/retouch/spots'
@@ -35,7 +35,7 @@ function heldSearch() {
 }
 
 beforeEach(() => {
-  vi.mocked(withSpots)
+  vi.mocked(withRetouch)
     .mockReset()
     .mockImplementation(async (source) => source as never)
   vi.mocked(PatchSearch.prototype.find)
@@ -410,7 +410,7 @@ describe('the marks of the spots', () => {
     api(withSpotsOf(spotAt(0.2, 0.2), spotAt(0.6, 0.2)))
     const { user } = renderApp('/photos/a')
     const editor = await openTool(user)
-    expect(vi.mocked(withSpots).mock.lastCall?.[1]).toHaveLength(2)
+    expect(vi.mocked(withRetouch).mock.lastCall?.[1].retouch).toHaveLength(2)
     await user.click(button(editor, m.edit_compare_retouch()))
     expect(dots(editor)).toHaveLength(0)
     expect(says(editor, m.edit_without_retouch())).toBe(true)

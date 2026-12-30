@@ -6,6 +6,7 @@ import type {
   Mask,
   Perspective,
   PhotoEdit,
+  RedEye,
   RetouchSpot,
 } from '@/lib/api/schema.gen'
 
@@ -13,6 +14,7 @@ import { isAdjustments, isNeutral, sameAdjustments, tidy, withoutDetail } from '
 import { sameStyle, tidyStyle } from './edit-style'
 import { activeMasks, areMasks, sameMasks, tidyMask } from './masks'
 import { affine, enlargement, pointOf, type Point, type Projection, projectionOf, followedBy } from './projection'
+import { areEyes, NO_EYES, sameEyes, tidyEye } from './retouch/eyes'
 import { areSpots, NO_SPOTS, sameSpots, tidySpot } from './retouch/spots'
 
 /*
@@ -69,6 +71,8 @@ export interface Draft {
   masks: readonly Mask[]
   /** In the photo as its file is, below everything else. */
   retouch: readonly RetouchSpot[]
+  /** Red pupils that are darkened, in what the spots leave. */
+  eyes: readonly RedEye[]
 }
 
 /** How a photo is shown, and the style that is in it. */
@@ -306,6 +310,7 @@ export const settingsOf = (draft: Draft, size: Size): PhotoEdit => ({
   ...(!isNeutral(draft.adjustments) && { adjustments: tidy(draft.adjustments) }),
   ...(draft.masks.length > 0 && { masks: draft.masks.map(tidyMask) }),
   ...(draft.retouch.length > 0 && { retouch: draft.retouch.map(tidySpot) }),
+  ...(draft.eyes.length > 0 && { eyes: draft.eyes.map(tidyEye) }),
 })
 
 export const stateOf = (draft: Draft, size: Size): EditState => ({ edit: settingsOf(draft, size), style: draft.style })
@@ -324,6 +329,7 @@ export function draftOf(edit: PhotoEdit, size: Size, style?: EditStyle | null): 
     style: style ? tidyStyle(style) : undefined,
     masks: edit.masks ?? [],
     retouch: edit.retouch ?? NO_SPOTS,
+    eyes: edit.eyes ?? NO_EYES,
   }
 }
 
@@ -351,7 +357,8 @@ export const sameEdit = (a: PhotoEdit, b: PhotoEdit): boolean =>
   sameShape(a, b) &&
   sameAdjustments(a.adjustments, b.adjustments) &&
   sameMasks(a.masks, b.masks) &&
-  sameSpots(a.retouch, b.retouch)
+  sameSpots(a.retouch, b.retouch) &&
+  sameEyes(a.eyes, b.eyes)
 
 /** Whether an edit leaves light and colour as they are. */
 export const isPlain = ({ adjustments, masks }: Pick<PhotoEdit, 'adjustments' | 'masks'>): boolean =>
@@ -597,13 +604,15 @@ export const isKnown = ({
   adjustments = {},
   masks = [],
   retouch = [],
+  eyes = [],
   ...edit
 }: PhotoEdit): boolean =>
   Object.keys(edit).every((field) => EDIT_FIELDS.has(field)) &&
   Object.keys(perspective).every((field) => TILT_FIELDS.has(field)) &&
   isAdjustments(adjustments) &&
   areMasks(masks) &&
-  areSpots(retouch)
+  areSpots(retouch) &&
+  areEyes(eyes)
 
 /** How much two ratios may differ by rounding a preview to whole pixels. */
 const SAME_RATIO = 0.01

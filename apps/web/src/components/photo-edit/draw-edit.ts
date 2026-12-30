@@ -8,7 +8,7 @@ import { cut, findMaps, painterFor, type Source } from '@/lib/color/painter'
 import { spaceOf } from '@/lib/color/source-space'
 import { withDetail } from '@/lib/detail/detailed'
 import { draftOf, isKnown, isPlain, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
-import { withSpots } from '@/lib/retouch/retouched'
+import { withRetouch } from '@/lib/retouch/retouched'
 import { holdsWide, loadWidePreview } from '@/lib/wide-preview'
 
 /** The quality of the pictures the browser keeps; they are looked at for seconds. */
@@ -42,7 +42,7 @@ function lay(adjustments: Adjustments, canvas: HTMLCanvasElement): void {
 
 /**
  * Draws a photo with an edit from the preview of its file, or from the thumbnail when it is only to be shown as `small`
- * as that; `undefined` when its picture, its look, its spots or its detail are not to be had, or this version does not know what the
+ * as that; `undefined` when its picture, its look, its retouching or its detail are not to be had, or this version does not know what the
  * edit does.
  */
 export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): Promise<Drawing | undefined> {
@@ -59,12 +59,12 @@ export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): P
   const shown = shownResource(asset)
   const size = photoSize(shown, natural)
   const plain = isPlain(edit)
-  // The editor had it made. Only light and colour are drawn differently from it.
+  // The editor had it made. Only light, colour and red eyes are drawn differently from it.
   const wide =
-    shown && !small && !plain && holdsWide()
+    shown && !small && !(plain && !edit.eyes?.length) && holdsWide()
       ? await loadWidePreview(uneditedWidePreviewUrl(asset.id, shown.id))
       : undefined
-  const photo = await withSpots<Source>(wide ?? image, edit.retouch)
+  const photo = await withRetouch<Source>(wide ?? image, edit)
     // Neither is to be seen in a small picture.
     .then((healed) => (small ? healed : withDetail(healed, adjustments, size.width)))
     .catch(() => undefined)

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use axum::http::{Method, StatusCode};
-use elea_retouch::{Picture, find_eye};
+use elea_retouch::{EYE_RADII, Picture, find_eye};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -35,7 +35,7 @@ fn face() -> image::RgbImage {
 fn eyes() -> Value {
     let picture = Picture::of_bytes((640, 480), 3, face().as_raw()).expect("as many pixels as it says");
     let eyes = PUPILS.map(|at| {
-        let Ok(eye) = find_eye(&picture, at.map(|at| (at + 3.0) / 640.0), 0.02);
+        let Ok(eye) = find_eye(&picture, at.map(|at| (at + 3.0) / 640.0), 0.02, EYE_RADII[1]);
         let eye = eye.expect("a red pupil");
         json!({ "at": eye.at, "radius": eye.radius, "least": eye.least })
     });

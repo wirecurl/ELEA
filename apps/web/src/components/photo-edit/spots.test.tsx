@@ -7,7 +7,7 @@ import type { PhotoEdit, RetouchSpot } from '@/lib/api/schema.gen'
 import type { Sight } from '@/lib/close-up'
 import type { Source } from '@/lib/color/painter'
 import { draftOf, UNEDITED } from '@/lib/photo-edit'
-import { drawSpots, withSpots } from '@/lib/retouch/retouched'
+import { type Drawn, drawRetouch, withRetouch } from '@/lib/retouch/retouched'
 import { m } from '@/paraglide/messages'
 import { commandsIn } from '@/test/api'
 import { renderApp } from '@/test/app'
@@ -23,14 +23,14 @@ const spotted: PhotoEdit = { ...UNEDITED, retouch: [SPOT] }
 
 editorEnvironment()
 beforeEach(() => {
-  vi.mocked(withSpots).mockReset()
-  vi.mocked(drawSpots).mockReset()
+  vi.mocked(withRetouch).mockReset()
+  vi.mocked(drawRetouch).mockReset()
 })
 
 /** The picture with the spots is the one of the photo itself; the previews are of a small copy of it. */
 const ofPhoto = (draw: () => Promise<Source>) =>
   vi
-    .mocked(withSpots)
+    .mocked(withRetouch)
     .mockImplementation(async (source) => (source instanceof HTMLImageElement ? ((await draw()) as never) : source))
 
 describe('the spots of a photo in the editor', () => {
@@ -85,6 +85,7 @@ describe('the spots of an enlarged photo', () => {
     })
   })
 
+  const drawn = (spots: RetouchSpot[], picture: HTMLCanvasElement): Drawn => ({ spots, healed: picture, picture })
   const FILE = { mimeType: 'image/jpeg', url: '/file', jpeg: '/jpeg' }
   const queryClient = new QueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -96,25 +97,25 @@ describe('the spots of an enlarged photo', () => {
       ({ sight, spots }) => {
         const draft = draftOf({ ...UNEDITED, retouch: spots }, SIZE)
         const { cut } = useCut(sight, view, draft, SIZE, PREVIEW)
-        return useCloseUp(useFullPhoto(FILE, cut !== undefined, SIZE), cut, draft, SIZE)
+        return useCloseUp(useFullPhoto(FILE, cut !== undefined, SIZE), cut, draft, SIZE, 'srgb')
       },
       { initialProps: { sight: sightAt(0), spots: retouch }, wrapper },
     )
 
   it('are in the piece before that shows, and the last one stays meanwhile', async () => {
-    const done: ((picture: HTMLCanvasElement) => void)[] = []
+    const done: ((drawn: Drawn) => void)[] = []
     const picture = document.createElement('canvas')
-    vi.mocked(drawSpots).mockImplementation(() => new Promise((resolve) => done.push(resolve)))
+    vi.mocked(drawRetouch).mockImplementation(() => new Promise((resolve) => done.push(resolve)))
     const spots = [SPOT]
     const { result, rerender } = closeUp(spots)
     await waitFor(() => expect(done).toHaveLength(1))
     expect(result.current).toMatchObject({ piece: undefined, state: 'loading' })
-    expect(vi.mocked(drawSpots).mock.calls[0]).toEqual([
+    expect(vi.mocked(drawRetouch).mock.calls[0]).toEqual([
       expect.objectContaining({ size: SIZE, within: expect.objectContaining({ left: 0, top: 940 }) }),
-      spots,
+      { retouch: spots, eyes: [] },
       undefined,
     ])
-    await act(async () => done[0](picture))
+    await act(async () => done[0](drawn(spots, picture)))
     expect(result.current.state).toBe('loaded')
     const first = result.current.piece
     expect(first?.area.top).toBeCloseTo(940 / 4000)
@@ -122,13 +123,13 @@ describe('the spots of an enlarged photo', () => {
     rerender({ sight: sightAt(3000), spots })
     await waitFor(() => expect(done).toHaveLength(2))
     expect(result.current).toMatchObject({ piece: first, state: 'loading' })
-    await act(async () => done[1](picture))
+    await act(async () => done[1](drawn(spots, picture)))
     expect(result.current.piece?.area.left).toBeCloseTo(2910 / 6000)
   })
 
   it('that change are drawn on the piece there is, one after the other', async () => {
-    const done: ((picture: HTMLCanvasElement) => void)[] = []
-    vi.mocked(drawSpots).mockImplementation(() => new Promise((resolve) => done.push(resolve)))
+    const done: ((drawn: Drawn) => void)[] = []
+    vi.mocked(drawRetouch).mockImplementation(() => new Promise((resolve) => done.push(resolve)))
     const listAt = (x: number) => [{ ...SPOT, pieces: [{ points: [[x, 0.3]], from: [0.1, 0] }] }]
     const sight = sightAt(0)
     const lists = [0.1, 0.2, 0.3].map(listAt)
@@ -138,14 +139,18 @@ describe('the spots of an enlarged photo', () => {
     rerender({ sight, spots: lists[1] })
     rerender({ sight, spots: lists[2] })
     const picture = document.createElement('canvas')
-    await act(async () => done[0](picture))
+    await act(async () => done[0](drawn(lists[0], picture)))
     await waitFor(() => expect(done).toHaveLength(2))
-    const [first, second] = vi.mocked(drawSpots).mock.calls
-    expect(second).toEqual([first[0], lists[2], expect.objectContaining({ spots: lists[0], picture })])
+    const [first, second] = vi.mocked(drawRetouch).mock.calls
+    expect(second).toEqual([
+      first[0],
+      { retouch: lists[2], eyes: [] },
+      expect.objectContaining({ spots: lists[0], picture }),
+    ])
   })
 
   it('leave the preview when they cannot be drawn', async () => {
-    vi.mocked(drawSpots).mockRejectedValue(new Error('gone'))
+    vi.mocked(drawRetouch).mockRejectedValue(new Error('gone'))
     const { result } = closeUp([SPOT])
     await waitFor(() => expect(result.current).toMatchObject({ piece: undefined, state: 'failed' }))
   })
@@ -154,6 +159,6 @@ describe('the spots of an enlarged photo', () => {
     const { result } = closeUp([])
     await waitFor(() => expect(result.current.state).toBe('loaded'))
     expect(result.current.piece).toBeDefined()
-    expect(drawSpots).not.toHaveBeenCalled()
+    expect(drawRetouch).not.toHaveBeenCalled()
   })
 })

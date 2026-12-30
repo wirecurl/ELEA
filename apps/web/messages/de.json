@@ -2528,7 +2528,7 @@
   "edit_spot_poor": "Passt vielleicht nicht ganz. Zieh die Quelle an eine andere Stelle.",
   "edit_spot_none": "Dafür findet sich im Foto nichts Passendes.",
   "edit_spot_full": "Kein weiterer Fleck passt: Ein Foto hat höchstens 100, und lange brauchen mehr Platz.",
-  "edit_spot_switch": "Heilen oder kopieren",
+  "edit_spot_switch": "Was ein Tipp tut",
   "edit_spot_heal": "Heilen",
   "edit_spot_copy": "Kopieren",
   "edit_spot_show": "Markierungen zeigen",
@@ -2536,6 +2536,14 @@
   "edit_spot_name": "Fleck {number}",
   "edit_spot_handle": "Fleck, die Pfeiltasten verschieben seine Quelle, Entf löscht ihn",
   "edit_spot_source": "Quelle bei {position}",
+  "edit_eyes": "Augen",
+  "edit_eye_about": "Tippe auf eine rote Pupille.",
+  "edit_eye_loading": "Sieht im Foto in voller Größe nach …",
+  "edit_eye_none": "Dort ist keine rote Pupille zu finden. Geh näher heran und tippe genau auf die Pupille.",
+  "edit_eye_full": "Kein weiteres Auge passt: Ein Foto hat höchstens 100.",
+  "edit_eye_delete": "Korrektur dieses Auges zurücknehmen",
+  "edit_eye_name": "Rotes Auge {number}",
+  "edit_eye_handle": "Entf nimmt seine Korrektur zurück",
   "edit_vignette": "Vignette",
   "edit_vignette_shape": "Form der Vignette",
   "edit_vignette_midpoint": "Mittelpunkt",
@@ -2640,6 +2648,27 @@
     }
   ],
   "history_spot_changed": "Retusche eines Flecks geändert",
+  "history_eyes_added": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Rotes Auge korrigiert",
+        "category=*": "{shown} rote Augen korrigiert"
+      }
+    }
+  ],
+  "history_eyes_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Korrektur eines roten Auges entfernt",
+        "category=*": "Korrektur von {shown} roten Augen entfernt"
+      }
+    }
+  ],
+  "history_eye_changed": "Korrektur eines roten Auges geändert",
   "history_preset": "Preset „{name}“",
   "history_copied": "Licht und Farbe eines anderen Fotos",
   "history_reset": "Zurückgesetzt",

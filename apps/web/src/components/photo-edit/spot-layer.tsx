@@ -11,14 +11,10 @@ import { m } from '@/paraglide/messages'
 import { ARROWS } from './crop-frame'
 import { EDITOR_KEYS } from './editor-shortcuts'
 import { Line, SLOP, TOGETHER_MS } from './mask-frame'
+import { MOUSE_SLOP, nearOf } from './near'
 import { useLetGo } from './use-let-go'
 import type { Spots } from './use-spots'
 
-/** How close to a mark a pointer takes it, in pixels of the screen. */
-const NEAR = 10
-const NEAR_TOUCH = 20
-/** How far a mouse goes before that is more than a click. */
-const MOUSE_SLOP = 3
 /** How wide the dots are, and the handle of a source: smaller where it would hide all of that. */
 const DOT = 10
 const HANDLES = [8, 18] as const
@@ -131,7 +127,7 @@ export function SpotLayer({
     const { currentTarget: element, pointerType } = event
     if (!ring.current || pointerType === 'touch') return
     const here = at(event, element)
-    const grip = drag.current?.grip ?? gripAt(here, NEAR)
+    const grip = drag.current?.grip ?? gripAt(here, nearOf(pointerType))
     const isOverDot = grip.kind === 'paper' && grip.dot >= 0 && !drag.current
     const isFree = grip.kind === 'paper' && !isOverDot && here.isInCrop
     element.style.cursor = isFree ? 'none' : isOverDot ? 'pointer' : grip.kind === 'paper' ? 'default' : 'move'
@@ -198,7 +194,7 @@ export function SpotLayer({
       onPointerDown={(event) => {
         const here = at(event, event.currentTarget)
         if (event.button !== 0 || drag.current) return
-        const grip = gripAt(here, event.pointerType === 'touch' ? NEAR_TOUCH : NEAR)
+        const grip = gripAt(here, nearOf(event.pointerType))
         // Beside the photo there is nothing to retouch.
         if (grip.kind === 'paper' && !here.isInCrop) return
         event.stopPropagation()
@@ -326,7 +322,7 @@ function Trail({ points, width }: { points: readonly Point[]; width: number }) {
   )
 }
 
-function Circle(place: { cx: number | string; cy: number | string; r: number }) {
+export function Circle(place: { cx: number | string; cy: number | string; r: number }) {
   return (
     <>
       <circle {...place} vectorEffect="non-scaling-stroke" strokeWidth={3} className="stroke-scrim" />

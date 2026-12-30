@@ -1,10 +1,12 @@
-import type { RetouchSpot } from '@/lib/api/schema.gen'
+import type { RedEye, RetouchSpot } from '@/lib/api/schema.gen'
 import { drawnIn, sizeOf, type Source } from '@/lib/color/painter'
-import { alike } from '@/lib/color/source-space'
+import { alike, spaceOf } from '@/lib/color/source-space'
+import type { Space } from '@/lib/color/space'
 import type { Rect, Size } from '@/lib/photo-edit'
 
-import { requestChanges, requestSpots } from './requests'
-import { NO_SPOTS } from './spots'
+import { areaOf, NO_EYES } from './eyes'
+import { requestChanges, requestDarkened, requestSpots } from './requests'
+import { NO_SPOTS, sameSpots } from './spots'
 
 /** The colours of a file that a canvas can hold. */
 export const COLOURS: CanvasRenderingContext2DSettings = { colorSpace: 'display-p3' }
@@ -16,14 +18,27 @@ const KEPT = 4
 export interface Ground {
   size: Size
   within: Rect
+  /** The space the server has the numbers of the photo in, which count for how red an eye is. */
+  space: Space
   picture: HTMLCanvasElement
   /** Gives what lies beyond that part. */
   readBeyond: (area: Rect) => ImageData
 }
 
-/** The same part with spots. */
-export interface Drawn {
+/** What an edit does to a photo before all else: first come its spots, then its red eyes. */
+export interface Retouch {
+  retouch?: readonly RetouchSpot[]
+  eyes?: readonly RedEye[]
+}
+
+/** A part of a photo with spots. */
+interface Healed {
   spots: readonly RetouchSpot[]
+  healed: HTMLCanvasElement
+}
+
+/** The same retouched, its eyes included. */
+export interface Drawn extends Healed {
   picture: HTMLCanvasElement
 }
 
@@ -41,11 +56,22 @@ function shared(one: Rect, other: Rect): Rect[] {
   return width > 0 && height > 0 ? [{ left, top, width, height }] : []
 }
 
-/** Draws a part of a photo with its spots. Of what `last` has with others, only what differs is drawn. */
-export async function drawSpots(
+/** Draws a part of a photo with its spots and eyes, going on from what was drawn of it `last`. */
+export async function drawRetouch(
+  ground: Ground,
+  { retouch: spots = NO_SPOTS, eyes = NO_EYES }: Retouch,
+  last?: Healed,
+): Promise<Drawn> {
+  const before = last ?? { spots: NO_SPOTS, healed: ground.picture }
+  const healed = sameSpots(before.spots, spots) ? before.healed : await drawSpots(ground, spots, last)
+  return { spots, healed, picture: await drawEyes(ground, healed, eyes) }
+}
+
+/** Of what `last` has with other spots, only what differs is drawn. */
+async function drawSpots(
   { size, within, picture: bare, readBeyond }: Ground,
   spots: readonly RetouchSpot[],
-  last?: Drawn,
+  last: Healed | undefined,
 ): Promise<HTMLCanvasElement> {
   const from = contextOf(bare)
   let colorSpace: PredefinedColorSpace = 'srgb'
@@ -61,7 +87,7 @@ export async function drawSpots(
     ? (await requestChanges(size, last.spots, spots)).flatMap((area) => shared(area, within))
     : [within]
   const parts = await Promise.all(areas.map((area) => requestSpots({ spots, size, within: area }, read)))
-  const picture = drawnIn(last?.picture ?? bare, within, COLOURS)
+  const picture = drawnIn(last?.healed ?? bare, within, COLOURS)
   const context = contextOf(picture)
   if (last) {
     for (const { left, top, width, height } of areas) {
@@ -76,10 +102,34 @@ export async function drawSpots(
   return picture
 }
 
+async function drawEyes(
+  { size, within, space: colorSpace }: Ground,
+  healed: HTMLCanvasElement,
+  eyes: readonly RedEye[],
+): Promise<HTMLCanvasElement> {
+  const areas = eyes.flatMap((eye) => shared(areaOf(eye, size), within))
+  if (areas.length === 0) return healed
+  const from = contextOf(healed)
+  const parts = areas.map((area) => {
+    const [x, y] = [area.left - within.left, area.top - within.top]
+    const { data } = from.getImageData(x, y, area.width, area.height, { colorSpace })
+    return { area, data: new Uint8ClampedArray(data) }
+  })
+  // Each part gets all of the eyes, so it does not matter that some may overlap.
+  const drawn = await requestDarkened(eyes, size, parts)
+  const picture = drawnIn(healed, within, COLOURS)
+  const context = contextOf(picture)
+  for (const { area, data } of drawn) {
+    const pixels = new ImageData(data, area.width, area.height, { colorSpace })
+    context.putImageData(pixels, area.left - within.left, area.top - within.top)
+  }
+  return picture
+}
+
 interface Known {
   ground: Ground
   /** The last one first. */
-  drawn: readonly { spots: string; result: Promise<Drawn> }[]
+  drawn: readonly { retouch: string; result: Promise<Drawn> }[]
   /** What another picture can go on from. */
   last?: Drawn
 }
@@ -90,32 +140,37 @@ function groundOf(source: Source): Ground {
   const readBeyond = () => {
     throw new Error('there is nothing beyond the photo')
   }
-  return { size, within: { left: 0, top: 0, ...size }, picture: drawnIn(source, size, COLOURS), readBeyond }
+  const picture = drawnIn(source, size, COLOURS)
+  return { size, within: { left: 0, top: 0, ...size }, space: spaceOf(source), picture, readBeyond }
 }
 
-/** The photo in a picture with its spots, if there are any. */
-export const withSpots = async <S extends Source>(source: S, spots: readonly RetouchSpot[] = NO_SPOTS) =>
-  spots.length > 0 ? alike((await retouched(source, spots)).picture, source) : source
+/** The photo in a picture with its spots and eyes, if there are any. */
+export async function withRetouch<S extends Source>(source: S, { retouch = NO_SPOTS, eyes = NO_EYES }: Retouch) {
+  if (retouch.length === 0 && eyes.length === 0) return source
+  return alike((await retouched(source, { retouch, eyes })).picture, source)
+}
 
-function retouched(source: Source, spots: readonly RetouchSpot[]): Promise<Drawn> {
-  const wanted = JSON.stringify(spots)
+const keyOf = ({ retouch, eyes }: Retouch) => JSON.stringify([retouch, eyes])
+
+function retouched(source: Source, retouch: Retouch): Promise<Drawn> {
+  const wanted = keyOf(retouch)
   const held = known.get(source) ?? { ground: groundOf(source), drawn: [] }
   known.set(source, held)
-  const there = held.drawn.find((each) => each.spots === wanted)
-  const entry = there ?? { spots: wanted, result: draw(held, spots) }
+  const there = held.drawn.find((each) => each.retouch === wanted)
+  const entry = there ?? { retouch: wanted, result: draw(held, retouch) }
   held.drawn = [entry, ...held.drawn.filter((each) => each !== entry)].slice(0, KEPT)
   return entry.result
 }
 
-async function draw(held: Known, spots: readonly RetouchSpot[]): Promise<Drawn> {
+async function draw(held: Known, retouch: Retouch): Promise<Drawn> {
   try {
-    const drawn = { spots, picture: await drawSpots(held.ground, spots, held.last) }
+    const drawn = await drawRetouch(held.ground, retouch, held.last)
     held.last = drawn
     return drawn
   } catch (error) {
     // What failed is tried again.
-    const wanted = JSON.stringify(spots)
-    held.drawn = held.drawn.filter((each) => each.spots !== wanted)
+    const wanted = keyOf(retouch)
+    held.drawn = held.drawn.filter((each) => each.retouch !== wanted)
     throw error
   }
 }

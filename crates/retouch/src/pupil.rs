@@ -73,12 +73,11 @@ struct Glow {
 }
 
 /// The pupil closest to a place, no further away than `reach`, all in parts of the longer side; `None` when there is
-/// none that surely is one.
-pub fn find_eye<P: Photo>(photo: &P, at: Place, reach: f64) -> Result<Option<Eye>, P::Error> {
+/// none that surely is one. Those with a radius of up to `most` are looked for, and maybe larger ones.
+pub fn find_eye<P: Photo>(photo: &P, at: Place, reach: f64, most: f64) -> Result<Option<Eye>, P::Error> {
     let long = f64::from(photo.size().0.max(photo.size().1));
     let mut best: Option<(Glow, Eye)> = None;
-    let mut every = 1;
-    while f64::from(every) * *RADII.start() <= EYE_RADII[1] * long {
+    for every in copies(long, most) {
         let scale = f64::from(every) / long;
         if let Some(copy) = Copy::read(photo, at.map(|at| at * long), reach * long, every)?
             && let Some(mut found) = copy.search(at.map(|at| at * long), reach / scale)
@@ -95,9 +94,35 @@ pub fn find_eye<P: Photo>(photo: &P, at: Place, reach: f64) -> Result<Option<Eye
                 best = Some((found, eye));
             }
         }
-        every *= 2;
     }
     Ok(best.map(|(_, eye)| eye))
+}
+
+/// The part of a photo of `size` pixels that [`find_eye`] reads.
+#[must_use]
+pub fn searched(size: (u32, u32), at: Place, reach: f64, most: f64) -> Area {
+    let long = f64::from(size.0.max(size.1));
+    copies(long, most)
+        .last()
+        .map_or(Area::whole((0, 0)), |every| around(size, at.map(|at| at * long), reach * long, every))
+}
+
+/// How many pixels of a photo each one of the copies is long that pupils of up to so large a radius are looked for in.
+fn copies(long: f64, most: f64) -> impl Iterator<Item = u32> {
+    let most = most.min(EYE_RADII[1]) * long;
+    std::iter::successors(Some(1_u32), |every| every.checked_mul(2))
+        .take_while(move |every| f64::from(*every) * *RADII.start() <= most)
+}
+
+/// The part of a photo that such a copy is made of, all in pixels.
+fn around(size: (u32, u32), at: Place, reach: f64, every: u32) -> Area {
+    let half = reach + (2.0 * RADII.end() + AROUND) * f64::from(every);
+    let along = |at: f64, side: u32| {
+        let from = ((at - half).max(0.0) as u32) / every * every;
+        (from, ((at + half).max(0.0).ceil() as u32).min(side))
+    };
+    let ((left, right), (top, bottom)) = (along(at[0], size.0), along(at[1], size.1));
+    Area { left, top, right, bottom }
 }
 
 /// The radius of what is drawn, which fades from its edge to that of the pupil, for one of so many pixels and what is
@@ -116,12 +141,7 @@ impl Glow {
 impl Copy {
     fn read<P: Photo>(photo: &P, at: Place, reach: f64, every: u32) -> Result<Option<Self>, P::Error> {
         let size = photo.size();
-        let half = reach + (2.0 * RADII.end() + AROUND) * f64::from(every);
-        let along = |at: f64, side: u32| {
-            let from = ((at - half).max(0.0) as u32) / every * every;
-            (from, ((at + half).max(0.0).ceil() as u32).min(side))
-        };
-        let ((left, right), (top, bottom)) = (along(at[0], size.0), along(at[1], size.1));
+        let Area { left, top, right, bottom } = around(size, at, reach, every);
         let (width, height) = (right.saturating_sub(left) / every, bottom.saturating_sub(top) / every);
         if width < 3 || height < 3 {
             return Ok(None);
