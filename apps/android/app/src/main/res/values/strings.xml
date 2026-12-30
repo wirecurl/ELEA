@@ -64,6 +64,7 @@
     <string name="problem_not_elea">There is no %1$s server at this address.</string>
     <string name="problem_needs_setup">This server hasn’t been set up: nobody has an account on it yet. Open its address in your browser to see how to create the first one.</string>
     <string name="problem_server_failed">Something went wrong on the server. Try again later.</string>
+    <string name="problem_originals_away">Your server doesn’t get to the originals right now. Try again in a few minutes.</string>
     <string name="problem_wrong_credentials">The username or password is wrong.</string>
     <plurals name="problem_too_many_attempts">
         <item quantity="one">Too many attempts. Try again in %1$d minute.</item>

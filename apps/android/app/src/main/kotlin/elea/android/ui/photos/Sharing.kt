@@ -115,6 +115,7 @@ internal class Sharing(
         TOO_MANY,
         OFFLINE,
         SERVER,
+        ORIGINALS_AWAY,
         STORAGE,
         GONE,
         NOT_DRAWN,
@@ -203,6 +204,7 @@ internal class Sharing(
         } catch (_: ApiException.Unreachable) {
             return State.Failed(if (isPart) Problem.PART_OFFLINE else Problem.OFFLINE)
         } catch (e: ApiException) {
+            if (e.isOriginalsAway) return State.Failed(Problem.ORIGINALS_AWAY)
             return State.Failed(
                 when ((e as? ApiException.Refused)?.code) {
                     "downloads_not_allowed" -> Problem.NOT_ALLOWED

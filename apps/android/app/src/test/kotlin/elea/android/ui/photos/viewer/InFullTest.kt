@@ -1,5 +1,6 @@
 package elea.android.ui.photos.viewer
 
+import elea.core.ApiException
 import elea.store.Asset
 import elea.store.Resource
 import elea.store.Role
@@ -7,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.IOException
 
 class InFullTest {
     private val photo = resource("photo", Role.PHOTO)
@@ -54,5 +56,14 @@ class InFullTest {
     fun `an edit that cannot be had does not show as the photo without it`() {
         assertEquals("the edit", asset(edit).full(edit, read = "the edit"))
         assertNull(asset(edit).full(edit, read = null))
+    }
+
+    @Test
+    fun `tells a server out of reach from one that does not get to the originals`() {
+        fun refused(code: String) = ApiException.Refused(507, code, emptyList(), null, "")
+        assertEquals(FullSize.Note.OFFLINE, FullSize.Note.of(ApiException.Unreachable(IOException())))
+        assertEquals(FullSize.Note.ORIGINALS_AWAY, FullSize.Note.of(refused("originals_unavailable")))
+        assertEquals(FullSize.Note.FAILED, FullSize.Note.of(refused("insufficient_storage")))
+        assertEquals(FullSize.Note.FAILED, FullSize.Note.of(ApiException.Unexpected(502)))
     }
 }

@@ -113,6 +113,7 @@ internal class Copying(
         OFFLINE,
         SERVER,
         SERVER_FULL,
+        ORIGINALS_AWAY,
         TOO_LARGE,
         TOO_MANY_ORDERS,
         TEXT_NOT_DRAWN,
@@ -357,6 +358,7 @@ internal class Copying(
         } catch (e: ApiException) {
             when {
                 e.problem() == Unreached.Unreachable -> Problem.OFFLINE
+                e.isOriginalsAway -> Problem.ORIGINALS_AWAY
                 e !is ApiException.Refused -> Problem.SERVER
                 else -> PROBLEMS[e.code] ?: Problem.SERVER
             }

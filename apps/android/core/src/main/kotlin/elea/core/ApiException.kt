@@ -22,6 +22,10 @@ public sealed class ApiException(
         message: String,
     ) : ApiException("$status $code: $message")
 
+    /** Whether the server is there, but not the disk or network storage that it keeps the originals on. */
+    public val isOriginalsAway: Boolean
+        get() = this is Refused && code == "originals_unavailable"
+
     /** Something answered, but not as an Elea server does, such as a proxy with a page of its own. */
     public class Unexpected(
         public val status: Int,

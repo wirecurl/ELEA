@@ -32,6 +32,7 @@ internal fun ApiException.text(resources: Resources): String =
                     "library_invitation_not_found" -> R.string.household_no_invitation
                     "notice_not_found" -> R.string.household_no_notice
                     "album_not_found" -> R.string.links_album_unknown
+                    "originals_unavailable" -> R.string.problem_originals_away
                     "album_forbidden" -> R.string.refused_album_forbidden
                     "album_member_not_found" -> R.string.sharing_no_such_member
                     "album_not_shareable" -> R.string.smart_blocked_text

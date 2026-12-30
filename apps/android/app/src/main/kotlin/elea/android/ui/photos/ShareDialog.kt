@@ -138,6 +138,7 @@ private fun Failed(
             Sharing.Problem.TOO_MANY -> stringResource(R.string.share_failed_too_many, labels.number(Sharing.MOST))
             Sharing.Problem.OFFLINE -> stringResource(R.string.share_failed_offline)
             Sharing.Problem.SERVER -> stringResource(R.string.share_failed_server)
+            Sharing.Problem.ORIGINALS_AWAY -> stringResource(R.string.problem_originals_away)
             Sharing.Problem.STORAGE -> stringResource(R.string.share_failed_storage)
             Sharing.Problem.GONE -> stringResource(R.string.share_failed_gone)
             Sharing.Problem.NOT_DRAWN -> stringResource(R.string.share_failed_not_drawn)

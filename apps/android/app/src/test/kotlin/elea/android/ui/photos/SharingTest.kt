@@ -205,6 +205,7 @@ class SharingTest {
                 mapOf(
                     ApiException.Unreachable(IOException()) to Sharing.Problem.OFFLINE,
                     ApiException.Unexpected(200) to Sharing.Problem.SERVER,
+                    refused("originals_unavailable") to Sharing.Problem.ORIGINALS_AWAY,
                     NoRoom(IOException()) to Sharing.Problem.STORAGE,
                 )
             for ((failure, problem) in failures) {

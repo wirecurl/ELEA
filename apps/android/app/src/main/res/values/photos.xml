@@ -70,6 +70,7 @@
     <string name="viewer_toggle_controls">Show or hide the controls</string>
     <string name="viewer_full_loading">Loading full size</string>
     <string name="viewer_full_offline">The full size is on your server, which can’t be reached right now. This is the preview.</string>
+    <string name="viewer_full_originals_away">Your server doesn’t get to the originals right now. This is the preview.</string>
     <string name="viewer_full_failed">The full size couldn’t be loaded. This is the preview.</string>
     <string name="viewer_no_preview">No preview yet. It’s being made, or the file can’t be shown.</string>
     <string name="viewer_live_play">Play the Live Photo</string>

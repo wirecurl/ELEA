@@ -62,6 +62,7 @@
     <string name="problem_not_elea">Unter dieser Adresse gibt es keinen %1$s-Server.</string>
     <string name="problem_needs_setup">Dieser Server ist noch nicht eingerichtet: Niemand hat ein Konto darauf. Öffne seine Adresse im Browser, dort steht, wie das erste angelegt wird.</string>
     <string name="problem_server_failed">Auf dem Server ist etwas schiefgegangen. Versuche es später noch einmal.</string>
+    <string name="problem_originals_away">Dein Server kommt gerade nicht an die Originale. Versuche es in ein paar Minuten wieder.</string>
     <string name="problem_wrong_credentials">Benutzername oder Passwort ist falsch.</string>
     <plurals name="problem_too_many_attempts">
         <item quantity="one">Zu viele Versuche. Versuche es in %1$d Minute noch einmal.</item>

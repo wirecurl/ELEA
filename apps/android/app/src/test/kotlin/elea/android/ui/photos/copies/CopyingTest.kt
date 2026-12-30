@@ -182,6 +182,7 @@ class CopyingTest {
             val failures =
                 mapOf(
                     refused("insufficient_storage", 507) to Copying.Problem.SERVER_FULL,
+                    refused("originals_unavailable", 507) to Copying.Problem.ORIGINALS_AWAY,
                     refused("too_many_copies", 429) to Copying.Problem.TOO_MANY_ORDERS,
                     refused("not_found") to Copying.Problem.SERVER,
                     ApiException.Unexpected(200) to Copying.Problem.SERVER,

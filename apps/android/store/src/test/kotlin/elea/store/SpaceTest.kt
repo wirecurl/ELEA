@@ -429,6 +429,7 @@ class SpaceTest {
             ApiException.Unexpected(405) to SpaceProblem.OLD_SERVER,
             ApiException.Refused(404, "not_found", emptyList(), null, "") to SpaceProblem.OLD_SERVER,
             ApiException.Refused(500, "internal", emptyList(), null, "") to SpaceProblem.SERVER,
+            ApiException.Refused(507, "originals_unavailable", emptyList(), null, "") to SpaceProblem.SERVER,
             ApiException.Unexpected(200) to SpaceProblem.SERVER,
         )) {
             onConfirm = { throw failure }

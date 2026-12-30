@@ -231,6 +231,7 @@ internal fun Copying.Problem.text(
             Copying.Problem.OFFLINE -> stringResource(R.string.copies_failed_offline)
             Copying.Problem.SERVER -> stringResource(R.string.copies_failed_server)
             Copying.Problem.SERVER_FULL -> stringResource(R.string.copies_failed_server_full)
+            Copying.Problem.ORIGINALS_AWAY -> stringResource(R.string.problem_originals_away)
             Copying.Problem.TOO_LARGE -> stringResource(R.string.copies_failed_too_large)
             Copying.Problem.TOO_MANY_ORDERS -> stringResource(R.string.copies_failed_too_many_orders)
             Copying.Problem.TEXT_NOT_DRAWN -> stringResource(R.string.copies_text_not_drawn)

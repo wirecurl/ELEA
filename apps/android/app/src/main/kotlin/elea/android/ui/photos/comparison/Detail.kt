@@ -123,8 +123,7 @@ private suspend fun follow(
                 try {
                     Detail(file.get(now.most)?.read(last(), now.most) { now.frame.cutOf(now.zoom, it, wide) })
                 } catch (e: ApiException) {
-                    val isOffline = e is ApiException.Unreachable
-                    Detail(note = if (isOffline) FullSize.Note.OFFLINE else FullSize.Note.FAILED)
+                    Detail(note = FullSize.Note.of(e))
                 },
             )
         }

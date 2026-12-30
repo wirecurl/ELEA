@@ -78,7 +78,20 @@ internal data class FullSize(
 
         /** Only the server has it, which is out of reach. */
         OFFLINE(R.string.viewer_full_offline),
+
+        /** The server is there, but does not get to it either. */
+        ORIGINALS_AWAY(R.string.viewer_full_originals_away),
         FAILED(R.string.viewer_full_failed),
+        ;
+
+        companion object {
+            fun of(failure: ApiException): Note =
+                when {
+                    failure is ApiException.Unreachable -> OFFLINE
+                    failure.isOriginalsAway -> ORIGINALS_AWAY
+                    else -> FAILED
+                }
+        }
     }
 }
 
@@ -130,7 +143,7 @@ private suspend fun fullSizeOf(
             )
         if (image != null) FullSize(image) else FullSize(note = FullSize.Note.FAILED)
     } catch (e: ApiException) {
-        FullSize(note = if (e is ApiException.Unreachable) FullSize.Note.OFFLINE else FullSize.Note.FAILED)
+        FullSize(note = FullSize.Note.of(e))
     }
 
 /**
