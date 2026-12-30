@@ -70,15 +70,15 @@ pub use elea_editing::{
     SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Tilt, Under, Unpicked, Version, Words, history_of, masks,
     spot_shape, stroke,
 };
-pub use elea_immich::{AssetDetails, Location};
+pub use elea_immich::{AddressProblem, AssetDetails, Location};
 pub use elea_protocol::{
     Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrightnessRange, BrushStroke,
     Change as FieldChange, Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace,
     FoundIn, FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, Keyword, KeywordsMatch, LinkAccess,
     MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MAX_TILT, Mask, MaskShape, PeopleMatch, PhotoContent, PhotoPoint,
     PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
-    RedEye, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope, TintRange,
-    TrimAction, TrimHistoryEntry, VideoTrim,
+    RedEye, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, ServerInfo, SpanUnit, TimelineScope,
+    TintRange, TrimAction, TrimHistoryEntry, VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use guests::GuestDecision;
@@ -373,6 +373,12 @@ impl Library {
         self.adopt(Session { backend: Backend::Immich(client), file, stay: Stay::default() }, api_key)
     }
 
+    /// What the Elea server at an address a user typed says of itself, before anyone signs in there.
+    pub fn server_info(&self, server: &str) -> Result<ServerInfo> {
+        let base = elea_immich::parse_server_address(server)?;
+        Ok(self.inner.runtime.block_on(elea::Client::server_info(&base))?)
+    }
+
     /// Signs this install in to an Elea server with the user's password and makes it the account of the library. The
     /// server gives the install a device token, which is kept in the secrets, never the password. Signing in to a
     /// different account replaces the local copy; signing in again after the server signed the install out keeps it.
@@ -408,7 +414,7 @@ impl Library {
                 state: state.clone(),
                 code_challenge: elea::browser::challenge(&verifier),
                 device_name: device_name.to_owned(),
-                platform: elea_protocol::DevicePlatform::Linux,
+                platform: elea::PLATFORM,
             };
             let started = elea::Client::start_app_sign_in(&base, &start).await?;
             // Without a public URL the server names the page relative to the address the app knows.

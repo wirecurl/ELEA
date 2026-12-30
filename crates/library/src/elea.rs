@@ -232,6 +232,15 @@ impl Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
+/// What the server knows this install as.
+pub(crate) const PLATFORM: DevicePlatform =
+    if cfg!(target_os = "ios") { DevicePlatform::Ios } else { DevicePlatform::Linux };
+const USER_AGENT: &str = if cfg!(target_os = "ios") {
+    concat!("elea-ios/", env!("CARGO_PKG_VERSION"))
+} else {
+    concat!("elea-desktop/", env!("CARGO_PKG_VERSION"))
+};
+
 /// A device token. Never shown in debug output or logs.
 #[derive(Clone)]
 struct Token(String);
@@ -281,13 +290,19 @@ impl Client {
         self.token.0 == other.token.0
     }
 
+    /// What the server at `base` says of itself to anyone.
+    pub async fn server_info(base: &Url) -> Result<ServerInfo> {
+        let response = http(base)?.get(url(base, "server")).send().await.map_err(Error::Network)?;
+        first_answer(response).await
+    }
+
     /// Signs this install in with the user's password; the answer holds the new device's token.
     pub async fn create_device(base: &Url, username: &str, password: &str, device_name: &str) -> Result<DeviceCreated> {
         let body = DeviceCreate {
             username: username.to_owned(),
             password: password.to_owned(),
             device_name: device_name.to_owned(),
-            platform: DevicePlatform::Linux,
+            platform: PLATFORM,
         };
         let response = http(base)?.post(url(base, "auth/device")).json(&body).send().await.map_err(Error::Network)?;
         first_answer(response).await
@@ -839,7 +854,7 @@ fn http(base: &Url) -> Result<reqwest::Client> {
         }
     });
     reqwest::Client::builder()
-        .user_agent(concat!("elea-desktop/", env!("CARGO_PKG_VERSION")))
+        .user_agent(USER_AGENT)
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(60))
         .redirect(redirects)
@@ -957,10 +972,12 @@ mod tests {
                 state: "state".into(),
                 code_challenge: "challenge".into(),
                 device_name: "test".into(),
-                platform: DevicePlatform::Linux,
+                platform: PLATFORM,
             };
+            let info = Client::server_info(&base).await.expect_err("no server");
             let password = Client::create_device(&base, "anna", "x", "test").await.expect_err("no sign-in");
             let browser = Client::start_app_sign_in(&base, &start).await.expect_err("no sign-in");
+            assert_eq!(crate::Error::from(info).kind(), kind);
             assert_eq!(crate::Error::from(password).kind(), kind);
             assert_eq!(crate::Error::from(browser).kind(), kind);
         }
