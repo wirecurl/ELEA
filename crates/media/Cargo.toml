@@ -28,6 +28,7 @@ tzf-rs.workspace = true
 
 [dev-dependencies]
 rustybuzz.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

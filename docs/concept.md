@@ -1897,7 +1897,8 @@ Choices made when building stage 1, with the reason for each.
 - **The key of a device** (`/api/hidden/key`) opens the area in place of the password. A device gets it inside the open
   area, once for each request and only for itself, and the server keeps a hash. The device keeps it where only the
   user's fingerprint gets at it.
-- **Media tools as subprocesses:** `vips` for images, `ffmpeg` and `ffprobe` for video, `exiftool`
+- **Media tools as subprocesses:** `vips` for images, `ffmpeg` and `ffprobe` for video, `elea-raw` for the sensor data
+  of camera files, `exiftool`
   (kept running with `-stay_open`) for metadata. A crashing decoder cannot take the server down, its
   memory is returned when it exits, and no C library is linked into the server. `exiftool` is the
   only reader that knows the Apple maker notes (Live Photo content id, burst id) and RAW formats.
@@ -1934,7 +1935,10 @@ Choices made when building stage 1, with the reason for each.
   `magickload`, because vips' TIFF loader also takes TIFF-based RAWs (NEF, CR2, DNG, ARW) and
   returns only their small embedded preview. The LibRaw of Debian is too old for what develops the sensor data itself:
   of some cameras it makes wrong pictures without an error. So `elea-raw`, a program of its own around a newer LibRaw,
-  is built from source, by the same script for the image and for development. Both it and the server are cross-compiled
+  is built from source, by the same script for the image and for development. It works in strips, which come out as the
+  whole photo would, and so keeps a photo of 100 megapixels below 768 MiB. It gives linear light in the colours of the
+  camera and says what it takes to read them. What it does not know, what is damaged or cut off and what would take more
+  memory it refuses, and files of guests are not given to it. Both it and the server are cross-compiled
   for arm64 rather than built under emulation.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
   fastest. Light versions are named by the hash of the video

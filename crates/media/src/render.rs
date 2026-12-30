@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use crate::Media;
-use crate::confine::Reach;
+use crate::confine::{Reach, Share};
 use crate::error::{Error, Tool};
 use crate::files::{ffmpeg_file, ffmpeg_input, persist, private, regular_file, vips_input};
 use crate::metadata::{Metadata, Parsed, Tags};
@@ -174,7 +174,7 @@ impl Media {
             reach: Reach { read: &[source], work: Some(work.path()) },
             args: &args,
             envs: &[],
-            nice: 19,
+            share: Share { nice: 19, ..Share::default() },
             timeout: encoding_time(cut.map_or(probe.duration, |cut| Some(cut.length()))),
         };
         self.runner.run(run).await?;
@@ -191,7 +191,7 @@ impl Media {
             reach: Reach { read: &[source], work: None },
             args: &args,
             envs: &[],
-            nice: 0,
+            share: Share::default(),
             timeout,
         };
         let packets = self.runner.run(run).await?;
@@ -240,13 +240,29 @@ impl Media {
     pub(crate) async fn vips(&self, args: &[OsString], reach: Reach<'_>, timeout: Duration) -> Result<Vec<u8>, Error> {
         let envs = [("VIPS_CONCURRENCY", self.limits.threads_per_job.to_string())];
         self.runner
-            .run(Run { tool: Tool::Vips, program: &self.tools.vips, reach, args, envs: &envs, nice: 0, timeout })
+            .run(Run {
+                tool: Tool::Vips,
+                program: &self.tools.vips,
+                reach,
+                args,
+                envs: &envs,
+                share: Share::default(),
+                timeout,
+            })
             .await
     }
 
     async fn ffmpeg(&self, args: &[OsString], source: &Path, work: &Path, timeout: Duration) -> Result<(), Error> {
         let reach = Reach { read: &[source], work: Some(work) };
-        let run = Run { tool: Tool::Ffmpeg, program: &self.tools.ffmpeg, reach, args, envs: &[], nice: 0, timeout };
+        let run = Run {
+            tool: Tool::Ffmpeg,
+            program: &self.tools.ffmpeg,
+            reach,
+            args,
+            envs: &[],
+            share: Share::default(),
+            timeout,
+        };
         self.runner.run(run).await.map(drop)
     }
 
@@ -260,7 +276,7 @@ impl Media {
                 reach: Reach { read: &[source], work: None },
                 args: &[OsString::from("-b"), format!("-{tag}").into(), source.into()],
                 envs: &[],
-                nice: 0,
+                share: Share::default(),
                 timeout: EXTRACT_TIMEOUT,
             };
             let jpeg = self.runner.run(run).await?;

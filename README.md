@@ -12,8 +12,8 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/map`: draws the tiles of the map from vector tiles
 - `crates/ml`: `elea-ml`, which runs the models of search, faces and text on ONNX Runtime in a process beside the server
 - `crates/ml-protocol`: the messages between the server and `elea-ml`
-- `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg, and `elea-confine`, which keeps
-  these tools to the files they work on
+- `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg, `elea-raw`, which develops camera
+  files, and `elea-confine`, which keeps these tools to the files they work on
 - `crates/immich`: the Immich API client with its read-only guard, for the import and the desktop app
 - `crates/editing`: the state of a photo in the editor, its history in words, looks fitted to it, and drawing it
 - `crates/code-text`: what the text of a QR code says and where it leads, for the apps
@@ -46,14 +46,21 @@ mise run check        # format, lint, types, tests, translations, build
 mise run openapi      # regenerate openapi.json and the web app's API types after changing the API
 mise run test:immich  # Immich client, desktop library and import against a throwaway Immich in Docker
 mise run test:desktop # tests of the desktop app and its library
+mise run test:raw     # what becomes of real camera files, compared with fixed values (see below)
 mise run test:ml      # the real search, face and text models on your photos, with measurements (see below)
 ```
 
 `scripts/test-immich.sh up` starts a throwaway Immich to try the desktop app against.
 
 `mise run raw:decoder` builds `elea-raw`, which develops the sensor data of camera files with LibRaw, into
-`.cache/raw-decoder`; the check runs it. The version of LibRaw and its SHA-256 are in `scripts/raw-decoder.sh`, for the
-image, CI and here alike. LibRaw reads files of strangers, so take a new one soon when its change log names a flaw.
+`.cache/raw-decoder`; the check runs it. The version of LibRaw and its SHA-256 are in `scripts/raw-decoder.sh`, for
+the image, CI and here alike. Take a new version soon when its change log names a flaw a file could use, else for new
+cameras: change both and run `mise run test:raw`. It develops the real camera files named in
+`crates/media/tests/raws.tsv` and compares what becomes of them with the hashes there. They are CC0 from raw.pixls.us;
+put them into `.cache/test-raws`, by these names from
+[revelraw-sample-raw-files](https://github.com/tellodaniel/revelraw-sample-raw-files/releases). A camera that was
+refused may have become readable, but no picture may change: edits already made on the sensor data would change with
+it.
 
 `mise run ml:runtime` puts ONNX Runtime, which `elea-ml` loads, into `.cache/onnxruntime`; the check runs it, and a
 server started without it cannot search by what photos show, find faces or read text. The tests use tiny models checked into `crates/ml/testdata`,

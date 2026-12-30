@@ -29,14 +29,13 @@ pub(crate) struct Run<'a> {
     pub reach: Reach<'a>,
     pub args: &'a [OsString],
     pub envs: &'a [(&'a str, String)],
-    /// How much it gives way to other programs, up to 19.
-    pub nice: u8,
+    pub share: Share,
     pub timeout: Duration,
 }
 
 impl Runner {
-    pub fn command(&self, tool: Tool, program: &Path, reach: Reach<'_>, nice: u8) -> Result<Command, Error> {
-        let share = Share { memory: self.strangers.then_some(STRANGERS_MEMORY), nice };
+    pub fn command(&self, tool: Tool, program: &Path, reach: Reach<'_>, share: Share) -> Result<Command, Error> {
+        let share = if self.strangers { Share { memory: Some(STRANGERS_MEMORY), ..share } } else { share };
         let mut command =
             self.confine.command(program, reach, share).map_err(|source| spawn_error(tool, program, source))?;
         if self.strangers {
@@ -51,9 +50,9 @@ impl Runner {
     /// Both pipes are drained concurrently, so a chatty tool cannot block on a full pipe. The child is
     /// killed when the timeout expires or the future is dropped.
     pub async fn run(&self, run: Run<'_>) -> Result<Vec<u8>, Error> {
-        let Run { tool, program, reach, args, envs, nice, timeout } = run;
+        let Run { tool, program, reach, args, envs, share, timeout } = run;
         let child = self
-            .command(tool, program, reach, nice)?
+            .command(tool, program, reach, share)?
             .args(args)
             .envs(envs.iter().map(|(key, value)| (key, value)))
             .stdin(Stdio::null())
@@ -112,7 +111,7 @@ mod tests {
                 program: Path::new(program),
                 args: &strings(args),
                 envs,
-                nice: 0,
+                share: Share::default(),
                 timeout,
                 reach: Reach::default(),
             },
@@ -165,7 +164,7 @@ mod tests {
                 reach,
                 args: &args,
                 envs: &[],
-                nice: 0,
+                share: Share::default(),
                 timeout: LIMIT,
             };
             run_with(true, run).await

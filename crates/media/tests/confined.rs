@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use elea_media::{
     Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, PhotoCopy, PhotoSource, Probe, Reach,
-    Renditions, Share, TextLine, Tools, VideoCodec, VideoFacts, Workplaces, parse,
+    Renditions, Scale, Share, TextLine, Tools, VideoCodec, VideoFacts, Workplaces, parse,
 };
 use elea_protocol::{Camera, PhotoEdit};
 use serde_json::json;
@@ -279,7 +279,7 @@ async fn every_use_of_a_tool_is_confined_to_its_file() {
     }
     std::fs::remove_file(house.dir.path().join("data/new")).expect("written by the spy");
 
-    let tools = Tools { exiftool: spy.clone(), vips: spy.clone(), ffmpeg: spy.clone(), ffprobe: spy };
+    let tools = Tools { exiftool: spy.clone(), vips: spy.clone(), ffmpeg: spy.clone(), ffprobe: spy.clone(), raw: spy };
     let media = Media::new(tools, Limits::for_resources(None, NonZeroUsize::MIN), confine, workplaces());
     let strangers = media.for_strangers();
     let out = house.dir.path().join("derived");
@@ -333,6 +333,7 @@ async fn every_use_of_a_tool_is_confined_to_its_file() {
         saw_nothing(&media.copy_light_video(&house.photo, VideoFacts::default(), &copy).await);
     }
     saw_nothing(&media.render_image(&house.photo, &raw, renditions).await);
+    saw_nothing(&media.develop(&house.photo, Scale::Full, &out.join("developed")).await);
     // The process that stays sees one file at a time, a copy.
     for photo in [&house.photo, &house.neighbour] {
         let read = media.read(photo).await.expect("the spy answers");

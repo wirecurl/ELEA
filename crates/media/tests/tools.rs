@@ -986,7 +986,13 @@ async fn missing_tools_are_reported_by_name() {
 
     let nowhere = dir.path().join("nowhere");
     let absent = Media::new(
-        Tools { exiftool: nowhere.clone(), vips: nowhere.clone(), ffmpeg: nowhere.clone(), ffprobe: nowhere },
+        Tools {
+            exiftool: nowhere.clone(),
+            vips: nowhere.clone(),
+            ffmpeg: nowhere.clone(),
+            ffprobe: nowhere.clone(),
+            raw: nowhere,
+        },
         present.limits(),
         confine(),
         workplaces(),
@@ -1017,5 +1023,6 @@ async fn the_check_names_the_first_missing_tool() {
     assert_eq!(missing(Tools { exiftool: nowhere.clone(), ..Tools::default() }).await, Some(Tool::ExifTool));
     assert_eq!(missing(Tools { vips: nowhere.clone(), ..Tools::default() }).await, Some(Tool::Vips));
     assert_eq!(missing(Tools { ffmpeg: nowhere.clone(), ..Tools::default() }).await, Some(Tool::Ffmpeg));
-    assert_eq!(missing(Tools { ffprobe: nowhere, ..Tools::default() }).await, Some(Tool::Ffprobe));
+    assert_eq!(missing(Tools { ffprobe: nowhere.clone(), ..Tools::default() }).await, Some(Tool::Ffprobe));
+    assert_eq!(missing(Tools { raw: nowhere, ..Tools::default() }).await, Some(Tool::Raw));
 }

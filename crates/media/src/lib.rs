@@ -1,5 +1,5 @@
 //! Media for Elea: metadata through exiftool, thumbnails, previews and hashes through vips, video
-//! posters and transcodes through ffmpeg.
+//! posters and transcodes through ffmpeg, the sensor data of camera files through `elea-raw`.
 //!
 //! Every tool runs as a subprocess with a timeout and is killed when it overruns or its future is
 //! dropped. File paths are made absolute before they reach a tool, so a name starting with `-`
@@ -27,6 +27,7 @@ mod phash;
 mod pixels;
 mod process;
 mod raster;
+mod raw;
 mod render;
 mod retouch;
 mod sidecar;
@@ -52,6 +53,7 @@ pub use limits::Limits;
 pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};
 pub use motion::{Clip, speaks_of_clip};
 pub use phash::PerceptualHash;
+pub use raw::{Developed, Refusal, Scale};
 pub use render::{Rendered, Renditions};
 pub use sidecar::Sidecar;
 pub use traits::Trait;
@@ -73,11 +75,18 @@ pub struct Tools {
     pub vips: PathBuf,
     pub ffmpeg: PathBuf,
     pub ffprobe: PathBuf,
+    pub raw: PathBuf,
 }
 
 impl Default for Tools {
     fn default() -> Self {
-        Self { exiftool: "exiftool".into(), vips: "vips".into(), ffmpeg: "ffmpeg".into(), ffprobe: "ffprobe".into() }
+        Self {
+            exiftool: "exiftool".into(),
+            vips: "vips".into(),
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            raw: "elea-raw".into(),
+        }
     }
 }
 
@@ -144,11 +153,19 @@ impl Media {
             (Tool::Vips, &self.tools.vips, "--version"),
             (Tool::Ffmpeg, &self.tools.ffmpeg, "-version"),
             (Tool::Ffprobe, &self.tools.ffprobe, "-version"),
+            (Tool::Raw, &self.tools.raw, "--version"),
         ];
         for (tool, program, version) in tools {
             let args = [OsString::from(version)];
-            let run =
-                Run { tool, program, reach: Reach::default(), args: &args, envs: &[], nice: 0, timeout: CHECK_TIMEOUT };
+            let run = Run {
+                tool,
+                program,
+                reach: Reach::default(),
+                args: &args,
+                envs: &[],
+                share: Share::default(),
+                timeout: CHECK_TIMEOUT,
+            };
             self.runner.run(run).await?;
         }
         Ok(())
@@ -186,7 +203,7 @@ impl Media {
             reach: Reach { read: &[&path], work: None },
             args: &args,
             envs: &[],
-            nice: 0,
+            share: Share::default(),
             timeout: PROBE_TIMEOUT,
         };
         let json = self.runner.run(run).await?;

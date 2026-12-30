@@ -108,6 +108,12 @@ run = "scripts/onnxruntime.sh .cache/onnxruntime"
 description = "Build elea-raw, which develops camera files, with LibRaw into .cache/raw-decoder"
 run = "scripts/raw-decoder.sh .cache/raw-decoder"
 
+[tasks."test:raw"]
+description = "Develop real camera files and compare what becomes of them with the fixed values"
+depends = ["raw:decoder"]
+run = "cargo test --release --locked -p elea-media --test raw -- --ignored"
+env = { ELEA_TEST_RAWS = "{{config_root}}/.cache/test-raws" }
+
 [tasks."test:ml"]
 description = "Run the real models of search, faces and text end to end on your photos and measure them"
 depends = ["ml:runtime"]

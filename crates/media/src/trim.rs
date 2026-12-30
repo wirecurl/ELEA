@@ -15,7 +15,7 @@ use jiff::civil::DateTime;
 use jiff::tz::Offset;
 
 use crate::Media;
-use crate::confine::Reach;
+use crate::confine::{Reach, Share};
 use crate::copies::copies_codec;
 use crate::error::{Error, Tool};
 use crate::files::{ffmpeg_file, persist, private, regular_file};
@@ -158,7 +158,7 @@ impl Media {
             reach: Reach { read: &[source], work: output.parent() },
             args: &args,
             envs: &[],
-            nice: 0,
+            share: Share::default(),
             timeout: COPY_TIMEOUT,
         };
         self.runner.run(run).await.map(drop)
@@ -192,7 +192,7 @@ impl Media {
             reach: Reach { read: &[source], work: None },
             args: &args,
             envs: &[],
-            nice: 0,
+            share: Share::default(),
             timeout: LIST_TIMEOUT,
         };
         let output = self.runner.run(run).await?;

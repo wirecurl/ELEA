@@ -3,6 +3,8 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::raw::Refusal;
+
 /// The external program an error came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -10,6 +12,8 @@ pub enum Tool {
     Vips,
     Ffmpeg,
     Ffprobe,
+    /// `elea-raw`, which develops camera files.
+    Raw,
     /// `elea-confine`, which starts the others.
     Confine,
 }
@@ -21,6 +25,7 @@ impl fmt::Display for Tool {
             Tool::Vips => "vips",
             Tool::Ffmpeg => "ffmpeg",
             Tool::Ffprobe => "ffprobe",
+            Tool::Raw => "elea-raw",
             Tool::Confine => "elea-confine",
         })
     }
@@ -47,6 +52,8 @@ pub enum Error {
     Unreadable { message: String },
     #[error("not an image or video: {mime_type}")]
     Unsupported { mime_type: String },
+    #[error("the sensor data is not developed: {0}")]
+    Undeveloped(#[from] Refusal),
     #[error("not an XMP file")]
     NotXmp,
     #[error("the file has no video stream")]

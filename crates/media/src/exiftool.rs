@@ -15,7 +15,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 
-use crate::confine::Reach;
+use crate::confine::{Reach, Share};
 use crate::error::{Error, Tool};
 use crate::files::{persist, work_dir_named_after};
 use crate::process::{Runner, stderr_tail};
@@ -146,7 +146,7 @@ impl ExifTool {
     }
 
     fn start(&self, reach: Reach<'_>) -> Result<Process, Error> {
-        Process::spawn(self.runner.command(Tool::ExifTool, &self.program, reach, 0)?)
+        Process::spawn(self.runner.command(Tool::ExifTool, &self.program, reach, Share::default())?)
     }
 }
 
