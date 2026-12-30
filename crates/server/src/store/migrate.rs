@@ -1234,11 +1234,17 @@ mod tests {
     }
 
     #[test]
-    fn raws_from_before_keep_their_picture_and_new_ones_get_the_light_of_their_jpeg() {
+    fn raws_from_before_keep_their_picture_until_they_are_drawn_anew() {
         let after =
             MIGRATIONS.iter().position(|migration| migration.name.ends_with("_raw_process")).expect("listed") + 1;
         let mut conn = database_at(after - 1);
         assets_edited_elsewhere(&conn);
+        conn.execute_batch(
+            "INSERT INTO edit_history (asset_id, created_at, action) VALUES ('raw', 0, 'reset'); \
+             INSERT INTO edits (asset_id, settings, state) VALUES ('plain', '{}', 'pending'); \
+             UPDATE resources SET camera_raw = 1 WHERE asset_id = 'twice'",
+        )
+        .expect("two edited ones and one more RAW");
         let before = rows(&conn, after - 1);
 
         migrate_to(&mut conn, MIGRATIONS, after).expect("up");
@@ -1253,7 +1259,11 @@ mod tests {
                 row.get(0)
             })
             .expect("those from before");
-        assert_eq!(plain, "plain raw");
+        assert_eq!(plain, "plain raw twice");
+        let listed: String = conn
+            .query_row("SELECT group_concat(asset_id || ' ' || state) FROM raw_redraws", [], |row| row.get(0))
+            .expect("those to be drawn anew");
+        assert_eq!(listed, "twice unknown", "nobody edited it");
 
         conn.execute_batch("DELETE FROM assets WHERE id = 'new'").expect("deleted");
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");

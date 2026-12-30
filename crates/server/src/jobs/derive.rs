@@ -1,9 +1,10 @@
 //! Thumbnail, preview, thumbhash and perceptual hash of an asset, from the resource it displays.
 
 use elea_media::{MediaKind, Metadata, RawProcess, Rendered, Renditions};
+use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::{CutVideo, DrawEdit, Job, JobError, Priority, trash};
+use super::{CutVideo, Derive, DrawEdit, Job, JobError, Priority, trash};
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
@@ -12,8 +13,10 @@ use crate::state::AppState;
 pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     // An asset that still waits for its primary resource has nothing to show yet; its next resource queues this job
     // again. One that is gone may hold files from an attempt that failed.
-    let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::assets::display_source(conn, asset)?)).await?
-    else {
+    let find = move |conn: &Connection| {
+        Ok::<_, Error>((db::assets::display_source(conn, asset)?, db::raws::is_flat(conn, asset)?))
+    };
+    let (Some(source), is_flat) = state.store().read(find).await? else {
         if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
             state.jobs_queued();
         }
@@ -24,29 +27,38 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     let thumbnail = state.derived().path(asset, Rendition::Thumbnail);
     let preview = state.derived().path(asset, Rendition::Preview);
     let out = Renditions { thumbnail: &thumbnail, preview: &preview };
+    let asked = if is_flat { RawProcess::Camera } else { source.raw };
     let rendered = match source.kind {
         MediaKind::Image => {
             let raw = serde_json::from_str(&source.metadata)?;
             let parsed = elea_media::parse(&raw)?;
-            state.media().render_image(&original, &Metadata { raw, parsed }, source.raw, out).await?
+            state.media().render_image(&original, &Metadata { raw, parsed }, asked, out).await?
         }
         MediaKind::Video => {
             let probe = state.media().probe(&original, None).await?;
             state.media().render_video(&original, &probe, out).await?
         }
     };
-    record(state, asset, rendered, source.raw).await
+    record(state, asset, rendered, asked, is_flat).await
 }
 
 /// Records the hashes of renditions written to disk, unless the asset was purged meanwhile, and which picture a RAW that
-/// was to be developed as `asked` became.
-async fn record(state: &AppState, asset: Uuid, rendered: Rendered, asked: RawProcess) -> Result<(), JobError> {
+/// was to be developed as `asked` became, for one that was flat as well.
+async fn record(
+    state: &AppState,
+    asset: Uuid,
+    rendered: Rendered,
+    asked: RawProcess,
+    is_flat: bool,
+) -> Result<(), JobError> {
     let phash = rendered.perceptual_hash.0;
     state
         .change(move |tx| {
             if !trash::remove_derived_if_gone(tx, asset)? {
                 if asked == RawProcess::Camera && rendered.raw == RawProcess::Plain {
                     db::raws::stays_plain(tx, asset)?;
+                } else if is_flat && !db::raws::redrawn(tx, asset, db::now_ms())? {
+                    super::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
                 }
                 let another = db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;
                 db::embeddings::forget(tx, asset)?;
@@ -185,7 +197,7 @@ mod tests {
 
         let rendered =
             Rendered { thumbhash: vec![1], perceptual_hash: elea_media::PerceptualHash(1), raw: RawProcess::Plain };
-        record(app.state(), asset, rendered, RawProcess::Plain).await.expect("record");
+        record(app.state(), asset, rendered, RawProcess::Plain, false).await.expect("record");
         assert!(app.state().derived().path(asset, Rendition::Thumbnail).exists(), "removed by the removal job");
         remove_files(app.state()).await.expect("remove");
 

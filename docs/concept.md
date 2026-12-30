@@ -612,8 +612,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   that finds one it does not know shows the server's picture.
 - An edit always starts from the file, so quality is lost once however often it changes, and removing it brings back
   exactly what was there. In the shared library any member edits, for all; the last one wins.
-- **A RAW stays on the picture it was edited on.** A photo that was there before RAWs got the light of their JPEG keeps
-  its look, also when its edit is changed, copied, comes back from a snapshot or is reset.
+- **A RAW stays on the picture it was edited on.** A photo that was edited before RAWs got the light of their JPEG keeps
+  its look, also when its edit is changed, copied, comes back from a snapshot or is reset. Those that nobody ever edited
+  are drawn anew after the update, when there is nothing else to do. Where the first edit then arrives from a device
+  that made it before, as the time in the id of its command tells, the photo gets its earlier picture back.
 - **The server draws it** in the media processes: thumbnail, preview and a JPEG in full size (quality 92 without colour
   subsampling, with the colour profile of the file and no other metadata). Edits come before all other jobs, and one
   starts even while as many run as may, unless the memory takes no more. Until an edit is drawn, and when that fails,

@@ -79,6 +79,11 @@ pub fn now() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
 }
 
+/// The current time in Unix milliseconds, for what is compared with the ids clients make.
+pub fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
+
 /// The next value of the server-wide sequence. Every change to a row that clients mirror stores it in `seq`.
 pub fn next_seq(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("UPDATE sequence SET value = value + 1 RETURNING value", [], |row| row.get(0))

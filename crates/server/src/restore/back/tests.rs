@@ -806,6 +806,49 @@ async fn an_edit_comes_back_with_the_picture_of_the_raw_it_was_made_on() {
 }
 
 #[tokio::test]
+async fn raws_drawn_anew_since_stay_so_unless_they_were_edited_then() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut photos = Vec::new();
+    for seed in 0..4 {
+        photos.push(app.upload(&anna, "photo", &fixtures::flat_raw(dir.path(), &format!("{seed}.dng"), seed)).await);
+    }
+    let [redrawn, edited_since, brought_back, left] = photos[..] else { panic!("four photos") };
+    let list = "INSERT INTO raw_redraws (asset_id, state, redrawn_at) VALUES (?1, ?2, ?3)";
+    drawn(&app, &photos).await;
+    app.sql("UPDATE assets SET raw_process = 1", []).await;
+    for asset in [redrawn, edited_since] {
+        app.sql(list, (asset.to_string(), "flat", None::<i64>)).await;
+    }
+    app.sql(list, (left.to_string(), "flat", None::<i64>)).await;
+    app.sql(list, (brought_back.to_string(), "redrawn", Some(5))).await;
+    app.sql("UPDATE assets SET raw_process = 2 WHERE id = ?1", [brought_back.to_string()]).await;
+    let before = snapshot(&app).await;
+    app.sql("UPDATE assets SET raw_process = 3 - raw_process WHERE id <> ?1", [left.to_string()]).await;
+    app.sql("UPDATE raw_redraws SET state = 'redrawn', redrawn_at = 7 WHERE asset_id = ?1", [redrawn.to_string()])
+        .await;
+    for asset in [edited_since, brought_back] {
+        app.sql("DELETE FROM raw_redraws WHERE asset_id = ?1", [asset.to_string()]).await;
+        run(&app, &anna, json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 })).await;
+    }
+    app.sql("DELETE FROM jobs", []).await;
+
+    go_back(&app, &anna, &before).await;
+
+    let listed = async |asset: Uuid| {
+        let row =
+            "SELECT coalesce(max(iif(state = 'unknown', -1, redrawn_at)), 0) FROM raw_redraws WHERE asset_id = ?1";
+        app.query_i64(row, [asset.to_string()]).await
+    };
+    assert_eq!((developed(&app, redrawn).await, listed(redrawn).await), ((2, false, false), 7));
+    assert_eq!((developed(&app, edited_since).await, listed(edited_since).await), ((2, false, true), 0));
+    assert_eq!((developed(&app, brought_back).await, listed(brought_back).await), ((2, true, true), 5));
+    assert_eq!((developed(&app, left).await, listed(left).await), ((1, false, false), -1));
+    assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'find_flat_raws'", []).await, 1);
+}
+
+#[tokio::test]
 async fn versions_have_the_names_they_had() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1817,6 +1860,7 @@ async fn every_table_is_decided_about() {
         "photo_texts",
         "pins",
         "presets",
+        "raw_redraws",
         "replaced_corrections",
         "resources",
         "sidecars",

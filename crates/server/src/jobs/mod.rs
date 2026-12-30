@@ -38,6 +38,7 @@ mod places;
 mod preview;
 mod prune;
 pub mod queues;
+mod raws;
 mod reading;
 pub mod search;
 pub mod texts;
@@ -112,7 +113,7 @@ const DERIVED_KINDS: [&str; 17] = [
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
 /// Jobs that read or change the originals or what is to become some, which wait while they are out of reach. Copies to
 /// pass on are none of them, as with the space.
-const NEEDING_ORIGINALS: [&str; 20] = [
+const NEEDING_ORIGINALS: [&str; 21] = [
     "derive",
     "preview_resource",
     "draw_unedited",
@@ -131,6 +132,7 @@ const NEEDING_ORIGINALS: [&str; 20] = [
     "scrub",
     "find_clips",
     "find_traits",
+    "find_flat_raws",
     "check_guest_files",
     "tidy_guests",
 ];
@@ -196,6 +198,8 @@ pub enum Job {
     FindClips,
     /// Find out what kind of photo the assets stored before the server did so on arrival are.
     FindTraits,
+    /// Look for the RAWs with a small JPEG among those stored before their pictures got its light.
+    FindFlatRaws,
     /// Read the stars and keywords of the assets stored before the server did so on arrival.
     ReadLabels,
     /// Download the files of the search model that are missing or damaged.
@@ -271,7 +275,7 @@ pub struct Import {
 struct Empty {}
 
 /// Work through what is there already, which gives way to everything else. Queued like [`MAINTENANCE`].
-const CATCHING_UP: [Job; 2] = [Job::SortContents, Job::ReadCodes];
+const CATCHING_UP: [Job; 3] = [Job::SortContents, Job::ReadCodes, Job::FindFlatRaws];
 
 /// Maintenance that runs regularly, at backlog priority.
 const MAINTENANCE: [Job; 14] = [
@@ -363,6 +367,7 @@ impl Job {
             Self::FindTrips => "find_trips",
             Self::FindClips => "find_clips",
             Self::FindTraits => "find_traits",
+            Self::FindFlatRaws => "find_flat_raws",
             Self::ReadLabels => "read_labels",
             Self::DownloadModels => "download_models",
             Self::Embed => "embed",
@@ -408,6 +413,7 @@ impl Job {
             | Self::FindTrips
             | Self::FindClips
             | Self::FindTraits
+            | Self::FindFlatRaws
             | Self::ReadLabels
             | Self::DownloadModels
             | Self::Embed
@@ -454,6 +460,7 @@ impl Job {
             "find_trips" => unit(Self::FindTrips),
             "find_clips" => unit(Self::FindClips),
             "find_traits" => unit(Self::FindTraits),
+            "find_flat_raws" => unit(Self::FindFlatRaws),
             "read_labels" => unit(Self::ReadLabels),
             "download_models" => unit(Self::DownloadModels),
             "embed" => unit(Self::Embed),
@@ -661,6 +668,7 @@ async fn perform(state: AppState, job: Job) -> Result<(), JobError> {
         Job::FindTrips => trips::run(&state).await,
         Job::FindClips => clips::run(&state).await,
         Job::FindTraits => traits::run(&state).await,
+        Job::FindFlatRaws => raws::run(&state).await,
         Job::ReadLabels => labels::run(&state).await,
         Job::DownloadModels => search::download(&state).await,
         Job::Embed => search::embed(&state).await,
@@ -1045,6 +1053,7 @@ mod tests {
             | Job::FindTrips
             | Job::FindClips
             | Job::FindTraits
+            | Job::FindFlatRaws
             | Job::ReadLabels
             | Job::DownloadModels
             | Job::Embed
@@ -1084,6 +1093,7 @@ mod tests {
             Job::FindPlaces,
             Job::FindClips,
             Job::FindTraits,
+            Job::FindFlatRaws,
             Job::ReadLabels,
             Job::DownloadModels,
             Job::Embed,

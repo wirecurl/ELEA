@@ -260,6 +260,7 @@ pub(super) fn go(conn: &Connection, input: &Input, album_name: &str) -> Result<S
     let changes = plan(conn, input)?;
     let now = input.now;
     users(conn)?;
+    raws_redrawn_since(conn)?;
     let to_render = to_render(conn)?;
     let to_refresh = ids(
         conn,
@@ -326,6 +327,7 @@ pub(super) fn go(conn: &Connection, input: &Input, album_name: &str) -> Result<S
         Job::RemoveFiles,
         Job::FindPlaces,
         Job::FindTraits,
+        Job::FindFlatRaws,
         Job::ReadLabels,
         Job::FindDuplicates,
         Job::Embed,
@@ -414,6 +416,29 @@ fn users(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("DROP TABLE temp.back_users")
 }
 
+/// Lists in `back_raws` the photos that nobody had edited then and whose RAWs were drawn anew since. Those stay so.
+fn raws_redrawn_since(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TEMP TABLE back_raws AS SELECT a.id, r.redrawn_at FROM main.assets a \
+           LEFT JOIN main.raw_redraws r ON r.asset_id = a.id \
+           WHERE a.raw_process = 2 AND a.id IN (SELECT asset_id FROM snapshot.raw_redraws WHERE redrawn_at IS NULL)",
+    )
+}
+
+/// How the RAWs of photos are developed is as it was, except for those of `back_raws`.
+fn raws(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "UPDATE main.assets SET raw_process = 2 WHERE id IN (SELECT id FROM back_raws); \
+         DELETE FROM main.raw_redraws WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         INSERT INTO main.raw_redraws (asset_id, state, redrawn_at) \
+           SELECT id, 'redrawn', redrawn_at FROM back_raws WHERE redrawn_at IS NOT NULL; \
+         INSERT INTO main.raw_redraws (asset_id, state, redrawn_at) \
+           SELECT asset_id, iif(redrawn_at IS NULL, 'unknown', 'redrawn'), redrawn_at FROM snapshot.raw_redraws \
+           WHERE asset_id IN (SELECT id FROM main.assets) AND asset_id NOT IN (SELECT id FROM back_raws); \
+         DROP TABLE temp.back_raws;",
+    )
+}
+
 /// Assets whose thumbnail and preview are missing or show something else, once the snapshot's rows are in place, be it
 /// another file or the RAW as it was developed then.
 fn to_render(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
@@ -421,7 +446,8 @@ fn to_render(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
         conn,
         "SELECT s.id FROM snapshot.assets s LEFT JOIN main.assets a ON a.id = s.id \
          WHERE s.primary_resource_id IS NOT NULL AND s.id NOT IN (SELECT id FROM back_gone) \
-           AND (a.id IS NULL OR a.thumbhash IS NULL OR a.display <> s.display OR a.raw_process <> s.raw_process)",
+           AND (a.id IS NULL OR a.thumbhash IS NULL OR a.display <> s.display \
+             OR a.raw_process <> s.raw_process AND a.id NOT IN (SELECT id FROM back_raws))",
     )
 }
 
@@ -443,7 +469,8 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.trim_history WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.pins; \
          DELETE FROM main.edits WHERE asset_id IN (SELECT a.id FROM main.assets a \
-           JOIN snapshot.assets s ON s.id = a.id WHERE a.raw_process <> s.raw_process); \
+           JOIN snapshot.assets s ON s.id = a.id JOIN snapshot.edits e ON e.asset_id = a.id \
+           WHERE a.raw_process <> s.raw_process); \
          UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
     )
 }
@@ -534,6 +561,7 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
            AND asset_id NOT IN (SELECT asset_id FROM main.photo_texts)",
         [],
     )?;
+    raws(conn)?;
     labels(conn)?;
     traits(conn)
 }

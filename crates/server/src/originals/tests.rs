@@ -254,9 +254,19 @@ async fn no_job_takes_what_is_out_of_reach_for_lost() {
     let house = House::new().await;
     house.app.sql("UPDATE resources SET clip_pending = 1, clip_offset = NULL, clip_length = NULL", []).await;
     house.app.sql("INSERT INTO asset_traits_pending (asset_id) SELECT id FROM assets", []).await;
+    house.app.sql("UPDATE resources SET camera_raw = 1", []).await;
+    house.app.sql("INSERT INTO raw_redraws (asset_id, state) SELECT id, 'unknown' FROM assets", []).await;
     house.nas.unmount();
 
-    for job in [Job::Scrub, Job::FindClips, Job::FindTraits, Job::RemoveFiles, Job::TidyImports, Job::CopySnapshots] {
+    for job in [
+        Job::Scrub,
+        Job::FindClips,
+        Job::FindTraits,
+        Job::FindFlatRaws,
+        Job::RemoveFiles,
+        Job::TidyImports,
+        Job::CopySnapshots,
+    ] {
         let waits = run_now(house.app.state(), job.clone()).await;
         // One that finds nothing to do does not need them.
         assert!(waits.as_ref().err().is_none_or(|error| is_away(&**error)), "{job:?}: {waits:?}");
@@ -264,6 +274,7 @@ async fn no_job_takes_what_is_out_of_reach_for_lost() {
     assert!(run_now(house.app.state(), Job::Scrub).await.is_err());
     assert_eq!(house.count("blob_checks").await, 0);
     assert_eq!(house.count("asset_traits_pending").await, 1);
+    assert_eq!(house.app.query_i64("SELECT count(*) FROM raw_redraws WHERE attempts = 0", []).await, 1);
     assert_eq!(house.app.query_i64("SELECT count(*) FROM resources WHERE clip_pending", []).await, 1);
     assert!(house.nothing_was_written());
 

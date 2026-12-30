@@ -620,7 +620,7 @@ fn execute(
             if let Some(asset) = taken.pictures {
                 jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
             }
-            draw_edits(tx, taken.edit)?;
+            draw_edits(tx, &by, taken.edit)?;
             cut_videos(tx, taken.trim)?;
             // A location the kept asset took over gives it a place.
             return find_places(tx);
@@ -697,23 +697,23 @@ fn execute(
             db::assets::check_editable(tx, user, &[*asset_id])?;
             let edit = Shown { settings: edit.clone(), style: style.clone() };
             let saved = db::edits::set(tx, &by, *asset_id, edit, steps, keep.as_ref())?;
-            let done = draw_edits(tx, saved.changed.then_some(*asset_id))?;
+            let done = draw_edits(tx, &by, saved.changed.then_some(*asset_id))?;
             return Ok(Done { version_refused: saved.refused, ..done });
         }
         Command::AdjustPhotos(change) => {
             db::assets::check_editable(tx, user, &change.asset_ids)?;
-            return draw_edits(tx, db::edits::adjust(tx, &by, change, fitted)?);
+            return draw_edits(tx, &by, db::edits::adjust(tx, &by, change, fitted)?);
         }
         Command::TurnPhotos(PhotoTurn { asset_ids, quarter_turns }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
-            return draw_edits(tx, db::edits::turn(tx, &by, asset_ids, *quarter_turns)?);
+            return draw_edits(tx, &by, db::edits::turn(tx, &by, asset_ids, *quarter_turns)?);
         }
         Command::ResetPhotoEdit(AssetSelection { asset_ids }) => {
             db::assets::check_editable(tx, user, asset_ids)?;
-            return draw_edits(tx, db::edits::reset(tx, &by, asset_ids)?);
+            return draw_edits(tx, &by, db::edits::reset(tx, &by, asset_ids)?);
         }
         Command::UndoPhotoEdit(PhotoEditUndo { command_id }) => {
-            return draw_edits(tx, db::edits::undo(tx, &by, *command_id)?);
+            return draw_edits(tx, &by, db::edits::undo(tx, &by, *command_id)?);
         }
         Command::KeepPhotoVersion(change) => {
             let PhotoVersionKeep { asset_id, name, edit, style } = change.as_ref();
@@ -751,9 +751,12 @@ fn execute(
 }
 
 /// Queues the drawing of the photos whose edits changed.
-fn draw_edits(tx: &Transaction<'_>, assets: impl IntoIterator<Item = Uuid>) -> Result<Done, Error> {
+fn draw_edits(tx: &Transaction<'_>, by: &Author, assets: impl IntoIterator<Item = Uuid>) -> Result<Done, Error> {
     let mut queued = false;
     for asset in assets {
+        if db::raws::edited(tx, asset, by.command)? {
+            jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
+        }
         jobs::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Edit)?;
         queued = true;
     }

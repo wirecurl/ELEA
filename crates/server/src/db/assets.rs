@@ -444,6 +444,7 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
     super::edits::copy(conn, asset, copy)?;
     super::trims::copy(conn, asset, copy)?;
     super::traits::copy(conn, asset, copy)?;
+    super::raws::copy(conn, asset, copy)?;
     super::labels::copy(conn, asset, copy)?;
     conn.execute(
         "INSERT INTO caption_origins (asset_id, chosen) SELECT ?2, chosen FROM caption_origins WHERE asset_id = ?1",
