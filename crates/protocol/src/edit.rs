@@ -188,6 +188,11 @@ impl EditStyle {
             && self.result().is_nearly(result)
     }
 
+    /// The style of a response if this version knows all there is about it.
+    pub fn all_known<'de, D: Deserializer<'de>>(style: D) -> Option<Self> {
+        strict_style(style).ok().flatten()
+    }
+
     /// All settings it holds.
     #[must_use]
     pub fn all(&self) -> [&Adjustments; 3] {
@@ -454,6 +459,11 @@ impl PhotoEdit {
             retouch: self.retouch.filter(|spots| !spots.is_empty()),
             ..self
         }
+    }
+
+    /// The edit of a response if this version knows all there is about it.
+    pub fn all_known<'de, D: Deserializer<'de>>(edit: D) -> Option<Self> {
+        StrictEdit::deserialize(edit).ok()
     }
 
     /// Whether both show a photo alike and with the same style in it, however they are written: an app may leave out what

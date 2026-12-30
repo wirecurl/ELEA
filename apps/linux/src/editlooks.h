@@ -79,6 +79,8 @@ public:
 
     // What a built-in look is called; its key for one of a later version.
     static QString lookName(const QString &key);
+    // The same for any style.
+    static QString nameOf(const elea::bridge::StyleName &style);
     static Problem toReason(elea::bridge::FittingProblem problem);
 
     int rowCount(const QModelIndex &parent = {}) const override;

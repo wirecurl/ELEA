@@ -30,6 +30,14 @@ pub enum Error {
     NotAPhoto,
     #[error("a later version edited the photo")]
     LaterEdit,
+    #[error("the photo has no such version")]
+    UnknownVersion,
+    #[error("another version has this name")]
+    VersionExists,
+    #[error("the photo has as many versions as there may be")]
+    TooManyVersions,
+    #[error("a version cannot have this name")]
+    InvalidVersionName,
     #[error("only videos can be trimmed")]
     NotAVideo,
     #[error("the video has no such part")]
@@ -124,6 +132,18 @@ pub enum ErrorKind {
     LaterEdit,
     /// The settings of an edit do not fit the photo.
     InvalidEdit,
+    /// The photo is not kept under this name any more, or was never in the state that was to be kept.
+    VersionGone,
+    /// Another version of the photo has the name.
+    VersionExists,
+    /// The photo has as many versions as there may be.
+    TooManyVersions,
+    /// The name of a version has 1 to 80 characters without control characters.
+    InvalidVersionName,
+    /// What was to be kept is the original, which is always there.
+    OriginalKept,
+    /// The server is too old to keep versions.
+    VersionsUnsupported,
     /// Only videos can be trimmed.
     NotAVideo,
     /// The video is not as long as the part that was to be left of it, or less than a second would be left.
@@ -248,6 +268,10 @@ impl Error {
             Self::Trashed => ErrorKind::AssetTrashed,
             Self::NotAPhoto => ErrorKind::NotAPhoto,
             Self::LaterEdit => ErrorKind::LaterEdit,
+            Self::UnknownVersion => ErrorKind::VersionGone,
+            Self::VersionExists => ErrorKind::VersionExists,
+            Self::TooManyVersions => ErrorKind::TooManyVersions,
+            Self::InvalidVersionName => ErrorKind::InvalidVersionName,
             Self::NotAVideo => ErrorKind::NotAVideo,
             Self::InvalidTrim => ErrorKind::InvalidTrim,
             Self::HeldUp(reason) => *reason,
@@ -285,6 +309,10 @@ fn refused(error: &crate::elea::Error) -> ErrorKind {
         Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
         Some(code::NOT_A_PHOTO) => ErrorKind::NotAPhoto,
         Some(code::INVALID_EDIT) => ErrorKind::InvalidEdit,
+        Some(code::VERSION_NOT_FOUND) => ErrorKind::VersionGone,
+        Some(code::VERSION_EXISTS) => ErrorKind::VersionExists,
+        Some(code::TOO_MANY_VERSIONS) => ErrorKind::TooManyVersions,
+        Some(code::INVALID_VERSION_NAME) => ErrorKind::InvalidVersionName,
         Some(code::NOT_A_VIDEO) => ErrorKind::NotAVideo,
         Some(code::INVALID_TRIM) => ErrorKind::InvalidTrim,
         Some(code::RENDITION_UNAVAILABLE) => ErrorKind::RenditionUnavailable,
@@ -402,6 +430,10 @@ mod tests {
         assert_eq!(Error::UnknownFace.kind(), ErrorKind::FacesGone);
         assert_eq!(Error::PictureChanged.kind(), ErrorKind::PictureChanged);
         assert_eq!(Error::PlaceTaken.kind(), ErrorKind::PlaceTaken);
+        assert_eq!(Error::UnknownVersion.kind(), ErrorKind::VersionGone);
+        assert_eq!(Error::VersionExists.kind(), ErrorKind::VersionExists);
+        assert_eq!(Error::TooManyVersions.kind(), ErrorKind::TooManyVersions);
+        assert_eq!(Error::InvalidVersionName.kind(), ErrorKind::InvalidVersionName);
         assert_eq!(Error::NotAVideo.kind(), ErrorKind::NotAVideo);
         assert_eq!(Error::InvalidTrim.kind(), ErrorKind::InvalidTrim);
         assert_eq!(Error::HeldUp(ErrorKind::Offline).kind(), ErrorKind::Offline);
@@ -448,6 +480,10 @@ mod tests {
         assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::PHOTO_EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::VIDEO_TRIM_NOT_FOUND).kind(), ErrorKind::UndoGone);
+        assert_eq!(api(404, code::VERSION_NOT_FOUND).kind(), ErrorKind::VersionGone);
+        assert_eq!(api(409, code::VERSION_EXISTS).kind(), ErrorKind::VersionExists);
+        assert_eq!(api(409, code::TOO_MANY_VERSIONS).kind(), ErrorKind::TooManyVersions);
+        assert_eq!(api(400, code::INVALID_VERSION_NAME).kind(), ErrorKind::InvalidVersionName);
         assert_eq!(api(409, code::NOT_A_VIDEO).kind(), ErrorKind::NotAVideo);
         assert_eq!(api(400, code::INVALID_TRIM).kind(), ErrorKind::InvalidTrim);
         assert_eq!(api(404, code::RENDITION_UNAVAILABLE).kind(), ErrorKind::RenditionUnavailable);

@@ -837,7 +837,7 @@ fn an_edit_says_that_there_is_no_perspective_only_where_the_server_knows_one() {
         let key = library.timeline(&Scope::Library).expect("the timeline")[0].key;
         let mut editor = library.editor(key).expect("the editor");
         editor.turn(1);
-        library.save_edit(key, &editor).expect("save");
+        library.save_edit(key, &editor, None).expect("save");
         sent(&library, &events);
         let asked = runtime.block_on(server.received_requests()).expect("recorded");
         let command = asked.iter().rfind(|request| request.url.path() == "/api/commands").expect("a command");
@@ -1934,7 +1934,7 @@ fn the_server_asks_only_what_was_not_answered() {
 }
 
 /// The edit of an asset once the server has drawn it.
-fn drawn(server: &TestServer, user: &User, id: Uuid) -> PhotoEdit {
+pub(super) fn drawn(server: &TestServer, user: &User, id: Uuid) -> PhotoEdit {
     let started = Instant::now();
     loop {
         let edit = server.asset(user, id).and_then(|asset: AssetSummary| asset.edit);
@@ -1996,7 +1996,7 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     editor.settle();
     // Too little to see, but the server has to store it with the style it was made in.
     editor.set_amount(Setting::Tint, 1.0);
-    let undo = library.save_edit(key, &editor).expect("save").undo;
+    let undo = library.save_edit(key, &editor, None).expect("save").undo;
     assert_eq!(library.edit_summary(key).expect("edit").status, EditStatus::Pending);
     let full = library.image(key, ImageSize::Full).expect("the photo").image;
     assert_eq!(
@@ -2055,7 +2055,7 @@ fn a_perspective_made_offline_shows_as_the_server_draws_it() {
     editor.turn(1);
     editor.tilt(Tilt::Vertical, 90.0);
     editor.tilt(Tilt::Horizontal, -40.0);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     let (here, size) = quarters(&library, key);
     let map = library.originals(key).expect("the photo").map;
     server.restart();
@@ -2105,7 +2105,7 @@ fn masks_made_offline_show_as_the_server_draws_them() {
     }
     // They lie on the photo, whatever is left of it.
     editor.set_ratio(Ratio::Square);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     let (here, size) = quarters(&library, key);
     assert_eq!(size, (240, 240));
     let brighter = |quarter: usize| here[quarter].iter().zip(plain[quarter]).any(|(now, then)| *now > then + 20);
@@ -2123,7 +2123,7 @@ fn masks_made_offline_show_as_the_server_draws_them() {
     let mut editor = library.editor(key).expect("the editor");
     editor.remove_mask(0);
     editor.remove_mask(0);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     sent(&library, &events);
     let none = |edit: PhotoEdit| edit.masks.is_none_or(|masks| masks.is_empty());
     assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
@@ -2157,7 +2157,7 @@ fn spots_show_offline_as_the_server_draws_them() {
     let mut editor = library.editor(key).expect("offline as well");
     editor.set_amount(Setting::Exposure, 0.5);
     editor.turn(1);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     let (here, _) = quarters(&library, key);
     assert!(is_near(here[1], here[3]) && !is_near(here[1], there[1]), "{here:?}");
     server.restart();
@@ -2170,7 +2170,7 @@ fn spots_show_offline_as_the_server_draws_them() {
     let mut editor = library.editor(key).expect("the editor");
     editor.reset();
     editor.turn(1);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     sent(&library, &events);
     let none = |edit: PhotoEdit| edit.retouch.is_none_or(|spots| spots.is_empty());
     assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
@@ -2191,7 +2191,7 @@ fn noise_and_sharpness_show_offline_as_the_server_draws_them() {
     let mut editor = library.editor(key).expect("offline as well");
     editor.set_amount(Setting::Noise, 80.0);
     editor.set_amount(Setting::Sharpness, 60.0);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     let here = library.image(key, ImageSize::Full).expect("the photo").image;
     let room = library.darkroom(key).expect("the picture to edit");
     assert_eq!((room.file(), room.healed(), room.picture()), (&before, &before, &here));
@@ -2267,7 +2267,7 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     let look = library.fitting(&offline, "look:clear").expect("offers").expect("the look").style.expect("a style");
     editor.lay(look.clone(), 100.0);
     editor.set_strength(40.0);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     let cached = paths(&directory).cache.join("media");
     std::fs::remove_dir_all(cached.join("previews")).expect("the large pictures go");
     let small = library.kept_image(key, ImageSize::Full).expect("drawn here of the thumbnail").image;
@@ -2322,11 +2322,11 @@ fn a_style_over_many_photos_is_fitted_to_each_as_on_the_server() {
     editor.turn(1);
     editor.settle();
     editor.set_amount(Setting::Exposure, -0.4);
-    library.save_edit(photos[0], &editor).expect("save");
+    library.save_edit(photos[0], &editor, None).expect("save");
     let mut editor = library.editor(photos[1]).expect("the editor");
     editor.set_amount(Setting::Shadows, 30.0);
     editor.lay(offered(&library, photos[1], "look:umber", 100.0), 80.0);
-    library.save_edit(photos[1], &editor).expect("save");
+    library.save_edit(photos[1], &editor, None).expect("save");
     let styles = [
         offered(&library, photos[0], "auto", 100.0),
         offered(&library, photos[0], "look:clear", 40.0),
@@ -2388,12 +2388,12 @@ fn copied_light_and_colour_replace_those_of_many_photos_offline_and_go_with_the_
     editor.set_amount(Setting::Shadows, 30.0);
     editor.lay(offered(&library, photos[0], "look:umber", 100.0), 80.0);
     editor.turn(1);
-    library.save_edit(photos[0], &editor).expect("save");
+    library.save_edit(photos[0], &editor, None).expect("save");
     let mut editor = library.editor(photos[1]).expect("the editor");
     editor.set_ratio(Ratio::Square);
     editor.turn(3);
     editor.set_amount(Setting::Exposure, -0.4);
-    library.save_edit(photos[1], &editor).expect("save");
+    library.save_edit(photos[1], &editor, None).expect("save");
     sent(&library, &events);
     let edit_of = |server: &TestServer, id: Uuid| server.asset(&anna, id).expect("the asset").edit;
     let there = |server: &TestServer| -> Vec<_> {
@@ -2563,7 +2563,7 @@ fn a_photo_goes_back_to_what_it_was_before() {
     let mut editor = library.editor(key).expect("the editor");
     editor.set_amount(Setting::Exposure, 0.5);
     editor.turn(1);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     sent(&library, &events);
     library.reset_edits(&[key]).expect("reset");
     sent(&library, &events);
@@ -2585,7 +2585,7 @@ fn a_photo_goes_back_to_what_it_was_before() {
     let (before, after) = (tile(&Stage::original()), tile(&shown));
     assert_eq!((after.width, after.height), (8, 8));
     assert!(after.pixels[0] > before.pixels[0], "it is brighter");
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     sent(&library, &events);
     assert_eq!(
         drawn(&server, &anna, asset),
@@ -2641,15 +2641,15 @@ fn a_tile_of_a_whole_photo_is_drawn_of_its_thumbnail_as_the_server_draws_it() {
     server.stop();
     editor.set_amount(Setting::Exposure, -0.7);
     editor.turn(1);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     let here = tile(&library).expect("drawn of the thumbnail");
     assert_eq!((here.width, here.height), (240, 320));
 
     editor.set_ratio(Ratio::Square);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     assert_eq!(tile(&library).expect_err("a part needs the large picture").kind(), ErrorKind::Offline);
     editor.set_ratio(Ratio::Original);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
 
     server.restart();
     library.refresh();
@@ -2972,7 +2972,7 @@ fn a_photo_in_full_size_is_its_file_or_what_the_server_makes_of_it_and_never_pas
     assert_eq!(full(true, &jpeg).as_ref(), Some(&uploaded));
     let mut editor = library.editor(key).expect("the editor");
     editor.set_amount(Setting::Exposure, 1.0);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     let is_ready = || library.edit_summary(key).expect("edit").status == EditStatus::Ready;
     if !is_ready() {
         assert_eq!(full(false, &jpeg), None, "the server has yet to draw it");
@@ -3004,9 +3004,9 @@ fn an_edit_of_a_photo_trashed_meanwhile_is_not_saved() {
     let mut editor = library.editor(key).expect("the editor");
     editor.mirror();
     library.trash(&[key]).expect("trash");
-    assert_eq!(library.save_edit(key, &editor).expect_err("in the trash").kind(), ErrorKind::AssetTrashed);
+    assert_eq!(library.save_edit(key, &editor, None).expect_err("in the trash").kind(), ErrorKind::AssetTrashed);
     library.delete_permanently(&[key]).expect("delete");
-    assert_eq!(library.save_edit(key, &editor).expect_err("gone").kind(), ErrorKind::AssetTrashed);
+    assert_eq!(library.save_edit(key, &editor, None).expect_err("gone").kind(), ErrorKind::AssetTrashed);
 }
 
 /// A picture as it stands in for the one of an edit that cannot be drawn.
@@ -3090,7 +3090,7 @@ fn a_look_without_its_table_does_not_pass_for_drawn() {
     let (library, events) = open(&paths(&directory), &secrets);
     let mut editor = library.editor(key).expect("the editor");
     editor.lay(swapped, 100.0);
-    library.save_edit(key, &editor).expect("save");
+    library.save_edit(key, &editor, None).expect("save");
     assert_eq!(stand_in(&library, key, ImageSize::Regular), file, "as it was before");
 
     server.restart();
@@ -3213,7 +3213,7 @@ fn a_photo_with_more_colours_than_srgb_is_edited_as_the_server_draws_it() {
     editor.set_amount(Setting::Vibrance, 60.0);
     let shown = |room: &Darkroom| room.drawn(&library.development(room, editor.adjustments(), &[], true));
     let (before, seen) = (shown(&narrow), shown(&room));
-    library.save_edit(wide, &editor).expect("save");
+    library.save_edit(wide, &editor, None).expect("save");
     let here = library.image(wide, ImageSize::Full).expect("the photo").image;
     server.restart();
     library.refresh();

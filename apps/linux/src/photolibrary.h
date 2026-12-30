@@ -71,6 +71,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool drawsMaskShapes READ drawsMaskShapes NOTIFY accountChanged)
     // The same of spots.
     Q_PROPERTY(bool drawsSpots READ drawsSpots NOTIFY accountChanged)
+    // Whether the server keeps states of photos as versions.
+    Q_PROPERTY(bool keepsVersions READ keepsVersions NOTIFY accountChanged)
     // Whether the server shows only a part of a video that is trimmed.
     Q_PROPERTY(bool trimsVideos READ trimsVideos NOTIFY accountChanged)
     // The server searches by stars and keywords, and takes no stars and all of several keywords as criteria.
@@ -233,6 +235,13 @@ public:
         FolderGone,
         GuestFilesGone,
         GuestFilesNotReady,
+        VersionGone,
+        VersionExists,
+        TooManyVersions,
+        InvalidVersionName,
+        OriginalKept,
+        // The server is too old for versions.
+        VersionsUnsupported,
         Other
     };
     Q_ENUM(Problem)
@@ -325,6 +334,7 @@ public:
     bool drawsMaskColours() const;
     bool drawsMaskShapes() const;
     bool drawsSpots() const;
+    bool keepsVersions() const;
     bool trimsVideos() const;
     bool filtersLabels() const;
     bool choosesLinkFiles() const;
@@ -399,6 +409,8 @@ public:
     Q_INVOKABLE static QString describe(Problem problem);
     // The same for what is not kept until the server is back, unlike a change to the photos.
     Q_INVOKABLE static QString describeLive(Problem problem);
+    // The same for an edit that was saved, but not kept as a version.
+    Q_INVOKABLE static QString describeUnnamed(Problem problem);
 
     // Each change shows at once and reaches the server in the background. One that cannot be made
     // ends in changeFailed, at once or once the server refused it.
@@ -464,6 +476,8 @@ public:
     // Gives photos the light and colour copied last in place of their own; returns the same as turn().
     Q_INVOKABLE QVariant pasteColour(const QList<qint64> &keys);
     Q_INVOKABLE void undoEdits(const QString &undo);
+    // Takes what PhotoVersions.drop() returned.
+    Q_INVOKABLE void restoreVersion(const QString &undo);
     // Shows only a part of a video, in milliseconds of the whole, or all of it again; return the same, for undoTrim().
     QVariant trim(qint64 key, qint64 start, qint64 end);
     Q_INVOKABLE QVariant untrim(qint64 key);
@@ -524,6 +538,8 @@ signals:
     void changeFailed(PhotoLibrary::Problem problem, const QString &details);
     // A change went to the others without these, which are gone, in the trash or not ready for it.
     void photosLeftOut(int count);
+    // An edit was saved, but not kept as a version, and why.
+    void savedUnnamed(PhotoLibrary::Problem problem);
     // keys are the assets that were not there already, as qint64; reversible when the user can move all of them back.
     void moved(const QVariantList &keys, bool shared, bool reversible);
     // So many photos were added to the album of this name, or taken out of it; none when all were as wanted already.

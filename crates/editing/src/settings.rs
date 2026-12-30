@@ -189,6 +189,32 @@ impl Settings {
         !has_crop_only || !self.others().iter().all(is_known)
     }
 
+    /// Whether this version knows all it does, and so can draw it.
+    #[must_use]
+    pub fn is_all_known(&self) -> bool {
+        self.strict().is_some()
+    }
+
+    /// Whether a photo is in the same state with both, as the server tells them apart. With what this version does not
+    /// know, only the very same settings are.
+    #[must_use]
+    pub fn is_same_state(this: Option<&Self>, other: Option<&Self>) -> bool {
+        let strict = |edit: Option<&Self>| edit.map_or_else(|| Some((PhotoEdit::none(), None)), Self::strict);
+        this == other
+            || strict(this).zip(strict(other)).is_some_and(|((edit, style), (other, other_style))| {
+                edit.is_same_state(style.as_ref(), &other, other_style.as_ref())
+            })
+    }
+
+    fn strict(&self) -> Option<(PhotoEdit, Option<EditStyle>)> {
+        let mut fields = self.0.clone();
+        let style = match fields.remove(STYLE) {
+            Some(style) => Some(EditStyle::all_known(style)?),
+            None => None,
+        };
+        Some((PhotoEdit::all_known(Value::Object(fields))?, style))
+    }
+
     /// By how many quarters the result of `from` is to be turned for that of `to`; `None` when the two differ in more.
     pub fn quarters_between(from: Option<&Self>, to: Option<&Self>) -> Option<u8> {
         if from.map(Self::others).unwrap_or_default() != to.map(Self::others).unwrap_or_default() {
@@ -261,6 +287,45 @@ pub(crate) mod tests {
             value[name] = field.clone();
         }
         Settings::of(value).expect("an edit")
+    }
+
+    #[test]
+    fn a_state_is_the_same_however_it_is_written_and_with_unknown_settings_only_the_very_same() {
+        let whole = json!({ "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 });
+        let with = |further: &Value| {
+            let mut value = json!({
+                "mirrored": false, "quarterTurns": 1, "straighten": 0.0, "crop": whole,
+                "adjustments": { "contrast": 5.0 },
+            });
+            for (name, field) in further.as_object().into_iter().flatten() {
+                value[name] = field.clone();
+            }
+            Settings::of(value)
+        };
+        let is_same = |one: &Option<Settings>, other: &Option<Settings>| {
+            let there = Settings::is_same_state(one.as_ref(), other.as_ref());
+            assert_eq!(there, Settings::is_same_state(other.as_ref(), one.as_ref()));
+            there
+        };
+        let plain = with(&json!({}));
+        let padded = with(&json!({ "masks": [], "retouch": [], "adjustments": { "contrast": 5.0, "tint": 0.0 } }));
+        assert!(plain != padded && is_same(&plain, &padded));
+        assert!(!is_same(&plain, &with(&json!({ "quarterTurns": 2 }))));
+        assert!(!is_same(&plain, &None) && is_same(&None, &None));
+        assert!(plain.as_ref().is_some_and(Settings::is_all_known));
+
+        let styled = plain.clone().and_then(|settings| {
+            Settings::with_style(json!(settings), Some(json!({ "strength": 50.0, "name": "Mine" })))
+        });
+        assert!(styled.is_some() && !is_same(&plain, &styled));
+        for unknown in [json!({ "lens": 3 }), json!({ "adjustments": { "contrast": 5.0, "haze": 3 } })] {
+            let later = with(&unknown);
+            assert!(!later.as_ref().is_some_and(Settings::is_all_known), "{unknown}");
+            assert!(!is_same(&plain, &later) && is_same(&later, &later.clone()), "{unknown}");
+        }
+        let later_style = json!({ "strength": 50.0, "grain": 2 });
+        let later = plain.as_ref().and_then(|settings| Settings::with_style(json!(settings), Some(later_style)));
+        assert!(!later.is_some_and(|later| later.is_all_known()));
     }
 
     #[test]

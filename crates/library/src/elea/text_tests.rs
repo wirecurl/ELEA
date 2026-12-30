@@ -135,7 +135,7 @@ fn text_is_where_the_picture_shown_has_it() {
     editor.set_ratio(Ratio::Square);
     editor.settle();
     editor.set_amount(Setting::Tint, 20.0);
-    home.library.save_edit(home.key, &editor).expect("save");
+    home.library.save_edit(home.key, &editor, None).expect("save");
     assert_eq!(home.library.image(home.key, ImageSize::Full).expect("drawn").image.width, 300);
     let (text, lines) = home.text(false, 1.0);
     assert_eq!(text, "left right price\nnext", "the first of a row is cut away, the rest begins one");
@@ -169,7 +169,7 @@ fn codes_are_where_the_picture_shown_has_them() {
     // As a square, which the server has to draw yet.
     let mut editor = home.library.editor(home.key).expect("the editor");
     editor.set_ratio(Ratio::Square);
-    home.library.save_edit(home.key, &editor).expect("save");
+    home.library.save_edit(home.key, &editor, None).expect("save");
     let left = home.codes(false, 1.0);
     assert_eq!((left.len(), left[0].0.as_str()), (1, "middle"), "the other is cut away");
     assert_middle(&left[0].1, ((0.475 - 0.125) / 0.75, 0.5), 0.0);

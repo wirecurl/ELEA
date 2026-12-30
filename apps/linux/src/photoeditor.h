@@ -154,7 +154,8 @@ public:
     Q_INVOKABLE void redo();
     // {count, undo, plain}: the first two as Library.turn() returns them, count being 0 when there was nothing to save,
     // and whether the photo shows as its file is by now; undefined when it failed, which the library tells.
-    Q_INVOKABLE QVariant save();
+    // With a name the photo is kept as that version, too, and with another one what it has shown so far.
+    Q_INVOKABLE QVariant save(const QString &name = {}, const QString &earlier = {});
 
     // Shows what the library opened.
     void setResult(elea::bridge::OpenedEditor opened);

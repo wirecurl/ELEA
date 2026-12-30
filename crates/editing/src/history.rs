@@ -204,6 +204,14 @@ impl Stage {
         Self::of(None)
     }
 
+    /// The settings that show the photo so, with what else only a later version knows in `now`; none for the file.
+    #[must_use]
+    pub fn settings(&self, now: Option<&Settings>) -> Option<Settings> {
+        let masked = Settings::with_masks(now, &self.masks);
+        let retouched = Settings::with_spots(masked.as_ref(), &self.spots);
+        self.colour.settings(retouched.as_ref(), &self.geometry)
+    }
+
     fn of(settings: Option<&Settings>) -> Self {
         Self {
             geometry: Settings::geometry_of(settings),

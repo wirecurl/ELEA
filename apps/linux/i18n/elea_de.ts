@@ -5357,8 +5357,44 @@
         <translation>Einige davon werden noch geprüft. Versuche es gleich noch einmal.</translation>
     </message>
     <message>
+        <source>This version is gone by now.</source>
+        <translation>Diese Version gibt es nicht mehr.</translation>
+    </message>
+    <message>
+        <source>Another version has this name.</source>
+        <translation>So heißt schon eine andere Version.</translation>
+    </message>
+    <message>
+        <source>A photo has at most 20 versions. Let go of one first.</source>
+        <translation>Ein Foto hat höchstens 20 Versionen. Gib zuerst eine auf.</translation>
+    </message>
+    <message>
+        <source>Use 1 to 80 characters, without tabs and line breaks.</source>
+        <translation>Nimm 1 bis 80 Zeichen, ohne Tabulatoren und Zeilenumbrüche.</translation>
+    </message>
+    <message>
+        <source>The original is always there, so it is not kept as a version.</source>
+        <translation>Das Original ist immer da und wird deshalb nicht als Version behalten.</translation>
+    </message>
+    <message>
+        <source>Not kept as a version: the server is too old for that.</source>
+        <translation>Nicht als Version behalten: Der Server ist dafür zu alt.</translation>
+    </message>
+    <message>
         <source>Something went wrong.</source>
         <translation>Etwas ist schiefgelaufen.</translation>
+    </message>
+    <message>
+        <source>The edit was saved, but not kept as a version, as the photo has 20 already.</source>
+        <translation>Die Bearbeitung ist gesichert, aber nicht als Version behalten, weil das Foto schon 20 hat.</translation>
+    </message>
+    <message>
+        <source>The edit was saved, but not kept as a version, as it is the original.</source>
+        <translation>Die Bearbeitung ist gesichert, aber nicht als Version behalten, weil es das Original ist.</translation>
+    </message>
+    <message>
+        <source>The edit was saved, but not kept as a version, as the name can’t be used.</source>
+        <translation>Die Bearbeitung ist gesichert, aber nicht als Version behalten, weil der Name nicht geht.</translation>
     </message>
 </context>
 <context>

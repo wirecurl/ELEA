@@ -476,13 +476,16 @@ void PhotoEditor::redo()
     setState();
 }
 
-QVariant PhotoEditor::save()
+QVariant PhotoEditor::save(const QString &name, const QString &earlier)
 {
     if (!m_library || m_status != Status::Ready)
         return {};
-    if (!m_editor->is_worth_saving())
+    if (name.isEmpty() && !m_editor->is_worth_saving())
         return QVariantMap{{u"count"_s, 0}, {u"undo"_s, QString()}, {u"plain"_s, isPlain()}};
-    const QVariant saved = m_library->reportEdited(m_library->bridge().save_edit(m_key, *m_editor));
+    const elea::bridge::Library &bridge = m_library->bridge();
+    const QVariant saved = m_library->reportEdited(
+        name.isEmpty() ? bridge.save_edit(m_key, *m_editor)
+                       : bridge.save_version(m_key, *m_editor, toRust(name.toUtf8()), toRust(earlier.toUtf8())));
     if (!saved.isValid())
         return {};
     QVariantMap result = saved.toMap();

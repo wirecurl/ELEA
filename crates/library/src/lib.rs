@@ -38,6 +38,7 @@ mod sync;
 mod texts;
 mod trims;
 mod trips;
+mod versions;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -47,6 +48,7 @@ use std::time::Duration;
 
 use elea_editing::{CopiedColour, Presets};
 use elea_immich::{Access, ApiKey, BucketFilter};
+use elea_protocol::{CommandResult, VERSIONS_SINCE, VersionRefusal};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -63,7 +65,7 @@ pub use elea_color::{Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE, Spac
 pub use elea_detail::Amounts;
 pub use elea_editing::{
     Area, Channel, ColorPart, Darkroom, Development, Editor, EditorState, Excerpt, Finish, Fitting, FittingProblem,
-    Grip, Ground, Image, Levelling, MaskHold, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting,
+    Grip, Ground, Image, Levelling, MaskHold, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Settings, Sitting,
     SpotAnswer, SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Tilt, Under, Unpicked, Version, Words,
     history_of, masks, spot_shape, stroke,
 };
@@ -97,8 +99,11 @@ pub use copies::{CopyControl, CopyOrder, CopyTarget, CopyWish, CopyingProgress, 
 pub use export::ExportControl;
 pub use people::PeopleUndo;
 pub use search::{PhotoSearch, SearchFilters};
-pub use store::{TrimStatus, Trimming, VideoExtent};
+pub use store::{PhotoVersion, TrimStatus, Trimming, VideoExtent};
 pub use texts::{SheetLink, Spot, Strip, TextSheet};
+
+pub use changes::VersionNames;
+pub use versions::PhotoStates;
 
 use account::AccountFile;
 use albums::Albums;
@@ -154,6 +159,8 @@ pub enum Event {
     /// The server took edits but for so many photos, which show as it has them: they are gone, in the trash or, for a
     /// style, not ready there.
     LeftOut(usize),
+    /// The server took an edit but does not keep it under the name that came with it: why.
+    SavedUnnamed(ErrorKind),
     /// What is in an album that was opened was read from the server, or why it could not be, and the details; see
     /// [`Library::open_album`].
     AlbumRead(String, Option<(ErrorKind, String)>),
@@ -1443,6 +1450,26 @@ impl Sending {
     }
 }
 
+/// What the server answers to a change it did.
+#[derive(Debug, Default)]
+struct Done {
+    /// The number it did it with, which an older one does not say.
+    seq: Option<i64>,
+    /// Why it does not keep the edit it saved under its name.
+    unnamed: Option<ErrorKind>,
+}
+
+impl Done {
+    fn of(result: &CommandResult) -> Self {
+        let unnamed = result.version_refused.map(|why| match why {
+            VersionRefusal::InvalidName => ErrorKind::InvalidVersionName,
+            VersionRefusal::TooManyVersions => ErrorKind::TooManyVersions,
+            VersionRefusal::Original => ErrorKind::OriginalKept,
+        });
+        Self { seq: result.seq, unnamed }
+    }
+}
+
 async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
     if sending.stay.has_ended() {
         *sending = Sending { sent: sending.sent, ..Sending::default() };
@@ -1464,24 +1491,31 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
     };
     sending.stay = session.stay.clone();
     let sent = match &session.backend {
-        Backend::Immich(client) => change.send(client).await.map(|()| None),
+        Backend::Immich(client) => change.send(client).await.map(|()| Done::default()),
         Backend::Elea(client) => match session.stay.keep(|| inner.store.command_id(id)) {
             None => return Next::Now,
+            Some(Ok(_)) if change.is_beyond(session.file.editing) => Err(Error::Unsupported),
             Some(Ok(command_id)) => match change.request(command_id, session.file.editing) {
                 Some(Request::Command(command)) => {
-                    inner.noting(client, client.command(&command).await.map(|done| done.seq))
+                    inner.noting(client, client.command(&command).await.map(|result| Done::of(&result)))
                 }
                 Some(Request::Edit(command)) => {
-                    inner.noting(client, client.command(&command).await.map(|done| done.seq))
+                    let done = client.command(&command).await.map(|result| Done::of(&result));
+                    let is_unheard = change.is_named() && session.file.editing < VERSIONS_SINCE;
+                    let unheard = is_unheard.then_some(ErrorKind::VersionsUnsupported);
+                    inner.noting(client, done.map(|done| Done { unnamed: done.unnamed.or(unheard), ..done }))
                 }
-                Some(Request::Move(assets)) => inner.noting(client, client.move_assets(&assets).await.map(|()| None)),
+                Some(Request::Move(assets)) => {
+                    inner.noting(client, client.move_assets(&assets).await.map(|()| Done::default()))
+                }
                 None => Err(Error::UnknownAsset),
             },
             Some(Err(error)) => return sending.wait(inner, &error),
         },
     };
     let sent = match sent {
-        Err(Error::Elea(error)) if change.removes() && change.is_empty_without(error.gone()) => Ok(None),
+        Err(Error::Elea(error)) if change.removes() && change.is_empty_without(error.gone()) => Ok(Done::default()),
+        Err(error) if change.is_done(&error) => Ok(Done::default()),
         sent => sent,
     };
     let in_the_way = match &sent {
@@ -1494,7 +1528,14 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         _ => &[],
     };
     let settled = session.stay.keep(|| match &sent {
-        Ok(seq) => inner.store.complete(id, *seq).map(|()| false),
+        Ok(Done { seq, unnamed: None }) => inner.store.complete(id, *seq).map(|()| false),
+        Ok(Done { seq, unnamed: Some(why) }) => inner.store.complete_unnamed(id, *seq).map(|is_told| {
+            inner.events.send(Event::Changed);
+            if is_told {
+                inner.events.send(Event::SavedUnnamed(*why));
+            }
+            false
+        }),
         Err(error) if waits(error) => Ok(false),
         // Each time there are fewer photos, so this ends.
         Err(_) if inner.store.leave_out(id, in_the_way)? => Ok(true),

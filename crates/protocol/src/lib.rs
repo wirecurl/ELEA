@@ -121,6 +121,9 @@ pub const TRIMMING_SINCE: u32 = 7;
 /// The same as [`PERSPECTIVE_SINCE`] for the colour ranges of masks.
 pub const MASK_COLORS_SINCE: u32 = 8;
 
+/// From which [`ServerInfo::editing`] on a server keeps versions of photos. Before, it refuses to hear of any.
+pub const VERSIONS_SINCE: u32 = 9;
+
 /// The same for masks of several shapes, and for ranges that leave everything but what they say.
 pub const MASK_SHAPES_SINCE: u32 = 10;
 

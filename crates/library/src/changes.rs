@@ -6,7 +6,7 @@ use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
     AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumSelection, ArchiveChange, AssetMove, AssetSelection,
     CaptionChange, Command, CommandRequest, ContentChange, FavouriteChange, HidingUndo, KeywordChange, LibraryKind,
-    PhotoContent, RatingChange, StackKeyChange, VideoTrim,
+    PhotoContent, RatingChange, StackKeyChange, VERSIONS_SINCE, VideoTrim,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{Error, ErrorKind};
-use crate::store::{Collection, NOT_SYNCED, show_content, show_keyword};
+use crate::store::{Collection, NOT_SYNCED, read_states, show_content, show_keyword, states_column};
 
 mod edits;
 mod frames;
@@ -22,6 +22,7 @@ mod people;
 mod pins;
 mod trims;
 mod trips;
+mod versions;
 
 pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto};
 pub(crate) use frames::{FACE_COLUMNS, read_place};
@@ -29,6 +30,8 @@ pub(crate) use people::{Answered, Faces, PeopleChange};
 pub(crate) use pins::{ListedPin, PinChange};
 pub(crate) use trims::{TrimChange, TrimUndo, TrimmedVideo};
 pub(crate) use trips::TripChange;
+pub use versions::VersionNames;
+pub(crate) use versions::{NamedStates, Names, Naming, VersionChange};
 
 /// One change to the library, naming assets by their server id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,6 +123,7 @@ pub(crate) enum Change {
     },
     People(PeopleChange),
     Edit(EditChange),
+    Version(VersionChange),
     Trim(TrimChange),
     Pin(PinChange),
     Trip(TripChange),
@@ -205,7 +209,7 @@ impl Undo {
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
                 ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46,
-                ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61)"
+                ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61, ?62, ?63)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -273,6 +277,8 @@ impl Undo {
                 row.trim_id,
                 row.trim_delay_ms,
                 row.is_trimmed_here,
+                states_column(&row.versions),
+                states_column(&row.server_versions),
             ])?;
         }
         Ok(())
@@ -391,6 +397,10 @@ struct StoredAsset {
     trim_delay_ms: Option<i64>,
     #[serde(default)]
     is_trimmed_here: bool,
+    #[serde(default)]
+    versions: NamedStates,
+    #[serde(default)]
+    server_versions: NamedStates,
 }
 
 fn dated() -> bool {
@@ -407,7 +417,8 @@ const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_a
     server_is_trashed, geometry_id, server_ratio, edit, server_edit, drawn_edit, rendering_id, edit_state, file_width,
     file_height, file_thumbhash, made, file_id, untouched_id, untouched_type, region, city_de, region_de,
     traits, own_edit_at, server_own_edit_at, server_traits, place_id, rating, server_rating, keywords,
-    server_keywords, whole_ms, trim, server_trim, trim_state, trim_id, trim_delay_ms, is_trimmed_here";
+    server_keywords, whole_ms, trim, server_trim, trim_state, trim_id, trim_delay_ms, is_trimmed_here,
+    versions, server_versions";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -435,6 +446,7 @@ impl Change {
             | Self::KeyPhoto { .. }
             | Self::People(_)
             | Self::Edit(_)
+            | Self::Version(_)
             | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_) => false,
@@ -467,8 +479,33 @@ impl Change {
     pub fn failure(&self, error: &Error) -> ErrorKind {
         match (self, error.kind()) {
             (Self::Edit(_), ErrorKind::PictureChanged) => ErrorKind::EditOutdated,
+            (Self::Version(_), ErrorKind::Unsupported) => ErrorKind::VersionsUnsupported,
             (_, kind) => kind,
         }
+    }
+
+    /// Whether a server at this level knows nothing of what the change is about.
+    pub fn is_beyond(&self, editing: u32) -> bool {
+        matches!(self, Self::Version(_)) && editing < VERSIONS_SINCE
+    }
+
+    /// Whether an edit comes with names the server is to keep it under. What an undo takes back it knows itself.
+    pub fn is_named(&self) -> bool {
+        matches!(self, Self::Edit(EditChange { request: EditRequest::Edit { .. }, names: Some(_), .. }))
+    }
+
+    /// The change without the names of an edit.
+    pub fn unnamed(self) -> Self {
+        match self {
+            Self::Edit(change) => Self::Edit(EditChange { names: None, ..change }),
+            change => change,
+        }
+    }
+
+    /// Whether the server refuses because it is so already.
+    pub fn is_done(&self, error: &Error) -> bool {
+        matches!(self, Self::Version(VersionChange { naming: Naming::Drop { .. }, .. }))
+            && error.kind() == ErrorKind::VersionGone
     }
 
     /// Whether `gone` names all the assets of a change that would go to the others without them.
@@ -497,7 +534,7 @@ impl Change {
                 ids.retain(|id| is_left(id));
                 Some((named, ids.len()))
             }
-            Self::Edit(EditChange { request, photos }) if !matches!(request, EditRequest::Undo { .. }) => {
+            Self::Edit(EditChange { request, photos, .. }) if !matches!(request, EditRequest::Undo { .. }) => {
                 let named = photos.len();
                 photos.retain(|photo| is_left(&photo.id));
                 Some((named, photos.len()))
@@ -512,6 +549,7 @@ impl Change {
             | Self::KeyPhoto { .. }
             | Self::People(_)
             | Self::Edit(_)
+            | Self::Version(_)
             | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_) => None,
@@ -558,6 +596,7 @@ impl Change {
             | Self::Describe { .. }
             | Self::KeyPhoto { .. }
             | Self::Edit(_)
+            | Self::Version(_)
             | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_)) => vec![single],
@@ -626,6 +665,7 @@ impl Change {
             }
             Self::People(change) => change.command()?,
             Self::Edit(change) => return change.request(id, editing),
+            Self::Version(change) => return change.request(id),
             Self::Trim(change) => change.command()?,
             Self::Pin(change) => change.command(),
             Self::Trip(change) => change.command(),
@@ -673,6 +713,7 @@ impl Change {
             | Self::Label { .. }
             | Self::People(_)
             | Self::Edit(_)
+            | Self::Version(_)
             | Self::Trim(_)
             | Self::Pin(_)
             | Self::Trip(_) => return Err(Error::Unsupported),
@@ -778,6 +819,7 @@ impl Change {
             Self::Label { ids, keyword, belongs } => show_keyword(transaction, ids, keyword, *belongs)?,
             Self::People(change) => change.apply(transaction)?,
             Self::Edit(change) => change.apply(transaction)?,
+            Self::Version(change) => change.apply(transaction)?,
             Self::Trim(change) => change.apply(transaction)?,
         }
         Ok(undo)
@@ -927,6 +969,8 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         trim_id: row.get(58)?,
         trim_delay_ms: row.get(59)?,
         is_trimmed_here: row.get(60)?,
+        versions: read_states(row, 61)?,
+        server_versions: read_states(row, 62)?,
     })
 }
 

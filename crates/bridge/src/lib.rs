@@ -14,6 +14,7 @@ use criteria::{criteria_are_set, new_criteria};
 use masks::{MaskArea, Stroke, brush_radius, most_mask_shapes, most_masks, most_shapes, new_tolerance, number};
 use spots::{SpotAnswer, SpotSearch, SpotTool, most_spots, new_spot_tool};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
+use versions::{PhotoState, PhotoStates, original_state, photo_states_of};
 
 mod contents;
 mod criteria;
@@ -22,6 +23,7 @@ mod masks;
 mod spots;
 mod text;
 mod trims;
+mod versions;
 
 #[cxx::bridge(namespace = "elea::bridge")]
 mod ffi {
@@ -91,6 +93,8 @@ mod ffi {
         /// Whether it knows masks of several shapes, and ranges that leave everything but what they say.
         draws_mask_shapes: bool,
         draws_spots: bool,
+        /// It keeps states of photos under names.
+        keeps_versions: bool,
         trims_videos: bool,
         /// It searches by stars and keywords, and takes no stars and all of several keywords as criteria.
         filters_labels: bool,
@@ -1337,15 +1341,9 @@ mod ffi {
 
     /// The style in the light and colour of a photo. The rest is meaningful only when there `is_any`.
     struct LaidStyle {
-        is_any: bool,
         /// The id of the offer it is; empty when it is none of them.
         offer: String,
-        /// The key of a built-in look, else empty.
-        look: String,
-        /// Of a preset or an imported look, else empty.
-        name: String,
-        /// Whether light and colour are only corrected.
-        is_correction: bool,
+        name: StyleName,
         /// Whether it is laid on as it is instead of fitted to the photo.
         is_exact: bool,
         /// Not what a later version laid on in a way only it knows.
@@ -1451,8 +1449,34 @@ mod ffi {
         created_at: i64,
         /// Whether it was undone since.
         is_undone: bool,
+        /// What it was kept as when the history was read; empty for nothing.
+        name: String,
         /// What it went through before it was saved, the last of them the version, unless that was a single step.
         steps: Vec<Words>,
+    }
+
+    /// A state of a photo that is kept under a name.
+    struct KeptVersion {
+        name: String,
+        /// Whether it is what the photo shows.
+        is_shown: bool,
+    }
+
+    /// `undo` is what `restore_version` takes; empty when there was no such version.
+    struct VersionDropped {
+        outcome: Outcome,
+        undo: String,
+    }
+
+    /// What a style is called; all of it is empty for one that has no name, such as a preset nobody named.
+    struct StyleName {
+        is_any: bool,
+        /// Of a preset or an imported look, else empty.
+        name: String,
+        /// The key of a built-in look, else empty.
+        look: String,
+        /// Whether light and colour are only corrected.
+        is_correction: bool,
     }
 
     /// `history` is meaningful only when `error` is `None`.
@@ -1820,6 +1844,14 @@ mod ffi {
         FolderGone,
         GuestFilesGone,
         GuestFilesNotReady,
+        VersionGone,
+        VersionExists,
+        TooManyVersions,
+        InvalidVersionName,
+        /// The original is not kept as a version, as it is always there.
+        OriginalKept,
+        /// The server is too old to keep versions.
+        VersionsUnsupported,
         Other,
     }
 
@@ -2071,6 +2103,8 @@ mod ffi {
         ChangeFailed,
         /// Photos that others got an edit without.
         LeftOut,
+        /// An edit was saved, but not kept as a version.
+        SavedUnnamed,
         NoticesChanged,
         /// The invitations into the shared library or the rules for sharing.
         SharingChanged,
@@ -2150,6 +2184,9 @@ mod ffi {
         type Steps;
         /// A state a photo was in.
         type Stage;
+        /// What a photo shows, and the states of it that are kept under names.
+        type PhotoStates;
+        type PhotoState;
         /// The text of a photo as it lies on it, and what of it is selected. Points and strips are in parts of the width
         /// of the photo, both ways.
         type TextSheet;
@@ -2325,6 +2362,36 @@ mod ffi {
         /// Blocks on the network.
         fn open_editor(self: &Library, key: i64) -> OpenedEditor;
         fn save_edit(self: &Library, key: i64, editor: &Editor) -> PhotosEdited;
+        /// The same, and keeps the photo as a version, too; `earlier` is for what it showed before, empty for none.
+        fn save_version(self: &Library, key: i64, editor: &Editor, name: &str, earlier: &str) -> PhotosEdited;
+        fn photo_states(self: &Library, key: i64) -> Result<Box<PhotoStates>>;
+        /// Of what the server sends as JSON.
+        fn photo_states_of(edit: &str, versions: &str) -> Box<PhotoStates>;
+        /// The file as it is.
+        fn original_state() -> Box<PhotoState>;
+        /// In the order of the server.
+        fn versions(self: &PhotoStates) -> Vec<KeptVersion>;
+        fn version(self: &PhotoStates, index: u32) -> Box<PhotoState>;
+        fn shown(self: &PhotoStates) -> Box<PhotoState>;
+        /// What a state is kept as; empty for nothing.
+        fn name_of(self: &PhotoStates, state: &PhotoState) -> String;
+        fn is_same(self: &PhotoState, other: &PhotoState) -> bool;
+        fn is_original(self: &PhotoState) -> bool;
+        /// Whether this version knows all of it. Otherwise it can neither be drawn nor chosen here.
+        fn is_known(self: &PhotoState) -> bool;
+        fn style(self: &PhotoState) -> StyleName;
+        /// Shows a photo in a state it was in, for everyone who sees it.
+        fn show_state(self: &Library, key: i64, state: &PhotoState) -> PhotosEdited;
+        /// Keeps a state under a name, which goes from any other state.
+        fn keep_version(self: &Library, key: i64, name: &str, state: &PhotoState) -> Outcome;
+        fn rename_version(self: &Library, key: i64, from: &str, to: &str) -> Outcome;
+        /// Its state stays in the history.
+        fn drop_version(self: &Library, key: i64, name: &str) -> VersionDropped;
+        fn restore_version(self: &Library, undo: &str) -> Outcome;
+        /// The photo in a state it was in. Blocks.
+        fn picture_in(self: &Library, key: i64, state: &PhotoState, size: ImageSize) -> Result<Image>;
+        /// What saving would make of a photo in these states.
+        fn state_to_save(self: &Editor, states: &PhotoStates) -> Box<PhotoState>;
         /// Of a photo of this size that nobody edited yet.
         fn new_editor(width: u32, height: u32) -> Box<Editor>;
         fn state(self: &Editor) -> EditorState;
@@ -2682,6 +2749,8 @@ mod ffi {
         fn versions(self: &History) -> Vec<HistoryVersion>;
         /// The state of a version, or with a `step` that is not -1 of one of its steps. The original without such a one.
         fn stage_of(self: &History, version: u32, step: i32) -> Box<Stage>;
+        /// The state of a version, to keep it.
+        fn state_of(self: &History, version: u32) -> Box<PhotoState>;
         /// The file as it is.
         fn original_stage() -> Box<Stage>;
         fn is_same(self: &Stage, other: &Stage) -> bool;
@@ -2996,6 +3065,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             elea_library::Event::ChangeFailed(kind, message) => {
                 (ffi::EventKind::ChangeFailed, error_kind(*kind), message.as_str())
             }
+            elea_library::Event::SavedUnnamed(kind) => (ffi::EventKind::SavedUnnamed, error_kind(*kind), ""),
             elea_library::Event::LeftOut(_) => (ffi::EventKind::LeftOut, ffi::ErrorKind::None, ""),
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
@@ -3531,7 +3601,7 @@ impl Library {
     }
 
     fn save_edit(&self, key: i64, editor: &Editor) -> ffi::PhotosEdited {
-        photos_edited(self.0.save_edit(key, &editor.0))
+        photos_edited(self.0.save_edit(key, &editor.0, None))
     }
 
     fn kept_image(&self, key: i64, size: ffi::ImageSize) -> elea_library::Result<ffi::Rendition> {
@@ -3595,16 +3665,11 @@ impl Library {
     fn laid_style(&self, editor: &Editor) -> ffi::LaidStyle {
         let style = editor.0.style();
         let laid = style.as_ref();
-        let look = laid.and_then(|style| style.adjustments.look.as_ref());
         // Unreadable offers are none, which whatever lists them reports.
         let offer = laid.and_then(|style| self.0.offer_of(style).ok().flatten());
-        let imported = look.filter(|look| look.lut.is_some()).map(|look| look.name.as_str());
         ffi::LaidStyle {
-            is_any: laid.is_some(),
             offer: offer.unwrap_or_default(),
-            look: look.filter(|look| look.lut.is_none()).map(|look| look.name.clone()).unwrap_or_default(),
-            name: laid.and_then(|style| style.name.as_deref()).or(imported).unwrap_or_default().to_owned(),
-            is_correction: laid.is_some_and(|style| style.adjustments.is_neutral()),
+            name: versions::style_name(laid),
             is_exact: laid.is_some_and(|style| style.exact),
             can_change_strength: editor.0.can_change_strength(),
         }
@@ -4773,6 +4838,7 @@ impl History {
             author: version.author.clone().unwrap_or_default(),
             created_at: version.created_at,
             is_undone: version.undone,
+            name: version.name.clone().unwrap_or_default(),
             steps: version.steps.iter().map(|(told, _)| words(told)).collect(),
         };
         self.0.iter().map(version).collect()
@@ -5370,6 +5436,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_mask_colours: account.draws_mask_colours(),
             draws_mask_shapes: account.draws_mask_shapes(),
             draws_spots: account.draws_spots(),
+            keeps_versions: account.keeps_versions(),
             trims_videos: account.trims_videos(),
             filters_labels: account.filters_labels(),
             chooses_link_files: account.chooses_link_files(),
@@ -5404,6 +5471,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_mask_colours: false,
             draws_mask_shapes: false,
             draws_spots: false,
+            keeps_versions: false,
             trims_videos: false,
             filters_labels: false,
             chooses_link_files: false,
@@ -5752,6 +5820,12 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::FolderGone => ffi::ErrorKind::FolderGone,
         elea_library::ErrorKind::GuestFilesGone => ffi::ErrorKind::GuestFilesGone,
         elea_library::ErrorKind::GuestFilesNotReady => ffi::ErrorKind::GuestFilesNotReady,
+        elea_library::ErrorKind::VersionGone => ffi::ErrorKind::VersionGone,
+        elea_library::ErrorKind::VersionExists => ffi::ErrorKind::VersionExists,
+        elea_library::ErrorKind::TooManyVersions => ffi::ErrorKind::TooManyVersions,
+        elea_library::ErrorKind::InvalidVersionName => ffi::ErrorKind::InvalidVersionName,
+        elea_library::ErrorKind::OriginalKept => ffi::ErrorKind::OriginalKept,
+        elea_library::ErrorKind::VersionsUnsupported => ffi::ErrorKind::VersionsUnsupported,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }

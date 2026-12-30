@@ -10,6 +10,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Client, Error, code};
+use crate::changes::NamedStates;
 use crate::stay::Stay;
 use crate::store::Store;
 
@@ -21,6 +22,8 @@ pub(crate) const PAGE_ROWS: u32 = 500;
 pub(crate) struct SyncedPage {
     pub rows: SyncPage,
     pub edits: HashMap<Uuid, Settings>,
+    /// The versions of its photos, for the same reason.
+    pub versions: HashMap<Uuid, NamedStates>,
     /// The assets of which a server from before collections does not say what they are besides their kind.
     pub untold: HashSet<Uuid>,
     /// Whether the server says of some asset what it shows.
@@ -40,6 +43,8 @@ impl SyncedPage {
         struct Asset {
             id: Uuid,
             edit: Option<Edit>,
+            #[serde(default)]
+            versions: Vec<Version>,
             taken_by_contributor: Option<bool>,
             #[serde(default)]
             traits: Traits,
@@ -54,17 +59,29 @@ impl SyncedPage {
             settings: Value,
             style: Option<Value>,
         }
-        let page: Page = serde_json::from_slice(json)?;
+        #[derive(Deserialize)]
+        struct Version {
+            name: String,
+            edit: Value,
+            style: Option<Value>,
+        }
+        let mut page: Page = serde_json::from_slice(json)?;
         let untold = page.assets.iter().filter(|asset| asset.taken_by_contributor.is_none()).map(|asset| asset.id);
         let untold = untold.collect();
         let tells_contents = page.assets.iter().any(|asset| asset.traits.document.is_some());
         let tells_labels = page.assets.iter().any(|asset| asset.keywords.is_some());
+        let named = |Version { name, edit, style }: Version| Some((name, Settings::with_style(edit, style)?));
+        let kept = |asset: &mut Asset| {
+            let states = NamedStates::new(std::mem::take(&mut asset.versions).into_iter().filter_map(named));
+            (!states.is_empty()).then_some((asset.id, states))
+        };
+        let versions = page.assets.iter_mut().filter_map(kept).collect();
         let edit = |Asset { id, edit, .. }: Asset| {
             let Edit { settings, style } = edit?;
             Some((id, Settings::with_style(settings, style)?))
         };
         let edits = page.assets.into_iter().filter_map(edit).collect();
-        Ok(Self { rows: serde_json::from_slice(json)?, edits, untold, tells_contents, tells_labels })
+        Ok(Self { rows: serde_json::from_slice(json)?, edits, versions, untold, tells_contents, tells_labels })
     }
 }
 

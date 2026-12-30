@@ -82,7 +82,7 @@ impl Store {
     /// and a resync removes what the pages did not bring. Says whether albums were counted then by a list the sync has
     /// outrun.
     pub fn apply_page(&self, synced: &SyncedPage, epoch: i64) -> Result<bool> {
-        let SyncedPage { rows: page, edits, untold, tells_contents, tells_labels } = synced;
+        let SyncedPage { rows: page, tells_contents, tells_labels, .. } = synced;
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
@@ -132,7 +132,7 @@ impl Store {
             seen(Kind::Stack, &stack.id.to_string())?;
         }
         for asset in &page.assets {
-            put_asset(&transaction, asset, edits.get(&asset.id), !untold.contains(&asset.id))?;
+            put_asset(&transaction, asset, synced)?;
             seen(Kind::Asset, &asset.id.to_string())?;
         }
         for album in &page.albums {
@@ -393,26 +393,30 @@ fn whole_ms(asset: &AssetSummary, file: Option<&AssetResource>) -> Option<u64> {
     if asset.trim.is_none() { asset.duration_ms } else { file?.duration_ms }
 }
 
-/// Writes an asset with its resources, keeping the local key of an asset the store has or had until this sync.
-/// `is_told` says whether the server told what it is besides its kind.
+/// How many times as wide as high the server says it is.
+fn ratio_of(asset: &AssetSummary) -> f64 {
+    match (asset.width, asset.height) {
+        (Some(width), Some(height)) if width > 0 && height > 0 => f64::from(width) / f64::from(height),
+        _ => 1.0,
+    }
+}
+
+/// Writes an asset of a page with its resources, keeping the local key of an asset the store has or had until this sync.
 fn put_asset(
     transaction: &Transaction<'_>,
     asset: &AssetSummary,
-    edit: Option<&Settings>,
-    is_told: bool,
+    SyncedPage { edits, versions, untold, .. }: &SyncedPage,
 ) -> rusqlite::Result<()> {
     let id = asset.id.to_string();
     let (taken_at, utc_offset, taken_nanos) = taken(asset);
-    let ratio = match (asset.width, asset.height) {
-        (Some(width), Some(height)) if width > 0 && height > 0 => f64::from(width) / f64::from(height),
-        _ => 1.0,
-    };
+    let ratio = ratio_of(asset);
     // The sync carries the place, not where exactly the asset was taken, so it stands where the place is.
     let place = asset.place.as_ref();
     let german = place.and_then(|place| place.de.as_ref());
     let geometry = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()?.geometry_id);
     let file = file_of(asset);
-    let ServerPicture { edits, rendering, file_thumbhash } = server_picture(transaction, asset, edit, file)?;
+    let ServerPicture { edits, rendering, file_thumbhash } =
+        server_picture(transaction, asset, edits.get(&asset.id), file)?;
     let untouched = file.and_then(|file| untouched(asset, file));
     transaction
         .prepare_cached(&format!(
@@ -422,10 +426,11 @@ fn put_asset(
                 server_is_favorite, server_visibility, server_is_trashed, geometry_id, server_ratio, edit, server_edit,
                 drawn_edit, rendering_id, edit_state, file_width, file_height, file_thumbhash, made, file_id,
                 untouched_id, untouched_type, region, city_de, region_de, traits, server_traits, own_edit_at,
-                server_own_edit_at, place_id, rating, server_rating, keywords, server_keywords, key)
+                server_own_edit_at, place_id, rating, server_rating, keywords, server_keywords, versions,
+                server_versions, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?15, ?22, ?23, ?11, ?12, ?13, ?24, ?25, ?26, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-                ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?40, ?41, ?41, ?42, ?43, ?43, ?44, ?44,
+                ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?40, ?41, ?41, ?42, ?43, ?43, ?44, ?44, ?45, ?45,
                 IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
@@ -449,7 +454,8 @@ fn put_asset(
                 traits = excluded.traits, server_traits = excluded.server_traits, own_edit_at = excluded.own_edit_at,
                 server_own_edit_at = excluded.server_own_edit_at, place_id = excluded.place_id,
                 rating = excluded.rating, server_rating = excluded.server_rating, keywords = excluded.keywords,
-                server_keywords = excluded.server_keywords",
+                server_keywords = excluded.server_keywords, versions = excluded.versions,
+                server_versions = excluded.server_versions",
         ))?
         .execute(params![
             id,
@@ -491,11 +497,12 @@ fn put_asset(
             place.map(|place| &place.region),
             german.map(|names| &names.city),
             german.map(|names| &names.region),
-            is_told.then(|| Trait::of(asset)),
+            (!untold.contains(&asset.id)).then(|| Trait::of(asset)),
             asset.own_edit_at.map(OffsetDateTime::unix_timestamp),
             place.map(|place| place.id),
             asset.rating,
             json_list(&asset.keywords),
+            versions.get(&asset.id).map(Json),
         ])?;
     put_trim(transaction, &id, asset, whole_ms(asset, file))?;
     put_resources(transaction, &id, &asset.resources)

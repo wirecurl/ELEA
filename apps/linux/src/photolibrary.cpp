@@ -292,6 +292,18 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::GuestFilesGone;
     case ErrorKind::GuestFilesNotReady:
         return PhotoLibrary::Problem::GuestFilesNotReady;
+    case ErrorKind::VersionGone:
+        return PhotoLibrary::Problem::VersionGone;
+    case ErrorKind::VersionExists:
+        return PhotoLibrary::Problem::VersionExists;
+    case ErrorKind::TooManyVersions:
+        return PhotoLibrary::Problem::TooManyVersions;
+    case ErrorKind::InvalidVersionName:
+        return PhotoLibrary::Problem::InvalidVersionName;
+    case ErrorKind::OriginalKept:
+        return PhotoLibrary::Problem::OriginalKept;
+    case ErrorKind::VersionsUnsupported:
+        return PhotoLibrary::Problem::VersionsUnsupported;
     case ErrorKind::Other:
         break;
     }
@@ -708,6 +720,11 @@ bool PhotoLibrary::drawsMaskShapes() const
 bool PhotoLibrary::drawsSpots() const
 {
     return m_account.draws_spots;
+}
+
+bool PhotoLibrary::keepsVersions() const
+{
+    return m_account.keeps_versions;
 }
 
 bool PhotoLibrary::trimsVideos() const
@@ -1325,6 +1342,11 @@ void PhotoLibrary::undoEdits(const QString &undo)
     report(m_bridge->undo_edits(toRust(undo.toUtf8())));
 }
 
+void PhotoLibrary::restoreVersion(const QString &undo)
+{
+    report(m_bridge->restore_version(toRust(undo.toUtf8())));
+}
+
 QVariant PhotoLibrary::trim(qint64 key, qint64 start, qint64 end)
 {
     return reportEdited(m_bridge->trim(key, std::uint64_t(start), std::uint64_t(end)));
@@ -1815,10 +1837,36 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("Some of these were decided on already. The list is up to date now.");
     case Problem::GuestFilesNotReady:
         return tr("Some of these are still being checked. Try again in a moment.");
+    case Problem::VersionGone:
+        return tr("This version is gone by now.");
+    case Problem::VersionExists:
+        return tr("Another version has this name.");
+    case Problem::TooManyVersions:
+        return tr("A photo has at most 20 versions. Let go of one first.");
+    case Problem::InvalidVersionName:
+        return tr("Use 1 to 80 characters, without tabs and line breaks.");
+    case Problem::OriginalKept:
+        return tr("The original is always there, so it is not kept as a version.");
+    case Problem::VersionsUnsupported:
+        return tr("Not kept as a version: the server is too old for that.");
     case Problem::Other:
         break;
     }
     return tr("Something went wrong.");
+}
+
+QString PhotoLibrary::describeUnnamed(Problem problem)
+{
+    switch (problem) {
+    case Problem::TooManyVersions:
+        return tr("The edit was saved, but not kept as a version, as the photo has 20 already.");
+    case Problem::OriginalKept:
+        return tr("The edit was saved, but not kept as a version, as it is the original.");
+    case Problem::VersionsUnsupported:
+        return describe(problem);
+    default:
+        return tr("The edit was saved, but not kept as a version, as the name can’t be used.");
+    }
 }
 
 void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message,
@@ -1862,6 +1910,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::LeftOut:
         emit photosLeftOut(count);
+        break;
+    case EventKind::SavedUnnamed:
+        emit savedUnnamed(toProblem(error));
         break;
     case EventKind::NoticesChanged:
         readNotices();

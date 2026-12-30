@@ -61,6 +61,8 @@ mod text_tests;
 mod trim_tests;
 #[cfg(test)]
 mod trip_tests;
+#[cfg(test)]
+mod version_tests;
 
 /// The codes of errors that come from the server's answer, as the API names them.
 pub(crate) mod code {
@@ -107,6 +109,10 @@ pub(crate) mod code {
     pub const PHOTOS_CHANGED: &str = "photos_changed";
     pub const TOO_MANY_PRESETS: &str = "too_many_presets";
     pub const TOO_MANY_PINS: &str = "too_many_pins";
+    pub const VERSION_NOT_FOUND: &str = "version_not_found";
+    pub const VERSION_EXISTS: &str = "version_exists";
+    pub const TOO_MANY_VERSIONS: &str = "too_many_versions";
+    pub const INVALID_VERSION_NAME: &str = "invalid_version_name";
     pub const PLACE_NOT_FOUND: &str = "place_not_found";
     pub const PHOTO_EDIT_NOT_FOUND: &str = "photo_edit_not_found";
     pub const EDIT_NOT_FOUND: &str = "edit_not_found";

@@ -810,14 +810,13 @@ pub fn steps_of(stages: &[Stage], at: usize, now: Option<&Settings>) -> Vec<Edit
     let mut before = &start.colour.style;
     let steps: Vec<EditorStep> = told
         .into_iter()
-        .map(|Stage { geometry, colour, masks, spots, .. }| {
+        .map(|stage| {
+            let colour = &stage.colour;
             // Of a preset only the step that laid it on or changed its strength is one of it.
             let laid = colour.style.as_ref().filter(|style| before.as_ref() != Some(*style));
             let preset = laid.and_then(|style| style.name.clone());
             before = &colour.style;
-            let masked = Settings::with_masks(now, masks);
-            let retouched = Settings::with_spots(masked.as_ref(), spots);
-            EditorStep { edit: colour.settings(retouched.as_ref(), geometry), preset }
+            EditorStep { edit: stage.settings(now), preset }
         })
         .collect();
     sendable(&steps)

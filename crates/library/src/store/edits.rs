@@ -5,8 +5,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use super::entries::ENTRY_KEYS;
+use super::versions::states_of;
 use super::{Store, fnv1a, insert_change, lock, rendition_version};
-use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto, Json, read_edit};
+use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto, Json, Names, VersionNames, read_edit};
 use crate::edits::Stylable;
 use crate::error::{Error, Result};
 
@@ -160,13 +161,30 @@ impl Store {
             }
             let Some(request) = request else { continue };
             has_photos = true;
-            undo.extend(insert_edits(&transaction, request, photos)?);
+            undo.extend(insert_edits(&transaction, request, photos, None)?);
         }
         if has_videos && !has_photos {
             return Err(Error::NotAPhoto);
         }
         transaction.commit()?;
         undo.reverse();
+        Ok(undo)
+    }
+
+    /// As [`Self::enqueue_edits`] for a single photo, which is kept under `names` then. `None` when it is gone, in the
+    /// trash or no photo.
+    pub fn enqueue_kept(
+        &self,
+        key: i64,
+        names: &VersionNames,
+        next: impl FnOnce(Option<&Settings>) -> (Option<Settings>, EditRequest),
+    ) -> Result<Option<EditUndo>> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let Some((false, before)) = editable(&transaction, key)? else { return Ok(None) };
+        let (after, request) = next(before.edit.as_ref());
+        let undo = insert_edits(&transaction, request, vec![(before, after)], Some(names))?;
+        transaction.commit()?;
         Ok(undo)
     }
 
@@ -193,7 +211,7 @@ impl Store {
                 }
             }
             if !there.is_empty() && changed.is_empty() {
-                undo.extend(insert_edits(&transaction, request.clone(), there)?);
+                undo.extend(insert_edits(&transaction, request.clone(), there, None)?);
             }
         }
         if !changed.is_empty() {
@@ -226,14 +244,14 @@ impl Store {
     pub fn undo_edits(&self, undo: Vec<EditUndo>) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        for EditUndo { command, before, after } in undo {
+        for EditUndo { command, before, after, names } in undo {
             let mut photos = Vec::new();
             for (before, after) in before.into_iter().zip(after) {
                 if is_shown(&transaction, &after)? {
                     photos.push(before);
                 }
             }
-            let change = EditChange { request: EditRequest::Undo { command }, photos };
+            let change = EditChange { request: EditRequest::Undo { command }, photos, names };
             insert_change(&transaction, &Change::Edit(change), None)?;
         }
         transaction.commit()?;
@@ -242,7 +260,7 @@ impl Store {
 }
 
 /// Whether an asset is a video, and what it shows. `None` when it is gone or in the trash.
-fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Option<(bool, EditedPhoto)>> {
+pub(super) fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Option<(bool, EditedPhoto)>> {
     connection
         .prepare_cached("SELECT id, edit, own_edit_at, is_video FROM assets WHERE key = ?1 AND is_trashed = 0")?
         .query_row([key], |row| Ok((row.get(3)?, edited_photo(row)?)))
@@ -255,11 +273,13 @@ fn edited_photo(row: &rusqlite::Row<'_>) -> rusqlite::Result<EditedPhoto> {
 }
 
 /// Queues an edit of photos, each with what it shows then. Returns how to undo it, unless nothing shows differently;
-/// then only the editor has something to send, as saving again has the server draw the photo once more.
+/// then only the editor has something to send, as saving again has the server draw the photo once more. A single photo
+/// can be kept under names, which counts as a change.
 fn insert_edits(
     transaction: &Transaction<'_>,
     request: EditRequest,
     photos: Vec<(EditedPhoto, Option<Settings>)>,
+    keep: Option<&VersionNames>,
 ) -> Result<Option<EditUndo>> {
     let command = Uuid::now_v7();
     let now = jiff::Timestamp::now().as_second();
@@ -273,11 +293,22 @@ fn insert_edits(
             (before, after)
         })
         .unzip();
+    let mut undone = None;
+    let mut names = None;
+    if let (Some(keep), [before], [after]) = (keep, &before[..], &after[..]) {
+        let states = states_of(transaction, &after.id)?;
+        let namings = states.saving(keep, before.edit.as_ref(), after.edit.as_ref())?;
+        if !namings.is_empty() {
+            undone = Some(Names { id: after.id.clone(), namings: states.undoing(&namings) });
+            names = Some(Names { id: after.id.clone(), namings });
+        }
+    }
+    let is_changed = is_changed || names.is_some();
     if is_changed || matches!(request, EditRequest::Edit { .. }) {
-        let change = EditChange { request, photos: after.clone() };
+        let change = EditChange { request, photos: after.clone(), names };
         insert_change(transaction, &Change::Edit(change), Some(command))?;
     }
-    Ok(is_changed.then_some(EditUndo { command, before, after }))
+    Ok(is_changed.then_some(EditUndo { command, before, after, names: undone }))
 }
 
 /// Whether a photo is there and still shows an edit.

@@ -20,7 +20,7 @@ use elea_editing::{
 use elea_immich::MediaSize;
 use elea_protocol::{Adjustments, CropArea, Mask, Projection};
 
-use crate::changes::{EditRequest, EditUndo};
+use crate::changes::{EditRequest, EditUndo, VersionNames};
 use crate::elea::code;
 use crate::media::{self, MediaKind};
 use crate::model::{ImageSize, Rendition};
@@ -91,14 +91,20 @@ impl Library {
         self.edit(keys, |_| (None, EditRequest::Reset))
     }
 
-    pub fn save_edit(&self, key: i64, editor: &Editor) -> Result<Edited> {
+    /// Saves an edit and, with `names`, keeps the photo under them as [versions](Self::versions).
+    pub fn save_edit(&self, key: i64, editor: &Editor, names: Option<&VersionNames>) -> Result<Edited> {
         if self.inner.store.is_trashed(key)?.unwrap_or(true) {
             return Err(Error::Trashed);
         }
-        self.edit(&[key], |edit| {
+        let next = |edit: Option<&Settings>| {
             let (edit, steps) = editor.result(edit);
             (edit, EditRequest::Edit { steps, knows_perspective: true, knows_masks: true, knows_spots: true })
-        })
+        };
+        let Some(names) = names else { return self.edit(&[key], next) };
+        if !self.keeps_versions() {
+            return Err(Error::Unsupported);
+        }
+        self.keep_decision(|| edited(self.inner.store.enqueue_kept(key, names, next)?.as_slice()))
     }
 
     /// Keeps the light and colour of a photo in memory for others, until the user signs out. Whether there is any; what
@@ -350,21 +356,12 @@ impl Library {
         }
         let photo = self.photo_source(key)?;
         let picture = photo.edits.picture();
-        let shows_part = match &picture {
-            Picture::Made(settings) => {
-                let geometry = Settings::geometry_of(Some(settings));
-                geometry.crop != CropArea::WHOLE || geometry.straighten != 0.0
-            }
-            _ => false,
-        };
-        // Of the large picture where a small part of the small one has few pixels.
-        let of = if shows_part { ImageSize::Full } else { size };
-        let image = self.drawn_from(source, &photo, &picture, of, size)?;
+        let image = self.drawn_from(source, &photo, &picture, source_size(&picture, size), size)?;
         Ok(Rendition { image, version: photo.version, stands_in: false })
     }
 
     /// A picture of the photo in `size`, drawn from what the server made in the size `of`.
-    fn drawn_from(
+    pub(crate) fn drawn_from(
         &self,
         source: Source,
         photo: &PhotoSource,
@@ -529,6 +526,14 @@ impl Library {
         draw::lut(adjustments, look, space, size)
     }
 
+    /// Fetches the table of an imported look, unless it is here.
+    pub(crate) fn have_table(&self, sha256: &str) -> Result<()> {
+        self.look(sha256, Source::Anywhere).map(drop).map_err(|problem| match problem {
+            FittingProblem::Offline => Error::NotKept,
+            _ => Error::Decode("the table of a look is missing".to_owned()),
+        })
+    }
+
     /// The table of an imported look, from memory or `source`.
     fn look(&self, sha256: &str, source: Source) -> std::result::Result<Arc<Cube>, FittingProblem> {
         let developed = lock(&self.inner.developed);
@@ -585,12 +590,24 @@ impl Library {
     }
 }
 
+/// The size to draw a picture in `size` from: the large one where a small part of the small one has few pixels.
+pub(crate) fn source_size(picture: &Picture, size: ImageSize) -> ImageSize {
+    let shows_part = match picture {
+        Picture::Made(settings) => {
+            let geometry = Settings::geometry_of(Some(settings));
+            geometry.crop != CropArea::WHOLE || geometry.straighten != 0.0
+        }
+        _ => false,
+    };
+    if shows_part { ImageSize::Full } else { size }
+}
+
 /// How many times as large as the file of its photo a picture of all of it is.
 fn scale(picture: &Image, photo: &PhotoSource) -> f64 {
     photo.edits.file.map_or(1.0, |(width, _)| f64::from(picture.width) / f64::from(width))
 }
 
-fn edited(undo: &[EditUndo]) -> Result<Edited> {
+pub(crate) fn edited(undo: &[EditUndo]) -> Result<Edited> {
     if undo.is_empty() {
         return Ok(Edited::default());
     }

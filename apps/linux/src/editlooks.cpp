@@ -28,7 +28,7 @@ constexpr std::uint32_t kSide = 192;
 // How long the settings may not change until the looks are fitted to them.
 constexpr auto kRest = 150ms;
 
-QString nameOf(const QString &preset, const QString &look, bool correction)
+QString titleOf(const QString &preset, const QString &look, bool correction)
 {
     if (!preset.isEmpty())
         return preset;
@@ -110,6 +110,11 @@ QString describe(const elea::bridge::PresetNote &note)
 }
 
 } // namespace
+
+QString EditLooks::nameOf(const elea::bridge::StyleName &style)
+{
+    return titleOf(toQString(style.name), toQString(style.look), style.is_correction);
+}
 
 QString EditLooks::lookName(const QString &key)
 {
@@ -197,7 +202,7 @@ QVariant EditLooks::data(const QModelIndex &index, int role) const
         if (id == kNone)
             return tr("None", "look");
         const auto offer = std::ranges::find_if(m_offers, [&](const StyleOffer &offer) { return toQString(offer.id) == id; });
-        return offer == m_offers.end() ? QString() : nameOf(toQString(offer->name), toQString(offer->look), id == kCorrection);
+        return offer == m_offers.end() ? QString() : titleOf(toQString(offer->name), toQString(offer->look), id == kCorrection);
     }
     case PictureRole:
         return m_tiles.value(id).picture;
@@ -507,7 +512,7 @@ void EditLooks::await(const QString &id)
 
 QString EditLooks::chosenId() const
 {
-    return m_style.is_any ? toQString(m_style.offer) : kNone;
+    return m_style.name.is_any ? toQString(m_style.offer) : kNone;
 }
 
 void EditLooks::tellAll(const QList<int> &roles)
@@ -635,7 +640,7 @@ EditLooks::Problem EditLooks::problem() const
 
 bool EditLooks::isStyled() const
 {
-    return m_style.is_any;
+    return m_style.name.is_any;
 }
 
 int EditLooks::row() const
@@ -645,12 +650,12 @@ int EditLooks::row() const
 
 QString EditLooks::styleName() const
 {
-    return m_style.is_any ? nameOf(toQString(m_style.name), toQString(m_style.look), m_style.is_correction) : QString();
+    return m_style.name.is_any ? nameOf(m_style.name) : QString();
 }
 
 bool EditLooks::isCorrection() const
 {
-    return m_style.is_correction;
+    return m_style.name.is_correction;
 }
 
 bool EditLooks::isExact() const
@@ -660,7 +665,7 @@ bool EditLooks::isExact() const
 
 bool EditLooks::canChangeExact() const
 {
-    if (!m_style.is_any || m_style.is_correction)
+    if (!m_style.name.is_any || m_style.name.is_correction)
         return false;
     const auto fitting = m_tiles.value(chosenId()).fitting;
     // What is no longer offered could not be fitted again.

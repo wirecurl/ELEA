@@ -35,6 +35,7 @@ mod pins;
 mod stacks;
 mod trims;
 mod trips;
+mod versions;
 
 pub(crate) use contents::{Said, show_content};
 pub use edits::{EditStatus, EditSummary};
@@ -45,6 +46,8 @@ pub(crate) use people::FacePicture;
 pub(crate) use trims::show_trim;
 pub use trims::{TrimStatus, Trimming, VideoExtent};
 pub(crate) use trips::ToldTrip;
+pub use versions::PhotoVersion;
+pub(crate) use versions::{name_states, read_states, states_column};
 
 use stacks::STACK_COLUMNS;
 
@@ -577,6 +580,18 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1 WHERE cursor IS NOT NULL;
 ",
+    r"
+    -- The states of a photo that are kept under names, as a JSON list of { name, edit } in the order of the server and
+    -- null for none. server_versions is what the server has; in versions, the queued changes give and take names, and
+    -- the name of a state that lost it is null.
+    ALTER TABLE assets ADD COLUMN versions TEXT;
+    ALTER TABLE assets ADD COLUMN server_versions TEXT;
+    CREATE INDEX assets_named_here ON assets (id) WHERE versions IS NOT server_versions;
+
+    -- The sync left them out until now, so the next one brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1 WHERE cursor IS NOT NULL;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -814,6 +829,12 @@ impl Store {
     pub fn complete(&self, id: i64, seq: Option<i64>) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
+        self.note_completed(&transaction, id, seq)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    fn note_completed(&self, transaction: &Transaction<'_>, id: i64, seq: Option<i64>) -> Result<()> {
         let epoch = self.epoch.load(Ordering::SeqCst);
         let change: Option<Change> = transaction
             .query_row("UPDATE changes SET sent_epoch = ?2 WHERE id = ?1 RETURNING change", params![id, epoch], |row| {
@@ -822,9 +843,9 @@ impl Store {
             .optional()?;
         if let Some(change) = change {
             let album = change.album();
-            let counted = |album| albums::counted(&transaction, album);
+            let counted = |album| albums::counted(transaction, album);
             let before = album.map(counted).transpose()?;
-            change.settle(&transaction)?;
+            change.settle(transaction)?;
             if let Some((album, before)) = album.zip(before) {
                 let more = i64::from(counted(album)?) - i64::from(before);
                 // The list told the count from before, unless it says otherwise; then what is counted here now was among
@@ -842,7 +863,6 @@ impl Store {
                 )?;
             }
         }
-        transaction.commit()?;
         Ok(())
     }
 
@@ -1499,6 +1519,7 @@ fn show_as_on_the_server(transaction: &Transaction<'_>, condition: &str, paramet
     people::show_as_on_the_server(transaction)?;
     edits::show_as_on_the_server(transaction)?;
     trims::show_as_on_the_server(transaction)?;
+    versions::show_as_on_the_server(transaction)?;
     Ok(())
 }
 
@@ -2156,6 +2177,46 @@ mod tests {
         }
     }
 
+    /// The fourth version is the first with a queue.
+    #[test]
+    fn a_queue_of_every_earlier_version_waits_on_and_photos_can_be_named_since() {
+        for earlier in 4..MIGRATIONS.len() {
+            let directory = tempfile::tempdir().expect("temp dir");
+            let path = directory.path().join("library.sqlite3");
+            {
+                let connection = Connection::open(&path).expect("open");
+                for migration in &MIGRATIONS[..earlier] {
+                    connection.execute_batch(migration).expect("earlier version");
+                }
+                connection
+                    .pragma_update(None, "user_version", i64::try_from(earlier).expect("small"))
+                    .expect("version");
+                connection
+                    .execute_batch(
+                        r#"INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, color, is_video,
+                            is_favorite, visibility, is_trashed) VALUES ('a', 'me', 1, 0, 0, 1, 0, 0, 1, 'timeline', 0);
+                        INSERT INTO changes (change, undo)
+                        VALUES ('{"kind":"favorite","ids":["a"],"favorite":true}', '{"removed":[]}');"#,
+                    )
+                    .expect("data");
+            }
+            let store = Store::open(&path).expect("migrate");
+            let (_, change) = store.next_change().expect("next").expect("queued");
+            assert_eq!(
+                change,
+                Change::Favorite { ids: vec!["a".to_owned()], favorite: true },
+                "from version {earlier}"
+            );
+            let key = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline")[0].key;
+            assert_eq!(store.versions(key).expect("versions"), []);
+            let turned = Settings::turned_by(None, 1);
+            let naming = store.enqueue_naming(key, |states| states.keeping("Nana", turned)).expect("keep");
+            assert!(naming.is_some());
+            assert_eq!(store.versions(key).expect("versions").len(), 1, "from version {earlier}");
+            assert_eq!(store.pending_changes().expect("queue"), 2);
+        }
+    }
+
     #[test]
     fn a_list_of_albums_from_before_they_had_a_number_counts_on() {
         let directory = tempfile::tempdir().expect("temp dir");
@@ -2180,7 +2241,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 26] {
+        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 26, 27] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {
