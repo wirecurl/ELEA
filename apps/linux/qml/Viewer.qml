@@ -15,6 +15,11 @@ Item {
     // The stack the tile stands for, to step through its photos, and the index of the one shown; -1 outside a stack.
     property StackAssets stack: StackAssets {}
     property int member: -1
+    // The files are strangers', as those of guests: only the pictures the server made of them show, those are not kept,
+    // and videos do not play.
+    property bool foreign: false
+    // Whether there is a picture of what is shown.
+    property bool pictured: true
     // Empty while another photo takes its place, so what is shown of it is read again even at the same index.
     property string key: ""
     readonly property Assets shown: member >= 0 ? stack : assets
@@ -38,7 +43,7 @@ Item {
     // The aspect of the picture that is seen: after a reload the one before stays until the new one is there.
     property real shape: 1.5
     property bool reshaping: false
-    readonly property bool video: shown.isVideo(shownIndex)
+    readonly property bool video: !foreign && shown.isVideo(shownIndex)
     readonly property bool live: shown.isLivePhoto(shownIndex) && !video
     // The videos whose light version plays although this computer can play the original, and those of them that play from
     // it as the user chose. Both are forgotten when the viewer closes.
@@ -59,7 +64,7 @@ Item {
     property var successors: []
     readonly property PartPlayer player: mediaPlayer
     // The photo as it was before it was edited. Immich does not tell.
-    property bool onElea: Library.backend === Library.Backend.Elea
+    property bool onElea: Library.backend === Library.Backend.Elea && !foreign
     // Whether there is something to tell of the photo before it was edited.
     readonly property bool knowsOriginal: onElea && !video && !albumOnly
     readonly property alias original: before
@@ -93,7 +98,7 @@ Item {
     }
 
     function sourceOf(size: string): string {
-        return key !== "" && shown.count > 0 ? Library.imageSource(Number(key), size) : ""
+        return key !== "" && pictured && shown.count > 0 ? Library.imageSource(Number(key), size) : ""
     }
 
     // Shows a photo in place of its tile: the tile's own, or another of the stack it stands for.
@@ -217,7 +222,7 @@ Item {
         motionPlayer.stop()
         motionWanted = false
         played = ""
-        if (key === "")
+        if (key === "" || foreign)
             return
         extent = Library.videoExtent(Number(key))
         played = key
@@ -235,7 +240,7 @@ Item {
     // The video may have been trimmed, or the server may have made the part it shows.
     function followTrims() {
         const isOutdated = () => Library.videoExtent(Number(key)) !== extent
-        if (key === "" || !isOutdated())
+        if (key === "" || foreign || !isOutdated())
             return
         changeVersion(() => {
             if (isOutdated())
@@ -380,6 +385,7 @@ Item {
             id: ambientSource
             visible: false
             source: root.sourceOf("first")
+            cache: !root.foreign
             retainWhileLoading: true
             sourceSize: Qt.size(24, 24)
             smooth: true
@@ -484,6 +490,7 @@ Item {
                 // How far its shape is from that of the photo. It is another one while it stands in for a new crop.
                 readonly property real off: implicitHeight > 0 ? Math.abs(implicitWidth / implicitHeight / root.shape - 1) : 0
                 source: root.sourceOf("first")
+                cache: !root.foreign
                 // An edited photo changes without a gap; another photo clears this first.
                 retainWhileLoading: true
                 fillMode: full.status === Image.Error && off > 0.02 ? Image.PreserveAspectFit : Image.PreserveAspectCrop
@@ -496,6 +503,7 @@ Item {
                 property bool again: false
                 anchors.fill: parent
                 source: root.visible && !again ? root.sourceOf("full") : ""
+                cache: !root.foreign
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
                 opacity: status === Image.Ready ? 1 : 0
