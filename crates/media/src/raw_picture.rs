@@ -130,12 +130,18 @@ impl Media {
         blocking(move || {
             let colors = SensorColors::new(developed.full, developed.matrix);
             let raster = Raster::read(&raw)?;
-            raster.change(&raw, threads, |_, pixels, _| colors.apply_16(pixels))?;
+            raster.change(&raw, threads, |_, pixels, _| {
+                colors.apply_16(pixels);
+                Ok(())
+            })?;
             let curve = match shown {
                 Some(shown) => CameraCurve::new(&raster.tones(&raw)?, &Raster::read(&shown)?.tones(&shown)?),
                 None => CameraCurve::brighter(raster.gain(&raw)?),
             };
-            raster.change(&raw, threads, |_, pixels, _| curve.apply_16(pixels))
+            raster.change(&raw, threads, |_, pixels, _| {
+                curve.apply_16(pixels);
+                Ok(())
+            })
         })
         .await?;
         self.upright(picture, developed.orientation, work).await.map(Some)

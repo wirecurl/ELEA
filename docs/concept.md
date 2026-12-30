@@ -782,8 +782,11 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     colours of the picture up to where the camera made them paler, for the sake of skin.
   - The temperature is that of any picture up to 25. Beyond, its steps get longer, and 100 is as much as 180 would be, so
     that a photo taken with the white of daylight under a light bulb is right at about 75. The tint is the same.
+  - The data is developed in half its size and laid under the picture by `light.rs` in `crates/media`. Of the light around
+    a place that counts which fits what the picture shows there, or edges would get fringes. An editor gets it as a JPEG
+    as large as the preview, whose numbers are the logarithm of light; a pattern of one step hides that they are few.
   - Cameras that brighten areas on their own, as phones do, cannot be followed: their skies get spots. How far the areas of
-    the fitted picture are from the camera's tells.
+    the fitted picture are from the camera's tells, and beyond a limit the photo is not edited from its data.
 - **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
   sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
   the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.

@@ -15,6 +15,8 @@
 use std::f64::consts::PI;
 use std::num::NonZeroUsize;
 
+use serde::{Deserialize, Serialize};
+
 /// The longer side of the pictures to compare, or less where there is less.
 pub const EDGE: u32 = 1600;
 /// The side of the smallest block.
@@ -40,7 +42,7 @@ pub struct Ranks {
 
 /// Where the points of the shown picture lie on the sensor data. In both the middle is 0 and half the longer side is 1,
 /// and a point `p` is found at `p * (radial[0] + radial[1] * r² + radial[2] * r⁴) + shift`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Warp {
     pub radial: [f64; 3],
     pub shift: [f64; 2],

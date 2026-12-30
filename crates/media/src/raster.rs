@@ -1,7 +1,7 @@
 //! Pictures in vips' own format, uncompressed: a header of 64 bytes, the pixels row by row, and metadata as XML.
 
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -84,6 +84,21 @@ impl Raster {
             return Err(unexpected("a picture that is not as large as it says"));
         }
         Ok(raster)
+    }
+
+    /// A new file for a picture with three channels and no metadata, whose pixels are yet to come.
+    pub fn create(target: &Path, (width, height): (u32, u32), depth: Depth) -> Result<Self, Error> {
+        // As vips has them: how the pixels are stored, and that they are colours.
+        let format = if depth == Depth::Sixteen { 2 } else { 0 };
+        let mut header = MAGIC[usize::from(cfg!(target_endian = "little"))].to_vec();
+        header.extend([width, height, 3, 0, format, 0, 22].iter().flat_map(|number: &u32| number.to_ne_bytes()));
+        header.resize(64, 0);
+        let row = u64::from(width) * if depth == Depth::Sixteen { 6 } else { 3 };
+        let mut file = File::create_new(target)?;
+        file.write_all(&header)?;
+        file.seek(SeekFrom::Start(HEADER + row * u64::from(height)))?;
+        file.write_all(b"<root/>")?;
+        Self::read(target)
     }
 
     pub fn has_transparency(self) -> bool {
@@ -223,7 +238,7 @@ impl Raster {
         self,
         picture: &Path,
         threads: usize,
-        change: impl Fn(Depth, &mut [u8], usize) + Sync,
+        change: impl Fn(Depth, &mut [u8], usize) -> io::Result<()> + Sync,
     ) -> Result<(), Error> {
         let depth = self.colored()?;
         let file = File::options().read(true).write(true).open(picture)?;
@@ -237,7 +252,7 @@ impl Raster {
                 let start = index * chunk;
                 let part = &mut buffer[..usize::try_from(chunk.min(length - start)).map_err(io::Error::other)?];
                 file.read_exact_at(part, HEADER + start)?;
-                change(depth, part, usize::try_from(start / self.pixel_size()).map_err(io::Error::other)?);
+                change(depth, part, usize::try_from(start / self.pixel_size()).map_err(io::Error::other)?)?;
                 file.write_all_at(part, HEADER + start)?;
             }
             Ok(())

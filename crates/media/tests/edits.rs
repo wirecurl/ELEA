@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use elea_color::{Cube, Develop, Grains, Patch, Space};
 use elea_media::{
-    Confine, EditedFiles, EditedPicture, Error, Limits, Media, RawProcess, Renditions, Tool, Tools, Workplaces,
+    Confine, EditedFiles, EditedPicture, Error, Limits, Media, RawProcess, Renditions, Start, Tool, Tools, Workplaces,
 };
 use elea_protocol::{
     Adjustments, CropArea, Grain, Mask, PROCESS, Perspective, PhotoEdit, RedEye, RetouchPiece, RetouchSpot,
@@ -165,16 +165,9 @@ impl Out {
     ) -> Result<EditedPicture, Error> {
         let metadata = media.read(photo).await.expect("metadata");
         let renditions = Renditions { thumbnail: &self.thumbnail, preview: &self.preview };
-        media
-            .render_edit(
-                photo,
-                &metadata,
-                RawProcess::Plain,
-                edit,
-                imported,
-                EditedFiles { full: &self.full, renditions },
-            )
-            .await
+        let start = Start { process: RawProcess::Plain, data: None };
+        let out = EditedFiles { full: &self.full, renditions };
+        media.render_edit(photo, &metadata, start, edit, imported, out).await
     }
 
     fn files(&self) -> usize {

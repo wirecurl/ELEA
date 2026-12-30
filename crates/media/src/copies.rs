@@ -135,8 +135,10 @@ impl Media {
             let picture = steps.picture.clone();
             let threads = self.limits.threads_per_job.get();
             blocking(move || {
-                Raster::read(&picture)?
-                    .change(&picture, threads, |depth, pixels, first| lettering.lay_on(depth, pixels, first))
+                Raster::read(&picture)?.change(&picture, threads, |depth, pixels, first| {
+                    lettering.lay_on(depth, pixels, first);
+                    Ok(())
+                })
             })
             .await?;
         }

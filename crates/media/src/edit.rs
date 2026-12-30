@@ -5,7 +5,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Space};
+use elea_color::{
+    Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Relight, Rendering, Space, beside_light,
+};
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{PhotoEdit, PixelArea, Projection, RedEye, RetouchSpot};
 use elea_retouch::{Eye, Spot};
@@ -14,6 +16,7 @@ use crate::Media;
 use crate::confine::Reach;
 use crate::error::Error;
 use crate::files::{persist, private, regular_file, vips_input};
+use crate::light::{Codes, SensorData};
 use crate::metadata::Metadata;
 use crate::raster::{Depth, Kind, Profile, Raster};
 use crate::raw_picture::RawProcess;
@@ -21,6 +24,15 @@ use crate::render::{PREVIEW, Renditions, VIPS_TIMEOUT, strings};
 
 /// The full-size JPEG is what an edited photo is downloaded as: colour in full resolution and no loss one can see.
 pub(crate) const FULL_QUALITY: u8 = 92;
+
+/// What an edit is drawn on.
+#[derive(Debug, Clone, Copy)]
+pub struct Start<'a> {
+    /// How the picture of a RAW is made.
+    pub process: RawProcess,
+    /// What the picture comes from, when the edit starts from that.
+    pub data: Option<SensorData<'a>>,
+}
 
 /// Where the pictures of an edited photo go, under the rules of [`Renditions`].
 #[derive(Debug, Clone, Copy)]
@@ -52,23 +64,37 @@ impl Media {
         &self,
         source: &Path,
         metadata: &Metadata,
-        raw: RawProcess,
+        start: Start<'_>,
         edit: &PhotoEdit,
         imported: Option<Arc<Cube>>,
         out: EditedFiles<'_>,
     ) -> Result<EditedPicture, Error> {
         let needs = Needs::of(&edit.adjustments, edit.masks());
         let detail = Detail::new(&Amounts::from(&edit.adjustments), 1.0);
-        let develop = (needs.masks || !edit.adjustments.without_detail().is_neutral())
-            .then(|| Develop::new(&edit.adjustments, imported.clone()))
+        // Without the light it would be the same, only later.
+        let data = start.data.filter(|_| Relight::is_asked_for(&edit.adjustments, edit.masks()));
+        let of_picture = if data.is_some() { beside_light(&edit.adjustments) } else { edit.adjustments.clone() };
+        let develop = (needs.masks || data.is_some() || !edit.adjustments.without_detail().is_neutral())
+            .then(|| Develop::new(&of_picture, imported.clone()))
             .transpose()?;
         let work = self.work_dir()?;
-        let mut steps = Steps::of(self, source, metadata, raw, work.path()).await?;
+        let mut steps = Steps::of(self, source, metadata, start.process, work.path()).await?;
         steps.run("autorot", &[]).await?;
         let Raster { width: source_width, height: source_height, .. } = raster_of(&steps.picture).await?;
+        let light = match data {
+            Some(data) => {
+                steps.bring_into_known_space().await?;
+                Some(Light { codes: steps.light(data).await?, rendering: data.origin.rendering() })
+            }
+            None => None,
+        };
         if !edit.retouch().is_empty() {
             steps.bring_into_known_space().await?;
-            steps.heal(edit.retouch()).await?;
+            steps.heal(&steps.picture, edit.retouch()).await?;
+            // Or what a spot covers would come back with the light under it.
+            if let Some(light) = &light {
+                steps.heal(&light.codes, edit.retouch()).await?;
+            }
         }
         if !edit.eyes().is_empty() {
             steps.bring_into_known_space().await?;
@@ -83,10 +109,10 @@ impl Media {
             None => None,
         };
         // Some settings depend on what is where in the whole photo. All others wait until less of it is left.
-        if !needs.nothing()
+        if (light.is_some() || !needs.nothing())
             && let Some((develop, space)) = develop.take()
         {
-            steps.develop(develop, edit, imported.clone(), space).await?;
+            steps.develop(develop, edit, imported.clone(), light, space).await?;
         }
         let (turned_width, turned_height) = edit.turned(source_width, source_height);
         let crop = edit.crop_of(turned_width, turned_height);
@@ -104,7 +130,7 @@ impl Media {
                 steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
             }
             if let Some((develop, space)) = develop {
-                steps.develop(develop, edit, imported, space).await?;
+                steps.develop(develop, edit, imported, None, space).await?;
             }
             if corners.is_some() || grains.is_some() {
                 steps.finish(corners, grains).await?;
@@ -161,6 +187,12 @@ impl Media {
     }
 }
 
+/// The light under a picture.
+struct Light<'a> {
+    codes: PathBuf,
+    rendering: &'a Rendering,
+}
+
 /// How many pixels a straightened crop reaches over the edge of a picture, which vips would leave black.
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "no less than 0 and no more than a side")]
 fn margin(edit: &PhotoEdit, crop: PixelArea, width: u32, height: u32) -> u32 {
@@ -202,8 +234,8 @@ fn cut(edit: &PhotoEdit, crop: PixelArea, width: u32, height: u32, margin: u32) 
 
 /// Runs of vips, each on the picture the one before left.
 pub(crate) struct Steps<'a> {
-    media: &'a Media,
-    dir: &'a Path,
+    pub media: &'a Media,
+    pub dir: &'a Path,
     pub picture: PathBuf,
     count: u8,
 }
@@ -328,9 +360,9 @@ impl<'a> Steps<'a> {
         }
     }
 
-    /// Draws spots into the picture, which is a file of the steps' own and has three channels.
-    async fn heal(&self, spots: &[RetouchSpot]) -> Result<(), Error> {
-        let (picture, dir) = (self.picture.clone(), self.dir.to_owned());
+    /// Draws spots into a picture, which is a file of the steps' own and has three channels.
+    async fn heal(&self, picture: &Path, spots: &[RetouchSpot]) -> Result<(), Error> {
+        let (picture, dir) = (picture.to_owned(), self.dir.to_owned());
         let spots: Vec<_> = spots.iter().map(Spot::from).collect();
         let threads = self.media.limits.threads_awaited.get();
         blocking(move || Raster::read(&picture)?.heal(&picture, &spots, &dir, threads)).await
@@ -353,34 +385,58 @@ impl<'a> Steps<'a> {
     }
 
     /// Changes light and colour of the picture, which is a file of the steps' own, as `edit` says. `develop` was
-    /// made of its settings of the whole photo, and `imported` is the table of their look.
+    /// made of its settings of the whole photo, and `imported` is the table of their look. With `light`, `develop` is
+    /// [`beside_light`].
     async fn develop(
         &self,
         develop: Develop,
         edit: &PhotoEdit,
         imported: Option<Arc<Cube>>,
+        light: Option<Light<'_>>,
         space: Space,
     ) -> Result<(), Error> {
         let (adjustments, masks) = (edit.adjustments.clone(), edit.masks().to_vec());
         let picture = self.picture.clone();
         let threads = self.media.limits.threads_awaited.get();
+        let light = light.map(|Light { codes, rendering }| (codes, rendering.clone()));
         blocking(move || {
             let lut = Lut::new(&develop, space, Lut::SIZE);
             let raster = Raster::read(&picture)?;
             let needs = Needs::of(&adjustments, &masks);
-            if needs.nothing() {
-                return raster.change(&picture, threads, |depth, pixels, _| match depth {
-                    Depth::Eight => lut.apply_8(pixels),
-                    Depth::Sixteen => lut.apply_16(pixels),
+            if needs.nothing() && light.is_none() {
+                return raster.change(&picture, threads, |depth, pixels, _| {
+                    match depth {
+                        Depth::Eight => lut.apply_8(pixels),
+                        Depth::Sixteen => lut.apply_16(pixels),
+                    }
+                    Ok(())
                 });
             }
             let surveyed = raster.survey(&picture, space, needs)?;
             let full = (raster.width, raster.height);
-            let masks = MaskLayer::all(&masks, &adjustments, imported.as_ref(), None, space, Lut::SIZE, full)?;
-            let light = LocalLight::new(&adjustments, space, &lut, &masks, surveyed.maps(), full);
-            raster.change(&picture, threads, |depth, pixels, first| match depth {
-                Depth::Eight => light.apply_8(pixels, first),
-                Depth::Sixteen => light.apply_16(pixels, first),
+            let rendering = light.as_ref().map(|(_, rendering)| rendering);
+            let masks = MaskLayer::all(&masks, &adjustments, imported.as_ref(), rendering, space, Lut::SIZE, full)?;
+            let local = LocalLight::new(&adjustments, space, &lut, &masks, surveyed.maps(), full);
+            let Some((codes, rendering)) = &light else {
+                return raster.change(&picture, threads, |depth, pixels, first| {
+                    match depth {
+                        Depth::Eight => local.apply_8(pixels, first),
+                        Depth::Sixteen => local.apply_16(pixels, first),
+                    }
+                    Ok(())
+                });
+            };
+            let relight = Relight::new(rendering, space, &adjustments).map(|relight| relight.table(Lut::SIZE));
+            let local = local.relit(relight.as_ref());
+            let codes = Codes::of(codes)?;
+            raster.change(&picture, threads, |depth, pixels, first| {
+                let count = pixels.len() / if depth == Depth::Eight { 3 } else { 6 };
+                let codes = codes.read(first, count)?;
+                match depth {
+                    Depth::Eight => local.relight_8(pixels, &codes, first),
+                    Depth::Sixteen => local.relight_16(pixels, &codes, first),
+                }
+                Ok(())
             })
         })
         .await
@@ -405,15 +461,20 @@ impl<'a> Steps<'a> {
                         Depth::Sixteen => grains.apply_16(pixels, first),
                     }
                 }
+                Ok(())
             })
         })
         .await
     }
 
     pub async fn save(&self, operation: &str, args: &[String], output: &Path, quality: u8) -> Result<(), Error> {
-        let mut target = output.as_os_str().to_owned();
         // Without `optimize_coding`, for which libjpeg holds the whole picture in memory.
-        target.push(format!("[Q={quality},keep=icc,background=255]"));
+        self.save_as(operation, args, output, &format!("[Q={quality},keep=icc,background=255]")).await
+    }
+
+    pub async fn save_as(&self, operation: &str, args: &[String], output: &Path, options: &str) -> Result<(), Error> {
+        let mut target = output.as_os_str().to_owned();
+        target.push(options);
         self.apply(operation, &args.iter().map(OsString::from).collect::<Vec<_>>(), target).await
     }
 

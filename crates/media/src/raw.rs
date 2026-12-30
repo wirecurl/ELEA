@@ -40,7 +40,7 @@ pub struct Developed {
     pub matrix: [[f32; 3]; 3],
 }
 
-/// Why the sensor data of a file is not developed. The file keeps the picture it has.
+/// Why the sensor data of a file is of no use. The photo keeps the picture it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, thiserror::Error)]
 #[serde(rename_all = "camelCase")]
 pub enum Refusal {
@@ -50,6 +50,10 @@ pub enum Refusal {
     Damaged,
     #[error("the photo is too large")]
     TooLarge,
+    /// The camera changed parts of it each in its own way, for example, or the picture is not of this data.
+    #[error("the picture does not follow from the sensor data")]
+    #[serde(skip)]
+    Unlike,
 }
 
 /// What `elea-raw` prints.
