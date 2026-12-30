@@ -39,6 +39,27 @@ class VersionLookTest {
     }
 
     @Test
+    fun `what the photo shows is looked at again once that is something else`() {
+        fun showing(shown: ShownState) = states.map { it.copy(isShown = it.place == shown.place) }
+        look.keepUp(showing(original))
+        look.pick(turned)
+        val others = showing(original).filter { it.place != flipped.place }
+        look.keepUp(others)
+        assertEquals("only another version went", turned.place, look.pickedOf(others).place)
+
+        look.keepUp(showing(turned))
+        assertEquals("chosen", turned.place, look.pickedOf(showing(turned)).place)
+        look.keepUp(showing(original))
+        assertEquals("undone", original.place, look.pickedOf(showing(original)).place)
+
+        look.pick(turned)
+        look.keepUp(showing(flipped))
+        assertEquals("edited", flipped.place, look.pickedOf(showing(flipped)).place)
+        look.keepUp(showing(original))
+        assertEquals("and that undone", original.place, look.pickedOf(showing(original)).place)
+    }
+
+    @Test
     fun `a version is followed to its new name`() {
         look.pick(turned)
         look.follow("b", "c")

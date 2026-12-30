@@ -50,6 +50,7 @@ internal enum class VersionNote(
 @Stable
 internal class VersionLook {
     private var place: Place? by mutableStateOf(null)
+    private var shown: PhotoState? = null
 
     /** What is drawn in place of the photo, and of which state that is. What shows stays until the next one is there. */
     private var drawn: Pair<PhotoState, ImageBitmap>? by mutableStateOf(null)
@@ -63,6 +64,14 @@ internal class VersionLook {
 
     fun pick(state: ShownState) {
         place = state.place
+    }
+
+    /** Goes back to what the photo shows once that is another of the [states]: after an edit its outcome is looked at. */
+    fun keepUp(states: List<ShownState>) {
+        val now = states.first { it.isShown }.state
+        val before = shown
+        shown = now
+        if (before != null && before != now && !isAlike(before.text, now.text)) place = null
     }
 
     /** The one looked at among these [states]: what the photo shows, unless another was picked that is still there. */
@@ -134,6 +143,7 @@ internal fun DrawsVersions(
 ) {
     val context = LocalContext.current.applicationContext
     val phone = remember(context, library) { PhoneImages(context, library.phone) }
+    LaunchedEffect(look, states) { look.keepUp(states) }
     val picked = look.pickedOf(states)
     LaunchedEffect(look, isOpen, picked.state, picked.isShown) {
         if (!isOpen) return@LaunchedEffect look.end()
