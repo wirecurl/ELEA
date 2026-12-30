@@ -216,7 +216,8 @@ impl Settings {
     /// Whether this version knows all it does, and so can draw it.
     #[must_use]
     pub fn is_all_known(&self) -> bool {
-        self.strict().is_some()
+        // What starts from sensor data only the server draws so far.
+        self.strict().is_some_and(|(edit, _)| edit.raw.is_none())
     }
 
     /// Whether a photo is in the same state with both, as the server tells them apart. With what this version does not
@@ -553,5 +554,8 @@ pub(crate) mod tests {
         for later in [json!([green]), json!([eye(4.0)])] {
             assert!(settings(&json!({ "eyes": later })).is_of_a_later_version(), "{later}");
         }
+
+        let from_data = settings(&json!({ "raw": 1 }));
+        assert!(from_data.is_of_a_later_version() && !from_data.is_all_known(), "only the server draws it");
     }
 }

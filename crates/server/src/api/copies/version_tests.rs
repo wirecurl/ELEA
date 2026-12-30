@@ -19,6 +19,7 @@ use crate::api::commands::mask_tests::masks;
 use crate::api::commands::retouch_tests::spots;
 use crate::api::downloads::tests::unzip;
 use crate::api::presets::tests::{SWAP, import};
+use crate::api::sensor_light::tests::{SUN, scene};
 use crate::derived::Derived;
 use crate::jobs::{Derive, DrawCopy, Job, JobError, run_now};
 use crate::testing::{Session, TestApp, until};
@@ -102,6 +103,27 @@ async fn a_photo_is_copied_in_each_version_and_stays_as_it_is() {
         delete(&app, &anna, &id).await;
     }
     assert_eq!(all_of(&app, &anna, asset).await, before);
+}
+
+#[tokio::test]
+async fn a_version_that_starts_from_sensor_data_is_copied_with_its_light() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = scene(&app, &anna, false).await;
+    run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
+    let mut darker = turned(0);
+    darker["adjustments"] = json!({ "exposure": -2.0, "process": 2 });
+    darker["raw"] = json!(1);
+    save(&app, &anna, asset, &darker, "Evening").await;
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+
+    let id = ordered(&app, &anna, &of(asset, &[darker])).await;
+    step(&app, &id).await;
+    let copy = get(&app, &anna, &format!("/api/copies/{id}/files/{asset}?version=0")).await;
+    assert_eq!(copy.status, StatusCode::OK, "{:?}", copy.body);
+    let copy = image::load_from_memory(&copy.body).expect("a picture").into_rgb8();
+    let [red, green, blue] = copy.get_pixel(SUN[0], SUN[1]).0;
+    assert!(red > green + 15 && green > blue + 15, "the sun is grey: {red} {green} {blue}");
 }
 
 #[tokio::test]

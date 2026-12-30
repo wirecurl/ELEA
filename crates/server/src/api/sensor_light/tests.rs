@@ -18,6 +18,8 @@ use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// What makes a RAW and a JPEG one photo, beside their names.
 const SHOT: [&str; 4] = ["-Make=Canon", "-Model=R5", "-DateTimeOriginal=2024:05:01 12:00:00", "-SubSecTimeOriginal=42"];
+/// Where the sun of the scene is in its picture of 1160 x 1560 pixels. It is burnt out there.
+pub(in crate::api) const SUN: [u32; 2] = [800, 400];
 const JOBS: &str = "SELECT count(*) FROM jobs WHERE kind = 'draw_light'";
 const ORIGINS: &str = "SELECT count(*) FROM light_origins";
 

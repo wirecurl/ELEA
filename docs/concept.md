@@ -772,8 +772,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   its masks add up, until the last of them is back at 0. So nobody who crops an older edit, or moves another slider of it,
   finds its light changed. A preset keeps the way it was made with, unless the photo has an exposure that adds to its own
   or lies on a mask. The built-in looks multiply. `process-cases.json` in `crates/protocol` holds examples.
-- **From the sensor data of a camera file**, which no client offers yet, white balance and a darker exposure change the
-  light itself, so that what burnt out in the camera's picture gets its colour back.
+- **From the sensor data of a camera file**, white balance and a darker exposure change the light itself, so that what
+  burnt out in the camera's picture gets its colour back. An edit says so with `"raw": 1`, from `editing` 13 of the server
+  on; no client offers it yet, and those show such a photo as the server draws it.
   - The camera's picture stays the picture, with its sharpness, its size and what lies on it. The light only tells by how
     much each place of it changes: `raw.rs` in `crates/color` fits a matrix, one curve and a small table to what the
     camera made of the light, once for a photo, and compares what these make of it before and after. So nothing changes
@@ -791,6 +792,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     that was developed, so that an edit looks the same whenever it is drawn, and goes back with a snapshot. That the data is of no use is kept as well.
   - The first editor that asks with `GET /api/assets/{id}/sensor-light` has the light made, for those who may edit the
     photo, and works as without it until then. The light lies in `unedited/` like the preview for editors, for a week.
+  - An edit that asks for no other light is drawn without a look at the data. One that a client made offline, when it could
+    not know, fails if the data turns out to be of no use, and the photo stays as it was.
+  - The correction and the presets are found on the camera's picture, with the temperatures of this scale.
 - **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
   sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
   the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.

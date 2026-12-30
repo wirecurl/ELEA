@@ -11,6 +11,7 @@ use crate::masks::{self, Mask};
 use crate::perspective::{self, Perspective, Projection};
 use crate::process::settle;
 use crate::retouch::{self, RetouchSpot};
+use crate::sensor::RAW_PROCESS;
 
 /// The furthest a photo is straightened either way, in degrees.
 pub const MAX_STRAIGHTEN: f64 = 45.0;
@@ -83,6 +84,13 @@ pub struct PhotoEdit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_items = 100)]
     pub eyes: Option<Vec<RedEye>>,
+    /// 1 when light and colour start from the sensor data of the RAW behind the photo: `GET /api/assets/{id}/sensor-light`
+    /// tells whether they can. White balance and a darker exposure then change each place of the picture as the light
+    /// there does, and the temperature reaches further; everything else acts as without. Leaving it out and taking it
+    /// away, with 0, differ as they do for masks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, maximum = 1)]
+    pub raw: Option<u8>,
 }
 
 /// A part of a picture in fractions of its width and height, 0 to 1.
@@ -340,6 +348,13 @@ pub(crate) struct StrictEdit {
     retouch: Option<Vec<RetouchSpot>>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "eyes::strict")]
     eyes: Option<Vec<RedEye>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "process")]
+    raw: Option<u8>,
+}
+
+/// A number, which may be left out but not be null.
+fn process<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u8>, D::Error> {
+    u8::deserialize(deserializer).map(Some)
 }
 
 /// Steps that refuse fields they do not know, too.
@@ -431,6 +446,7 @@ impl PhotoEdit {
             masks: None,
             retouch: None,
             eyes: None,
+            raw: None,
         }
     }
 
@@ -465,8 +481,8 @@ impl PhotoEdit {
         self.perspective.filter(|perspective| !perspective.is_neutral())
     }
 
-    /// The edit as it is kept: a perspective that changes nothing and empty lists are none, and no exposure needs no word
-    /// on how it changes light.
+    /// The edit as it is kept: a perspective that changes nothing, empty lists and a 0 for the sensor data are none, and
+    /// no exposure needs no word on how it changes light.
     #[must_use]
     pub fn tidied(mut self) -> Self {
         settle(&mut self.adjustments, None, self.masks.as_deref().unwrap_or_default(), None);
@@ -475,6 +491,7 @@ impl PhotoEdit {
             masks: self.masks.filter(|masks| !masks.is_empty()),
             retouch: self.retouch.filter(|spots| !spots.is_empty()),
             eyes: self.eyes.filter(|eyes| !eyes.is_empty()),
+            raw: self.raw.filter(|process| *process != 0),
             ..self
         }
     }
@@ -520,6 +537,7 @@ impl PhotoEdit {
             || !RetouchSpot::are_valid(self.retouch(), width, height)
             || !RedEye::are_valid(self.eyes(), width, height)
             || !self.perspective.is_none_or(Perspective::is_valid)
+            || self.raw.is_some_and(|process| process > RAW_PROCESS)
             || self.quarter_turns > 3
             || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
             || !within(left, crop_width)
@@ -1174,6 +1192,23 @@ mod tests {
     }
 
     #[test]
+    fn no_start_from_sensor_data_is_told_apart_from_no_word_of_it_until_it_is_kept() {
+        let mut plain = serde_json::to_value(PhotoEdit::none()).expect("JSON");
+        assert_eq!(plain.get("raw"), None);
+        for (process, valid, kept) in [(0, true, None), (1, true, Some(1)), (2, false, Some(2))] {
+            plain["raw"] = json!(process);
+            let edit = StrictEdit::deserialize(plain.clone()).expect("an edit");
+            assert_eq!((edit.raw, edit.is_valid(4000, 3000)), (Some(process), valid));
+            assert_eq!(edit.clone().turned_by(1).raw, edit.raw);
+            assert_eq!(edit.tidied().raw, kept);
+        }
+        for wrong in [json!(null), json!("1"), json!(1.5), json!(-1), json!(256)] {
+            plain["raw"] = wrong;
+            assert!(StrictEdit::deserialize(plain.clone()).is_err(), "{plain}");
+        }
+    }
+
+    #[test]
     fn two_states_are_the_same_however_they_are_written() {
         let edit = |fields: Value| {
             let mut edit = serde_json::to_value(PhotoEdit::none().turned_by(1)).expect("JSON");
@@ -1186,7 +1221,7 @@ mod tests {
         let bare = edit(json!({}));
 
         let spelled = json!({
-            "perspective": {}, "masks": [], "retouch": [], "eyes": [],
+            "perspective": {}, "masks": [], "retouch": [], "eyes": [], "raw": 0,
             "adjustments": { "contrast": 0.0, "sharpness": { "radius": 1.0 }, "ranges": { "red": {} },
                 "curves": { "master": [{ "x": 0, "y": 0 }, { "x": 255, "y": 255 }] } },
         });
@@ -1200,6 +1235,7 @@ mod tests {
             json!({ "adjustments": { "curves": { "blue": [{ "x": 0, "y": 0 }, { "x": 200, "y": 200 }] } } }),
             json!({ "masks": [circle] }),
             json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2.0 }] }),
+            json!({ "raw": 1 }),
             json!({ "perspective": { "vertical": 1.0 } }),
         ] {
             assert!(!same(&bare, &edit(other.clone())), "{other}");

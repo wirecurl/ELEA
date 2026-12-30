@@ -6802,6 +6802,14 @@ export interface components {
              */
             quarterTurns: number;
             /**
+             * Format: int32
+             * @description 1 when light and colour start from the sensor data of the RAW behind the photo: `GET /api/assets/{id}/sensor-light`
+             *     tells whether they can. White balance and a darker exposure then change each place of the picture as the light
+             *     there does, and the temperature reaches further; everything else acts as without. Leaving it out and taking it
+             *     away, with 0, differ as they do for masks.
+             */
+            raw?: number;
+            /**
              * @description Spots that show another part of the photo, at most a hundred, the later ones over the earlier. Leaving them out and
              *     taking them away differ as they do for masks.
              */
@@ -7392,7 +7400,8 @@ export interface components {
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
              *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
-             *     inverted, from 11 on red eyes, from 12 on the `process` of an exposure.
+             *     inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
+             *     data of a RAW.
              */
             editing?: number;
             /**
@@ -12338,7 +12347,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_trashed` or `not_a_photo` */
+            /** @description `asset_trashed`, `not_a_photo`, or `raw_unavailable` when the edit is to start from sensor data that is of no use */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13986,7 +13995,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already; `version_exists` when another version of the photo has the name and `too_many_versions` when it has 20. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `raw_unavailable` when an edit is to start from sensor data that the photo does not have or that is of no use, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `not_a_video` the photos a trim names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already; `version_exists` when another version of the photo has the name and `too_many_versions` when it has 20. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

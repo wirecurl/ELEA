@@ -1,11 +1,12 @@
 //! How the pictures of photos come from the sensor data of their RAWs.
 
 use elea_media::{Origin, RawProcess, Refusal};
+use elea_protocol::{PhotoEdit, RAW_PROCESS};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
-use super::assets::sha256;
+use super::assets::{display_source, sha256};
 use super::unknown;
 use crate::storage::Sha256;
 
@@ -30,6 +31,18 @@ pub fn raw(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Sha256>> {
         |row| sha256(row, 0),
     )
     .optional()
+}
+
+/// The RAW whose sensor data `edit` starts from, if it does.
+pub fn behind(conn: &Connection, asset: Uuid, edit: &PhotoEdit) -> rusqlite::Result<Option<Sha256>> {
+    if edit.raw.is_some() { raw(conn, asset) } else { Ok(None) }
+}
+
+/// Whether an edit of the photo can start from sensor data, as far as is known.
+pub fn may_be_had(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    let (Some(raw), Some(picture)) = (raw(conn, asset)?, display_source(conn, asset)?) else { return Ok(false) };
+    let pair = Pair { raw, picture: picture.sha256, process: picture.raw };
+    Ok(!matches!(origin(conn, pair, RAW_PROCESS)?, Some(Err(_))))
 }
 
 /// What is known of how the picture comes from the data of the RAW, for edits whose `raw` is `start`.

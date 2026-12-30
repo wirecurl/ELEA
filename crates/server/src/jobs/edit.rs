@@ -4,12 +4,12 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use elea_color::Cube;
-use elea_media::{EditedFiles, EditedPicture, Metadata, Renditions, Start};
+use elea_color::{Cube, Relight};
+use elea_media::{EditedFiles, EditedPicture, Metadata, Renditions, SensorData, Start};
 use elea_protocol::PhotoEdit;
 use uuid::Uuid;
 
-use super::{JobError, trash};
+use super::{JobError, light, trash};
 use crate::db;
 use crate::db::assets::DisplaySource;
 use crate::db::edits::{Order, Rendering};
@@ -49,7 +49,7 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
 }
 
 async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<Rendering, JobError> {
-    let Order { settings, source, .. } = order;
+    let Order { settings, source, raw, .. } = order;
     let derived = state.derived();
     tokio::fs::create_dir_all(derived.asset_dir(asset)).await?;
     let full = derived.edited_path(asset, id, None);
@@ -58,7 +58,7 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         derived.edited_path(asset, id, Some(Rendition::Preview)),
     );
     let files = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
-    let drawn = render(state, source, settings, files).await?;
+    let drawn = render(state, source, *raw, settings, files).await?;
     let size = tokio::fs::metadata(&full).await?.len();
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
     Ok(Rendering {
@@ -76,19 +76,28 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
     })
 }
 
-/// Draws the photo in the file `source` with `settings`.
+/// Draws the photo in the file `source` with `settings`, which start from the data in `raw` if they say so.
 pub(super) async fn render(
     state: &AppState,
     source: &DisplaySource,
+    raw: Option<Sha256>,
     settings: &PhotoEdit,
     files: EditedFiles<'_>,
 ) -> Result<EditedPicture, JobError> {
-    let raw = serde_json::from_str(&source.metadata)?;
-    let parsed = elea_media::parse(&raw)?;
+    let metadata = serde_json::from_str(&source.metadata)?;
+    let metadata = Metadata { parsed: elea_media::parse(&metadata)?, raw: metadata };
     let original = intact(state, source.sha256).await?;
     let imported = look(state, settings).await?;
-    let start = Start { process: source.raw, data: None };
-    Ok(state.media().render_edit(&original, &Metadata { raw, parsed }, start, settings, imported, files).await?)
+    let light = if settings.raw.is_some() && Relight::is_asked_for(&settings.adjustments, settings.masks()) {
+        let raw = raw.ok_or("the photo has no RAW to start from")?;
+        let origin = light::origin(state, source, raw).await?.map_err(elea_media::Error::from)?;
+        Some((intact(state, raw).await?, origin))
+    } else {
+        None
+    };
+    let data = light.as_ref().map(|(raw, origin)| SensorData { raw, origin });
+    let start = Start { process: source.raw, data };
+    Ok(state.media().render_edit(&original, &metadata, start, settings, imported, files).await?)
 }
 
 /// The path of an original that is what arrived. Decoders read something into nearly any bytes, which would take the

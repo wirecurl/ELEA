@@ -24,6 +24,7 @@ use crate::export::names::Name;
 use crate::originals::reach::{Away, Reach, Visit};
 use crate::space;
 use crate::state::AppState;
+use crate::storage::Sha256;
 
 /// The longer side of a preview.
 const PREVIEW_SIDE: u32 = 2048;
@@ -103,15 +104,15 @@ async fn make(state: &AppState, next: &Next) -> Result<Outcome, JobError> {
 async fn version(state: &AppState, next: &Next, edit: PhotoEdit) -> Result<Outcome, JobError> {
     let (user, asset, wanted) = (next.order.user, next.item.asset, edit.clone());
     let photo = state.store().read(move |conn| subject::in_state(conn, user, asset, &wanted)).await?;
-    let Some(PhotoState { shown, known, source, picture }) = photo else { return Ok(Outcome::Failed) };
+    let Some(PhotoState { shown, known, source, raw, picture }) = photo else { return Ok(Outcome::Failed) };
     let work = Work { state, next, known };
     let made = match picture {
         StatePicture::File { has_preview } => work.photo(&source, has_preview).await?,
         StatePicture::Edited(rendering) => match work.rendering(rendering).await? {
             Some(made) => made,
-            None => work.undrawn(&source, &edit).await?,
+            None => work.undrawn(&source, raw, &edit).await?,
         },
-        StatePicture::Undrawn => work.undrawn(&source, &edit).await?,
+        StatePicture::Undrawn => work.undrawn(&source, raw, &edit).await?,
     };
     handed(next, &shown, made).await
 }
@@ -187,12 +188,12 @@ impl Work<'_> {
     }
 
     /// Draws the photo for this copy alone. What the photo shows, and what is drawn of that, stay as they are.
-    async fn undrawn(&self, source: &DisplaySource, edit: &PhotoEdit) -> Result<Copied, JobError> {
+    async fn undrawn(&self, source: &DisplaySource, raw: Option<Sha256>, edit: &PhotoEdit) -> Result<Copied, JobError> {
         let drawn = tempfile::tempdir_in(self.next.files.path())?;
         let [full, preview, thumbnail] =
             ["full.jpg", "preview.jpg", "thumbnail.jpg"].map(|name| drawn.path().join(name));
         let renditions = Renditions { thumbnail: &thumbnail, preview: &preview };
-        edit::render(self.state, source, edit, EditedFiles { full: &full, renditions }).await?;
+        edit::render(self.state, source, raw, edit, EditedFiles { full: &full, renditions }).await?;
         let (rendition, edge) = self.taken_from();
         self.draw(PhotoSource::Made(if rendition.is_some() { &preview } else { &full }), edge).await
     }

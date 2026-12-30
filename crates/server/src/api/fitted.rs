@@ -33,7 +33,7 @@ const MAX_PRESETS: usize = 50;
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found`, `preset_not_found` when one is not the user's; `not_ready` while the photo has no thumbnail, ask again later; `rendition_unavailable` when there will be none", body = ErrorBody),
-        (status = CONFLICT, description = "`asset_trashed` or `not_a_photo`", body = ErrorBody),
+        (status = CONFLICT, description = "`asset_trashed`, `not_a_photo`, or `raw_unavailable` when the edit is to start from sensor data that is of no use", body = ErrorBody),
     )
 )]
 pub(super) async fn fit(

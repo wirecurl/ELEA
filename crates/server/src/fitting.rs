@@ -41,6 +41,8 @@ pub async fn turn() -> Result<SemaphorePermit<'static>, Error> {
 pub struct Subject {
     thumbnail: PathBuf,
     part: CropArea,
+    /// Whether its edit starts from sensor data.
+    from_light: bool,
 }
 
 impl Subject {
@@ -50,7 +52,8 @@ impl Subject {
             Some((width, height)) => edit.seen(width, height),
             None => CropArea::WHOLE,
         };
-        Ok(Self { thumbnail: derived.path(asset, Rendition::Thumbnail), part })
+        let from_light = edit.raw.is_some_and(|process| process != 0);
+        Ok(Self { thumbnail: derived.path(asset, Rendition::Thumbnail), part, from_light })
     }
 
     /// Its colours, or `None` while there is no thumbnail. Blocks.
@@ -59,7 +62,8 @@ impl Subject {
         let PixelArea { left, top, width, height } = self.part.pixels_of(photo.width(), photo.height());
         let shown = photo.crop_imm(left, top, width, height).into_rgb8();
         let width = usize::try_from(width).map_err(Error::internal)?;
-        Ok(Some(Picture::new(shown.as_raw(), width)))
+        let picture = Picture::new(shown.as_raw(), width);
+        Ok(Some(if self.from_light { picture.with_light() } else { picture }))
     }
 }
 

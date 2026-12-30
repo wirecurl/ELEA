@@ -1,4 +1,4 @@
-//! The light behind photos with a RAW, for editors.
+//! The light behind photos with a RAW, for editors and for edits that start from the sensor data.
 
 use std::path::Path;
 
@@ -7,9 +7,11 @@ use elea_protocol::RAW_PROCESS;
 
 use super::{DrawLight, JobError, edit, trash};
 use crate::db;
+use crate::db::assets::DisplaySource;
 use crate::db::lights::{Known, Pair};
 use crate::error::Error;
 use crate::state::AppState;
+use crate::storage::Sha256;
 
 /// Makes the light under the preview of what `asset` shows, and with it finds how that comes from the light. That it
 /// cannot be done is an answer, too.
@@ -43,6 +45,17 @@ pub(super) async fn run(state: &AppState, DrawLight { asset, resource }: DrawLig
         state.jobs_queued();
     }
     Ok(())
+}
+
+/// How the picture in the file `source` comes from the data in `raw`. What was found before stands.
+pub(super) async fn origin(state: &AppState, source: &DisplaySource, raw: Sha256) -> Result<Known, JobError> {
+    let pair = Pair { raw, picture: source.sha256, process: source.raw };
+    let known = move |conn: &rusqlite::Connection| Ok::<_, Error>(db::lights::origin(conn, pair, RAW_PROCESS)?);
+    if let Some(known) = state.store().read(known).await? {
+        return Ok(known);
+    }
+    let unused = tempfile::tempdir_in(state.derived().tmp_dir())?;
+    make(state, pair, &source.metadata, None, &unused.path().join("light.jpg")).await
 }
 
 async fn make(

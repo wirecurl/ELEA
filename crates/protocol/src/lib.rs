@@ -84,7 +84,8 @@ pub struct ServerInfo {
     /// texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
     /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
     /// from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
-    /// inverted, from 11 on red eyes, from 12 on the `process` of an exposure.
+    /// inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
+    /// data of a RAW.
     #[serde(default)]
     pub editing: u32,
     /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -113,7 +114,7 @@ pub const LINKING: u32 = 1;
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 12;
+pub const EDITING: u32 = 13;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;

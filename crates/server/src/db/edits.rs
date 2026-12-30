@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use super::assets::{DisplaySource, SHOWN_FIRST, display_source, optional_uuid, sha256};
-use super::{next_seq, time, unsigned, uuid};
+use super::{lights, next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::export::names;
 use crate::storage::Sha256;
@@ -92,7 +92,7 @@ pub struct Saved {
 }
 
 /// Sets the edit of a photo, which went through `steps`, and keeps it under a name if there are any. Refuses with
-/// `picture_changed` to take away a perspective, masks or spots that the edit does not mention: it comes from an app
+/// `picture_changed` to take away a perspective, masks or the like that the edit does not mention: it comes from an app
 /// from before there were any, or one that made it before it heard of these. Taking away the whole edit is no
 /// accident.
 pub fn set(
@@ -135,6 +135,10 @@ pub fn set(
                 before.eyes.is_some() && edit.settings.eyes.is_none(),
                 "the photo has eyes that are red no more, which the edit does not mention",
             ),
+            (
+                before.raw.is_some() && edit.settings.raw.is_none(),
+                "the edit of the photo starts from sensor data, which this one does not mention",
+            ),
         ] {
             if is_lost {
                 return Err(Error::conflict("picture_changed", message));
@@ -165,7 +169,8 @@ pub fn set(
     Ok(Saved { changed, refused })
 }
 
-/// Refuses with `invalid_edit` when an edit does not fit the photo, and as [`check_look`] does.
+/// Refuses with `invalid_edit` when an edit does not fit the photo, with `raw_unavailable` when it starts from sensor
+/// data that is not there or known to be of no use, and as [`check_look`] does.
 pub fn check_edits<'a>(
     conn: &Connection,
     user: Uuid,
@@ -173,11 +178,16 @@ pub fn check_edits<'a>(
     edits: impl IntoIterator<Item = &'a PhotoEdit>,
 ) -> Result<(), Error> {
     let size = size(conn, asset)?;
+    let mut starts_from_data = false;
     for edit in edits {
         if !size.is_some_and(|(width, height)| edit.is_valid(width, height)) {
             return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
         }
         check_look(conn, user, &edit.adjustments)?;
+        starts_from_data |= edit.raw.is_some_and(|process| process != 0);
+    }
+    if starts_from_data && !lights::may_be_had(conn, asset)? {
+        return Err(Error::conflict("raw_unavailable", "no edit of the photo can start from sensor data"));
     }
     Ok(())
 }
@@ -371,13 +381,16 @@ pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) ->
     };
     let Some(own) = ratio(kept)? else { return Ok(TakenOver::default()) };
     for &other in others {
-        if let Some(edit) = current(conn, other)?
+        if let Some(mut edit) = current(conn, other)?
             && ratio(other)?.is_some_and(|other| (other / own - 1.0).abs() <= SAME_SHAPE)
         {
             let mut redeveloped = false;
             if history::is_empty(conn, kept)? {
                 history::copy(conn, other, kept)?;
                 redeveloped = super::raws::take_over(conn, kept, other)?;
+            }
+            if !lights::may_be_had(conn, kept)? {
+                edit.settings.raw = None;
             }
             let edited = change(conn, by, kept, EditAction::TakenOver.into(), Some(edit), next_seq(conn)?)?;
             return Ok(TakenOver { edited, redeveloped });
@@ -539,6 +552,8 @@ pub fn rendering(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Rend
 pub struct Order {
     pub settings: PhotoEdit,
     pub source: DisplaySource,
+    /// The RAW whose sensor data it starts from, if it does.
+    pub raw: Option<Sha256>,
     pub last: Option<Rendering>,
 }
 
@@ -560,7 +575,8 @@ pub fn order(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Order>> 
     let (Some(settings), Some(source)) = (settings(conn, asset)?, display_source(conn, asset)?) else {
         return Ok(None);
     };
-    Ok(Some(Order { settings, source, last: rendering(conn, asset)? }))
+    let raw = lights::behind(conn, asset, &settings)?;
+    Ok(Some(Order { settings, source, raw, last: rendering(conn, asset)? }))
 }
 
 /// Shows `rendering`, drawn for `drawn_for`, unless there is something else to draw or to show by now; returns whether it

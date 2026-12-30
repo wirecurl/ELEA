@@ -9,6 +9,7 @@ use crate::db;
 use crate::db::assets::{DisplaySource, ShownOriginal, VideoSource};
 use crate::db::copies::Known;
 use crate::jobs::{CutVideo, Derive, DrawEdit, Job};
+use crate::storage::Sha256;
 
 #[derive(Debug)]
 pub struct Subject {
@@ -77,6 +78,8 @@ pub struct PhotoState {
     pub shown: ShownOriginal,
     pub known: Known,
     pub source: DisplaySource,
+    /// The RAW whose sensor data that state starts from, if it does.
+    pub raw: Option<Sha256>,
     pub picture: StatePicture,
 }
 
@@ -116,7 +119,8 @@ pub fn in_state(
             .filter(|drawn| drawn.settings == *edit && drawn.source == source.sha256)
             .map_or(StatePicture::Undrawn, |drawn| StatePicture::Edited(drawn.id))
     };
-    Ok(Some(PhotoState { shown, known, source, picture }))
+    let raw = db::lights::behind(conn, asset, edit)?;
+    Ok(Some(PhotoState { shown, known, source, raw, picture }))
 }
 
 /// Whether the preview is of the file the photo shows.
