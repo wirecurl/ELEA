@@ -146,6 +146,57 @@ private slots:
         QCOMPARE(timeline->tileRect(0).y() - note->y(), gap);
     }
 
+    void theHeadingsStayWhileItScrolls()
+    {
+        openShell();
+        auto *assets = page()->findChild<Assets *>();
+        auto *timeline = page()->findChild<TimelineItem *>();
+        // Fewer in the first month than fill the page, so two headings are in view.
+        const auto months = [](qint64 latest) {
+            rust::Vec<elea::bridge::AssetRow> rows;
+            for (int i = 0; i < 200; ++i) {
+                const qint64 taken = latest - (i < 5 ? i : i + 86'400 * 31);
+                rows.push_back({100 + i, taken, taken, 1.5F, 0x808080, 0, 0, 0, 0});
+            }
+            return rows;
+        };
+        const auto headings = [this] {
+            QList<QQuickItem *> all = visibleItems(page());
+            all.removeIf([](const QQuickItem *item) { return item->objectName() != u"monthHeading"_s; });
+            return all;
+        };
+        const auto named = [&headings] {
+            QStringList names;
+            for (const QQuickItem *heading : headings()) {
+                const auto labels = heading->childItems().constFirst()->childItems();
+                names.append(labels.constFirst()->property("text").toString());
+            }
+            return names;
+        };
+        assets->setRows(months(1'716'200'000));
+        QTRY_COMPARE(named(), QStringList({u"May 2024"_s, u"April 2024"_s}));
+        QVERIFY(shows(assets->dayText(0)) && shows(assets->dayText(5)));
+        const QList<QQuickItem *> before = headings();
+        const qreal gap = before[1]->y() - timeline->tileRect(5).y();
+
+        timeline->scrollToFraction(0.01);
+        QVERIFY(timeline->tileRect(0).y() < timeline->topInset() + timeline->headerHeight());
+        QCOMPARE(headings(), before);
+        QCOMPARE(before[1]->y() - timeline->tileRect(5).y(), gap);
+
+        // The one that is left names the month that is.
+        timeline->scrollToIndex(5, timeline->headerHeight());
+        QTRY_COMPARE(named(), QStringList{u"April 2024"_s});
+
+        // As many others in the same places.
+        timeline->scrollToFraction(0);
+        QTRY_VERIFY(shows(assets->dayText(0)));
+        const QString day = assets->dayText(0);
+        assets->setRows(months(1'721'500'000));
+        QTRY_COMPARE(named(), QStringList({u"July 2024"_s, u"June 2024"_s}));
+        QTRY_VERIFY(shows(assets->dayText(0)) && !shows(day));
+    }
+
     void theDialogSaysWhatIsChosen()
     {
         load("import Elea\nContentsDialog {}");

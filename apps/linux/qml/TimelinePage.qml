@@ -871,19 +871,23 @@ LibraryPage {
 
     // Month headings in the flow of the timeline.
     Repeater {
-        model: timelineView.headers
+        id: months
+        readonly property var entries: timelineView.headers
+        // By number, as every frame of a scroll brings new entries and would make all of these anew.
+        model: months.entries.length
 
         MonthHeading {
             id: heading
             objectName: "monthHeading"
-            required property var modelData
+            required property int index
+            readonly property var entry: months.entries[heading.index]
             x: Theme.margin
-            y: heading.modelData.y
+            y: heading.entry?.y ?? 0
             width: root.width - 2 * Theme.margin
             height: timelineView.headerHeight
             visible: !viewer.active
             assets: libraryAssets
-            assetIndex: heading.modelData.index
+            assetIndex: heading.entry?.index ?? -1
         }
     }
 
@@ -1064,6 +1068,8 @@ LibraryPage {
             id: day
             required property int index
             readonly property var entry: days.entries[day.index]
+            // Of its own, as the entry is another one in every frame and would have the words worked out again.
+            readonly property int first: day.entry?.index ?? -1
 
             visible: day.entry !== undefined && !viewer.active
             x: day.entry ? day.entry.x + 12 : 0
@@ -1073,7 +1079,8 @@ LibraryPage {
 
             AppLabel {
                 width: parent.width
-                text: day.entry ? libraryAssets.dayText(day.entry.index) : ""
+                // Reading the count ties this to a reload, after which it may be another day.
+                text: libraryAssets.count > 0 ? libraryAssets.dayText(day.first) : ""
                 elide: Text.ElideRight
                 color: Theme.text
                 style: Text.Raised
@@ -1083,7 +1090,7 @@ LibraryPage {
             }
             AppLabel {
                 width: parent.width
-                text: day.entry ? [libraryAssets.weekdayText(day.entry.index), libraryAssets.placesText(day.entry.index, Assets.Day)].filter(part => part !== "").join("  ·  ") : ""
+                text: libraryAssets.count > 0 ? [libraryAssets.weekdayText(day.first), libraryAssets.placesText(day.first, Assets.Day)].filter(part => part !== "").join("  ·  ") : ""
                 elide: Text.ElideRight
                 color: Qt.rgba(1, 1, 1, 0.85)
                 font.pixelSize: 13
