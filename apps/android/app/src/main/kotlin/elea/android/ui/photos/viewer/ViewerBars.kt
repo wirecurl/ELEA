@@ -53,6 +53,7 @@ import elea.android.ui.components.IconAction
 import elea.android.ui.components.IconSwitch
 import elea.android.ui.components.Named
 import elea.android.ui.components.SystemBars
+import elea.android.ui.components.announced
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.people.OnPhoto
 import elea.android.ui.people.PeopleEdits
@@ -65,18 +66,21 @@ import elea.android.ui.photos.Pill
 import elea.android.ui.photos.TrashDialog
 import elea.android.ui.photos.actionsFor
 import elea.android.ui.photos.copies.makesCopies
+import elea.android.ui.photos.editingLevel
 import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.pickedOf
 import elea.android.ui.photos.text.PhotoText
 import elea.android.ui.photos.text.TextActions
 import elea.android.ui.photos.text.placedOn
 import elea.android.ui.photos.text.wholeText
-import elea.android.ui.photos.trim.trimsVideos
+import elea.android.ui.photos.versions.VersionNote
 import elea.store.Asset
 import elea.store.Change
 import elea.store.EditState
+import elea.store.TRIMMING_SINCE
 import elea.store.Timeline
 import elea.store.TimelineView
+import elea.store.VERSIONS_SINCE
 import kotlinx.coroutines.launch
 
 /** Buttons the bar has room for on a phone, next to the one for the information. */
@@ -84,7 +88,7 @@ private const val MOST_BUTTONS = 5
 
 /**
  * The bars that float over the photo [shown]; a tap on it hides them, and the system's with them. What it belongs to
- * stands [above] the actions.
+ * stands [above] the actions, and what looks through its [versions] in the place of all that.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,6 +106,8 @@ internal fun BoxScope.ViewerBars(
     look: OriginalLook?,
     text: PhotoText?,
     textActions: TextActions,
+    versions: (@Composable () -> Unit)?,
+    versionNote: VersionNote?,
     onAction: (Action) -> Unit,
     onChange: (Change, Int) -> Unit,
     above: @Composable () -> Unit,
@@ -113,7 +119,7 @@ internal fun BoxScope.ViewerBars(
     val picked = pickedOf(timeline, index..index) { true }?.copy(photos = 1) ?: return
     val isMember by library.hasSharedLibrary.collectAsState(false)
     val colour by library.copiedColour.collectAsState()
-    val trims = trimsVideos(library)
+    val editing = editingLevel(library, VERSIONS_SINCE)
     val copies = makesCopies(library)
     val asset = (subject as? Subject.OnServer)?.asset
     val file = (subject as? Subject.OnPhone)?.file
@@ -153,15 +159,15 @@ internal fun BoxScope.ViewerBars(
                         Modifier.weight(1f).padding(end = if (live == null && !isRawPair && !isPhoto) 16.dp else 8.dp),
                     )
                     if (asset != null && isRawPair) DisplaySwitch(asset, onChange)
-                    if (live != null) LiveButton(live, playback)
-                    if (state.names && canFrame) {
+                    if (live != null && versions == null) LiveButton(live, playback)
+                    if (state.names && canFrame && versions == null) {
                         IconAction(R.drawable.lucide_user_plus, stringResource(R.string.face_add)) {
                             state.frame(face = null)
                         }
                     }
-                    if (isPhoto) NamesButton(state)
+                    if (isPhoto && versions == null) NamesButton(state)
                 }
-                if (look?.exists == true) EditedChip(look)
+                if (look?.exists == true && versions == null) EditedChip(look)
                 val fails = live != null && playback?.phase == Playback.Phase.FAILED
                 Pill(if (fails) stringResource(R.string.viewer_live_failed) else null, fails = true)
                 val edit = asset?.edit?.takeUnless { asset.isRedrawn && !asset.lacksLight }
@@ -179,8 +185,12 @@ internal fun BoxScope.ViewerBars(
         }
         val note = look?.note?.takeUnless { state.closing }
         // The chip says as much.
-        val text = note?.takeUnless { state.showsBars && it in setOf(OriginalNote.SHOWN, OriginalNote.LOADING) }?.text
+        val hasChip = state.showsBars && versions == null
+        val text = note?.takeUnless { hasChip && it in setOf(OriginalNote.SHOWN, OriginalNote.LOADING) }?.text
         Pill(text?.let { stringResource(it) }, fails = note == OriginalNote.FAILED)
+        val waits = isLate(versionNote == VersionNote.LOADING)
+        val said = versionNote?.takeUnless { state.closing || note != null || (it == VersionNote.LOADING && !waits) }
+        Pill(said?.let { stringResource(it.text) }, Modifier.announced(), fails = said == VersionNote.FAILED)
         val full = state.fullSize.takeUnless { state.closing || note != null }
         Pill(full?.let { stringResource(it.text) }, fails = full != null && full != FullSize.Note.LOADING)
     }
@@ -199,50 +209,57 @@ internal fun BoxScope.ViewerBars(
             Arrangement.spacedBy(8.dp),
             Alignment.CenterHorizontally,
         ) {
-            if (text?.exists == true) {
-                FloatingBar(Modifier.align(Alignment.End)) {
-                    val isOn = state.text == true
-                    if (isOn && text.lines.isNotEmpty()) {
-                        IconAction(R.drawable.lucide_copy, stringResource(R.string.viewer_text_copy)) {
-                            textActions.copy(text.lines.placedOn(aspect = 1f).wholeText())
-                        }
-                    }
-                    val (icon, label) = text.icon to stringResource(text.label)
-                    IconSwitch(icon, label, isOn) { state.toggleText() }
-                }
-            }
-            above()
-            if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
-            FloatingBar {
-                val offers =
-                    actionsFor(
-                        photos.view,
-                        picked,
-                        isMember,
-                        ofPerson = photos.person != null,
-                        ofContent = photos.content,
-                        alone = true,
-                        isEdited = asset?.edit != null || asset?.trim != null,
-                        takenOut = photos.takesOut,
-                        cover = photos.ofCover(key),
-                        hasColour = colour != null,
-                        trims = trims,
-                        copies = copies,
-                    )
-                val quality: (@Composable (() -> Unit) -> Unit)? =
-                    playback?.takeIf { live == null && it.offersOriginal }?.let {
-                        { close ->
-                            QualityItem(it.playsOriginal) {
-                                close()
-                                state.keepOriginal(!it.playsOriginal)
-                                it.playOriginal(!it.playsOriginal)
+            if (versions != null) {
+                versions()
+            } else {
+                if (text?.exists == true) {
+                    FloatingBar(Modifier.align(Alignment.End)) {
+                        val isOn = state.text == true
+                        if (isOn && text.lines.isNotEmpty()) {
+                            IconAction(R.drawable.lucide_copy, stringResource(R.string.viewer_text_copy)) {
+                                textActions.copy(text.lines.placedOn(aspect = 1f).wholeText())
                             }
                         }
+                        val (icon, label) = text.icon to stringResource(text.label)
+                        IconSwitch(icon, label, isOn) { state.toggleText() }
                     }
-                ActionButtons(offers, MOST_BUTTONS, quality) { action ->
-                    if (action == Action.TRASH) trashes = true else onAction(action)
                 }
-                IconAction(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
+                above()
+                if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
+                FloatingBar {
+                    val offers =
+                        actionsFor(
+                            photos.view,
+                            picked,
+                            isMember,
+                            ofPerson = photos.person != null,
+                            ofContent = photos.content,
+                            alone = true,
+                            isEdited = asset?.edit != null || asset?.trim != null,
+                            takenOut = photos.takesOut,
+                            cover = photos.ofCover(key),
+                            hasColour = colour != null,
+                            trims = editing >= TRIMMING_SINCE,
+                            copies = copies,
+                            hasVersions =
+                                editing >= VERSIONS_SINCE && asset != null &&
+                                    (asset.edit != null || asset.versions.isNotEmpty()),
+                        )
+                    val quality: (@Composable (() -> Unit) -> Unit)? =
+                        playback?.takeIf { live == null && it.offersOriginal }?.let {
+                            { close ->
+                                QualityItem(it.playsOriginal) {
+                                    close()
+                                    state.keepOriginal(!it.playsOriginal)
+                                    it.playOriginal(!it.playsOriginal)
+                                }
+                            }
+                        }
+                    ActionButtons(offers, MOST_BUTTONS, quality) { action ->
+                        if (action == Action.TRASH) trashes = true else onAction(action)
+                    }
+                    IconAction(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
+                }
             }
         }
     }

@@ -101,4 +101,30 @@ class OriginalTest {
         val zoom = original.zoomTo(edited, Zoom(8f, 0.1f, 0.5f))
         assertEquals(0f, edited.place(zoom).left, 0.5f)
     }
+
+    @Test
+    fun `another edit shows the same part as large, and leads back`() {
+        val from = PhotoEdit(quarterTurns = 1, crop = Area(0.1, 0.1, 0.8, 0.8))
+        val to = PhotoEdit(mirrored = true, crop = Area(0.2, 0.2, 0.7, 0.6))
+        val (original, edited) = framed(from)
+        val other = OtherEdit(size, from, to)
+        val zoom = Zoom(5f, 0.45f, 0.55f)
+        val seen = other.zoomFrom(edited, zoom)
+        assertNear(zoom, other.zoomTo(edited, seen))
+
+        fun Zoom.spotOf(edit: PhotoEdit) = edit.partAt(Area(x.toDouble(), y.toDouble(), 0.0, 0.0), size)
+        assertEquals(zoom.spotOf(from).left, seen.spotOf(to).left, 0.001)
+        assertEquals(zoom.spotOf(from).top, seen.spotOf(to).top, 0.001)
+        val taken = original.zoomFrom(edited, zoom)
+        assertNear(taken, Original(size, to).zoomFrom(edited.copy(aspect = other.aspect), seen))
+    }
+
+    @Test
+    fun `the same edit moves nothing, and a photo that fits still does`() {
+        val edit = PhotoEdit(crop = Area(0.1, 0.1, 0.5, 0.8))
+        val (_, edited) = framed(edit)
+        assertNear(Zoom(5f, 0.45f, 0.55f), OtherEdit(size, edit, edit).zoomFrom(edited, Zoom(5f, 0.45f, 0.55f)))
+        assertEquals(Zoom(), OtherEdit(size, edit, PhotoEdit.NONE).zoomFrom(edited, Zoom()))
+        assertEquals(Zoom(), OtherEdit(size, edit, PhotoEdit.NONE).zoomTo(edited, Zoom()))
+    }
 }

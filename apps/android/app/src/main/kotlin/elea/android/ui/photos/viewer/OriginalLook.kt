@@ -32,11 +32,11 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.originalOf
+import elea.android.ui.photos.versions.shownEdit
 import elea.core.ApiException
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.store.Asset
-import elea.store.EditState
 import elea.store.Library
 import elea.store.Rendition
 import elea.store.Resource
@@ -175,8 +175,7 @@ internal fun rememberOriginalLook(
     val context = LocalContext.current.applicationContext
     val phone = remember(context, library) { PhoneImages(context, library.phone) }
     val original = asset.original
-    // The edit in the picture that shows; that of a drawing still to come is not in the one before.
-    val edit = asset.edit?.takeIf { asset.isRedrawn || it.state == EditState.READY }?.settings ?: PhotoEdit.NONE
+    val edit = asset.shownEdit
     // Another edit is there to be seen itself; that the server has drawn this one changes nothing.
     val look = retain(asset.key, original?.id, asset.edit?.settings, edit) { OriginalLook(edit) }
     SideEffect { look.exists = original != null }

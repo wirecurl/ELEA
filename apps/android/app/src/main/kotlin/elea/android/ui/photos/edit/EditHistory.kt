@@ -8,12 +8,9 @@ import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
-import elea.engine.Colour
 import elea.engine.History
-import elea.engine.LookTable
 import elea.engine.Pixels
 import elea.engine.Stage
-import elea.engine.Subject
 import elea.engine.Words
 import elea.store.Library
 import kotlinx.coroutines.CoroutineDispatcher
@@ -59,10 +56,10 @@ internal class EditHistory(
     private val state: EditorState,
     private val store: HistoryStore,
     /** Pixels along each side of a tile. */
-    private val side: Int,
+    side: Int,
     private val desk: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     /** The photo without its edit, small. */
-    private val photo: () -> Pixels,
+    photo: () -> Pixels,
 ) : AutoCloseable {
     enum class Reading { ASKED, DONE, FAILED }
 
@@ -101,7 +98,7 @@ internal class EditHistory(
         private set
     private var saved: History? by mutableStateOf(null)
     private val open = mutableStateSetOf<Long>()
-    private var subject: Subject? = null
+    private val drawn = StageTiles(side, desk, store::table) { photo() }
     private var isClosed = false
     private val tiles =
         object : LinkedHashMap<Stage, Pixels>(MOST_TILES, 0.75f, true) {
@@ -185,24 +182,15 @@ internal class EditHistory(
     suspend fun tile(row: Row): Pixels? {
         if (!row.isKnown) return null
         val stage = stageOf(row.place)
-        tiles[stage]?.let { return it }
-        val sha256 = LookTable.neededBy(Colour.of(stage.colour).adjustments)
-        val bytes = sha256?.let { store.table(it) }
-        val tile =
-            withContext(desk) {
-                if (isClosed) return@withContext null
-                val about = subject ?: photo().let { Subject(it, it) }.also { subject = it }
-                val table = sha256?.let { LookTable.of(it, bytes ?: return@withContext null) }
-                table.use { about.tile(stage, side, it) }
-            }
-        return tile?.also { tiles[stage] = it }
+        return tiles[stage] ?: drawn.draw(stage)?.also { tiles[stage] = it }
     }
 
     /** Whatever is being worked out ends first. */
-    override fun close() =
+    override fun close() {
+        drawn.close()
         desk.asExecutor().execute {
             isClosed = true
-            subject?.close()
             saved?.close()
         }
+    }
 }

@@ -115,6 +115,14 @@ private fun RefusedChange.text(
             "not_a_video" -> R.string.refused_trim_photo
             "video_trim_not_found" -> R.string.refused_trim_undo
             "photo_edit_not_found" -> R.string.refused_edit_undo
+            "version_not_found" -> R.string.refused_version_gone
+            "version_exists" -> R.string.version_taken
+            "too_many_versions" -> R.string.refused_versions_full
+            "invalid_version_name" -> R.string.refused_version_name
+            "invalidName" -> R.string.refused_saved_version_name
+            "tooManyVersions" -> R.string.refused_saved_versions_full
+            "original" -> R.string.refused_saved_version_original
+            "versions_unknown" -> R.string.refused_versions_unknown
             "unknown_edit" -> R.string.refused_edit_unknown
             "photos_not_ready" -> R.string.refused_not_ready
             "hiding_not_found" -> R.string.refused_hide_undo

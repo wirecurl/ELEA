@@ -3,6 +3,7 @@ package elea.android.ui.photos.viewer
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +31,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Going back closes what [state] shows, which follows the finger of the gesture until then. */
+/**
+ * Going back closes what [state] shows, which follows the finger of the gesture until then. The versions to look through
+ * go first.
+ */
 @Composable
 internal fun BackCloses(state: ViewerState) {
     val scope = rememberCoroutineScope()
@@ -43,6 +47,7 @@ internal fun BackCloses(state: ViewerState) {
             throw e
         }
     }
+    BackHandler(state.versions && !state.closing, state::endVersions)
 }
 
 /** Tells [state] how much room there is. */

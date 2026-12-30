@@ -309,7 +309,7 @@ internal fun sourceOf(
     image: Bitmap,
 ) = Source.Ready(image, photoSizeOf(asset.file.pixels, PhotoSize(image.width, image.height)))
 
-private val Resource.pixels: PhotoSize?
+internal val Resource.pixels: PhotoSize?
     get() = width?.let { width -> height?.let { PhotoSize(width, it) } }
 
 /** The photo of [asset] as it is shown, for changes that start there. */

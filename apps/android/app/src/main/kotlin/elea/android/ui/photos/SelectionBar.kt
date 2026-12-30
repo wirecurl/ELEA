@@ -161,6 +161,7 @@ internal enum class Action(
     LOOK(R.drawable.lucide_swatch_book, R.string.action_look, onlyInMenu = true),
     COPY_COLOUR(R.drawable.lucide_copy, R.string.action_colour_copy, onlyInMenu = true),
     PASTE_COLOUR(R.drawable.lucide_clipboard_paste, R.string.action_colour_paste, onlyInMenu = true),
+    VERSIONS(R.drawable.lucide_bookmark, R.string.versions, onlyInMenu = true),
     RESET_EDIT(R.drawable.lucide_undo_2, R.string.action_reset_edit, onlyInMenu = true),
     SLIDESHOW(R.drawable.lucide_monitor_play, R.string.slideshow, onlyInMenu = true),
     COMPARE(R.drawable.lucide_grid_2x2, R.string.action_compare, onlyInMenu = true),
@@ -214,7 +215,8 @@ internal data class Offer(
  * the server [trims] any. Of an album photos can be [takenOut] unless it fills itself, and [cover] is what a single one
  * can do for its cover. Light and colour can be pasted once they were copied, which [hasColour] tells, and what a photo
  * was recognised as can be corrected where the server [recognises] anything. Stars and keywords are for a server that
- * [hasLabels], and copies to pass on for one that [copies].
+ * [hasLabels], and copies to pass on for one that [copies]. The one open [alone] can be looked at as any of its versions
+ * if it [hasVersions].
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -232,6 +234,7 @@ internal fun actionsFor(
     hasLabels: Boolean = false,
     trims: Boolean = false,
     copies: Boolean = false,
+    hasVersions: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     val removal =
@@ -297,6 +300,7 @@ internal fun actionsFor(
         Offer(Action.LOOK, R.string.look_only_photos.takeIf { onlyVideos }).takeIf { !alone },
         Offer(Action.COPY_COLOUR, picked.keepsFromCopying).takeIf { !onlyVideos || !alone },
         Offer(Action.PASTE_COLOUR, picked.keepsFromPasting(hasColour)).takeIf { !onlyVideos || !alone },
+        Offer(Action.VERSIONS).takeIf { hasVersions && alone && !onlyVideos },
         Offer(Action.RESET_EDIT).takeIf { isEdited },
         Offer(Action.CORRECT_TIME).takeIf { !alone },
         Offer(Action.CORRECT_LOCATION).takeIf { !alone },
@@ -447,24 +451,29 @@ internal fun OfferItem(
     offer: Offer,
     onClick: () -> Unit,
 ) = DropdownMenuItem(
-    text = {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Text(stringResource(offer.action.label))
-            // Readable, unlike the rest of an item that is off.
-            offer.obstacle?.let {
-                Text(
-                    stringResource(it),
-                    Modifier.widthIn(max = 260.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-    },
+    text = { ItemText(stringResource(offer.action.label), offer.obstacle?.let { stringResource(it) }) },
     enabled = offer.obstacle == null,
     leadingIcon = { EleaIcon(offer.action.icon, null, size = 20.dp) },
     onClick = onClick,
 )
+
+/** What an item of a menu says, with the [obstacle] that keeps it from being done. */
+@Composable
+internal fun ItemText(
+    text: String,
+    obstacle: String?,
+) = Column(Modifier.padding(vertical = 8.dp)) {
+    Text(text)
+    // Readable, unlike the rest of an item that is off.
+    if (obstacle != null) {
+        Text(
+            obstacle,
+            Modifier.widthIn(max = 260.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
 
 @Composable
 internal fun TrashDialog(

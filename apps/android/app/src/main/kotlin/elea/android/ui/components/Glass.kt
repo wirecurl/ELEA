@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
@@ -34,13 +35,13 @@ fun GlassGround(content: @Composable () -> Unit) {
 @Composable
 fun Modifier.glassSource(depth: Float = 0f): Modifier = hazeSource(LocalGlass.current, depth)
 
-/** A pill of glass that floats over the photos. */
+/** Glass that floats over the photos, as a pill unless it has another [shape]. */
 @Composable
-fun Modifier.floatingGlass(): Modifier =
-    shadow(12.dp, CircleShape)
-        .clip(CircleShape)
+fun Modifier.floatingGlass(shape: Shape = CircleShape): Modifier =
+    shadow(12.dp, shape)
+        .clip(shape)
         .glass(EleaTheme.colors.glass)
-        .border(1.dp, EleaTheme.colors.glassBorder, CircleShape)
+        .border(1.dp, EleaTheme.colors.glassBorder, shape)
 
 /** Frosted glass in the translucent [tint]. Android 11 and older cannot blur; there it is nearly opaque. */
 @Composable

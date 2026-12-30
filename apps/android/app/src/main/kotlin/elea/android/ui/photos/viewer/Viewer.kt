@@ -58,6 +58,12 @@ import elea.android.ui.photos.text.rememberPhotoText
 import elea.android.ui.photos.text.rememberTextActions
 import elea.android.ui.photos.text.wordAt
 import elea.android.ui.photos.trim.TrimEditor
+import elea.android.ui.photos.versions.DrawsVersions
+import elea.android.ui.photos.versions.VersionLook
+import elea.android.ui.photos.versions.VersionStrip
+import elea.android.ui.photos.versions.fileSize
+import elea.android.ui.photos.versions.shownEdit
+import elea.android.ui.photos.versions.statesOf
 import elea.store.Asset
 import elea.store.Change
 import elea.store.Library
@@ -145,7 +151,16 @@ internal fun Viewer(
     val textActions = rememberTextActions(messages)
     // What the code says that was tapped.
     var said by rememberSaveable(key) { mutableStateOf<String?>(null) }
-    SideEffect { state.compare(look?.original) }
+    val states = remember(asset) { asset?.let { statesOf(it.edit, it.versions) }.orEmpty() }
+    // Kept without the asset, which is not there at once after the phone was turned.
+    val versionLook = retain(key) { VersionLook() }
+    val versions = asset?.takeUnless { it.isVideo }?.let { versionLook }
+    if (versions != null) DrawsVersions(versions, library, asset, states, state.versions)
+    if (state.versions) LaunchedEffect(live) { live?.stop() }
+    SideEffect {
+        val version = versions?.comparison(asset.fileSize, asset.shownEdit)
+        state.compare(look?.original ?: version)
+    }
     val playback =
         when {
             live != null -> rememberPlayback(LibraryVideo(library, key), live)
@@ -198,6 +213,7 @@ internal fun Viewer(
                     playback = playback.takeIf { isCurrent },
                     live = live.takeIf { isCurrent },
                     look = look.takeIf { isCurrent },
+                    version = versions.takeIf { isCurrent },
                     isCurrent = isCurrent,
                     onPlay = { plays = true },
                     // Those next to it would come into view when it shrinks.
@@ -207,7 +223,12 @@ internal fun Viewer(
                             state,
                             scope,
                             zooms = !photo.timeline.isVideo(photo.index),
-                            holdable = (live ?: look).takeIf { isCurrent },
+                            holdable =
+                                when {
+                                    !isCurrent -> null
+                                    state.versions -> look?.takeIf { it.exists }
+                                    else -> live ?: look
+                                },
                             haptics,
                             text = { touch.takeIf { isCurrent && state.showsText && live?.plays != true } },
                         ) { pager.currentPageOffsetFraction != 0f },
@@ -265,6 +286,24 @@ internal fun Viewer(
             look,
             text,
             textActions,
+            versions =
+                if (state.versions && versions != null) {
+                    {
+                        VersionStrip(
+                            asset,
+                            states,
+                            versions,
+                            library,
+                            photoEdits,
+                            labels,
+                            isShared = shown.timeline.isShared(shown.index),
+                            onClose = state::endVersions,
+                        )
+                    }
+                } else {
+                    null
+                },
+            versionNote = versions?.note,
             onAction = { action -> onAction(action, key, shown.timeline) },
             onChange = { change, done -> onChange(change, key, done) },
         ) {

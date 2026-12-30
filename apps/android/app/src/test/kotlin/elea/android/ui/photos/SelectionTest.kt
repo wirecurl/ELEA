@@ -667,4 +667,21 @@ class SelectionTest {
         assertTrue(Offer(Action.RESET_EDIT) in offered(isEdited = true))
         assertFalse(Offer(Action.RESET_EDIT) in offered(isEdited = false))
     }
+
+    @Test
+    fun `a photo open alone can be looked at as its versions, if it has any`() {
+        fun offers(
+            picked: Picked = picked(1),
+            hasVersions: Boolean = true,
+            alone: Boolean = true,
+            view: TimelineView = TimelineView.LIBRARY,
+        ) = Offer(Action.VERSIONS) in
+            arranged(actionsFor(view, picked, isMember = false, alone = alone, hasVersions = hasVersions), 9).menu
+        assertTrue(offers())
+        assertFalse(offers(hasVersions = false))
+        assertFalse("in the grid there is no room for them", offers(alone = false))
+        assertFalse(offers(picked(1, videos = 1)))
+        assertFalse(offers(picked(1, onlyOnPhone = 1)))
+        assertFalse(offers(view = TimelineView.TRASH))
+    }
 }

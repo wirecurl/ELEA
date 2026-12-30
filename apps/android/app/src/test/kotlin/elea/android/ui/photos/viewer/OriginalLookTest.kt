@@ -1,9 +1,5 @@
 package elea.android.ui.photos.viewer
 
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageBitmapConfig
-import androidx.compose.ui.graphics.colorspace.ColorSpace
-import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import org.junit.Assert.assertEquals
@@ -13,27 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OriginalLookTest {
-    private class Image(
-        override val width: Int,
-    ) : ImageBitmap {
-        override val height = 100
-        override val colorSpace: ColorSpace = ColorSpaces.Srgb
-        override val hasAlpha = false
-        override val config = ImageBitmapConfig.Argb8888
-
-        override fun readPixels(
-            buffer: IntArray,
-            startX: Int,
-            startY: Int,
-            width: Int,
-            height: Int,
-            bufferOffset: Int,
-            stride: Int,
-        ) = error("nobody reads it")
-
-        override fun prepareToDraw() = Unit
-    }
-
     private val preview = Image(100)
     private val look = OriginalLook().apply { exists = true }
 

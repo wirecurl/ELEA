@@ -664,6 +664,10 @@ internal fun PhotosPage(
                     photoEdits.pasteColour(keys)
                 }
 
+                action == Action.VERSIONS -> {
+                    state.viewer.lookThroughVersions()
+                }
+
                 action == Action.RESET_EDIT -> {
                     val (videos, photos) = keys.partition { shown.isVideo(shown.indexOf(it)) }
                     if (photos.isNotEmpty()) photoEdits.reset(photos.toLongArray())

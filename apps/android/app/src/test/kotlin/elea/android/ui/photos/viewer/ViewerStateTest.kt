@@ -412,4 +412,51 @@ class ViewerStateTest {
             state.pullTo(Pull(Offset(0f, 20f), 0.1f))
             assertFalse("not while it is pulled away", state.showsText)
         }
+
+    @Test
+    fun `the versions are looked through until the photo is turned or worked on`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 1) }
+            advanceUntilIdle()
+            state.toggleNames()
+            state.controls = false
+            state.lookThroughVersions()
+            assertTrue("where they are to choose from", state.showsBars)
+            assertFalse("faces are elsewhere on them", state.showsFaces)
+            assertFalse(state.showsFound)
+            assertTrue(checkNotNull(restored()).versions)
+
+            state.endVersions()
+            assertTrue(state.showsFaces)
+            state.lookThroughVersions()
+            state.turnTo(timeline, 2)
+            assertFalse(state.versions)
+
+            state.lookThroughVersions()
+            state.turnWithin(20)
+            assertFalse(state.versions)
+            state.lookThroughVersions()
+            scope.launch { state.close() }
+            advanceUntilIdle()
+            assertFalse(state.versions)
+        }
+
+    @Test
+    fun `a version that is chosen stays as it was looked at`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 2) }
+            advanceUntilIdle()
+            state.pinch(Offset(500f, 1000f), Offset.Zero, 4f)
+            val from = PhotoEdit.NONE
+            val to = PhotoEdit(crop = Area(0.25, 0.25, 0.5, 0.5))
+            val size = PhotoSize(4000, 4000)
+            state.compare(OtherEdit(size, from, to))
+            val seen = state.zoom
+            assertEquals("half as many pixels as wide", 2f, seen.scale, 0.01f)
+
+            state.compare(OtherEdit(size, to, to))
+            assertEquals(seen, state.zoom)
+            state.compare(null)
+            assertEquals(seen.scale, state.zoom.scale, 0.001f)
+        }
 }

@@ -48,6 +48,7 @@ private val Groups =
             Action.LOOK,
             Action.COPY_COLOUR,
             Action.PASTE_COLOUR,
+            Action.VERSIONS,
             Action.RESET_EDIT,
         ),
         listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION, Action.CORRECT_CONTENT) +

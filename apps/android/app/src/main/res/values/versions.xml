@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="versions">Versions</string>
+    <string name="versions_now">Shown now</string>
+    <string name="versions_current">%1$s, shown everywhere</string>
+    <string name="versions_show">Show this one</string>
+    <string name="versions_shared">The choice is for everyone in the shared library.</string>
+    <string name="versions_close">Close the versions</string>
+    <string name="versions_loading">Loading the version</string>
+    <string name="versions_unshowable">This version can’t be shown right now.</string>
+    <string name="versions_unknown">Only a newer app can show this version.</string>
+    <string name="version_numbered">Version %1$s</string>
+    <string name="version_shown">“%1$s” now shows everywhere.</string>
+    <string name="version_keep">Keep as version</string>
+    <string name="version_keep_submit">Keep</string>
+    <string name="version_kept">Kept as “%1$s”.</string>
+    <string name="version_moves">“%1$s” then stands for this. What has the name now stays in the history.</string>
+    <string name="version_name_too_long">Use at most 80 characters.</string>
+    <string name="version_rename">Rename</string>
+    <string name="version_rename_title">Rename version</string>
+    <string name="version_taken">Another version has this name.</string>
+    <string name="version_drop">Don’t keep</string>
+    <string name="version_dropped">“%1$s” is no longer a version. It stays in the history.</string>
+    <string name="refused_version_gone">This version is gone by now.</string>
+    <string name="refused_versions_full">A photo has at most 20 versions. Let go of one first.</string>
+    <string name="refused_version_name">Use 1 to 80 characters, without tabs and line breaks.</string>
+    <string name="refused_versions_unknown">Not kept as a version: the server is too old for that.</string>
+    <string name="refused_saved_version_name">The edit was saved, but not kept as a version, as the name can’t be used.</string>
+    <string name="refused_saved_versions_full">The edit was saved, but not kept as a version, as the photo has 20 already.</string>
+    <string name="refused_saved_version_original">The edit was saved, but not kept as a version, as it is the original.</string>
+</resources>

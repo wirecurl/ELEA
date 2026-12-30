@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
@@ -50,7 +49,7 @@ import elea.android.ui.photos.edit.PhotoEdits
 import elea.android.ui.photos.edit.SaveButton
 import elea.android.ui.photos.edit.SidePanel
 import elea.android.ui.photos.edit.Tall
-import elea.android.ui.photos.edit.unlessRefused
+import elea.android.ui.photos.editingLevel
 import elea.android.ui.photos.viewer.LibraryVideo
 import elea.android.ui.photos.viewer.Playback
 import elea.android.ui.photos.viewer.Progress
@@ -370,8 +369,4 @@ private fun NoLength(onClose: () -> Unit) =
 
 /** Whether the server of the [library] trims videos. One that did not when it was last asked is asked again. */
 @Composable
-internal fun trimsVideos(library: Library): Boolean {
-    val level by library.serverEditing.level.collectAsStateWithLifecycle()
-    LaunchedEffect(library) { if (level < TRIMMING_SINCE) unlessRefused { library.serverEditing.refresh() } }
-    return level >= TRIMMING_SINCE
-}
+internal fun trimsVideos(library: Library): Boolean = editingLevel(library, TRIMMING_SINCE) >= TRIMMING_SINCE

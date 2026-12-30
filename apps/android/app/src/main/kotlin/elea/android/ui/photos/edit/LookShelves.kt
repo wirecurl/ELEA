@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.engine.Offer
+import elea.engine.Style
 
 private const val BUILT_IN = "builtIn"
 private const val UNGROUPED = "ungrouped"
@@ -40,6 +41,14 @@ internal fun Offer.title(resources: Resources): String =
         name != null -> name.orEmpty()
         isCorrection -> resources.getString(R.string.look_auto)
         else -> lookName(look.orEmpty(), resources)
+    }
+
+/** What the style of a photo is called, wherever it is from. */
+internal fun Style.title(resources: Resources): String =
+    name ?: if (isCorrection) {
+        resources.getString(R.string.look_auto)
+    } else {
+        look?.let { lookName(it, resources) } ?: resources.getString(R.string.history_preset_unnamed)
     }
 
 /** What a built-in look is called; one of a later version by its [key]. */

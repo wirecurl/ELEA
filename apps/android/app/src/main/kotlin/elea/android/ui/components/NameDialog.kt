@@ -25,8 +25,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import elea.android.R
 
 /**
- * Asks for a name; [onConfirm] gets one that the server takes. While that is [busy] with it, nothing can be done, and the
- * [failure] says why it did not take it after all.
+ * Asks for a name; [onConfirm] gets one that the server takes, in which [problemOf] finds nothing wrong. While that is
+ * [busy] with it, nothing can be done, and the [failure] says why it did not take it after all.
  */
 @Composable
 internal fun NameDialog(
@@ -37,16 +37,20 @@ internal fun NameDialog(
     initial: String = "",
     busy: Boolean = false,
     failure: String? = null,
+    problemOf: (String) -> Int? = ::nameProblem,
+    /** What a name leads to, where that is worth a word. */
+    describe: (String) -> String? = { null },
 ) {
     val typed = rememberTextFieldState(initial)
     val focus = remember { FocusRequester() }
     // Nothing is wrong yet before the user is done.
     var tried by remember { mutableStateOf(false) }
     val name = nameOf(typed.text)
-    val problem = nameProblem(name).takeIf { tried }?.let { stringResource(it) } ?: failure
+    val problem = problemOf(name).takeIf { tried }?.let { stringResource(it) } ?: failure
+    val support = problem ?: describe(name)
     val submit = {
         tried = true
-        if (nameProblem(name) == null && !busy) onConfirm(name)
+        if (problemOf(name) == null && !busy) onConfirm(name)
     }
     LaunchedEffect(focus) { focus.requestFocus() }
     AlertDialog(
@@ -58,7 +62,7 @@ internal fun NameDialog(
                 Modifier.fillMaxWidth().focusRequester(focus),
                 label = { Text(stringResource(R.string.name)) },
                 readOnly = busy,
-                supportingText = problem?.let { { Text(it, Modifier.announced()) } },
+                supportingText = support?.let { { Text(it, Modifier.announced()) } },
                 isError = problem != null,
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 onKeyboardAction = { submit() },
@@ -79,12 +83,23 @@ internal fun nameOf(typed: CharSequence): String =
     typed.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim()
 
 /** Whether the server takes this many characters, which it counts as Unicode does. */
-internal fun fits(name: String): Boolean = name.codePointCount(0, name.length) <= MAX_NAME
+internal fun fits(
+    name: String,
+    most: Int = MAX_NAME,
+): Boolean = name.codePointCount(0, name.length) <= most
 
 @StringRes
-internal fun nameProblem(name: String): Int? =
+internal fun nameProblem(name: String): Int? = nameProblem(name, MAX_NAME, R.string.name_too_long)
+
+/** The same for what may have at most so many characters, or is [tooLong]. */
+@StringRes
+internal fun nameProblem(
+    name: String,
+    most: Int,
+    @StringRes tooLong: Int,
+): Int? =
     when {
         name.isEmpty() -> R.string.name_missing
-        !fits(name) -> R.string.name_too_long
+        !fits(name, most) -> tooLong
         else -> null
     }

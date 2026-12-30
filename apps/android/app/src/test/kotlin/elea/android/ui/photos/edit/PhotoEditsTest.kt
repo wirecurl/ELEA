@@ -7,6 +7,8 @@ import elea.core.VideoTrim
 import elea.engine.Colour
 import elea.engine.Setting
 import elea.store.EditChange
+import elea.store.PhotoState
+import elea.store.VersionChange
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -62,6 +64,11 @@ class PhotoEditsTest {
             done += "trim $key to $part"
             return if (changes) suspend { done += "undo trim of $key" } else null
         }
+
+        override suspend fun change(
+            change: VersionChange,
+            key: Long,
+        ): Boolean = changes.also { done += "$change of $key" }
 
         override suspend fun draw(key: Long) {
             drawing.await()
@@ -218,5 +225,61 @@ class PhotoEditsTest {
             edits().save(1, trail(PhotoEdit.NONE, brighter))
             runCurrent()
             assertEquals(listOf(Edited.SAVED), told.map { it.what })
+        }
+
+    @Test
+    fun `a chosen version is an edit like any other, and the original takes it away`() =
+        runTest {
+            val edits = edits()
+            edits.show(1, PhotoState(turned, brighter.text), "Upright")
+            edits.show(1, PhotoState.ORIGINAL, "a second tap")
+            runCurrent()
+            edits.show(1, PhotoState.ORIGINAL, "Original")
+            runCurrent()
+            assertEquals(
+                listOf(
+                    "${EditChange.Set(turned, brighter.text)} of [1]",
+                    "draw 1",
+                    "${EditChange.Reset} of [1]",
+                    "draw 1",
+                ),
+                store.done,
+            )
+            assertEquals(listOf("Upright", "Original"), told.map { it.name })
+            assertEquals(setOf(Edited.SHOWN), told.map { it.what }.toSet())
+            edits.undo(told.first())
+            runCurrent()
+            assertEquals("undo ${EditChange.Set(turned, brighter.text)} of [1]", store.done.last())
+        }
+
+    @Test
+    fun `a dropped version can be kept again with what it showed`() =
+        runTest {
+            val edits = edits()
+            val state = PhotoState(turned, "{}")
+            edits.keep(1, "a", state)
+            edits.drop(1, "a", state)
+            runCurrent()
+            assertEquals(listOf(Edited.KEPT to "a", Edited.DROPPED to "a"), told.map { it.what to it.name })
+            edits.undo(told.last())
+            runCurrent()
+            val keep = "${VersionChange.Keep("a", state)} of 1"
+            assertEquals(listOf(keep, "${VersionChange.Drop("a")} of 1", keep), store.done)
+        }
+
+    @Test
+    fun `another name is only followed once it is there`() =
+        runTest {
+            val edits = edits()
+            var renamed = 0
+            edits.rename(1, "a", "b") { renamed += 1 }
+            runCurrent()
+            store.changes = false
+            edits.rename(1, "b", "c") { renamed += 1 }
+            edits.drop(1, "b", PhotoState(turned, "{}"))
+            edits.keep(1, "d")
+            runCurrent()
+            assertEquals(1, renamed)
+            assertEquals("what did not happen is not told", emptyList<EditMade>(), told)
         }
 }

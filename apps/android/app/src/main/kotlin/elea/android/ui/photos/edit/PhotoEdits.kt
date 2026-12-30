@@ -24,7 +24,9 @@ import elea.core.ApiException
 import elea.core.VideoTrim
 import elea.store.EditChange
 import elea.store.Library
+import elea.store.PhotoState
 import elea.store.Rendition
+import elea.store.VersionChange
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,15 @@ internal enum class Edited {
     TRIMMED,
     UNTRIMMED,
 
+    /** A photo shows as one of its versions or as the original again, chosen among them. */
+    SHOWN,
+
+    /** What it shows was kept as a version. */
+    KEPT,
+
+    /** A version has no name any more. */
+    DROPPED,
+
     /** They have it already. */
     UNCHANGED,
 
@@ -66,6 +77,8 @@ internal enum class Edited {
 internal class EditMade(
     val what: Edited,
     val count: Int = 0,
+    /** Of the version it is about. */
+    val name: String = "",
     val undo: (suspend () -> Unit)? = null,
 )
 
@@ -88,6 +101,12 @@ internal interface EditStore {
         key: Long,
         part: VideoTrim?,
     ): (suspend () -> Unit)?
+
+    /** Changes the versions of the photo with this [key]; false when it did not. */
+    suspend fun change(
+        change: VersionChange,
+        key: Long,
+    ): Boolean
 
     /** Draws what the photo with this [key] shows now, as far as that takes nothing from the server. */
     suspend fun draw(key: Long)
@@ -121,6 +140,11 @@ private class LibraryEdits(
                 ?.let(VideoTrim::whole) ?: return null
         return library.trim(key, shown)?.let { undo -> suspend { library.undo(undo) } }
     }
+
+    override suspend fun change(
+        change: VersionChange,
+        key: Long,
+    ): Boolean = library.change(change, key)
 
     override suspend fun draw(key: Long) {
         try {
@@ -172,7 +196,7 @@ internal class PhotoEdits(
     fun pasteColour(keys: LongArray) {
         work.launch {
             val (count, undo) = store.pasteColour(keys) ?: return@launch
-            tell(if (count == 0) EditMade(Edited.UNCHANGED) else EditMade(Edited.STYLED, count, undo))
+            tell(if (count == 0) EditMade(Edited.UNCHANGED) else EditMade(Edited.STYLED, count, undo = undo))
         }
     }
 
@@ -180,21 +204,60 @@ internal class PhotoEdits(
     fun save(
         key: Long,
         trail: Trail,
-    ) {
-        if (isSaving) return
-        isSaving = true
-        work.launch {
-            try {
-                val (draft, colour, masks, spots) = trail.shown
-                val steps = withContext(desk) { trail.toSend() }
-                val what = if (trail.shown.isOriginal) Edited.RESET else Edited.SAVED
-                val made = change(what, EditChange.Set(draft.edit, colour.text, masks, spots, steps), longArrayOf(key))
-                store.draw(key)
-                made?.let(told::trySend)
-            } finally {
-                isSaving = false
-                saves += 1
+    ) = saving {
+        val shown = trail.shown
+        val steps = withContext(desk) { trail.toSend() }
+        val what = if (shown.isOriginal) Edited.RESET else Edited.SAVED
+        val (draft, colour, masks, spots) = shown
+        val change = EditChange.Set(draft.edit, colour.text, masks, spots, steps)
+        change(what, change, longArrayOf(key)).also { store.draw(key) }
+    }
+
+    /** Has the photo with this [key] show a [state] of it that is called [name]. That lasts as long as saving it does. */
+    fun show(
+        key: Long,
+        state: PhotoState,
+        name: String,
+    ) = saving {
+        val change =
+            if (state.isOriginal) {
+                EditChange.Reset
+            } else {
+                EditChange.Set(state.edit, state.colour, state.masks, state.spots)
             }
+        change(Edited.SHOWN, change, longArrayOf(key), name).also { store.draw(key) }
+    }
+
+    /** Keeps a [state] of the photo with this [key], or without one what it shows, as a version with this [name]. */
+    fun keep(
+        key: Long,
+        name: String,
+        state: PhotoState? = null,
+    ) {
+        work.launch {
+            if (store.change(VersionChange.Keep(name, state), key)) tell(EditMade(Edited.KEPT, name = name))
+        }
+    }
+
+    /** Gives a version another name, and calls [onDone] once it has that. */
+    fun rename(
+        key: Long,
+        from: String,
+        to: String,
+        onDone: () -> Unit = {},
+    ) {
+        work.launch { if (store.change(VersionChange.Rename(from, to), key)) onDone() }
+    }
+
+    /** Takes its [name] from the [state] of the photo with this [key]. */
+    fun drop(
+        key: Long,
+        name: String,
+        state: PhotoState,
+    ) {
+        work.launch {
+            if (!store.change(VersionChange.Drop(name), key)) return@launch
+            tell(EditMade(Edited.DROPPED, name = name) { store.change(VersionChange.Keep(name, state), key) })
         }
     }
 
@@ -202,13 +265,18 @@ internal class PhotoEdits(
     fun trim(
         key: Long,
         part: VideoTrim?,
-    ) {
+    ) = saving {
+        val what = if (part == null) Edited.UNTRIMMED else Edited.TRIMMED
+        store.trim(key, part)?.let { EditMade(what, 1, undo = it) }
+    }
+
+    /** Does one [save] at a time, and tells what it made. */
+    private fun saving(save: suspend () -> EditMade?) {
         if (isSaving) return
         isSaving = true
         work.launch {
             try {
-                val what = if (part == null) Edited.UNTRIMMED else Edited.TRIMMED
-                store.trim(key, part)?.let { tell(EditMade(what, 1, it)) }
+                save()?.let(::tell)
             } finally {
                 isSaving = false
                 saves += 1
@@ -220,7 +288,8 @@ internal class PhotoEdits(
         what: Edited,
         change: EditChange,
         keys: LongArray,
-    ): EditMade? = store.edit(change, keys)?.let { (count, undo) -> EditMade(what, count, undo) }
+        name: String = "",
+    ): EditMade? = store.edit(change, keys)?.let { (count, undo) -> EditMade(what, count, name, undo) }
 
     fun undo(made: EditMade) {
         work.launch { made.undo?.invoke() }
@@ -251,6 +320,9 @@ private fun EditMade.text(
         Edited.STYLED -> labels.count(R.plurals.look_applied, count)
         Edited.TRIMMED -> resources.getString(R.string.trim_saved)
         Edited.UNTRIMMED -> resources.getString(R.string.trim_reset_done)
+        Edited.SHOWN -> resources.getString(R.string.version_shown, name)
+        Edited.KEPT -> resources.getString(R.string.version_kept, name)
+        Edited.DROPPED -> resources.getString(R.string.version_dropped, name)
         Edited.UNCHANGED -> resources.getString(R.string.look_unchanged)
         Edited.COPIED -> resources.getString(R.string.colour_copied)
         Edited.NO_COLOUR -> resources.getString(R.string.colour_copy_none)

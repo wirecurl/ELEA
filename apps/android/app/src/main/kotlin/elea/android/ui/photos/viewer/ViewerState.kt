@@ -40,6 +40,7 @@ internal class ViewerState(
     framing: Framing? = null,
     editing: Boolean = false,
     text: Boolean? = null,
+    versions: Boolean = false,
 ) {
     /** The asset shown; null while the viewer is closed. */
     var key: Long? by mutableStateOf(key)
@@ -86,6 +87,10 @@ internal class ViewerState(
     var editing by mutableStateOf(editing)
         private set
 
+    /** Whether the versions of the photo are there to look through. */
+    var versions by mutableStateOf(versions)
+        private set
+
     /** The videos that play from their original, as the user chose, until the viewer closes. */
     private var originals = emptySet<Long>()
 
@@ -100,12 +105,12 @@ internal class ViewerState(
     var room by mutableStateOf(Size.Zero)
     var aspect by mutableFloatStateOf(1f)
     private val edited get() = Frame(room.width, room.height, aspect)
-    private val frame get() = original?.let { edited.copy(aspect = it.aspect) } ?: edited
+    private val frame get() = instead?.let { edited.copy(aspect = it.aspect) } ?: edited
 
     /** What shows in place of the photo, which [zoom] is of then. */
-    private var original: Original? by mutableStateOf(null)
+    private var instead: Instead? by mutableStateOf(null)
 
-    /** What was shown of the photo before its [original], and what of that. */
+    /** What was shown of the photo before what is there [instead], and what of that. */
     private var before: Pair<Zoom, Zoom>? = null
 
     /** Whether it has come out of its tile. */
@@ -119,12 +124,16 @@ internal class ViewerState(
 
     val showsBars: Boolean by derivedStateOf { this.controls && isClear && !selects }
 
-    val showsFaces: Boolean by derivedStateOf { showsBars && isOpen && (this.names || pointed != null) }
+    val showsFaces: Boolean by derivedStateOf {
+        showsBars && isOpen && !this.versions && (this.names || pointed != null)
+    }
 
-    val showsText: Boolean by derivedStateOf { isOpen && isClear && this.text == true }
+    val showsText: Boolean by derivedStateOf { isOpen && isClear && !this.versions && this.text == true }
 
     /** Whether the words that were searched for are marked. */
-    val showsFound: Boolean by derivedStateOf { isOpen && showsBars && this.text == null && !showsFaces }
+    val showsFound: Boolean by derivedStateOf {
+        isOpen && showsBars && !this.versions && this.text == null && !showsFaces
+    }
 
     /** At rest, when a swipe goes on to the next photo. */
     val turns: Boolean by derivedStateOf { isOpen && !closing && zoom.isFit && pull == Pull() && !isBusy }
@@ -139,20 +148,27 @@ internal class ViewerState(
     fun place(): Rect = frame.place(if (isOpen && !closing && pull == Pull()) zoom else Zoom())
 
     /**
-     * Puts the photo as it was taken in the place of the one shown, or with null that again. It shows the same part as
-     * large. What is done to a photo is done to the one shown.
+     * Puts [another] picture of the photo in the place of the one shown, or with null that again. It shows the same part
+     * as large. What is done to a photo is done to the one shown.
      */
-    fun compare(original: Original?) {
-        val next = original.takeUnless { isBusy }
-        if (next == this.original) return
-        this.original?.let {
+    fun compare(another: Instead?) {
+        val next = another.takeUnless { isBusy }
+        val last = instead
+        if (next == last) return
+        if (next is OtherEdit && last is OtherEdit && next.to == last.to) {
+            // The photo now shows as what was only looked at, so nothing moves.
+            before = null
+            instead = next
+            return
+        }
+        last?.let {
             val (edited, taken) = before ?: (Zoom() to null)
             // The way there and back may lose some at the edges and limits.
             zoom = if (zoom == taken) edited else it.zoomTo(this.edited, zoom)
         }
         before = next?.zoomFrom(edited, zoom)?.let { zoom to it }
         before?.let { (_, taken) -> zoom = taken }
-        this.original = next
+        instead = next
     }
 
     /** How many pixels wide the photo is on the screen, with what is beyond the edges. */
@@ -197,8 +213,7 @@ internal class ViewerState(
 
     suspend fun close() {
         if (key == null || closing) return
-        framing = null
-        editing = false
+        leave()
         closing = true
         moves.mutate {
             animate(opened, 0f, animationSpec = Motion.page()) { value, _ -> opened = value }
@@ -244,6 +259,7 @@ internal class ViewerState(
         pointed = null
         framing = null
         editing = false
+        versions = false
     }
 
     /** Shows who is who, or no longer. */
@@ -290,6 +306,16 @@ internal class ViewerState(
         editing = false
     }
 
+    /** Shows what the photo can show, to look through that. */
+    fun lookThroughVersions() {
+        controls = true
+        versions = true
+    }
+
+    fun endVersions() {
+        versions = false
+    }
+
     /** Shows the photo with this [key] of the same stack. */
     fun turnWithin(key: Long) {
         if (this.key == null || this.key == key) return
@@ -330,7 +356,7 @@ internal class ViewerState(
             animate(0f, 1f, animationSpec = Motion.control()) { value, _ ->
                 zoom = frame.zoomOf(lerp(from, to, value))
             }
-            // The original may have come in between, which has another shape.
+            // Another picture may have come in between, which has another shape.
             zoom = frame.clamp(target)
         }
 
@@ -369,7 +395,8 @@ internal class ViewerState(
                     val (key, entry) = if (state.closing) null to null else state.key to state.entry
                     val framing = state.framing
                     val framed = listOf(framing != null, framing?.face)
-                    listOf(key, state.order, state.controls, entry, state.names) + framed + state.editing + state.text
+                    listOf(key, state.order, state.controls, entry, state.names) + framed + state.editing + state.text +
+                        state.versions
                 },
                 restore = {
                     ViewerState(
@@ -381,6 +408,7 @@ internal class ViewerState(
                         framing = if (it[5] as Boolean) Framing(it[6] as Long?) else null,
                         editing = it[7] as Boolean,
                         text = it[8] as Boolean?,
+                        versions = it[9] as Boolean,
                     )
                 },
             )

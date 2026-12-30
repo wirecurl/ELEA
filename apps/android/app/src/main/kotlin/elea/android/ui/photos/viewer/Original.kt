@@ -4,18 +4,34 @@ import elea.core.Area
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 
-/** A photo as it was taken, and the [edit] in the picture that otherwise shows of it. */
-internal data class Original(
-    val size: PhotoSize,
-    val edit: PhotoEdit,
-) {
-    val aspect: Float get() = size.width / size.height.toFloat()
+/** Another picture of a photo than the edited one it otherwise shows as, seen in the place of that. */
+internal sealed interface Instead {
+    val aspect: Float
 
     /**
      * What shows of this, in the room of the [edited] picture, the part that [zoom] shows of that: at the same spot, as
      * large. A picture that fits stays so.
      */
     fun zoomFrom(
+        edited: Frame,
+        zoom: Zoom,
+    ): Zoom
+
+    /** The way back from [zoomFrom]. */
+    fun zoomTo(
+        edited: Frame,
+        zoom: Zoom,
+    ): Zoom
+}
+
+/** A photo as it was taken, and the [edit] in the picture that otherwise shows of it. */
+internal data class Original(
+    val size: PhotoSize,
+    val edit: PhotoEdit,
+) : Instead {
+    override val aspect: Float get() = size.width / size.height.toFloat()
+
+    override fun zoomFrom(
         edited: Frame,
         zoom: Zoom,
     ): Zoom {
@@ -27,8 +43,7 @@ internal data class Original(
         return frame.clamp(Zoom(scale.toFloat(), spot.left.toFloat(), spot.top.toFloat()))
     }
 
-    /** The way back from [zoomFrom]. */
-    fun zoomTo(
+    override fun zoomTo(
         edited: Frame,
         zoom: Zoom,
     ): Zoom {
@@ -43,4 +58,23 @@ internal data class Original(
 
     /** How wide the edited picture is in pixels of this. */
     private val editedWidth: Double get() = edit.crop.width * size.turned(edit.quarterTurns).width
+}
+
+/** A photo of this [size] as an edit shows it [to] be, and the one it is [from] in the picture that otherwise shows. */
+internal data class OtherEdit(
+    val size: PhotoSize,
+    val from: PhotoEdit,
+    val to: PhotoEdit,
+) : Instead {
+    override val aspect: Float get() = to.sizeOf(size).run { width / height.toFloat() }
+
+    override fun zoomFrom(
+        edited: Frame,
+        zoom: Zoom,
+    ): Zoom = Original(size, to).zoomTo(edited.copy(aspect = aspect), Original(size, from).zoomFrom(edited, zoom))
+
+    override fun zoomTo(
+        edited: Frame,
+        zoom: Zoom,
+    ): Zoom = Original(size, from).zoomTo(edited, Original(size, to).zoomFrom(edited.copy(aspect = aspect), zoom))
 }

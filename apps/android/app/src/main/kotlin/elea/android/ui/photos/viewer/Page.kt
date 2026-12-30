@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.versions.VersionLook
 import elea.store.Library
 import elea.store.Timeline
 import kotlinx.coroutines.delay
@@ -52,7 +53,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * One photo or video, as large as fits or, if [isCurrent], as the user enlarged it. [stand] is what there is of it at
- * once, [live] what sets its motion going if it has one, and [look] what shows it as it was taken.
+ * once, [live] what sets its motion going if it has one, [look] what shows it as it was taken, and [version] what is
+ * in its place while somebody looks through its versions.
  */
 @Composable
 internal fun Page(
@@ -66,6 +68,7 @@ internal fun Page(
     playback: Playback?,
     live: LivePhoto?,
     look: OriginalLook?,
+    version: VersionLook?,
     isCurrent: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
@@ -75,10 +78,10 @@ internal fun Page(
     val key = timeline.key(index)
     val ratio = timeline.ratio(index)
     val preview by rememberPreview(library, key, timeline.version(index), online)
-    val taken = look?.shown
+    val instead = look?.shown ?: version?.picture
     val place = { if (isCurrent) state.place() else Frame(state.room.width, state.room.height, ratio).place(Zoom()) }
     val original =
-        if (isCurrent && !timeline.isVideo(index)) {
+        if (isCurrent && !timeline.isVideo(index) && version?.takesRoom != true) {
             val wanted by remember(state) {
                 derivedStateOf { preview.image.let { it != null && state.width > it.width } }
             }
@@ -126,7 +129,8 @@ internal fun Page(
         if (video != null) AndroidEmbeddedExternalSurface(Modifier.aspectRatio(ratio)) { playsOn(video) }
         Spacer(
             Modifier.fillMaxSize().drawPhoto(place) {
-                if (video?.isVisible == true) null else taken?.asAndroidBitmap() ?: original ?: preview.image ?: stand()
+                (instead?.asAndroidBitmap() ?: original ?: preview.image ?: stand())
+                    .takeUnless { video?.isVisible == true }
             },
         )
         if (live != null && playback != null) LiveSurface(live, playback, ratio, state.room, place)
