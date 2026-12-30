@@ -442,6 +442,9 @@ empty entry for them in its details.
 - **Originals** are content-addressed: `originals/<2 hex>/<2 hex>/<sha256>`. A file is written to a
   temporary name, hashed, `fsync`ed and renamed into place; nothing ever overwrites one. No path is
   derived from client input, so filenames are metadata only.
+- **On a NAS:** `ELEA_ORIGINALS_DIR` puts the originals, and everything that is renamed into them, on a network share,
+  while the database stays on a local disk. The share can be away or be the wrong one: that never makes a photo count as
+  lost and never deletes or writes anything.
 - **Derived files** (thumbnails, previews, transcoded video) live in a separate directory that can
   be deleted and rebuilt at any time and is left out of backups.
 - **Database:** SQLite in WAL mode. One process, one household and a single writer make a database
@@ -464,7 +467,8 @@ empty entry for them in its details.
 - Every night the server writes a snapshot of the database with SQLite's online backup into the
   originals volume and keeps the last 14. Snapshots are on by default; the admin turns them off and
   on in the settings, which also list the snapshots and make one on request. A file backup of that
-  one volume therefore holds originals and a matching database.
+  one volume therefore holds originals and a matching database. When the originals have a directory of their own, a
+  verified copy of each snapshot goes there, so that directory alone is enough to restore from.
 - Originals are never changed or renamed, so restic, Borg or rsync only ever transfer new files. The
   documentation ships a tested procedure for them; the server does not copy files elsewhere itself.
 - An admin goes back to a snapshot on the Backups page while the server runs, after seeing what would change. A
@@ -1895,6 +1899,26 @@ Choices made when building stage 1, with the reason for each.
   and `fsync`ed; `tmp/` is emptied at start-up. Moving into place never replaces a file, and every
   decision of an import runs in the one write transaction, so two uploads of the same file at
   once make one blob and one asset.
+- **Originals in a directory of their own** (`ELEA_ORIGINALS_DIR`): `originals/`, `tmp/`, `uploads/`, `imports/` and
+  `guests/` are there, so a rename stays within one file system. A random number is in `elea-library.id` there and in the
+  `application_id` of the database, and so in every snapshot. At the start they must match before the database is opened:
+  no marker, another number, originals without a database, or files that are still only in the old place end the server
+  with what to do about it, and change nothing. The marker is written under another name before the database gets the
+  number and renamed after it, so a crash in between is harmless. A file named `originals` in the data directory keeps
+  servers from before the setting from starting on an empty library.
+- **When the directory is away:** a thread of its own reads the marker every 10 seconds, every 5 while it is away. A look
+  that fails or takes over 30 seconds makes it away; disks that spin up take less. While it is, everything that needs
+  originals is refused at once with `507 originals_unavailable`, which clients treat like a server that is out of reach,
+  jobs on originals wait without spending an attempt, and a run of an import goes on later where it was. Before an
+  original is noted as missing or deleted, the marker is read anew. Previews and the database never wait for it: files of
+  the share are opened, read and closed on the blocking pool only, and work that began before the outage was noticed can
+  hold a thread of it until the share answers.
+- **Network file systems:** NFS has no rename that refuses to replace, so files get their final name by a hard link, and
+  an "exists" for the server's own link, whose first answer was lost, is told by the inode. On a file system
+  without hard links the server looks whether the name is free and renames, one file after the other, which is enough as
+  only one server works on a library. Directories that cannot be `fsync`ed are left at that.
+  Nothing relies on owner or permissions, which a NAS may map, and names a NAS uses for itself (`@eaDir`, `#recycle`,
+  `#snapshot`) are passed over. `elea-server check-storage` tries these steps out.
 - **Resumable uploads** follow the current draft's wire format. hyper cannot send `104`, so a
   client creates an upload with `Upload-Complete: ?0` and appends with `PATCH`. Parts are written
   to `uploads/<id>` beside the originals, which start-up keeps, and the bytes of a broken append
@@ -1936,7 +1960,9 @@ Choices made when building stage 1, with the reason for each.
   hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,
   `fsync`ed and renamed to `elea-<UTC time>.sqlite`. Only after that are snapshots beyond the newest 14 deleted. An
   admin can list them and make one at any time. The name of one made before going back ends in
-  `-before-restore.sqlite`, so the mark is in every copy of the file and needs nothing in the database.
+  `-before-restore.sqlite`, so the mark is in every copy of the file and needs nothing in the database. With originals in
+  a directory of their own, a job copies the missing ones of the newest 14 into `snapshots/` there, reads each copy back
+  from the share and compares it. The admins hear of a copy that fails as of a snapshot that does.
 - **Updates** of the schema run when any command of the server opens the database. The one that comes first takes the
   write lock, writes a snapshot that ends in `-before-update.sqlite`, and runs all migrations in one transaction; others
   wait and find nothing left to do. So there is no state between two versions: an update that fails, is killed or gets
@@ -2067,13 +2093,14 @@ Choices made when building stage 1, with the reason for each.
   byte is read when the length is known) and imports, while exports beside the data stop there too and a
   snapshot is still made as long as 1 GiB remains after it. Long work looks again every 64 MiB. Waiting jobs spend no
   attempt and go on by themselves within a minute of space being free. A derived directory on a volume of its own has
-  its own 2 GiB and never stops an upload. A file system that does not tell its free space stops nothing.
+  its own 2 GiB and never stops an upload. Originals on a volume of their own keep 2 GiB there, and uploads stop when
+  either that or the volume of the database is full. A file system that does not tell its free space stops nothing.
   The storage page of administration shows how full the disks are and what the server's files take up, added up in
   the background and kept for ten minutes, since a large library has a million derived files.
 - **Alerts** (`alerts` of `/api/me/notices`) tell people what needs their attention without a log: once when it
   begins, again only when it gets worse than what they were told, and gone when it is solved. The server looks every
   minute and writes only when something changed. Admins hear of a disk that fills up (until a tenth more than the
-  threshold is free, so it does not come and go), of a nightly snapshot that failed or is missing for 48 hours (an hour
+  threshold is free, so it does not come and go), of originals out of reach for five minutes, of a nightly snapshot that failed or is missing for 48 hours (an hour
   after a start at the earliest, as a server that was off makes up for the night first), and of originals the scrub
   found missing or damaged, with more of them as news also after some were repaired. Each marks them as seen for
   themselves. There is no switch for them: what is solved goes, and a phone can be said to be no longer used.
@@ -2426,7 +2453,7 @@ Choices made when building stage 1, with the reason for each.
   offset in force before the transition. Posters and transcodes tone-map HDR to SDR. Media jobs run
   (memory − 1.5 GB) / 768 MB at a time, at least one and at most one per processor.
 - **Configuration:** environment variables (`ELEA_*`), listed in the README. Two directories: data
-  (originals, database, snapshots) and derived files.
+  (originals, database, snapshots) and derived files, and a third when the originals have one of their own.
 - **First admin and restore:** a fresh server prints nothing secret to its log. `elea-server
   invite-admin` prints an admin invitation link, which also offers to restore a backup, and `elea-server restore
   <snapshot>` restores into an empty data directory without a browser. Both run beside the image (`docker exec` or

@@ -89,7 +89,7 @@ volumes:
   [docs/backup.md](docs/backup.md#returning-to-an-older-elea) says how to return to it.
 - `/data` holds the originals, the database and its snapshots: back it up as described in
   [docs/backup.md](docs/backup.md). `/derived` holds thumbnails, transcodes, map tiles and the models and can
-  be deleted.
+  be deleted. The originals can lie [on a NAS](#originals-on-a-nas) instead, the database cannot.
 - The server runs as UID and GID 10001. A host directory mounted instead of a volume must be writable for it.
 - To import from a disk on the server, mount it read-only and name it: `- /mnt/old-disk:/import:ro` under `volumes` and
   `ELEA_IMPORT_DIR: /import` under `environment`. UID 10001 must be able to read it.
@@ -103,6 +103,59 @@ volumes:
 - To build the image instead: `mise run docker:build` for this machine's platform, tagged `elea:dev`, or
   `mise run docker:build-all` for both; the foreign platform's runtime stages need QEMU registered with binfmt_misc.
 
+## Originals on a NAS
+
+With `ELEA_ORIGINALS_DIR` the originals, and what is uploaded and imported, go to a directory of their own, such as an
+NFS share. The database stays in `ELEA_DATA_DIR` on a local disk: SQLite relies on locks and shared memory that network
+file systems do not give, and a database on one can be damaged. Thumbnails stay local too, so looking at photos stays
+fast.
+
+```yaml
+# compose.yml
+services:
+  elea:
+    # … as above, with:
+    environment:
+      TZ: Europe/Berlin
+      ELEA_ORIGINALS_DIR: /originals
+    volumes:
+      - data:/data
+      - derived:/derived
+      - originals:/originals
+
+volumes:
+  data:
+  derived:
+  originals:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=192.0.2.10,nfsvers=4.1,hard,rw
+      device: ":/volume1/photos/elea"
+```
+
+- **Let Docker mount the share**, as here, rather than the host with a bind mount: without the NAS the container then
+  does not start at all, instead of finding an empty directory. Docker does not try again by itself, so when the NAS
+  came up after the server, run `docker compose up -d`.
+- **When the NAS fails, leave the container running.** It goes on by itself once the NAS is back. Restarted without the
+  NAS it does not come up, and the timeline is gone as well until you run `docker compose up -d`.
+- `device` may be a directory inside a shared folder. It must exist, and be for Elea alone. The free space the server
+  counts with is that of the whole volume.
+- **UID 10001** must be able to read and write there. A NAS that maps all users to one account works too: Elea relies on
+  neither owner nor permissions.
+- `hard` makes the system wait for a NAS that does not answer; with `soft` a write can fail halfway.
+- **Export with `sync`, not `async`.** With `async` the NAS reports files as written that are only in its memory, and
+  phones delete their copy after that. On a Synology NAS it is the box *Enable asynchronous* in the NFS rules of the
+  shared folder, and often ticked.
+- `docker compose run --rm elea check-storage` tries out what the server does with files there. An SMB share works when
+  this succeeds, but NFS is what Elea is made for.
+- An existing library moves as described in [docs/backup.md](docs/backup.md#moving-the-originals-to-a-nas).
+
+The server writes the file `elea-library.id` into the directory and works only where it finds it, so it never takes an
+empty mount point or another share for the library. When the NAS goes away while it runs, timeline and previews keep
+working. Uploads and phone backups are turned away and try again, and nothing counts as missing and nothing is deleted.
+Everything goes on by itself once the NAS is back. Admins hear of it after five minutes.
+
 ## Configuration
 
 The server reads its configuration from the environment and refuses to start when a value is invalid.
@@ -111,6 +164,7 @@ The server reads its configuration from the environment and refuses to start whe
 |---|---|---|
 | `ELEA_ADDR` | `127.0.0.1:8470` | Address and port to listen on. `--addr` overrides it. |
 | `ELEA_DATA_DIR` | required | Originals, the database (`elea.sqlite`) and snapshots. Back up this directory. |
+| `ELEA_ORIGINALS_DIR` | unset | A directory for the originals instead, such as [a network share](#originals-on-a-nas), with what is uploaded and imported and a copy of the snapshots. It must exist and not overlap the other directories here. |
 | `ELEA_DERIVED_DIR` | required | Thumbnails, previews, transcodes and map tiles. Can be deleted and rebuilt; must not overlap `ELEA_DATA_DIR`. |
 | `ELEA_WEB_DIR` | unset | The built web app. When set, the server serves it for every path outside `/api`. |
 | `ELEA_IMPORT_DIR` | unset | A folder on the server to import photos from, such as an old hard disk; it is only read. Admins see and import what is in it, everybody once an admin allows it. Must not overlap the two directories above. |
@@ -122,7 +176,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_TRUSTED_PROXIES` | unset | The reverse proxies in front of the server, as comma-separated addresses and networks, e.g. `127.0.0.1, ::1` or `10.0.0.0/8`. Only for a request from one of them is the client's address taken from `X-Forwarded-For`; see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |
 
-Directories are created when missing. Log verbosity follows `RUST_LOG` (default `info`).
+Directories are created when missing, except `ELEA_ORIGINALS_DIR`. Log verbosity follows `RUST_LOG` (default `info`).
 
 ## Behind a reverse proxy
 
@@ -256,6 +310,7 @@ everything the models found; database snapshots made before still hold it until 
 ```sh
 elea-server verify               # checks every original against its SHA-256 and the secret key; works beside a running server
 elea-server restore <snapshot>   # restores a snapshot into an empty data directory; the server must be stopped
+elea-server check-storage        # tries out whether originals can be kept in their directory; works beside a running server
 elea-server export --library personal:anna /mnt/export   # a readable copy in folders by year and month; also on the account page
 ```
 

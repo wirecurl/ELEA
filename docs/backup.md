@@ -1,10 +1,12 @@
 # Backup and restore
 
 Everything Elea cannot rebuild lives in its data directory (`ELEA_DATA_DIR`, `/data` in the Docker image). A backup
-is a copy of that directory, taken after the nightly database snapshot.
+is a copy of that directory, taken after the nightly database snapshot. With `ELEA_ORIGINALS_DIR` it is a copy of
+[that one](#originals-in-a-directory-of-their-own) instead.
 
 - Something went wrong in the library and the server is fine: [go back to a snapshot](#going-back-to-a-snapshot).
 - The disk or the server is gone: [restore the backup](#restoring) on a new one.
+- The originals are to go to a NAS: [move them](#moving-the-originals-to-a-nas).
 - An update went wrong: [return to the older Elea](#returning-to-an-older-elea).
 
 ## What to back up
@@ -23,6 +25,22 @@ originals. They are made again from these, so they need no backup.
 
 What users said about people in the photos, such as their names, is in the database and so in every snapshot, together
 with the faces the models found. After an admin deleted those, snapshots and backups made before still hold them.
+
+## Originals in a directory of their own
+
+With `ELEA_ORIGINALS_DIR`, `originals/`, `guests/`, `uploads/`, `imports/` and `tmp/` are there instead of in the data
+directory. **Back up that directory**, in the same way as the data directory below, and `secret.key`:
+
+- After each snapshot the server puts a copy into `snapshots/` there, reads it back and compares it. So the directory
+  holds originals and a matching database, and is enough to restore from when the server's own disk is gone.
+- `secret.key` is not copied there, so that the share alone reveals no secret. Keep a copy elsewhere; without it only
+  Immich API keys and secrets of sign-in providers have to be entered again.
+- `elea-library.id` names the library the directory belongs to, and is needed. The server does not start without it.
+
+The NAS is one copy of the photos, not a backup of itself: back it up to another machine as well. If the NAS is lost
+and the server is not, copy the backup of the directory back, `elea-library.id` included, and start the server.
+
+A NAS may put directories of its own there, such as `@eaDir`, `#recycle` or `#snapshot`. The server leaves them alone.
 
 ## Snapshots
 
@@ -43,7 +61,7 @@ originals that existed when it was written, and an original that is deleted for 
 that, so such a file backup holds every original the snapshot needs. Changes made after the snapshot are not in it.
 
 The Backups page also says when the last snapshot was made and whether the originals the server read are intact.
-Snapshots are on the same disk as the photos: they undo a mistake, but only a copy elsewhere survives a broken disk.
+Snapshots are beside the photos: they undo a mistake, but only a copy elsewhere survives a broken disk.
 
 ## Going back to a snapshot
 
@@ -123,6 +141,8 @@ In the browser, with the server running:
 3. Pick a snapshot and restore it. If files are missing or damaged, copy them from an older backup and start again,
    or restore without them: their photos then show no picture until the file is back.
 
+With `ELEA_ORIGINALS_DIR` restore [on the command line](#restoring-with-the-originals-on-a-nas).
+
 On the command line, with the server stopped:
 
 1. Copy the backup into the data directory as above. The directory must otherwise be empty, or hold only what a
@@ -141,6 +161,68 @@ On the command line, with the server stopped:
 3. Start the server. Thumbnails and previews are rebuilt as they are needed.
 
 `elea-server verify` runs the same checks against the live database, and works while the server runs.
+
+### Restoring with the originals on a NAS
+
+When the server's disk is gone and the NAS is not, all that is needed is there. Set up the server with the same
+`ELEA_ORIGINALS_DIR` and an empty data directory, put `secret.key` into that if you have it, and restore the newest
+snapshot on the NAS before the first start:
+
+```sh
+docker compose run --rm --entrypoint ls elea /originals/snapshots
+docker compose run --rm elea restore /originals/snapshots/elea-20261222T030000Z.sqlite
+docker compose up -d elea
+```
+
+A server that is started too early makes no new library beside the originals. It ends and names this command.
+
+## Moving the originals to a NAS
+
+The server moves nothing by itself, and nothing is deleted until you do it. Update Elea first and see that it works,
+then move. The commands are for the compose file from the README; without Docker, copy the same directories.
+
+1. Stop the server: `docker compose stop elea`.
+2. Add the volume `originals` and `ELEA_ORIGINALS_DIR` to `compose.yml`, as in
+   [the README](../README.md#originals-on-a-nas), and see whether the server can work there:
+
+   ```sh
+   docker compose run --rm elea check-storage
+   ```
+3. Copy the directories. If this is interrupted, run it again:
+
+   ```sh
+   docker compose run --rm --entrypoint sh elea -c '
+     set -e
+     for part in originals guests uploads imports; do
+       if [ -d "/data/$part" ]; then cp -r --remove-destination "/data/$part" /originals/; fi
+     done'
+   ```
+4. Read every original there and compare it with its SHA-256. This takes as long as reading the whole library:
+
+   ```sh
+   docker compose run --rm elea verify
+   ```
+5. Start the server: `docker compose up -d elea`. The first time it looks for every file of the library in the new
+   directory. If one is missing that is still in the old place, it does not start and says so.
+6. When all is well, after a few days and with a backup of the new directory, delete the old copy:
+
+   ```sh
+   docker compose stop elea
+   docker compose run --rm --entrypoint sh elea -c 'cd /data && rm -rf originals guests uploads imports tmp'
+   docker compose up -d elea
+   ```
+
+   The server then leaves a file called `originals` in the data directory. It keeps an Elea that does not know the
+   setting from starting without the originals; such a one ends with `File exists`.
+
+**To move them back**, stop the server, delete the file `/data/originals`, copy the same directories and
+`elea-library.id` from `/originals` to `/data`, remove `ELEA_ORIGINALS_DIR` and start.
+
+**Elea 0.4.0 and older do not know the setting.** Before returning to one of them, move the originals back. If one is
+started on the old copy instead, it takes every photo added since the move for missing and notes that at night, and
+stores new ones in the old place. Nothing is deleted by that. The newer Elea then does not start until the files stored
+there meanwhile are copied to the new directory as in step 3; it reads what was noted as missing first the next night,
+and the notes go.
 
 ## Returning to an older Elea
 
