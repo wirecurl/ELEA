@@ -941,7 +941,7 @@ async fn presets_and_the_tables_of_looks_are_those_of_the_snapshot() {
 }
 
 #[tokio::test]
-async fn masks_and_spots_are_as_they_were() {
+async fn masks_spots_and_eyes_are_as_they_were() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -957,6 +957,7 @@ async fn masks_and_spots_are_as_they_were() {
             { "points": [[0.5, 0.4], [0.6, 0.4]], "from": [0.1, 0.05] },
             { "points": [[0.6, 0.4], [0.7, 0.45]], "from": [-0.1, 0.05] },
         ] }],
+        "eyes": [{ "at": [0.4, 0.3], "radius": 0.01, "least": 1.9 }],
     });
     run(&app, &anna, json!({ "type": "setPhotoEdit", "assetId": asset, "edit": masked })).await;
     let before = snapshot(&app).await;

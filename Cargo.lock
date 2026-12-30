@@ -1345,6 +1345,7 @@ dependencies = [
  "elea-media",
  "elea-ml-protocol",
  "elea-protocol",
+ "elea-retouch",
  "flate2",
  "futures-util",
  "getrandom 0.4.4",

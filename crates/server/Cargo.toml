@@ -56,6 +56,7 @@ zip = { workspace = true, features = ["deflate64"] }
 
 [dev-dependencies]
 aws-lc-rs.workspace = true
+elea-retouch.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 p256.workspace = true

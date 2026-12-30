@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Space};
 use elea_detail::{Amounts, Detail};
-use elea_protocol::{PhotoEdit, PixelArea, Projection, RetouchSpot};
-use elea_retouch::Spot;
+use elea_protocol::{PhotoEdit, PixelArea, Projection, RedEye, RetouchSpot};
+use elea_retouch::{Eye, Spot};
 
 use crate::Media;
 use crate::confine::Reach;
@@ -67,6 +67,10 @@ impl Media {
         if !edit.retouch().is_empty() {
             steps.bring_into_known_space().await?;
             steps.heal(edit.retouch()).await?;
+        }
+        if !edit.eyes().is_empty() {
+            steps.bring_into_known_space().await?;
+            steps.darken(edit.eyes()).await?;
         }
         if let Some(detail) = detail {
             steps.bring_into_known_space().await?;
@@ -309,6 +313,13 @@ impl<'a> Steps<'a> {
         let spots: Vec<_> = spots.iter().map(Spot::from).collect();
         let threads = self.media.limits.threads_awaited.get();
         blocking(move || Raster::read(&picture)?.heal(&picture, &spots, &dir, threads)).await
+    }
+
+    /// Darkens red eyes in the picture, which is a file of the steps' own and has three channels.
+    async fn darken(&self, eyes: &[RedEye]) -> Result<(), Error> {
+        let picture = self.picture.clone();
+        let eyes: Vec<_> = eyes.iter().map(Eye::from).collect();
+        blocking(move || Raster::read(&picture)?.darken(&picture, &eyes)).await
     }
 
     /// Takes noise out of the picture, which has three channels, and sharpens it.

@@ -949,6 +949,31 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   that looks fine, so none is a dialog.
 - **Comparing** in this part shows the photo without its spots, in all others with them.
 
+### Red eyes
+
+Only the server draws them so far; no app has the tool yet, and all show the server's picture of such a photo.
+
+- **One tap on an eye** is to be all it takes. `find_eye` in `crates/retouch` looks around it for a round thing clearly
+  redder than what is beside it. How red it is says little, as skin in candlelight is redder than a pale pupil in
+  daylight. So around it there also has to be an iris: a colour that is no mixture of the pupil and what is further
+  away. A red dot on skin has none.
+- **What was found is kept:** place, radius and how red a pixel is at least that changes (`eyes`). Apps draw from these,
+  and a better search changes no photo. `cases.json` holds examples.
+- **Drawn** pixel by pixel after the spots and before everything else, from `editing` 11 on. Red becomes what green and
+  blue say, and that a third darker. A glint is not red and stays. Outside the circle and below the limit nothing changes,
+  which is what keeps skin as it is.
+- **When nothing is found** nothing changes, and there is no setting by hand.
+- **Checked on drawn eyes only,** not on photos: ten tones of skin, four lights, exposure, noise, colour kept for every
+  fourth pixel, half closed lids, glasses, the edge of the photo. In these no skin changed. Of clearly drawn pupils at
+  least 8 pixels wide it finds nine in ten; pale ones before a dark brown iris are what it misses. Below 6 pixels it is
+  unreliable: it may miss the pupil, take the iris along or a red dot on skin for one. The red corner of an eye may be
+  taken for one as well if it is tapped. A pupil wider than about a fifteenth of the longer side is not found.
+- **Not for animals:** a search for eyes that shine yellow, green or blue found a third of them and took blue, green and
+  brown human eyes for some.
+- **Limits,** which the server checks: 100 eyes in a photo, a radius of up to a twentieth of the longer side. As with
+  spots, copied light and colour, looks and presets leave them alone, and the server refuses an edit that does not
+  mention them.
+
 ### Styles fitted to the photo
 
 A look or preset is made for a well exposed photo of usual colours. On any other it would drown shadows, blow out

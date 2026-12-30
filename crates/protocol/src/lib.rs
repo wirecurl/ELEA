@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 mod adjustments;
 mod edit;
+mod eyes;
 mod keyword;
 mod masks;
 mod perspective;
@@ -28,6 +29,7 @@ pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
     EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PhotoVersion, PixelArea,
 };
+pub use eyes::RedEye;
 pub use keyword::{Keyword, MAX_KEYWORD};
 pub use masks::{
     BRUSH_RADII, BrightnessRange, BrushStroke, CIRCLE_RADII, MASK_REACH, MAX_MASKS, MAX_PARTS, MAX_SHAPES,
@@ -78,7 +80,7 @@ pub struct ServerInfo {
     /// texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
     /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
     /// from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
-    /// inverted.
+    /// inverted, from 11 on red eyes.
     #[serde(default)]
     pub editing: u32,
     /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -104,7 +106,7 @@ pub const LINKING: u32 = 1;
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 10;
+pub const EDITING: u32 = 11;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;

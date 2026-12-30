@@ -834,6 +834,9 @@ pub(super) mod trim_tests;
 mod hiding_tests;
 
 #[cfg(test)]
+mod eye_tests;
+
+#[cfg(test)]
 mod label_tests;
 
 #[cfg(test)]

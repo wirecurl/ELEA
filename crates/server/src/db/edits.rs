@@ -122,6 +122,10 @@ pub fn set(
                 before.retouch.is_some() && edit.settings.retouch.is_none(),
                 "the photo is retouched, which the edit does not mention",
             ),
+            (
+                before.eyes.is_some() && edit.settings.eyes.is_none(),
+                "the photo has eyes that are red no more, which the edit does not mention",
+            ),
         ] {
             if is_lost {
                 return Err(Error::conflict("picture_changed", message));

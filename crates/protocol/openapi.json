@@ -27581,7 +27581,7 @@
       },
       "PhotoEdit": {
         "type": "object",
-        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels, with the spots of `retouch`\nin place of what they cover. These steps follow, in this order:\n\n1. `perspective` shows it as if the camera had not been tilted.\n2. `mirrored` flips it left to right.\n3. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n4. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n5. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `perspective` and `straighten` the pixels are copied as they are. With them, each is sampled at its centre\nwith a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the\nedge of the photo, its outermost pixels are repeated.\n\n`adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and\ngrain on the result, everything else as if it came before the first step, on what the spots left.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against, and `perspective-cases.json` those with a perspective.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
+        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels, with the spots of `retouch`\nin place of what they cover and then the `eyes` no longer red. These steps follow, in this order:\n\n1. `perspective` shows it as if the camera had not been tilted.\n2. `mirrored` flips it left to right.\n3. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n4. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n5. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `perspective` and `straighten` the pixels are copied as they are. With them, each is sampled at its centre\nwith a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the\nedge of the photo, its outermost pixels are repeated.\n\n`adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and\ngrain on the result, everything else as if it came before the first step, on what the spots and eyes left.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against, and `perspective-cases.json` those with a perspective.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
         "required": [
           "mirrored",
           "quarterTurns",
@@ -27596,6 +27596,14 @@
           "crop": {
             "$ref": "#/components/schemas/CropArea",
             "description": "Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side."
+          },
+          "eyes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RedEye"
+            },
+            "description": "Red pupils that are darkened, at most a hundred. Leaving them out and taking them away differ as they do for masks.",
+            "maxItems": 100
           },
           "masks": {
             "type": "array",
@@ -28635,6 +28643,39 @@
           "complete"
         ]
       },
+      "RedEye": {
+        "type": "object",
+        "description": "A red pupil that is darkened. Where it is was found once, near where somebody pointed at, and is kept, so that it\nlooks the same everywhere and for good; the crate `elea-retouch` defines both, and `cases.json` beside its manifest\nholds examples.\n\nIt lies in the photo as its file is displayed, like a spot of retouching, in parts of the longer side of that picture.",
+        "required": [
+          "at",
+          "radius",
+          "least"
+        ],
+        "properties": {
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Its middle, `[x, y]` from the upper left corner, within the photo."
+          },
+          "least": {
+            "type": "number",
+            "format": "double",
+            "description": "How red a pixel is at least that changes, 0.1 to 20: `(r + 0.02) / (max(g, b) + 0.02)`, with the channels as the\nfile has them, from 0 to 1.",
+            "maximum": 20,
+            "minimum": 0.1
+          },
+          "radius": {
+            "type": "number",
+            "format": "double",
+            "description": "0.0002 to 0.05. Nothing changes further away.",
+            "maximum": 0.05,
+            "minimum": 0.0002
+          }
+        }
+      },
       "ResourceRole": {
         "type": "string",
         "description": "What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and\nImmich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.",
@@ -29196,7 +29237,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted, from 11 on red eyes.",
             "minimum": 0
           },
           "linking": {

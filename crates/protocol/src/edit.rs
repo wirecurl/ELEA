@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::adjustments::{Adjustments, Look, strict};
+use crate::eyes::{self, RedEye};
 use crate::masks::{self, Mask};
 use crate::perspective::{self, Perspective, Projection};
 use crate::retouch::{self, RetouchSpot};
@@ -21,7 +22,7 @@ const TOLERANCE: f64 = 0.002;
 /// How a photo is shown instead of the file it is made from. The file never changes.
 ///
 /// The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels, with the spots of `retouch`
-/// in place of what they cover. These steps follow, in this order:
+/// in place of what they cover and then the `eyes` no longer red. These steps follow, in this order:
 ///
 /// 1. `perspective` shows it as if the camera had not been tilted.
 /// 2. `mirrored` flips it left to right.
@@ -39,7 +40,7 @@ const TOLERANCE: f64 = 0.002;
 /// edge of the photo, its outermost pixels are repeated.
 ///
 /// `adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and
-/// grain on the result, everything else as if it came before the first step, on what the spots left.
+/// grain on the result, everything else as if it came before the first step, on what the spots and eyes left.
 ///
 /// `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
 /// drawing against, and `perspective-cases.json` those with a perspective.
@@ -77,6 +78,10 @@ pub struct PhotoEdit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_items = 100)]
     pub retouch: Option<Vec<RetouchSpot>>,
+    /// Red pupils that are darkened, at most a hundred. Leaving them out and taking them away differ as they do for masks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, max_items = 100)]
+    pub eyes: Option<Vec<RedEye>>,
 }
 
 /// A part of a picture in fractions of its width and height, 0 to 1.
@@ -332,6 +337,8 @@ pub(crate) struct StrictEdit {
     masks: Option<Vec<Mask>>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "retouch::strict")]
     retouch: Option<Vec<RetouchSpot>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "eyes::strict")]
+    eyes: Option<Vec<RedEye>>,
 }
 
 /// Steps that refuse fields they do not know, too.
@@ -422,6 +429,7 @@ impl PhotoEdit {
             adjustments: Adjustments::default(),
             masks: None,
             retouch: None,
+            eyes: None,
         }
     }
 
@@ -437,6 +445,12 @@ impl PhotoEdit {
         self.retouch.as_deref().unwrap_or_default()
     }
 
+    /// The eyes that are red no more, none of them when there are none.
+    #[must_use]
+    pub fn eyes(&self) -> &[RedEye] {
+        self.eyes.as_deref().unwrap_or_default()
+    }
+
     /// Whether both turn and crop alike, whatever they do to light and colour.
     #[must_use]
     pub fn has_geometry_of(&self, other: &Self) -> bool {
@@ -450,13 +464,14 @@ impl PhotoEdit {
         self.perspective.filter(|perspective| !perspective.is_neutral())
     }
 
-    /// The edit as it is kept: a perspective that changes nothing and empty lists of masks and spots are none.
+    /// The edit as it is kept: a perspective that changes nothing and empty lists are none.
     #[must_use]
     pub fn tidied(self) -> Self {
         Self {
             perspective: self.tilt(),
             masks: self.masks.filter(|masks| !masks.is_empty()),
             retouch: self.retouch.filter(|spots| !spots.is_empty()),
+            eyes: self.eyes.filter(|eyes| !eyes.is_empty()),
             ..self
         }
     }
@@ -498,6 +513,7 @@ impl PhotoEdit {
         if !self.adjustments.is_valid()
             || !Mask::are_valid(self.masks())
             || !RetouchSpot::are_valid(self.retouch(), width, height)
+            || !RedEye::are_valid(self.eyes(), width, height)
             || !self.perspective.is_none_or(Perspective::is_valid)
             || self.quarter_turns > 3
             || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
@@ -1128,6 +1144,26 @@ mod tests {
     }
 
     #[test]
+    fn eyes_are_told_apart_from_no_word_of_them_until_they_are_kept() {
+        let mut empty = serde_json::to_value(PhotoEdit::none()).expect("JSON");
+        assert_eq!(empty.get("eyes"), None);
+        empty["eyes"] = json!([]);
+        let edit = StrictEdit::deserialize(empty.clone()).expect("known fields only");
+        assert_eq!((edit.eyes(), edit.eyes.is_some()), ([].as_slice(), true));
+        assert_eq!(serde_json::to_value(&edit).expect("JSON"), empty);
+        assert_eq!(edit.tidied(), PhotoEdit::none());
+
+        let mut dark = empty;
+        dark["eyes"] = json!([{ "at": [0.5, 0.7], "radius": 0.01, "least": 2.0 }]);
+        let edit = StrictEdit::deserialize(dark.clone()).expect("known fields only");
+        assert!(edit.is_valid(4000, 3000) && edit.has_geometry_of(&PhotoEdit::none()));
+        assert!(!edit.is_valid(3000, 1500), "the eye is outside of this photo");
+        assert_eq!(serde_json::to_value(edit.clone().tidied()).expect("JSON"), dark);
+        assert_eq!(edit.clone().turned_by(1).eyes, edit.eyes, "they lie in the file");
+        assert!(edit.turned_by(1).is_valid(4000, 3000), "whatever way it is turned");
+    }
+
+    #[test]
     fn two_states_are_the_same_however_they_are_written() {
         let edit = |fields: Value| {
             let mut edit = serde_json::to_value(PhotoEdit::none().turned_by(1)).expect("JSON");
@@ -1140,7 +1176,7 @@ mod tests {
         let bare = edit(json!({}));
 
         let spelled = json!({
-            "perspective": {}, "masks": [], "retouch": [],
+            "perspective": {}, "masks": [], "retouch": [], "eyes": [],
             "adjustments": { "contrast": 0.0, "sharpness": { "radius": 1.0 }, "ranges": { "red": {} },
                 "curves": { "master": [{ "x": 0, "y": 0 }, { "x": 255, "y": 255 }] } },
         });
@@ -1153,6 +1189,7 @@ mod tests {
             json!({ "adjustments": { "curves": { "master": [{ "x": 30, "y": 30 }, { "x": 255, "y": 255 }] } } }),
             json!({ "adjustments": { "curves": { "blue": [{ "x": 0, "y": 0 }, { "x": 200, "y": 200 }] } } }),
             json!({ "masks": [circle] }),
+            json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2.0 }] }),
             json!({ "perspective": { "vertical": 1.0 } }),
         ] {
             assert!(!same(&bare, &edit(other.clone())), "{other}");

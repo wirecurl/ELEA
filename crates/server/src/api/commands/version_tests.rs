@@ -301,6 +301,7 @@ async fn a_state_is_known_again_however_it_was_written() {
     edit["perspective"] = json!({});
     edit["masks"] = json!([]);
     edit["retouch"] = json!([]);
+    edit["eyes"] = json!([]);
     edit["adjustments"] = json!({
         "contrast": 10.0, "clarity": 0.0, "look": look(60.0),
         "curves": { "master": [{ "x": 0.0, "y": 0.0 }, { "x": 255.0, "y": 255.0 }] },

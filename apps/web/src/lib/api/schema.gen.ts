@@ -6546,7 +6546,7 @@ export interface components {
          * @description How a photo is shown instead of the file it is made from. The file never changes.
          *
          *     The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels, with the spots of `retouch`
-         *     in place of what they cover. These steps follow, in this order:
+         *     in place of what they cover and then the `eyes` no longer red. These steps follow, in this order:
          *
          *     1. `perspective` shows it as if the camera had not been tilted.
          *     2. `mirrored` flips it left to right.
@@ -6564,7 +6564,7 @@ export interface components {
          *     edge of the photo, its outermost pixels are repeated.
          *
          *     `adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and
-         *     grain on the result, everything else as if it came before the first step, on what the spots left.
+         *     grain on the result, everything else as if it came before the first step, on what the spots and eyes left.
          *
          *     `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
          *     drawing against, and `perspective-cases.json` those with a perspective.
@@ -6577,6 +6577,8 @@ export interface components {
             adjustments?: components["schemas"]["Adjustments"];
             /** @description Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side. */
             crop: components["schemas"]["CropArea"];
+            /** @description Red pupils that are darkened, at most a hundred. Leaving them out and taking them away differ as they do for masks. */
+            eyes?: components["schemas"]["RedEye"][];
             /**
              * @description Parts of the photo with further light and colour, at most eight, whose order does not matter. As with the
              *     perspective, a request that leaves them out for a photo that has some is refused, and one that takes them away has
@@ -6925,6 +6927,28 @@ export interface components {
         /** @enum {string} */
         RecognitionState: "off" | "modelMissing" | "unavailable" | "working" | "complete";
         /**
+         * @description A red pupil that is darkened. Where it is was found once, near where somebody pointed at, and is kept, so that it
+         *     looks the same everywhere and for good; the crate `elea-retouch` defines both, and `cases.json` beside its manifest
+         *     holds examples.
+         *
+         *     It lies in the photo as its file is displayed, like a spot of retouching, in parts of the longer side of that picture.
+         */
+        RedEye: {
+            /** @description Its middle, `[x, y]` from the upper left corner, within the photo. */
+            at: number[];
+            /**
+             * Format: double
+             * @description How red a pixel is at least that changes, 0.1 to 20: `(r + 0.02) / (max(g, b) + 0.02)`, with the channels as the
+             *     file has them, from 0 to 1.
+             */
+            least: number;
+            /**
+             * Format: double
+             * @description 0.0002 to 0.05. Nothing changes further away.
+             */
+            radius: number;
+        };
+        /**
          * @description What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
          *     Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
          * @enum {string}
@@ -7142,7 +7166,7 @@ export interface components {
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
              *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
-             *     inverted.
+             *     inverted, from 11 on red eyes.
              */
             editing?: number;
             /**
@@ -8375,6 +8399,7 @@ export type RatingChange = components['schemas']['RatingChange'];
 export type ReadSoFar = components['schemas']['ReadSoFar'];
 export type Recognition = components['schemas']['Recognition'];
 export type RecognitionState = components['schemas']['RecognitionState'];
+export type RedEye = components['schemas']['RedEye'];
 export type ResourceRole = components['schemas']['ResourceRole'];
 export type Restore = components['schemas']['Restore'];
 export type RestoreRequest = components['schemas']['RestoreRequest'];

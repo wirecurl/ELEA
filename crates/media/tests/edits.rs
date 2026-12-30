@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use elea_color::{Cube, Develop, Grains, Patch, Space};
 use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
-use elea_protocol::{Adjustments, CropArea, Grain, Mask, Perspective, PhotoEdit, RetouchPiece, RetouchSpot};
+use elea_protocol::{Adjustments, CropArea, Grain, Mask, Perspective, PhotoEdit, RedEye, RetouchPiece, RetouchSpot};
 use serde::Deserialize;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -1004,6 +1004,96 @@ async fn spots_are_drawn_into_every_kind_of_file_and_leave_the_rest() {
             let near = is.iter().zip(shown).all(|(a, b)| a.abs_diff(b) <= 4);
             assert!(near, "{is:?} instead of {shown:?} in field {field} of {}", photo.display());
         }
+    }
+}
+
+/// A red pupil with a glint in a photo of skin of 480 x 320 pixels, and what makes it dark.
+fn red_eye(dir: &Path) -> (PathBuf, PhotoEdit) {
+    let color = |x: i32, y: i32| match (x - 320).pow(2) + (y - 120).pow(2) {
+        0..30 => [250, 250, 250],
+        30..330 => [200, 40, 44],
+        _ => [214, 170, 148],
+    };
+    let mut ppm = b"P6\n480 320\n255\n".to_vec();
+    ppm.extend((0..320).flat_map(|y| (0..480).flat_map(move |x| color(x, y))));
+    let (source, png) = (dir.join("eye.ppm"), dir.join("eye.png"));
+    std::fs::write(&source, ppm).expect("writable");
+    tool("vips", [OsStr::new("copy"), source.as_os_str(), png.as_os_str()]);
+    let eye = RedEye { at: [320.5 / 480.0, 120.5 / 480.0], radius: 0.05, least: 1.8 };
+    (png, PhotoEdit { eyes: Some(vec![eye]), ..PhotoEdit::none() })
+}
+
+#[tokio::test]
+async fn red_eyes_get_dark_and_go_with_the_photo() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (source, edit) = red_eye(dir.path());
+    let (media, out) = (media(), Out::new());
+    let tilted = Some(Perspective { vertical: 0.01, horizontal: 0.0 });
+    let crop = CropArea { left: 0.5, top: 0.0, width: 0.5, height: 1.0 };
+    for (geometry, [glint, pupil, skin]) in [
+        (edit.clone(), [(320, 120), (332, 124), (240, 120)]),
+        (PhotoEdit { mirrored: true, ..edit.clone() }, [(159, 120), (147, 124), (239, 120)]),
+        (PhotoEdit { quarter_turns: 1, ..edit.clone() }, [(199, 320), (195, 332), (199, 240)]),
+        (PhotoEdit { crop, ..edit.clone() }, [(80, 120), (92, 124), (20, 120)]),
+        (PhotoEdit { perspective: tilted, ..edit.clone() }, [(320, 120), (332, 124), (240, 120)]),
+    ] {
+        out.draw(&media, &source, &geometry).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        let [glint, pupil, skin] = [glint, pupil, skin].map(|at| drawn.at(at));
+        assert!(glint.iter().all(|value| *value > 215), "{glint:?}: {geometry:?}");
+        assert!(pupil.iter().all(|value| *value < 60), "{pupil:?}: {geometry:?}");
+        assert!(skin.iter().zip([214, 170, 148]).all(|(a, b)| a.abs_diff(b) <= 4), "{skin:?}: {geometry:?}");
+    }
+}
+
+#[tokio::test]
+async fn red_eyes_are_darkened_after_the_spots_and_before_light_and_colour() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (source, edit) = red_eye(dir.path());
+    let (media, out) = (media(), Out::new());
+    // The spot shows skin in the place of the pupil, which leaves nothing to darken.
+    let gone =
+        PhotoEdit { retouch: Some(vec![copied([320.5 / 480.0, 120.5 / 480.0], 0.05, [-0.3, 0.1])]), ..edit.clone() };
+    out.draw(&media, &source, &gone).await.expect("drawn");
+    let shown = Pixels::read(&out.full).at((332, 124));
+    assert!(shown.iter().zip([214, 170, 148]).all(|(a, b)| a.abs_diff(b) <= 4), "{shown:?}");
+    // Warm light makes skin as red as the pupil was: what is red is told in the file.
+    let warm = Adjustments { temperature: 100.0, saturation: 60.0, ..Adjustments::default() };
+    for eyes in [None, edit.eyes.clone()] {
+        let lit = PhotoEdit { adjustments: warm.clone(), eyes, ..PhotoEdit::none() };
+        out.draw(&media, &source, &lit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        let (pupil, skin) = (drawn.at((332, 124)), drawn.at((240, 120)));
+        assert_eq!(pupil[0] < 80, lit.eyes.is_some(), "{pupil:?}");
+        assert!(skin[0] > 220 && skin[2] < 140, "{skin:?}");
+    }
+}
+
+#[tokio::test]
+async fn red_eyes_are_darkened_in_every_kind_of_file_and_in_a_grey_one_nothing_is() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (png, edit) = red_eye(dir.path());
+    let vips = |operation: &str, input: &Path, output: &str, rest: &[&str]| {
+        let output = dir.path().join(output);
+        let files = [OsStr::new(operation), input.as_os_str(), output.as_os_str()];
+        tool("vips", files.into_iter().chain(rest.iter().map(OsStr::new)));
+        output
+    };
+    let wide = vips("icc_transform", &png, "wide.png", &["p3", "--input-profile=srgb"]);
+    let print = vips("icc_transform", &png, "print.tif", &["cmyk", "--input-profile=srgb"]);
+    let deep = vips("cast", &vips("linear", &png, "deep.v", &["257", "0"]), "deep.tif", &["ushort"]);
+    let grey = vips("colourspace", &png, "grey.png", &["b-w"]);
+    let (media, out) = (media(), Out::new());
+    for photo in [&wide, &print, &deep, &grey] {
+        out.draw(&media, photo, &PhotoEdit::none()).await.expect("drawn");
+        let plain = Pixels::read(&out.full);
+        out.draw(&media, photo, &edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        let near = |at, by| drawn.at(at).iter().zip(plain.at(at)).all(|(a, b)| a.abs_diff(b) <= by);
+        // A JPEG blurs the colour of the pupil into the glint.
+        assert!(near((240, 120), 2) && near((320, 120), 12), "skin and glint stay in {}", photo.display());
+        let (was, is) = (plain.at((332, 124)), drawn.at((332, 124)));
+        assert!(if photo == &grey { near((332, 124), 0) } else { is[0] < 70 && was[0] > 150 }, "{was:?}, {is:?}");
     }
 }
 

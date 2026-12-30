@@ -1,7 +1,7 @@
 [package]
 name = "elea-retouch"
 version = "0.1.0"
-description = "Spots of a photo that show another part of it, fitted to what is around them"
+description = "Spots of a photo that show another part of it, fitted to what is around them, and red eyes"
 license = "GPL-3.0-only"
 edition.workspace = true
 rust-version.workspace = true

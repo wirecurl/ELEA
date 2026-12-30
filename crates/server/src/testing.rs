@@ -819,7 +819,12 @@ pub mod fixtures {
 
     /// A DNG without anything of the sensor but a preview to render it from.
     pub fn raw_with_preview(dir: &Path, name: &str, seed: u32) -> PathBuf {
-        let preview = std::fs::read(picture(dir, &format!("{name}.jpg"), seed)).expect("the preview");
+        raw_around(dir, name, &picture(dir, &format!("{name}.jpg"), seed))
+    }
+
+    /// The same with this JPEG.
+    pub fn raw_around(dir: &Path, name: &str, preview: &Path) -> PathBuf {
+        let preview = std::fs::read(preview).expect("the preview");
         let path = dir.join(name);
         std::fs::write(&path, super::dng::dng(320, 240, 1, false, &preview)).expect("written");
         path

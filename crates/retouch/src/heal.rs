@@ -593,7 +593,7 @@ fn around(area: Area, arrow: [i64; 2], grain: i64) -> ([i64; 2], [usize; 2]) {
     (start, [area.width(), area.height()].map(|side| side as usize + 2 * grain as usize))
 }
 
-fn smooth(part: f32) -> f32 {
+pub fn smooth(part: f32) -> f32 {
     let part = part.clamp(0.0, 1.0);
     part * part * (3.0 - 2.0 * part)
 }

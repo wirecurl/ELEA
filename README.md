@@ -19,7 +19,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/code-text`: what the text of a QR code says and where it leads, for the apps
 - `crates/android`: what the Android app has Rust compute, as methods of its Kotlin classes
 - `crates/level`: how a photo has to be turned and tilted for what is upright in it to stand upright, by its lines
-- `crates/retouch`: spots of a photo that show another part of it: draws them and finds what they show
+- `crates/retouch`: spots of a photo that show another part of it: draws them and finds what they show, and the same for red eyes
 - `crates/detail`: takes noise out of photos and sharpens them
 - `crates/web`: what the web app has Rust compute, as WebAssembly modules
 - `crates/library`: the desktop app's local library: store, sync, media cache, changes and search

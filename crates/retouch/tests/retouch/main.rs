@@ -1,4 +1,4 @@
-//! What spots may be, what they make of photos and where their patches come from.
+//! What spots may be, what they make of photos and where their patches come from, and the same for red eyes.
 
 #![expect(
     clippy::cast_possible_truncation,
@@ -11,6 +11,8 @@
 mod scene;
 
 mod cases;
+mod eyes;
+mod face;
 mod find;
 mod heal;
 mod limits;

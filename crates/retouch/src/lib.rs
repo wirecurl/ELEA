@@ -25,7 +25,10 @@
 //!
 //! The way to the patch is rounded to whole pixels, which keeps its grain and sharpness.
 //!
-//! `cases.json` beside this crate's manifest holds what spots make of a made picture, for whoever draws them otherwise.
+//! Eyes that a flash made red come after the spots, in what these left: `eye.rs` says how one is drawn and
+//! [`find_eye`] how it is found.
+//!
+//! `cases.json` beside this crate's manifest holds what both make of a made picture, for whoever draws them otherwise.
 
 #![expect(
     clippy::cast_possible_truncation,
@@ -35,20 +38,24 @@
     reason = "places in a picture, far below where a number gets inexact, and colours"
 )]
 
+mod eye;
 mod find;
 mod heal;
 mod outline;
 mod parts;
 mod photo;
+mod pupil;
 mod redraw;
 mod stroke;
 mod usual;
 
+pub use eye::{EYE_RADII, Eye, LEAST, MAX_EYES, are_valid_eyes, darken};
 pub use find::{Finder, Found, POOR};
 pub use heal::heal;
 pub use outline::outline;
 pub use parts::{Missing, Parts, needed};
 pub use photo::{Area, Photo, Picture, Rgb, colors, rgba};
+pub use pupil::find_eye;
 pub use redraw::to_redraw;
 pub use stroke::{off_stroke, simplified};
 

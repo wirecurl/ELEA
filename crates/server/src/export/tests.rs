@@ -851,7 +851,7 @@ async fn the_history_that_goes_out_says_what_is_kept_as_a_version() {
 }
 
 #[tokio::test]
-async fn masks_and_spots_go_out_with_the_other_settings() {
+async fn masks_spots_and_eyes_go_out_with_the_other_settings() {
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
     let edit = json!({
@@ -862,6 +862,7 @@ async fn masks_and_spots_go_out_with_the_other_settings() {
             "adjustments": { "saturation": -40.0 },
         }],
         "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.4]], "from": [0.1, 0.05] }] }],
+        "eyes": [{ "at": [0.4, 0.3], "radius": 0.01, "least": 1.9 }],
     });
     let change = json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit });
     assert_eq!(command(&house.app, &house.anna, &change).await.status, StatusCode::OK);

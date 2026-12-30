@@ -1,8 +1,8 @@
-//! `cases.json` holds what spots make of a picture that is made up of areas, for the tests of every other place that
+//! `cases.json` holds what spots and red eyes make of a picture that is made up of areas, for the tests of every other place that
 //! draws them.
 
-use elea_protocol::RetouchSpot;
-use elea_retouch::{Photo, Picture, Spot, to_redraw};
+use elea_protocol::{RedEye, RetouchSpot};
+use elea_retouch::{Area, Eye, Photo, Picture, Spot, are_valid_eyes, darken, to_redraw};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -16,6 +16,8 @@ struct Case {
     name: String,
     /// As in an edit.
     retouch: Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    eyes: Vec<RedEye>,
     /// Places in the picture and their colours in it.
     pixels: Vec<([usize; 2], [u8; 3])>,
 }
@@ -72,24 +74,40 @@ fn settings() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// The stain taken for a pupil: alone, with what a spot has left of it and with another over it.
+fn eyes() -> Vec<(&'static str, Value, Vec<RedEye>)> {
+    let eye = |x: f64, radius: f64| RedEye { at: [x, 0.5083], radius, least: 1.6 };
+    let spot = json!({ "radius": 0.025, "pieces": [{ "points": [[0.5117, 0.5083]], "from": [0.0, -0.09] }] });
+    vec![
+        ("a red eye", json!([]), vec![eye(0.5367, 0.04)]),
+        ("a red eye behind a spot", json!([spot]), vec![eye(0.5367, 0.04)]),
+        ("two red eyes on one another", json!([]), vec![eye(0.52, 0.03), eye(0.55, 0.03)]),
+    ]
+}
+
 fn spots(retouch: &Value) -> Vec<Spot> {
     let spots: Vec<RetouchSpot> = serde_json::from_value(retouch.clone()).expect("spots");
     spots.iter().map(Spot::from).collect()
 }
 
 /// The picture with these spots in 8 bits.
-fn drawn(photo: &Picture, retouch: &Value) -> Vec<u8> {
+fn drawn(photo: &Picture, retouch: &Value, eyes: &[RedEye]) -> Vec<u8> {
     let byte = |value: u16| ((u32::from(value) + 128) / 257) as u8;
-    healed(photo, &spots(retouch)).into_iter().flat_map(|pixel| pixel.map(byte)).collect()
+    let mut pixels = healed(photo, &spots(retouch));
+    let eyes: Vec<Eye> = eyes.iter().map(Eye::from).collect();
+    assert!(are_valid_eyes(&eyes, photo.size()));
+    darken(&eyes, photo.size(), Area::whole(photo.size()), &mut pixels);
+    pixels.into_iter().flat_map(|pixel| pixel.map(byte)).collect()
 }
 
 fn picture(scene: &Scene) -> Picture {
     Picture::of_bytes((scene.width, scene.height), 3, &scene.pixels()).expect("as many pixels as it says")
 }
 
-/// Places all over what the spots change: in their middles, where they fade and right beside them.
-fn places(photo: &Picture, spots: &[Spot]) -> Vec<[usize; 2]> {
-    let areas = to_redraw(&[], spots, photo.size());
+/// Places all over what spots and eyes change: in their middles, where they fade and right beside them.
+fn places(photo: &Picture, spots: &[Spot], eyes: &[RedEye]) -> Vec<[usize; 2]> {
+    let mut areas = to_redraw(&[], spots, photo.size());
+    areas.extend(eyes.iter().map(|eye| Eye::from(eye).area(photo.size())));
     let places = areas.iter().flat_map(|area| {
         let along = |from: u32, to: u32, parts: u32| (1..parts).map(move |part| from + (to - from) * part / parts);
         let down = along(area.top, area.bottom, 5);
@@ -101,19 +119,20 @@ fn places(photo: &Picture, spots: &[Spot]) -> Vec<[usize; 2]> {
 fn made() -> Cases {
     let scene = street();
     let photo = picture(&scene);
-    let case = |(name, retouch): (&str, Value)| {
-        let drawn = drawn(&photo, &retouch);
-        let places = places(&photo, &spots(&retouch)).into_iter();
+    let case = |(name, retouch, eyes): (&str, Value, Vec<RedEye>)| {
+        let drawn = drawn(&photo, &retouch, &eyes);
+        let places = places(&photo, &spots(&retouch), &eyes).into_iter();
         let pixels = places.map(|place| (place, at(&drawn, scene.width, place))).collect();
-        Case { name: name.into(), retouch, pixels }
+        Case { name: name.into(), retouch, eyes, pixels }
     };
-    let cases = settings().into_iter().map(case).collect();
+    let retouched = settings().into_iter().map(|(name, retouch)| (name, retouch, Vec::new()));
+    let cases = retouched.chain(eyes()).map(case).collect();
     Cases { scene, cases }
 }
 
 /// Run with `ELEA_UPDATE_RETOUCH_CASES=1` after a change to the definition.
 #[test]
-fn the_cases_are_what_spots_make_of_the_picture() {
+fn the_cases_are_what_spots_and_eyes_make_of_the_picture() {
     let made = made();
     if std::env::var_os("ELEA_UPDATE_RETOUCH_CASES").is_some() {
         let cases: Vec<_> = made.cases.iter().map(|case| serde_json::to_string(case).expect("JSON")).collect();
@@ -125,7 +144,7 @@ fn the_cases_are_what_spots_make_of_the_picture() {
     assert_eq!(json!(kept.scene), json!(made.scene));
     assert_eq!(kept.cases.len(), made.cases.len());
     for (kept, made) in kept.cases.iter().zip(&made.cases) {
-        assert_eq!((&kept.name, &kept.retouch), (&made.name, &made.retouch));
+        assert_eq!((&kept.name, &kept.retouch, &kept.eyes), (&made.name, &made.retouch, &made.eyes));
         assert_eq!(kept.pixels.len(), made.pixels.len(), "{}", kept.name);
         // Other processors round otherwise.
         for ((place, kept), (_, made)) in kept.pixels.iter().zip(&made.pixels) {
@@ -144,7 +163,7 @@ fn cases_that_differ_in_one_thing_show_it() {
     let photo = picture(&scene);
     let of = |name: &str| {
         let case = settings().into_iter().find(|(other, _)| *other == name);
-        drawn(&photo, &case.expect("a case").1)
+        drawn(&photo, &case.expect("a case").1, &[])
     };
     let middle = |name: &str| at(&of(name), scene.width, [322, 305])[1];
     let (among, alone) = (middle("three on one thing"), middle("the last of them alone"));
@@ -152,5 +171,5 @@ fn cases_that_differ_in_one_thing_show_it() {
     assert_ne!(of("a stroke of two pieces"), of("another patch for the second"));
     let (_, mut turned) = settings().into_iter().find(|(name, _)| *name == "one over another").expect("a case");
     turned.as_array_mut().expect("spots").reverse();
-    assert_ne!(drawn(&photo, &turned), of("one over another"));
+    assert_ne!(drawn(&photo, &turned, &[]), of("one over another"));
 }

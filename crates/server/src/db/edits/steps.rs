@@ -307,6 +307,23 @@ mod tests {
     }
 
     #[test]
+    fn of_eyes_only_those_are_kept_that_changed() {
+        let eye = |x: f64| json!({"at": [x, 0.3], "radius": 0.01, "least": 2.0});
+        let dark = |eyes: Value| {
+            let eyes = serde_json::from_value(eyes).expect("eyes");
+            EditStep { edit: PhotoEdit { eyes: Some(eyes), ..PhotoEdit::none() }, style: None, name: None }
+        };
+        let steps = vec![dark(json!([eye(0.4)])), dark(json!([eye(0.4), eye(0.5)])), step(json!({}), None)];
+
+        let packed = pack(&steps).expect("packed");
+
+        assert_eq!(unpack(&packed).expect("unpacked"), steps);
+        let stored: Value = serde_json::from_str(&packed).expect("JSON");
+        assert_eq!(stored[1], json!({"edit": {"eyes": {"1": eye(0.5)}}}));
+        assert_eq!(stored[2], json!({"edit": {"eyes": null}}));
+    }
+
+    #[test]
     fn lists_that_were_kept_whole_are_still_read() {
         let mut first = serde_json::to_value(PhotoEdit::none()).expect("JSON");
         first["adjustments"] = json!({"curves": {"master": [{"x": 0, "y": 1}, {"x": 9, "y": 255}]}});

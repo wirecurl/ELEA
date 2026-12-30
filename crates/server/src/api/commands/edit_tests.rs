@@ -64,7 +64,7 @@ pub(in crate::api) async fn scene(app: &TestApp, session: &Session, light: f32) 
     asset
 }
 
-async fn derive(app: &TestApp, asset: Uuid) {
+pub(super) async fn derive(app: &TestApp, asset: Uuid) {
     run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
 }
 

@@ -5,7 +5,7 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::Mutex;
 
-use elea_retouch::{Area, Photo, Spot, heal};
+use elea_retouch::{Area, Eye, Photo, Spot, darken, heal};
 
 use crate::error::Error;
 use crate::pixels::Pixels;
@@ -44,9 +44,30 @@ impl Raster {
     }
 }
 
+impl Raster {
+    /// Darkens red eyes in the picture, which has three channels.
+    pub fn darken(self, picture: &Path, eyes: &[Eye]) -> Result<(), Error> {
+        let photo = Pixels::of(self, picture)?;
+        // One after the other, as they may lie on the same pixels.
+        for eye in eyes {
+            let area = eye.area(photo.size());
+            if area.is_empty() {
+                continue;
+            }
+            let mut pixels = photo.read(area)?;
+            darken(std::slice::from_ref(eye), photo.size(), area, &mut pixels);
+            let bytes = photo.encoded(&pixels);
+            for (row, bytes) in (area.top..area.bottom).zip(bytes.chunks_exact(photo.length(area.width())?)) {
+                photo.write(bytes, area.left, row)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use elea_protocol::RetouchSpot;
+    use elea_protocol::{RedEye, RetouchSpot};
     use elea_retouch::Piece;
     use serde::Deserialize;
 
@@ -81,6 +102,8 @@ mod tests {
     struct Case {
         name: String,
         retouch: Vec<RetouchSpot>,
+        #[serde(default)]
+        eyes: Vec<RedEye>,
         pixels: Vec<([usize; 2], [u8; 3])>,
     }
 
@@ -104,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn spots_are_drawn_as_the_shared_cases_say_in_both_depths() {
+    fn spots_and_eyes_are_drawn_as_the_shared_cases_say_in_both_depths() {
         let cases: Cases = serde_json::from_str(include_str!("../../retouch/cases.json")).expect("cases");
         let dir = tempfile::tempdir().expect("a temporary directory");
         let picture = dir.path().join("picture.v");
@@ -116,6 +139,7 @@ mod tests {
             for (depth, bytes) in [(Depth::Eight, &eight), (Depth::Sixteen, &sixteen)] {
                 let raster = stored(&picture, size, depth, bytes);
                 raster.heal(&picture, &spots(&case.retouch), dir.path(), 3).expect("drawn");
+                raster.darken(&picture, &case.eyes.iter().map(Eye::from).collect::<Vec<_>>()).expect("drawn");
                 let drawn: Vec<u8> = match depth {
                     Depth::Eight => kept(&picture),
                     Depth::Sixteen => {
@@ -144,6 +168,9 @@ mod tests {
         let raster = stored(&picture, (100, 100), Depth::Eight, &vec![90; 30_000]);
         std::fs::File::options().write(true).open(&picture).expect("there").set_len(15_000).expect("shorter");
         assert!(raster.heal(&picture, &[spot], dir.path(), 2).is_err());
+        let eye = Eye { at: [0.5, 0.9], radius: 0.05, least: 2.0 };
+        assert!(raster.darken(&picture, &[eye]).is_err());
+        assert!(Raster { channels: 1, ..raster }.darken(&picture, &[]).is_err());
         assert!(Raster { channels: 1, ..raster }.heal(&picture, &[], dir.path(), 1).is_err());
     }
 }
