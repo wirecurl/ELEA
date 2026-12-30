@@ -178,7 +178,8 @@ impl Library {
         let picture = self.original(key)?;
         let photo = self.photo_source(key)?;
         let size = photo.edits.file.unwrap_or((picture.width, picture.height));
-        Ok(Editor::new(size, photo.edits.shown, summary.status == EditStatus::Failed))
+        let editor = Editor::new(size, photo.edits.shown, summary.status == EditStatus::Failed);
+        Ok(editor.drawn_by(self.editing()))
     }
 
     /// What the server draws of an edit; nothing while nobody is signed in.

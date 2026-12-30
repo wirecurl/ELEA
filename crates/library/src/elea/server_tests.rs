@@ -8,8 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{
     Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Collection, Command, CropArea, EditState,
-    EditStyle, LeaveKeep, LibraryKind, PeopleMerge, Perspective, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit,
-    Vignette,
+    EditStyle, LeaveKeep, LibraryKind, PROCESS, PeopleMerge, Perspective, PhotoEdit, PhotoEditChange, PhotoTurn,
+    StylesToFit, Vignette,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -2038,6 +2038,46 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     assert_eq!(library.image(key, ImageSize::Full).expect("the photo").image, original);
     sent(&library, &events);
     assert!(server.asset(&anna, asset).expect("the photo").edit.is_none());
+}
+
+#[test]
+fn a_first_exposure_is_a_new_one_and_shows_as_the_server_draws_it_while_an_old_one_stays() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let (plain, exposed) = (server.upload_quarters(&anna), server.upload_lighter_quarters(&anna, 20));
+    let old = Adjustments { exposure: -0.7, ..Adjustments::default() };
+    let edit = PhotoEdit { adjustments: old.clone(), ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id: exposed, edit, style: None, steps: Vec::new(), keep: None };
+    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(&server, &anna, exposed);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 2);
+    let keys = [plain, exposed].map(|asset| key_of(&library, &Scope::Library, asset));
+    wait_until(&events, || library.edit_summary(keys[1]).expect("edit").status == EditStatus::Ready);
+    for key in keys {
+        library.editor(key).expect("the editor");
+    }
+    settle(&events);
+    server.stop();
+
+    let here = keys.map(|key| {
+        let mut editor = library.editor(key).expect("offline as well");
+        editor.set_amount(Setting::Exposure, -1.5);
+        library.save_edit(key, &editor, None).expect("save");
+        quarters(&library, key).0
+    });
+    server.restart();
+    library.refresh();
+    let is_drawn = |key: &i64| library.edit_summary(*key).expect("edit").status == EditStatus::Ready;
+    wait_until(&events, || keys.iter().all(is_drawn));
+    for (asset, process) in [(plain, Some(PROCESS)), (exposed, None)] {
+        let saved = drawn(&server, &anna, asset).adjustments;
+        assert_eq!(saved, Adjustments { exposure: -1.5, process, ..Adjustments::default() });
+    }
+    for (key, here) in keys.into_iter().zip(here) {
+        let there = quarters(&library, key).0;
+        let is_near = |(one, other): (&u8, &u8)| one.abs_diff(*other) < 8;
+        assert!(here.iter().flatten().zip(there.iter().flatten()).all(is_near), "{here:?} {there:?}");
+    }
 }
 
 #[test]
