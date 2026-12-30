@@ -1,8 +1,14 @@
 //! A photo as a few hundred colours, enough to judge what settings make of it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use elea_protocol::Adjustments;
 
 use crate::color::oklab;
+use crate::cube::Cube;
+use crate::develop::{Develop, UnknownLook};
+use crate::raw::Base;
 use crate::space::{Rgb, Space, apply, decode, encode};
 
 /// The most samples along the longer side.
@@ -20,6 +26,7 @@ const WHITE: u8 = 254;
 #[derive(Debug, Clone, Default)]
 pub struct Picture {
     pub(super) samples: Vec<Sample>,
+    pub(super) base: Base,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,7 +83,18 @@ impl Picture {
                 end,
             })
             .collect();
-        Self { samples }
+        Self { samples, base: Base::Picture }
+    }
+
+    /// The same photo for an edit that starts from the sensor data. What a darker exposure and white balance make of the
+    /// light is judged by the picture all the same; they differ little where a photo is about right.
+    #[must_use]
+    pub fn with_light(self) -> Self {
+        Self { base: Base::Light, ..self }
+    }
+
+    pub(super) fn develop(&self, settings: &Adjustments, imported: Option<Arc<Cube>>) -> Result<Develop, UnknownLook> {
+        Develop::new(&self.base.acting(settings), imported)
     }
 }
 

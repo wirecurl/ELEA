@@ -79,7 +79,9 @@ pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
 pub use mask::{Coverage, MaskLayer};
 pub use pick::{NEW_TOLERANCE, Patch, Unpicked};
-pub use raw::{Areas, FullMap, FullSurvey, MOST_LIGHT, Miss, Relight, Rendering, Sample, beside_light, coded, uncoded};
+pub use raw::{
+    Areas, Base, FullMap, FullSurvey, MOST_LIGHT, Miss, Relight, Rendering, Sample, beside_light, coded, uncoded,
+};
 pub use sensor::SensorColors;
 pub use share::shared;
 pub use space::Space;

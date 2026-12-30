@@ -1,7 +1,7 @@
 //! What the light on the sensor is good for, on a camera and photos made up here.
 
 use elea_color::{
-    Develop, FullMap, FullSurvey, LocalLight, Lut, MOST_LIGHT, Maps, MaskLayer, Miss, Relight, Rendering, Sample,
+    Base, Develop, FullMap, FullSurvey, LocalLight, Lut, MOST_LIGHT, Maps, MaskLayer, Miss, Relight, Rendering, Sample,
     Space, beside_light, coded, uncoded,
 };
 use elea_protocol::{Adjustments, Mask, PROCESS};
@@ -204,6 +204,27 @@ fn a_small_change_is_a_small_change() {
             assert!((0..3).all(|channel| is[channel].abs_diff(was[channel]) <= 2), "{adjustments:?}: {was:?} {is:?}");
         }
     }
+}
+
+#[test]
+fn the_temperature_reaches_further_without_a_kink_and_leads_back() {
+    let acting = |temperature: f64| {
+        Base::Light.acting(&Adjustments { temperature, tint: 7.0, ..Adjustments::default() }).temperature
+    };
+    let mut last = [acting(-100.5), acting(-100.0)];
+    for step in -199..=200 {
+        let slider = f64::from(step) / 2.0;
+        let now = acting(slider);
+        assert!((Base::Light.slider(now) - slider).abs() < 1e-9, "{slider}: {now}");
+        let [before, after] = [last[1] - last[0], now - last[1]];
+        assert!(after >= 0.5 && (after - before).abs() < 0.01, "{slider}: a step of {before}, then of {after}");
+        last = [last[1], now];
+        if slider.abs() <= 25.0 {
+            assert!((now - slider).abs() < 1e-12, "{slider} acts as {now}");
+        }
+        assert!((Base::Picture.slider(slider) - slider).abs() < 1e-12);
+    }
+    assert!((acting(100.0) - 180.0).abs() < 1e-9 && (acting(-100.0) + 180.0).abs() < 1e-9);
 }
 
 #[test]

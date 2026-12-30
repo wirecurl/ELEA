@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::iter;
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, Picture, Space, built_in_looks, corrected, fitted, with_style};
+use elea_color::{Base, Cube, Develop, Picture, Space, built_in_looks, corrected, fitted, with_style};
 use elea_protocol::{Adjustments, Exposing, PROCESS};
 use serde_json::{Value, json};
 
@@ -407,6 +407,21 @@ fn a_look_stays_recognisable_on_every_kind_of_photo() {
             assert!(!visible || kept > least * whole, "{style_name} on {name}: {:.2}", kept / whole);
         }
     }
+}
+
+#[test]
+fn from_sensor_data_the_same_white_balance_takes_a_shorter_way_of_the_slider() {
+    let found = |light: [f64; 3]| {
+        let photo = people(in_light(light));
+        [picture(&photo), picture(&photo).with_light()]
+            .map(|photo| corrected(&photo, &Adjustments::default(), None).expect("no look"))
+    };
+    let [plain, from_data] = found([2.6, 0.9, 0.1]);
+    assert!(from_data.temperature < -25.0 && from_data.temperature > plain.temperature, "{plain:?} {from_data:?}");
+    assert!((Base::Light.acting(&from_data).temperature - plain.temperature).abs() <= 1.0);
+
+    let [plain, from_data] = found([0.7, 1.0, 1.5]);
+    assert!(plain.temperature > 10.0 && from_data == plain, "up to 25 both are the same");
 }
 
 #[test]

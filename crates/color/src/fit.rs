@@ -16,6 +16,7 @@ use elea_protocol::{Adjustments, ColorRange, ColorRanges, Exposing, MAX_AMOUNT, 
 use crate::color::{from_oklab, smooth};
 use crate::cube::Cube;
 use crate::develop::{Develop, UnknownLook};
+use crate::raw::Base;
 use crate::space::{Rgb, Space, apply, encode, inverse};
 
 mod correct;
@@ -67,11 +68,12 @@ pub fn corrected(
     own: &Adjustments,
     imported: Option<Arc<Cube>>,
 ) -> Result<Adjustments, UnknownLook> {
-    let develop = Develop::new(own, imported.clone())?;
+    let develop = picture.develop(own, imported.clone())?;
     let Some(scene) = Scene::new(&picture.tones(develop.in_space(Space::Srgb))) else { return Ok(own.clone()) };
     let mut wanted = correct::light(&scene);
     if own.temperature == 0.0 && own.tint == 0.0 {
         [wanted.temperature, wanted.tint] = correct::white(scene.cast);
+        wanted.temperature = picture.base.slider(wanted.temperature);
     }
     let mut result = own.clone();
     if own.exposure == 0.0 {
@@ -91,12 +93,12 @@ pub fn corrected(
 /// Turns skin towards a light gold. Its hues lie in the range of orange and, the pinker it is, that of red.
 fn lean(picture: &Picture, settings: &mut Adjustments, imported: Option<Arc<Cube>>) -> Result<(), UnknownLook> {
     const TRIED: f64 = 10.0;
-    let tones = picture.tones(Develop::new(settings, imported.clone())?.in_space(Space::Srgb));
+    let tones = picture.tones(picture.develop(settings, imported.clone())?.in_space(Space::Srgb));
     let is_skin: Vec<f64> = tones.iter().map(Tone::skin).collect();
     let Some(skin) = Skin::new(&tones, &is_skin) else { return Ok(()) };
     let mut tried = settings.clone();
     (tried.ranges.red.hue, tried.ranges.orange.hue) = (TRIED, TRIED);
-    let turned = Skin::new(&picture.tones(Develop::new(&tried, imported)?.in_space(Space::Srgb)), &is_skin);
+    let turned = Skin::new(&picture.tones(picture.develop(&tried, imported)?.in_space(Space::Srgb)), &is_skin);
     let turned = turned.map_or(0.0, |turned| (turned.hue - skin.hue) / TRIED);
     settings.ranges.orange = correct::skin(skin, turned);
     settings.ranges.red.hue = settings.ranges.orange.hue.max(0.0);
@@ -130,21 +132,21 @@ pub fn fitted(
         Adjustments { sharpness, noise, color_noise, ..light }
     };
     // Refuses an unknown look before anything counts on it.
-    let effect = Effect::new(style, imported)?;
+    let effect = Effect::new(picture.base, style, imported)?;
     let mut base = corrected(picture, &kept, None)?;
     if effect.is_monochrome() {
         // Skin has no hue there.
         base.ranges = kept.ranges.clone();
     }
     let laid = Laid { kept: &kept, base: &base, style, only_a_look };
-    let before = picture.tones(Develop::new(&base, None)?.in_space(Space::Srgb));
+    let before = picture.tones(picture.develop(&base, None)?.in_space(Space::Srgb));
     let Some(scene) = Scene::new(&before) else { return Ok(laid.with(&[], &[])) };
-    let whole = Develop::new(&laid.with(&[], &[]), imported.cloned())?;
+    let whole = picture.develop(&laid.with(&[], &[]), imported.cloned())?;
     let goal = Goal::new(before, &picture.tones(whole.in_space(Space::Srgb)), &scene, &effect);
     let knobs = laid.free_knobs(&effect, &scene);
     let unknowns: Vec<Unknown> = knobs.iter().map(|knob| knob.unknown()).collect();
     let found = solve(&unknowns, |values| {
-        match Develop::new(&laid.with(&knobs, values), imported.cloned()) {
+        match picture.develop(&laid.with(&knobs, values), imported.cloned()) {
             Ok(develop) => goal.misses(picture, &develop),
             // Already refused above.
             Err(UnknownLook(_)) => Vec::new(),
@@ -234,8 +236,8 @@ impl Finish {
 }
 
 impl Effect {
-    fn new(style: &Adjustments, imported: Option<&Arc<Cube>>) -> Result<Self, UnknownLook> {
-        let develop = Develop::new(style, imported.cloned())?;
+    fn new(base: Base, style: &Adjustments, imported: Option<&Arc<Cube>>) -> Result<Self, UnknownLook> {
+        let develop = Develop::new(&base.acting(style), imported.cloned())?;
         let model = model::picture();
         let (plain, styled) = (model.tones(|color| color), model.tones(develop.in_space(Space::Srgb)));
         let (before, after) = (Finish::new(&plain), Finish::new(&styled));
