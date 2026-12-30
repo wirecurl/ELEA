@@ -165,8 +165,17 @@ impl CameraCurve {
         Self::through(&points(raw, camera))
     }
 
+    /// For a RAW without such a picture: `gain` times as much light, up to white.
+    #[must_use]
+    pub fn brighter(gain: f64) -> Self {
+        Self::of(|light| (light * gain).min(1.0))
+    }
+
     fn through(points: &[(f64, f64)]) -> Self {
-        let bent = |light: f64| decode(height(points, light).clamp(0.0, 1.0));
+        Self::of(|light| decode(height(points, light).clamp(0.0, 1.0)))
+    }
+
+    fn of(bent: impl Fn(f64) -> f64) -> Self {
         let light = lights(u16::MAX);
         Self {
             bent: light.iter().map(|light| bent((*light).into()) as f32).collect(),

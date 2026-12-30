@@ -23,8 +23,8 @@
 //! [`LocalLight`] lays it on the photo.
 //!
 //! What a sensor saw is taken to the colours of a screen by [`SensorColors`] first and may then get the light its camera
-//! gave the small picture in the file, by a [`CameraCurve`]. That belongs to drawing the photo, not to its settings, and
-//! only what develops RAWs does it.
+//! gave the small picture in the file, by a [`CameraCurve`], or as much as a [`WhiteSurvey`] says. That belongs to drawing
+//! the photo, not to its settings, and only what develops RAWs does it.
 //!
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
@@ -33,6 +33,7 @@
 //! [`fitted`] and [`corrected`] choose settings for one photo by what this function would make of it, and a [`Patch`] of it
 //! tells what somebody tapped.
 
+mod brighten;
 mod brightness;
 mod camera;
 mod color;
@@ -57,6 +58,7 @@ mod space;
 mod tint;
 mod vignette;
 
+pub use brighten::WhiteSurvey;
 pub use brightness::{BrightnessMap, BrightnessSurvey};
 pub use camera::{CameraCurve, ToneSurvey, Tones};
 pub use color::Aim;

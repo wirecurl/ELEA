@@ -282,9 +282,9 @@ async fn goes_with_its_photo_and_no_other() {
     assert!(made(&app) == 1 && other.exists());
 
     // As a run would that began before the purge.
-    std::fs::write(app.state().derived().unedited_path(gone, Uuid::now_v7(), RawProcess::Camera), b"jpeg")
+    std::fs::write(app.state().derived().unedited_path(gone, Uuid::now_v7(), RawProcess::Developed), b"jpeg")
         .expect("written");
-    std::fs::write(app.state().derived().wide_preview_path(gone, Uuid::now_v7(), RawProcess::Camera), b"")
+    std::fs::write(app.state().derived().wide_preview_path(gone, Uuid::now_v7(), RawProcess::Developed), b"")
         .expect("written");
     run_now(app.state(), draw).await.expect("nothing to make");
     run_now(app.state(), Job::RemoveFiles).await.expect("removed");

@@ -14,9 +14,9 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     // An asset that still waits for its primary resource has nothing to show yet; its next resource queues this job
     // again. One that is gone may hold files from an attempt that failed.
     let find = move |conn: &Connection| {
-        Ok::<_, Error>((db::assets::display_source(conn, asset)?, db::raws::is_flat(conn, asset)?))
+        Ok::<_, Error>((db::assets::display_source(conn, asset)?, db::raws::is_due(conn, asset)?))
     };
-    let (Some(source), is_flat) = state.store().read(find).await? else {
+    let (Some(source), is_due) = state.store().read(find).await? else {
         if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
             state.jobs_queued();
         }
@@ -27,7 +27,7 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     let thumbnail = state.derived().path(asset, Rendition::Thumbnail);
     let preview = state.derived().path(asset, Rendition::Preview);
     let out = Renditions { thumbnail: &thumbnail, preview: &preview };
-    let asked = if is_flat { RawProcess::Camera } else { source.raw };
+    let asked = if is_due { RawProcess::Developed } else { source.raw };
     let rendered = match source.kind {
         MediaKind::Image => {
             let raw = serde_json::from_str(&source.metadata)?;
@@ -39,25 +39,25 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
             state.media().render_video(&original, &probe, out).await?
         }
     };
-    record(state, asset, rendered, asked, is_flat).await
+    record(state, asset, rendered, asked, is_due).await
 }
 
 /// Records the hashes of renditions written to disk, unless the asset was purged meanwhile, and which picture a RAW that
-/// was to be developed as `asked` became, for one that was flat as well.
+/// was to be developed as `asked` became, also for one that was due to be drawn anew.
 async fn record(
     state: &AppState,
     asset: Uuid,
     rendered: Rendered,
     asked: RawProcess,
-    is_flat: bool,
+    is_due: bool,
 ) -> Result<(), JobError> {
     let phash = rendered.perceptual_hash.0;
     state
         .change(move |tx| {
             if !trash::remove_derived_if_gone(tx, asset)? {
-                if asked == RawProcess::Camera && rendered.raw == RawProcess::Plain {
+                if asked == RawProcess::Developed && rendered.raw == RawProcess::Plain {
                     db::raws::stays_plain(tx, asset)?;
-                } else if is_flat && !db::raws::redrawn(tx, asset, db::now_ms())? {
+                } else if is_due && !db::raws::redrawn(tx, asset, db::now_ms())? {
                     super::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
                 }
                 let another = db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;

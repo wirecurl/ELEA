@@ -1,4 +1,4 @@
-//! RAWs with a small JPEG in them: an edit stays on the picture it was made on, and those that nobody edited are drawn
+//! RAWs without a large JPEG in them: an edit stays on the picture it was made on, and those that nobody edited are drawn
 //! anew.
 
 use axum::http::{Method, StatusCode};
@@ -170,7 +170,7 @@ async fn the_kept_duplicate_is_developed_as_the_one_whose_edits_it_takes_over() 
 
 /// A later decoder may know the camera, and then an edit would be on another picture than the one it was made on.
 #[tokio::test]
-async fn what_does_not_get_the_light_of_a_small_jpeg_stays_as_it_is_for_good() {
+async fn a_raw_that_is_not_developed_stays_as_it_is_for_good() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -179,24 +179,25 @@ async fn what_does_not_get_the_light_of_a_small_jpeg_stays_as_it_is_for_good() {
         derive(&app, asset).await;
         app.query_i64("SELECT raw_process FROM assets WHERE id = ?1", [asset.to_string()]).await
     };
-    assert_eq!(process(&fixtures::bare_raw(dir.path(), "bare.dng")).await, 1, "no JPEG");
+    assert_eq!(process(&fixtures::four_colored_raw(dir.path(), "four.dng")).await, 1, "four colours");
     assert_eq!(process(&fixtures::raw_with_preview(dir.path(), "large.dng", 0)).await, 1, "a large JPEG");
-    assert_eq!(process(&fixtures::flat_raw(dir.path(), "small.dng", 0)).await, 2);
+    assert_eq!(process(&fixtures::flat_raw(dir.path(), "small.dng", 0)).await, 2, "a small JPEG");
+    assert_eq!(process(&fixtures::bare_raw(dir.path(), "bare.dng")).await, 2, "no JPEG");
 }
 
-/// Its JPEG promises more than the decoder can do.
 #[tokio::test]
 async fn a_photo_that_cannot_be_drawn_anew_stays_as_it_is() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
     let dir = tempfile::tempdir().expect("temporary directory");
-    let asset = app.upload(&anna, "photo", &fixtures::bare_raw(dir.path(), "a.dng")).await;
+    let asset = app.upload(&anna, "photo", &fixtures::four_colored_raw(dir.path(), "a.dng")).await;
     app.sql("UPDATE assets SET raw_process = 1", []).await;
     derive(&app, asset).await;
     let before = super::tests::shown(&app, &anna, asset).await["thumbhash"].clone();
-    app.sql("INSERT INTO raw_redraws (asset_id, state) VALUES (?1, 'flat')", [asset.to_string()]).await;
+    app.sql("DELETE FROM jobs", []).await;
+    updated(&app).await;
 
-    derive(&app, asset).await;
+    derive_waiting(&app, asset).await;
 
     assert_eq!(super::tests::shown(&app, &anna, asset).await["thumbhash"], before);
     assert_eq!(app.query_i64("SELECT raw_process FROM assets", []).await, 1);
@@ -211,7 +212,7 @@ async fn updated(app: &TestApp) {
         [],
     )
     .await;
-    run_now(app.state(), Job::FindFlatRaws).await.expect("looked at");
+    run_now(app.state(), Job::FindRawsToRedraw).await.expect("looked at");
 }
 
 async fn waiting(app: &TestApp, asset: Uuid) -> bool {
@@ -252,7 +253,7 @@ async fn photos_nobody_edited_are_drawn_anew_and_edited_ones_never() {
     assert_eq!(shown(&app, &anna, untouched).await, Look::Camera);
     assert_ne!(super::tests::shown(&app, &anna, untouched).await["thumbhash"], before);
 
-    run_now(app.state(), Job::FindFlatRaws).await.expect("nothing left");
+    run_now(app.state(), Job::FindRawsToRedraw).await.expect("nothing left");
     assert!(!waiting(&app, untouched).await && !waiting(&app, edited).await);
     derive(&app, edited).await;
     app.sql("DELETE FROM jobs", []).await;
@@ -263,7 +264,24 @@ async fn photos_nobody_edited_are_drawn_anew_and_edited_ones_never() {
 }
 
 #[tokio::test]
-async fn a_photo_without_a_small_jpeg_is_not_drawn_anew_nor_is_one_that_shows_its_jpeg() {
+async fn a_photo_without_any_jpeg_is_drawn_anew() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = app.upload(&anna, "photo", &fixtures::bare_raw(dir.path(), "a.dng")).await;
+    app.sql("UPDATE assets SET raw_process = 1", []).await;
+    derive(&app, asset).await;
+    app.sql("DELETE FROM jobs", []).await;
+
+    updated(&app).await;
+    derive_waiting(&app, asset).await;
+
+    assert_eq!(app.query_i64("SELECT raw_process FROM assets", []).await, 2);
+    assert_eq!(app.query_i64("SELECT count(*) FROM raw_redraws WHERE state = 'redrawn'", []).await, 1);
+}
+
+#[tokio::test]
+async fn a_photo_that_shows_a_jpeg_is_not_drawn_anew() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -373,7 +391,7 @@ async fn a_copy_and_a_merge_go_on_with_what_is_left_to_draw_anew() {
     // The kept photo has the edits of another one now, whose picture is that from before.
     let (kept, other) = (raw(&app, &anna, 1, Look::Flat).await, raw(&app, &anna, 2, Look::Flat).await);
     applied(&app, &anna, &set(other, &turned(1))).await;
-    app.sql("INSERT INTO raw_redraws (asset_id, state) VALUES (?1, 'flat')", [kept.to_string()]).await;
+    app.sql("INSERT INTO raw_redraws (asset_id, state) VALUES (?1, 'due')", [kept.to_string()]).await;
     let group = group(&app, "similar", &[kept, other]).await;
     let merge = json!({ "type": "mergeDuplicates", "groupId": group, "assetIds": [kept, other], "keepAssetId": kept });
     applied(&app, &anna, &merge).await;

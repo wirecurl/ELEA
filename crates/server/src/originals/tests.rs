@@ -262,7 +262,7 @@ async fn no_job_takes_what_is_out_of_reach_for_lost() {
         Job::Scrub,
         Job::FindClips,
         Job::FindTraits,
-        Job::FindFlatRaws,
+        Job::FindRawsToRedraw,
         Job::RemoveFiles,
         Job::TidyImports,
         Job::CopySnapshots,

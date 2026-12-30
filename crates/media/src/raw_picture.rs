@@ -31,8 +31,9 @@ const EMBEDDED_JPEGS: &[&str] = &["JpgFromRaw", "PreviewImage", "OtherImage"];
 pub enum RawProcess {
     /// As `ImageMagick` leaves it, without any curve.
     Plain,
-    /// By [`Media::develop`], with the light of the small JPEG the camera put into the file.
-    Camera,
+    /// By [`Media::develop`], with the light of the small JPEG the camera put into the file. Without one that can be read
+    /// it is made brighter until a hundredth of a channel is white.
+    Developed,
 }
 
 /// The picture that a RAW is drawn from.
@@ -50,12 +51,12 @@ struct Embedded {
 }
 
 impl Media {
-    /// Whether [`RawProcess::Camera`] makes another picture of this RAW than [`RawProcess::Plain`], if it can be developed.
-    pub async fn has_small_jpeg(&self, source: &Path, metadata: &Metadata) -> Result<bool, Error> {
+    /// Whether this RAW has no JPEG that is large enough, so that what it shows is up to the [`RawProcess`].
+    pub async fn needs_developing(&self, source: &Path, metadata: &Metadata) -> Result<bool, Error> {
         let source = regular_file(source).await?;
         let work = self.work_dir()?;
         let embedded = self.embedded(&source, metadata, work.path()).await?;
-        Ok(embedded.is_some_and(|jpeg| !large_enough(&jpeg.metadata.parsed, &metadata.parsed) && jpeg.is_readable))
+        Ok(embedded.is_none_or(|jpeg| !large_enough(&jpeg.metadata.parsed, &metadata.parsed)))
     }
 
     /// What to render a RAW from: its embedded JPEG with the RAW's orientation, or what is developed by `process`, upright.
@@ -77,11 +78,11 @@ impl Media {
             }
             return Ok(RawPicture { path: path.clone(), process: RawProcess::Plain });
         }
-        if process == RawProcess::Camera
-            && let Some(jpeg) = embedded.filter(|jpeg| jpeg.is_readable)
-            && let Some(path) = self.as_camera(source, &jpeg.path, work).await?
-        {
-            return Ok(RawPicture { path, process });
+        if process == RawProcess::Developed {
+            let jpeg = embedded.filter(|jpeg| jpeg.is_readable).map(|jpeg| jpeg.path);
+            if let Some(path) = self.developed(source, jpeg.as_deref(), work).await? {
+                return Ok(RawPicture { path, process });
+            }
         }
         let path = self.decode_raw(source, metadata, work).await?;
         Ok(RawPicture { path, process: RawProcess::Plain })
@@ -109,26 +110,31 @@ impl Media {
         Ok(Some(Embedded { path, metadata, is_readable: is_readable(&jpeg) }))
     }
 
-    /// A RAW as its camera shows it in the JPEG beside it; `None` when it cannot be developed.
-    async fn as_camera(&self, source: &Path, jpeg: &Path, work: &Path) -> Result<Option<PathBuf>, Error> {
+    /// A RAW as [`RawProcess::Developed`] has it, with the light of `jpeg`; `None` when it cannot be developed.
+    async fn developed(&self, source: &Path, jpeg: Option<&Path>, work: &Path) -> Result<Option<PathBuf>, Error> {
         let picture = work.join("developed.v");
         // In full size also for a preview: an edit is drawn on the very picture that its editor showed.
         let developed = match self.develop(source, Scale::Full, &picture).await {
             Err(Error::Undeveloped(_)) => return Ok(None),
             developed => developed?,
         };
-        let shown = work.join("embedded.v");
-        // Every JPEG becomes three channels, and one that ends early shows what there is of it.
-        let args = ["colourspace".into(), vips_input(jpeg)?, shown.clone().into(), "srgb".into()];
-        self.vips(&args, Reach { read: &[jpeg], work: Some(work) }, VIPS_TIMEOUT).await?;
+        let mut shown = None;
+        if let Some(jpeg) = jpeg {
+            let path = shown.insert(work.join("embedded.v")).clone();
+            // Every JPEG becomes three channels, and one that ends early shows what there is of it.
+            let args = ["colourspace".into(), vips_input(jpeg)?, path.into(), "srgb".into()];
+            self.vips(&args, Reach { read: &[jpeg], work: Some(work) }, VIPS_TIMEOUT).await?;
+        }
         let threads = self.limits.threads_awaited.get();
         let raw = picture.clone();
         blocking(move || {
             let colors = SensorColors::new(developed.full, developed.matrix);
             let raster = Raster::read(&raw)?;
             raster.change(&raw, threads, |_, pixels, _| colors.apply_16(pixels))?;
-            let camera = Raster::read(&shown)?;
-            let curve = CameraCurve::new(&raster.tones(&raw)?, &camera.tones(&shown)?);
+            let curve = match shown {
+                Some(shown) => CameraCurve::new(&raster.tones(&raw)?, &Raster::read(&shown)?.tones(&shown)?),
+                None => CameraCurve::brighter(raster.gain(&raw)?),
+            };
             raster.change(&raw, threads, |_, pixels, _| curve.apply_16(pixels))
         })
         .await?;

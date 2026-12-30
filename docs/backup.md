@@ -246,8 +246,8 @@ What was changed since the update is gone from the library, and everybody signs 
 photos that are missing; anything else that was added since has to be added again, though its originals are still on the
 disk. Like any other, the snapshot goes once there are 14 newer ones.
 
-RAWs that the newer one showed brighter, with the light of the JPEG in them, stay so in an older one that does not know
-this, but whatever that one draws of them, such as an edit, is dark and flat.
+RAWs that the newer one drew anew, brighter than before, stay so in an older one that does not know this, but whatever
+that one draws of them, such as an edit, is dark and flat.
 
 ## Docker
 

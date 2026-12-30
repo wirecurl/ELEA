@@ -1,5 +1,5 @@
-//! Looks for the RAWs with a small JPEG among the photos stored before their pictures got its light, a batch per run, and
-//! has them drawn anew. What is left to look at is in the database, so a restart costs at most the batch.
+//! Looks for the RAWs that show what is developed of them among the photos stored before there was a better way for it, a
+//! batch per run, and has them drawn anew. What is left to look at is in the database, so a restart costs at most the batch.
 
 use elea_media::Metadata;
 
@@ -21,33 +21,33 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
     let look = async {
         let mut found = Vec::with_capacity(batch.len());
         for pending in batch {
-            let has_small_jpeg = has_small_jpeg(state, &pending).await;
-            found.push((pending.asset, has_small_jpeg));
+            let needs_developing = needs_developing(state, &pending).await;
+            found.push((pending.asset, needs_developing));
         }
         Ok::<_, JobError>(found)
     };
     let mut found = Vec::new();
-    for (asset, has_small_jpeg) in state.storage().reach().judging(look).await? {
-        if let Err(error) = &has_small_jpeg {
+    for (asset, needs_developing) in state.storage().reach().judging(look).await? {
+        if let Err(error) = &needs_developing {
             tracing::warn!(%error, %asset, "cannot look for the JPEG in a RAW");
         }
-        found.push((asset, has_small_jpeg.ok()));
+        found.push((asset, needs_developing.ok()));
     }
     // Files that cannot be read wait for the next hour, not for a run that starts at once.
-    let more = full && found.iter().any(|(_, has_small_jpeg)| has_small_jpeg.is_some());
+    let more = full && found.iter().any(|(_, needs_developing)| needs_developing.is_some());
     state
         .change(move |tx| {
-            for (asset, has_small_jpeg) in found {
-                let Some(has_small_jpeg) = has_small_jpeg else {
+            for (asset, needs_developing) in found {
+                let Some(needs_developing) = needs_developing else {
                     db::raws::postpone(tx, asset)?;
                     continue;
                 };
-                if db::raws::settle(tx, asset, has_small_jpeg, db::now_ms())? {
+                if db::raws::settle(tx, asset, needs_developing, db::now_ms())? {
                     super::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Idle)?;
                 }
             }
             if more {
-                super::enqueue(tx, &Job::FindFlatRaws, Priority::Idle)?;
+                super::enqueue(tx, &Job::FindRawsToRedraw, Priority::Idle)?;
             }
             Ok::<_, Error>(())
         })
@@ -56,11 +56,11 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
     Ok(())
 }
 
-async fn has_small_jpeg(state: &AppState, pending: &Pending) -> Result<bool, JobError> {
+async fn needs_developing(state: &AppState, pending: &Pending) -> Result<bool, JobError> {
     for (sha256, metadata) in &pending.raws {
         let raw = serde_json::from_str(metadata)?;
         let metadata = Metadata { parsed: elea_media::parse(&raw)?, raw };
-        if state.media().has_small_jpeg(&state.storage().original_path(*sha256), &metadata).await? {
+        if state.media().needs_developing(&state.storage().original_path(*sha256), &metadata).await? {
             return Ok(true);
         }
     }

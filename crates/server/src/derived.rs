@@ -27,8 +27,8 @@ const EDITED_PREFIX: &str = "edited-";
 const TRIMMED_PREFIX: &str = "trimmed-";
 const RESOURCE_PREFIX: &str = "resource-";
 const WIDE_PREVIEW_SUFFIX: &str = "-wide";
-/// Marks what is made of a RAW in [`RawProcess::Camera`].
-const CAMERA_SUFFIX: &str = "-camera";
+/// Marks what is made of a RAW in [`RawProcess::Developed`].
+const DEVELOPED_SUFFIX: &str = "-developed";
 /// Probes are small; this many cover the videos a household watches at once.
 const MAX_PROBES: usize = 1024;
 /// How long after its last use a file made for others is not removed to make room.
@@ -401,7 +401,7 @@ impl Derived {
 fn raw_suffix(raw: RawProcess) -> &'static str {
     match raw {
         RawProcess::Plain => "",
-        RawProcess::Camera => CAMERA_SUFFIX,
+        RawProcess::Developed => DEVELOPED_SUFFIX,
     }
 }
 
@@ -409,7 +409,7 @@ fn raw_suffix(raw: RawProcess) -> &'static str {
 fn unedited_asset(name: &str) -> Option<Uuid> {
     let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
     let resource = resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource);
-    resource.strip_suffix(CAMERA_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
+    resource.strip_suffix(DEVELOPED_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
     asset.parse().ok()
 }
 
@@ -420,7 +420,7 @@ fn bare_asset(name: &str) -> Option<Uuid> {
     let is_ours = match extension {
         "mp4" => made_of.parse::<Sha256>().is_ok(),
         "jpg" => made_of.split_once('_').is_some_and(|(source, _)| {
-            let source = source.strip_suffix(CAMERA_SUFFIX).unwrap_or(source);
+            let source = source.strip_suffix(DEVELOPED_SUFFIX).unwrap_or(source);
             source.parse::<Sha256>().is_ok() || source.parse::<Uuid>().is_ok()
         }),
         _ => false,

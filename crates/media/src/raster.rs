@@ -8,7 +8,7 @@ use std::path::Path;
 use base64ct::{Base64, Encoding};
 use elea_color::{
     BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Survey, TintMap,
-    TintSurvey, ToneSurvey, Tones,
+    TintSurvey, ToneSurvey, Tones, WhiteSurvey,
 };
 
 use crate::error::{Error, Tool};
@@ -193,6 +193,13 @@ impl Raster {
             Depth::Sixteen => survey.add_16(part),
         })?;
         Ok(survey.tones())
+    }
+
+    /// How much brighter a developed RAW is to be shown. It has three channels of 16 bits, with the numbers of sRGB.
+    pub fn gain(self, picture: &Path) -> Result<f64, Error> {
+        let mut survey = WhiteSurvey::default();
+        self.go_through(picture, |part| survey.add_16(part))?;
+        Ok(survey.gain())
     }
 
     /// Hands out all pixels, row by row in pieces that hold whole ones.

@@ -327,7 +327,7 @@ pub(super) fn go(conn: &Connection, input: &Input, album_name: &str) -> Result<S
         Job::RemoveFiles,
         Job::FindPlaces,
         Job::FindTraits,
-        Job::FindFlatRaws,
+        Job::FindRawsToRedraw,
         Job::ReadLabels,
         Job::FindDuplicates,
         Job::Embed,

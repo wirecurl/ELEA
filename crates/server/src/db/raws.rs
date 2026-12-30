@@ -20,13 +20,13 @@ pub(super) use raw_process;
 pub(super) fn process(row: &Row<'_>, index: usize) -> rusqlite::Result<RawProcess> {
     match row.get(index)? {
         1 => Ok(RawProcess::Plain),
-        2 => Ok(RawProcess::Camera),
+        2 => Ok(RawProcess::Developed),
         other => Err(rusqlite::Error::IntegralValueOutOfRange(index, other)),
     }
 }
 
-/// Records that the RAW of a photo stays plain, as it has no small JPEG or the decoder does not know its camera. A later
-/// one that does would change the picture an edit was made on.
+/// Records that the RAW of a photo stays plain, as it shows a JPEG of its own or the decoder does not know its camera.
+/// A later one that does would change the picture an edit was made on.
 pub fn stays_plain(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM raw_redraws WHERE asset_id = ?1", [asset.to_string()])?;
     conn.execute("UPDATE assets SET raw_process = 1 WHERE id = ?1", [asset.to_string()])?;
@@ -79,16 +79,16 @@ pub fn pending(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<Pending>> 
         .collect()
 }
 
-/// Records whether a RAW of a pending photo has a small JPEG and returns whether the pictures of the photo are to be drawn
-/// anew. They are not where it shows another file; its RAW is developed in the new way from `now` on, in milliseconds.
-pub fn settle(conn: &Connection, asset: Uuid, has_small_jpeg: bool, now: i64) -> rusqlite::Result<bool> {
+/// Records whether a RAW of a pending photo is developed at all and returns whether the pictures of the photo are to be
+/// drawn anew. They are not where it shows another file; its RAW is developed in the new way from `now` on, in milliseconds.
+pub fn settle(conn: &Connection, asset: Uuid, needs_developing: bool, now: i64) -> rusqlite::Result<bool> {
     let id = asset.to_string();
-    if !has_small_jpeg {
+    if !needs_developing {
         conn.execute("DELETE FROM raw_redraws WHERE asset_id = ?1 AND state = 'unknown'", [id])?;
         return Ok(false);
     }
     // Somebody may have edited it meanwhile.
-    if conn.execute("UPDATE raw_redraws SET state = 'flat' WHERE asset_id = ?1 AND state = 'unknown'", [&id])? == 0 {
+    if conn.execute("UPDATE raw_redraws SET state = 'due' WHERE asset_id = ?1 AND state = 'unknown'", [&id])? == 0 {
         return Ok(false);
     }
     let shows_raw = conn
@@ -114,10 +114,10 @@ pub fn postpone(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Whether the photo is to be drawn anew with the light of its small JPEG.
-pub fn is_flat(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+/// Whether the photo is to be drawn anew.
+pub fn is_due(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM raw_redraws WHERE asset_id = ?1 AND state = 'flat')",
+        "SELECT EXISTS (SELECT 1 FROM raw_redraws WHERE asset_id = ?1 AND state = 'due')",
         [asset.to_string()],
         |row| row.get(0),
     )
@@ -127,7 +127,7 @@ pub fn is_flat(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
 /// again, since somebody edited it meanwhile.
 pub fn redrawn(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<bool> {
     let changed = conn.execute(
-        "UPDATE raw_redraws SET state = 'redrawn', redrawn_at = ?2 WHERE asset_id = ?1 AND state = 'flat'",
+        "UPDATE raw_redraws SET state = 'redrawn', redrawn_at = ?2 WHERE asset_id = ?1 AND state = 'due'",
         (asset.to_string(), now),
     )?;
     if changed == 0 {

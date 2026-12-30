@@ -1,4 +1,4 @@
-//! RAWs whose camera put only a small JPEG into the file. The tools must be installed; a missing one fails the tests.
+//! RAWs whose camera put only a small JPEG into the file or none. The tools must be installed; a missing one fails the tests.
 
 use std::num::NonZeroUsize;
 use std::os::unix::fs::PermissionsExt as _;
@@ -180,12 +180,12 @@ async fn a_raw_looks_as_its_small_jpeg_does() {
         let camera = jpeg(dir.path(), colored);
         let raw = stored(&dir, &dng(WIDTH, HEIGHT, orientation, Some(&sensor(light)), Some(&camera)));
         let metadata = media.read(&raw).await.expect("readable");
-        assert!(media.has_small_jpeg(&raw, &metadata).await.expect("read"));
-        let (plain, as_camera) =
-            (Drawn::of(&media, &raw, RawProcess::Plain).await, Drawn::of(&media, &raw, RawProcess::Camera).await);
+        assert!(media.needs_developing(&raw, &metadata).await.expect("read"));
+        let (plain, developed) =
+            (Drawn::of(&media, &raw, RawProcess::Plain).await, Drawn::of(&media, &raw, RawProcess::Developed).await);
         plain.agree("plain");
-        as_camera.agree("as the camera");
-        assert_eq!((plain.process, as_camera.process), (RawProcess::Plain, RawProcess::Camera));
+        developed.agree("as the camera");
+        assert_eq!((plain.process, developed.process), (RawProcess::Plain, RawProcess::Developed));
         for x in [0.2, 0.4, 0.6, 0.8] {
             let there = |drawn: &Drawn| {
                 let picture = &drawn.preview;
@@ -193,7 +193,7 @@ async fn a_raw_looks_as_its_small_jpeg_does() {
                 if orientation == 6 { picture.green(1.0 - 0.28, x) } else { picture.green(x, 0.28) }
             };
             let wanted = f64::from(level(shown(light(x, 0.28)) * 0.97));
-            assert!((there(&as_camera) - wanted).abs() < 6.0, "{x}: {} for {wanted}", there(&as_camera));
+            assert!((there(&developed) - wanted).abs() < 6.0, "{x}: {} for {wanted}", there(&developed));
             assert!(there(&plain) < wanted - 20.0, "{x}: {} for {wanted}", there(&plain));
         }
     }
@@ -213,7 +213,7 @@ async fn a_raw_is_turned_as_it_is_to_be_shown() {
         [(1, [0, 3]), (2, [1, 2]), (3, [3, 0]), (4, [2, 1]), (5, [0, 3]), (6, [1, 2]), (7, [3, 0]), (8, [2, 1])]
     {
         let raw = stored(&dir, &dng(WIDTH, HEIGHT, orientation, Some(&sensor(light)), Some(&camera)));
-        let drawn = Drawn::of(&media, &raw, RawProcess::Camera).await;
+        let drawn = Drawn::of(&media, &raw, RawProcess::Developed).await;
         drawn.agree("turned");
         let (width, height) = (drawn.preview.width, drawn.preview.data.len() / 3 / drawn.preview.width);
         assert_eq!(width > height, orientation < 5, "{orientation}");
@@ -249,8 +249,8 @@ async fn a_sky_the_sensor_could_not_hold_is_white() {
         .collect();
     let raw =
         stored(&dir, &dng_of([WIDTH, HEIGHT], 1, Some(Sensor { white, ..Sensor::bayer(&values) }), Some(&camera)));
-    let drawn = Drawn::of(&media, &raw, RawProcess::Camera).await;
-    assert_eq!(drawn.process, RawProcess::Camera);
+    let drawn = Drawn::of(&media, &raw, RawProcess::Developed).await;
+    assert_eq!(drawn.process, RawProcess::Developed);
     drawn.agree("a bright sky");
     let row = drawn.preview.width * 3;
     for pixel in drawn.preview.data[row * 20..row * 60].as_chunks::<3>().0 {
@@ -279,12 +279,12 @@ async fn pictures_of_a_raw_agree_where_its_jpeg_does_not_tell_the_curve() {
     }
     for (case, sensor, camera) in cases {
         let raw = stored(&dir, &dng(WIDTH, HEIGHT, 1, Some(&sensor), Some(&camera)));
-        Drawn::of(&media, &raw, RawProcess::Camera).await.agree(&case);
+        Drawn::of(&media, &raw, RawProcess::Developed).await.agree(&case);
     }
 }
 
 #[tokio::test]
-async fn a_raw_without_a_small_jpeg_stays_as_it_was() {
+async fn a_raw_without_a_readable_jpeg_is_as_bright_as_leaves_a_hundredth_white() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let media = media();
     let whole = jpeg(dir.path(), colored);
@@ -292,21 +292,71 @@ async fn a_raw_without_a_small_jpeg_stays_as_it_was() {
     let place = whole.windows(2).position(|bytes| bytes == [0xff, 0xc0]).expect("a frame");
     let mut lossless = whole.clone();
     lossless[place + 1] = 0xc3;
-    let sensor = sensor(light);
+    // An eighth of the light the sensor could hold.
+    let sensor = sensor(|x, y| light(x, y) / 8.0);
     for (case, camera) in [("no JPEG", None), ("an unreadable one", Some(&lossless))] {
         let raw = stored(&dir, &dng(WIDTH, HEIGHT, 1, Some(&sensor), camera.map(Vec::as_slice)));
         let metadata = media.read(&raw).await.expect("readable");
-        assert!(!media.has_small_jpeg(&raw, &metadata).await.expect("read"), "{case}");
-        let (plain, as_camera) =
-            (Drawn::of(&media, &raw, RawProcess::Plain).await, Drawn::of(&media, &raw, RawProcess::Camera).await);
-        assert!(plain.preview.data == as_camera.preview.data && plain.edited.data == as_camera.edited.data, "{case}");
-        assert_eq!(as_camera.process, RawProcess::Plain, "{case}");
+        assert!(media.needs_developing(&raw, &metadata).await.expect("read"), "{case}");
+        let drawn = Drawn::of(&media, &raw, RawProcess::Developed).await;
+        assert_eq!(drawn.process, RawProcess::Developed, "{case}");
+        drawn.agree(case);
+        for x in [0.2, 0.5, 0.8] {
+            // The brightest hundredth begins at the last fiftieth across, as only every other stripe is that bright.
+            let wanted = f64::from(level(light(x, 0.03) / light(0.98, 0.03)));
+            let found = drawn.preview.green(x, 0.03);
+            assert!((found - wanted).abs() < 3.0, "{case}, {x}: {found} for {wanted}");
+        }
     }
     // One that ends early shows what there is of it.
     let raw = stored(&dir, &dng(WIDTH, HEIGHT, 1, Some(&sensor), Some(&whole[..whole.len() * 3 / 4])));
     let metadata = media.read(&raw).await.expect("readable");
-    assert!(media.has_small_jpeg(&raw, &metadata).await.expect("read"));
-    Drawn::of(&media, &raw, RawProcess::Camera).await.agree("a JPEG that ends early");
+    assert!(media.needs_developing(&raw, &metadata).await.expect("read"));
+    Drawn::of(&media, &raw, RawProcess::Developed).await.agree("a JPEG that ends early");
+}
+
+#[tokio::test]
+async fn a_raw_with_nothing_to_go_by_is_neither_darker_nor_bright_noise() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let drawn = async |[width, height]: [u16; 2], value: &dyn Fn(u32) -> u16, process: RawProcess| {
+        let values: Vec<u8> =
+            (0..u32::from(width) * u32::from(height)).flat_map(|at| value(at).to_le_bytes()).collect();
+        let raw = stored(&dir, &dng(width, height, 1, Some(&values), None));
+        let drawn = Drawn::of(&media, &raw, process).await;
+        assert_eq!(drawn.process, process);
+        drawn
+    };
+    let agreed = async |case: &str, size: [u16; 2], value: &dyn Fn(u32) -> u16| {
+        let drawn = drawn(size, value, RawProcess::Developed).await;
+        drawn.agree(case);
+        drawn.preview
+    };
+    let mean = |pixels: &Pixels| {
+        let sum: u32 = pixels.data.iter().map(|value| u32::from(*value)).sum();
+        f64::from(sum) / f64::from(u32::try_from(pixels.data.len()).expect("small"))
+    };
+    let whole = [WIDTH, HEIGHT];
+
+    let black = agreed("black", whole, &|_| 0).await;
+    assert!(black.data.iter().all(|value| *value == 0));
+    let hot = agreed("hot pixels", whole, &|at| if at % 9973 == 0 { u16::MAX } else { 0 }).await;
+    assert!(mean(&hot) < 1.0, "{}", mean(&hot));
+    let white = agreed("white", whole, &|_| u16::MAX).await;
+    assert!(white.data.iter().all(|value| *value >= 254));
+    let tiny = agreed("tiny", [32, 24], &|_| 6554).await;
+    assert!(tiny.data.iter().all(|value| *value >= 254), "all of it is the brightest there is");
+
+    // As sensors have it with the lens covered: with little and with much amplification.
+    for most in [40, 200, 1000] {
+        let noise = |at: u32| u16::try_from(at.wrapping_mul(2_654_435_761) >> 8 & 0xffff).expect("16 bits") % most;
+        let (today, developed) =
+            (drawn(whole, &noise, RawProcess::Plain).await, drawn(whole, &noise, RawProcess::Developed).await);
+        let [before, preview, edited] = [&today.preview, &developed.preview, &developed.edited].map(mean);
+        assert!(preview <= before, "{most}: {preview} after {before}");
+        // Each JPEG keeps noise in another way, but not its light.
+        assert!((preview - edited).abs() < 1.0, "{most}: {preview} and {edited}");
+    }
 }
 
 #[tokio::test]
@@ -322,9 +372,11 @@ async fn a_raw_that_cannot_be_developed_stays_as_it_was() {
         Workplaces { copies: std::env::temp_dir(), drafts: std::env::temp_dir() },
     );
     let plain = Drawn::of(&media, &whole, RawProcess::Plain).await;
-    let as_camera = Drawn::of(&refusing, &whole, RawProcess::Camera).await;
-    assert_eq!(as_camera.process, RawProcess::Plain);
-    assert!(plain.preview.data == as_camera.preview.data && plain.edited.data == as_camera.edited.data);
+    let developed = Drawn::of(&refusing, &whole, RawProcess::Developed).await;
+    assert_eq!(developed.process, RawProcess::Plain);
+    assert!(plain.preview.data == developed.preview.data && plain.edited.data == developed.edited.data);
+    let bare = stored(&dir, &dng(WIDTH, HEIGHT, 1, Some(&sensor(light)), None));
+    assert_eq!(Drawn::of(&refusing, &bare, RawProcess::Developed).await.process, RawProcess::Plain);
 }
 
 /// A decoder that knows no camera.
@@ -346,9 +398,9 @@ async fn a_raw_with_a_large_jpeg_shows_that() {
     let raw =
         stored(&dir, &dng(WIDTH, HEIGHT, 1, Some(&sensor(light)), Some(&std::fs::read(&large).expect("readable"))));
     let metadata = media.read(&raw).await.expect("readable");
-    assert!(!media.has_small_jpeg(&raw, &metadata).await.expect("read"));
-    let (plain, as_camera) =
-        (Drawn::of(&media, &raw, RawProcess::Plain).await, Drawn::of(&media, &raw, RawProcess::Camera).await);
-    assert!(plain.preview.data == as_camera.preview.data && !camera.is_empty());
-    assert_eq!(as_camera.process, RawProcess::Plain);
+    assert!(!media.needs_developing(&raw, &metadata).await.expect("read"));
+    let (plain, developed) =
+        (Drawn::of(&media, &raw, RawProcess::Plain).await, Drawn::of(&media, &raw, RawProcess::Developed).await);
+    assert!(plain.preview.data == developed.preview.data && !camera.is_empty());
+    assert_eq!(developed.process, RawProcess::Plain);
 }

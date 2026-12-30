@@ -270,3 +270,20 @@ fn what_is_bright_is_not_bleached() {
     assert!(glow[2] < 0.9 && glow[0] > 0.99, "{glow:?}");
     assert!((shown(&curve, 1.0) - 1.0).abs() < 1e-3);
 }
+
+#[test]
+fn more_light_keeps_every_hue_even_beyond_white() {
+    let curve = CameraCurve::brighter(2.0);
+    for (light, wanted) in [
+        ([0.1, 0.2, 0.05], [0.2, 0.4, 0.1]),
+        ([0.0; 3], [0.0; 3]),
+        ([0.7; 3], [1.0; 3]),
+        // An orange sun does not turn yellow, though its green is full, too.
+        ([1.0, 0.6, 0.2], [1.0, 0.7, 0.4]),
+    ] {
+        let shown = drawn(&curve, light);
+        assert!(shown.iter().zip(wanted).all(|(shown, wanted)| (shown - wanted).abs() < 1e-3), "{light:?}: {shown:?}");
+    }
+    let same = drawn(&CameraCurve::brighter(1.0), [0.3, 0.9, 0.01]);
+    assert!(same.iter().zip([0.3, 0.9, 0.01]).all(|(shown, light)| (shown - light).abs() < 1e-4), "{same:?}");
+}

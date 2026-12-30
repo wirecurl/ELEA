@@ -819,9 +819,9 @@ async fn raws_drawn_anew_since_stay_so_unless_they_were_edited_then() {
     drawn(&app, &photos).await;
     app.sql("UPDATE assets SET raw_process = 1", []).await;
     for asset in [redrawn, edited_since] {
-        app.sql(list, (asset.to_string(), "flat", None::<i64>)).await;
+        app.sql(list, (asset.to_string(), "due", None::<i64>)).await;
     }
-    app.sql(list, (left.to_string(), "flat", None::<i64>)).await;
+    app.sql(list, (left.to_string(), "due", None::<i64>)).await;
     app.sql(list, (brought_back.to_string(), "redrawn", Some(5))).await;
     app.sql("UPDATE assets SET raw_process = 2 WHERE id = ?1", [brought_back.to_string()]).await;
     let before = snapshot(&app).await;
@@ -845,7 +845,7 @@ async fn raws_drawn_anew_since_stay_so_unless_they_were_edited_then() {
     assert_eq!((developed(&app, edited_since).await, listed(edited_since).await), ((2, false, true), 0));
     assert_eq!((developed(&app, brought_back).await, listed(brought_back).await), ((2, true, true), 5));
     assert_eq!((developed(&app, left).await, listed(left).await), ((1, false, false), -1));
-    assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'find_flat_raws'", []).await, 1);
+    assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'find_raws_to_redraw'", []).await, 1);
 }
 
 #[tokio::test]

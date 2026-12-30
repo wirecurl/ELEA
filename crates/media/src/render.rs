@@ -51,8 +51,8 @@ pub struct Renditions<'a> {
 pub struct Rendered {
     pub thumbhash: Vec<u8>,
     pub perceptual_hash: PerceptualHash,
-    /// How a RAW was developed. That is [`RawProcess::Plain`] too where [`RawProcess::Camera`] was asked for but makes
-    /// nothing of it: with a large JPEG or none, or when [`Media::develop`] refuses it.
+    /// How a RAW was developed. That is [`RawProcess::Plain`] too where [`RawProcess::Developed`] was asked for but makes
+    /// nothing of it: with a large JPEG, or when [`Media::develop`] refuses it.
     pub raw: RawProcess,
 }
 

@@ -838,6 +838,15 @@ pub mod fixtures {
         path
     }
 
+    /// The same through a filter of four colours, which `elea-raw` does not develop.
+    pub fn four_colored_raw(dir: &Path, name: &str) -> PathBuf {
+        let values: Vec<u8> = (0..240).flat_map(|row: u8| [0, row].repeat(320)).collect();
+        let sensor = super::dng::Sensor { filters: &[0, 1, 2, 3], ..super::dng::Sensor::bayer(&values) };
+        let path = dir.join(name);
+        std::fs::write(&path, super::dng::dng_of([320, 240], 1, Some(sensor), None)).expect("written");
+        path
+    }
+
     /// A DNG that its sensor saw dark and its small JPEG shows bright, both from black at the left on.
     pub fn flat_raw(dir: &Path, name: &str, seed: u32) -> PathBuf {
         let light = |across: u32, side: u32| f64::from(across) / f64::from(side);
