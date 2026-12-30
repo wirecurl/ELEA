@@ -1,10 +1,11 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
-use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RedEye, RetouchSpot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::colour::Colour;
+use crate::spots::Retouching;
 
 /// How far two numbers of one edit may be apart: far below a pixel, far above what adding them up another way does.
 const SAME: f64 = 1e-9;
@@ -14,6 +15,7 @@ const STYLE: &str = "style";
 const PERSPECTIVE: &str = "perspective";
 const MASKS: &str = "masks";
 const RETOUCH: &str = "retouch";
+const EYES: &str = "eyes";
 
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,10 +54,12 @@ impl Settings {
         Self::with_list(this, MASKS, &this.map(Self::masks).unwrap_or_default(), masks)
     }
 
-    /// The same with `spots`.
+    /// The same with spots and eyes.
     #[must_use]
-    pub fn with_spots(this: Option<&Self>, spots: &[RetouchSpot]) -> Option<Self> {
-        Self::with_list(this, RETOUCH, &this.map(Self::spots).unwrap_or_default(), spots)
+    pub fn with_retouching(this: Option<&Self>, Retouching { spots, eyes }: &Retouching) -> Option<Self> {
+        let own = this.map(Self::retouching).unwrap_or_default();
+        let healed = Self::with_list(this, RETOUCH, &own.spots, spots);
+        Self::with_list(healed.as_ref(), EYES, &own.eyes, eyes)
     }
 
     fn with_list<T: PartialEq + Serialize>(this: Option<&Self>, name: &str, own: &[T], new: &[T]) -> Option<Self> {
@@ -98,6 +102,12 @@ impl Settings {
     #[must_use]
     pub fn telling_spots(sent: Value) -> Value {
         Self::telling(sent, RETOUCH)
+    }
+
+    /// The same for eyes.
+    #[must_use]
+    pub fn telling_eyes(sent: Value) -> Value {
+        Self::telling(sent, EYES)
     }
 
     fn telling(mut sent: Value, name: &str) -> Value {
@@ -144,8 +154,13 @@ impl Settings {
     }
 
     #[must_use]
-    pub fn spots(&self) -> Vec<RetouchSpot> {
-        self.known().and_then(|edit| edit.retouch).unwrap_or_default()
+    pub fn retouching(&self) -> Retouching {
+        let edit = self.known();
+        edit.map(|PhotoEdit { retouch, eyes, .. }| Retouching {
+            spots: retouch.unwrap_or_default(),
+            eyes: eyes.unwrap_or_default(),
+        })
+        .unwrap_or_default()
     }
 
     #[must_use]
@@ -184,6 +199,7 @@ impl Settings {
             "adjustments" => true,
             MASKS => Mask::all_known(*value).is_some(),
             RETOUCH => RetouchSpot::all_known(*value).is_some(),
+            EYES => RedEye::all_known(*value).is_some(),
             _ => false,
         };
         !has_crop_only || !self.others().iter().all(is_known)
@@ -276,6 +292,11 @@ pub(crate) mod tests {
         json!({ "radius": 0.02, "pieces": [{ "points": [[0.5, 0.3]], "from": [0.1, 0.0] }] })
     }
 
+    /// An eye as the server has it.
+    pub fn eye(across: f64) -> Value {
+        json!({ "at": [across, 0.3], "radius": 0.02, "least": 1.8 })
+    }
+
     /// Settings with a crop, light a later version may have written and, if any, further fields.
     pub fn settings(further: &Value) -> Settings {
         let mut value = json!({
@@ -308,7 +329,8 @@ pub(crate) mod tests {
             there
         };
         let plain = with(&json!({}));
-        let padded = with(&json!({ "masks": [], "retouch": [], "adjustments": { "contrast": 5.0, "tint": 0.0 } }));
+        let padded =
+            with(&json!({ "masks": [], "retouch": [], "eyes": [], "adjustments": { "contrast": 5.0, "tint": 0.0 } }));
         assert!(plain != padded && is_same(&plain, &padded));
         assert!(!is_same(&plain, &with(&json!({ "quarterTurns": 2 }))));
         assert!(!is_same(&plain, &None) && is_same(&None, &None));
@@ -416,22 +438,34 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn spots_take_the_place_of_those_there_were_and_all_else_stays() {
-        let mut later = dust();
+    fn that_there_are_no_eyes_can_be_told() {
+        let sent = |edit: Option<&Settings>| Settings::telling_eyes(Settings::to_send(edit).0)["eyes"].clone();
+        assert_eq!((sent(None), sent(Some(&settings(&json!({}))))), (json!([]), json!([])));
+        assert_eq!(sent(Some(&settings(&json!({ "eyes": [eye(0.4)] })))), json!([eye(0.4)]));
+    }
+
+    #[test]
+    fn spots_and_eyes_take_the_place_of_those_there_were_and_all_else_stays() {
+        let (mut later, mut later_eye) = (dust(), eye(0.4));
         later["glow"] = json!(1);
+        later_eye["glow"] = json!(1);
         let round = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20 } });
-        let retouched = settings(&json!({ "retouch": [later], "masks": [round], "lens": 3 }));
-        let spots = retouched.spots();
-        assert_eq!(json!(spots), json!([dust()]));
-        let kept = Settings::with_spots(Some(&retouched), &spots).expect("an edit");
+        let retouched = settings(&json!({ "retouch": [later], "eyes": [later_eye], "masks": [round], "lens": 3 }));
+        let retouching = retouched.retouching();
+        assert_eq!((json!(retouching.spots), json!(retouching.eyes)), (json!([dust()]), json!([eye(0.4)])));
+        let kept = Settings::with_retouching(Some(&retouched), &retouching).expect("an edit");
         assert_eq!(kept, retouched, "to the last field of a later version");
         assert_eq!(Settings::turned_by(Some(&retouched), 1).expect("an edit").0["retouch"], json!([later]));
-        let without = Settings::with_spots(Some(&retouched), &[]).expect("an edit");
-        assert_eq!((without.spots().len(), without.masks().len(), &without.0["lens"]), (0, 1, &json!(3)));
+        let healed = Retouching { eyes: Vec::new(), ..retouching.clone() };
+        let healed = Settings::with_retouching(Some(&retouched), &healed).expect("an edit");
+        assert_eq!((&healed.0["retouch"], healed.0.get("eyes")), (&json!([later]), None));
+        let without = Settings::with_retouching(Some(&retouched), &Retouching::default()).expect("an edit");
+        assert!(without.retouching().is_empty());
+        assert_eq!((without.masks().len(), &without.0["lens"]), (1, &json!(3)));
         assert_eq!(Settings::quarters_between(Some(&retouched), Some(&without)), None);
-        let alone = Settings::with_spots(None, &spots);
-        assert_eq!(alone.as_ref().map(Settings::spots), Some(spots));
-        assert_eq!(Settings::with_spots(alone.as_ref(), &[]), None, "then the file shows");
+        let alone = Settings::with_retouching(None, &retouching);
+        assert_eq!(alone.as_ref().map(Settings::retouching), Some(retouching));
+        assert_eq!(Settings::with_retouching(alone.as_ref(), &Retouching::default()), None, "then the file shows");
     }
 
     #[test]
@@ -503,6 +537,13 @@ pub(crate) mod tests {
         blurred["blur"] = json!(3);
         for later in [json!([large]), json!([blurred])] {
             assert!(settings(&json!({ "retouch": later })).is_of_a_later_version(), "{later}");
+        }
+
+        assert!(!settings(&json!({ "eyes": [eye(0.4)] })).is_of_a_later_version());
+        let mut green = eye(0.4);
+        green["green"] = json!(true);
+        for later in [json!([green]), json!([eye(4.0)])] {
+            assert!(settings(&json!({ "eyes": later })).is_of_a_later_version(), "{later}");
         }
     }
 }

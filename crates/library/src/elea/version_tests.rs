@@ -214,7 +214,13 @@ fn a_server_before_versions_gets_the_edit_alone() {
     assert!(!library.keeps_versions());
     assert!(matches!(library.keep_version(key, "Mine", Settings::turned_by(None, 1)), Err(Error::Unsupported)));
 
-    let steps = EditRequest::Edit { steps: vec![], knows_perspective: true, knows_masks: true, knows_spots: true };
+    let steps = EditRequest::Edit {
+        steps: vec![],
+        knows_perspective: true,
+        knows_masks: true,
+        knows_spots: true,
+        knows_eyes: true,
+    };
     let turned = |_: Option<&Settings>| (Settings::turned_by(None, 1), steps);
     library.inner.store.enqueue_kept(key, &names("Mine", None), turned).expect("queue");
     library

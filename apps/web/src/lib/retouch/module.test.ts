@@ -207,7 +207,7 @@ describe('a red eye in the module', () => {
     ])
     return { area, data: new Uint8ClampedArray(pixels.flat()) }
   }
-  const aim: Aim = { size: PHOTO, at: [ACROSS / 1600 + 0.002, DOWN / 1600], reach: 0.01, most: 12 / 1600 }
+  const aim: Aim = { size: PHOTO, at: [ACROSS / 1600 + 0.002, DOWN / 1600], reach: 0.01, unsure: 1000 }
   const colorIn = ({ area, data }: Part, x: number, y: number) => {
     const at = 4 * ((y - area.top) * area.width + x - area.left)
     return [...data.subarray(at, at + 4)]
@@ -216,7 +216,8 @@ describe('a red eye in the module', () => {
   it('is found in no more than the part it asks for, and darkened there', () => {
     const area = areaAround(instance, aim)
     expect(area.width * area.height).toBeLessThan((PHOTO.width * PHOTO.height) / 8)
-    const eye = findEye(instance, aim, partAt(area))
+    const { eye, sure } = findEye(instance, aim, partAt(area))
+    expect(sure).toBe(true)
     if (!eye) throw new Error('nothing found')
     expect(eye.at[0] * 1600).toBeCloseTo(ACROSS, -0.5)
     expect(eye.at[1] * 1600).toBeCloseTo(DOWN, -0.5)
@@ -241,8 +242,17 @@ describe('a red eye in the module', () => {
 
   it('is told from none, and from a part that has not what the search takes', () => {
     const beside: Aim = { ...aim, at: [0.2, 0.5] }
-    expect(findEye(instance, beside, partAt(areaAround(instance, beside)))).toBeUndefined()
+    expect(findEye(instance, beside, partAt(areaAround(instance, beside)))).toEqual({ sure: true })
     expect(() => findEye(instance, aim, partAt({ left: 880, top: 380, width: 40, height: 40 }))).toThrow()
+  })
+
+  it('is looked for wherever it may be in a preview, which is sure only of one that is there', () => {
+    const inPreview: Aim = { ...aim, unsure: undefined }
+    const area = areaAround(instance, inPreview)
+    expect(area.width).toBeGreaterThan(areaAround(instance, aim).width)
+    expect(findEye(instance, inPreview, partAt(area))).toMatchObject({ eye: { least: expect.any(Number) }, sure: true })
+    const beside: Aim = { ...inPreview, at: [0.2, 0.5] }
+    expect(findEye(instance, beside, partAt(areaAround(instance, beside)))).toEqual({ sure: false })
   })
 
   it('is not darkened when it cannot be one of the photo', () => {

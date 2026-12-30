@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use elea_color::Lut;
-use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, MaskPart, Perspective, PhotoEdit, RetouchSpot};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, MaskPart, Perspective, PhotoEdit};
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -15,6 +15,7 @@ use crate::draft::{Draft, Size, as_seen};
 use crate::editor::whole;
 use crate::masks::{Joining, MASK_SETTINGS, MaskKind, MaskName, joining_of, kind_of_shape, mask_amount, mask_name};
 use crate::settings::is_near;
+use crate::spots::Retouching;
 use crate::{Darkroom, Development, Image, Settings, SizeMismatch};
 
 /// How far the numbers of one crop may be apart: every client adds them up in its own way.
@@ -52,7 +53,7 @@ pub struct Stage {
     pub(crate) geometry: PhotoEdit,
     pub(crate) colour: Colour,
     pub(crate) masks: Vec<Mask>,
-    pub(crate) spots: Vec<RetouchSpot>,
+    pub(crate) retouching: Retouching,
     /// Whether this version knows all that shows; otherwise nobody can go back to it here.
     pub is_known: bool,
 }
@@ -112,6 +113,10 @@ pub enum Phrase {
     SpotsAdded(usize),
     SpotsRemoved(usize),
     SpotChanged,
+    /// So many.
+    EyesAdded(usize),
+    EyesRemoved(usize),
+    EyeChanged,
 }
 
 /// Which style it is and how strong.
@@ -148,10 +153,10 @@ pub struct Version {
 }
 
 impl Stage {
-    /// One that this version made, without masks and spots.
+    /// One that this version made, without masks and retouching.
     #[must_use]
     pub fn new(geometry: PhotoEdit, colour: Colour) -> Self {
-        Self { geometry, colour, masks: Vec::new(), spots: Vec::new(), is_known: true }
+        Self { geometry, colour, masks: Vec::new(), retouching: Retouching::default(), is_known: true }
     }
 
     #[must_use]
@@ -160,8 +165,8 @@ impl Stage {
     }
 
     #[must_use]
-    pub fn with_spots(self, spots: Vec<RetouchSpot>) -> Self {
-        Self { spots, ..self }
+    pub fn with_retouching(self, retouching: Retouching) -> Self {
+        Self { retouching, ..self }
     }
 
     #[must_use]
@@ -180,8 +185,8 @@ impl Stage {
     }
 
     #[must_use]
-    pub fn spots(&self) -> &[RetouchSpot] {
-        &self.spots
+    pub fn retouching(&self) -> &Retouching {
+        &self.retouching
     }
 
     /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo, and
@@ -193,7 +198,7 @@ impl Stage {
         lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>,
     ) -> Result<Image, SizeMismatch> {
         let side = side.max(1);
-        let shown = room.for_squares(&self.geometry, &self.spots, side);
+        let shown = room.for_squares(&self.geometry, &self.retouching, side);
         let development = Development::new(&self.colour.adjustments, &lut).masked(&self.masks, room, &lut);
         room.square(shown, &self.geometry, &development, side)
     }
@@ -208,7 +213,7 @@ impl Stage {
     #[must_use]
     pub fn settings(&self, now: Option<&Settings>) -> Option<Settings> {
         let masked = Settings::with_masks(now, &self.masks);
-        let retouched = Settings::with_spots(masked.as_ref(), &self.spots);
+        let retouched = Settings::with_retouching(masked.as_ref(), &self.retouching);
         self.colour.settings(retouched.as_ref(), &self.geometry)
     }
 
@@ -217,7 +222,7 @@ impl Stage {
             geometry: Settings::geometry_of(settings),
             colour: Colour::of(settings),
             masks: settings.map(Settings::masks).unwrap_or_default(),
-            spots: settings.map(Settings::spots).unwrap_or_default(),
+            retouching: settings.map(Settings::retouching).unwrap_or_default(),
             is_known: !settings.is_some_and(Settings::is_of_a_later_version),
         }
     }
@@ -237,7 +242,7 @@ impl Stage {
             && is_near(&self.geometry, &other.geometry, NEAR)
             && self.colour.adjustments == other.colour.adjustments
             && self.masks == other.masks
-            && self.spots == other.spots
+            && self.retouching == other.retouching
             && (self.is_plain() || self.colour.style == other.colour.style)
     }
 
@@ -245,7 +250,7 @@ impl Stage {
         self.is_known
             && self.colour.settings(None, &self.geometry).is_none()
             && self.masks.is_empty()
-            && self.spots.is_empty()
+            && self.retouching.is_empty()
     }
 }
 
@@ -289,7 +294,7 @@ impl Words {
             .chain(geometry)
             .chain(colour_phrases(&before.colour, &after.colour))
             .chain(mask_phrases(&before.masks, &after.masks))
-            .chain(spot_phrase(&before.spots, &after.spots))
+            .chain(retouching_phrases(&before.retouching, &after.retouching))
             .collect();
         let back = (phrases.len() > 1).then(|| earlier.iter().rfind(|version| version.stage.is_same(after))).flatten();
         back.map_or_else(|| Self::of(phrases), |version| Self::one(Phrase::Back(version.created_at)))
@@ -450,16 +455,19 @@ fn shape_phrases(name: MaskName, before: &[MaskPart], after: &[MaskPart]) -> Vec
     before[first..][..gone].iter().map(|part| Phrase::ShapeRemoved(name, kind_of_shape(&part.shape()))).collect()
 }
 
-/// What changed about the spots.
-fn spot_phrase(before: &[RetouchSpot], after: &[RetouchSpot]) -> Option<Phrase> {
-    if before == after {
-        return None;
-    }
-    Some(match after.len().cmp(&before.len()) {
-        Ordering::Greater => Phrase::SpotsAdded(after.len() - before.len()),
-        Ordering::Less => Phrase::SpotsRemoved(before.len() - after.len()),
+/// What changed about the spots and about the eyes.
+fn retouching_phrases(before: &Retouching, after: &Retouching) -> impl Iterator<Item = Phrase> {
+    let spots = (before.spots != after.spots).then(|| match after.spots.len().cmp(&before.spots.len()) {
+        Ordering::Greater => Phrase::SpotsAdded(after.spots.len() - before.spots.len()),
+        Ordering::Less => Phrase::SpotsRemoved(before.spots.len() - after.spots.len()),
         Ordering::Equal => Phrase::SpotChanged,
-    })
+    });
+    let eyes = (before.eyes != after.eyes).then(|| match after.eyes.len().cmp(&before.eyes.len()) {
+        Ordering::Greater => Phrase::EyesAdded(after.eyes.len() - before.eyes.len()),
+        Ordering::Less => Phrase::EyesRemoved(before.eyes.len() - after.eyes.len()),
+        Ordering::Equal => Phrase::EyeChanged,
+    });
+    spots.into_iter().chain(eyes)
 }
 
 /// What each of the `stages` of a photo of `size` pixels as displayed changed in the one before; the first of them
@@ -544,7 +552,7 @@ mod tests {
 
     use super::*;
     use crate::masks::{moved_to, new_circle, new_gradient, with_further, with_mask_amount};
-    use crate::settings::tests::{dust, settings};
+    use crate::settings::tests::{dust, eye, settings};
     use crate::{Ratio, Tilt};
 
     const SIZE: Size = Size { width: 3000.0, height: 2000.0 };
@@ -588,11 +596,27 @@ mod tests {
     }
 
     #[test]
-    fn states_with_other_spots_are_not_the_same() {
-        let spots = settings(&json!({ "retouch": [dust()] })).spots();
-        let (plain, retouched) = (Stage::original(), Stage::original().with_spots(spots));
-        assert!(!plain.is_same(&retouched) && retouched.is_same(&retouched));
-        assert_eq!(words(&retouched, &plain), [Phrase::Reset]);
+    fn states_with_other_spots_and_eyes_are_not_the_same() {
+        for further in [json!({ "retouch": [dust()] }), json!({ "eyes": [eye(0.4)] })] {
+            let retouching = settings(&further).retouching();
+            let (plain, retouched) = (Stage::original(), Stage::original().with_retouching(retouching));
+            assert!(!plain.is_same(&retouched) && retouched.is_same(&retouched));
+            assert_eq!(words(&retouched, &plain), [Phrase::Reset]);
+        }
+    }
+
+    #[test]
+    fn eyes_that_came_and_went_are_counted() {
+        let dark = |places: &[f64]| {
+            let eyes = places.iter().map(|at| eye(*at)).collect::<Vec<_>>();
+            Stage::original().with_retouching(settings(&json!({ "eyes": eyes })).retouching())
+        };
+        assert_eq!(words(&Stage::original(), &dark(&[0.2, 0.3])), [Phrase::EyesAdded(2)]);
+        assert_eq!(words(&dark(&[0.2, 0.3]), &dark(&[0.3])), [Phrase::EyesRemoved(1)]);
+        assert_eq!(words(&dark(&[0.2]), &dark(&[0.3])), [Phrase::EyeChanged]);
+        let mut both = dark(&[0.2]);
+        both.retouching.spots = settings(&json!({ "retouch": [dust()] })).retouching().spots;
+        assert_eq!(words(&Stage::original(), &both), [Phrase::SpotsAdded(1), Phrase::EyesAdded(1)]);
     }
 
     #[test]

@@ -2436,6 +2436,24 @@
         <translation>Retusche eines Flecks geändert</translation>
     </message>
     <message numerus="yes">
+        <source>%Ln red eye(s) corrected</source>
+        <translation>
+            <numerusform>Rotes Auge korrigiert</numerusform>
+            <numerusform>%Ln rote Augen korrigiert</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Correction of %Ln red eye(s) removed</source>
+        <translation>
+            <numerusform>Korrektur eines roten Auges entfernt</numerusform>
+            <numerusform>Korrektur von %Ln roten Augen entfernt</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Correction of a red eye changed</source>
+        <translation>Korrektur eines roten Auges geändert</translation>
+    </message>
+    <message numerus="yes">
         <source>%1 and %n more</source>
         <translation>
             <numerusform>%1 und %n weitere</numerusform>
@@ -2660,6 +2678,17 @@
     <message>
         <source>Set back: %1</source>
         <translation>Zurücksetzen: %1</translation>
+    </message>
+</context>
+<context>
+    <name>EyeLayer</name>
+    <message>
+        <source>Red eye %1</source>
+        <translation>Rotes Auge %1</translation>
+    </message>
+    <message>
+        <source>Delete undoes its correction</source>
+        <translation>Entf nimmt seine Korrektur zurück</translation>
     </message>
 </context>
 <context>
@@ -6447,12 +6476,36 @@
         <translation>Klicke auf einen Fleck oder zieh über ein Kabel.</translation>
     </message>
     <message>
+        <source>Looking at the photo in full size …</source>
+        <translation>Sieht im Foto in voller Größe nach …</translation>
+    </message>
+    <message>
+        <source>No red pupil found there. Click right on the pupil.</source>
+        <translation>Dort ist keine rote Pupille zu finden. Klicke genau auf die Pupille.</translation>
+    </message>
+    <message>
+        <source>No further eye fits: a photo has at most %1.</source>
+        <translation>Kein weiteres Auge passt: Ein Foto hat höchstens %1.</translation>
+    </message>
+    <message>
+        <source>Click a red pupil.</source>
+        <translation>Klicke auf eine rote Pupille.</translation>
+    </message>
+    <message>
         <source>Heal</source>
         <translation>Heilen</translation>
     </message>
     <message>
         <source>Copy</source>
         <translation>Kopieren</translation>
+    </message>
+    <message>
+        <source>Eyes</source>
+        <translation>Augen</translation>
+    </message>
+    <message>
+        <source>Undo the correction of this eye (%1)</source>
+        <translation>Korrektur dieses Auges zurücknehmen (%1)</translation>
     </message>
     <message>
         <source>Show marks</source>

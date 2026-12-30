@@ -94,6 +94,7 @@ Item {
 
     FullPicture {
         id: full
+        objectName: "magnifiedPicture"
         library: Library
         key: root.useful ? root.editor.key : -1
         unedited: true

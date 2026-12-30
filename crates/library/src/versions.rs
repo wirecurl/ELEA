@@ -85,9 +85,13 @@ impl Library {
             return Ok(Edited::default());
         }
         let request = match state {
-            Some(_) => {
-                EditRequest::Edit { steps: Vec::new(), knows_perspective: true, knows_masks: true, knows_spots: true }
-            }
+            Some(_) => EditRequest::Edit {
+                steps: Vec::new(),
+                knows_perspective: true,
+                knows_masks: true,
+                knows_spots: true,
+                knows_eyes: true,
+            },
             None => EditRequest::Reset,
         };
         let next = |_: Option<&Settings>| (state.cloned(), request.clone());

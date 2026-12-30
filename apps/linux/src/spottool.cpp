@@ -261,6 +261,12 @@ void SpotTool::choose(int index)
     follow();
 }
 
+void SpotTool::leave()
+{
+    m_tool->leave();
+    follow();
+}
+
 void SpotTool::resize(qreal size)
 {
     m_tool->resize(size);

@@ -239,7 +239,7 @@ void Darkroom::develop(bool fine)
         }
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
-            library, [self, shown, photo, isNext, generation, retouched = !(*room)->has_spots_of(**light)] {
+            library, [self, shown, photo, isNext, generation, retouched = !(*room)->has_retouching_of(**light)] {
                 if (!self || self->m_generation != generation)
                     return;
                 self->m_busy = false;

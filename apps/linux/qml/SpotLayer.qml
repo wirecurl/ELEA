@@ -236,42 +236,20 @@ MouseArea {
         }
     }
 
-    component Ring: Rectangle {
-        required property real reach
-
-        x: -reach
-        y: -reach
-        width: 2 * reach
-        height: 2 * reach
-        radius: reach
-        color: "transparent"
-        border.color: Theme.text
-    }
-
     // How large the next spot is: under the pointer, or in the middle while its size is being changed.
-    Item {
+    MarkRing {
         id: ring
 
         readonly property point middle: root.tool.sizing ? Qt.point(root.width / 2, root.height / 2) : Qt.point(root.mouseX, root.mouseY)
-        readonly property real reach: {
+        reach: {
             // It goes by the size as well.
             const [, at] = [root.tool.size, ring.middle]
             return root.tool.radiusAt(Qt.point(at.x - root.corner.x, at.y - root.corner.y))
         }
-
         objectName: "spotRing"
         x: ring.middle.x
         y: ring.middle.y
         visible: root.tool.sizing ? root.tool.chosen < 0 : root.free && (root.containsMouse || root.pressed)
 
-        Ring {
-            reach: ring.reach + 0.75
-            border.width: 3
-            border.color: Theme.lineEdge
-        }
-        Ring {
-            reach: ring.reach
-            border.width: 1.5
-        }
     }
 }

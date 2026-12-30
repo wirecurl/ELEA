@@ -17,13 +17,13 @@ beforeEach(() => {
   vi.mocked(partOf)
     .mockReset()
     .mockImplementation(() => new ImageData(2, 1))
-  vi.mocked(requestEye).mockReset().mockResolvedValue(undefined)
+  vi.mocked(requestEye).mockReset().mockResolvedValue({ sure: false })
 })
 
 it('reads the photo in the numbers the server has of it', async () => {
   vi.mocked(requestEye).mockImplementation(async (_, read) => {
     expect(read(area)).toEqual({ area, data: new Uint8ClampedArray(8) })
-    return eyeOf(0.01)
+    return { eye: eyeOf(0.01), sure: true }
   })
   const preview = picture(2000, 1500)
   await expect(findInPreview(preview, place, 'display-p3')).resolves.toEqual({ eye: eyeOf(0.01), sure: true })
@@ -32,26 +32,20 @@ it('reads the photo in the numbers the server has of it', async () => {
   await expect(findInPreview(preview, place, 'srgb')).rejects.toThrow()
 })
 
-it.each([
-  ['a pupil 8 pixels wide', 0.004, true],
-  ['a smaller one', 0.003, false],
-])('is sure of %s, or not', async (_, radius, sure) => {
-  vi.mocked(requestEye).mockResolvedValue(eyeOf(radius))
+it('says whether the preview is sure', async () => {
+  vi.mocked(requestEye).mockResolvedValue({ eye: eyeOf(0.003), sure: false })
   const found = await findInPreview(picture(1500, 2000), place, 'srgb')
-  expect(found).toEqual({ eye: eyeOf(radius), sure })
+  expect(found).toEqual({ eye: eyeOf(0.003), sure: false })
+  const aim = { ...place, size: { width: 1500, height: 2000 } }
+  expect(requestEye).toHaveBeenCalledExactlyOnceWith(aim, expect.anything())
 })
 
-it('is never sure that there is none', async () => {
-  const found = findInPreview(picture(2000, 1500), place, 'srgb')
-  await expect(found).resolves.toEqual({ eye: undefined, sure: false })
-})
-
-it('looks only for small ones in the file', async () => {
+it('says in the file how large the preview is that was not sure', async () => {
   const file = new Image()
   vi.spyOn(file, 'naturalWidth', 'get').mockReturnValue(6000)
   vi.spyOn(file, 'naturalHeight', 'get').mockReturnValue(4500)
-  vi.mocked(requestEye).mockResolvedValue(eyeOf(0.002))
+  vi.mocked(requestEye).mockResolvedValue({ eye: eyeOf(0.002), sure: true })
   await expect(findInFile(file, place, picture(2000, 1500), 'srgb')).resolves.toEqual(eyeOf(0.002))
-  const aim = { ...place, size: { width: 6000, height: 4500 }, most: 0.004 }
+  const aim = { ...place, size: { width: 6000, height: 4500 }, unsure: 2000 }
   expect(requestEye).toHaveBeenCalledExactlyOnceWith(aim, expect.anything())
 })

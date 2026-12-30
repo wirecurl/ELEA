@@ -129,6 +129,9 @@ pub const VERSIONS_SINCE: u32 = 9;
 /// The same for masks of several shapes, and for ranges that leave everything but what they say.
 pub const MASK_SHAPES_SINCE: u32 = 10;
 
+/// The same as [`PERSPECTIVE_SINCE`] for red eyes.
+pub const EYES_SINCE: u32 = 11;
+
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

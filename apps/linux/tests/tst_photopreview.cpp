@@ -445,11 +445,11 @@ private slots:
         compare(rendered(), bright);
 
         // The other way round.
-        editor.setSpotless(true);
+        editor.setUnretouched(true);
         QTRY_COMPARE(editor.darkroom()->photo()->photo, plain);
         QVERIFY(rendered() != bright);
         QCOMPARE(tool.marks().size(), 1);
-        editor.setSpotless(false);
+        editor.setUnretouched(false);
         QTRY_COMPARE(editor.darkroom()->photo()->photo, retouched);
         compare(rendered(), bright);
     }

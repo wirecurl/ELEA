@@ -286,10 +286,11 @@ mod tests {
             let draws = [account.draws_perspective(), account.draws_masks(), account.draws_spots()];
             assert_eq!((account.editing, draws), (editing, expected));
         }
-        for (editing, expected) in [(8, false), (9, true)] {
+        for (editing, versions, eyes) in [(8, false, false), (9, true, false), (10, true, false), (11, true, true)] {
             server.editing = editing;
             assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
-            assert_eq!(file.account().keeps_versions(), expected);
+            let account = file.account();
+            assert_eq!((account.keeps_versions(), account.draws_eyes()), (versions, eyes));
         }
     }
 }

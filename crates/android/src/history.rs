@@ -1,7 +1,7 @@
 //! What a photo went through: the steps in the editor, which Kotlin keeps, and the edits the server has saved.
 
 use elea_editing::masks::{Joining, MaskKind, MaskName};
-use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
+use elea_editing::{EditorStep, Phrase, Retouching, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
 use elea_protocol::{CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
@@ -47,15 +47,17 @@ impl Sent {
             geometry: geometry.to_string(),
             colour: written(stage.colour()),
             masks: stage.masks().to_vec(),
-            spots: stage.spots().to_vec(),
-            is_known: stage.is_known,
+            spots: stage.retouching().spots.clone(),
+            is_known: is_known(stage),
         }
     }
 
     fn stage(&self) -> Result<Stage, Error> {
         let geometry = serde_json::from_str(&self.geometry).map_err(|_| Error::Edit)?;
         let stage = Stage::new(geometry, read(&self.colour));
-        let mut stage = stage.with_masks(self.masks.clone()).with_spots(self.spots.clone());
+        let mut stage = stage
+            .with_masks(self.masks.clone())
+            .with_retouching(Retouching { spots: self.spots.clone(), eyes: Vec::new() });
         stage.is_known = self.is_known;
         Ok(stage)
     }
@@ -67,6 +69,11 @@ struct State {
     #[serde(flatten)]
     edit: PhotoEdit,
     style: Option<EditStyle>,
+}
+
+/// Whether the app can go back to a stage: it does not know of red eyes yet.
+fn is_known(stage: &Stage) -> bool {
+    stage.is_known && stage.retouching().eyes.is_empty()
 }
 
 fn read_state(env: &Env, sent: &JString) -> Result<State, Error> {
@@ -118,7 +125,7 @@ fn phrase(phrase: &Phrase) -> Value {
     let plain = |name: &str| json!({ "type": name });
     match phrase {
         Phrase::Nothing => plain("nothing"),
-        Phrase::Unknown => plain("unknown"),
+        Phrase::Unknown | Phrase::EyesAdded(_) | Phrase::EyesRemoved(_) | Phrase::EyeChanged => plain("unknown"),
         Phrase::Reset => plain("reset"),
         Phrase::Undone => plain("undone"),
         Phrase::TakenOver => plain("takenOver"),
@@ -208,11 +215,11 @@ exported! { "elea.engine.Native"
     /// The saved edits, the oldest first, without the states they led to.
     fn versions<'local>(env, history: jlong) -> JString<'local> {
         let version = |version: &Version| {
-            let step = |(words, stage): &(Words, Stage)| json!({ "words": told(words), "isKnown": stage.is_known });
+            let step = |(words, stage): &(Words, Stage)| json!({ "words": told(words), "isKnown": is_known(stage) });
             json!({
                 "id": version.id,
                 "words": told(&version.words),
-                "isKnown": version.stage.is_known,
+                "isKnown": is_known(&version.stage),
                 "author": version.author,
                 "createdAt": version.created_at,
                 "isUndone": version.undone,

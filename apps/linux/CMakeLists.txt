@@ -70,6 +70,7 @@ qt_add_qml_module(eleaui
         src/filmstrip.cpp src/filmstrip.h
         src/foreigntext.cpp src/foreigntext.h
         src/foundnotes.cpp src/foundnotes.h
+        src/eyetool.cpp src/eyetool.h
         src/fullpicture.cpp src/fullpicture.h
         src/grainlayer.cpp src/grainlayer.h
         src/guestdesk.cpp src/guestdesk.h
@@ -191,7 +192,9 @@ qt_add_qml_module(eleaui
         qml/MaskRow.qml
         qml/MaskShapeMenu.qml
         qml/BrushLayer.qml
+        qml/EyeLayer.qml
         qml/MarkLine.qml
+        qml/MarkRing.qml
         qml/SpotControls.qml
         qml/SpotLayer.qml
         qml/LightControls.qml
@@ -318,7 +321,7 @@ qt_add_qml_module(eleaui
         icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/grid.svg icons/pencil.svg
         icons/bookmark.svg icons/bookmark-check.svg icons/bookmark-minus.svg icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/scissors.svg icons/start-here.svg icons/end-here.svg icons/upright.svg icons/warning.svg
-        icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/move-vertical.svg icons/pipette.svg icons/square-axis-horizontal.svg icons/stamp.svg
+        icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/move-vertical.svg icons/pipette.svg icons/square-axis-horizontal.svg
         icons/squares-intersect.svg icons/squares-subtract.svg icons/squares-unite.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
         icons/star.svg icons/star-filled.svg icons/luggage.svg icons/image-down.svg icons/inbox.svg icons/ban.svg

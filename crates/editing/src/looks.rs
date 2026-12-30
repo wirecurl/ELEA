@@ -219,7 +219,12 @@ impl Sitting {
     pub fn new(ground: &Ground, thumbnail: Result<&Image, FittingProblem>, room: &Darkroom, side: u32) -> Self {
         let side = side.max(1);
         let picture = thumbnail.map(|thumbnail| judged(thumbnail, ground));
-        Self { ground: ground.clone(), picture, shown: room.for_squares(&ground.geometry, room.spots(), side), side }
+        Self {
+            ground: ground.clone(),
+            picture,
+            shown: room.for_squares(&ground.geometry, room.retouching(), side),
+            side,
+        }
     }
 
     /// All of an offer on the photo. `table` gives that of an imported look by its SHA-256.
@@ -513,7 +518,7 @@ mod tests {
         let mut geometry = PhotoEdit { quarter_turns: 1, ..PhotoEdit::none() };
         // 75 by 100 pixels of the turned picture.
         geometry.crop = CropArea { left: 0.5, top: 0.5, width: 0.25, height: 0.25 };
-        assert_eq!(room.for_squares(&geometry, &[], 60).width, 320);
-        assert_eq!(room.for_squares(&geometry, &[], 90).width, 400);
+        assert_eq!(room.for_squares(&geometry, room.retouching(), 60).width, 320);
+        assert_eq!(room.for_squares(&geometry, room.retouching(), 90).width, 400);
     }
 }

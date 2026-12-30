@@ -1,46 +1,78 @@
-//! Drawing the spots of a photo.
+//! Drawing the spots of a photo and its eyes that are red no more.
 
 use std::convert::Infallible;
 use std::sync::{Mutex, PoisonError};
 use std::thread::available_parallelism;
 
-use elea_protocol::RetouchSpot;
-use elea_retouch::{Area, Photo, Rgb, Spot, are_valid, colors, heal, rgba, to_redraw};
+use elea_protocol::{RedEye, RetouchSpot};
+use elea_retouch::{Area, Eye, Photo, Rgb, Spot, are_valid, are_valid_eyes, colors, darken, heal, rgba, to_redraw};
 
 use crate::raster::Image;
+use crate::refine;
 
 /// More cores do not make it quicker.
 const THREADS: usize = 8;
 
-/// Draws spots into a picture of a whole photo as its file is, in any size. One that cannot have them stays as it is.
-pub fn retouch(picture: &mut Image, spots: &[RetouchSpot]) {
-    let whole = Area::whole((picture.width, picture.height));
-    let drawn = Pixels::of(picture).healed(whole, spots);
-    lay(&mut picture.pixels, whole, drawn);
+/// What is done to parts of a photo before all else: spots show another part of it, then pupils get dark.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Retouching {
+    pub spots: Vec<RetouchSpot>,
+    pub eyes: Vec<RedEye>,
 }
 
-/// Draws spots into `picture`, which shows `file` with the spots `before`. Only what differs is drawn.
-pub(crate) fn retouch_again(file: &Image, picture: &mut Image, before: &[RetouchSpot], spots: &[RetouchSpot]) {
+impl Retouching {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.spots.is_empty() && self.eyes.is_empty()
+    }
+}
+
+/// Draws it into a picture of a whole photo as its file is, in any size. One that cannot have it stays as it is.
+pub fn retouch(picture: &mut Image, retouching: &Retouching) {
+    let pixels = Pixels::of(picture);
+    if let Some(drawable) = pixels.drawable(retouching) {
+        let whole = Area::whole(pixels.size);
+        let healed = pixels.healed(&drawable, whole);
+        finish(&mut picture.pixels, whole, healed, &drawable);
+    }
+}
+
+/// Draws it into `picture`, which shows `file` with what was done `before`. Only what differs is drawn.
+pub(crate) fn retouch_again(file: &Image, picture: &mut Image, before: &Retouching, retouching: &Retouching) {
     let pixels = Pixels::of(file);
-    let (Some(before), Some(after)) = (pixels.drawable(before), pixels.drawable(spots)) else {
+    let (Some(before), Some(after)) = (pixels.drawable(before), pixels.drawable(retouching)) else {
         picture.clone_from(file);
-        retouch(picture, spots);
+        retouch(picture, retouching);
         return;
     };
-    let areas = to_redraw(&before, &after, pixels.size);
-    for area in &areas {
-        for row in area.top..area.bottom {
-            let start = place(file.width, area.left, row);
-            let row = start..start + area.width() as usize * 4;
-            picture.pixels[row.clone()].copy_from_slice(&file.pixels[row]);
+    let same = before.eyes.iter().zip(&after.eyes).take_while(|(before, after)| before == after).count();
+    let eyes = before.eyes[same..].iter().chain(&after.eyes[same..]);
+    let whole = Area::whole(pixels.size);
+    // They may overlap, so each is done before the next one begins.
+    for area in
+        to_redraw(&before.spots, &after.spots, pixels.size).into_iter().chain(eyes.map(|eye| eye.area(pixels.size)))
+    {
+        let mut drawn = pixels.cut(area);
+        finish(&mut drawn, area, pixels.healed(&after, area), &after);
+        lay(&mut picture.pixels, whole, [(area, drawn)]);
+    }
+}
+
+/// Lays what was `healed` into the pixels of an `area` of the file and darkens the eyes in it.
+fn finish(pixels: &mut [u8], area: Area, healed: Vec<(Area, Vec<u8>)>, Drawable { eyes, size, .. }: &Drawable) {
+    lay(pixels, area, healed);
+    for eye in eyes {
+        let part = eye.area(*size).within(area);
+        if !part.is_empty() {
+            let mut colours = colors(&cut(pixels, area, part), 4);
+            darken(std::slice::from_ref(eye), *size, part, &mut colours);
+            lay(pixels, area, [(part, rgba(&colours))]);
         }
     }
-    let drawn = pixels.drawn(&after, areas);
-    lay(&mut picture.pixels, Area::whole(pixels.size), drawn);
 }
 
 /// Lays parts of a photo into the pixels of an area that has them.
-pub(crate) fn lay(pixels: &mut [u8], area: Area, parts: Vec<(Area, Vec<u8>)>) {
+fn lay(pixels: &mut [u8], area: Area, parts: impl IntoIterator<Item = (Area, Vec<u8>)>) {
     for (part, drawn) in parts {
         let length = part.width() as usize * 4;
         for (row, drawn) in (part.top - area.top..).zip(drawn.chunks_exact(length)) {
@@ -48,6 +80,18 @@ pub(crate) fn lay(pixels: &mut [u8], area: Area, parts: Vec<(Area, Vec<u8>)>) {
             pixels[start..start + length].copy_from_slice(drawn);
         }
     }
+}
+
+/// The pixels of a part of an area.
+fn cut(pixels: &[u8], area: Area, part: Area) -> Vec<u8> {
+    refine::cut(pixels, area, part).flatten().copied().collect()
+}
+
+/// What can be drawn into a photo of this size.
+struct Drawable {
+    size: (u32, u32),
+    spots: Vec<Spot>,
+    eyes: Vec<Eye>,
 }
 
 /// All those of a photo, RGBA.
@@ -66,28 +110,36 @@ impl<'a> Pixels<'a> {
         self.bytes.len() as u64 == u64::from(self.size.0) * u64::from(self.size.1) * 4
     }
 
-    /// The parts of an area that spots change; none when the photo cannot have them.
-    pub fn healed(self, area: Area, spots: &[RetouchSpot]) -> Vec<(Area, Vec<u8>)> {
-        self.drawable(spots).map(|spots| self.drawn(&spots, [area])).unwrap_or_default()
+    /// The pixels of an area with what is done to it; as they are when the photo cannot have that.
+    pub fn retouched(self, area: Area, retouching: &Retouching) -> Vec<u8> {
+        let mut pixels = self.cut(area);
+        if let Some(drawable) = self.drawable(retouching) {
+            finish(&mut pixels, area, self.healed(&drawable, area), &drawable);
+        }
+        pixels
     }
 
-    /// The spots for drawing, if all its pixels are there and it can have them.
-    fn drawable(self, spots: &[RetouchSpot]) -> Option<Vec<Spot>> {
-        let spots: Vec<Spot> = spots.iter().map(Spot::from).collect();
-        (self.is_whole() && are_valid(&spots, self.size)).then_some(spots)
+    fn cut(self, area: Area) -> Vec<u8> {
+        cut(self.bytes, Area::whole(self.size), area)
     }
 
-    /// What spots make of these areas. They show what the photo had where others are drawn, so all of them are done
+    /// `None` unless all its pixels are there and it can have it.
+    fn drawable(self, Retouching { spots, eyes }: &Retouching) -> Option<Drawable> {
+        let (spots, eyes): (Vec<_>, Vec<_>) =
+            (spots.iter().map(Spot::from).collect(), eyes.iter().map(Eye::from).collect());
+        let is_valid = self.is_whole() && are_valid(&spots, self.size) && are_valid_eyes(&eyes, self.size);
+        is_valid.then_some(Drawable { size: self.size, spots, eyes })
+    }
+
+    /// What the spots make of an area. They show what the photo had where others are drawn, so all of them are done
     /// before any is laid on it.
-    fn drawn(self, spots: &[Spot], areas: impl IntoIterator<Item = Area>) -> Vec<(Area, Vec<u8>)> {
+    fn healed(self, Drawable { spots, .. }: &Drawable, area: Area) -> Vec<(Area, Vec<u8>)> {
         let drawn = Mutex::new(Vec::new());
         let threads = available_parallelism().map_or(1, usize::from).min(THREADS);
-        for area in areas {
-            let Ok(()) = heal(&self, spots, area, threads, |area, pixels| {
-                drawn.lock().unwrap_or_else(PoisonError::into_inner).push((area, rgba(pixels)));
-                Ok(())
-            });
-        }
+        let Ok(()) = heal(&self, spots, area, threads, |area, pixels| {
+            drawn.lock().unwrap_or_else(PoisonError::into_inner).push((area, rgba(pixels)));
+            Ok(())
+        });
         drawn.into_inner().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -123,6 +175,10 @@ pub(crate) mod tests {
         RetouchSpot { radius, copies: false, pieces: vec![RetouchPiece { points: vec![at], from }] }
     }
 
+    pub fn with_spots(spots: &[RetouchSpot]) -> Retouching {
+        Retouching { spots: spots.to_vec(), eyes: Vec::new() }
+    }
+
     /// A wall that gets brighter to the right, with dark dust of 10 pixels across around `places`.
     pub fn wall((width, height): (u32, u32), places: &[[u32; 2]]) -> Image {
         let is_dust =
@@ -144,7 +200,7 @@ pub(crate) mod tests {
             spot([0.75, 0.0], 0.03, [0.1, 0.1]),
             spot([0.9975, 0.4975], 0.03, [-0.1, -0.1]),
         ];
-        retouch(&mut picture, &spots);
+        retouch(&mut picture, &with_spots(&spots));
         let clean = wall(size, &[]);
         assert!(picture.pixels.iter().zip(&clean.pixels).all(|(one, other)| one.abs_diff(*other) <= 1));
         let far = |index: usize| index % 400 > 120 && index % 400 < 280;
@@ -156,6 +212,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_red_pupil_gets_dark_after_the_spots_and_nothing_beside_it_changes() {
+        let mut picture = wall((400, 200), &[]);
+        let at = |x: usize, y: usize| (y * 400 + x) * 4;
+        for (x, y) in (190..210).flat_map(|x| (90..110).map(move |y| (x, y))) {
+            picture.pixels[at(x, y)..][..3].copy_from_slice(&[200, 40, 50]);
+        }
+        let file = picture.clone();
+        let eyes = vec![RedEye { at: [0.5, 0.25], radius: 0.05, least: 1.5 }];
+        // It shows a part of the pupil elsewhere, where no eye is.
+        let copy = RetouchSpot { copies: true, ..spot([0.25, 0.25], 0.01, [0.25, 0.0]) };
+        let retouching = Retouching { spots: vec![copy], eyes };
+        retouch(&mut picture, &retouching);
+        assert_eq!(picture.pixels[at(100, 100)..][..4], [200, 40, 50, 255]);
+        let [red, green, blue] = [0, 1, 2].map(|channel| picture.pixels[at(200, 100) + channel]);
+        assert!(red < 40 && green < 40 && blue < 40, "{red} {green} {blue}");
+        for place in [at(185, 100), at(215, 100), at(200, 85)] {
+            assert_eq!(picture.pixels[place..][..4], file.pixels[place..][..4]);
+        }
+        retouch_again(&file, &mut picture, &retouching, &Retouching::default());
+        assert!(picture == file, "to the last byte");
+    }
+
+    #[test]
     fn spots_that_change_look_as_if_all_were_drawn_anew() {
         let file = wall((400, 200), &[[100, 60], [130, 60], [300, 100], [399, 199]]);
         let one = spot([0.25, 0.15], 0.03, [0.1, 0.1]);
@@ -163,8 +242,16 @@ pub(crate) mod tests {
         let far = spot([0.75, 0.25], 0.03, [-0.1, -0.1]);
         let moved = spot([0.75, 0.25], 0.03, [0.1, 0.1]);
         let low = spot([0.25, 0.8], 0.03, [0.1, -0.1]);
-        let states =
-            [vec![], vec![one.clone(), far.clone()], vec![one, beside.clone(), moved], vec![beside, far], vec![low]];
+        let eye = |across: f64, radius: f64| RedEye { at: [across, 0.15], radius, least: 1.1 };
+        let states = [
+            with_spots(&[]),
+            with_spots(&[one.clone(), far.clone()]),
+            // One eye in a spot and one that overlaps it.
+            Retouching { spots: vec![one, beside.clone(), moved], eyes: vec![eye(0.26, 0.02), eye(0.29, 0.03)] },
+            Retouching { spots: vec![beside.clone(), far.clone()], eyes: vec![eye(0.29, 0.03)] },
+            Retouching { spots: vec![beside, far], eyes: vec![eye(0.29, 0.02), eye(0.6, 0.02)] },
+            with_spots(&[low]),
+        ];
         for before in &states {
             for after in &states {
                 let [mut again, mut anew] = [file.clone(), file.clone()];
@@ -181,12 +268,14 @@ pub(crate) mod tests {
         let picture = wall((400, 200), &[[100, 60]]);
         let low = spot([0.25, 0.8], 0.03, [0.1, -0.1]);
         let mut same = picture.clone();
-        retouch(&mut same, &[low]);
-        retouch(&mut same, &[]);
+        retouch(&mut same, &with_spots(&[low]));
+        retouch(&mut same, &with_spots(&[]));
+        let outside = RedEye { at: [0.25, 0.7], radius: 0.02, least: 1.1 };
+        retouch(&mut same, &Retouching { eyes: vec![outside], ..Retouching::default() });
         assert_eq!(same, picture);
         let mut broken = Image { height: 300, ..picture };
         let before = broken.clone();
-        retouch(&mut broken, &[spot([0.25, 0.15], 0.03, [0.1, 0.1])]);
+        retouch(&mut broken, &with_spots(&[spot([0.25, 0.15], 0.03, [0.1, 0.1])]));
         assert_eq!(broken, before);
     }
 }

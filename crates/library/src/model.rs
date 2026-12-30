@@ -2,9 +2,9 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Change as FieldChange, Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, GuestDuplicate,
-    GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE, MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE,
-    PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
+    Change as FieldChange, Collection as PhotoCollection, Destination, EYES_SINCE, FacePlace, FoundPart, FoundRow,
+    GuestDuplicate, GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE, MASK_SHAPES_SINCE, MASKS_SINCE,
+    PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -1070,6 +1070,12 @@ impl Account {
     #[must_use]
     pub fn draws_spots(&self) -> bool {
         self.editing >= RETOUCH_SINCE
+    }
+
+    /// The same for red eyes.
+    #[must_use]
+    pub fn draws_eyes(&self) -> bool {
+        self.editing >= EYES_SINCE
     }
 
     /// Whether the server keeps states of a photo under names.

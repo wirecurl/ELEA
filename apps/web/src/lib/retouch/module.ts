@@ -33,8 +33,14 @@ export interface Aim {
   at: readonly number[]
   /** How far away from there one may be. */
   reach: number
-  /** The largest radius of one. */
-  most: number
+  /** The longer side of the preview that was not sure, when these are the pixels of the file. */
+  unsure?: number
+}
+
+/** What is there. Unless it is `sure` the file has to tell. */
+export interface FoundEye {
+  eye?: RedEye
+  sure: boolean
 }
 
 /** What `crates/web` exports. */
@@ -50,8 +56,8 @@ interface Exports {
   look: (width: number, height: number, fullWidth: number, fullHeight: number) => number
   find: (radius: number) => number
   misfit: () => number
-  around: (width: number, height: number, x: number, y: number, reach: number, most: number) => number
-  eye: (x: number, y: number, reach: number, most: number) => number
+  around: (width: number, height: number, x: number, y: number, reach: number, unsure: number) => number
+  eye: (x: number, y: number, reach: number, unsure: number) => number
   darken: (left: number, top: number, right: number, bottom: number) => number
 }
 
@@ -207,23 +213,25 @@ export function misfitOf(
 }
 
 /** The part of the photo that {@link findEye} has to be given. */
-export function areaAround(instance: WebAssembly.Instance, { size, at: [x, y], reach, most }: Aim): Rect {
+export function areaAround(instance: WebAssembly.Instance, { size, at: [x, y], reach, unsure = 0 }: Aim): Rect {
   const exports = exportsOf(instance)
-  return areaAt(answered(exports, exports.around(size.width, size.height, x, y, reach, most)), 0)
+  return areaAt(answered(exports, exports.around(size.width, size.height, x, y, reach, unsure)), 0)
 }
 
 /** The red pupil of a photo that is closest to where one points at, if there is any. */
 export function findEye(
   instance: WebAssembly.Instance,
-  { size, at: [x, y], reach, most }: Aim,
+  { size, at: [x, y], reach, unsure = 0 }: Aim,
   part: Part,
-): RedEye | undefined {
+): FoundEye {
   const exports = exportsOf(instance)
   take(exports, size, [part])
-  const answer = answered(exports, exports.eye(x, y, reach, most))
-  if (answer.byteLength === 0) return undefined
-  const [left, top, radius, least] = [0, 1, 2, 3].map((index) => answer.getFloat64(index * NUMBER_BYTES, true))
-  return { at: [left, top], radius, least }
+  const answer = answered(exports, exports.eye(x, y, reach, unsure))
+  const numberAt = (index: number) => answer.getFloat64(index * NUMBER_BYTES, true)
+  const sure = numberAt(0) !== 0
+  if (answer.byteLength === NUMBER_BYTES) return { sure }
+  const [left, top, radius, least] = [1, 2, 3, 4].map(numberAt)
+  return { eye: { at: [left, top], radius, least }, sure }
 }
 
 /** The same parts of a photo of `size` pixels, its spots already drawn, with these eyes darkened. */

@@ -71,6 +71,7 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool drawsMaskShapes READ drawsMaskShapes NOTIFY accountChanged)
     // The same of spots.
     Q_PROPERTY(bool drawsSpots READ drawsSpots NOTIFY accountChanged)
+    Q_PROPERTY(bool drawsEyes READ drawsEyes NOTIFY accountChanged)
     // Whether the server keeps states of photos as versions.
     Q_PROPERTY(bool keepsVersions READ keepsVersions NOTIFY accountChanged)
     // Whether the server shows only a part of a video that is trimmed.
@@ -334,6 +335,7 @@ public:
     bool drawsMaskColours() const;
     bool drawsMaskShapes() const;
     bool drawsSpots() const;
+    bool drawsEyes() const;
     bool keepsVersions() const;
     bool trimsVideos() const;
     bool filtersLabels() const;

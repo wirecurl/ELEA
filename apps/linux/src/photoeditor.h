@@ -30,8 +30,8 @@ class PhotoEditor : public QObject
     Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY opened)
     // The photo without its edit, for an Image. It stays the same until another one is opened.
     Q_PROPERTY(QString original READ original NOTIFY opened)
-    // Shows the photo as it would be without its spots.
-    Q_PROPERTY(bool spotless READ isSpotless WRITE setSpotless NOTIFY spotlessChanged)
+    // Shows the photo as it would be without its spots and with red eyes.
+    Q_PROPERTY(bool unretouched READ isUnretouched WRITE setUnretouched NOTIFY unretouchedChanged)
     // Whether PhotoPreview shows all light and colour of the photo; an imported look may be out of reach.
     Q_PROPERTY(bool complete READ isComplete NOTIFY developed)
     // Whether it is drawn from in Display P3, as the server draws it.
@@ -95,8 +95,8 @@ public:
     Status status() const;
     PhotoLibrary::Problem problem() const;
     QString original() const;
-    bool isSpotless() const;
-    void setSpotless(bool spotless);
+    bool isUnretouched() const;
+    void setUnretouched(bool unretouched);
     bool isComplete() const;
     bool isWide() const;
     QSizeF photo() const;
@@ -185,7 +185,7 @@ signals:
     // Undone, redone or reset, which whoever holds something of it with the pointer did not count on.
     void leapt();
     void developed();
-    void spotlessChanged();
+    void unretouchedChanged();
 
 private:
     void develop();
@@ -199,7 +199,7 @@ private:
     Status m_status = Status::Closed;
     PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;
     QString m_original;
-    bool m_spotless = false;
+    bool m_unretouched = false;
     Darkroom m_darkroom;
     QTimer m_askForWide;
     int m_wideTries = 0;

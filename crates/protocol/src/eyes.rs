@@ -24,6 +24,11 @@ pub struct RedEye {
 }
 
 impl RedEye {
+    /// Those of an edit if this version knows all there is about them, whatever photo they are in.
+    pub fn all_known<'de, D: Deserializer<'de>>(eyes: D) -> Option<Vec<Self>> {
+        strict(eyes).ok().flatten().filter(|eyes| Self::are_valid(eyes, 1, 1))
+    }
+
     /// Whether these may be the eyes of a photo of `width` x `height` pixels as displayed.
     #[must_use]
     pub fn are_valid(eyes: &[Self], width: u32, height: u32) -> bool {
@@ -86,6 +91,17 @@ mod tests {
         later[1]["later"] = json!(1);
         assert!(serde_json::from_value::<Vec<RedEye>>(later.clone()).is_ok());
         assert!(read(&later).is_err());
+    }
+
+    #[test]
+    fn eyes_of_a_later_version_are_not_known() {
+        assert_eq!(RedEye::all_known(eyes()).map(|known| json!(known)), Some(eyes()));
+        let mut later = eyes();
+        later[1]["later"] = json!(1);
+        let many = json!(vec![eyes()[0].clone(); 101]);
+        for unknown in [later, many, json!({ "all": true })] {
+            assert_eq!(RedEye::all_known(&unknown), None);
+        }
     }
 
     #[test]

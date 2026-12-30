@@ -2,6 +2,7 @@
 #include "editcontrols.h"
 #include "edithistory.h"
 #include "editlooks.h"
+#include "eyetool.h"
 #include "fullpicture.h"
 #include "heldworkers.h"
 #include "masktool.h"
@@ -9,6 +10,7 @@
 #include "photoversions.h"
 #include "spottool.h"
 
+#include <QColorSpace>
 #include <QElapsedTimer>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -21,8 +23,10 @@
 #include <QtMath>
 #include <QtQml/QQmlExtensionPlugin>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
@@ -57,6 +61,35 @@ elea::bridge::OpenedEditor patterned()
     }
     return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
             elea::bridge::new_darkroom(width, height, std::move(pixels), false)};
+}
+
+// Skin with three eyes in it whose pupils are red, in as many pixels as asked for of the 1500 x 1000 the photo has. In a
+// fifth of them the last one is too small to be sure of.
+QImage redEyed(int width)
+{
+    constexpr std::array<std::array<double, 3>, 3> pupils = {{{300, 400, 30}, {700, 400, 30}, {1200, 400, 10}}};
+    QImage image(width, width * 2 / 3, QImage::Format_RGBX8888);
+    image.setColorSpace(QColorSpace::SRgb);
+    const double scale = 1500.0 / width;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < width; ++x) {
+            double off = 3;
+            for (const auto &[left, top, radius] : pupils)
+                off = std::min(off, std::hypot((x + 0.5) * scale - left, (y + 0.5) * scale - top) / radius);
+            image.setPixelColor(x, y, off < 1 ? QColor(190, 40, 45) : off < 2 ? QColor(70, 105, 135) : QColor(205, 155, 130));
+        }
+    }
+    return image;
+}
+
+elea::bridge::OpenedEditor redEyes()
+{
+    const QImage preview = redEyed(300);
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(preview.sizeInBytes()));
+    std::copy_n(preview.constBits(), preview.sizeInBytes(), std::back_inserter(pixels));
+    return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(1500, 1000),
+            elea::bridge::new_darkroom(300, 200, std::move(pixels), false)};
 }
 
 // Four walls beside each other: grey in the light of a lamp, red, a window and the night.
@@ -1358,10 +1391,10 @@ private slots:
 
         compare();
         QVERIFY(!part("spotLayer")->isVisible());
-        QVERIFY(editor()->isSpotless() && !part("picture")->property("uncoloured").toBool());
+        QVERIFY(editor()->isUnretouched() && !part("picture")->property("uncoloured").toBool());
         QCOMPARE(part("originalNote")->property("text").toString(), u"Without the retouching"_s);
         compare();
-        QVERIFY(part("spotLayer")->isVisible() && !editor()->isSpotless());
+        QVERIFY(part("spotLayer")->isVisible() && !editor()->isUnretouched());
         open(Part::Light);
         QVERIFY(!part("spotLayer")->isVisible());
     }
@@ -1437,6 +1470,166 @@ private slots:
         QVERIFY(tabs->implicitWidth() <= tabs->parentItem()->width());
         QVERIFY(m_view->setProperty("retouching", false));
         QCOMPARE(part("parts")->property("count").toInt(), 6);
+    }
+
+    void redEyesAreCorrectedChosenAndMoved()
+    {
+        show(redEyes());
+        openEyes();
+        QVERIFY(part("eyeLayer")->isVisible() && !part("spotLayer")->isVisible() && !part("spotSize")->isVisible());
+        QVERIFY(!part("showSpots")->isVisible() && !part("removeSpot")->isVisible());
+        const auto before = editor()->darkroom()->photo();
+        setEye(305, 395);
+        QCOMPARE(eyes()->chosen(), 0);
+        QCOMPARE(eyes()->notice(), EyeTool::Notice::Nothing);
+        QVERIFY(part("showSpots")->isVisible() && part("removeSpot")->isVisible());
+        QTRY_VERIFY(editor()->darkroom()->photo() != before);
+        const QColor pupil = editor()->darkroom()->photo()->healed.pixelColor(60, 80);
+        QVERIFY2(pupil.red() < 80 && pupil.red() - pupil.green() < 20, qPrintable(pupil.name()));
+        const QVariantMap ring = eyes()->marks().first().toMap();
+        QVERIFY(QLineF(ring.value(u"place"_s).toPointF() / eyes()->scaling(), QPointF(300, 400)).length() < 6);
+        QVERIFY(ring.value(u"reach"_s).toReal() > 30 * eyes()->scaling());
+
+        // A click on its ring chooses it, and a drag has the next pupil corrected in its place.
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(310, 410));
+        QVERIFY(!eyes()->isSearching());
+        drag(at(300, 400), at(705, 395));
+        QTRY_VERIFY(!eyes()->isSearching());
+        QCOMPARE(eyes()->marks().size(), 1);
+        QVERIFY(qAbs(eyes()->marks().first().toMap().value(u"place"_s).toPointF().x() / eyes()->scaling() - 700) < 6);
+        // Where there is none it stays.
+        drag(at(700, 400), at(700, 800));
+        QTRY_COMPARE(eyes()->notice(), EyeTool::Notice::NoPupil);
+        QVERIFY(qAbs(eyes()->marks().first().toMap().value(u"place"_s).toPointF().x() / eyes()->scaling() - 700) < 6);
+
+        setEye(300, 400);
+        QCOMPARE(eyes()->chosen(), 1);
+        click("removeSpot");
+        QCOMPARE(eyes()->marks().size(), 1);
+        choose("showHistory");
+        QCOMPARE(titles(), (QStringList{u"Correction of 1 red eye(s) removed"_s, u"1 red eye(s) corrected"_s,
+                                        u"Correction of a red eye changed"_s, u"1 red eye(s) corrected"_s,
+                                        u"As it was opened"_s}));
+        QVERIFY(!part("eyeLayer")->isVisible());
+    }
+
+    void redEyesAreReachedAndTakenBackByKeys()
+    {
+        show(redEyes());
+        openEyes();
+        setEye(300, 400);
+        setEye(700, 400);
+        part("eyeMark0")->forceActiveFocus(Qt::TabFocusReason);
+        QCOMPARE(eyes()->chosen(), 0);
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(part("eyeMark1")->hasActiveFocus());
+        QCOMPARE(eyes()->chosen(), 1);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(eyes()->marks().size(), 1);
+        QVERIFY(part("canvas")->hasActiveFocus());
+        // Nothing is chosen that a key could remove, and then something is without the focus on its mark.
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(eyes()->marks().size(), 1);
+        eyes()->choose(0);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QVERIFY(eyes()->marks().isEmpty() && editor()->isPlain());
+    }
+
+    void aSmallRedEyeIsLookedForInTheFile()
+    {
+        show(redEyes());
+        openEyes();
+        auto *file = m_view->findChild<FullPicture *>(u"eyePicture"_s);
+        QStringList said;
+        const auto comes = connect(file, &FullPicture::changed, this, [&] {
+            if (file->status() != FullPicture::Status::Loading)
+                return;
+            QMetaObject::invokeMethod(
+                this, [&] {
+                    said.append(part("spotAbout")->property("text").toString());
+                    file->setImage(redEyed(1500));
+                },
+                Qt::QueuedConnection);
+        });
+        setEye(1200, 400);
+        QCOMPARE(said, QStringList(u"Looking at the photo in full size …"_s));
+        const QVariantMap ring = eyes()->marks().first().toMap();
+        QVERIFY(QLineF(ring.value(u"place"_s).toPointF() / eyes()->scaling(), QPointF(1200, 400)).length() < 1.5);
+        // It stays for the next one, until something else is done.
+        QCOMPARE(file->status(), FullPicture::Status::Ready);
+        click("heals");
+        QCOMPARE(file->status(), FullPicture::Status::None);
+        disconnect(comes);
+
+        // Without one the preview has to do: nobody is signed in here.
+        click("eyes");
+        editor()->undo();
+        setEye(1200, 400);
+        QCOMPARE(eyes()->notice(), EyeTool::Notice::Nothing);
+        QVERIFY(qAbs(eyes()->marks().first().toMap().value(u"place"_s).toPointF().x() / eyes()->scaling() - 1200) < 6);
+    }
+
+    void whatIsNoRedEyeIsSaidAndSearchesAreWaitedFor()
+    {
+        show(redEyes());
+        openEyes();
+        QCOMPARE(part("spotAbout")->property("text").toString(), u"Click a red pupil."_s);
+        QSignalSpy failed(m_library.get(), &PhotoLibrary::changeFailed);
+        {
+            const HeldWorkers held(*m_library);
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(300, 400));
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(700, 800));
+            QCOMPARE(eyes()->searched().size(), 2);
+            QVERIFY(part("undo")->isEnabled() && !editor()->canUndo());
+            click("save");
+            QVERIFY(!part("save")->isEnabled());
+        }
+        QTRY_COMPARE(eyes()->notice(), EyeTool::Notice::NoPupil);
+        QCOMPARE(part("spotAbout")->property("text").toString(), u"No red pupil found there. Click right on the pupil."_s);
+        // It stays open to say so.
+        QTest::qWait(50);
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(part("save")->isEnabled() && editor()->isUnsaved());
+        QCOMPARE(eyes()->marks().size(), 1);
+        {
+            const HeldWorkers held(*m_library);
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(700, 400));
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(700, 800));
+            click("undo");
+            QCOMPARE(eyes()->searched().size(), 1);
+            click("save");
+        }
+        // No server takes it here.
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(eyes()->marks().size(), 2);
+    }
+
+    void eyesAndSpotsStandBesideEachOther()
+    {
+        show(redEyes());
+        openEyes();
+        setEye(300, 400);
+        click("showSpots");
+        QCOMPARE(part("eyeMark0")->opacity(), 0.0);
+        click("showSpots");
+        QCOMPARE(part("eyeMark0")->opacity(), 1.0);
+        compare();
+        QVERIFY(!part("eyeLayer")->isVisible() && editor()->isUnretouched());
+        compare();
+        click("copies");
+        QVERIFY(part("spotLayer")->isVisible() && !part("eyeLayer")->isVisible() && spots()->copies());
+        setSpot(900, 800);
+        QCOMPARE(spots()->chosen(), 0);
+        // The spot stays a copy when a click corrects an eye and then heals.
+        click("eyes");
+        QCOMPARE(eyes()->marks().size(), 1);
+        QCOMPARE(spots()->chosen(), -1);
+        click("heals");
+        spots()->choose(0);
+        QVERIFY(spots()->copies());
+
+        QVERIFY(m_view->setProperty("eyes", false));
+        QVERIFY(!part("eyes")->isVisible() && part("heals")->isVisible());
     }
 
     void theHistoryGoesToEveryStateThereWas()
@@ -2437,7 +2630,7 @@ private:
 
     FullPicture *picture() const
     {
-        return m_view->findChild<FullPicture *>();
+        return m_view->findChild<FullPicture *>(u"magnifiedPicture"_s);
     }
 
     CloseUp *closeUp() const
@@ -2476,6 +2669,28 @@ private:
     SpotTool *spots() const
     {
         return m_view->findChild<SpotTool *>(u"spotTool"_s);
+    }
+
+    void openEyes()
+    {
+        openRetouch();
+        QVERIFY(m_view->setProperty("eyes", true));
+        settleLayout();
+        click("eyes");
+    }
+
+    EyeTool *eyes() const
+    {
+        return m_view->findChild<EyeTool *>(u"eyeTool"_s);
+    }
+
+    // Clicks on a pupil and waits until it is corrected.
+    void setEye(qreal x, qreal y)
+    {
+        const qsizetype before = eyes()->marks().size();
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(x, y));
+        QTRY_COMPARE(eyes()->marks().size(), before + 1);
+        settleLayout();
     }
 
     // On the screen, of a place in the photo.

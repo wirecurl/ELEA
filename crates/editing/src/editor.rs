@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use elea_color::{Aim, GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
-    Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection, RetouchSpot,
-    TintRange,
+    Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection, RedEye,
+    RetouchSpot, TintRange,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,7 @@ use crate::looks::Ground;
 use crate::masks::{Joining, MaskMap, ShapePlace, begun_at, joined_as, shape_at, with_further, with_shape};
 use crate::raster::{Image, SizeMismatch};
 use crate::settings::is_same;
+use crate::spots::Retouching;
 
 /// Pauses this short between two changes of the same thing, as with an arrow key, do not make two steps.
 const PAUSE: Duration = Duration::from_secs(1);
@@ -67,7 +68,7 @@ struct Work {
     draft: Draft,
     colour: Colour,
     masks: Vec<Mask>,
-    spots: Vec<RetouchSpot>,
+    retouching: Retouching,
 }
 
 #[derive(Debug, Clone)]
@@ -212,8 +213,8 @@ impl Editor {
         let size = Size { width: f64::from(width), height: f64::from(height) };
         let draft = Draft::of(&Settings::geometry_of(saved.as_ref()), size);
         let masks = saved.as_ref().map(Settings::masks).unwrap_or_default();
-        let spots = saved.as_ref().map(Settings::spots).unwrap_or_default();
-        let work = Work { draft, colour: Colour::of(saved.as_ref()), masks, spots };
+        let retouching = saved.as_ref().map(Settings::retouching).unwrap_or_default();
+        let work = Work { draft, colour: Colour::of(saved.as_ref()), masks, retouching };
         let steps = vec![Step { work, subject: None, before: 0 }];
         Self {
             size,
@@ -230,7 +231,7 @@ impl Editor {
 
     #[must_use]
     pub fn state(&self) -> EditorState {
-        let Work { draft, colour, masks, spots } = self.work();
+        let Work { draft, colour, masks, retouching } = self.work();
         let opened = &self.steps[0].work;
         let frame = draft.frame(self.size);
         let edit = draft.edit(self.size);
@@ -249,11 +250,11 @@ impl Editor {
             ratio: draft.ratio,
             upright: draft.upright,
             has_orientation: draft.has_orientation(),
-            plain: colour.settings(None, &edit).is_none() && masks.is_empty() && spots.is_empty(),
+            plain: colour.settings(None, &edit).is_none() && masks.is_empty() && retouching.is_empty(),
             unsaved: !is_same(&edit, &Settings::geometry_of(self.saved.as_ref()))
                 || *colour != opened.colour
                 || *masks != opened.masks
-                || *spots != opened.spots,
+                || *retouching != opened.retouching,
             can_undo: self.at > 0,
             can_redo: !self.ahead.is_empty(),
         }
@@ -520,7 +521,18 @@ impl Editor {
     /// In the photo as its file is displayed.
     #[must_use]
     pub fn spots(&self) -> &[RetouchSpot] {
-        &self.work().spots
+        &self.work().retouching.spots
+    }
+
+    /// The same for eyes that are red no more.
+    #[must_use]
+    pub fn eyes(&self) -> &[RedEye] {
+        &self.work().retouching.eyes
+    }
+
+    #[must_use]
+    pub fn retouching(&self) -> &Retouching {
+        &self.work().retouching
     }
 
     /// Adds a spot as the last one; whether the photo can have it.
@@ -549,9 +561,36 @@ impl Editor {
         let (width, height) = self.size();
         let is_valid = RetouchSpot::are_valid(&spots, width, height);
         if is_valid {
-            self.change_to(Work { spots, ..self.work().clone() }, subject);
+            self.change_retouching(Retouching { spots, ..self.retouching().clone() }, subject);
         }
         is_valid
+    }
+
+    /// Adds an eye as the last one, or puts it in the place of the one at `index`; whether the photo can have it.
+    pub fn set_eye(&mut self, index: usize, eye: RedEye) -> bool {
+        let mut eyes = self.eyes().to_vec();
+        match eyes.get_mut(index) {
+            Some(place) => *place = eye,
+            None => eyes.push(eye),
+        }
+        let (width, height) = self.size();
+        let is_valid = RedEye::are_valid(&eyes, width, height);
+        if is_valid {
+            self.change_retouching(Retouching { eyes, ..self.retouching().clone() }, None);
+        }
+        is_valid
+    }
+
+    pub fn remove_eye(&mut self, index: usize) {
+        let mut retouching = self.retouching().clone();
+        if index < retouching.eyes.len() {
+            retouching.eyes.remove(index);
+            self.change_retouching(retouching, None);
+        }
+    }
+
+    fn change_retouching(&mut self, retouching: Retouching, subject: Option<Subject>) {
+        self.change_to(Work { retouching, ..self.work().clone() }, subject);
     }
 
     /// Adds a mask as the last one; its place, or `None` when the photo has as many as it can or none can be so.
@@ -659,7 +698,8 @@ impl Editor {
     /// Shows the photo as its file is.
     pub fn reset(&mut self) {
         let draft = Draft::of(&PhotoEdit::none(), self.size);
-        self.change_to(Work { draft, colour: Colour::default(), masks: Vec::new(), spots: Vec::new() }, None);
+        let retouching = Retouching::default();
+        self.change_to(Work { draft, colour: Colour::default(), masks: Vec::new(), retouching }, None);
     }
 
     pub fn undo(&mut self) {
@@ -680,8 +720,10 @@ impl Editor {
     /// The states since the photo was opened, the first of them as it was then, and what each changed in the one before.
     #[must_use]
     pub fn stages(&self) -> Vec<(Words, Stage)> {
-        let stage = |Step { work: Work { draft, colour, masks, spots }, .. }: &Step| {
-            Stage::new(draft.edit(self.size), colour.clone()).with_masks(masks.clone()).with_spots(spots.clone())
+        let stage = |Step { work: Work { draft, colour, masks, retouching }, .. }: &Step| {
+            Stage::new(draft.edit(self.size), colour.clone())
+                .with_masks(masks.clone())
+                .with_retouching(retouching.clone())
         };
         let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
         words_of(&stages, self.size()).into_iter().zip(stages).collect()
@@ -705,8 +747,8 @@ impl Editor {
     /// Shows the photo as it was once, which is a step of its own. Not when a later version made it so.
     pub fn go_back_to(&mut self, stage: &Stage) {
         if stage.is_known {
-            let Stage { geometry, colour, masks, spots, .. } = stage.clone();
-            self.change_to(Work { draft: Draft::of(&geometry, self.size), colour, masks, spots }, None);
+            let Stage { geometry, colour, masks, retouching, .. } = stage.clone();
+            self.change_to(Work { draft: Draft::of(&geometry, self.size), colour, masks, retouching }, None);
         }
     }
 
@@ -717,7 +759,7 @@ impl Editor {
     }
 
     /// The edit to save, none for the file as it is, and how it came to be; the last step is the edit. When nobody
-    /// touched light and colour here they stay as `now` has them, what the photo shows by now, and so do masks and spots.
+    /// touched light and colour here they stay as `now` has them, what the photo shows by now, and so do masks and retouching.
     #[must_use]
     pub fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<EditorStep>) {
         let opened = &self.steps[0].work;
@@ -725,12 +767,12 @@ impl Editor {
         let colour = is_as_opened(|work, opened| work.colour == opened.colour).then(|| Colour::of(now));
         let masks = is_as_opened(|work, opened| work.masks == opened.masks)
             .then(|| now.map(Settings::masks).unwrap_or_default());
-        let spots = is_as_opened(|work, opened| work.spots == opened.spots)
-            .then(|| now.map(Settings::spots).unwrap_or_default());
+        let retouching = is_as_opened(|work, opened| work.retouching == opened.retouching)
+            .then(|| now.map(Settings::retouching).unwrap_or_default());
         let stage = |Step { work, .. }: &Step| {
             Stage::new(work.draft.edit(self.size), colour.as_ref().unwrap_or(&work.colour).clone())
                 .with_masks(masks.as_ref().unwrap_or(&work.masks).clone())
-                .with_spots(spots.as_ref().unwrap_or(&work.spots).clone())
+                .with_retouching(retouching.as_ref().unwrap_or(&work.retouching).clone())
         };
         let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
         let steps = steps_of(&stages, self.at, now);
@@ -760,7 +802,8 @@ impl Editor {
     fn change_to(&mut self, work: Work, subject: Option<Subject>) {
         let now = self.work();
         let is_lying_so = is_same(&work.draft.edit(self.size), &now.draft.edit(self.size));
-        if is_lying_so && work.colour == now.colour && work.masks == now.masks && work.spots == now.spots {
+        let is_drawn_so = work.colour == now.colour && work.masks == now.masks && work.retouching == now.retouching;
+        if is_lying_so && is_drawn_so {
             // The ratio and the like are no part of the photo yet.
             self.steps[self.at].work.draft = work.draft;
             return;
@@ -801,7 +844,7 @@ pub fn steps_of(stages: &[Stage], at: usize, now: Option<&Settings>) -> Vec<Edit
         is_same(&next.geometry, &step.geometry)
             && next.colour == step.colour
             && next.masks == step.masks
-            && next.spots == step.spots
+            && next.retouching == step.retouching
     });
     // Of two alike the later one was left out, so the last may differ from what is shown by rounding.
     if let Some(last) = told.last_mut() {
@@ -857,7 +900,7 @@ mod tests {
     use crate::masks::{
         MaskKind, MaskName, joining_of, mask_amount, middle_of, moved_to, new_circle, new_gradient, with_mask_amount,
     };
-    use crate::settings::tests::{dust, settings};
+    use crate::settings::tests::{dust, eye, settings};
 
     const SIZE: (u32, u32) = (4000, 3000);
     const RIGHT: Grip = Grip { x: 1, y: 0 };
@@ -867,33 +910,49 @@ mod tests {
     }
 
     #[test]
-    fn spots_stay_through_all_else_and_go_with_the_edit() {
-        let saved = settings(&json!({ "retouch": [dust()] }));
-        let spots = saved.spots();
+    fn retouching_stays_through_all_else_and_go_with_the_edit() {
+        let saved = settings(&json!({ "retouch": [dust()], "eyes": [eye(0.4)] }));
+        let retouching = saved.retouching();
         let mut editor = Editor::new(SIZE, Some(saved.clone()), false);
-        assert_eq!(editor.spots(), spots);
+        assert_eq!(editor.retouching(), &retouching);
         assert!(!editor.state().unsaved && !editor.state().plain);
         editor.turn(1);
         editor.set_amount(Setting::Contrast, 20.0);
-        assert_eq!(editor.result(Some(&saved)).0.expect("an edit").spots(), spots);
-        assert_eq!(editor.result(None).0.expect("an edit").spots(), [], "as the photo has none by now");
+        assert_eq!(editor.result(Some(&saved)).0.expect("an edit").retouching(), retouching);
+        assert!(editor.result(None).0.expect("an edit").retouching().is_empty(), "as the photo has none by now");
 
         editor.reset();
-        assert!(editor.spots().is_empty() && editor.state().plain && editor.state().unsaved);
+        assert!(editor.retouching().is_empty() && editor.state().plain && editor.state().unsaved);
         let (edit, steps) = editor.result(Some(&saved));
         assert_eq!((edit, steps.len()), (None, 3));
-        assert_eq!(steps[1].edit.as_ref().map(Settings::spots), Some(spots.clone()));
+        assert_eq!(steps[1].edit.as_ref().map(Settings::retouching), Some(retouching.clone()));
         editor.undo();
-        assert_eq!(editor.spots(), spots);
+        assert_eq!(editor.retouching(), &retouching);
 
         let (_, first) = editor.stages().swap_remove(0);
         editor.reset();
         editor.go_back_to(&first);
-        assert_eq!((editor.spots(), editor.state().unsaved), (&spots[..], false));
-        let only = Settings::with_spots(None, &spots);
+        assert_eq!((editor.retouching(), editor.state().unsaved), (&retouching, false));
+        let only = Settings::with_retouching(None, &retouching);
         let editor = Editor::new(SIZE, only.clone(), false);
         assert!(!editor.state().plain);
         assert_eq!(editor.result(only.as_ref()).0, only);
+    }
+
+    #[test]
+    fn each_eye_is_a_step() {
+        let mut editor = Editor::new(SIZE, None, false);
+        let at = |across: f64| serde_json::from_value::<RedEye>(eye(across)).expect("an eye");
+        assert!(editor.set_eye(0, at(0.2)) && editor.set_eye(1, at(0.5)));
+        assert!(editor.set_eye(0, at(0.3)) && !editor.set_eye(2, at(2.0)));
+        editor.remove_eye(1);
+        editor.remove_eye(1);
+        assert_eq!(editor.eyes(), [at(0.3)]);
+        let told: Vec<_> = editor.stages().into_iter().skip(1).flat_map(|(words, _)| words.phrases).collect();
+        assert_eq!(told, [Phrase::EyesAdded(1), Phrase::EyesAdded(1), Phrase::EyeChanged, Phrase::EyesRemoved(1)]);
+        editor.undo();
+        editor.undo();
+        assert_eq!(editor.eyes(), [at(0.2), at(0.5)]);
     }
 
     #[test]

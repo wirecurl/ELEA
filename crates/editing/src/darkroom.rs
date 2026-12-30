@@ -8,8 +8,7 @@ use elea_color::{
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{
-    Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, MaskPart, MaskShape, PhotoEdit,
-    RetouchSpot, TintRange,
+    Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, MaskPart, MaskShape, PhotoEdit, TintRange,
 };
 use elea_retouch::{Area, Finder, Picture};
 use image::imageops;
@@ -18,7 +17,7 @@ use crate::draw::{self, Recipe};
 use crate::raster::{Image, SizeMismatch, bounded, raster};
 use crate::recent::Recent;
 use crate::refine::refine;
-use crate::spots::{retouch, retouch_again};
+use crate::spots::{Retouching, retouch, retouch_again};
 
 /// The longer side of what is drawn without a graphics card, so that a change stays quick.
 const PLAIN_SIDE: u32 = 1_152;
@@ -88,14 +87,14 @@ impl Coverages {
     }
 }
 
-/// The picture a photo is edited on, without its edit but for the spots and what is done about noise and sharpness.
+/// The picture a photo is edited on, without its edit but for its retouching and what is done about noise and sharpness.
 #[derive(Debug)]
 pub struct Darkroom {
     known: Arc<Known>,
     /// Without all that.
     file: Arc<Image>,
-    spots: Vec<RetouchSpot>,
-    /// With the spots alone.
+    retouching: Retouching,
+    /// With that alone.
     healed: Arc<Image>,
     /// The same as it is shown, where that differs.
     shown: Arc<OnceLock<Image>>,
@@ -109,7 +108,7 @@ pub struct Darkroom {
     tints: OnceLock<TintMap>,
 }
 
-/// What was found out about a photo, whatever its spots.
+/// What was found out about a photo, whatever its retouching.
 #[derive(Debug)]
 struct Known {
     space: Space,
@@ -151,28 +150,28 @@ impl Darkroom {
         };
         let picture = Arc::new(picture);
         let amounts = Amounts::from(&Adjustments::default());
-        Self::with(Arc::new(known), Arc::clone(&picture), Vec::new(), (picture, Arc::default()), amounts)
+        Self::with(Arc::new(known), Arc::clone(&picture), Retouching::default(), (picture, Arc::default()), amounts)
     }
 
-    /// The same photo with `spots` in the place of those it has here.
+    /// The same photo with this `retouching` in the place of what it has here.
     #[must_use]
-    pub fn retouched(&self, spots: &[RetouchSpot]) -> Self {
-        self.redone(spots, self.amounts)
+    pub fn retouched(&self, retouching: &Retouching) -> Self {
+        self.redone(retouching, self.amounts)
     }
 
-    /// The same photo with `spots` and `amounts` in the place of those it has here. Only what differs is drawn.
+    /// The same photo with this `retouching` and `amounts` in the place of what it has here. Only what differs is drawn.
     #[must_use]
-    pub fn redone(&self, spots: &[RetouchSpot], amounts: Amounts) -> Self {
-        let healed = if spots == self.spots {
+    pub fn redone(&self, retouching: &Retouching, amounts: Amounts) -> Self {
+        let healed = if *retouching == self.retouching {
             (Arc::clone(&self.healed), Arc::clone(&self.shown))
-        } else if spots.is_empty() {
+        } else if retouching.is_empty() {
             (Arc::clone(&self.file), Arc::default())
         } else {
             let mut healed = Arc::clone(&self.healed);
-            retouch_again(&self.file, Arc::make_mut(&mut healed), &self.spots, spots);
+            retouch_again(&self.file, Arc::make_mut(&mut healed), &self.retouching, retouching);
             (healed, Arc::default())
         };
-        Self::with(self.known.clone(), Arc::clone(&self.file), spots.to_vec(), healed, amounts)
+        Self::with(self.known.clone(), Arc::clone(&self.file), retouching.clone(), healed, amounts)
     }
 
     /// For finding what spots are to show. The first call takes a while. None of a picture without all its pixels.
@@ -187,7 +186,7 @@ impl Darkroom {
     fn with(
         known: Arc<Known>,
         file: Arc<Image>,
-        spots: Vec<RetouchSpot>,
+        retouching: Retouching,
         (healed, shown): (Arc<Image>, Arc<OnceLock<Image>>),
         amounts: Amounts,
     ) -> Self {
@@ -202,7 +201,7 @@ impl Darkroom {
         Self {
             known,
             file,
-            spots,
+            retouching,
             healed,
             shown,
             amounts,
@@ -228,7 +227,7 @@ impl Darkroom {
         &self.picture
     }
 
-    /// With its spots, but with the noise and the sharpness of the file, in sRGB.
+    /// With its retouching, but with the noise and the sharpness of the file, in sRGB.
     #[must_use]
     pub fn healed(&self) -> &Image {
         if self.space() == Space::Srgb {
@@ -270,15 +269,15 @@ impl Darkroom {
         Some(rows.flat_map(|row| &row[left * 4..(left + across) * 4]).copied().collect())
     }
 
-    /// Without the spots, too.
+    /// Without the retouching, too.
     #[must_use]
     pub fn file(&self) -> &Image {
         &self.file
     }
 
     #[must_use]
-    pub fn spots(&self) -> &[RetouchSpot] {
-        &self.spots
+    pub fn retouching(&self) -> &Retouching {
+        &self.retouching
     }
 
     #[must_use]
@@ -404,19 +403,20 @@ impl Darkroom {
         shrunk(&self.picture, side)
     }
 
-    /// The photo with `spots`, shrunk so far that the shorter side of what `edit` shows of it is about `side` pixels long.
-    pub(crate) fn for_squares(&self, edit: &PhotoEdit, spots: &[RetouchSpot], side: u32) -> Image {
+    /// The photo with this `retouching`, shrunk so far that the shorter side of what `edit` shows of it is about `side`
+    /// pixels long.
+    pub(crate) fn for_squares(&self, edit: &PhotoEdit, retouching: &Retouching, side: u32) -> Image {
         let Image { width, height, .. } = *self.picture;
         let turned = if edit.quarter_turns.is_multiple_of(2) { (width, height) } else { (height, width) };
         let shown = edit.crop_of(turned.0, turned.1);
         let edge = u64::from(shown.width.min(shown.height).max(1));
         let long = u64::from(width.max(height));
         let side = u32::try_from((long * u64::from(side)).div_ceil(edge).min(long)).unwrap_or(u32::MAX);
-        if spots == self.spots {
+        if *retouching == self.retouching {
             return self.shrunk(side);
         }
         let mut picture = shrunk(&self.file, side);
-        retouch(&mut picture, spots);
+        retouch(&mut picture, retouching);
         picture
     }
 
@@ -554,7 +554,7 @@ mod tests {
 
     use super::*;
     use crate::masks::{shape_at, with_shape};
-    use crate::spots::tests::{spot, wall};
+    use crate::spots::tests::{spot, wall, with_spots};
     use crate::{Excerpt, Stage};
 
     const SPACE: Space = Space::Srgb;
@@ -621,7 +621,7 @@ mod tests {
         let picture = wall((400, 200), &[[100, 60], [300, 100]]);
         let amounts = Amounts { sharpness: 80.0, radius: 2.0, protection: 0.0, noise: 40.0, color_noise: 40.0 };
         let none = Amounts::from(&Adjustments::default());
-        let spots = [spot([0.25, 0.3], 0.03, [0.1, 0.1])];
+        let spots = with_spots(&[spot([0.25, 0.3], 0.03, [0.1, 0.1])]);
         let file = Darkroom::scaled(picture.clone(), 0.5, SPACE);
         assert_eq!((file.picture(), file.amounts()), (&picture, none));
 
@@ -638,10 +638,10 @@ mod tests {
             "less in a smaller copy"
         );
 
-        assert_eq!(file.redone(&[], amounts).retouched(&spots).picture(), &refined, "one after the other");
-        assert_eq!(both.retouched(&[]).picture(), file.redone(&[], amounts).picture());
+        assert_eq!(file.redone(&with_spots(&[]), amounts).retouched(&spots).picture(), &refined, "one after the other");
+        assert_eq!(both.retouched(&with_spots(&[])).picture(), file.redone(&with_spots(&[]), amounts).picture());
         assert_eq!(both.redone(&spots, none).picture(), &healed, "from the file each time");
-        assert_eq!(both.redone(&[], none).picture(), &picture);
+        assert_eq!(both.redone(&with_spots(&[]), none).picture(), &picture);
     }
 
     #[test]
@@ -676,18 +676,19 @@ mod tests {
         let fullest = |bins: &[Vec<f32>; 3]| bins.each_ref().map(|bins| bins.iter().rposition(|bin| *bin > 0.9));
         assert_eq!(fullest(&room.histogram(&plain)), fullest(&middle.histogram(&developed(&Adjustments::default()))));
         let part = Area { left: 150, top: 50, right: 250, bottom: 100 };
-        let excerpt = Excerpt::new(&wide.pixels, (width, height), &[], part, Space::DisplayP3).expect("a part");
+        let excerpt =
+            Excerpt::new(&wide.pixels, (width, height), &with_spots(&[]), part, Space::DisplayP3).expect("a part");
         let cut = imageops::crop_imm(&raster(shown).expect("whole"), 150, 50, 100, 50).to_image().into();
         assert_eq!(excerpt.plain(), cut);
         assert!(near(&room.close_up(&excerpt, &room.amounts(), &plain), &cut));
 
         // Spots show in the same way, and stay while the sharpness changes.
-        let copy = RetouchSpot { copies: true, ..spot([0.25, 0.25], 0.05, [0.5, 0.0]) };
-        let healed = room.retouched(&[copy]);
+        let copy = elea_protocol::RetouchSpot { copies: true, ..spot([0.25, 0.25], 0.05, [0.5, 0.0]) };
+        let healed = room.retouched(&with_spots(&[copy]));
         assert_eq!(healed.healed().pixels[((100 * 400 + 100) * 4)..][..4], grey);
-        let sharper = healed.redone(healed.spots(), Amounts { sharpness: 50.0, ..healed.amounts() });
+        let sharper = healed.redone(healed.retouching(), Amounts { sharpness: 50.0, ..healed.amounts() });
         assert!(std::ptr::eq(sharper.healed(), healed.healed()));
-        assert_eq!(healed.retouched(&[]).healed(), room.healed());
+        assert_eq!(healed.retouched(&with_spots(&[])).healed(), room.healed());
     }
 
     #[test]
@@ -815,14 +816,14 @@ mod tests {
     #[test]
     fn spots_take_the_place_of_the_ones_before_and_leave_what_was_found_out() {
         let dusty = Darkroom::new(wall((400, 200), &[[100, 60]]));
-        let spots = [spot([0.25, 0.15], 0.03, [0.1, 0.1])];
+        let spots = with_spots(&[spot([0.25, 0.15], 0.03, [0.1, 0.1])]);
         let clean = dusty.retouched(&spots);
-        assert_eq!((clean.spots(), clean.file()), (&spots[..], dusty.picture()));
+        assert_eq!((clean.retouching(), clean.file()), (&spots, dusty.picture()));
         assert_ne!(clean.picture(), dusty.picture());
-        let elsewhere = clean.retouched(&[spot([0.75, 0.15], 0.03, [0.1, 0.1])]);
+        let elsewhere = clean.retouched(&with_spots(&[spot([0.75, 0.15], 0.03, [0.1, 0.1])]));
         let at = |room: &Darkroom| room.picture().pixels[(60 * 400 + 100) * 4];
         assert!(at(&dusty) == 10 && at(&clean) > 100 && at(&elsewhere) == 10, "each time from the file");
-        assert_eq!(clean.retouched(&[]).picture(), dusty.picture());
+        assert_eq!(clean.retouched(&with_spots(&[])).picture(), dusty.picture());
         assert_ne!(clean.map(), dusty.map(), "light is evened out by what shows");
 
         let make = |adjustments: &Adjustments, steps| draw::lut(adjustments, None, SPACE, steps);
@@ -836,8 +837,8 @@ mod tests {
     #[test]
     fn a_square_of_a_state_has_the_spots_of_that() {
         let dusty = Darkroom::new(wall((400, 400), &[[200, 200]]));
-        let spots = vec![spot([0.5, 0.5], 0.03, [0.1, 0.1])];
-        let retouched = Stage::original().with_spots(spots.clone());
+        let spots = with_spots(&[spot([0.5, 0.5], 0.03, [0.1, 0.1])]);
+        let retouched = Stage::original().with_retouching(spots.clone());
         let middle = |room: &Darkroom, stage: &Stage| {
             let tile = stage.tile(room, 100, table).expect("a square");
             tile.pixels[(50 * 100 + 50) * 4]

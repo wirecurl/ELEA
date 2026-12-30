@@ -440,6 +440,7 @@ mod tests {
                         knows_perspective: true,
                         knows_masks: true,
                         knows_spots: true,
+                        knows_eyes: true,
                     },
                 )
             };

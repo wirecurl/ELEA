@@ -210,6 +210,12 @@ QString toText(const Phrase &phrase)
         return EditHistory::tr("%Ln retouched spot(s) removed", nullptr, int(phrase.number));
     case PhraseKind::SpotChanged:
         return EditHistory::tr("Retouched spot changed");
+    case PhraseKind::EyesAdded:
+        return EditHistory::tr("%Ln red eye(s) corrected", nullptr, int(phrase.number));
+    case PhraseKind::EyesRemoved:
+        return EditHistory::tr("Correction of %Ln red eye(s) removed", nullptr, int(phrase.number));
+    case PhraseKind::EyeChanged:
+        return EditHistory::tr("Correction of a red eye changed");
     }
     return {};
 }

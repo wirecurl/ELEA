@@ -181,8 +181,13 @@ mod tests {
         }
 
         fn save(&self, quarters: u8, names: &VersionNames) -> Option<EditUndo> {
-            let request =
-                EditRequest::Edit { steps: Vec::new(), knows_perspective: true, knows_masks: true, knows_spots: true };
+            let request = EditRequest::Edit {
+                steps: Vec::new(),
+                knows_perspective: true,
+                knows_masks: true,
+                knows_spots: true,
+                knows_eyes: true,
+            };
             self.home.store.enqueue_kept(self.key, names, |_| (turned(quarters), request)).expect("save")
         }
 

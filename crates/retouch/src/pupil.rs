@@ -146,7 +146,7 @@ fn around(size: (u32, u32), at: Place, reach: f64, every: u32) -> Area {
 
 /// The radius of what is drawn, which fades from its edge to that of the pupil, for one of so many pixels and what is
 /// between it and the iris.
-fn drawn(radius: f64) -> f64 {
+pub fn drawn(radius: f64) -> f64 {
     (radius + 1.0) * 1.25
 }
 

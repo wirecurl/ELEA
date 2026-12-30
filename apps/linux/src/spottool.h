@@ -82,6 +82,8 @@ public:
     Notice notice() const;
 
     Q_INVOKABLE void choose(int index);
+    // Has none chosen, as something else is done to the photo.
+    Q_INVOKABLE void leave();
     // From 1 to 100; the chosen spot has it once it is settled.
     Q_INVOKABLE void resize(qreal size);
     Q_INVOKABLE void settleSize();

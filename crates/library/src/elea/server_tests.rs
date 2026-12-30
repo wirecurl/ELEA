@@ -25,8 +25,8 @@ use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
     BrowserPages, CityNames, Darkroom, EditStatus, Edited, Error, ErrorKind, Event, FaceChoice, FacePlace,
-    FittingProblem, FullSize, ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting,
-    Space, Stage, Styled, Styling, Tilt, VideoExtent, Whose, WideRoom, flags,
+    FittingProblem, FullSize, ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Retouching, Scope,
+    ServerKind, Setting, Space, Stage, Styled, Styling, Tilt, VideoExtent, Whose, WideRoom, flags,
 };
 
 pub(super) const DEVICE: &str = "test-host";
@@ -2130,7 +2130,7 @@ fn masks_made_offline_show_as_the_server_draws_them() {
 }
 
 #[test]
-fn spots_show_offline_as_the_server_draws_them() {
+fn spots_and_eyes_show_offline_as_the_server_draws_them() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
@@ -2139,7 +2139,10 @@ fn spots_show_offline_as_the_server_draws_them() {
         { "radius": 0.05, "copies": true, "pieces": [{ "points": [[0.25, 0.1875]], "from": [0.5, 0.0] }] }
     ]);
     let spots: Vec<crate::RetouchSpot> = serde_json::from_value(spots).expect("spots");
-    let edit = PhotoEdit { retouch: Some(spots.clone()), ..PhotoEdit::none() };
+    // The upper right one gets dark in its middle, as much as if it were red.
+    let pupil = serde_json::json!({ "at": [0.75, 0.1875], "radius": 0.05, "least": 0.1 });
+    let eyes: Vec<crate::RedEye> = vec![serde_json::from_value(pupil).expect("an eye")];
+    let edit = PhotoEdit { retouch: Some(spots.clone()), eyes: Some(eyes.clone()), ..PhotoEdit::none() };
     let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new(), keep: None };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
     drawn(&server, &anna, asset);
@@ -2148,9 +2151,10 @@ fn spots_show_offline_as_the_server_draws_them() {
     wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
     let is_near = |one: [u8; 3], other: [u8; 3]| one.iter().zip(other).all(|(one, other)| one.abs_diff(other) < 8);
     let (there, _) = quarters(&library, key);
-    assert!(is_near(there[0], there[1]), "{there:?}");
+    assert!(is_near(there[0], [40, 160, 40]) && is_near(there[1], [66, 106, 26]), "{there:?}");
     let room = library.darkroom(key).expect("the picture to edit");
-    assert_eq!((room.spots(), room.file()), (&spots[..], &library.original(key).expect("the original")));
+    let retouching = Retouching { spots: spots.clone(), eyes: eyes.clone() };
+    assert_eq!((room.retouching(), room.file()), (&retouching, &library.original(key).expect("the original")));
     assert_ne!(room.picture(), room.file());
     server.stop();
 
@@ -2159,20 +2163,23 @@ fn spots_show_offline_as_the_server_draws_them() {
     editor.turn(1);
     library.save_edit(key, &editor, None).expect("save");
     let (here, _) = quarters(&library, key);
-    assert!(is_near(here[1], here[3]) && !is_near(here[1], there[1]), "{here:?}");
+    assert!(!is_near(here[1], here[3]) && !is_near(here[1], there[0]), "{here:?}");
     server.restart();
     library.refresh();
     wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
     let (again, _) = quarters(&library, key);
     assert!(here.iter().zip(&again).all(|(one, other)| is_near(*one, *other)), "{here:?} {again:?}");
-    assert_eq!(drawn(&server, &anna, asset).retouch, Some(spots));
+    let kept = drawn(&server, &anna, asset);
+    assert_eq!((kept.retouch, kept.eyes), (Some(spots), Some(eyes)));
 
     let mut editor = library.editor(key).expect("the editor");
     editor.reset();
     editor.turn(1);
     library.save_edit(key, &editor, None).expect("save");
     sent(&library, &events);
-    let none = |edit: PhotoEdit| edit.retouch.is_none_or(|spots| spots.is_empty());
+    let none = |edit: PhotoEdit| {
+        edit.retouch.is_none_or(|spots| spots.is_empty()) && edit.eyes.is_none_or(|eyes| eyes.is_empty())
+    };
     assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
 }
 

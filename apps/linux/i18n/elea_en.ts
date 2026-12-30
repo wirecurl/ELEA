@@ -280,6 +280,20 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln red eye(s) corrected</source>
+        <translation>
+            <numerusform>Red eye corrected</numerusform>
+            <numerusform>%Ln red eyes corrected</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Correction of %Ln red eye(s) removed</source>
+        <translation>
+            <numerusform>Correction of a red eye removed</numerusform>
+            <numerusform>Correction of %Ln red eyes removed</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%1 and %n more</source>
         <translation>
             <numerusform>%1 and %n more</numerusform>

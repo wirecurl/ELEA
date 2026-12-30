@@ -12,7 +12,7 @@ use crate::stroke::points_along;
 use crate::{Darkroom, Editor, Rect, SpotPart};
 
 /// How far a pointer goes on the screen before that is more than a click.
-const SLOP: f64 = 3.0;
+pub(crate) const SLOP: f64 = 3.0;
 /// How far a key moves a source, in parts of the longer side of the photo, and with Shift.
 const STEP: f64 = 0.002;
 const LONG_STEP: f64 = 0.02;
@@ -34,7 +34,7 @@ pub enum Under {
     /// What the crop leaves out.
     Outside,
     Photo,
-    /// The mark of the spot at that place.
+    /// The mark of the spot or eye at that place.
     Mark(usize),
     /// The chosen spot.
     Chosen,
@@ -219,6 +219,12 @@ impl SpotTool {
 
     fn radius(&self, editor: &Editor) -> f64 {
         self.radius_set(editor).unwrap_or_else(|| radius_of(self.size))
+    }
+
+    /// Has none chosen, as something else is done to the photo.
+    pub fn leave(&mut self) {
+        self.notice = None;
+        self.picked = None;
     }
 
     pub fn choose(&mut self, editor: &Editor, index: usize) {
@@ -639,18 +645,18 @@ impl SpotSearch {
     }
 }
 
-fn far([x, y]: [f64; 2], [to_x, to_y]: [f64; 2]) -> f64 {
+pub(crate) fn far([x, y]: [f64; 2], [to_x, to_y]: [f64; 2]) -> f64 {
     (to_x - x).hypot(to_y - y)
 }
 
-fn is_in(Rect { left, top, width, height }: Rect, [x, y]: [f64; 2]) -> bool {
+pub(crate) fn is_in(Rect { left, top, width, height }: Rect, [x, y]: [f64; 2]) -> bool {
     (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spots::tests::{spot, wall};
+    use crate::spots::tests::{spot, wall, with_spots};
     use crate::{Ratio, Stage};
 
     const SIZE: (u32, u32) = (400, 200);
@@ -790,8 +796,9 @@ mod tests {
     fn a_photo_takes_no_more_than_it_can_have() {
         let mut desk = Desk::new();
         let radius = 0.005;
-        let many = (0..100).map(|index| spot([0.1 + 0.005 * f64::from(index), 0.4], radius, [0.0, -0.1])).collect();
-        desk.editor.go_back_to(&Stage::original().with_spots(many));
+        let many =
+            (0..100).map(|index| spot([0.1 + 0.005 * f64::from(index), 0.4], radius, [0.0, -0.1])).collect::<Vec<_>>();
+        desk.editor.go_back_to(&Stage::original().with_retouching(with_spots(&many)));
         desk.set([100.0, 30.0]);
         assert_eq!((desk.tool.notice(), desk.editor.spots().len()), (Some(SpotNotice::Full), 100));
         assert!(!desk.tool.is_searching());

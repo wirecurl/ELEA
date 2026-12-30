@@ -6,11 +6,12 @@ use std::path::PathBuf;
 
 use elea_library::masks::MaskName;
 use elea_library::{
-    AlbumCriteria, Amounts, FieldChange, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, RetouchSpot,
+    AlbumCriteria, Amounts, FieldChange, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, Retouching,
     SearchFilters, Space, Tilt,
 };
 
 use criteria::{criteria_are_set, new_criteria};
+use eyes::{EyeAnswer, EyeTask, EyeTool, most_eyes, new_eye_tool};
 use masks::{MaskArea, Stroke, brush_radius, most_mask_shapes, most_masks, most_shapes, new_tolerance, number};
 use spots::{SpotAnswer, SpotSearch, SpotTool, most_spots, new_spot_tool};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
@@ -18,6 +19,7 @@ use versions::{PhotoState, PhotoStates, original_state, photo_states_of};
 
 mod contents;
 mod criteria;
+mod eyes;
 mod labels;
 mod masks;
 mod spots;
@@ -93,6 +95,7 @@ mod ffi {
         /// Whether it knows masks of several shapes, and ranges that leave everything but what they say.
         draws_mask_shapes: bool,
         draws_spots: bool,
+        draws_eyes: bool,
         /// It keeps states of photos under names.
         keeps_versions: bool,
         trims_videos: bool,
@@ -1175,8 +1178,8 @@ mod ffi {
         Full,
     }
 
-    /// What a pointer would take hold of: what the crop leaves out, the photo, the mark of a spot, or the chosen spot
-    /// or what that shows.
+    /// What a pointer would take hold of: what the crop leaves out, the photo, the mark of a spot or an eye, or the chosen
+    /// spot or what that shows.
     enum Under {
         Outside,
         Photo,
@@ -1214,6 +1217,28 @@ mod ffi {
         searched: Vec<SpotTrail>,
         /// The one that is being drawn, if any.
         drawn: Vec<SpotTrail>,
+    }
+
+    /// What there is to say about what was done to the red eyes of a photo last: no pupil is there, or it takes no more.
+    enum EyeNotice {
+        Nothing,
+        NoPupil,
+        Full,
+    }
+
+    /// A ring over the photo in pixels of the frame, unless the crop leaves out what is in its middle.
+    struct EyeMark {
+        is_seen: bool,
+        x: f64,
+        y: f64,
+        radius: f64,
+    }
+
+    /// What is to be seen of eyes.
+    struct EyeMarks {
+        eyes: Vec<EyeMark>,
+        /// Where pupils are being looked for.
+        searched: Vec<EyeMark>,
     }
 
     /// How a brush paints. The size is 1 to 100, the softness in percent.
@@ -1412,6 +1437,10 @@ mod ffi {
         SpotsAdded,
         SpotsRemoved,
         SpotChanged,
+        /// So many eyes as `number` says.
+        EyesAdded,
+        EyesRemoved,
+        EyeChanged,
     }
 
     /// Only what its kind names is meaningful.
@@ -2160,7 +2189,7 @@ mod ffi {
         fn file_name(self: &CopyOrder) -> String;
         /// Light and colour, ready for any photo to be drawn with.
         type Development;
-        /// A part of a photo in full size with its spots, to be looked at closely.
+        /// A part of a photo in full size with its retouching, to be looked at closely.
         type Excerpt;
         /// A stroke of a brush while it is drawn.
         type Stroke;
@@ -2171,6 +2200,11 @@ mod ffi {
         /// What there is to be found for a spot, which takes too long for the thread of the interface.
         type SpotSearch;
         type SpotAnswer;
+        /// Which of the eyes that are red no more is chosen and what of it is held.
+        type EyeTool;
+        /// Where a pupil is to be found, which takes too long for the thread of the interface.
+        type EyeTask;
+        type EyeAnswer;
         /// What styles are laid on: the light and colour of a photo without one, and what is shown of it.
         type Ground;
         /// A photo as styles are fitted to it.
@@ -2546,6 +2580,8 @@ mod ffi {
         /// Whether spots are marked.
         fn shows(self: &SpotTool) -> bool;
         fn set_shows(self: &mut SpotTool, shows: bool);
+        /// Has none chosen, as something else is done to the photo.
+        fn leave(self: &mut SpotTool);
         fn choose(self: &mut SpotTool, editor: &Editor, index: u32);
         /// Of the chosen spot not before `settle_size`.
         fn resize(self: &mut SpotTool, size: f64);
@@ -2576,6 +2612,51 @@ mod ffi {
         fn is_due(self: &SpotSearch) -> bool;
         /// Looks for it in the photo of `room`.
         fn run(self: &SpotSearch, room: &Darkroom) -> Box<SpotAnswer>;
+        fn new_eye_tool() -> Box<EyeTool>;
+        /// How many eyes a photo can have.
+        fn most_eyes() -> usize;
+        /// For another photo.
+        fn forget(self: &mut EyeTool);
+        /// Whatever was held may be gone.
+        fn let_go(self: &mut EyeTool);
+        /// The place of the chosen eye; -1 without any.
+        fn chosen(self: &EyeTool, editor: &Editor) -> i32;
+        fn notice(self: &EyeTool) -> EyeNotice;
+        /// Whether something is being looked for that is to be part of the edit.
+        fn is_searching(self: &EyeTool) -> bool;
+        /// Whether that takes all pixels of the photo.
+        fn needs_file(self: &EyeTool) -> bool;
+        /// Whether eyes are marked.
+        fn shows(self: &EyeTool) -> bool;
+        fn set_shows(self: &mut EyeTool, shows: bool);
+        fn choose(self: &mut EyeTool, index: u32);
+        /// Leaves the chosen eye as red as it was; `goes_on` has the one after it chosen.
+        fn remove(self: &mut EyeTool, editor: &mut Editor, goes_on: bool);
+        /// Takes back what was clicked last while it is being looked for. Whether there was something.
+        fn drop_last(self: &mut EyeTool) -> bool;
+        /// Each pixel of the frame is `scaling` of the screen, as below.
+        fn under(self: &EyeTool, editor: &Editor, x: f64, y: f64, scaling: f64) -> Under;
+        /// Takes hold of what is there, or begins a click. Whether there is anything.
+        fn press(self: &mut EyeTool, editor: &Editor, x: f64, y: f64, scaling: f64) -> bool;
+        fn go_to(self: &mut EyeTool, x: f64, y: f64);
+        fn release(self: &mut EyeTool, editor: &Editor);
+        /// The pointer was taken away.
+        fn cancel(self: &mut EyeTool);
+        fn marks(self: &EyeTool, editor: &Editor, scaling: f64) -> EyeMarks;
+        /// What is next to be done.
+        fn task(self: &EyeTool) -> Box<EyeTask>;
+        /// Goes on with what was found, unless nobody waits for it any more.
+        fn take(self: &mut EyeTool, editor: &mut Editor, answer: &EyeAnswer);
+        /// Goes on with what the preview had, as the file is not to be had.
+        fn go_without_file(self: &mut EyeTool, editor: &mut Editor);
+        /// Whether there is anything.
+        fn is_due(self: &EyeTask) -> bool;
+        /// Whether it is to be done with all pixels of the photo.
+        fn needs_file(self: &EyeTask) -> bool;
+        /// Looks at the preview, the photo of `room`.
+        fn run(self: &EyeTask, room: &Darkroom) -> Box<EyeAnswer>;
+        /// Looks at all `pixels` of the photo, RGBA and in the space of its preview.
+        fn run_in_file(self: &EyeTask, pixels: &[u8], width: u32, height: u32) -> Box<EyeAnswer>;
         /// The vignette to lay over what the crop leaves, in this size: RGBA with the alpha in the colour, without any
         /// pixels when there is none.
         fn veil(self: &Editor, width: u32, height: u32) -> Image;
@@ -2591,13 +2672,13 @@ mod ffi {
         /// Where in what this shows of a photo noise and sharpness are seen best, in parts of the sides of the photo. The
         /// first call takes a while.
         fn busiest(self: &Finish, room: &Darkroom) -> Spot;
-        /// The same for the photo as it would be without its spots.
-        fn without_spots(self: &Light) -> Box<Light>;
+        /// The same for the photo as it would be without its retouching.
+        fn without_retouching(self: &Light) -> Box<Light>;
         /// Whether a photo is developed the same with either: grain is laid over it later.
         fn develops_as(self: &Light, other: &Light) -> bool;
         /// The same but for sharpness and noise reduction.
         fn colours_as(self: &Light, other: &Light) -> bool;
-        /// Whether it changes nothing, apart from its masks and spots.
+        /// Whether it changes nothing, apart from its masks and retouching.
         fn is_neutral(self: &Light) -> bool;
         /// Coarsely unless `fine`, which takes several times as long, or known already. `room` is that of the photo.
         /// Blocks on the network for an imported look.
@@ -2641,20 +2722,20 @@ mod ffi {
         fn is_wide(self: &Darkroom) -> bool;
         /// The light that red, green and blue add there.
         fn luminance(self: &Darkroom) -> [f32; 3];
-        /// A photo that was opened in sRGB, in all the colours the server draws its edit from but without its spots, noise
-        /// reduction and sharpening. Blocks on the network.
+        /// A photo that was opened in sRGB, in all the colours the server draws its edit from but without its retouching,
+        /// noise reduction and sharpening. Blocks on the network.
         fn wide_room(self: &Library, key: i64) -> WideRoom;
         fn width(self: &Darkroom) -> u32;
         fn height(self: &Darkroom) -> u32;
-        /// Whether it shows the spots that go with this light and colour.
-        fn has_spots_of(self: &Darkroom, light: &Light) -> bool;
+        /// Whether it shows the retouching that goes with this light and colour.
+        fn has_retouching_of(self: &Darkroom, light: &Light) -> bool;
         /// Whether it also shows what is done there about noise and sharpness.
         fn is_as(self: &Darkroom, light: &Light) -> bool;
         /// The same photo with all of that, which takes a moment.
         fn redone(self: &Darkroom, light: &Light) -> Box<Darkroom>;
         /// RGBA with 8 bits per channel and no padding between rows.
         fn pixels(self: &Darkroom) -> &[u8];
-        /// The same with the spots alone, in sRGB.
+        /// The same with the retouching alone, in sRGB.
         fn healed(self: &Darkroom) -> &[u8];
         /// What is where in the photo, for evening out its light. The first call takes a while.
         fn light_map(self: &Darkroom) -> Texels;
@@ -2670,8 +2751,8 @@ mod ffi {
         /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
         /// green and for blue, 0 to 1.
         fn histogram(self: &Darkroom, development: &Development) -> Vec<f32>;
-        /// Cuts a part out of all `pixels` of a photo, RGBA and in Display P3 if they are `wide`, with the spots that go with this light and colour. Takes a
-        /// moment. What comes of a part that is not in the photo is empty.
+        /// Cuts a part out of all `pixels` of a photo, RGBA and in Display P3 if they are `wide`, with the retouching that
+        /// goes with this light and colour. Takes a moment. What comes of a part that is not in the photo is empty.
         fn new_excerpt(
             pixels: &[u8],
             width: u32,
@@ -2680,7 +2761,7 @@ mod ffi {
             light: &Light,
             part: PhotoPart,
         ) -> Box<Excerpt>;
-        /// The part with its spots alone.
+        /// The part with its retouching alone.
         fn plain(self: &Excerpt) -> Image;
         /// The part with all of the light, but for vignette and grain. The photo is that of the room, whose development it
         /// is as well, and in its space.
@@ -2952,7 +3033,7 @@ pub struct Light {
     adjustments: elea_library::Adjustments,
     /// Those that change something.
     masks: Vec<Mask>,
-    spots: Vec<RetouchSpot>,
+    retouching: Retouching,
 }
 
 pub struct Finish(elea_library::Finish);
@@ -4565,7 +4646,7 @@ impl Editor {
 
     fn light(&self) -> Box<Light> {
         let masks = self.0.masks().iter().filter(|mask| !mask.adjustments.is_neutral()).cloned().collect();
-        Box::new(Light { adjustments: self.0.adjustments().clone(), masks, spots: self.0.spots().to_vec() })
+        Box::new(Light { adjustments: self.0.adjustments().clone(), masks, retouching: self.0.retouching().clone() })
     }
 
     fn finish(&self) -> Box<Finish> {
@@ -4744,16 +4825,16 @@ impl Darkroom {
         self.0.space().luminance().map(|part| part as f32)
     }
 
-    fn has_spots_of(&self, light: &Light) -> bool {
-        self.0.spots() == light.spots
+    fn has_retouching_of(&self, light: &Light) -> bool {
+        *self.0.retouching() == light.retouching
     }
 
     fn is_as(&self, light: &Light) -> bool {
-        self.has_spots_of(light) && self.0.amounts() == Amounts::from(&light.adjustments)
+        self.has_retouching_of(light) && self.0.amounts() == Amounts::from(&light.adjustments)
     }
 
     fn redone(&self, light: &Light) -> Box<Darkroom> {
-        Box::new(Darkroom(self.0.redone(&light.spots, Amounts::from(&light.adjustments))))
+        Box::new(Darkroom(self.0.redone(&light.retouching, Amounts::from(&light.adjustments))))
     }
 
     fn pixels(&self) -> &[u8] {
@@ -4910,7 +4991,7 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         joining: ffi::MaskJoining::Add,
     };
     let of_mask = |kind, name: &MaskName| ffi::Phrase { mask: name.kind.into(), number: number(name), ..plain(kind) };
-    let of_spots = |kind, count: usize| ffi::Phrase { number: u32::try_from(count).unwrap_or(u32::MAX), ..plain(kind) };
+    let counted = |kind, count: usize| ffi::Phrase { number: u32::try_from(count).unwrap_or(u32::MAX), ..plain(kind) };
     match phrase {
         Phrase::Nothing => plain(ffi::PhraseKind::Nothing),
         Phrase::Unknown => plain(ffi::PhraseKind::Unknown),
@@ -4958,9 +5039,12 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         Phrase::ShapeRemoved(name, kind) => {
             ffi::Phrase { shape: (*kind).into(), ..of_mask(ffi::PhraseKind::ShapeRemoved, name) }
         }
-        Phrase::SpotsAdded(count) => of_spots(ffi::PhraseKind::SpotsAdded, *count),
-        Phrase::SpotsRemoved(count) => of_spots(ffi::PhraseKind::SpotsRemoved, *count),
+        Phrase::SpotsAdded(count) => counted(ffi::PhraseKind::SpotsAdded, *count),
+        Phrase::SpotsRemoved(count) => counted(ffi::PhraseKind::SpotsRemoved, *count),
         Phrase::SpotChanged => plain(ffi::PhraseKind::SpotChanged),
+        Phrase::EyesAdded(count) => counted(ffi::PhraseKind::EyesAdded, *count),
+        Phrase::EyesRemoved(count) => counted(ffi::PhraseKind::EyesRemoved, *count),
+        Phrase::EyeChanged => plain(ffi::PhraseKind::EyeChanged),
     }
 }
 
@@ -5078,7 +5162,7 @@ fn new_excerpt(
 ) -> Box<Excerpt> {
     let ffi::PhotoPart { left, top, right, bottom } = part;
     let part = elea_library::Area { left, top, right, bottom };
-    Box::new(Excerpt(elea_library::Excerpt::new(pixels, (width, height), &light.spots, part, space(wide))))
+    Box::new(Excerpt(elea_library::Excerpt::new(pixels, (width, height), &light.retouching, part, space(wide))))
 }
 
 impl Light {
@@ -5086,22 +5170,22 @@ impl Light {
         self.adjustments.is_neutral()
     }
 
-    fn without_spots(&self) -> Box<Self> {
+    fn without_retouching(&self) -> Box<Self> {
         let Self { adjustments, masks, .. } = self;
-        Box::new(Self { adjustments: adjustments.clone(), masks: masks.clone(), spots: Vec::new() })
+        Box::new(Self { adjustments: adjustments.clone(), masks: masks.clone(), retouching: Retouching::default() })
     }
 
     fn develops_as(&self, other: &Self) -> bool {
         let grain = self.adjustments.grain;
         self.masks == other.masks
-            && self.spots == other.spots
+            && self.retouching == other.retouching
             && self.adjustments == elea_library::Adjustments { grain, ..other.adjustments.clone() }
     }
 
     fn colours_as(&self, other: &Self) -> bool {
         let elea_library::Adjustments { sharpness, noise, color_noise, .. } = self.adjustments;
         let adjustments = elea_library::Adjustments { sharpness, noise, color_noise, ..other.adjustments.clone() };
-        let other = Self { adjustments, masks: other.masks.clone(), spots: other.spots.clone() };
+        let other = Self { adjustments, masks: other.masks.clone(), retouching: other.retouching.clone() };
         self.develops_as(&other)
     }
 }
@@ -5436,6 +5520,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_mask_colours: account.draws_mask_colours(),
             draws_mask_shapes: account.draws_mask_shapes(),
             draws_spots: account.draws_spots(),
+            draws_eyes: account.draws_eyes(),
             keeps_versions: account.keeps_versions(),
             trims_videos: account.trims_videos(),
             filters_labels: account.filters_labels(),
@@ -5471,6 +5556,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_mask_colours: false,
             draws_mask_shapes: false,
             draws_spots: false,
+            draws_eyes: false,
             keeps_versions: false,
             trims_videos: false,
             filters_labels: false,

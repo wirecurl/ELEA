@@ -185,21 +185,21 @@ void PhotoEditor::setState()
 
 void PhotoEditor::develop()
 {
-    m_darkroom.setLight(m_spotless ? m_editor->light()->without_spots() : m_editor->light());
+    m_darkroom.setLight(m_unretouched ? m_editor->light()->without_retouching() : m_editor->light());
 }
 
-bool PhotoEditor::isSpotless() const
+bool PhotoEditor::isUnretouched() const
 {
-    return m_spotless;
+    return m_unretouched;
 }
 
-void PhotoEditor::setSpotless(bool spotless)
+void PhotoEditor::setUnretouched(bool unretouched)
 {
-    if (m_spotless == spotless)
+    if (m_unretouched == unretouched)
         return;
-    m_spotless = spotless;
+    m_unretouched = unretouched;
     develop();
-    emit spotlessChanged();
+    emit unretouchedChanged();
 }
 
 PhotoEditor::Status PhotoEditor::status() const

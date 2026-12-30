@@ -26,7 +26,7 @@
 //! The way to the patch is rounded to whole pixels, which keeps its grain and sharpness.
 //!
 //! Eyes that a flash made red come after the spots, in what these left: `eye.rs` says how one is drawn and
-//! [`find_eye`] how it is found.
+//! [`find_eye`] how it is found, which [`EyeSearch`] has done in the picture that tells.
 //!
 //! `cases.json` beside this crate's manifest holds what both make of a made picture, for whoever draws them otherwise.
 
@@ -46,6 +46,7 @@ mod parts;
 mod photo;
 mod pupil;
 mod redraw;
+mod search;
 mod stroke;
 mod usual;
 
@@ -57,6 +58,7 @@ pub use parts::{Missing, Parts, needed};
 pub use photo::{Area, Photo, Picture, Rgb, colors, rgba};
 pub use pupil::{find_eye, searched};
 pub use redraw::to_redraw;
+pub use search::{EyeFound, EyeSearch};
 pub use stroke::{off_stroke, simplified};
 
 /// The most spots of a photo.

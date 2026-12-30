@@ -8,8 +8,8 @@ use std::ptr;
 use std::sync::Mutex;
 
 use elea_retouch::{
-    Area, Eye, Finder, Parts, Photo, Picture, Piece, Place, Spot, are_valid, are_valid_eyes, colors, find_eye, heal,
-    needed, rgba, searched, to_redraw,
+    Area, Eye, EyeFound, EyeSearch, Finder, Parts, Photo, Picture, Piece, Place, Spot, are_valid, are_valid_eyes,
+    colors, heal, needed, rgba, to_redraw,
 };
 
 use crate::{held, taken};
@@ -123,19 +123,23 @@ pub extern "C" fn misfit() -> f64 {
     misfit.unwrap_or(-1.0)
 }
 
-/// The area of a photo of this size that [`eye`] has to be given to look for one there, as [`areas`] tells some.
+/// The area of a picture of this size that [`eye`] has to be given to look for one there, as [`areas`] tells some.
+/// `unsure` is the longer side of the preview when the picture is the file, else 0.
 #[unsafe(no_mangle)]
-pub extern "C" fn around(width: u32, height: u32, x: f64, y: f64, reach: f64, most: f64) -> *const u8 {
-    answer(Some(bytes(searched((width, height), [x, y], reach, most)).collect()))
+pub extern "C" fn around(width: u32, height: u32, x: f64, y: f64, reach: f64, unsure: u32) -> *const u8 {
+    answer(Some(bytes(eye_search([x, y], reach, unsure).area((width, height))).collect()))
 }
 
-/// The red eye closest to a place in the photo, as numbers in the same order as in eyes, or nothing; null when something
-/// of the photo is missing.
+/// The red eye closest to a place in the picture: 1 if that is sure, and if there is one its numbers in the same order as
+/// in eyes; null when something of the picture is missing.
 #[unsafe(no_mangle)]
-pub extern "C" fn eye(x: f64, y: f64, reach: f64, most: f64) -> *const u8 {
-    let found = held(&PARTS).as_ref().and_then(|parts| find_eye(parts, [x, y], reach, most).ok());
-    let told = |Eye { at: [x, y], radius, least }: Eye| [x, y, radius, least].map(f64::to_le_bytes).concat();
-    answer(found.map(|eye| eye.map(told).unwrap_or_default()))
+pub extern "C" fn eye(x: f64, y: f64, reach: f64, unsure: u32) -> *const u8 {
+    let found = held(&PARTS).as_ref().and_then(|parts| eye_search([x, y], reach, unsure).run(parts).ok());
+    let told = |Eye { at: [x, y], radius, least }: Eye| [x, y, radius, least];
+    answer(found.map(|EyeFound { eye, is_sure }| {
+        let numbers = [f64::from(u8::from(is_sure))].into_iter().chain(eye.map(told).into_iter().flatten());
+        numbers.flat_map(f64::to_le_bytes).collect()
+    }))
 }
 
 /// Darkens red eyes in an area of the photo: its RGBA pixels; null when these are no eyes of it or something is missing.
@@ -151,6 +155,10 @@ pub extern "C" fn darken(left: u32, top: u32, right: u32, bottom: u32) -> *const
         Some(rgba(&pixels))
     });
     answer(drawn)
+}
+
+fn eye_search(at: Place, reach: f64, unsure: u32) -> EyeSearch {
+    EyeSearch { unsure: (unsure > 0).then_some(unsure), ..EyeSearch::new(at, reach) }
 }
 
 fn answer(bytes: Option<Vec<u8>>) -> *const u8 {

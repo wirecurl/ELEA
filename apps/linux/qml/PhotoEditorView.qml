@@ -24,11 +24,17 @@ FocusScope {
     property bool maskColours: Library.drawsMaskColours
     property bool maskShapes: Library.drawsMaskShapes
     property bool retouching: Library.drawsSpots
+    property bool eyes: Library.drawsEyes
     property bool naming: Library.keepsVersions
     // In the place of the controls.
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
-    readonly property bool spotting: root.part === PhotoEditorView.Part.Retouch && !root.historyShown
+    readonly property bool retouchShown: root.part === PhotoEditorView.Part.Retouch && !root.historyShown
+    // Whether a click there corrects a red eye instead of covering a spot.
+    property bool eyeing: false
+    readonly property bool eyesShown: root.retouchShown && root.eyeing
+    // Whether something is being looked for that is to be part of the edit.
+    readonly property bool searching: spotTool.searching || redEyeTool.searching
     // Whether the next click on the photo says what is grey in it.
     property bool picking: false
     // The same for the colour that the chosen mask is to be left in.
@@ -55,7 +61,7 @@ FocusScope {
 
     // Closes unless something would be lost, which is asked about then.
     function leave() {
-        if (draft.unsaved || spotTool.searching)
+        if (draft.unsaved || root.searching)
             discardDialog.open()
         else
             root.closed()
@@ -64,7 +70,7 @@ FocusScope {
     function save() {
         if (!root.ready)
             return
-        root.saving = spotTool.searching
+        root.saving = root.searching
         if (root.saving)
             return
         const done = draft.save()
@@ -102,8 +108,17 @@ FocusScope {
 
     function undo() {
         // What is still being looked for is no step yet.
-        if (!spotTool.dropLast())
+        if (!redEyeTool.dropLast() && !spotTool.dropLast())
             draft.undo()
+    }
+
+    // One of the tools looks for nothing more, and what it did last is `done`.
+    function goOn(done: bool) {
+        // Else why it is not would never be read.
+        root.saving = root.saving && done
+        // The view goes away by it. `searching` may not know yet.
+        if (root.saving && !spotTool.searching && !redEyeTool.searching)
+            Qt.callLater(root.save)
     }
 
     function copyColour() {
@@ -187,12 +202,24 @@ FocusScope {
         return true
     }
 
-    function removeSpot() {
-        spotTool.remove(false)
+    // A spot, or the correction of an eye.
+    function removeRetouching() {
+        if (root.eyeing)
+            redEyeTool.remove(false)
+        else
+            spotTool.remove(false)
         canvas.forceActiveFocus()
     }
 
-    // The same for the spots.
+    // The same for the eyes.
+    function takeForEyes(event: var): bool {
+        if ((event.modifiers & ~Qt.KeypadModifier) || event.key !== Qt.Key_Delete || redEyeTool.chosen < 0)
+            return false
+        root.removeRetouching()
+        return true
+    }
+
+    // And for the spots.
     function takeForSpots(event: var): bool {
         const plain = !(event.modifiers & ~(Qt.KeypadModifier | Qt.ShiftModifier))
         const move = (right, down) => spotTool.nudge(right, down, Boolean(event.modifiers & Qt.ShiftModifier))
@@ -206,7 +233,7 @@ FocusScope {
         if (spotTool.chosen < 0)
             return false
         if (event.key === Qt.Key_Delete)
-            root.removeSpot()
+            root.removeRetouching()
         else if (event.key === Qt.Key_Left)
             move(-1, 0)
         else if (event.key === Qt.Key_Right)
@@ -252,7 +279,7 @@ FocusScope {
             return false
         else if (root.part === PhotoEditorView.Part.Masks && !root.historyShown && root.takeForMasks(event))
             return true
-        else if (root.spotting && root.takeForSpots(event))
+        else if (root.retouchShown && (root.eyeing ? root.takeForEyes(event) : root.takeForSpots(event)))
             return true
         else if (root.takeForMagnifier(event))
             return true
@@ -305,6 +332,7 @@ FocusScope {
     }
     onTintingChanged: note.say("")
     onPartChanged: root.stopPicking()
+    onEyesShownChanged: if (!root.eyesShown) eyePicture.kept = false
     onHistoryShownChanged: root.stopPicking()
 
     focus: true
@@ -322,7 +350,7 @@ FocusScope {
         id: draft
         objectName: "editor"
         library: Library
-        spotless: comparing.on && root.spotting
+        unretouched: comparing.on && root.retouchShown
         // What is changed has to be seen.
         onChanged: comparing.end()
     }
@@ -345,18 +373,41 @@ FocusScope {
         id: spotTool
         objectName: "spotTool"
         editor: draft
-        active: root.spotting && !comparing.on
+        active: root.retouchShown && !root.eyeing && !comparing.on
         scaling: canvas.scaling
         onSearchingChanged: {
-            if (!root.saving || spotTool.searching)
-                return
-            // Else it would never be read.
-            const nothing = spotTool.notice === SpotTool.Notice.NoPatch || spotTool.notice === SpotTool.Notice.Full
-            root.saving = !nothing
-            // The view goes away by it.
-            if (!nothing)
-                Qt.callLater(root.save)
+            if (!spotTool.searching)
+                root.goOn(spotTool.notice !== SpotTool.Notice.NoPatch && spotTool.notice !== SpotTool.Notice.Full)
         }
+    }
+
+    EyeTool {
+        id: redEyeTool
+        objectName: "eyeTool"
+        editor: draft
+        picture: eyePicture
+        active: root.eyesShown && !comparing.on
+        scaling: canvas.scaling
+        onSearchingChanged: {
+            if (!redEyeTool.searching)
+                root.goOn(redEyeTool.notice === EyeTool.Notice.Nothing)
+        }
+    }
+
+    FullPicture {
+        id: eyePicture
+        objectName: "eyePicture"
+
+        // The second eye mostly is as small as the first one, so it stays until something else is done.
+        property bool kept: false
+        readonly property bool needed: redEyeTool.needsFile
+
+        library: Library
+        key: eyePicture.needed || eyePicture.kept ? draft.key : -1
+        unedited: true
+        shape: Qt.size(draft.photo.width, draft.photo.height)
+        wide: draft.wide
+        onNeededChanged: if (eyePicture.needed) eyePicture.kept = root.eyesShown
     }
 
     Peek { id: comparing }
@@ -417,7 +468,7 @@ FocusScope {
         }
         Tool {
             objectName: "undo"
-            enabled: root.ready && (draft.canUndo || spotTool.searching)
+            enabled: root.ready && (draft.canUndo || root.searching)
             iconName: "undo"
             tip: qsTr("Undo (%1)").arg(undoKey.nativeText)
             onClicked: root.undo()
@@ -436,7 +487,7 @@ FocusScope {
             peek: comparing
             key: originalKey.nativeText
             label: root.cropping ? qsTr("Show the original")
-                 : root.spotting ? qsTr("Show it without the retouching") : qsTr("Show it without light and colour")
+                 : root.retouchShown ? qsTr("Show it without the retouching") : qsTr("Show it without light and colour")
             iconName: "compare"
             fill: comparing.on ? Theme.accent : "transparent"
         }
@@ -458,7 +509,7 @@ FocusScope {
                     objectName: "saveVersion"
                     visible: root.naming
                     // What is still being looked for is not in it yet.
-                    enabled: root.ready && !spotTool.searching
+                    enabled: root.ready && !root.searching
                     iconName: "bookmark-plus"
                     text: qsTr("Save as new version…")
                     onTriggered: root.askVersion()
@@ -518,7 +569,7 @@ FocusScope {
                 editor: draft
                 scaling: canvas.scaling
                 whole: root.cropping
-                uncoloured: comparing.on && !root.spotting
+                uncoloured: comparing.on && !root.retouchShown
                 visible: !(uncoloured && whole)
             }
             Image {
@@ -594,6 +645,15 @@ FocusScope {
             anchors.fill: parent
             visible: root.ready && spotTool.active
             tool: spotTool
+            corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
+            onRemovedLast: canvas.forceActiveFocus()
+        }
+
+        EyeLayer {
+            objectName: "eyeLayer"
+            anchors.fill: parent
+            visible: root.ready && redEyeTool.active
+            tool: redEyeTool
             corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
             onRemovedLast: canvas.forceActiveFocus()
         }
@@ -684,7 +744,7 @@ FocusScope {
             anchors.bottomMargin: 20
             maximumWidth: canvas.width - 32
             text: magnifier.peeking ? qsTr("Before") : !comparing.on ? root.told : root.cropping ? qsTr("Original")
-                  : root.spotting ? qsTr("Without the retouching") : qsTr("Without light and colour")
+                  : root.retouchShown ? qsTr("Without the retouching") : qsTr("Without light and colour")
         }
     }
 
@@ -908,8 +968,12 @@ FocusScope {
                     width: spotPage.availableWidth - 2 * x
                     editor: draft
                     tool: spotTool
+                    eyeTool: redEyeTool
+                    eyeing: root.eyeing
+                    eyes: root.eyes
                     removeKey: deleteKey.nativeText
-                    onRemoved: root.removeSpot()
+                    onEyeingToggled: root.eyeing = !root.eyeing
+                    onRemoved: root.removeRetouching()
                 }
             }
         }

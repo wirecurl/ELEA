@@ -98,7 +98,16 @@ impl Library {
         }
         let next = |edit: Option<&Settings>| {
             let (edit, steps) = editor.result(edit);
-            (edit, EditRequest::Edit { steps, knows_perspective: true, knows_masks: true, knows_spots: true })
+            (
+                edit,
+                EditRequest::Edit {
+                    steps,
+                    knows_perspective: true,
+                    knows_masks: true,
+                    knows_spots: true,
+                    knows_eyes: true,
+                },
+            )
         };
         let Some(names) = names else { return self.edit(&[key], next) };
         if !self.keeps_versions() {
@@ -182,12 +191,12 @@ impl Library {
         let scale = scale(&picture, &photo);
         let room = Darkroom::scaled(picture, scale, space);
         Ok(match &photo.edits.shown {
-            Some(edit) => room.redone(&edit.spots(), Amounts::from(&edit.adjustments())),
+            Some(edit) => room.redone(&edit.retouching(), Amounts::from(&edit.adjustments())),
             None => room,
         })
     }
 
-    /// The same photo in all the colours the server draws its edit from, without spots, noise reduction and sharpening.
+    /// The same photo in all the colours the server draws its edit from, without retouching, noise reduction and sharpening.
     /// To be asked for when the one of [`Self::darkroom`] is in sRGB. Blocks; call it from a worker thread.
     #[must_use]
     pub fn wide_room(&self, key: i64) -> WideRoom {
@@ -388,7 +397,7 @@ impl Library {
                     Some(picture) => (picture, Space::DisplayP3),
                     None => (self.file_picture(source, photo, of)?, Space::Srgb),
                 };
-                retouch(&mut file, &settings.spots());
+                retouch(&mut file, &settings.retouching());
                 if let Some(detail) = Detail::new(&Amounts::from(&adjustments), scale(&file, photo)) {
                     refine(&mut file, &detail);
                 }

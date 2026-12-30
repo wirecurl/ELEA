@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use elea_color::{Lut, Space};
-use elea_editing::{Darkroom, Development, Ground, Image, Offer, Presets, Sitting, draw};
+use elea_editing::{Darkroom, Development, Ground, Image, Offer, Presets, Retouching, Sitting, draw};
 use elea_protocol::{Adjustments, EditStyle, PhotoEdit, RetouchSpot};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
@@ -250,7 +250,7 @@ exported! { "elea.engine.Native"
         let full = Rows::new(0..height, width, height)?.full;
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
         let ground = Ground::new(own, geometry, full);
-        let retouched = if spots.is_empty() { None } else { Some(subject.room.retouched(&spots)) };
+        let retouched = if spots.is_empty() { None } else { Some(subject.room.retouched(&Retouching { spots, eyes: Vec::new() })) };
         let room = retouched.as_ref().unwrap_or(&subject.room);
         let sitting = Sitting::new(&ground, Ok(&subject.thumbnail), room, side);
         Ok(SITTINGS.keep(Seated { subject, retouched, sitting }))

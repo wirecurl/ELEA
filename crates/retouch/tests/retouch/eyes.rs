@@ -4,7 +4,8 @@
 //! eye, not how often it is right in photos.
 
 use elea_retouch::{
-    Area, EYE_RADII, Eye, MAX_EYES, Parts, Photo, Picture, Place, Rgb, are_valid_eyes, darken, find_eye, searched,
+    Area, EYE_RADII, Eye, EyeSearch, MAX_EYES, Parts, Photo, Picture, Place, Rgb, are_valid_eyes, darken, find_eye,
+    searched,
 };
 
 use crate::face::{BROWN, DARK, IRISES, LIGHTS, Look, RED, TONES, Thing, eye};
@@ -182,6 +183,30 @@ fn a_part_of_the_photo_is_enough_to_find_a_small_pupil() {
         assert!(find_eye(&part, place, 0.005, EYE_RADII[1]).is_err(), "what is missing is not taken for the edge");
     }
     assert!(searched(size, [0.5, 0.5], 0.01, 0.001).is_empty(), "a radius of less than two pixels");
+}
+
+#[test]
+fn a_preview_tells_only_large_pupils_for_sure_and_the_file_the_small_ones() {
+    let look = Look::of(eye(RED[0]));
+    let at = MIDDLE.map(|at| at / 320.0);
+    let search = EyeSearch::new(at, 0.01);
+    let Ok(large) = search.run(&look.drawn(SIZE, MIDDLE, 8.0).picture);
+    assert!(large.eye.is_some() && large.is_sure);
+    let Ok(small) = search.run(&look.drawn(SIZE, MIDDLE, 2.5).picture);
+    assert!(small.eye.is_some() && !small.is_sure);
+    let Ok(none) = search.run(&look.drawn(SIZE, [40.0, 40.0], 8.0).picture);
+    assert_eq!((none.eye, none.is_sure), (None, false), "it may be too small to be seen there");
+
+    let (size, scale) = ((1600, 1200), 5.0);
+    let file = look.drawn(size, MIDDLE.map(|at| at * scale), 2.5 * scale).picture;
+    let in_file = search.in_file(SIZE);
+    assert!(in_file.area(size).width() < search.area(size).width());
+    let Ok(found) = in_file.run(&file);
+    let radius = found.eye.expect("an eye").radius * 1600.0;
+    assert!(found.is_sure && (12.5..25.0).contains(&radius), "{found:?}");
+    let Ok(none) = in_file.run(&look.drawn(size, [200.0, 200.0], 12.0).picture);
+    assert_eq!((none.eye, none.is_sure), (None, true));
+    assert!(EyeSearch::new(at, 0.5).reach < 0.05, "on a small screen a finger covers much of a photo");
 }
 
 const PUPIL: Eye = Eye { at: [0.5, 0.375], radius: 0.05, least: 2.0 };

@@ -3,8 +3,8 @@
 
 use elea_editing::{EditorStep, Settings};
 use elea_protocol::{
-    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, MASKS_SINCE, MAX_AMOUNT, PERSPECTIVE_SINCE,
-    PhotoEdit, PhotoEditUndo, PhotoTurn, PhotosAdjustment, RETOUCH_SINCE, VERSIONS_SINCE,
+    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, EYES_SINCE, MASKS_SINCE, MAX_AMOUNT,
+    PERSPECTIVE_SINCE, PhotoEdit, PhotoEditUndo, PhotoTurn, PhotosAdjustment, RETOUCH_SINCE, VERSIONS_SINCE,
 };
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,9 @@ pub(crate) enum EditRequest {
         /// The same for spots.
         #[serde(default)]
         knows_spots: bool,
+        /// The same for red eyes.
+        #[serde(default)]
+        knows_eyes: bool,
     },
     /// Queued by an earlier version, whose editor only turned and cropped.
     Save {
@@ -104,15 +107,17 @@ impl EditChange {
             EditRequest::Paste => return self.pasting(id, &ids()?),
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
-            EditRequest::Edit { steps, knows_perspective, knows_masks, knows_spots } => {
+            EditRequest::Edit { steps, knows_perspective, knows_masks, knows_spots, knows_eyes } => {
                 let says_perspective = *knows_perspective && editing >= PERSPECTIVE_SINCE;
                 let says_masks = *knows_masks && editing >= MASKS_SINCE;
                 let says_spots = *knows_spots && editing >= RETOUCH_SINCE;
+                let says_eyes = *knows_eyes && editing >= EYES_SINCE;
                 let keep = self.names.as_ref().filter(|_| editing >= VERSIONS_SINCE).and_then(Names::to_keep);
                 return self.saving(id, steps, keep, |edit| {
                     let edit = if says_perspective { Settings::with_perspective(edit) } else { edit };
                     let edit = if says_masks { Settings::telling_masks(edit) } else { edit };
-                    if says_spots { Settings::telling_spots(edit) } else { edit }
+                    let edit = if says_spots { Settings::telling_spots(edit) } else { edit };
+                    if says_eyes { Settings::telling_eyes(edit) } else { edit }
                 });
             }
             EditRequest::Save { steps } => {
@@ -185,15 +190,16 @@ mod tests {
     }
 
     fn saved(steps: Vec<EditorStep>) -> EditRequest {
-        EditRequest::Edit { steps, knows_perspective: true, knows_masks: true, knows_spots: true }
+        EditRequest::Edit { steps, knows_perspective: true, knows_masks: true, knows_spots: true, knows_eyes: true }
     }
 
-    /// Without a perspective, masks and spots, which it says.
+    /// Without a perspective, masks, spots and eyes, which it says.
     fn untilted() -> PhotoEdit {
         PhotoEdit {
             perspective: Some(Perspective::default()),
             masks: Some(Vec::new()),
             retouch: Some(Vec::new()),
+            eyes: Some(Vec::new()),
             ..PhotoEdit::none()
         }
     }
@@ -238,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_queued_before_there_were_perspectives_masks_and_spots_does_not_claim_that_there_are_none() {
+    fn an_edit_queued_before_there_was_more_does_not_claim_that_there_is_none() {
         let photo = json!({ "id": Uuid::now_v7(), "edit": null });
         let queued =
             json!({ "request": { "edit": "edit", "steps": [{ "edit": null, "preset": null }] }, "photos": [photo] });
@@ -246,14 +252,15 @@ mod tests {
         assert_eq!((change.edit.perspective, change.steps[0].edit.perspective), (None, None), "the server decides");
         assert_eq!((change.edit.masks, change.steps[0].edit.masks.clone()), (None, None));
         assert_eq!((change.edit.retouch, change.steps[0].edit.retouch.clone()), (None, None));
+        assert_eq!((change.edit.eyes, change.steps[0].edit.eyes.clone()), (None, None));
     }
 
     #[test]
-    fn only_a_server_that_draws_masks_and_spots_is_told_of_none() {
+    fn only_a_server_that_draws_masks_spots_and_eyes_is_told_of_none() {
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
         let steps = vec![EditorStep { edit: None, preset: None }];
         let change = EditChange { request: saved(steps), photos: vec![photo], names: None };
-        for (field, since) in [("masks", MASKS_SINCE), ("retouch", RETOUCH_SINCE)] {
+        for (field, since) in [("masks", MASKS_SINCE), ("retouch", RETOUCH_SINCE), ("eyes", EYES_SINCE)] {
             for (editing, told) in [(since - 1, Value::Null), (since, json!([]))] {
                 let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), editing) else {
                     panic!("an edit as JSON")

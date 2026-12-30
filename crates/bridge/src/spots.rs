@@ -29,6 +29,18 @@ fn trail(SpotTrail { points: along, width, outline }: &SpotTrail) -> ffi::SpotTr
     ffi::SpotTrail { points: points(along), width: *width, outline: lines(outline) }
 }
 
+impl From<Under> for ffi::Under {
+    fn from(under: Under) -> Self {
+        match under {
+            Under::Outside => Self::Outside,
+            Under::Photo => Self::Photo,
+            Under::Mark(_) => Self::Mark,
+            Under::Chosen => Self::Chosen,
+            Under::Source => Self::Source,
+        }
+    }
+}
+
 impl SpotTool {
     pub(crate) fn forget(&mut self) {
         self.0.forget();
@@ -75,6 +87,10 @@ impl SpotTool {
         self.0.shows = shows;
     }
 
+    pub(crate) fn leave(&mut self) {
+        self.0.leave();
+    }
+
     pub(crate) fn choose(&mut self, editor: &Editor, index: u32) {
         self.0.choose(&editor.0, crate::at(index));
     }
@@ -104,13 +120,7 @@ impl SpotTool {
     }
 
     pub(crate) fn under(&self, editor: &Editor, x: f64, y: f64, near: f64) -> ffi::Under {
-        match self.0.under(&editor.0, [x, y], near) {
-            Under::Outside => ffi::Under::Outside,
-            Under::Photo => ffi::Under::Photo,
-            Under::Mark(_) => ffi::Under::Mark,
-            Under::Chosen => ffi::Under::Chosen,
-            Under::Source => ffi::Under::Source,
-        }
+        self.0.under(&editor.0, [x, y], near).into()
     }
 
     pub(crate) fn press(&mut self, editor: &Editor, x: f64, y: f64, near: f64, scaling: f64) -> bool {

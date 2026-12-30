@@ -2,7 +2,7 @@ import type { RedEye, RetouchSpot } from '@/lib/api/schema.gen'
 import type { Rect, Size } from '@/lib/photo-edit'
 
 import { Asking } from './answers'
-import type { Aim, Drawing, Part } from './module'
+import type { Aim, Drawing, FoundEye, Part } from './module'
 
 type Request =
   /** Of the photo `parts` are; without them the answer is which areas they have to be of. */
@@ -15,7 +15,7 @@ type Request =
 export type RetouchRequest = Request & { id: number }
 
 export type RetouchAnswer = { id: number } & (
-  { areas: Rect[] } | { parts: Part[] } | { eye: RedEye | undefined } | { failed: true }
+  { areas: Rect[] } | { parts: Part[] } | { found: FoundEye } | { failed: true }
 )
 
 const worker = new Asking<Request, RetouchAnswer>(
@@ -50,13 +50,13 @@ export async function requestChanges(
 
 const notFound = () => new Error('no eye was looked for')
 
-/** The red pupil closest to where one points at, if there is any, in a photo of which `read` gives what that takes. */
-export async function requestEye(aim: Aim, read: (area: Rect) => Part): Promise<RedEye | undefined> {
+/** The red pupil closest to where one points at, if there is any, in a picture of which `read` gives what that takes. */
+export async function requestEye(aim: Aim, read: (area: Rect) => Part): Promise<FoundEye> {
   const needed = await worker.ask({ aim })
   if (!('areas' in needed)) throw notFound()
   const part = read(needed.areas[0])
-  const found = await worker.ask({ aim, part }, [part.data.buffer])
-  if ('eye' in found) return found.eye
+  const answer = await worker.ask({ aim, part }, [part.data.buffer])
+  if ('found' in answer) return answer.found
   throw notFound()
 }
 

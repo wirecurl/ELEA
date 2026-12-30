@@ -722,6 +722,11 @@ bool PhotoLibrary::drawsSpots() const
     return m_account.draws_spots;
 }
 
+bool PhotoLibrary::drawsEyes() const
+{
+    return m_account.draws_eyes;
+}
+
 bool PhotoLibrary::keepsVersions() const
 {
     return m_account.keeps_versions;

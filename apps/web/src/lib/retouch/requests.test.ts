@@ -74,7 +74,7 @@ it('starts another worker after one that could not be loaded', async () => {
   expect(started).toHaveLength(2)
 })
 
-const aim = { size: { width: 8, height: 4 }, at: [0.5, 0.2], reach: 0.1, most: 0.05 }
+const aim = { size: { width: 8, height: 4 }, at: [0.5, 0.2], reach: 0.1, unsure: 2000 }
 const eye = { at: [0.5, 0.2], radius: 0.01, least: 2 }
 
 it('looks for an eye in the part of the photo that takes', async () => {
@@ -86,14 +86,14 @@ it('looks for an eye in the part of the photo that takes', async () => {
   await vi.waitFor(() => expect(worker.requests).toHaveLength(2))
   expect(worker.requests[1]).toMatchObject({ aim, part: part(1) })
   expect(read).toHaveBeenCalledExactlyOnceWith(area)
-  worker.answer({ id: 1, eye })
-  await expect(found).resolves.toEqual(eye)
+  worker.answer({ id: 1, found: { eye, sure: true } })
+  await expect(found).resolves.toEqual({ eye, sure: true })
 
   const none = requestEye(aim, read)
   worker.answer({ id: 2, areas: [area] })
   await vi.waitFor(() => expect(worker.requests).toHaveLength(4))
-  worker.answer({ id: 3, eye: undefined })
-  await expect(none).resolves.toBeUndefined()
+  worker.answer({ id: 3, found: { sure: false } })
+  await expect(none).resolves.toEqual({ sure: false })
 })
 
 it('tells a search that failed from one that found nothing', async () => {
