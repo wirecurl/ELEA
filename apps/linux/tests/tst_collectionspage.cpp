@@ -333,8 +333,13 @@ private slots:
         m_library->setPins(pins({{PinKind::Favorites, {}}, {PinKind::Collection, u"videos"_s}, {PinKind::Places, {}}}));
         QTRY_COMPARE(captions().size(), 5);
         const auto offered = [this](const QString &card) {
+            // While it fades away it still has its rows and takes the click.
             menu()->setProperty("visible", false);
+            if (!QTest::qWaitFor([this] { return !menu()->property("visible").toBool(); }))
+                return QStringList{u"the menu before"_s};
             press(card, Qt::RightButton);
+            if (!QTest::qWaitFor([this] { return menu()->property("opened").toBool(); }))
+                return QStringList{u"no menu"_s};
             QStringList found;
             for (const QString &name : {u"Move forward"_s, u"Move back"_s, u"Unpin"_s, u"Pin to collections"_s}) {
                 if (texts().contains(name))
@@ -342,28 +347,28 @@ private slots:
             }
             return found;
         };
-        QTRY_COMPARE(offered(u"Favorites"_s), QStringList({u"Move back"_s, u"Unpin"_s}));
-        QTRY_COMPARE(offered(u"Videos"_s), QStringList({u"Move forward"_s, u"Move back"_s, u"Unpin"_s}));
-        QTRY_COMPARE(offered(u"Places"_s), QStringList({u"Move forward"_s, u"Unpin"_s}));
-        QTRY_COMPARE(offered(u"Selfies"_s), QStringList{u"Pin to collections"_s});
+        QCOMPARE(offered(u"Favorites"_s), QStringList({u"Move back"_s, u"Unpin"_s}));
+        QCOMPARE(offered(u"Videos"_s), QStringList({u"Move forward"_s, u"Move back"_s, u"Unpin"_s}));
+        QCOMPARE(offered(u"Places"_s), QStringList({u"Move forward"_s, u"Unpin"_s}));
+        QCOMPARE(offered(u"Selfies"_s), QStringList{u"Pin to collections"_s});
 
         // Nobody is signed in here, which the library says of every change it is asked for.
         QSignalSpy refused(m_library.get(), &PhotoLibrary::changeFailed);
         for (const QString &name : {u"Move back"_s, u"Unpin"_s}) {
-            QTRY_VERIFY(offered(u"Favorites"_s).contains(name));
+            QVERIFY(offered(u"Favorites"_s).contains(name));
             press(name);
             QTRY_COMPARE(refused.count(), 1);
             QCOMPARE(refused.takeFirst()[0].value<PhotoLibrary::Problem>(), PhotoLibrary::Problem::Other);
         }
 
-        QTRY_VERIFY(offered(u"Videos"_s).contains(u"Move back"_s));
+        QVERIFY(offered(u"Videos"_s).contains(u"Move back"_s));
         press(u"Move back"_s);
         m_library->setPins(pins({{PinKind::Favorites, {}}, {PinKind::Places, {}}, {PinKind::Collection, u"videos"_s}}));
         QTRY_COMPARE(captions().value(2), u"Videos"_s);
         QTRY_COMPARE(focused(), u"Videos"_s);
         m_library->setPins(pins({{PinKind::Favorites, {}}, {PinKind::Collection, u"videos"_s}, {PinKind::Places, {}}}));
         QTRY_COMPARE(captions().value(1), u"Videos"_s);
-        QTRY_VERIFY(offered(u"Videos"_s).contains(u"Unpin"_s));
+        QVERIFY(offered(u"Videos"_s).contains(u"Unpin"_s));
         press(u"Unpin"_s);
         m_library->setPins(pins({{PinKind::Favorites, {}}, {PinKind::Places, {}}}));
         QTRY_COMPARE(captions().size(), 4);
