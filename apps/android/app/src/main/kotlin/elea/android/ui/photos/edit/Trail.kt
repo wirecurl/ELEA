@@ -7,6 +7,7 @@ import elea.core.PhotoSize
 import elea.core.RetouchSpot
 import elea.engine.Colour
 import elea.engine.Stage
+import elea.store.PhotoState
 import kotlinx.serialization.json.Json
 
 /** The most steps the editor keeps, which is as many as the server takes with one edit. */
@@ -30,6 +31,9 @@ internal data class Step(
         get() = draft.edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN && masks.isEmpty() && spots.isEmpty()
 
     val stage: Stage get() = Stage(EDITS.encodeToString(draft.edit), colour.text, masks, spots, isKnown = true)
+
+    /** As the store has it. */
+    val state: PhotoState get() = PhotoState(draft.edit, colour.text, masks, spots)
 
     /** What its light and colour are drawn by, without what comes before and last. */
     val recipe: Recipe get() = Recipe(colour.developing(), masks.filterNot { it.isNeutral })

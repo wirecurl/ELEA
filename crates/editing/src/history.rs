@@ -139,6 +139,8 @@ pub struct Version {
     pub created_at: i64,
     /// Whether it was undone since.
     pub undone: bool,
+    /// What it is kept as, if it is one of the versions of the photo.
+    pub name: Option<String>,
     /// What it went through before it was saved, the last of them the version, unless that was a single step.
     pub steps: Vec<(Words, Stage)>,
 }
@@ -487,6 +489,7 @@ pub fn versions(entries: &[Value], size: (u32, u32)) -> Vec<Version> {
                 .and_then(|time| OffsetDateTime::parse(time, &Rfc3339).ok())
                 .map_or(0, OffsetDateTime::unix_timestamp),
             undone: entry.get("undone").and_then(Value::as_bool).unwrap_or_default(),
+            name: text("version").map(str::to_owned),
             steps: steps(entry.get("steps").and_then(Value::as_array).map_or(&[], Vec::as_slice), before, size),
         });
     }
@@ -752,6 +755,7 @@ mod tests {
         entries[1]["steps"] = json!([{ "edit": sent(&json!({ "contrast": 10 })) }]);
         entries[5]["name"] = json!("Cold");
         entries[7]["author"] = Value::Null;
+        entries[4]["version"] = json!("Bright");
         let versions = versions(&entries, (3000, 2000));
         let told: Vec<_> = versions.iter().flat_map(|version| version.words.phrases.clone()).collect();
         assert_eq!(
@@ -774,6 +778,7 @@ mod tests {
         assert!(versions[1].steps.is_empty(), "a single step says nothing its version does not");
         assert!(versions[3].stage.is_same(&Stage::original()));
         assert_eq!((versions[0].author.as_deref(), &versions[7].author), (Some("Anna"), &None));
+        assert_eq!((&versions[3].name, versions[4].name.as_deref()), (&None, Some("Bright")));
     }
 
     #[test]

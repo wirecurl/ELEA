@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
+import elea.android.ui.photos.versions.of
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.engine.History
@@ -13,9 +14,12 @@ import elea.engine.Pixels
 import elea.engine.Stage
 import elea.engine.Words
 import elea.store.Library
+import elea.store.PhotoState
+import elea.store.PhotoVersion
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** So many tiles are kept, a few screens of them. */
@@ -89,6 +93,10 @@ internal class EditHistory(
         /** The saved edit it is, but not for the steps on the way to that. */
         val version: History.Version? = null,
         val isOpen: Boolean = false,
+        /** The version of the photo it is kept as. */
+        val kept: PhotoVersion? = null,
+        /** Whether it can be kept as one: not the original, nor what this app does not know all of. */
+        val canKeep: Boolean = false,
     ) {
         /** Whether it is among what was saved. */
         val isSaved: Boolean get() = place !is Place.Since
@@ -98,6 +106,12 @@ internal class EditHistory(
         private set
     private var saved: History? by mutableStateOf(null)
     private val open = mutableStateSetOf<Long>()
+
+    /** The versions of the photo, by the ids of the saved edits that are them. */
+    private var kept: Map<Long, PhotoVersion> by mutableStateOf(emptyMap())
+
+    /** The ids of those that could be. */
+    private var keepable: Set<Long> by mutableStateOf(emptySet())
     private val drawn = StageTiles(side, desk, store::table) { photo() }
     private var isClosed = false
     private val tiles =
@@ -139,7 +153,18 @@ internal class EditHistory(
             for ((index, version) in versions.withIndex().reversed()) {
                 val place = Place.Saved(index)
                 val isOpen = version.id in open
-                add(Row(place, version.words, version.isKnown, isShown(place), version, isOpen))
+                add(
+                    Row(
+                        place,
+                        version.words,
+                        version.isKnown,
+                        isShown(place),
+                        version,
+                        isOpen,
+                        kept[version.id],
+                        version.id in keepable,
+                    ),
+                )
                 if (!isOpen) continue
                 version.steps.withIndex().reversed().forEach { (step, taken) ->
                     add(Row(place.copy(step = step), taken.words, taken.isKnown))
@@ -148,6 +173,29 @@ internal class EditHistory(
             if (saved != null) add(Row(Place.Original, words = null, isCurrent = isShown(Place.Original)))
         }
     }
+
+    /** Finds out which of the saved edits are one of these [versions] of the photo. */
+    suspend fun name(versions: List<PhotoVersion>) {
+        val saved = saved ?: return
+        val found = HashMap<Long, PhotoVersion>()
+        val others = HashSet<Long>()
+        withContext(desk) {
+            if (isClosed) return@withContext
+            for ((index, edit) in saved.versions.withIndex()) {
+                ensureActive()
+                val state = if (edit.isKnown) saved.stage(index).state else null
+                // What this app knows of the others is not all there is to compare.
+                val version = if (state != null) versions.of(state) else versions.firstOrNull { it.name == edit.name }
+                if (version != null) found[edit.id] = version
+                if (state?.isOriginal == false) others += edit.id
+            }
+        }
+        kept = found
+        keepable = others
+    }
+
+    /** What the photo shows at a [place], to keep that. */
+    fun stateOf(place: Place): PhotoState = stageOf(place).state
 
     private fun stageOf(place: Place): Stage =
         when (place) {
@@ -194,3 +242,6 @@ internal class EditHistory(
         }
     }
 }
+
+/** As the store has it. */
+private val Stage.state: PhotoState get() = PhotoState(EDITS.decodeFromString(geometry), colour, masks, spots)

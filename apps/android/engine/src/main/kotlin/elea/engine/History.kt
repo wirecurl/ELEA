@@ -276,6 +276,8 @@ public class History(
         /** In seconds since 1970. */
         val createdAt: Long,
         val isUndone: Boolean,
+        /** What it was kept as when the server was asked, if it was one of the versions of the photo. */
+        val name: String? = null,
         /** What the photo went through before it was saved, the last of them the version; none if that was a single one. */
         val steps: List<Step>,
     )

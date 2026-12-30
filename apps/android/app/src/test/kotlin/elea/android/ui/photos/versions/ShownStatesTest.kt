@@ -73,6 +73,15 @@ class ShownStatesTest {
     }
 
     @Test
+    fun `a state is found among the versions however it is written`() {
+        val kept = versions("a" to turned, "b" to bright)
+        val written = PhotoState(PhotoEdit.NONE, """{"adjustments":{"exposure":1,"contrast":0.0}}""")
+        assertEquals("b", kept.of(written)?.name)
+        assertNull(kept.of(upsideDown))
+        assertFalse("what cannot be read is like nothing", isAlike("{}", turned.text))
+    }
+
+    @Test
     fun `a name to begin with is that of the look, or the next number`() {
         assertEquals("Version 1", naming.suggested(turned.colour, emptyList()))
         assertEquals("a gap is filled", "Version 2", naming.suggested(turned.colour, listOf("Version 1", "Version 3")))
@@ -80,6 +89,34 @@ class ShownStatesTest {
         assertEquals("Version 1", naming.suggested(silver.colour, listOf("Look silver")))
         val long = VersionNaming({ "Version $it" }, { "x".repeat(81) })
         assertEquals("Version 1", long.suggested(silver.colour, emptyList()))
+    }
+
+    @Test
+    fun `saving keeps what was before, unless that has a name or is the original`() {
+        val names = SavedNames(turned, bright, emptyList(), naming)
+        assertEquals("the first is for what was before", "Version 2", names.suggested)
+        assertEquals(VersionNames("Version 2", earlier = "Version 1"), names.with("Version 2"))
+        assertEquals("the one that is free then", VersionNames("Version 1", "Version 2"), names.with("Version 1"))
+
+        val kept = SavedNames(turned, bright, versions("a" to turned), naming)
+        assertEquals(VersionNames("Version 1"), kept.with(kept.suggested))
+        assertEquals(VersionNames("b"), SavedNames(PhotoState.ORIGINAL, bright, emptyList(), naming).with("b"))
+        assertEquals("nothing changes", VersionNames("b"), SavedNames(bright, bright, emptyList(), naming).with("b"))
+    }
+
+    @Test
+    fun `a state that has a name begins with that`() {
+        val names = SavedNames(turned, bright, versions("a" to bright), naming)
+        assertEquals("a", names.own)
+        assertEquals("a", names.suggested)
+    }
+
+    @Test
+    fun `what was before goes without a name where there is room for one alone`() {
+        val many = versions(*(1..19).map { "v$it" to upsideDown }.toTypedArray())
+        val names = SavedNames(turned, bright, many, naming)
+        assertEquals(VersionNames("new"), names.with("new"))
+        assertEquals("one that is there takes no room", VersionNames("v3", "Version 1"), names.with("v3"))
     }
 
     @Test

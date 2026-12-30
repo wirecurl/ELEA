@@ -27,6 +27,7 @@ import elea.store.Library
 import elea.store.PhotoState
 import elea.store.Rendition
 import elea.store.VersionChange
+import elea.store.VersionNames
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +56,8 @@ internal enum class Edited {
     /** A photo shows as one of its versions or as the original again, chosen among them. */
     SHOWN,
 
-    /** What it shows was kept as a version. */
+    /** What it shows was kept under a name, as it was saved or since. */
+    SAVED_AS,
     KEPT,
 
     /** A version has no name any more. */
@@ -200,17 +202,31 @@ internal class PhotoEdits(
         }
     }
 
-    /** Has the photo with this [key] look as the [trail] shows it. That lasts until there is a picture of it. */
+    /**
+     * Has the photo with this [key] look as the [trail] shows it, and [keep]s it as a version if there are names for that.
+     * That lasts until there is a picture of it.
+     */
     fun save(
         key: Long,
         trail: Trail,
+        keep: VersionNames? = null,
     ) = saving {
         val shown = trail.shown
+        if (keep != null && shown.isLike(trail.steps.first())) {
+            // An edit that changes nothing is none, and would get no name.
+            val isKept = store.change(VersionChange.Keep(keep.name, shown.state), key)
+            return@saving if (isKept) EditMade(Edited.SAVED_AS, name = keep.name) else null
+        }
         val steps = withContext(desk) { trail.toSend() }
-        val what = if (shown.isOriginal) Edited.RESET else Edited.SAVED
+        val what =
+            when {
+                keep != null -> Edited.SAVED_AS
+                shown.isOriginal -> Edited.RESET
+                else -> Edited.SAVED
+            }
         val (draft, colour, masks, spots) = shown
-        val change = EditChange.Set(draft.edit, colour.text, masks, spots, steps)
-        change(what, change, longArrayOf(key)).also { store.draw(key) }
+        val change = EditChange.Set(draft.edit, colour.text, masks, spots, steps, keep)
+        change(what, change, longArrayOf(key), keep?.name.orEmpty()).also { store.draw(key) }
     }
 
     /** Has the photo with this [key] show a [state] of it that is called [name]. That lasts as long as saving it does. */
@@ -321,6 +337,7 @@ private fun EditMade.text(
         Edited.TRIMMED -> resources.getString(R.string.trim_saved)
         Edited.UNTRIMMED -> resources.getString(R.string.trim_reset_done)
         Edited.SHOWN -> resources.getString(R.string.version_shown, name)
+        Edited.SAVED_AS -> resources.getString(R.string.version_saved, name)
         Edited.KEPT -> resources.getString(R.string.version_kept, name)
         Edited.DROPPED -> resources.getString(R.string.version_dropped, name)
         Edited.UNCHANGED -> resources.getString(R.string.look_unchanged)

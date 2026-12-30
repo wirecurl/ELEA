@@ -14,6 +14,7 @@
     <string name="version_keep">Als Version behalten</string>
     <string name="version_keep_submit">Behalten</string>
     <string name="version_kept">Als „%1$s“ behalten.</string>
+    <string name="version_kept_already">Schon als „%1$s“ behalten.</string>
     <string name="version_moves">„%1$s“ steht dann hierfür. Was jetzt so heißt, bleibt im Verlauf.</string>
     <string name="version_name_too_long">Höchstens 80 Zeichen.</string>
     <string name="version_rename">Umbenennen</string>
@@ -21,6 +22,11 @@
     <string name="version_taken">So heißt schon eine andere Version.</string>
     <string name="version_drop">Nicht mehr behalten</string>
     <string name="version_dropped">„%1$s“ ist keine Version mehr. Im Verlauf bleibt sie.</string>
+    <string name="version_save">Als neue Version sichern …</string>
+    <string name="version_save_title">Als neue Version sichern</string>
+    <string name="version_save_original">Das Foto ist schon wie am Anfang.</string>
+    <string name="version_save_earlier">Was das Foto bisher gezeigt hat, bleibt als „%1$s“.</string>
+    <string name="version_saved">Als „%1$s“ gesichert.</string>
     <string name="refused_version_gone">Diese Version gibt es nicht mehr.</string>
     <string name="refused_versions_full">Ein Foto hat höchstens 20 Versionen. Gib zuerst eine auf.</string>
     <string name="refused_version_name">Nimm 1 bis 80 Zeichen, ohne Tabulatoren und Zeilenumbrüche.</string>

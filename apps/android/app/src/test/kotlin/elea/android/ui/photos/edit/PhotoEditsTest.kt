@@ -9,6 +9,7 @@ import elea.engine.Setting
 import elea.store.EditChange
 import elea.store.PhotoState
 import elea.store.VersionChange
+import elea.store.VersionNames
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -18,6 +19,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -225,6 +228,39 @@ class PhotoEditsTest {
             edits().save(1, trail(PhotoEdit.NONE, brighter))
             runCurrent()
             assertEquals(listOf(Edited.SAVED), told.map { it.what })
+        }
+
+    @Test
+    fun `saving as a version says its name, and gives one to what was before`() =
+        runTest {
+            val edits = edits()
+            edits.save(1, trail(turned), VersionNames("Upright", "Version 1"))
+            runCurrent()
+            val steps = trail(turned).toSend()
+            val change = EditChange.Set(turned, "{}", steps = steps, keep = VersionNames("Upright", "Version 1"))
+            assertEquals(listOf("$change of [1]", "draw 1"), store.done)
+            assertEquals(listOf(Edited.SAVED_AS to "Upright"), told.map { it.what to it.name })
+            assertNotNull(told.single().undo)
+        }
+
+    @Test
+    fun `a photo left as it is gets the name alone`() =
+        runTest {
+            val edits = edits()
+            val trail = Trail(Step(PhotoDraft.of(turned, PhotoSize(400, 300)), brighter))
+            edits.save(1, trail, VersionNames("Upright"))
+            runCurrent()
+            val state = PhotoState(turned, brighter.text)
+            assertEquals(listOf("${VersionChange.Keep("Upright", state)} of 1"), store.done)
+            assertEquals(listOf(Edited.SAVED_AS to "Upright"), told.map { it.what to it.name })
+            assertNull("there is no edit to take back", told.single().undo)
+            assertEquals("the editor closes", 1, edits.saves)
+
+            store.changes = false
+            edits.save(1, trail, VersionNames("Upright"))
+            runCurrent()
+            assertEquals("why it failed is told elsewhere", 1, told.size)
+            assertEquals(2, edits.saves)
         }
 
     @Test

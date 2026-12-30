@@ -13,6 +13,7 @@ import elea.store.MAX_VERSIONS
 import elea.store.MAX_VERSION_NAME
 import elea.store.PhotoState
 import elea.store.PhotoVersion
+import elea.store.VersionNames
 
 /** Something a photo can show, which its [place] tells from the others. */
 internal data class ShownState(
@@ -54,6 +55,10 @@ internal fun statesOf(
 
 internal val AssetEdit.photoState: PhotoState get() = PhotoState(settings, colour, masks, spots)
 
+/** The version a [state] is kept as, if it is. */
+internal fun List<PhotoVersion>.of(state: PhotoState): PhotoVersion? =
+    firstOrNull { isAlike(it.state.text, state.text) }
+
 /** Finds names for versions, in the language of the app. */
 internal class VersionNaming(
     /** What the version with a number is called. */
@@ -78,6 +83,32 @@ internal class VersionNaming(
     ): String {
         val look = Colour.of(colour).style?.let(titleOf)
         return look?.takeUnless { it in taken || versionNameProblem(it) != null } ?: free(taken)
+    }
+}
+
+/** The names that saving [after] in place of [before] gives, for a photo with these [versions]. */
+internal class SavedNames(
+    before: PhotoState,
+    private val after: PhotoState,
+    versions: List<PhotoVersion>,
+    private val naming: VersionNaming,
+) {
+    private val taken = versions.map { it.name }
+
+    /** The one it has already. */
+    val own: String? = versions.of(after)?.name
+
+    /** Whether what was before has to be given one to be kept. */
+    private val needsEarlier =
+        !before.isOriginal && !isAlike(before.text, after.text) && versions.of(before) == null
+
+    val suggested: String
+        get() = own ?: naming.suggested(after.colour, if (needsEarlier) taken + naming.free(taken) else taken)
+
+    /** With the one for what was before, if there is room for both. */
+    fun with(name: String): VersionNames {
+        val all = taken + name
+        return VersionNames(name, if (needsEarlier && all.toSet().size < MAX_VERSIONS) naming.free(all) else null)
     }
 }
 

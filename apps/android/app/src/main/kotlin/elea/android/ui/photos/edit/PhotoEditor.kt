@@ -82,10 +82,13 @@ import elea.android.ui.components.TabRoom
 import elea.android.ui.components.glassSource
 import elea.android.ui.components.railHeightOf
 import elea.android.ui.components.tabRoomIn
+import elea.android.ui.photos.ItemText
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.showEach
 import elea.android.ui.photos.uneditedOf
+import elea.android.ui.photos.versions.KeptVersions
+import elea.android.ui.photos.versions.SaveVersionDialog
 import elea.android.ui.theme.Motion
 import elea.core.ApiException
 import elea.core.PhotoDraft
@@ -106,6 +109,8 @@ import elea.store.MASK_COLOURS_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.RETOUCH_SINCE
 import elea.store.Resource
+import elea.store.VERSIONS_SINCE
+import elea.store.VersionNames
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -189,6 +194,7 @@ internal fun PhotoEditor(
                         looks,
                         history,
                         presets,
+                        KeptVersions(asset, edits).takeIf { editing >= VERSIONS_SINCE },
                         labels,
                     )
                 FollowPhoto(asset, library, photo, state, zoom, magnifier) {
@@ -201,9 +207,9 @@ internal fun PhotoEditor(
                     edits.isSaving,
                     onBack,
                     onClose,
-                ) {
+                ) { names ->
                     state.end()
-                    edits.save(asset.key, state.trail)
+                    edits.save(asset.key, state.trail, names)
                 }
             }
 
@@ -360,6 +366,8 @@ internal class Desk(
     val looks: Looks,
     val history: EditHistory,
     val presets: NewPresets,
+    /** Null where the server keeps none. */
+    val versions: KeptVersions?,
     val labels: Labels,
 ) {
     /** The settings and sections on a [tab], of which the user [chose] one; null when it has other controls. */
@@ -383,7 +391,7 @@ private fun Editor(
     isSaving: Boolean,
     onBack: (Float) -> Unit,
     onClose: () -> Unit,
-    onSave: () -> Unit,
+    onSave: (VersionNames?) -> Unit,
 ) {
     val (state, spots, darkroom) = Triple(desk.state, desk.spots, desk.darkroom)
     var asks by rememberSaveable { mutableStateOf(false) }
@@ -395,6 +403,9 @@ private fun Editor(
     // Saved again, an edit the server could not draw is tried once more.
     val isChanged = state.isChanged || spots.isSearching
     var waits by rememberSaveable { mutableStateOf(false) }
+    // Those to save it as a version with: its own, and that of the one before.
+    var names by rememberSaveable { mutableStateOf<Pair<String, String?>?>(null) }
+    var asksName by rememberSaveable { mutableStateOf(false) }
     val saves = isSaving || waits
     val save by rememberUpdatedState(onSave)
     LaunchedEffect(waits, spots) {
@@ -403,7 +414,8 @@ private fun Editor(
         snapshotFlow { spots.isSearching }.first { !it }
         waits = false
         // The user has to see that a spot is not there.
-        if (!waited || spots.notice?.isMissing != true) save()
+        val isMissing = waited && spots.notice?.isMissing == true
+        if (!isMissing) save(names?.let { (own, earlier) -> VersionNames(own, earlier) })
     }
     val canSave = !saves && (isChanged || saved == EditState.FAILED)
     val leave = { if (isChanged) asks = true else onClose() }
@@ -459,7 +471,20 @@ private fun Editor(
         }
     }
     val bar: @Composable () -> Unit = {
-        Bar(desk, isCrop, canSave, saves, isFull, { isFull = it }, { showsHistory = true }, leave) { waits = true }
+        Bar(
+            desk,
+            isCrop,
+            canSave,
+            saves,
+            isFull,
+            { isFull = it },
+            { showsHistory = true },
+            { asksName = true },
+            leave,
+        ) {
+            names = null
+            waits = true
+        }
         if (darkroom.isLacking) LackingNote()
     }
     val stage: @Composable (Modifier) -> Unit = { modifier ->
@@ -475,7 +500,7 @@ private fun Editor(
     val choose = { control: Enum<*> -> chosen = chosen + (tab to control) }
     val tools: @Composable (ToolSpace, Modifier) -> Unit = { space, modifier ->
         if (showsHistory) {
-            HistoryPanel(desk.history, desk.labels, closeHistory, modifier)
+            HistoryPanel(desk.history, desk.versions, desk.labels, closeHistory, modifier)
         } else {
             Tools(desk, tab, offered, choose, messages, space, modifier)
         }
@@ -542,6 +567,14 @@ private fun Editor(
                     .mapNotNull { it.group }
             }
         PresetDialog(desk.presets, state.colour.adjustments, groups)
+    }
+    if (asksName && desk.versions != null) {
+        val versions = desk.versions
+        SaveVersionDialog(versions.before, state.now.state, versions.all, desk.labels, { asksName = false }) {
+            asksName = false
+            names = it.name to it.earlier
+            waits = true
+        }
     }
     if (asks) {
         DiscardDialog(
@@ -757,6 +790,7 @@ private fun Bar(
     isFull: Boolean,
     onFull: (Boolean) -> Unit,
     onHistory: () -> Unit,
+    onSaveVersion: () -> Unit,
     onLeave: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -787,7 +821,7 @@ private fun Bar(
                     R.drawable.lucide_maximize to R.string.edit_full
                 }
             IconAction(icon, stringResource(name)) { onFull(!isFull) }
-            MoreMenu(state, onHistory)
+            MoreMenu(state, desk.versions, isSaving, onHistory, onSaveVersion)
         }
         SaveButton(canSave, isSaving, onSave)
     }
@@ -797,12 +831,33 @@ private fun Bar(
 @Composable
 private fun MoreMenu(
     state: EditorState,
+    versions: KeptVersions?,
+    isSaving: Boolean,
     onHistory: () -> Unit,
+    onSaveVersion: () -> Unit,
 ) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { isOpen = true }
         DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+            if (versions != null) {
+                val own = versions.all.firstOrNull { it.isShown }?.takeUnless { state.isChanged }
+                val obstacle =
+                    when {
+                        state.isOriginal -> stringResource(R.string.version_save_original)
+                        own != null -> stringResource(R.string.version_kept_already, own.name)
+                        else -> null
+                    }
+                DropdownMenuItem(
+                    text = { ItemText(stringResource(R.string.version_save), obstacle) },
+                    onClick = {
+                        isOpen = false
+                        onSaveVersion()
+                    },
+                    enabled = obstacle == null && !isSaving,
+                    leadingIcon = { EleaIcon(R.drawable.lucide_bookmark_plus, null, size = 20.dp) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.history_title)) },
                 onClick = {

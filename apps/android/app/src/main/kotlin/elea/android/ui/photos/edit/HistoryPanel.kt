@@ -27,8 +27,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,7 +49,10 @@ import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.versions.KeepVersionDialog
+import elea.android.ui.photos.versions.KeptVersions
 import elea.engine.History
+import elea.store.PhotoState
 import kotlinx.coroutines.launch
 
 /** How wide and high the photo of a row is. */
@@ -56,6 +62,8 @@ internal val HistoryTile = 48.dp
 @Composable
 internal fun HistoryPanel(
     history: EditHistory,
+    /** Null where the server keeps none. */
+    versions: KeptVersions?,
     labels: Labels,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -64,6 +72,10 @@ internal fun HistoryPanel(
     val list = rememberLazyListState()
     val rows = history.rows
     LaunchedEffect(history) { history.read() }
+    LaunchedEffect(history, history.reading, versions?.all) { versions?.let { history.name(it.all) } }
+    var named: PhotoState? by remember { mutableStateOf(null) }
+    val onMark: ((EditHistory.Row) -> Unit)? =
+        versions?.let { { row -> if (row.kept == null) named = history.stateOf(row.place) else it.drop(row.kept) } }
     // What was gone back to is a new step at the top, below the first text.
     val steps = (rows.firstOrNull()?.place as? EditHistory.Place.Since)?.step ?: 0
     LaunchedEffect(steps) { if (steps > 0) list.animateScrollToItem(1) }
@@ -76,12 +88,19 @@ internal fun HistoryPanel(
         ) {
             item { HistoryDescription() }
             val (saved, since) = rows.partition { it.isSaved }
-            if (since.isNotEmpty()) section(R.string.history_now, since, history, labels)
+            if (since.isNotEmpty()) section(R.string.history_now, since, history, labels, onMark)
             when (history.reading) {
                 EditHistory.Reading.ASKED -> item { HistoryWaiting() }
                 EditHistory.Reading.FAILED -> item { HistoryMissing { scope.launch { history.read() } } }
-                EditHistory.Reading.DONE -> section(R.string.history_saved, saved, history, labels)
+                EditHistory.Reading.DONE -> section(R.string.history_saved, saved, history, labels, onMark)
             }
+        }
+    }
+    val state = named
+    if (state != null && versions != null) {
+        KeepVersionDialog(state.colour, versions.all, labels, onDismiss = { named = null }) {
+            named = null
+            versions.keep(it, state)
         }
     }
 }
@@ -111,6 +130,7 @@ private fun LazyListScope.section(
     rows: List<EditHistory.Row>,
     history: EditHistory,
     labels: Labels,
+    onMark: ((EditHistory.Row) -> Unit)?,
 ) {
     item(title) {
         Text(
@@ -120,7 +140,7 @@ private fun LazyListScope.section(
             style = MaterialTheme.typography.labelLarge,
         )
     }
-    items(rows, key = { it.place.toString() }) { HistoryRow(it, history, labels) }
+    items(rows, key = { it.place.toString() }) { HistoryRow(it, history, labels, onMark) }
 }
 
 @Composable
@@ -144,11 +164,14 @@ private fun HistoryRow(
     row: EditHistory.Row,
     history: EditHistory,
     labels: Labels,
+    /** Keeps what is saved as a version, or no longer. */
+    onMark: ((EditHistory.Row) -> Unit)?,
 ) {
     val resources = LocalResources.current
     val isOnTheWay = (row.place as? EditHistory.Place.Saved)?.step != null
     val withSteps = row.version?.takeIf { it.steps.isNotEmpty() }
-    val end = if (row.isCurrent || withSteps != null) 8.dp else 24.dp
+    val canMark = onMark != null && (row.kept != null || row.canKeep)
+    val end = if (row.isCurrent || canMark || withSteps != null) 8.dp else 24.dp
     Row(
         Modifier
             .fillMaxWidth()
@@ -161,10 +184,11 @@ private fun HistoryRow(
     ) {
         Picture(row, history)
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text(row.title(resources, labels), style = MaterialTheme.typography.bodyLarge)
+            val title = row.title(resources, labels)
+            Text(row.kept?.name ?: title, style = MaterialTheme.typography.bodyLarge)
             row.version?.let {
                 Text(
-                    it.detail(resources, labels),
+                    listOfNotNull(title.takeIf { row.kept != null }, it.detail(resources, labels)).joinToString(" · "),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -172,9 +196,18 @@ private fun HistoryRow(
         }
         if (row.isCurrent) {
             // Without a button after it, it is below that of the panel.
-            Box(Modifier.width(if (withSteps == null) 48.dp else 24.dp), Alignment.Center) {
+            Box(Modifier.width(if (withSteps == null && !canMark) 48.dp else 24.dp), Alignment.Center) {
                 EleaIcon(R.drawable.lucide_check, null, tint = MaterialTheme.colorScheme.primary)
             }
+        }
+        if (onMark != null && canMark) {
+            val (icon, name) =
+                if (row.kept == null) {
+                    R.drawable.lucide_bookmark to R.string.version_keep
+                } else {
+                    R.drawable.lucide_bookmark_check to R.string.version_drop
+                }
+            IconAction(icon, stringResource(name)) { onMark(row) }
         }
         withSteps?.let { version ->
             val (icon, name) =

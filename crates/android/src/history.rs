@@ -198,6 +198,7 @@ exported! { "elea.engine.Native"
                 "author": version.author,
                 "createdAt": version.created_at,
                 "isUndone": version.undone,
+                "name": version.name,
                 "steps": version.steps.iter().map(step).collect::<Vec<_>>(),
             })
         };

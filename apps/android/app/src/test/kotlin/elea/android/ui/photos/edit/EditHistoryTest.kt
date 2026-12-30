@@ -10,8 +10,11 @@ import elea.engine.Colour
 import elea.engine.Phrase
 import elea.engine.Pixels
 import elea.engine.Setting
+import elea.store.PhotoState
+import elea.store.PhotoVersion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -258,5 +261,47 @@ class EditHistoryTest {
             settle()
             assertEquals(Reading.FAILED, history.reading)
             assertNull(history.tile(history.rows.first()))
+        }
+
+    @Test
+    fun `what is kept has its name, wherever it is in the history`() =
+        runTest {
+            val later = edit(turns = 3).replace("{\"mirrored", "{\"glow\":2,\"mirrored")
+            store.answer =
+                CompletableDeferred(
+                    entries(
+                        entry(1, edit(turns = 1)),
+                        entry(2, edit(turns = 2)),
+                        entry(3, later, ""","version":"Glowing""""),
+                        entry(4, edit(turns = 1)),
+                        entry(5, edit()),
+                        entry(6, later),
+                    ),
+                )
+            val history = history(EditorState(turned))
+            val upright = PhotoVersion("Upright", PhotoState(PhotoEdit(quarterTurns = 1), "{}"), isShown = true)
+            val glowing = PhotoVersion("Glowing", PhotoState(PhotoEdit(quarterTurns = 3), "{}"), isShown = false)
+
+            suspend fun names(vararg versions: PhotoVersion): List<String?> {
+                history.name(versions.toList())
+                return history.rows.filter { it.version != null }.map { it.kept?.name }
+            }
+            assertEquals("nothing is known yet", emptyList<String?>(), names(upright))
+            read(history)
+            assertTrue(history.rows.none { it.canKeep })
+
+            val result = async { names(upright, glowing) }
+            settle()
+            assertEquals(listOf(null, null, "Upright", "Glowing", null, "Upright"), result.await())
+            assertEquals(
+                "neither the original nor what only a later app knows",
+                listOf(4L, 2L, 1L),
+                history.rows.filter { it.canKeep }.map { it.version?.id },
+            )
+            assertEquals(upright.state, history.stateOf(Place.Saved(0)))
+
+            val since = async { names(upright.copy(name = "Straight")) }
+            settle()
+            assertEquals(listOf(null, null, "Straight", null, null, "Straight"), since.await())
         }
 }
