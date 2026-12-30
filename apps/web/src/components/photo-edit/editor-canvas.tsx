@@ -15,15 +15,15 @@ import { Resolution } from '@/components/zoom/resolution'
 import { ZoomControls } from '@/components/zoom/zoom-controls'
 import { useSize } from '@/hooks/use-size'
 import { uneditedPreviewUrl } from '@/lib/api/endpoints'
-import type { BrushStroke, Mask } from '@/lib/api/schema.gen'
 import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
 import { inSrgb, type Piece, sizeOf, type Source } from '@/lib/color/painter'
+import { shapeNames } from '@/lib/mask-names'
 import { maskMap } from '@/lib/mask-shape'
+import { shapesOf } from '@/lib/masks'
 import { cropOf, type Draft, photoTransform, type Rect, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
 import type { Point } from '@/lib/projection'
 import type { PhotoFile } from '@/lib/readable'
-import type { Brush } from '@/lib/stroke'
 import { actualScale, type Frame, placement } from '@/lib/zoom'
 
 import { AimLayer } from './aim-layer'
@@ -35,12 +35,13 @@ import { DevelopedPhoto } from './developed-photo'
 import { GrainLayer } from './grain-layer'
 import { Magnifier } from './magnifier'
 import { MaskArea, type ShowCells } from './mask-area'
-import { MaskFrame } from './mask-frame'
+import { MaskFrame, OtherShapes } from './mask-frame'
 import { SpotLayer } from './spot-layer'
 import type { AimTool } from './use-aim'
 import { useCloseUp, useCut } from './use-close-up'
 import { useFullPhoto } from './use-full-photo'
 import type { MagnifierTool } from './use-magnifier'
+import type { MaskTool } from './use-masks'
 import type { Spots } from './use-spots'
 import { useStageZoom } from './use-stage-zoom'
 import { VignetteLayer } from './vignette-layer'
@@ -55,13 +56,11 @@ const NEARLY = 1.05
 const isIn = ({ left, top, width, height }: Rect, { x, y }: Point) =>
   x >= left && y >= top && x < left + width && y < top + height
 
-export interface MaskOnPhoto {
-  mask: Mask
+/** The chosen mask, whose shapes can be moved and painted. */
+export interface MasksOnPhoto {
+  tool: MaskTool
+  /** Whether the photo may show where the mask is. */
   showsArea: boolean
-  /** Set while a brush has the pointer instead of the handles of the shape; `room` are the points a stroke may have. */
-  painting: { brush: Brush; room: number; onStroke: (stroke: BrushStroke) => void } | undefined
-  onChange: (mask: Mask) => void
-  onMoving: (moving: boolean) => void
 }
 
 /** Keys for the photo from anywhere in the editor. They say whether they took one. */
@@ -88,7 +87,7 @@ export function EditorCanvas({
   healed,
   ground,
   lut,
-  mask,
+  masks,
   spots,
   image,
   onPick,
@@ -116,8 +115,7 @@ export function EditorCanvas({
   ground: Source | undefined
   /** Light and colour, unless they are neutral. */
   lut: Lut | undefined
-  /** The mask whose shape can be moved. */
-  mask: MaskOnPhoto | undefined
+  masks: MasksOnPhoto | undefined
   /** The spots, while these are being set. */
   spots: Spots | undefined
   /** The preview of its file. */
@@ -136,6 +134,8 @@ export function EditorCanvas({
   onSettle: () => void
 }) {
   const pane = useRef<HTMLDivElement>(null)
+  const tool = masks?.tool
+  const showsArea = masks !== undefined && masks.showsArea && (masks.tool.showsArea || masks.tool.isMoving)
   const box = useSize(pane) ?? { width: 0, height: 0 }
   const shown = comparing && cropping ? UNEDITED : draft
   const frame = shown && size && turnedSize(size, shown.quarterTurns)
@@ -262,9 +262,9 @@ export function EditorCanvas({
           {hasGrain && developed && draft && size && sight && scale > 0 && (
             <GrainLayer photo={(piece && closer) ?? developed} draft={draft} size={size} sight={sight} />
           )}
-          {photo && place && view && mask && (mask.showsArea || mask.painting) && !comparing && (
+          {photo && place && view && tool?.mask && (showsArea || tool.paints) && !comparing && (
             <div className="absolute" style={{ left: -view.left * scale, top: -view.top * scale }}>
-              <MaskArea ref={showCells} image={photo} mask={mask.mask} hidden={!mask.showsArea} style={place} />
+              <MaskArea ref={showCells} image={photo} mask={tool.mask} hidden={!showsArea} style={place} />
             </div>
           )}
           {cropping && draft && size && scale > 0 && !comparing && (
@@ -272,35 +272,52 @@ export function EditorCanvas({
           )}
         </div>
         {/* Its handles may lie beyond what the crop leaves. */}
-        {mask && !mask.painting && !onPick && draft && size && view && corner && scale > 0 && !comparing && (
+        {tool?.shape && !onPick && draft && size && view && corner && scale > 0 && !comparing && (
           <div
             className="absolute"
             style={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
           >
-            <MaskFrame
-              mask={mask.mask}
+            <OtherShapes
+              shapes={tool.mask ? shapesOf([tool.mask]).toSpliced(tool.index, 1) : []}
               draft={draft}
               size={size}
               scale={scale}
-              onChange={mask.onChange}
-              onMoving={mask.onMoving}
-              onSettle={onSettle}
             />
+            {!tool.paints && (
+              <MaskFrame
+                shape={tool.shape}
+                name={tool.drawn && shapeNames(tool.drawn)[tool.index]}
+                isFurther={tool.index > 0}
+                draft={draft}
+                size={size}
+                scale={scale}
+                onChange={(shape) => tool.setShape(shape, 'shape')}
+                onMoving={tool.setMoving}
+                onSettle={onSettle}
+              />
+            )}
           </div>
         )}
-        {mask?.painting && !onPick && photo && draft && size && view && corner && scale > 0 && !comparing && (
-          <BrushLayer
-            {...mask.painting}
-            image={photo}
-            mask={mask.mask}
-            draft={draft}
-            size={size}
-            scale={scale}
-            corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
-            onCells={(cells, changed) => showCells.current?.(cells, changed)}
-            onMoving={mask.onMoving}
-          />
-        )}
+        {tool?.drawn &&
+          tool.paints &&
+          !onPick &&
+          photo &&
+          draft &&
+          size &&
+          view &&
+          corner &&
+          scale > 0 &&
+          !comparing && (
+            <BrushLayer
+              tool={tool}
+              image={photo}
+              draft={draft}
+              size={size}
+              scale={scale}
+              corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
+              onCells={(cells, changed) => showCells.current?.(cells, changed)}
+            />
+          )}
         {spots && draft && size && view && corner && scale > 0 && !comparing && (
           <SpotLayer
             tool={spots}

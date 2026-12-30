@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
-import { invertedMask, tidyMask } from '@/lib/masks'
+import { invertedMask, shapeAt, tidyMask, withShape } from '@/lib/masks'
 import { apart, colorAt, lutOf, pictureOf } from '@/test/scene'
 
 import { masks as cases, scene } from '../../../../../crates/color/mask-cases.json'
@@ -303,7 +303,7 @@ describe('a stroke while it is drawn', () => {
   ])('makes of %s what the mask will have there', (_, mask) => {
     for (const erases of [false, true]) {
       const brush = { radius: 0.05, softness: 40, erases }
-      const open = openStroke(mask, photo, brush)
+      const open = openStroke(mask, 0, photo, brush)
       for (const point of points) open.to(point)
       const drawn = cellsOfMask({ ...mask, strokes: [...(mask.strokes ?? []), { ...brush, points }] }, photo)
       const off = drawn.map((value, cell) => Math.abs(value - open.cells[cell]))
@@ -311,8 +311,29 @@ describe('a stroke while it is drawn', () => {
     }
   })
 
+  it.each([0, 1, 2, 3])('makes of shape %i of several what the mask will have there', (index) => {
+    const mask: Mask = {
+      gradient,
+      parts: [
+        { circle: { centre: [0.5, 0.3], radii: [0.3, 0.2], feather: 60 } },
+        { strokes: [stroke], subtracts: true, inverted: true },
+        // One a brush begins.
+        { subtracts: true },
+      ],
+    }
+    const brush = { radius: 0.05, softness: 40 }
+    const open = openStroke(mask, index, photo, brush)
+    for (const point of points) open.to(point)
+    const shape = shapeAt(mask, index) ?? {}
+    const strokes = [...(shape.strokes ?? []), { ...brush, points }]
+    const drawn = cellsOfMask(withShape(mask, index, { ...shape, strokes }), photo)
+    const off = drawn.map((value, cell) => Math.abs(value - open.cells[cell]))
+    expect(off.reduce((most, each) => Math.max(most, each))).toBeLessThanOrEqual(1)
+    expect(drawn).not.toEqual(cellsOfMask(mask, photo))
+  })
+
   it('changes no cells but those it tells of', () => {
-    const open = openStroke({ gradient }, photo, { radius: 0.05, softness: 40 })
+    const open = openStroke({ gradient }, 0, photo, { radius: 0.05, softness: 40 })
     for (const point of points) {
       const before = open.cells.slice()
       const { left, top, width, height } = open.to(point)
@@ -327,7 +348,7 @@ describe('a stroke while it is drawn', () => {
   it('leaves what was drawn before as it was', () => {
     const mask: Mask = { strokes: [stroke] }
     const before = cellsOfMask(mask, photo)
-    const open = openStroke(mask, photo, { radius: 0.2, softness: 0 })
+    const open = openStroke(mask, 0, photo, { radius: 0.2, softness: 0 })
     open.to([0.5, 0.4])
     expect(cellsOfMask(mask, photo)).toEqual(before)
     expect(open.cells).not.toEqual(before)

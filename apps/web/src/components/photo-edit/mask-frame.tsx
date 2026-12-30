@@ -1,7 +1,7 @@
 import { cn } from 'cn'
 import { type ComponentProps, type KeyboardEvent, type PointerEvent, useId, useRef } from 'react'
 
-import type { Mask, MaskCircle, MaskGradient } from '@/lib/api/schema.gen'
+import type { MaskCircle, MaskGradient } from '@/lib/api/schema.gen'
 import {
   type MaskMap,
   maskMap,
@@ -15,6 +15,7 @@ import {
   withEnd,
   withRadius,
 } from '@/lib/mask-shape'
+import type { MaskShape } from '@/lib/masks'
 import { cropOf, type Draft, type Size, turnedSize } from '@/lib/photo-edit'
 import { type Point, svgPoints } from '@/lib/projection'
 import { m } from '@/paraglide/messages'
@@ -33,10 +34,10 @@ export const SLOP = 6
 /** A second finger this soon after the first landed with it, in milliseconds. */
 export const TOGETHER_MS = 300
 
-/** What can be taken hold of: where it is in the frame, and what the mask becomes when it is somewhere else. */
+/** What can be taken hold of: where it is in the frame, and what the shape becomes when it is somewhere else. */
 interface Grip {
   point: Point
-  change: (place: number[]) => Mask
+  change: (place: number[]) => MaskShape
 }
 
 interface Handle extends Grip {
@@ -45,7 +46,7 @@ interface Handle extends Grip {
   text: string
   large?: boolean
   /** What an arrow key does instead of moving it, by a small or a long step one way. */
-  turn?: (degrees: number) => Mask
+  turn?: (degrees: number) => MaskShape
 }
 
 /** A line across everything through a place of a gradient, at right angles to its way in the photo. */
@@ -69,11 +70,13 @@ const outlineOf = ({ toFrame }: MaskMap, circle: MaskCircle, part: number) =>
   })
 
 /**
- * The shape of a mask over the photo, which lies in an element of the turned photo's size times `scale`. Its handles are
+ * One shape of a mask over the photo, which lies in an element of the turned photo's size times `scale`. Its handles are
  * dragged or take the arrow keys.
  */
 export function MaskFrame({
-  mask,
+  shape,
+  name,
+  isFurther,
   draft,
   size,
   scale,
@@ -81,19 +84,29 @@ export function MaskFrame({
   onMoving,
   onSettle,
 }: {
-  mask: Mask
+  shape: MaskShape
+  /** What it is called among the shapes of its mask. */
+  name: string | undefined
+  /** Whether it is not the own one of its mask, which goes with that. */
+  isFurther: boolean
   draft: Draft
   size: Size
   scale: number
-  onChange: (mask: Mask) => void
+  onChange: (shape: MaskShape) => void
   /** Whether the shape is being moved. */
   onMoving: (moving: boolean) => void
   /** Follows the last change of a drag, and every other change. */
   onSettle: () => void
 }) {
-  const drag = useRef<{ pointer: number; x: number; y: number; grip: Grip; mask: Mask; since: number; waits: boolean }>(
-    undefined,
-  )
+  const drag = useRef<{
+    pointer: number
+    x: number
+    y: number
+    grip: Grip
+    shape: MaskShape
+    since: number
+    waits: boolean
+  }>(undefined)
   useLetGo(() => {
     drag.current = undefined
   })
@@ -102,28 +115,28 @@ export function MaskFrame({
   const crop = cropOf(draft, size)
   const frame = turnedSize(size, draft.quarterTurns)
   const map = maskMap(draft, size)
-  const { gradient, circle } = mask
-  const middle = middleOf(mask)
+  const { gradient, circle } = shape
+  const middle = middleOf(shape)
   if (!middle) return null
 
   const position = ({ x, y }: Point) =>
     m.edit_crop_position({ left: Math.round((100 * x) / frame.width), top: Math.round((100 * y) / frame.height) })
   const at = (place: number[], change: Grip['change']): Grip => ({ point: map.toFrame(place), change })
   const named = (label: string, grip: Grip): Handle => ({ ...grip, label, text: position(grip.point) })
-  const whole = at(middle, (place) => movedTo(mask, place))
+  const whole = at(middle, (place) => movedTo(shape, place))
   const ends = gradient && {
-    from: at(gradient.from, (place) => withEnd(mask, 'from', place)),
-    to: at(gradient.to, (place) => withEnd(mask, 'to', place)),
+    from: at(gradient.from, (place) => withEnd(shape, 'from', place)),
+    to: at(gradient.to, (place) => withEnd(shape, 'to', place)),
   }
   const handles: Handle[] = [
     { ...named(m.edit_mask_move(), whole), large: true },
     ...(ends ? [named(m.edit_mask_from(), ends.from), named(m.edit_mask_to(), ends.to)] : []),
-    ...(circle ? circleHandles(mask, circle, map, whole.point, TURN_GAP / scale) : []),
+    ...(circle ? circleHandles(shape, circle, map, whole.point, TURN_GAP / scale) : []),
   ]
 
   /** Takes hold of the outline of a circle where the pointer is, which makes all of it larger or smaller. */
   const edgeGrip = (held: MaskCircle) => (point: Point) =>
-    at(edgeTowards(held, map.toPhoto(point)), (place) => resizedTo(mask, place))
+    at(edgeTowards(held, map.toPhoto(point)), (place) => resizedTo(shape, place))
 
   /** Follows the pointer from where it went down, wherever on the thing that was. */
   const pointer = (taken: Grip | ((point: Point) => Grip)) => ({
@@ -139,7 +152,7 @@ export function MaskFrame({
       const grip = typeof taken === 'function' ? taken(down) : taken
       const [x, y] = [grip.point.x - event.clientX / scale, grip.point.y - event.clientY / scale]
       const waits = event.pointerType === 'touch'
-      drag.current = { pointer: event.pointerId, x, y, grip, mask, since: event.timeStamp, waits }
+      drag.current = { pointer: event.pointerId, x, y, grip, shape, since: event.timeStamp, waits }
       onMoving(true)
     },
     onPointerMove: (event: PointerEvent) => {
@@ -157,7 +170,7 @@ export function MaskFrame({
     onLostPointerCapture: (event: PointerEvent) => {
       const start = drag.current
       // It was not let go but taken away, by a second finger that zooms.
-      if (start && !start.waits && event.timeStamp - start.since < TOGETHER_MS) onChange(start.mask)
+      if (start && !start.waits && event.timeStamp - start.since < TOGETHER_MS) onChange(start.shape)
       drag.current = undefined
       onMoving(false)
       onSettle()
@@ -223,44 +236,92 @@ export function MaskFrame({
           </>
         )}
       </svg>
-      {handles.map((handle) => (
-        <div
-          key={handle.label}
-          role="slider"
-          tabIndex={0}
-          aria-label={handle.label}
-          aria-roledescription={m.edit_mask_handle()}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round((100 * handle.point.x) / frame.width)}
-          aria-valuetext={handle.text}
-          onKeyDown={keys(handle)}
-          onKeyUp={() => onMoving(false)}
-          onBlur={() => onMoving(false)}
-          {...pointer(handle)}
-          className="group/handle absolute -mt-5 -ml-5 flex size-10 cursor-move touch-none items-center justify-center outline-none"
-          style={{ left: handle.point.x * scale, top: handle.point.y * scale }}
-        >
-          <span
-            className={cn(
-              'rounded-full bg-scrim-foreground shadow ring-1 ring-scrim group-focus-visible/handle:ring-3 group-focus-visible/handle:ring-ring',
-              handle.large ? 'size-4.5' : 'size-3',
-            )}
-          />
-        </div>
-      ))}
+      <div role="group" aria-label={name} className="contents">
+        {handles.map((handle) => (
+          <div
+            key={handle.label}
+            role="slider"
+            tabIndex={0}
+            aria-label={handle.label}
+            aria-roledescription={isFurther ? m.edit_shape_handle() : m.edit_mask_handle()}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round((100 * handle.point.x) / frame.width)}
+            aria-valuetext={handle.text}
+            onKeyDown={keys(handle)}
+            onKeyUp={() => onMoving(false)}
+            onBlur={() => onMoving(false)}
+            {...pointer(handle)}
+            className="group/handle absolute -mt-5 -ml-5 flex size-10 cursor-move touch-none items-center justify-center outline-none"
+            style={{ left: handle.point.x * scale, top: handle.point.y * scale }}
+          >
+            <span
+              className={cn(
+                'rounded-full bg-scrim-foreground shadow ring-1 ring-scrim group-focus-visible/handle:ring-3 group-focus-visible/handle:ring-ring',
+                handle.large ? 'size-4.5' : 'size-3',
+              )}
+            />
+          </div>
+        ))}
+      </div>
     </>
   )
 }
 
-function circleHandles(mask: Mask, circle: MaskCircle, map: MaskMap, middle: Point, gap: number): Handle[] {
+/** The outlines of the other shapes of a mask, thin and not to be taken hold of. */
+export function OtherShapes({
+  shapes,
+  draft,
+  size,
+  scale,
+}: {
+  shapes: readonly MaskShape[]
+  draft: Draft
+  size: Size
+  scale: number
+}) {
+  const clip = useId()
+  const crop = cropOf(draft, size)
+  const frame = turnedSize(size, draft.quarterTurns)
+  const map = maskMap(draft, size)
+  const reach = frame.width + frame.height
+  const lines = shapes.flatMap(({ gradient, circle }) => [
+    ...(gradient ? [gradient.from, gradient.to].map((end) => lineThrough(map, gradient, end, reach)) : []),
+    ...(circle ? [outlineOf(map, circle, 1)] : []),
+  ])
+  if (lines.length === 0) return null
+  return (
+    <svg
+      aria-hidden
+      data-slot="other-shapes"
+      className="pointer-events-none absolute top-0 left-0 size-px overflow-visible fill-none opacity-70"
+    >
+      <clipPath id={clip}>
+        <rect x={crop.left * scale} y={crop.top * scale} width={crop.width * scale} height={crop.height * scale} />
+      </clipPath>
+      <g clipPath={`url(#${clip})`}>
+        {lines.map((points, index) => {
+          const line = svgPoints(points.map(({ x, y }) => ({ x: x * scale, y: y * scale })))
+          return (
+            <g key={index}>
+              <polygon points={line} strokeWidth={2} className="stroke-scrim" />
+              <polygon points={line} strokeWidth={1} className="stroke-scrim-foreground" />
+            </g>
+          )
+        })}
+      </g>
+    </svg>
+  )
+}
+
+function circleHandles(shape: MaskShape, circle: MaskCircle, map: MaskMap, middle: Point, gap: number): Handle[] {
   const [wide, high] = circle.radii
   const percent = (radius: number) => m.edit_percent({ percent: Math.round(200 * radius) })
   const side = (axis: 0 | 1, way: -1 | 1): Handle => ({
     label: axis === 0 ? (way < 0 ? m.edit_mask_left() : m.edit_mask_right()) : m.edit_mask_bottom(),
     text: percent(axis === 0 ? wide : high),
     point: map.toFrame(axis === 0 ? onCircle(circle, way, 0) : onCircle(circle, 0, way)),
-    change: (place) => withRadius(mask, axis, place),
+    change: (place) => withRadius(shape, axis, place),
   })
   const top = map.toFrame(onCircle(circle, 0, -1))
   const length = Math.hypot(top.x - middle.x, top.y - middle.y)
@@ -273,8 +334,8 @@ function circleHandles(mask: Mask, circle: MaskCircle, map: MaskMap, middle: Poi
       label: m.edit_mask_turn(),
       text: m.edit_mask_degrees({ degrees: circle.angle ?? 0 }),
       point: { x: middle.x + (top.x - middle.x) * further, y: middle.y + (top.y - middle.y) * further },
-      change: (place) => turnedTo(mask, place),
-      turn: (degrees) => turnedBy(mask, degrees),
+      change: (place) => turnedTo(shape, place),
+      turn: (degrees) => turnedBy(shape, degrees),
     },
   ]
 }

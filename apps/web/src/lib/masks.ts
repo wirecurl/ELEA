@@ -121,8 +121,35 @@ export const invertedMask = (mask: Mask): Mask => ({
 /** The own shapes of masks and those of their parts. */
 export const shapesOf = (masks: readonly Mask[]): MaskShape[] => masks.flatMap((mask) => [mask, ...(mask.parts ?? [])])
 
-/** Whether a mask is more than strokes of a brush. */
-export const hasShape = ({ gradient, circle }: Mask): boolean => Boolean(gradient ?? circle)
+/** One shape of a mask: its own is the first, those of its parts follow. */
+export const shapeAt = (mask: Mask, index: number): MaskPart | undefined => shapesOf([mask])[index]
+
+/** The mask with another shape in the place of one it has, or after its last. */
+export function withShape(mask: Mask, index: number, { subtracts, ...shape }: MaskPart): Mask {
+  if (index > 0) return { ...mask, parts: (mask.parts ?? []).toSpliced(index - 1, 1, { subtracts, ...shape }) }
+  const { gradient, circle, strokes, inverted } = shape
+  return { ...mask, gradient, circle, strokes, inverted }
+}
+
+/** What a further shape does to those before it. */
+export const JOININGS = ['add', 'subtract', 'within'] as const
+export type Joining = (typeof JOININGS)[number]
+
+/** Leaving only what lies within a shape is the same as taking away all around it. */
+export const joiningOf = ({ subtracts, inverted }: MaskPart): Joining =>
+  !subtracts ? 'add' : inverted ? 'within' : 'subtract'
+
+export const joinedAs = (shape: MaskPart, joining: Joining): MaskPart => ({
+  ...shape,
+  subtracts: joining !== 'add',
+  inverted: joining === 'within',
+})
+
+/** Whether what a shape stands for is all around it. */
+export const isAround = (shape: MaskPart): boolean => joiningOf(shape) === 'add' && (shape.inverted ?? false)
+
+/** Whether a shape is more than strokes of a brush. */
+export const hasShape = ({ gradient, circle }: MaskShape): boolean => Boolean(gradient ?? circle)
 
 /** Those of `masks` that change something. */
 export const activeMasks = (masks: readonly Mask[] = []): Mask[] =>

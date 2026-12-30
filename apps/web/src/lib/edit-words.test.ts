@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import type { EditHistoryEntry, EditStyle, Mask, PhotoEdit } from '@/lib/api/schema.gen'
+import type { EditHistoryEntry, EditStyle, Mask, MaskPart, PhotoEdit } from '@/lib/api/schema.gen'
 import { overwriteGetLocale } from '@/paraglide/runtime'
 
 import { resultOf, withOwnChange } from './edit-style'
@@ -164,6 +164,17 @@ describe('what an edit changed', () => {
     expect(words(masked(line, round), masked(line, strong))).toBe('Circle 1: Exposure +1, Circle 1: Clarity -20')
     expect(words(masked(strong), masked({ ...strong, adjustments: { exposure: 1 } }))).toBe('Circle 1: Clarity 0')
     expect(words(masked(line), masked({ ...line, inverted: true }))).toBe('Gradient 1 changed')
+    const { circle } = round
+    const joined = (...parts: MaskPart[]) => masked({ ...line, parts })
+    expect(words(masked(line), joined({ circle }))).toBe('Gradient 1: Circle added')
+    expect(words(masked(line), joined({ circle, subtracts: true }))).toBe('Gradient 1: Circle subtracted')
+    const within = { circle, subtracts: true, inverted: true }
+    expect(words(joined({ circle }), joined({ circle }, within))).toBe('Gradient 1: only within (Circle)')
+    expect(words(joined({ circle }, within, { circle }), joined({ circle }, { circle }))).toBe(
+      'Gradient 1: Circle removed',
+    )
+    expect(words(joined({ circle }, within), joined({ circle }))).toBe('Gradient 1: Circle removed')
+    expect(words(joined({ circle }), joined({ circle, subtracts: true }))).toBe('Gradient 1 changed')
     // Going back to the photo as it was is said as such.
     expect(words(masked(line), UNEDITED)).toBe('Reset')
     overwriteGetLocale(() => 'de')

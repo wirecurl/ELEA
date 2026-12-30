@@ -1,6 +1,6 @@
-import type { Mask, MaskCircle } from '@/lib/api/schema.gen'
+import type { MaskCircle } from '@/lib/api/schema.gen'
 
-import { CIRCLE_RADII, MIN_GRADIENT, REACH } from './masks'
+import { CIRCLE_RADII, type MaskShape, MIN_GRADIENT, REACH } from './masks'
 import { cropOf, type Draft, lyingOf, type Size, wayBackOf } from './photo-edit'
 import { enlargement, type Point, pointOf } from './projection'
 
@@ -38,8 +38,8 @@ const NEW_GRADIENT = [0.15, 0.6]
 const NEW_CIRCLE = 0.25
 const NEW_FEATHER = 50
 
-/** A mask that changes nothing yet, in the middle of what the user sees. */
-export function newMask(kind: 'gradient' | 'circle', draft: Draft, size: Size): Mask {
+/** A shape in the middle of what the user sees. */
+export function newShape(kind: 'gradient' | 'circle', draft: Draft, size: Size): MaskShape {
   const { left, top, width, height } = cropOf(draft, size)
   const { toPhoto, scaleAt } = maskMap(draft, size)
   const middle = { x: left + width / 2, y: top + height / 2 }
@@ -51,33 +51,33 @@ export function newMask(kind: 'gradient' | 'circle', draft: Draft, size: Size): 
   return { circle: { centre: toPhoto(middle), radii: [radius, radius], feather: NEW_FEATHER } }
 }
 
-/** The middle of the shape of a mask. */
-export function middleOf({ gradient, circle }: Mask): number[] | undefined {
+/** The middle of a shape. */
+export function middleOf({ gradient, circle }: MaskShape): number[] | undefined {
   if (gradient) return gradient.from.map((value, axis) => (value + gradient.to[axis]) / 2)
   return circle?.centre
 }
 
-/** The mask with the middle of its shape somewhere else, as far as all of it may lie there. */
-export function movedTo(mask: Mask, place: readonly number[]): Mask {
-  const { gradient, circle } = mask
-  if (circle) return { ...mask, circle: { ...circle, centre: place.map(within) } }
-  const middle = middleOf(mask)
-  if (!gradient || !middle) return mask
+/** The shape with its middle somewhere else, as far as all of it may lie there. */
+export function movedTo<Shape extends MaskShape>(shape: Shape, place: readonly number[]): Shape {
+  const { gradient, circle } = shape
+  if (circle) return { ...shape, circle: { ...circle, centre: place.map(within) } }
+  const middle = middleOf(shape)
+  if (!gradient || !middle) return shape
   const ends = [gradient.from, gradient.to]
   const way = place.map((value, axis) => {
     const places = ends.map((end) => end[axis])
     return limited(value - middle[axis], -REACH - Math.min(...places), REACH - Math.max(...places))
   })
   const [from, to] = ends.map((end) => end.map((value, axis) => value + way[axis]))
-  return { ...mask, gradient: { from, to } }
+  return { ...shape, gradient: { from, to } }
 }
 
-/** The mask with one end of its gradient somewhere else, but never on the other one. */
-export function withEnd(mask: Mask, end: 'from' | 'to', place: readonly number[]): Mask {
-  if (!mask.gradient) return mask
-  const gradient = { ...mask.gradient, [end]: place.map(within) }
+/** The shape with one end of its gradient somewhere else, but never on the other one. */
+export function withEnd<Shape extends MaskShape>(shape: Shape, end: 'from' | 'to', place: readonly number[]): Shape {
+  if (!shape.gradient) return shape
+  const gradient = { ...shape.gradient, [end]: place.map(within) }
   const [[x, y], [toX, toY]] = [gradient.from, gradient.to]
-  return Math.hypot(toX - x, toY - y) < MIN_GRADIENT ? mask : { ...mask, gradient }
+  return Math.hypot(toX - x, toY - y) < MIN_GRADIENT ? shape : { ...shape, gradient }
 }
 
 const radians = ({ angle = 0 }: MaskCircle) => (angle * Math.PI) / 180
@@ -106,39 +106,39 @@ export function edgeTowards(circle: MaskCircle, place: readonly number[]): numbe
 
 const radius = (value: number) => limited(value, ...CIRCLE_RADII)
 
-/** The mask with the edge of its circle at a place, on the side of its width (0) or its height (1). */
-export function withRadius(mask: Mask, axis: 0 | 1, place: readonly number[]): Mask {
-  const { circle } = mask
-  if (!circle) return mask
-  return { ...mask, circle: { ...circle, radii: circle.radii.with(axis, radius(Math.abs(own(circle, place)[axis]))) } }
+/** The shape with the edge of its circle at a place, on the side of its width (0) or its height (1). */
+export function withRadius<Shape extends MaskShape>(shape: Shape, axis: 0 | 1, place: readonly number[]): Shape {
+  const { circle } = shape
+  if (!circle) return shape
+  return { ...shape, circle: { ...circle, radii: circle.radii.with(axis, radius(Math.abs(own(circle, place)[axis]))) } }
 }
 
-/** The mask with its circle as much larger as brings its edge to a place, in the same shape. */
-export function resizedTo(mask: Mask, place: readonly number[]): Mask {
-  const { circle } = mask
-  if (!circle) return mask
+/** The shape with its circle as much larger as brings its edge to a place, in the same shape. */
+export function resizedTo<Shape extends MaskShape>(shape: Shape, place: readonly number[]): Shape {
+  const { circle } = shape
+  if (!circle) return shape
   const [along, beside] = own(circle, place)
   const [least, most] = [Math.min(...circle.radii), Math.max(...circle.radii)]
   const wanted = Math.hypot(along / circle.radii[0], beside / circle.radii[1])
   const factor = limited(wanted, CIRCLE_RADII[0] / least, CIRCLE_RADII[1] / most)
-  return { ...mask, circle: { ...circle, radii: circle.radii.map((value) => radius(value * factor)) } }
+  return { ...shape, circle: { ...circle, radii: circle.radii.map((value) => radius(value * factor)) } }
 }
 
 const HALF_TURN = 180
 
-export function turnedBy(mask: Mask, degrees: number): Mask {
-  const { circle } = mask
-  if (!circle) return mask
+export function turnedBy<Shape extends MaskShape>(shape: Shape, degrees: number): Shape {
+  const { circle } = shape
+  if (!circle) return shape
   const angle = (circle.angle ?? 0) + degrees
   // Within half a turn either way.
   const whole = angle - 2 * HALF_TURN * Math.round(angle / (2 * HALF_TURN))
-  return { ...mask, circle: { ...circle, angle: Math.round(whole * 10) / 10 } }
+  return { ...shape, circle: { ...circle, angle: Math.round(whole * 10) / 10 } }
 }
 
-/** The mask with the top of its circle towards a place. */
-export function turnedTo(mask: Mask, place: readonly number[]): Mask {
-  const { circle } = mask
-  if (!circle) return mask
+/** The shape with the top of its circle towards a place. */
+export function turnedTo<Shape extends MaskShape>(shape: Shape, place: readonly number[]): Shape {
+  const { circle } = shape
+  if (!circle) return shape
   const [along, beside] = own(circle, place)
-  return turnedBy(mask, (Math.atan2(along, -beside) / Math.PI) * HALF_TURN)
+  return turnedBy(shape, (Math.atan2(along, -beside) / Math.PI) * HALF_TURN)
 }

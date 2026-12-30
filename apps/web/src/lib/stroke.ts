@@ -1,5 +1,5 @@
-import type { BrushStroke, Mask } from './api/schema.gen'
-import { BRUSH_RADII, MAX_POINTS, MAX_STROKES, shapesOf } from './masks'
+import type { BrushStroke, Mask, MaskPart } from './api/schema.gen'
+import { BRUSH_RADII, isAround, MAX_POINTS, MAX_STROKES, type MaskShape, shapesOf } from './masks'
 
 /*
  * Strokes of a brush as they are drawn: how large the brush is on the screen, and the few points of what a pointer did
@@ -26,12 +26,12 @@ const radiusOf = ({ size }: Brush) => RADII[0] * (RADII[1] / RADII[0]) ** (size 
 export const radiusOn = (brush: Brush, long: number): number =>
   Math.min(Math.max(radiusOf(brush) / long, BRUSH_RADII[0]), BRUSH_RADII[1])
 
-/** Whether a stroke takes from the shape of a mask: an inverted one grows where it shows by what is taken from that. */
-export const erasesShape = (brush: Brush, { inverted = false }: Mask): boolean => brush.erases !== inverted
+/** Whether a stroke takes from a shape: an inverted one grows where it shows by what is taken from it. */
+export const erasesShape = (brush: Brush, shape: MaskPart): boolean => brush.erases !== isAround(shape)
 
-/** Whether a mask takes another stroke, and how many points that may have. */
-export function roomIn(masks: readonly Mask[], mask: Mask | undefined): number {
-  if ((mask?.strokes?.length ?? 0) >= MAX_STROKES) return 0
+/** Whether a shape of one of `masks` takes another stroke, and how many points that may have. */
+export function roomIn(masks: readonly Mask[], shape: MaskShape | undefined): number {
+  if ((shape?.strokes?.length ?? 0) >= MAX_STROKES) return 0
   const points = shapesOf(masks)
     .flatMap(({ strokes = [] }) => strokes)
     .reduce((sum, stroke) => sum + stroke.points.length, 0)

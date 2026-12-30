@@ -2,7 +2,21 @@ import { describe, expect, it } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
 
-import { activeMasks, areMasks, MAX_MASKS, MAX_PARTS, sameMasks, tidyMask, withMask } from './masks'
+import {
+  activeMasks,
+  areMasks,
+  isAround,
+  joinedAs,
+  JOININGS,
+  joiningOf,
+  MAX_MASKS,
+  MAX_PARTS,
+  sameMasks,
+  shapeAt,
+  tidyMask,
+  withMask,
+  withShape,
+} from './masks'
 
 const circle = { centre: [0.5, 0.3], radii: [0.2, 0.1], feather: 50 }
 const gradient = { from: [0, 0], to: [0, 0.5] }
@@ -64,6 +78,39 @@ describe('a mask', () => {
       clarity: 10,
       vignette: { amount: 5 },
     })
+  })
+})
+
+describe('the shapes of a mask', () => {
+  const part = { circle, subtracts: true }
+  const mask: Mask = { gradient, inverted: true, parts: [part], adjustments: { exposure: 1 } }
+
+  it('are its own and then its parts', () => {
+    expect(shapeAt(mask, 0)).toMatchObject({ gradient, inverted: true })
+    expect(shapeAt(mask, 1)).toBe(part)
+    expect(shapeAt(mask, 2)).toBeUndefined()
+  })
+
+  it('take the place of another or follow the last, and leave the rest', () => {
+    const strokes = [stroke]
+    expect(tidyMask(withShape(mask, 0, { strokes }))).toEqual({
+      ...mask,
+      gradient: undefined,
+      inverted: undefined,
+      strokes,
+    })
+    expect(tidyMask(withShape(mask, 1, { strokes }))).toEqual({ ...mask, parts: [{ strokes }] })
+    expect(tidyMask(withShape(mask, 2, { strokes }))).toEqual({ ...mask, parts: [part, { strokes }] })
+    expect(tidyMask(withShape({ gradient }, 1, part))).toEqual({ gradient, parts: [part] })
+  })
+
+  it('do one of three things to those before them', () => {
+    for (const joining of JOININGS) {
+      expect(joiningOf(joinedAs({ circle, inverted: true }, joining))).toBe(joining)
+      expect(isAround(joinedAs({ circle, inverted: true }, joining))).toBe(false)
+    }
+    expect(joiningOf({ circle, inverted: true })).toBe('add')
+    expect(isAround({ circle, inverted: true })).toBe(true)
   })
 })
 

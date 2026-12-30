@@ -5,14 +5,17 @@ import { NEW_TOLERANCE } from '@/lib/color/pick'
 import { m } from '@/paraglide/messages'
 
 import { AmountSlider } from './amount-slider'
+import { RangeSide } from './range-side'
 
 /** The colour a mask is left in, and how different others may be. */
 export function TintControls({
   range,
+  canInvert,
   onChange,
   onSettle,
 }: {
   range: TintRange
+  canInvert: boolean
   onChange: (range: TintRange | undefined) => void
   onSettle: () => void
 }) {
@@ -36,6 +39,18 @@ export function TintControls({
           {m.edit_mask_tint_remove()}
         </Button>
       </div>
+      {canInvert && (
+        <RangeSide
+          label={m.edit_mask_tint_side()}
+          only={m.edit_mask_tint_only()}
+          but={m.edit_mask_tint_but()}
+          inverted={range.inverted}
+          onChange={(inverted) => {
+            onChange({ ...range, inverted })
+            onSettle()
+          }}
+        />
+      )}
       <AmountSlider
         label={m.edit_mask_tolerance()}
         value={range.tolerance}

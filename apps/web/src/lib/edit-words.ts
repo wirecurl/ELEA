@@ -1,4 +1,4 @@
-import type { Adjustments, EditHistoryEntry, EditStyle, PhotoEdit } from '@/lib/api/schema.gen'
+import type { Adjustments, EditHistoryEntry, EditStyle, Mask, PhotoEdit } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
@@ -21,8 +21,8 @@ import {
   UNEDITED,
 } from './photo-edit'
 import { formatDateTime } from './format'
-import { maskName } from './mask-names'
-import { MASK_AMOUNTS, sameMasks } from './masks'
+import { kindOf, MASK_NAMES, maskName } from './mask-names'
+import { type Joining, joiningOf, MASK_AMOUNTS, sameMasks } from './masks'
 import { NO_SPOTS, sameSpots } from './retouch/spots'
 import { styleName } from './presets'
 import { AMOUNT_NAMES } from './setting-names'
@@ -161,11 +161,33 @@ function maskWords(before: PhotoEdit, after: PhotoEdit): string[] {
     const changed = MASK_AMOUNTS.filter(
       (amount) => (mask.adjustments?.[amount] ?? 0) !== (was.adjustments?.[amount] ?? 0),
     )
-    if (changed.length === 0) return [m.history_mask_changed({ name })]
+    if (changed.length === 0) return shapeWords(was, mask, name)
     return changed.map((amount) =>
       m.history_mask_amount({ name, amount: AMOUNT_NAMES[amount](), value: signed(mask.adjustments?.[amount] ?? 0) }),
     )
   })
+}
+
+const JOINED: Record<Joining, (words: { name: string; shape: string }) => string> = {
+  add: m.history_shape_added,
+  subtract: m.history_shape_subtracted,
+  within: m.history_shape_within,
+}
+
+/** What changed about a mask that changes light and colour as before. */
+function shapeWords(before: Mask, after: Mask, name: string): string[] {
+  const [old, next] = [before.parts ?? [], after.parts ?? []]
+  if (next.length > old.length) {
+    return next.slice(old.length).map((shape) => JOINED[joiningOf(shape)]({ name, shape: MASK_NAMES[kindOf(shape)]() }))
+  }
+  if (next.length < old.length) {
+    const first = next.findIndex((shape, index) => !sameMasks([{ parts: [shape] }], [{ parts: [old[index]] }]))
+    const from = first < 0 ? next.length : first
+    return old
+      .slice(from, from + old.length - next.length)
+      .map((shape) => m.history_shape_removed({ name, shape: MASK_NAMES[kindOf(shape)]() }))
+  }
+  return [m.history_mask_changed({ name })]
 }
 
 /** What changed about the spots of a photo. */

@@ -890,11 +890,16 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
   photo in red, which also shows while the shape or what narrows it changes and goes as soon as a slider changes
   light or colour, as nobody could judge that under it.
+- **Further shapes in the web app** come from the same plus: first whether they add, take away or leave the mask only
+  within them, then their kind. The list shows the shapes of the chosen mask once it has several. The photo has handles
+  only for the chosen one and thin outlines of the others. Delete removes the chosen shape, and with the first one the
+  whole mask, as the others are only something in relation to it.
 - **The brush** in the web app begins a mask with its first stroke, or paints and erases on a gradient or circle. It has
   a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
   and shown in red; light and colour follow when it ends. It keeps no more points than tell where it went, to 3 % of its
   radius, and is dropped when it was only the first of two fingers. Undo takes it back. In every app painting adds to
-  what shows and erasing takes from it, also where the mask is inverted.
+  what shows and erasing takes from it, also where a shape is inverted. On a shape that takes away, or that the mask is
+  only within, painting adds to that shape.
 - **While a slider moves** the web app draws masks with tables of 17 steps a side, else of 33, and works out only what
   changed: the area of a mask that moves, the table of one whose slider does. Without WebGL the processor draws the
   same, smaller.

@@ -7,7 +7,7 @@ import {
   maskMap,
   middleOf,
   movedTo,
-  newMask,
+  newShape,
   onCircle,
   resizedTo,
   turnedBy,
@@ -61,7 +61,7 @@ describe('a mask over the photo', () => {
 describe('a new mask', () => {
   it('is in the middle of what the crop leaves', () => {
     const draft = start({ crop: { left: 0.5, top: 0, width: 0.5, height: 0.5 } })
-    const [line, round] = [newMask('gradient', draft, SIZE), newMask('circle', draft, SIZE)]
+    const [line, round] = [newShape('gradient', draft, SIZE), newShape('circle', draft, SIZE)]
     expectNear(line.gradient?.from, [0.75, 0.05625])
     expectNear(line.gradient?.to, [0.75, 0.225])
     expectNear(round.circle?.centre, [0.75, 0.1875])
@@ -71,7 +71,7 @@ describe('a new mask', () => {
   })
 
   it('runs downwards as the photo is seen', () => {
-    const { gradient: made } = newMask('gradient', turn(start(), 1), SIZE)
+    const { gradient: made } = newShape('gradient', turn(start(), 1), SIZE)
     if (!made) throw new Error('no gradient')
     // Down in a photo turned to the right is to the right in its file.
     expect(made.to[0]).toBeGreaterThan(made.from[0])

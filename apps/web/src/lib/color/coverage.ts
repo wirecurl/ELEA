@@ -1,5 +1,5 @@
-import type { BrushStroke, Mask, MaskCircle, MaskGradient } from '@/lib/api/schema.gen'
-import type { MaskShape } from '@/lib/masks'
+import type { BrushStroke, Mask, MaskCircle, MaskGradient, MaskPart } from '@/lib/api/schema.gen'
+import { type MaskShape, shapeAt } from '@/lib/masks'
 import type { Rect } from '@/lib/photo-edit'
 
 import { MASK_SIDE } from './brightness'
@@ -118,7 +118,7 @@ function gridOf(photo: Cells): Grid {
   return { width, height, across: photo.width / long / width, down: photo.height / long / height }
 }
 
-/** A stroke of the own shape of a mask while it is drawn, over what that has there already. */
+/** A stroke of one shape of a mask while it is drawn, over what that has there already. */
 export interface OpenStroke {
   /** Those of the mask with the stroke as it is so far. */
   cells: Uint8Array<ArrayBuffer>
@@ -126,10 +126,14 @@ export interface OpenStroke {
   to: (point: number[]) => Rect
 }
 
-export function openStroke(mask: Mask, photo: Cells, brush: Omit<BrushStroke, 'points'>): OpenStroke {
-  const before = partsOf(mask, photo)
+/** `index` is that of the shape among those of the mask. */
+export function openStroke(mask: Mask, index: number, photo: Cells, brush: Omit<BrushStroke, 'points'>): OpenStroke {
+  const shape: MaskPart = shapeAt(mask, index) ?? {}
+  const before = partsOf(shape, photo)
   const cells = cellsOfMask(mask, photo)
-  const further = furtherOf(mask, photo)
+  const under = index > 0 ? cellsOfMask({ ...mask, parts: mask.parts?.slice(0, index - 1) }, photo) : undefined
+  const over = furtherOf({ parts: mask.parts?.slice(index) }, photo)
+  const drawn = { cells: new Uint8Array(before.length), subtracts: shape.subtracts ?? false }
   const { width, height, across, down } = gridOf(photo)
   const { radius, softness, erases = false } = brush
   const covers = faded(softness, radius)
@@ -153,8 +157,9 @@ export function openStroke(mask: Mask, photo: Cells, brush: Omit<BrushStroke, 'p
           const off = offStretch(stretch, 0, (column + 0.5) * across, (row + 0.5) * down)
           if (off >= nearest[cell] || off >= radius * radius) continue
           nearest[cell] = off
-          const own = Math.floor(cellOf(laid(before[cell], covers(Math.sqrt(off) / radius), erases), mask))
-          cells[cell] = further.reduce((all, part) => joined(all, part, cell), own)
+          drawn.cells[cell] = cellOf(laid(before[cell], covers(Math.sqrt(off) / radius), erases), shape)
+          const joinedSoFar = under ? joined(under[cell], drawn, cell) : drawn.cells[cell]
+          cells[cell] = over.reduce((all, part) => joined(all, part, cell), joinedSoFar)
         }
       }
       return { left, top, width: right - left, height: bottom - top }

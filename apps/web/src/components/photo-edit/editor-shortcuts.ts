@@ -34,7 +34,7 @@ export const editorShortcuts = (): ShortcutSection => ({
     { keys: [EDITOR_KEYS.white], label: m.edit_white_pick() },
     { keys: [ASSET_KEYS.copyColour], label: m.action_colour_copy() },
     { keys: [ASSET_KEYS.pasteColour], label: m.action_colour_paste() },
-    { keys: [EDITOR_KEYS.removeMask], label: m.edit_mask_delete() },
+    { keys: [EDITOR_KEYS.removeMask], label: m.shortcuts_mask_delete() },
     { keys: [EDITOR_KEYS.removeSpot], label: m.edit_spot_delete() },
     { keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], label: m.shortcuts_spot_source() },
     { keys: [EDITOR_KEYS.brush], label: m.edit_brush() },
