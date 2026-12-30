@@ -17,7 +17,7 @@ use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 use crate::draw;
 use crate::history::{Stage, Words, words_of};
 use crate::looks::Ground;
-use crate::masks::MaskMap;
+use crate::masks::{Joining, MaskMap, ShapePlace, begun_at, joined_as, shape_at, with_further, with_shape};
 use crate::raster::{Image, SizeMismatch};
 use crate::settings::is_same;
 
@@ -45,8 +45,10 @@ enum Subject {
 /// What of a mask changes while a slider or its shape is dragged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaskHold {
-    Shape,
-    Feather,
+    /// The shape at that place among those of the mask.
+    Shape(usize),
+    /// How softly the circle of that one ends.
+    Feather(usize),
     Brightness,
     Tolerance,
     Amount(Setting),
@@ -576,13 +578,54 @@ impl Editor {
         }
     }
 
-    /// Adds a stroke to the mask at `index`, or as a new mask where there is none yet; whether it fits.
-    pub fn add_stroke(&mut self, index: usize, stroke: BrushStroke) -> bool {
+    /// Adds a shape, given as a mask of its own, to those of a mask; its place among them, or `None` when it has no room.
+    pub fn add_shape(&mut self, index: usize, alone: Mask, joining: Joining) -> Option<usize> {
         let mut masks = self.masks().to_vec();
-        match masks.get_mut(index) {
-            Some(mask) => mask.strokes.push(stroke),
-            None => masks.push(Mask { strokes: vec![stroke], ..Mask::default() }),
+        let mask = masks.get_mut(index)?;
+        *mask = with_further(std::mem::take(mask), alone, joining);
+        let last = mask.parts.len();
+        self.change_masks(masks, None).then_some(last)
+    }
+
+    /// Changes one shape of a mask, given to `change` as a mask of its own; else as [`Self::change_mask`].
+    pub fn change_shape(&mut self, place: ShapePlace, hold: Option<MaskHold>, change: impl FnOnce(Mask) -> Mask) {
+        let ShapePlace { mask, shape } = place;
+        if let Some(alone) = self.masks().get(mask).and_then(|mask| shape_at(mask, shape)) {
+            self.change_mask(mask, hold, |mask| with_shape(mask, shape, change(alone)));
         }
+    }
+
+    /// Has a further shape of a mask do something else to those before it.
+    pub fn join_shape(&mut self, place: ShapePlace, joining: Joining) {
+        self.change_mask(place.mask, None, |mut mask| {
+            if let Some(part) = place.shape.checked_sub(1).and_then(|index| mask.parts.get_mut(index)) {
+                *part = joined_as(std::mem::take(part), joining);
+            }
+            mask
+        });
+    }
+
+    /// Takes a further shape from a mask; with the first one all of the mask goes, as the others only change that.
+    pub fn remove_shape(&mut self, ShapePlace { mask, shape }: ShapePlace) {
+        let Some(index) = shape.checked_sub(1) else { return self.remove_mask(mask) };
+        self.change_mask(mask, None, |mut mask| {
+            if index < mask.parts.len() {
+                mask.parts.remove(index);
+            }
+            mask
+        });
+    }
+
+    /// Adds a stroke to a shape, or begins with it the mask after the last one or the next shape of a mask, which that
+    /// joins as said; whether it fits.
+    pub fn add_stroke(&mut self, place: ShapePlace, joining: Joining, stroke: BrushStroke) -> bool {
+        let Some(begun) = begun_at(self.masks(), place, joining) else { return false };
+        let Some(mut alone) = shape_at(&begun, place.shape) else { return false };
+        alone.strokes.push(stroke);
+        let mut masks = self.masks().to_vec();
+        masks.truncate(place.mask);
+        masks.push(with_shape(begun, place.shape, alone));
+        masks.extend(self.masks().iter().skip(place.mask + 1).cloned());
         self.change_masks(masks, None)
     }
 
@@ -813,7 +856,7 @@ mod tests {
     use super::*;
     use crate::history::Phrase;
     use crate::masks::{
-        MaskKind, MaskName, mask_amount, middle_of, moved_to, new_circle, new_gradient, with_mask_amount,
+        MaskKind, MaskName, joining_of, mask_amount, middle_of, moved_to, new_circle, new_gradient, with_mask_amount,
     };
     use crate::settings::tests::{dust, settings};
 
@@ -1272,8 +1315,8 @@ mod tests {
         for by in [0.5, 1.0, 2.0] {
             editor.change_mask(0, Some(MaskHold::Amount(Setting::Exposure)), |mask| exposed(mask, by));
         }
-        editor.change_mask(0, Some(MaskHold::Shape), |mask| moved_to(mask, [0.2, 0.2]));
-        editor.change_mask(0, Some(MaskHold::Shape), |mask| moved_to(mask, [0.3, 0.2]));
+        editor.change_mask(0, Some(MaskHold::Shape(0)), |mask| moved_to(mask, [0.2, 0.2]));
+        editor.change_mask(0, Some(MaskHold::Shape(0)), |mask| moved_to(mask, [0.3, 0.2]));
         editor.settle();
         editor.change_mask(0, None, |mask| Mask { inverted: true, ..mask });
         editor.change_mask(0, None, |mask| mask);
@@ -1302,17 +1345,65 @@ mod tests {
     fn a_stroke_is_a_step_and_the_first_one_begins_a_mask() {
         let (mut editor, circle) = masked();
         let stroke = |x: f64| BrushStroke { radius: 0.05, softness: 20.0, erases: false, points: vec![[x, 0.3]] };
-        assert!(editor.add_stroke(0, stroke(0.1)) && editor.add_stroke(0, stroke(0.2)));
-        assert!(editor.add_stroke(1, stroke(0.3)));
+        assert!(
+            editor.add_stroke(own(0), Joining::Add, stroke(0.1))
+                && editor.add_stroke(own(0), Joining::Add, stroke(0.2))
+        );
+        assert!(editor.add_stroke(own(1), Joining::Add, stroke(0.3)));
         let strokes = |editor: &Editor| editor.masks().iter().map(|mask| mask.strokes.len()).collect::<Vec<_>>();
         assert_eq!((strokes(&editor), editor.masks()[0].circle), (vec![2, 1], circle.circle));
         editor.undo();
         editor.undo();
         assert_eq!(strokes(&editor), [1]);
-        assert!(!editor.add_stroke(0, BrushStroke { points: vec![], ..stroke(0.1) }));
+        assert!(!editor.add_stroke(own(0), Joining::Add, BrushStroke { points: vec![], ..stroke(0.1) }));
         assert_eq!(strokes(&editor), [1]);
         editor.turn(1);
         assert_eq!(editor.mask_map().to_frame([0.0, 0.0]), [3000.0, 0.0]);
+    }
+
+    fn own(mask: usize) -> ShapePlace {
+        ShapePlace { mask, shape: 0 }
+    }
+
+    #[test]
+    fn a_mask_gets_shapes_that_are_changed_and_taken_away_alone() {
+        let (mut editor, circle) = masked();
+        let at = |shape| ShapePlace { mask: 0, shape };
+        let line = new_gradient(&PhotoEdit::none(), SIZE);
+        assert_eq!(editor.add_shape(0, line.clone(), Joining::Subtract), Some(1));
+        assert_eq!(editor.add_shape(3, line.clone(), Joining::Add), None);
+        let dab = |x: f64| BrushStroke { radius: 0.05, softness: 20.0, erases: false, points: vec![[x, 0.3]] };
+        assert!(!editor.add_stroke(at(3), Joining::Add, dab(0.1)), "there is none before it");
+        assert!(
+            editor.add_stroke(at(2), Joining::Within, dab(0.1)) && editor.add_stroke(at(2), Joining::Add, dab(0.2))
+        );
+        let parts = |editor: &Editor| editor.masks()[0].parts.clone();
+        assert_eq!(parts(&editor).iter().map(joining_of).collect::<Vec<_>>(), [Joining::Subtract, Joining::Within]);
+        assert_eq!((parts(&editor)[1].strokes.len(), editor.masks()[0].strokes.len()), (2, 0));
+
+        let before = editor.steps.len();
+        for x in [0.1, 0.2, 0.3] {
+            editor.change_shape(at(1), Some(MaskHold::Shape(1)), |shape| moved_to(shape, [x, 0.5]));
+        }
+        editor.change_shape(at(0), Some(MaskHold::Shape(0)), |shape| moved_to(shape, [0.4, 0.4]));
+        editor.change_shape(at(7), None, |shape| moved_to(shape, [0.9, 0.9]));
+        assert_eq!(editor.steps.len(), before + 2, "one for each shape that moved");
+        assert_eq!(middle_of(&editor.masks()[0]), Some([0.4, 0.4]));
+        let moved = parts(&editor)[0].gradient.expect("a gradient");
+        assert!((f64::midpoint(moved.from[0], moved.to[0]) - 0.3).abs() < 1e-9 && parts(&editor)[0].subtracts);
+
+        editor.join_shape(at(1), Joining::Within);
+        editor.join_shape(at(0), Joining::Within);
+        assert_eq!(joining_of(&parts(&editor)[0]), Joining::Within);
+        assert!(!editor.masks()[0].inverted, "nothing is before the first");
+        editor.change_shape(at(1), None, |shape| Mask { inverted: !shape.inverted, ..shape });
+        assert_eq!(joining_of(&parts(&editor)[0]), Joining::Subtract);
+
+        editor.remove_shape(at(1));
+        assert_eq!(parts(&editor).iter().map(joining_of).collect::<Vec<_>>(), [Joining::Within]);
+        editor.remove_shape(at(5));
+        editor.remove_shape(at(0));
+        assert!(editor.masks().is_empty() && circle.parts.is_empty());
     }
 
     #[test]

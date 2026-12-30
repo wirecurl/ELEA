@@ -2,10 +2,13 @@
 
 use std::sync::Arc;
 
-use elea_library::masks::{self, GradientEnd, MaskGrip, MaskKind, MaskMap, MaskName, Radius};
+use elea_library::masks::{
+    self, Full, GradientEnd, Joining, MaskGrip, MaskKind, MaskMap, MaskName, Radius, ShapePlace,
+};
 use elea_library::stroke::{Brush, room_in};
 use elea_library::{
-    BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, Mask, MaskHold, NEW_TOLERANCE, Setting, TintRange,
+    BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold,
+    NEW_TOLERANCE, Setting, TintRange,
 };
 
 use crate::{Darkroom, Development, Editor, at, empty_image, ffi, of_index, picked, place};
@@ -14,8 +17,9 @@ use crate::{Darkroom, Development, Editor, at, empty_image, ffi, of_index, picke
 const CHANNELS: usize = 4;
 
 pub struct Stroke {
-    /// Of the mask it belongs to.
-    index: usize,
+    place: ShapePlace,
+    /// Of a shape that begins with it.
+    joining: Joining,
     brush: Brush,
     /// In parts of the longer side of the photo.
     radius: f64,
@@ -28,7 +32,8 @@ pub struct Stroke {
 #[derive(PartialEq)]
 pub struct MaskArea {
     mask: Mask,
-    stroke: Option<BrushStroke>,
+    /// And the place of its shape.
+    stroke: Option<(usize, BrushStroke)>,
 }
 
 impl From<MaskKind> for ffi::MaskKind {
@@ -41,6 +46,49 @@ impl From<MaskKind> for ffi::MaskKind {
     }
 }
 
+impl From<Joining> for ffi::MaskJoining {
+    fn from(joining: Joining) -> Self {
+        match joining {
+            Joining::Add => Self::Add,
+            Joining::Subtract => Self::Subtract,
+            Joining::Within => Self::Within,
+        }
+    }
+}
+
+fn joining_of(joining: ffi::MaskJoining) -> Joining {
+    match joining {
+        ffi::MaskJoining::Subtract => Joining::Subtract,
+        ffi::MaskJoining::Within => Joining::Within,
+        _ => Joining::Add,
+    }
+}
+
+impl From<Option<Full>> for ffi::MaskFull {
+    fn from(full: Option<Full>) -> Self {
+        match full {
+            None => Self::Nothing,
+            Some(Full::Masks) => Self::Masks,
+            Some(Full::Parts) => Self::Parts,
+            Some(Full::Shapes) => Self::Shapes,
+        }
+    }
+}
+
+impl From<ffi::ShapePlace> for ShapePlace {
+    fn from(ffi::ShapePlace { mask, shape }: ffi::ShapePlace) -> Self {
+        Self { mask: at(mask), shape: at(shape) }
+    }
+}
+
+pub(crate) fn most_mask_shapes() -> usize {
+    MAX_PARTS + 1
+}
+
+pub(crate) fn most_shapes() -> usize {
+    MAX_SHAPES
+}
+
 pub(crate) fn most_masks() -> usize {
     MAX_MASKS
 }
@@ -50,7 +98,22 @@ pub(crate) const fn new_tolerance() -> f64 {
 }
 
 pub(crate) fn number(name: &MaskName) -> u32 {
-    u32::try_from(name.number).unwrap_or(u32::MAX)
+    small(name.number)
+}
+
+fn small(count: usize) -> u32 {
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn shapes_of(mask: &Mask) -> Vec<ffi::ShapeSummary> {
+    let summary = |(name, shape): (masks::ShapeName, elea_library::MaskShape<'_>)| ffi::ShapeSummary {
+        kind: name.kind.into(),
+        joining: name.joining.unwrap_or(Joining::Add).into(),
+        number: name.number.map_or(0, small),
+        is_around: name.is_around,
+        angle: shape.circle.map_or(0.0, |circle| circle.angle),
+    };
+    masks::shape_names(mask).into_iter().zip(mask.shapes()).map(summary).collect()
 }
 
 fn spots(points: Vec<[f64; 2]>) -> Vec<ffi::Spot> {
@@ -71,6 +134,10 @@ impl Editor {
         self.0.masks().get(at(index))
     }
 
+    fn shape(&self, place: ffi::ShapePlace) -> Option<Mask> {
+        masks::shape_at(self.mask(place.mask)?, at(place.shape))
+    }
+
     pub(crate) fn masks(&self) -> Vec<ffi::MaskSummary> {
         let masks = self.0.masks();
         let summary = |(index, mask): (usize, &Mask)| {
@@ -81,24 +148,70 @@ impl Editor {
                 inverted: mask.inverted,
                 low: mask.brightness.map_or(0.0, |range| range.low),
                 high: mask.brightness.map_or(MAX_AMOUNT, |range| range.high),
+                but_range: mask.brightness.is_some_and(|range| range.inverted),
                 has_colour: mask.color.is_some(),
                 colour: mask.color.map_or([0; 3], elea_library::swatch),
                 tolerance: mask.color.map_or(0.0, |range| range.tolerance),
-                angle: mask.circle.map_or(0.0, |circle| circle.angle),
+                but_colour: mask.color.is_some_and(|range| range.inverted),
+                shapes: small(mask.shapes().count()),
             })
         };
         masks.iter().enumerate().filter_map(summary).collect()
     }
 
+    /// None for a brush, which begins with its first stroke.
+    fn new_shape(&self, kind: ffi::MaskKind) -> Option<Mask> {
+        let (geometry, size) = (self.0.geometry(), self.0.size());
+        match kind {
+            ffi::MaskKind::Gradient => Some(masks::new_gradient(&geometry, size)),
+            ffi::MaskKind::Circle => Some(masks::new_circle(&geometry, size)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn add_mask(&mut self, kind: ffi::MaskKind) -> i32 {
-        let geometry = self.0.geometry();
-        let mask = match kind {
-            ffi::MaskKind::Gradient => masks::new_gradient(&geometry, self.0.size()),
-            ffi::MaskKind::Circle => masks::new_circle(&geometry, self.0.size()),
-            // It begins with its first stroke.
-            _ => return -1,
-        };
-        place(self.0.add_mask(mask))
+        let mask = self.new_shape(kind);
+        place(mask.and_then(|mask| self.0.add_mask(mask)))
+    }
+
+    pub(crate) fn add_shape(&mut self, index: u32, kind: ffi::MaskKind, joining: ffi::MaskJoining) -> i32 {
+        let shape = self.new_shape(kind);
+        place(shape.and_then(|shape| self.0.add_shape(at(index), shape, joining_of(joining))))
+    }
+
+    pub(crate) fn shapes(&self, place: ffi::ShapePlace, joining: ffi::MaskJoining) -> Vec<ffi::ShapeSummary> {
+        let mask = masks::begun_at(self.0.masks(), place.into(), joining_of(joining));
+        mask.as_ref().map(shapes_of).unwrap_or_default()
+    }
+
+    pub(crate) fn mask_room(&self, index: u32) -> ffi::MaskRoom {
+        let (all, mask) = (self.0.masks(), self.mask(index));
+        ffi::MaskRoom {
+            mask: masks::full_for_mask(all, 1).into(),
+            shape: mask.and_then(|mask| masks::full_for_shape(all, mask)).into(),
+            copy: mask.and_then(|mask| masks::full_for_mask(all, mask.shapes().count())).into(),
+        }
+    }
+
+    pub(crate) fn join_shape(&mut self, place: ffi::ShapePlace, joining: ffi::MaskJoining) {
+        self.0.join_shape(place.into(), joining_of(joining));
+    }
+
+    pub(crate) fn invert_shape(&mut self, place: ffi::ShapePlace) {
+        self.0.change_shape(place.into(), None, |shape| Mask { inverted: !shape.inverted, ..shape });
+    }
+
+    pub(crate) fn remove_shape(&mut self, place: ffi::ShapePlace) {
+        self.0.remove_shape(place.into());
+    }
+
+    pub(crate) fn feather(&self, place: ffi::ShapePlace) -> f64 {
+        self.shape(place).and_then(|shape| shape.circle).map_or(0.0, |circle| circle.feather)
+    }
+
+    pub(crate) fn set_feather(&mut self, place: ffi::ShapePlace, value: f64) {
+        let place = ShapePlace::from(place);
+        self.0.change_shape(place, Some(MaskHold::Feather(place.shape)), |shape| masks::with_feather(shape, value));
     }
 
     pub(crate) fn duplicate_mask(&mut self, index: u32) -> i32 {
@@ -115,18 +228,10 @@ impl Editor {
     }
 
     pub(crate) fn mask_amount(&self, index: u32, setting: ffi::LightSetting) -> f64 {
-        let Some(mask) = self.mask(index) else { return 0.0 };
-        match setting {
-            ffi::LightSetting::MaskFeather => mask.circle.map_or(0.0, |circle| circle.feather),
-            _ => masks::mask_amount(mask, of_index(setting, 0)),
-        }
+        self.mask(index).map_or(0.0, |mask| masks::mask_amount(mask, of_index(setting, 0)))
     }
 
     pub(crate) fn set_mask_amount(&mut self, index: u32, setting: ffi::LightSetting, value: f64) {
-        if setting == ffi::LightSetting::MaskFeather {
-            self.0.change_mask(at(index), Some(MaskHold::Feather), |mask| masks::with_feather(mask, value));
-            return;
-        }
         let setting: Setting = of_index(setting, 0);
         self.0.change_mask(at(index), Some(MaskHold::Amount(setting)), |mask| {
             masks::with_mask_amount(mask, setting, value)
@@ -163,19 +268,26 @@ impl Editor {
         self.0.change_mask(at(index), None, |mask| Mask { color: None, ..mask });
     }
 
-    pub(crate) fn mask_outline(&self, index: u32, reach: f64) -> ffi::MaskOutline {
-        let outline = self.mask(index).map(|mask| masks::outline(mask, &self.0.mask_map(), reach)).unwrap_or_default();
+    pub(crate) fn mask_outline(&self, place: ffi::ShapePlace, reach: f64) -> ffi::MaskOutline {
+        let outline =
+            self.shape(place).map(|shape| masks::outline(&shape, &self.0.mask_map(), reach)).unwrap_or_default();
         ffi::MaskOutline { grips: spots(outline.grips), lines: spots(outline.lines) }
     }
 
-    pub(crate) fn mask_edge(&self, index: u32, x: f64, y: f64) -> ffi::Spot {
+    pub(crate) fn mask_edge(&self, place: ffi::ShapePlace, x: f64, y: f64) -> ffi::Spot {
         let map = self.0.mask_map();
-        let circle = self.mask(index).and_then(|mask| mask.circle);
+        let circle = self.shape(place).and_then(|shape| shape.circle);
         let [x, y] = circle.map_or([x, y], |circle| map.to_frame(masks::edge_towards(&circle, map.to_photo([x, y]))));
         ffi::Spot { x, y }
     }
 
-    pub(crate) fn drag_mask(&mut self, index: u32, grip: ffi::MaskGrip, x: f64, y: f64) {
+    /// While it is dragged.
+    fn reshape(&mut self, place: ffi::ShapePlace, change: impl FnOnce(Mask) -> Mask) {
+        let place = ShapePlace::from(place);
+        self.0.change_shape(place, Some(MaskHold::Shape(place.shape)), change);
+    }
+
+    pub(crate) fn drag_mask(&mut self, place: ffi::ShapePlace, grip: ffi::MaskGrip, x: f64, y: f64) {
         let grip = match grip {
             ffi::MaskGrip::From => MaskGrip::End(GradientEnd::From),
             ffi::MaskGrip::To => MaskGrip::End(GradientEnd::To),
@@ -186,30 +298,38 @@ impl Editor {
             _ => MaskGrip::Whole,
         };
         let point = self.0.mask_map().to_photo([x, y]);
-        self.0.change_mask(at(index), Some(MaskHold::Shape), |mask| masks::dragged(mask, grip, point));
+        self.reshape(place, |shape| masks::dragged(shape, grip, point));
     }
 
-    pub(crate) fn turn_mask(&mut self, index: u32, degrees: f64) {
-        self.0.change_mask(at(index), Some(MaskHold::Shape), |mask| masks::turned_by(mask, degrees));
+    pub(crate) fn turn_mask(&mut self, place: ffi::ShapePlace, degrees: f64) {
+        self.reshape(place, |shape| masks::turned_by(shape, degrees));
     }
 
-    pub(crate) fn takes_stroke(&self, index: u32) -> bool {
-        room_in(self.0.masks(), at(index)) > 0
+    pub(crate) fn takes_stroke(&self, place: ffi::ShapePlace) -> bool {
+        room_in(self.0.masks(), place.into()) > 0
     }
 
-    pub(crate) fn begin_stroke(&self, index: u32, brush: &ffi::Brush, x: f64, y: f64, scaling: f64) -> Box<Stroke> {
+    pub(crate) fn begin_stroke(
+        &self,
+        place: ffi::ShapePlace,
+        joining: ffi::MaskJoining,
+        brush: &ffi::Brush,
+        x: f64,
+        y: f64,
+        scaling: f64,
+    ) -> Box<Stroke> {
         let map = self.0.mask_map();
-        let index = at(index);
-        let brush = brush_of(brush).on(self.0.masks().get(index).unwrap_or(&Mask::default()));
+        let (place, joining) = (ShapePlace::from(place), joining_of(joining));
+        let mask = masks::begun_at(self.0.masks(), place, joining).unwrap_or_default();
+        let brush = brush_of(brush).on(&mask, place.shape);
         let radius = brush.radius_on(map.scale_at([x, y]) * scaling);
         let path = vec![map.to_photo([x, y])];
-        Box::new(Stroke { index, brush, radius, map, path, room: room_in(self.0.masks(), index) })
+        Box::new(Stroke { place, joining, brush, radius, map, path, room: room_in(self.0.masks(), place) })
     }
 
     pub(crate) fn add_stroke(&mut self, stroke: &Stroke) -> i32 {
-        let index = stroke.index.min(self.0.masks().len());
-        let fits = stroke.drawn().is_some_and(|drawn| self.0.add_stroke(index, drawn));
-        place(fits.then_some(index))
+        let fits = stroke.drawn().is_some_and(|drawn| self.0.add_stroke(stroke.place, stroke.joining, drawn));
+        place(fits.then_some(stroke.place.mask))
     }
 
     pub(crate) fn area(&self, index: u32) -> Box<MaskArea> {
@@ -217,8 +337,8 @@ impl Editor {
     }
 
     pub(crate) fn painted_area(&self, stroke: &Stroke) -> Box<MaskArea> {
-        let mask = self.0.masks().get(stroke.index).cloned().unwrap_or_default();
-        Box::new(MaskArea { mask, stroke: stroke.drawn() })
+        let mask = masks::begun_at(self.0.masks(), stroke.place, stroke.joining).unwrap_or_default();
+        Box::new(MaskArea { mask, stroke: stroke.drawn().map(|drawn| (stroke.place.shape, drawn)) })
     }
 }
 
@@ -254,7 +374,7 @@ const HALF: u32 = 255 * 255 / 2;
 #[expect(clippy::cast_possible_truncation, reason = "channels of 8 bits, and the places in a table of them")]
 impl Darkroom {
     pub(crate) fn area(&self, area: &MaskArea, color: [u8; 4]) -> ffi::Image {
-        let area = self.0.area(&area.mask, area.stroke.as_ref());
+        let area = self.0.area(&area.mask, area.stroke.as_ref().map(|(shape, stroke)| (*shape, stroke)));
         let [red, green, blue, alpha] = color.map(u32::from);
         let part = |cell: u8| {
             let alpha = alpha * u32::from(cell);

@@ -2,10 +2,11 @@
 //! in the frame of the crop, which is turned, straightened and tilted against that.
 
 use std::f64::consts::TAU;
+use std::iter;
 
 use elea_protocol::{
-    BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle,
-    MaskGradient, MaskPart, PhotoEdit, Projection,
+    BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MIN_GRADIENT,
+    Mask, MaskAdjustments, MaskCircle, MaskGradient, MaskPart, MaskShape, PhotoEdit, Projection,
 };
 
 use crate::colour::Setting;
@@ -47,6 +48,44 @@ pub enum MaskKind {
 pub struct MaskName {
     pub kind: MaskKind,
     pub number: usize,
+}
+
+/// One shape of a mask, by the place of the mask and its own: 0 is that of the mask itself, those of its parts follow.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShapePlace {
+    pub mask: usize,
+    pub shape: usize,
+}
+
+/// What a further shape does to those before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joining {
+    Add,
+    Subtract,
+    /// Leaves only what lies within it, which is the same as taking away all around it.
+    Within,
+}
+
+/// What a shape of a mask is called.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShapeName {
+    pub kind: MaskKind,
+    /// `None` for the first one, which there is nothing before.
+    pub joining: Option<Joining>,
+    /// Among those of the same name, from 1 on; `None` when it is the only one.
+    pub number: Option<usize>,
+    pub is_around: bool,
+}
+
+/// What is in the way of a further mask or shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Full {
+    /// There are as many masks as can be.
+    Masks,
+    /// The mask has as many shapes as one can have.
+    Parts,
+    /// All masks together have as many as they can.
+    Shapes,
 }
 
 /// The two ends of a gradient.
@@ -147,11 +186,113 @@ pub fn mask_name(masks: &[Mask], index: usize) -> Option<MaskName> {
 
 #[must_use]
 pub fn kind_of(mask: &Mask) -> MaskKind {
-    match (&mask.gradient, &mask.circle) {
+    kind_of_shape(&mask.shape())
+}
+
+#[must_use]
+pub fn kind_of_shape(shape: &MaskShape<'_>) -> MaskKind {
+    match (shape.gradient, shape.circle) {
         (Some(_), _) => MaskKind::Gradient,
         (_, Some(_)) => MaskKind::Circle,
         _ => MaskKind::Brush,
     }
+}
+
+#[must_use]
+pub fn joining_of(part: &MaskPart) -> Joining {
+    match (part.subtracts, part.inverted) {
+        (false, _) => Joining::Add,
+        (true, false) => Joining::Subtract,
+        (true, true) => Joining::Within,
+    }
+}
+
+#[must_use]
+pub fn joined_as(part: MaskPart, joining: Joining) -> MaskPart {
+    MaskPart { subtracts: joining != Joining::Add, inverted: joining == Joining::Within, ..part }
+}
+
+/// A shape of a mask as a mask of its own, without what it does to those before it.
+#[must_use]
+pub fn shape_at(mask: &Mask, shape: usize) -> Option<Mask> {
+    let MaskShape { gradient, circle, strokes, inverted } = mask.shapes().nth(shape)?;
+    let (gradient, circle, strokes) = (gradient.copied(), circle.copied(), strokes.to_vec());
+    Some(Mask { gradient, circle, strokes, inverted, ..Mask::default() })
+}
+
+/// The mask with a shape in the place of one it has, which does the same to those before it.
+#[must_use]
+pub fn with_shape(mut mask: Mask, shape: usize, alone: Mask) -> Mask {
+    let Mask { gradient, circle, strokes, inverted, .. } = alone;
+    let Some(index) = shape.checked_sub(1) else { return Mask { gradient, circle, strokes, inverted, ..mask } };
+    if let Some(part) = mask.parts.get_mut(index) {
+        *part = MaskPart { subtracts: part.subtracts, inverted, gradient, circle, strokes };
+    }
+    mask
+}
+
+/// The mask with a further shape, given as a mask of its own.
+#[must_use]
+pub fn with_further(mut mask: Mask, alone: Mask, joining: Joining) -> Mask {
+    let Mask { gradient, circle, strokes, .. } = alone;
+    mask.parts.push(joined_as(MaskPart { gradient, circle, strokes, ..MaskPart::default() }, joining));
+    mask
+}
+
+/// The mask at a place, which a stroke may begin there: as a mask after the last one, or as its next shape.
+#[must_use]
+pub fn begun_at(masks: &[Mask], place: ShapePlace, joining: Joining) -> Option<Mask> {
+    let ShapePlace { mask: index, shape } = place;
+    if index == masks.len() && shape == 0 {
+        return Some(Mask::default());
+    }
+    let mask = masks.get(index)?.clone();
+    match shape.checked_sub(mask.shapes().count()) {
+        None => Some(mask),
+        Some(0) => Some(with_further(mask, Mask::default(), joining)),
+        Some(_) => None,
+    }
+}
+
+/// Whether what a shape stands for is all around it: one that is added and inverted. What lies around one that takes
+/// away or that the mask is only within is still what is not painted.
+#[must_use]
+pub fn is_around(mask: &Mask, shape: usize) -> bool {
+    match shape.checked_sub(1) {
+        None => mask.inverted,
+        Some(index) => mask.parts.get(index).is_some_and(|part| part.inverted && !part.subtracts),
+    }
+}
+
+/// What the shapes of a mask are called, with a number where the rest does not tell them apart.
+#[must_use]
+pub fn shape_names(mask: &Mask) -> Vec<ShapeName> {
+    let joinings = iter::once(None).chain(mask.parts.iter().map(|part| Some(joining_of(part))));
+    let names: Vec<_> = joinings.zip(mask.shapes().map(|shape| kind_of_shape(&shape))).collect();
+    let count = |names: &[_], name| names.iter().filter(|other| **other == name).count();
+    let name = |(index, &name): (usize, &(Option<Joining>, MaskKind))| ShapeName {
+        kind: name.1,
+        joining: name.0,
+        number: (count(&names, name) > 1).then(|| count(&names[..=index], name)),
+        is_around: is_around(mask, index),
+    };
+    names.iter().enumerate().map(name).collect()
+}
+
+/// What is in the way of a further mask of as many `shapes`.
+#[must_use]
+pub fn full_for_mask(masks: &[Mask], shapes: usize) -> Option<Full> {
+    if masks.len() >= MAX_MASKS { Some(Full::Masks) } else { full_for(masks, shapes) }
+}
+
+/// What is in the way of a further shape of a mask.
+#[must_use]
+pub fn full_for_shape(masks: &[Mask], mask: &Mask) -> Option<Full> {
+    if mask.parts.len() >= MAX_PARTS { Some(Full::Parts) } else { full_for(masks, 1) }
+}
+
+fn full_for(masks: &[Mask], more: usize) -> Option<Full> {
+    (masks.iter().flat_map(Mask::shapes).count() + more > MAX_SHAPES).then_some(Full::Shapes)
 }
 
 /// A gradient that changes nothing yet, downwards in the middle of what `edit` shows of a photo of this size.
@@ -703,5 +844,46 @@ mod tests {
         let expected = [(MaskKind::Gradient, 1), (MaskKind::Circle, 1), (MaskKind::Gradient, 2), (MaskKind::Brush, 1)];
         assert_eq!(names, expected.map(Some));
         assert_eq!(mask_name(&masks, 4), None);
+    }
+
+    #[test]
+    fn shapes_are_told_apart_by_what_they_do_their_kind_and_a_number() {
+        let circle = turned_circle(0.0);
+        let mask = [Joining::Subtract, Joining::Add, Joining::Subtract, Joining::Within]
+            .into_iter()
+            .fold(circle.clone(), |mask, joining| with_further(mask, circle.clone(), joining));
+        let mut mask = with_further(mask, gradient(), Joining::Add);
+        mask.parts[4].inverted = true;
+        let name = |joining, number| ShapeName { kind: MaskKind::Circle, joining, number, is_around: false };
+        assert_eq!(
+            shape_names(&mask),
+            [
+                ShapeName { is_around: true, ..name(None, None) },
+                name(Some(Joining::Subtract), Some(1)),
+                name(Some(Joining::Add), None),
+                name(Some(Joining::Subtract), Some(2)),
+                name(Some(Joining::Within), None),
+                ShapeName { kind: MaskKind::Gradient, is_around: true, ..name(Some(Joining::Add), None) },
+            ]
+        );
+    }
+
+    #[test]
+    fn there_is_no_room_beyond_the_limits() {
+        let further = |count| (0..count).fold(gradient(), |mask, _| with_further(mask, gradient(), Joining::Add));
+        let most = further(MAX_PARTS);
+        assert_eq!(
+            (full_for_shape(&[further(MAX_PARTS - 1)], &further(MAX_PARTS - 1)), full_for_mask(&[], 1)),
+            (None, None)
+        );
+        assert_eq!(full_for_shape(std::slice::from_ref(&most), &most), Some(Full::Parts));
+        let full = [most.clone(), most.clone(), further(MAX_PARTS - 1)];
+        assert_eq!((full_for_mask(&full, 1), full_for_mask(&full, 2)), (None, Some(Full::Shapes)));
+        let all = [most.clone(), most.clone(), most];
+        assert_eq!(
+            (full_for_mask(&all, 1), full_for_shape(&all, &gradient())),
+            (Some(Full::Shapes), Some(Full::Shapes))
+        );
+        assert_eq!(full_for_mask(&vec![gradient(); MAX_MASKS], 1), Some(Full::Masks));
     }
 }

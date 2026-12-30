@@ -67,6 +67,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool drawsMasks READ drawsMasks NOTIFY accountChanged)
     // The same of their colour ranges.
     Q_PROPERTY(bool drawsMaskColours READ drawsMaskColours NOTIFY accountChanged)
+    // Whether it knows masks of several shapes, and ranges that leave everything but what they say.
+    Q_PROPERTY(bool drawsMaskShapes READ drawsMaskShapes NOTIFY accountChanged)
     // The same of spots.
     Q_PROPERTY(bool drawsSpots READ drawsSpots NOTIFY accountChanged)
     // Whether the server shows only a part of a video that is trimmed.
@@ -321,6 +323,7 @@ public:
     bool drawsPerspective() const;
     bool drawsMasks() const;
     bool drawsMaskColours() const;
+    bool drawsMaskShapes() const;
     bool drawsSpots() const;
     bool trimsVideos() const;
     bool filtersLabels() const;

@@ -5,6 +5,7 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import elea.android.R
 import elea.android.ui.photos.Labels
+import elea.core.Joining
 import elea.core.MaskKind
 import elea.core.Tilt
 import elea.engine.MaskName
@@ -53,6 +54,8 @@ private fun Phrase.told(
         is Phrase.MaskAdded -> resources.getString(R.string.history_mask_added, mask.told(resources, labels))
         is Phrase.MaskRemoved -> resources.getString(R.string.history_mask_removed, mask.told(resources, labels))
         is Phrase.MaskChanged -> resources.getString(R.string.history_mask_changed, mask.told(resources, labels))
+        is Phrase.ShapeAdded -> shapeTold(joining.told, mask, shape, resources, labels)
+        is Phrase.ShapeRemoved -> shapeTold(R.string.history_shape_removed, mask, shape, resources, labels)
         is Phrase.MaskAmount -> amountOf(this, resources, labels)
         is Phrase.SpotsAdded -> counted(R.plurals.history_spots_added, count, resources, labels)
         is Phrase.SpotsRemoved -> counted(R.plurals.history_spots_removed, count, resources, labels)
@@ -72,6 +75,23 @@ private fun MaskName.told(
     resources: Resources,
     labels: Labels,
 ) = resources.getString(R.string.edit_mask_name, resources.getString(kind.label), labels.number(number))
+
+private val Joining.told: Int
+    @StringRes
+    get() =
+        when (this) {
+            Joining.ADD -> R.string.history_shape_added
+            Joining.SUBTRACT -> R.string.history_shape_subtracted
+            Joining.WITHIN -> R.string.history_shape_within
+        }
+
+private fun shapeTold(
+    @StringRes text: Int,
+    mask: MaskName,
+    shape: MaskKind,
+    resources: Resources,
+    labels: Labels,
+) = resources.getString(text, mask.told(resources, labels), resources.getString(shape.label))
 
 private fun amountOf(
     now: Phrase.MaskAmount,

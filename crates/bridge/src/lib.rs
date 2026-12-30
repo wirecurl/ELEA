@@ -11,7 +11,7 @@ use elea_library::{
 };
 
 use criteria::{criteria_are_set, new_criteria};
-use masks::{MaskArea, Stroke, brush_radius, most_masks, new_tolerance, number};
+use masks::{MaskArea, Stroke, brush_radius, most_mask_shapes, most_masks, most_shapes, new_tolerance, number};
 use spots::{SpotAnswer, SpotSearch, SpotTool, most_spots, new_spot_tool};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
 
@@ -88,6 +88,8 @@ mod ffi {
         draws_masks: bool,
         /// Whether it draws the colour ranges of masks.
         draws_mask_colours: bool,
+        /// Whether it knows masks of several shapes, and ranges that leave everything but what they say.
+        draws_mask_shapes: bool,
         draws_spots: bool,
         trims_videos: bool,
         /// It searches by stars and keywords, and takes no stars and all of several keywords as criteria.
@@ -1060,14 +1062,56 @@ mod ffi {
         /// Of the perspective, as the photo is shown.
         TiltVertical,
         TiltHorizontal,
-        /// How softly the circle of a mask ends.
-        MaskFeather,
     }
 
     enum MaskKind {
         Gradient,
         Circle,
         Brush,
+    }
+
+    /// What a further shape does to those before it.
+    enum MaskJoining {
+        Add,
+        Subtract,
+        Within,
+    }
+
+    /// What is in the way of a further mask or shape: nothing, that there are as many masks as can be, that this one has
+    /// as many shapes as it can, or that all of them together have.
+    enum MaskFull {
+        Nothing,
+        Masks,
+        Parts,
+        Shapes,
+    }
+
+    struct MaskRoom {
+        mask: MaskFull,
+        /// For a further shape of the mask that was asked about.
+        shape: MaskFull,
+        /// For a copy of it.
+        copy: MaskFull,
+    }
+
+    /// One shape of a mask by both their places. The first is that of the mask itself.
+    #[derive(Clone, Copy)]
+    struct ShapePlace {
+        mask: u32,
+        shape: u32,
+    }
+
+    /// A shape of a mask. What it is called is what it does and its kind, and its number among those that are called the
+    /// same, or 0 when no other is.
+    struct ShapeSummary {
+        kind: MaskKind,
+        /// Not for the first, which there is nothing before.
+        joining: MaskJoining,
+        number: u32,
+        /// Whether it stands for what is all around it.
+        is_around: bool,
+        /// How far its circle is turned, clockwise in degrees.
+        angle: f64,
     }
 
     /// What a mask is dragged by: all of it, an end of its gradient, a side or the whole edge of its circle, or what
@@ -1090,13 +1134,17 @@ mod ffi {
         /// How bright the photo is where the mask is, from 0 to 100, which is all of it.
         low: f64,
         high: f64,
+        /// Whether it is everywhere but there.
+        but_range: bool,
         /// Whether it is only where the photo has a colour.
         has_colour: bool,
         /// What that looks like, red, green and blue, and how different others may be, from 0 to 100.
         colour: [u8; 3],
         tolerance: f64,
-        /// How far its circle is turned, clockwise in degrees.
-        angle: f64,
+        /// Whether it is everywhere but where the photo has that.
+        but_colour: bool,
+        /// How many it has.
+        shapes: u32,
     }
 
     /// How a mask lies in the frame of the crop.
@@ -1359,6 +1407,9 @@ mod ffi {
         MaskAmount,
         /// Its shape, its strokes or its range.
         MaskChanged,
+        /// A shape of the kind `shape` that joins the others of the mask as `joining` says.
+        ShapeAdded,
+        ShapeRemoved,
         /// So many spots as `number` says.
         SpotsAdded,
         SpotsRemoved,
@@ -1380,6 +1431,8 @@ mod ffi {
         is_copied: bool,
         mask: MaskKind,
         number: u32,
+        shape: MaskKind,
+        joining: MaskJoining,
     }
 
     /// The few phrases that say most of a change, and how many more there would be.
@@ -2335,6 +2388,24 @@ mod ffi {
         fn duplicate_mask(self: &mut Editor, index: u32) -> i32;
         fn remove_mask(self: &mut Editor, index: u32);
         fn invert_mask(self: &mut Editor, index: u32);
+        /// Those of the mask at a place, with the one that a stroke may begin there and that joins the others as said.
+        fn shapes(self: &Editor, place: ShapePlace, joining: MaskJoining) -> Vec<ShapeSummary>;
+        /// What is in the way of more; `index` is that of the mask it is about.
+        fn mask_room(self: &Editor, index: u32) -> MaskRoom;
+        /// How many shapes a mask can have, and all masks of a photo together.
+        fn most_mask_shapes() -> usize;
+        fn most_shapes() -> usize;
+        /// Adds a gradient or a circle to a mask as `add_mask` does to the photo; its place among the shapes, -1 when there
+        /// is no room for one.
+        fn add_shape(self: &mut Editor, index: u32, kind: MaskKind, joining: MaskJoining) -> i32;
+        /// Not for the first one.
+        fn join_shape(self: &mut Editor, place: ShapePlace, joining: MaskJoining);
+        fn invert_shape(self: &mut Editor, place: ShapePlace);
+        /// With the first one all of the mask goes.
+        fn remove_shape(self: &mut Editor, place: ShapePlace);
+        /// How softly its circle ends, from 0 to 100; 0 without one.
+        fn feather(self: &Editor, place: ShapePlace) -> f64;
+        fn set_feather(self: &mut Editor, place: ShapePlace, value: f64);
         /// 0 for what no mask changes.
         fn mask_amount(self: &Editor, index: u32, setting: LightSetting) -> f64;
         fn set_mask_amount(self: &mut Editor, index: u32, setting: LightSetting, value: f64);
@@ -2351,18 +2422,27 @@ mod ffi {
         /// The same for its range of colours.
         fn invert_mask_colour(self: &mut Editor, index: u32);
         /// The lines of a gradient are `reach` pixels of the photo long to either side.
-        fn mask_outline(self: &Editor, index: u32, reach: f64) -> MaskOutline;
+        fn mask_outline(self: &Editor, place: ShapePlace, reach: f64) -> MaskOutline;
         /// The point on the edge of its circle on the way from the middle to a point of the frame.
-        fn mask_edge(self: &Editor, index: u32, x: f64, y: f64) -> Spot;
-        /// Brings what is held of a mask to a point of the frame.
-        fn drag_mask(self: &mut Editor, index: u32, grip: MaskGrip, x: f64, y: f64);
+        fn mask_edge(self: &Editor, place: ShapePlace, x: f64, y: f64) -> Spot;
+        /// Brings what is held of a shape to a point of the frame.
+        fn drag_mask(self: &mut Editor, place: ShapePlace, grip: MaskGrip, x: f64, y: f64);
         /// Turns its circle clockwise by degrees.
-        fn turn_mask(self: &mut Editor, index: u32, degrees: f64);
-        /// Whether a further stroke fits; for the place after the last mask one of a new mask.
-        fn takes_stroke(self: &Editor, index: u32) -> bool;
-        /// Begins one of the mask with this place at a point of the frame, each pixel of which is `scaling` of the screen.
-        fn begin_stroke(self: &Editor, index: u32, brush: &Brush, x: f64, y: f64, scaling: f64) -> Box<Stroke>;
-        /// Keeps a stroke, in a new mask if that is after the last; the place of the mask, -1 when it does not fit.
+        fn turn_mask(self: &mut Editor, place: ShapePlace, degrees: f64);
+        /// Whether a further stroke fits, also one that begins the mask after the last one or the next shape of a mask.
+        fn takes_stroke(self: &Editor, place: ShapePlace) -> bool;
+        /// Begins one of the shape with this place at a point of the frame, each pixel of which is `scaling` of the screen.
+        /// `joining` is of a shape that begins with it.
+        fn begin_stroke(
+            self: &Editor,
+            place: ShapePlace,
+            joining: MaskJoining,
+            brush: &Brush,
+            x: f64,
+            y: f64,
+            scaling: f64,
+        ) -> Box<Stroke>;
+        /// Keeps a stroke, in a new mask or shape where it begins that; the place of the mask, -1 when it does not fit.
         fn add_stroke(self: &mut Editor, stroke: &Stroke) -> i32;
         /// Goes on to a point of the frame.
         fn go_to(self: &mut Stroke, x: f64, y: f64);
@@ -4467,7 +4547,6 @@ fn limits(setting: ffi::LightSetting) -> ffi::Limits {
         ffi::LightSetting::TiltVertical | ffi::LightSetting::TiltHorizontal => {
             return ffi::Limits { least: -MAX_TILT, greatest: MAX_TILT, neutral: 0.0 };
         }
-        ffi::LightSetting::MaskFeather => return ffi::Limits { least: 0.0, greatest: 100.0, neutral: 50.0 },
         _ => {}
     }
     let setting = of_index(setting, 0);
@@ -4761,6 +4840,8 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         is_copied: false,
         mask: ffi::MaskKind::Brush,
         number: 0,
+        shape: ffi::MaskKind::Brush,
+        joining: ffi::MaskJoining::Add,
     };
     let of_mask = |kind, name: &MaskName| ffi::Phrase { mask: name.kind.into(), number: number(name), ..plain(kind) };
     let of_spots = |kind, count: usize| ffi::Phrase { number: u32::try_from(count).unwrap_or(u32::MAX), ..plain(kind) };
@@ -4803,6 +4884,14 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
             ..of_mask(ffi::PhraseKind::MaskAmount, name)
         },
         Phrase::MaskChanged(name) => of_mask(ffi::PhraseKind::MaskChanged, name),
+        Phrase::ShapeAdded(name, joining, kind) => ffi::Phrase {
+            shape: (*kind).into(),
+            joining: (*joining).into(),
+            ..of_mask(ffi::PhraseKind::ShapeAdded, name)
+        },
+        Phrase::ShapeRemoved(name, kind) => {
+            ffi::Phrase { shape: (*kind).into(), ..of_mask(ffi::PhraseKind::ShapeRemoved, name) }
+        }
         Phrase::SpotsAdded(count) => of_spots(ffi::PhraseKind::SpotsAdded, *count),
         Phrase::SpotsRemoved(count) => of_spots(ffi::PhraseKind::SpotsRemoved, *count),
         Phrase::SpotChanged => plain(ffi::PhraseKind::SpotChanged),
@@ -5279,6 +5368,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_perspective: account.draws_perspective(),
             draws_masks: account.draws_masks(),
             draws_mask_colours: account.draws_mask_colours(),
+            draws_mask_shapes: account.draws_mask_shapes(),
             draws_spots: account.draws_spots(),
             trims_videos: account.trims_videos(),
             filters_labels: account.filters_labels(),
@@ -5312,6 +5402,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             draws_perspective: false,
             draws_masks: false,
             draws_mask_colours: false,
+            draws_mask_shapes: false,
             draws_spots: false,
             trims_videos: false,
             filters_labels: false,

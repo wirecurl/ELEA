@@ -16,7 +16,7 @@
 #include <optional>
 #include <vector>
 
-// What an editor does with the masks of its photo: which of them is chosen, what of it is held and how the brush paints.
+// What an editor does with the masks of its photo: which of them and of their shapes is chosen, what of it is held and how the brush paints.
 // Points are in pixels of the frame of the editor.
 class MaskTool : public QObject
 {
@@ -31,12 +31,31 @@ class MaskTool : public QObject
     Q_PROPERTY(int chosen READ chosen NOTIFY changed)
     Q_PROPERTY(bool begins READ begins NOTIFY changed)
     Q_PROPERTY(bool canAdd READ canAdd NOTIFY changed)
+    // What is in the way of a further mask, of a further shape of the chosen one and of a copy of that.
+    Q_PROPERTY(Full full READ full NOTIFY changed)
+    Q_PROPERTY(Full shapesFull READ shapesFull NOTIFY changed)
+    Q_PROPERTY(Full copyFull READ copyFull NOTIFY changed)
     Q_PROPERTY(int most READ most CONSTANT)
-    // Of the chosen mask; meaningful when there is one and it has begun.
+    Q_PROPERTY(int mostOfMask READ mostOfMask CONSTANT)
+    Q_PROPERTY(int mostShapes READ mostShapes CONSTANT)
+    // {kind, joining, number, around} of each shape of the chosen mask, also of one that has yet to begin. The first has
+    // nothing to join, and a number of 0 is none.
+    Q_PROPERTY(QVariantList shapes READ shapes NOTIFY changed)
+    // Which of them is chosen, and whether a stroke is to begin it.
+    Q_PROPERTY(int shape READ shape NOTIFY changed)
+    Q_PROPERTY(bool beginsShape READ beginsShape NOTIFY changed)
+    // Of the chosen shape; meaningful when there is one and it has begun.
     Q_PROPERTY(Kind kind READ kind NOTIFY changed)
+    Q_PROPERTY(Joining joining READ joining WRITE setJoining NOTIFY changed)
+    // How softly its circle ends, from 0 to 100.
+    Q_PROPERTY(qreal feather READ feather WRITE setFeather NOTIFY changed)
+    // Of the chosen mask.
     Q_PROPERTY(bool inverted READ isInverted NOTIFY changed)
     Q_PROPERTY(qreal low READ low NOTIFY changed)
     Q_PROPERTY(qreal high READ high NOTIFY changed)
+    // Whether it is everywhere but there, and the same for its colour.
+    Q_PROPERTY(bool butRange READ isButRange WRITE setButRange NOTIFY changed)
+    Q_PROPERTY(bool butColour READ isButColour WRITE setButColour NOTIFY changed)
     // Whether it is only where the photo has a colour, what that looks like, and how different others may be: from 0 to
     // 100, and at first as `usualTolerance` has it.
     Q_PROPERTY(bool hasColour READ hasColour NOTIFY changed)
@@ -48,12 +67,14 @@ class MaskTool : public QObject
     // The points of a shape that can be held, as elea::bridge::MaskOutline has them, and its lines.
     Q_PROPERTY(QList<QPointF> grips READ grips NOTIFY changed)
     Q_PROPERTY(QList<QPointF> lines READ lines NOTIFY changed)
+    // The lines of the other shapes of the mask, each of points.
+    Q_PROPERTY(QVariantList otherLines READ otherLines NOTIFY changed)
     // Whether the brush has the pointer over the photo.
     Q_PROPERTY(bool painting READ isPainting WRITE setPainting NOTIFY changed)
     Q_PROPERTY(qreal brushSize READ brushSize WRITE setBrushSize NOTIFY changed)
     Q_PROPERTY(qreal softness READ softness WRITE setSoftness NOTIFY changed)
     Q_PROPERTY(bool erasing READ isErasing WRITE setErasing NOTIFY changed)
-    // Whether the mask has room for a further stroke.
+    // Whether the shape has room for a further stroke.
     Q_PROPERTY(bool takesStroke READ takesStroke NOTIFY changed)
     // Whether the user wants to see where the mask is. It also shows for as long as that is being changed.
     Q_PROPERTY(bool showsArea READ showsArea WRITE setShowsArea NOTIFY changed)
@@ -62,6 +83,12 @@ class MaskTool : public QObject
 public:
     enum class Kind { Gradient, Circle, Brush };
     Q_ENUM(Kind)
+
+    enum class Joining { Add, Subtract, Within };
+    Q_ENUM(Joining)
+
+    enum class Full { Nothing, Masks, Parts, Shapes };
+    Q_ENUM(Full)
 
     enum class Grip { None, Whole, From, To, Width, Height, Edge, Turn };
     Q_ENUM(Grip)
@@ -76,11 +103,27 @@ public:
     int chosen() const;
     bool begins() const;
     bool canAdd() const;
+    Full full() const;
+    Full shapesFull() const;
+    Full copyFull() const;
     static int most();
+    static int mostOfMask();
+    static int mostShapes();
+    QVariantList shapes() const;
+    int shape() const;
+    bool beginsShape() const;
     Kind kind() const;
+    Joining joining() const;
+    void setJoining(MaskTool::Joining joining);
+    qreal feather() const;
+    void setFeather(qreal feather);
     bool isInverted() const;
     qreal low() const;
     qreal high() const;
+    bool isButRange() const;
+    void setButRange(bool isBut);
+    bool isButColour() const;
+    void setButColour(bool isBut);
     bool hasColour() const;
     QColor colour() const;
     qreal tolerance() const;
@@ -89,6 +132,7 @@ public:
     qreal angle() const;
     QList<QPointF> grips() const;
     QList<QPointF> lines() const;
+    QVariantList otherLines() const;
     bool isPainting() const;
     void setPainting(bool painting);
     qreal brushSize() const;
@@ -108,10 +152,16 @@ public:
     Q_INVOKABLE void add(MaskTool::Kind kind);
     // Has the next stroke begin a mask.
     Q_INVOKABLE void beginBrush();
-    Q_INVOKABLE void choose(int index);
+    // The same for a further shape of the chosen mask.
+    Q_INVOKABLE void addShape(MaskTool::Kind kind, MaskTool::Joining joining);
+    Q_INVOKABLE void beginShape(MaskTool::Joining joining);
+    Q_INVOKABLE void choose(int index, int shape = 0);
     Q_INVOKABLE void duplicate();
     Q_INVOKABLE void remove();
     Q_INVOKABLE void invert();
+    Q_INVOKABLE void invertShape();
+    // All of the mask with the first one, which the others only change.
+    Q_INVOKABLE void removeShape();
     // From 0 to 100; all of it is no range.
     Q_INVOKABLE void setRange(qreal low, qreal high);
     // Leaves the chosen mask only where the photo has the colour of what lies at a point of the frame.
@@ -141,22 +191,38 @@ signals:
 private:
     static constexpr qreal kUsualBrush = 50;
 
+    // What the first stroke of a brush is to begin: a mask, or with `joining` a further shape of one.
+    struct Begun
+    {
+        int mask;
+        int shape;
+        std::optional<Joining> joining;
+    };
+
     bool has() const;
     void follow();
     void forget();
     void letGo();
-    void goOnWith(int index);
+    void goOnWith(int index, int shape = 0);
+    elea::bridge::ShapePlace place() const;
+    const elea::bridge::MaskSummary *summary() const;
+    const elea::bridge::ShapeSummary *shapeSummary() const;
     elea::bridge::Brush brush() const;
 
     QPointer<PhotoEditor> m_editor;
     bool m_active = false;
     std::vector<elea::bridge::MaskSummary> m_masks;
+    // Of the chosen one.
+    std::vector<elea::bridge::ShapeSummary> m_shapes;
+    elea::bridge::MaskRoom m_room{};
     QList<QPointF> m_grips;
     QList<QPointF> m_lines;
-    // What the user picked, though it may be gone since, and which mask the first stroke of a brush is to begin.
+    QVariantList m_otherLines;
+    // What the user picked, though it may be gone since.
     int m_picked = 0;
-    int m_begun = -1;
-    // Unless the user says, a mask without a shape is painted, for want of anything else to do with it.
+    int m_pickedShape = 0;
+    std::optional<Begun> m_begun;
+    // Unless the user says, a shape of strokes alone is painted, for want of anything else to do with it.
     std::optional<bool> m_paints;
     qreal m_size = kUsualBrush;
     qreal m_softness = kUsualBrush;

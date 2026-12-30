@@ -72,10 +72,10 @@ pub use elea_protocol::{
     Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrightnessRange, BrushStroke,
     Change as FieldChange, Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace,
     FoundIn, FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, Keyword, KeywordsMatch, LinkAccess,
-    MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch, PlaceNames,
-    PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState, RetouchSpot, RuleCamera,
-    RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope, TintRange, TrimAction, TrimHistoryEntry,
-    VideoTrim,
+    MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MAX_TILT, Mask, MaskShape, PeopleMatch, PhotoContent, PhotoPoint,
+    PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
+    RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope, TintRange, TrimAction,
+    TrimHistoryEntry, VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use guests::GuestDecision;

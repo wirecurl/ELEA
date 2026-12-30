@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use elea_color::Lut;
-use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, MaskPart, Perspective, PhotoEdit, RetouchSpot};
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::colour::{Channel, Colour, Setting};
 use crate::draft::{Draft, Size, as_seen};
 use crate::editor::whole;
-use crate::masks::{MASK_SETTINGS, MaskName, mask_amount, mask_name};
+use crate::masks::{Joining, MASK_SETTINGS, MaskKind, MaskName, joining_of, kind_of_shape, mask_amount, mask_name};
 use crate::settings::is_near;
 use crate::{Darkroom, Development, Image, Settings, SizeMismatch};
 
@@ -106,6 +106,8 @@ pub enum Phrase {
     MaskAmount(MaskName, Setting, f64),
     /// In where it is.
     MaskChanged(MaskName),
+    ShapeAdded(MaskName, Joining, MaskKind),
+    ShapeRemoved(MaskName, MaskKind),
     /// So many.
     SpotsAdded(usize),
     SpotsRemoved(usize),
@@ -419,9 +421,25 @@ fn mask_phrases(before: &[Mask], after: &[Mask]) -> Vec<Phrase> {
                 .filter(|(_, now, before)| (now - before).abs() > 0.0)
                 .map(|(setting, now, _)| Phrase::MaskAmount(name, setting, now))
                 .collect();
-            if amounts.is_empty() { vec![Phrase::MaskChanged(name)] } else { amounts }
+            if amounts.is_empty() { shape_phrases(name, &was.parts, &mask.parts) } else { amounts }
         })
         .collect()
+}
+
+/// What changed about the shapes of a mask that does the same to light and colour as before.
+fn shape_phrases(name: MaskName, before: &[MaskPart], after: &[MaskPart]) -> Vec<Phrase> {
+    if let Some(added @ [_, ..]) = after.get(before.len()..) {
+        return added
+            .iter()
+            .map(|part| Phrase::ShapeAdded(name, joining_of(part), kind_of_shape(&part.shape())))
+            .collect();
+    }
+    let gone = before.len() - after.len();
+    if gone == 0 {
+        return vec![Phrase::MaskChanged(name)];
+    }
+    let first = after.iter().zip(before).take_while(|(part, was)| part == was).count();
+    before[first..][..gone].iter().map(|part| Phrase::ShapeRemoved(name, kind_of_shape(&part.shape()))).collect()
 }
 
 /// What changed about the spots.
@@ -517,7 +535,7 @@ mod tests {
     use elea_color::Space;
 
     use super::*;
-    use crate::masks::{MaskKind, moved_to, new_circle, new_gradient, with_mask_amount};
+    use crate::masks::{moved_to, new_circle, new_gradient, with_further, with_mask_amount};
     use crate::settings::tests::{dust, settings};
     use crate::{Ratio, Tilt};
 
@@ -637,6 +655,23 @@ mod tests {
         assert_eq!(words(&masked(&[&strong]), &masked(&[&moved])), [Phrase::MaskAmount(circle, Setting::Clarity, 0.0)]);
         let inverted = Mask { inverted: true, ..line.clone() };
         assert_eq!(words(&masked(&[&line]), &masked(&[&inverted])), [Phrase::MaskChanged(gradient(1))]);
+        let combined =
+            with_further(with_further(line.clone(), round.clone(), Joining::Subtract), line.clone(), Joining::Add);
+        let name = gradient(1);
+        let added = [
+            Phrase::ShapeAdded(name, Joining::Subtract, MaskKind::Circle),
+            Phrase::ShapeAdded(name, Joining::Add, MaskKind::Gradient),
+        ];
+        assert_eq!(words(&masked(&[&line]), &masked(&[&combined])), added);
+        let without = Mask { parts: combined.parts[1..].to_vec(), ..combined.clone() };
+        assert_eq!(words(&masked(&[&combined]), &masked(&[&without])), [Phrase::ShapeRemoved(name, MaskKind::Circle)]);
+        let shorter = Mask { parts: combined.parts[..1].to_vec(), ..combined.clone() };
+        assert_eq!(
+            words(&masked(&[&combined]), &masked(&[&shorter])),
+            [Phrase::ShapeRemoved(name, MaskKind::Gradient)]
+        );
+        let other = Mask { parts: vec![combined.parts[1].clone(), combined.parts[0].clone()], ..combined.clone() };
+        assert_eq!(words(&masked(&[&combined]), &masked(&[&other])), [Phrase::MaskChanged(name)]);
         assert_eq!(words(&masked(&[&line]), &original), [Phrase::Reset]);
         let tinted = Stage { colour: adjusted(&json!({ "tint": 3 })).colour, ..masked(&[]) };
         assert_eq!(words(&Stage { masks: vec![line], ..tinted.clone() }, &tinted), [Phrase::MaskRemoved(gradient(1))]);

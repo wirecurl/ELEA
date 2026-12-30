@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use elea_color::{Coverage, Lut, MaskLayer, Space};
-use elea_editing::masks::{self, GradientEnd, MaskGrip, MaskMap, MaskOutline, Radius};
+use elea_editing::masks::{self, GradientEnd, MaskGrip, MaskMap, MaskOutline, Radius, ShapePlace};
 use elea_editing::stroke::{Brush, room_in};
 use elea_editing::{Coverages, Recent, draw};
 use elea_protocol::{Adjustments, BrushStroke, MAX_MASKS, Mask, PhotoEdit};
@@ -145,7 +145,7 @@ exported! { "elea.engine.Native"
     fn stroke_room<'local>(env, masks: JString<'local>, index: jint) -> jint {
         let masks: Vec<Mask> = read(env, &masks)?;
         let index = usize::try_from(index).map_err(|_| Error::Mask)?;
-        jint::try_from(room_in(&masks, index)).map_err(|_| Error::Mask)
+        jint::try_from(room_in(&masks, ShapePlace { mask: index, shape: 0 })).map_err(|_| Error::Mask)
     }
 
     /// The stroke that goes where a finger went, whose places are two numbers each; null without any.
@@ -204,7 +204,7 @@ exported! { "elea.engine.Native"
         let mut area = if stroke.is_null() {
             Coverage::clone(&places.coverages.of(&mask))
         } else {
-            places.coverages.with_stroke(&mask, &read::<BrushStroke>(env, &stroke)?)
+            places.coverages.with_stroke(&mask, 0, &read::<BrushStroke>(env, &stroke)?)
         };
         if let Some(range) = mask.brightness.filter(|_| brightness != 0) {
             area = area.within(range, BRIGHTNESSES.get(brightness)?.map()?);

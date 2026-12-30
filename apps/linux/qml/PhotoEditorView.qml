@@ -22,6 +22,7 @@ FocusScope {
     property bool tilting: Library.drawsPerspective
     property bool masking: Library.drawsMasks
     property bool maskColours: Library.drawsMaskColours
+    property bool maskShapes: Library.drawsMaskShapes
     property bool retouching: Library.drawsSpots
     // In the place of the controls.
     property bool historyShown: false
@@ -130,20 +131,27 @@ FocusScope {
         canvas.forceActiveFocus()
     }
 
+    // The chosen one, which is all of the mask where that has no other.
+    function removeShape() {
+        root.tinting = false
+        maskTool.removeShape()
+        canvas.forceActiveFocus()
+    }
+
     // Whether the key did something to the masks.
     function takeForMasks(event: var): bool {
         if (event.modifiers & ~Qt.KeypadModifier)
             return false
         const chosen = maskTool.chosen >= 0
         if (event.key === Qt.Key_Delete && chosen && !maskTool.begins)
-            root.removeMask()
+            root.removeShape()
         else if (event.key === Qt.Key_B && !chosen)
             maskTool.beginBrush()
         else if (event.key === Qt.Key_B && maskTool.kind !== MaskTool.Kind.Brush)
             maskTool.painting = !maskTool.painting
         else if (!maskTool.painting)
             return false
-        else if (event.key === Qt.Key_X && !maskTool.begins)
+        else if (event.key === Qt.Key_X && !maskTool.begins && !maskTool.beginsShape)
             maskTool.erasing = !maskTool.erasing
         else if (event.key === Qt.Key_Comma || event.key === Qt.Key_Period)
             maskTool.brushSize += event.key === Qt.Key_Comma ? -5 : 5
@@ -494,6 +502,20 @@ FocusScope {
                     color: Theme.maskArea
                 }
             }
+            // The other shapes of the chosen mask, up to where the crop ends.
+            Item {
+                objectName: "otherShapes"
+                anchors.fill: parent
+                visible: root.ready && maskTool.active && maskTool.otherLines.length > 0 && !root.tinting
+                clip: true
+
+                MarkLine {
+                    x: -draft.crop.x * canvas.scaling
+                    y: -draft.crop.y * canvas.scaling
+                    faint: true
+                    lines: maskTool.otherLines.map(line => line.map(point => Qt.point(point.x * canvas.scaling, point.y * canvas.scaling)))
+                }
+            }
             MaskFrame {
                 objectName: "maskFrame"
                 x: -draft.crop.x * canvas.scaling
@@ -826,9 +848,11 @@ FocusScope {
                     brushKey: paintKey.nativeText
                     removeKey: deleteKey.nativeText
                     colours: root.maskColours
+                    joins: root.maskShapes
                     tinting: root.tinting
                     onTintingToggled: root.tinting = !root.tinting
                     onRemoved: root.removeMask()
+                    onShapeRemoved: root.removeShape()
                 }
             }
             Page {

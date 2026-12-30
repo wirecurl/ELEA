@@ -1,6 +1,8 @@
 package elea.engine
 
+import elea.core.Joining
 import elea.core.Mask
+import elea.core.MaskKind
 import elea.core.RetouchSpot
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -210,6 +212,22 @@ public sealed interface Phrase {
     @SerialName("maskChanged")
     public data class MaskChanged(
         val mask: MaskName,
+    ) : Phrase
+
+    /** The [mask] has a further [shape] by now. */
+    @Serializable
+    @SerialName("shapeAdded")
+    public data class ShapeAdded(
+        val mask: MaskName,
+        val joining: Joining,
+        val shape: MaskKind,
+    ) : Phrase
+
+    @Serializable
+    @SerialName("shapeRemoved")
+    public data class ShapeRemoved(
+        val mask: MaskName,
+        val shape: MaskKind,
     ) : Phrase
 
     @Serializable

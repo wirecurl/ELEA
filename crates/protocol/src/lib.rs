@@ -121,6 +121,9 @@ pub const TRIMMING_SINCE: u32 = 7;
 /// The same as [`PERSPECTIVE_SINCE`] for the colour ranges of masks.
 pub const MASK_COLORS_SINCE: u32 = 8;
 
+/// The same for masks of several shapes, and for ranges that leave everything but what they say.
+pub const MASK_SHAPES_SINCE: u32 = 10;
+
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

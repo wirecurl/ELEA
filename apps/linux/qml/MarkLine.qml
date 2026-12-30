@@ -9,17 +9,20 @@ Shape {
     // Each of points.
     required property var lines
     property bool dashed: false
+    // Of something that is not held.
+    property bool faint: false
 
+    opacity: root.faint ? 0.7 : 1
     preferredRendererType: Shape.CurveRenderer
 
     ShapePath {
-        strokeWidth: 3
+        strokeWidth: root.faint ? 2 : 3
         strokeColor: Theme.lineEdge
         fillColor: "transparent"
         PathMultiline { paths: root.lines }
     }
     ShapePath {
-        strokeWidth: 1.5
+        strokeWidth: root.faint ? 1 : 1.5
         strokeColor: Theme.text
         strokeStyle: root.dashed ? ShapePath.DashLine : ShapePath.SolidLine
         dashPattern: [4, 3]

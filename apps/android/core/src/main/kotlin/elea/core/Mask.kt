@@ -124,6 +124,16 @@ public data class MaskPart(
     val strokes: List<BrushStroke> = emptyList(),
 )
 
+/** What a further shape of a mask does to those before it. */
+@Serializable
+public enum class Joining {
+    ADD,
+    SUBTRACT,
+
+    /** Leaves only what lies within it, which is the same as taking away all around it. */
+    WITHIN,
+}
+
 /** Whole up to a line and fading to nothing at another one. */
 @Serializable
 public data class Gradient(

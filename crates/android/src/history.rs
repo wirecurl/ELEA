@@ -1,6 +1,6 @@
 //! What a photo went through: the steps in the editor, which Kotlin keeps, and the edits the server has saved.
 
-use elea_editing::masks::{MaskKind, MaskName};
+use elea_editing::masks::{Joining, MaskKind, MaskName};
 use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
 use elea_protocol::{CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
 use jni::Env;
@@ -94,12 +94,23 @@ fn styled(StyleWords { preset, look, is_imported, is_correction, strength, exact
 }
 
 fn named(MaskName { kind, number }: &MaskName) -> Value {
-    let kind = match kind {
+    json!({ "kind": kind_name(*kind), "number": number })
+}
+
+fn kind_name(kind: MaskKind) -> &'static str {
+    match kind {
         MaskKind::Gradient => "GRADIENT",
         MaskKind::Circle => "CIRCLE",
         MaskKind::Brush => "BRUSH",
-    };
-    json!({ "kind": kind, "number": number })
+    }
+}
+
+fn joining_name(joining: Joining) -> &'static str {
+    match joining {
+        Joining::Add => "ADD",
+        Joining::Subtract => "SUBTRACT",
+        Joining::Within => "WITHIN",
+    }
 }
 
 /// As `elea.engine.Phrase`.
@@ -142,6 +153,13 @@ fn phrase(phrase: &Phrase) -> Value {
             json!({ "type": "maskAmount", "mask": named(name), "setting": number, "value": value })
         }
         Phrase::MaskChanged(name) => json!({ "type": "maskChanged", "mask": named(name) }),
+        Phrase::ShapeAdded(name, joining, kind) => {
+            let (joining, shape) = (joining_name(*joining), kind_name(*kind));
+            json!({ "type": "shapeAdded", "mask": named(name), "joining": joining, "shape": shape })
+        }
+        Phrase::ShapeRemoved(name, kind) => {
+            json!({ "type": "shapeRemoved", "mask": named(name), "shape": kind_name(*kind) })
+        }
         Phrase::SpotsAdded(count) => json!({ "type": "spotsAdded", "count": count }),
         Phrase::SpotsRemoved(count) => json!({ "type": "spotsRemoved", "count": count }),
         Phrase::SpotChanged => plain("spotChanged"),

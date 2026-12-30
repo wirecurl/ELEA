@@ -83,8 +83,6 @@ LightSetting toBridge(EditAmount::Setting setting)
         return LightSetting::TiltVertical;
     case EditAmount::Setting::TiltHorizontal:
         return LightSetting::TiltHorizontal;
-    case EditAmount::Setting::MaskFeather:
-        return LightSetting::MaskFeather;
     case EditAmount::Setting::Blending:
         break;
     }

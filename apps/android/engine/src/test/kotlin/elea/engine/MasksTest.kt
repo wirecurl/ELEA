@@ -4,6 +4,7 @@ import elea.core.BrightnessRange
 import elea.core.BrushStroke
 import elea.core.Circle
 import elea.core.Gradient
+import elea.core.Joining
 import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.MaskPart
@@ -273,6 +274,28 @@ class MasksTest {
         assertNull(brush.strokeAlong(path, 0.05, most = 0))
         val masks = listOf(round, Mask(strokes = List(100) { stroke }))
         assertEquals(listOf(2800, 0, 2800), List(3) { Brush.roomIn(masks, it) })
+    }
+
+    @Test
+    fun `the history tells of the shapes of a mask`() {
+        val taken = MaskPart(subtracts = true, circle = round.circle)
+        val within = MaskPart(subtracts = true, inverted = true, strokes = listOf(stroke))
+        val stages =
+            listOf(
+                round,
+                round.copy(parts = listOf(taken)),
+                round.copy(parts = listOf(taken, within)),
+                round.copy(parts = listOf(within)),
+            ).map { Stage(PLAIN, Colour.PLAIN.text, listOf(it), isKnown = true) }
+        val name = MaskName(MaskKind.CIRCLE, 1)
+        assertEquals(
+            listOf(
+                Phrase.ShapeAdded(name, Joining.SUBTRACT, MaskKind.CIRCLE),
+                Phrase.ShapeAdded(name, Joining.WITHIN, MaskKind.BRUSH),
+                Phrase.ShapeRemoved(name, MaskKind.CIRCLE),
+            ),
+            Stage.words(stages, WIDTH, HEIGHT).drop(1).map { it.phrases.single() },
+        )
     }
 
     @Test

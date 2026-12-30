@@ -1,10 +1,10 @@
 //! Strokes of a brush as they are drawn: how large the brush is on the screen, and the few points of what a pointer did
 //! that tell where it went.
 
-use elea_protocol::{BRUSH_RADII, BrushStroke, MAX_STROKE_POINTS, MAX_STROKES, Mask};
+use elea_protocol::{BRUSH_RADII, BrushStroke, MAX_STROKE_POINTS, MAX_STROKES, Mask, MaskShape};
 use elea_retouch::simplified;
 
-use crate::masks::within_reach;
+use crate::masks::{ShapePlace, is_around, within_reach};
 
 /// The radius of the smallest and the largest brush in pixels of the screen.
 const RADII: [f64; 2] = [2.0, 200.0];
@@ -40,11 +40,11 @@ impl Brush {
         (pixels / long).clamp(BRUSH_RADII[0], BRUSH_RADII[1])
     }
 
-    /// The one that does to the shape of `mask` what this one is to do where the mask shows: an inverted one grows by what
-    /// is taken from its shape.
+    /// The one that does to a shape of `mask` what this one is to do to what that stands for, which grows by what is taken
+    /// from a shape that it is all around.
     #[must_use]
-    pub fn on(self, mask: &Mask) -> Self {
-        Self { erases: self.erases != mask.inverted, ..self }
+    pub fn on(self, mask: &Mask, shape: usize) -> Self {
+        Self { erases: self.erases != is_around(mask, shape), ..self }
     }
 
     /// The stroke that goes where the pointer went, in no more than `most` points and with a radius from
@@ -76,10 +76,11 @@ pub fn points_along(path: &[[f64; 2]], radius: f64, most: usize) -> Vec<[f64; 2]
     points.into_iter().map(|point| point.map(|side| (side * DIGITS).round() / DIGITS)).collect()
 }
 
-/// How many points a further stroke of the mask at `index` may have; one that is not there yet is a new one.
+/// How many points a further stroke of a shape may have; one that is not there yet is a new one.
 #[must_use]
-pub fn room_in(masks: &[Mask], index: usize) -> usize {
-    if masks.get(index).is_some_and(|mask| mask.strokes.len() >= MAX_STROKES) {
+pub fn room_in(masks: &[Mask], place: ShapePlace) -> usize {
+    let shape = masks.get(place.mask).and_then(|mask| mask.shapes().nth(place.shape));
+    if shape.is_some_and(|MaskShape { strokes, .. }| strokes.len() >= MAX_STROKES) {
         return 0;
     }
     let strokes = masks.iter().flat_map(Mask::shapes).flat_map(|shape| shape.strokes);
@@ -100,6 +101,10 @@ mod tests {
     fn dabs(count: usize) -> Mask {
         let dab = BrushStroke { radius: RADIUS, softness: 50.0, erases: false, points: vec![[0.5, 0.5]] };
         Mask { strokes: repeat_n(dab, count).collect(), ..Mask::default() }
+    }
+
+    fn at(mask: usize, shape: usize) -> ShapePlace {
+        ShapePlace { mask, shape }
     }
 
     fn along(path: &[[f64; 2]], most: usize) -> Vec<[f64; 2]> {
@@ -123,9 +128,14 @@ mod tests {
     fn in_an_inverted_mask_painting_takes_from_the_shape() {
         let [paints, erases] = [false, true].map(|erases| Brush { size: 30.0, erases, ..Brush::default() });
         let mut mask = dabs(1);
-        assert_eq!((paints.on(&mask), erases.on(&mask)), (paints, erases));
+        assert_eq!((paints.on(&mask, 0), erases.on(&mask, 0)), (paints, erases));
         mask.inverted = true;
-        assert_eq!((paints.on(&mask), erases.on(&mask)), (erases, paints));
+        assert_eq!((paints.on(&mask, 0), erases.on(&mask, 0)), (erases, paints));
+
+        let further = |subtracts, inverted| MaskPart { subtracts, inverted, ..MaskPart::default() };
+        mask.parts = vec![further(false, false), further(false, true), further(true, false), further(true, true)];
+        // On one that takes away or that the mask is only within, painting adds to that shape.
+        assert_eq!([1, 2, 3, 4, 5].map(|shape| paints.on(&mask, shape).erases), [false, true, false, false, false]);
     }
 
     #[test]
@@ -181,14 +191,14 @@ mod tests {
 
     #[test]
     fn the_room_for_strokes_is_what_all_masks_leave() {
-        assert_eq!(room_in(&[], 0), MAX_STROKE_POINTS);
-        assert_eq!(room_in(&[dabs(3), dabs(2)], 0), MAX_STROKE_POINTS - 5);
+        assert_eq!(room_in(&[], at(0, 0)), MAX_STROKE_POINTS);
+        assert_eq!(room_in(&[dabs(3), dabs(2)], at(0, 0)), MAX_STROKE_POINTS - 5);
         let part = MaskPart { strokes: dabs(4).strokes, ..MaskPart::default() };
-        assert_eq!(room_in(&[Mask { parts: vec![part], ..dabs(3) }, dabs(2)], 1), MAX_STROKE_POINTS - 9);
+        assert_eq!(room_in(&[Mask { parts: vec![part], ..dabs(3) }, dabs(2)], at(1, 0)), MAX_STROKE_POINTS - 9);
         let full = [dabs(MAX_STROKES), dabs(1)];
         assert!(Mask::are_valid(&full));
-        assert_eq!((room_in(&full, 0), room_in(&full, 2)), (0, MAX_STROKE_POINTS - MAX_STROKES - 1));
+        assert_eq!((room_in(&full, at(0, 0)), room_in(&full, at(2, 0))), (0, MAX_STROKE_POINTS - MAX_STROKES - 1));
         let winding = BrushStroke { points: vec![[0.5, 0.5]; MAX_STROKE_POINTS], ..dabs(1).strokes[0].clone() };
-        assert_eq!(room_in(&[Mask { strokes: vec![winding], ..Mask::default() }], 1), 0);
+        assert_eq!(room_in(&[Mask { strokes: vec![winding], ..Mask::default() }], at(1, 0)), 0);
     }
 }

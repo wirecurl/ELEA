@@ -758,7 +758,7 @@ private slots:
         settleLayout();
         click("mask1");
         QCOMPARE(masks->kind(), MaskTool::Kind::Gradient);
-        QVERIFY(!amount(Setting::MaskFeather)->isVisible());
+        QVERIFY(!part("feather")->isVisible());
         click("invert");
         QVERIFY(masks->isInverted());
         pick("maskMore", "maskMenu", "duplicateMask");
@@ -779,6 +779,165 @@ private slots:
         QVERIFY(part("noMasks")->isVisible() && !part("maskFrame")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_Delete);
         QVERIFY(editor()->isPlain());
+    }
+
+    void aMaskGetsFurtherShapes()
+    {
+        show(photo(300, 200));
+        openMasks();
+        const auto *masks = tool();
+        tool()->add(MaskTool::Kind::Gradient);
+        QVERIFY2(!m_view->findChild<QObject *>(u"subtractMenu"_s)->property("offered").toBool(), "an older server refuses them");
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        QVERIFY(shapes().isEmpty() && !part("otherShapes")->isVisible());
+        pickShape("subtractMenu", "subtractCircle");
+        QCOMPARE(shapes(), (QStringList{u"Gradient"_s, u"Subtract: Circle"_s}));
+        QCOMPARE(chips(), QStringList{u"Gradient 1"_s});
+        QCOMPARE(masks->shape(), 1);
+        QCOMPARE(masks->kind(), MaskTool::Kind::Circle);
+        QVERIFY(part("feather")->isVisible() && part("otherShapes")->isVisible() && part("maskFrame")->isVisible());
+        QCOMPARE(masks->otherLines().size(), 2);
+        pickShape("uniteMenu", "uniteCircle");
+        pickShape("subtractMenu", "subtractCircle");
+        QCOMPARE(shapes(), (QStringList{u"Gradient"_s, u"Subtract: Circle 1"_s, u"Add: Circle"_s, u"Subtract: Circle 2"_s}));
+
+        // Only the chosen one is moved.
+        settleLayout();
+        click("shape1");
+        const QPointF before = masks->grips().front();
+        const QPoint from = middleOf(part("maskHandle0"));
+        drag(from, from + QPoint(30, 0));
+        QVERIFY(masks->grips().front().x() > before.x() + 5);
+        tool()->choose(0, 3);
+        QCOMPARE(masks->grips().front(), before);
+
+        tool()->choose(0, 1);
+        pick("maskMore", "maskMenu", "joinWithin");
+        QCOMPARE(masks->joining(), MaskTool::Joining::Within);
+        pick("maskMore", "maskMenu", "invertShape");
+        QCOMPARE(masks->joining(), MaskTool::Joining::Subtract);
+        pick("maskMore", "maskMenu", "joinAdd");
+        pick("maskMore", "maskMenu", "invertShape");
+        QCOMPARE(part("shape1")->property("note").toString(), u"Inverted"_s);
+        QCOMPARE(shapes().at(1), u"Add: Circle 1"_s);
+        pick("maskMore", "maskMenu", "removeShape");
+        QCOMPARE(shapes(), (QStringList{u"Gradient"_s, u"Add: Circle"_s, u"Subtract: Circle"_s}));
+        QCOMPARE(masks->shape(), 0);
+        QVERIFY(!item("joinAdd")->property("visible").toBool() && !item("removeShape")->property("visible").toBool());
+
+        // The key takes the chosen one, and with the first the whole mask.
+        tool()->choose(0, 2);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(shapes().size(), 2);
+        QCOMPARE(masks->shape(), 1);
+        tool()->choose(0, 0);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QVERIFY(masks->names().isEmpty());
+        editor()->undo();
+        QCOMPARE(shapes().size(), 2);
+        choose("showHistory");
+        QCOMPARE(titles().mid(0, 4), (QStringList{u"Reset"_s, u"Gradient 1: Circle removed"_s,
+                                                  u"Gradient 1: Circle removed"_s, u"Gradient 1 changed"_s}));
+        QCOMPARE(titles().last(2), (QStringList{u"Gradient 1 added"_s, u"As it was opened"_s}));
+        QCOMPARE(titles().at(titles().size() - 3), u"Gradient 1: Circle subtracted"_s);
+    }
+
+    void aFurtherShapeBeginsWithAStroke()
+    {
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        tool()->add(MaskTool::Kind::Circle);
+        const auto covered = [&] {
+            const QImage picture = qobject_cast<MaskAreaLayer *>(part("maskArea"))->picture();
+            return picture.isNull() ? -1 : qAlpha(picture.pixel(picture.rect().center()));
+        };
+        QTRY_VERIFY(covered() > 100);
+        tool()->setErasing(true);
+        pickShape("subtractMenu", "subtractBrush");
+        QVERIFY(tool()->beginsShape() && tool()->isPainting() && !tool()->isErasing() && !part("paints")->isVisible());
+        QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Subtract: Brush"_s}));
+        QVERIFY(part("brushLayer")->isVisible() && part("otherShapes")->isVisible());
+        const int steps = int(editor()->settings().step());
+        const QPoint middle = middleOf(part("brushLayer"));
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, middle - QPoint(20, 0));
+        QTest::mouseMove(m_window.get(), middle + QPoint(20, 0));
+        QTRY_VERIFY2(covered() < 20, "it is taken away while it is drawn");
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, middle + QPoint(20, 0));
+        QVERIFY(!tool()->beginsShape());
+        QCOMPARE(int(editor()->settings().step()), steps + 1);
+        QCOMPARE(tool()->shape(), 1);
+        QTRY_VERIFY(covered() < 20);
+        tool()->setErasing(true);
+        drag(middle - QPoint(30, 0), middle + QPoint(30, 0));
+        QTRY_VERIFY2(covered() > 100, "erased from what is taken away");
+        // On one that the mask is only within, painting adds to that as well.
+        tool()->setJoining(MaskTool::Joining::Within);
+        QTRY_VERIFY(covered() < 20);
+        tool()->setErasing(false);
+        drag(middle - QPoint(30, 0), middle + QPoint(30, 0));
+        QTRY_VERIFY(covered() > 100);
+        while (!tool()->beginsShape())
+            editor()->undo();
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QVERIFY(!tool()->beginsShape() && shapes().isEmpty());
+        QCOMPARE(chips(), QStringList{u"Circle 1"_s});
+    }
+
+    void thereAreOnlySoManyShapes()
+    {
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        tool()->add(MaskTool::Kind::Circle);
+        while (tool()->shapesFull() == MaskTool::Full::Nothing)
+            tool()->addShape(MaskTool::Kind::Circle, MaskTool::Joining::Add);
+        QCOMPARE(tool()->shapes().size(), 8);
+        QCOMPARE(tool()->shapesFull(), MaskTool::Full::Parts);
+        tool()->addShape(MaskTool::Kind::Circle, MaskTool::Joining::Add);
+        tool()->beginShape(MaskTool::Joining::Add);
+        QCOMPARE(tool()->shapes().size(), 8);
+        QVERIFY(!item("uniteCircle")->isEnabled() && part("addMask")->isEnabled());
+        QCOMPARE(item("shapesProblem")->property("text").toString(), u"A mask has at most 8 shapes."_s);
+        tool()->duplicate();
+        tool()->duplicate();
+        QCOMPARE(tool()->copyFull(), MaskTool::Full::Shapes);
+        tool()->duplicate();
+        QCOMPARE(chips().size(), 3);
+        QVERIFY(!tool()->canAdd() && !part("addMask")->isEnabled());
+        QCOMPARE(part("addMask")->property("tip").toString(), u"The masks of a photo have at most 24 shapes together."_s);
+        tool()->choose(0, 7);
+        tool()->removeShape();
+        QCOMPARE(tool()->copyFull(), MaskTool::Full::Shapes);
+        QVERIFY(tool()->canAdd());
+    }
+
+    void aRangeMayLeaveEverythingElse()
+    {
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Circle);
+        tool()->setRange(0, 20);
+        editor()->settle();
+        settleLayout();
+        QVERIFY2(!part("rangeSides")->isVisible(), "an older server refuses it");
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        settleLayout();
+        QVERIFY(part("rangeSides")->isVisible() && !tool()->isButRange());
+        const auto covered = [&] {
+            const QImage picture = qobject_cast<MaskAreaLayer *>(part("maskArea"))->picture();
+            return picture.isNull() ? -1 : qAlpha(picture.pixel(picture.rect().center()));
+        };
+        QTRY_VERIFY2(covered() < 20 && covered() >= 0, "the photo is grey");
+        click("but", part("rangeSides"));
+        QVERIFY(tool()->isButRange());
+        QTRY_VERIFY(covered() > 100);
+        tool()->setRange(0, 100);
+        editor()->settle();
+        settleLayout();
+        QVERIFY2(tool()->isButRange() && part("rangeSides")->isVisible(), "it is to be turned back");
+        click("only", part("rangeSides"));
+        QVERIFY(!tool()->isButRange() && !part("rangeSides")->isVisible());
     }
 
     void aMaskIsMovedAndTurnedByThePointerAndByKeys()
@@ -956,11 +1115,12 @@ private slots:
         QCOMPARE(given(0, LightSetting::Exposure), 0.0);
         QCOMPARE(value(LightSetting::Exposure), 0.0);
         QVERIFY2(!tool()->showsArea(), "under it the change could not be seen");
-        find(amount(Setting::MaskFeather), u"slider"_s)->forceActiveFocus();
+        find(part("feather"), u"slider"_s)->forceActiveFocus();
         QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
-        QCOMPARE(given(1, LightSetting::MaskFeather), 60.0);
+        QCOMPARE(tool()->feather(), 60.0);
+        QVERIFY(!tool()->isReshaping());
         QTest::keyClick(m_window.get(), Qt::Key_Delete);
-        QCOMPARE(given(1, LightSetting::MaskFeather), 50.0);
+        QCOMPARE(tool()->feather(), 50.0);
         tool()->choose(0);
         QCOMPARE(find(part("maskAmount0"), u"slider"_s)->property("value").toReal(), 0.0);
 
@@ -1639,6 +1799,13 @@ private slots:
         QVERIFY(!masks->isReshaping());
         QTest::keyClick(m_window.get(), Qt::Key_Delete);
         QCOMPARE(masks->tolerance(), masks->usualTolerance());
+        QVERIFY2(!part("tintSides")->isVisible(), "an older server refuses it");
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        settleLayout();
+        click("but", part("tintSides"));
+        QVERIFY(masks->isButColour());
+        editor()->undo();
+        QVERIFY(!masks->isButColour());
         settleLayout();
         click("clearTint");
         QVERIFY(!masks->hasColour() && !part("tintControls")->isVisible());
@@ -2242,6 +2409,40 @@ private:
         for (int index = 0; QQuickItem *chip = find(m_view, u"mask%1"_s.arg(index)); ++index)
             names.append(chip->property("text").toString());
         return names;
+    }
+
+    // Those of the chosen mask in its list.
+    QStringList shapes() const
+    {
+        QStringList names;
+        for (int index = 0; QQuickItem *row = find(m_view, u"shape%1"_s.arg(index)); ++index)
+            names.append(row->property("text").toString());
+        return names;
+    }
+
+    // Something in a menu, seen or not.
+    QQuickItem *item(const char *name) const
+    {
+        auto *found = m_view->findChild<QQuickItem *>(QString::fromLatin1(name));
+        if (!found)
+            qFatal("no %s", name);
+        return found;
+    }
+
+    // From a menu within that of the plus.
+    void pickShape(const char *menuName, const char *name)
+    {
+        settleLayout();
+        click("addMask");
+        auto *all = m_view->findChild<QObject *>(u"addMaskMenu"_s);
+        auto *menu = m_view->findChild<QObject *>(QString::fromLatin1(menuName));
+        QVERIFY(all && menu);
+        QTRY_VERIFY(all->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(menu, "open"));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(item(name)));
+        QTRY_VERIFY(!all->property("visible").toBool());
+        settleLayout();
     }
 
     void drag(QPoint from, QPoint to)

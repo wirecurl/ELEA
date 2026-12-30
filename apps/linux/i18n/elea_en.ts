@@ -528,6 +528,20 @@
             <numerusform>A photo has at most %n masks.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>A mask has at most %n shapes.</source>
+        <translation>
+            <numerusform>A mask has at most %n shape.</numerusform>
+            <numerusform>A mask has at most %n shapes.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>The masks of a photo have at most %n shapes together.</source>
+        <translation>
+            <numerusform>The masks of a photo have at most %n shape together.</numerusform>
+            <numerusform>The masks of a photo have at most %n shapes together.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MemoriesPage</name>

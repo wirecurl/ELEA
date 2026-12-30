@@ -15,7 +15,9 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+using elea::bridge::MaskFull;
 using elea::bridge::MaskGrip;
+using elea::bridge::MaskJoining;
 using elea::bridge::MaskKind;
 
 constexpr qreal kLeastBrush = 1;
@@ -44,6 +46,45 @@ MaskKind toBridge(MaskTool::Kind kind)
         break;
     }
     return MaskKind::Brush;
+}
+
+MaskTool::Joining toJoining(MaskJoining joining)
+{
+    switch (joining) {
+    case MaskJoining::Subtract:
+        return MaskTool::Joining::Subtract;
+    case MaskJoining::Within:
+        return MaskTool::Joining::Within;
+    default:
+        return MaskTool::Joining::Add;
+    }
+}
+
+MaskJoining toBridge(MaskTool::Joining joining)
+{
+    switch (joining) {
+    case MaskTool::Joining::Subtract:
+        return MaskJoining::Subtract;
+    case MaskTool::Joining::Within:
+        return MaskJoining::Within;
+    case MaskTool::Joining::Add:
+        break;
+    }
+    return MaskJoining::Add;
+}
+
+MaskTool::Full toFull(MaskFull full)
+{
+    switch (full) {
+    case MaskFull::Masks:
+        return MaskTool::Full::Masks;
+    case MaskFull::Parts:
+        return MaskTool::Full::Parts;
+    case MaskFull::Shapes:
+        return MaskTool::Full::Shapes;
+    default:
+        return MaskTool::Full::Nothing;
+    }
 }
 
 MaskGrip toBridge(MaskTool::Grip grip)
@@ -75,6 +116,18 @@ QList<QPointF> toPoints(const rust::Vec<elea::bridge::Spot> &spots)
     for (const elea::bridge::Spot &spot : spots)
         points.append({spot.x, spot.y});
     return points;
+}
+
+// How a shape is seen while another one is chosen: from where to where a gradient fades, or the edge of a circle.
+QVariantList faintLines(MaskKind kind, const QList<QPointF> &lines)
+{
+    if (kind == MaskKind::Gradient && lines.size() == 6)
+        return {QVariant::fromValue(lines.sliced(2, 2)), QVariant::fromValue(lines.sliced(4, 2))};
+    if (kind != MaskKind::Circle || lines.isEmpty())
+        return {};
+    QList<QPointF> edge = lines.first(lines.size() / 2);
+    edge.append(edge.front());
+    return {QVariant::fromValue(edge)};
 }
 
 // How far a point is from the line between two others.
@@ -130,27 +183,55 @@ void MaskTool::letGo()
 void MaskTool::follow()
 {
     m_masks.clear();
+    m_shapes.clear();
     m_grips.clear();
     m_lines.clear();
+    m_otherLines.clear();
     if (m_editor) {
-        for (const elea::bridge::MaskSummary &mask : m_editor->settings().masks())
+        const elea::bridge::Editor &settings = m_editor->settings();
+        for (const elea::bridge::MaskSummary &mask : settings.masks())
             m_masks.push_back(mask);
+        m_room = settings.mask_room(std::uint32_t(std::clamp(m_picked, 0, std::max(int(m_masks.size()) - 1, 0))));
         if (has()) {
+            for (const elea::bridge::ShapeSummary &shape : settings.shapes(place(), toBridge(joining())))
+                m_shapes.push_back(shape);
             const QSizeF frame = m_editor->frame();
-            const elea::bridge::MaskOutline outline =
-                m_editor->settings().mask_outline(std::uint32_t(chosen()), frame.width() + frame.height());
-            m_grips = toPoints(outline.grips);
-            m_lines = toPoints(outline.lines);
+            const auto outline = [&](int shape) {
+                return settings.mask_outline({std::uint32_t(chosen()), std::uint32_t(shape)}, frame.width() + frame.height());
+            };
+            for (int index = 0; index < int(m_shapes.size()); ++index) {
+                if (index != shape())
+                    m_otherLines.append(faintLines(m_shapes[size_t(index)].kind, toPoints(outline(index).lines)));
+            }
+            const elea::bridge::MaskOutline own = outline(shape());
+            m_grips = toPoints(own.grips);
+            m_lines = toPoints(own.lines);
         }
     }
     emit changed();
 }
 
-void MaskTool::goOnWith(int index)
+void MaskTool::goOnWith(int index, int shape)
 {
     m_picked = index;
-    m_begun = -1;
+    m_pickedShape = shape;
+    m_begun.reset();
     m_paints.reset();
+}
+
+elea::bridge::ShapePlace MaskTool::place() const
+{
+    return {std::uint32_t(std::max(chosen(), 0)), std::uint32_t(shape())};
+}
+
+const elea::bridge::MaskSummary *MaskTool::summary() const
+{
+    return has() ? &m_masks[size_t(chosen())] : nullptr;
+}
+
+const elea::bridge::ShapeSummary *MaskTool::shapeSummary() const
+{
+    return has() && size_t(shape()) < m_shapes.size() ? &m_shapes[size_t(shape())] : nullptr;
 }
 
 bool MaskTool::isActive() const
@@ -190,18 +271,57 @@ QVariantList MaskTool::names() const
 
 int MaskTool::chosen() const
 {
-    return begins() ? m_begun : std::min(m_picked, int(m_masks.size()) - 1);
+    return begins() ? m_begun->mask : std::min(m_picked, int(m_masks.size()) - 1);
 }
 
 bool MaskTool::begins() const
 {
     // Again when that first stroke is undone.
-    return m_begun == int(m_masks.size()) && canAdd();
+    return m_begun && !m_begun->joining && m_begun->mask == int(m_masks.size()) && canAdd();
+}
+
+int MaskTool::shape() const
+{
+    if (beginsShape())
+        return m_begun->shape;
+    return has() ? std::clamp(m_pickedShape, 0, int(summary()->shapes) - 1) : 0;
+}
+
+bool MaskTool::beginsShape() const
+{
+    return m_begun && m_begun->joining && m_begun->mask < int(m_masks.size())
+        && m_begun->shape == int(m_masks[size_t(m_begun->mask)].shapes);
+}
+
+QVariantList MaskTool::shapes() const
+{
+    QVariantList shapes;
+    for (const elea::bridge::ShapeSummary &shape : m_shapes)
+        shapes.append(QVariantMap{{u"kind"_s, QVariant::fromValue(toKind(shape.kind))},
+                                  {u"joining"_s, QVariant::fromValue(toJoining(shape.joining))},
+                                  {u"number"_s, shape.number},
+                                  {u"around"_s, shape.is_around}});
+    return shapes;
 }
 
 bool MaskTool::canAdd() const
 {
-    return int(m_masks.size()) < most();
+    return full() == Full::Nothing;
+}
+
+MaskTool::Full MaskTool::full() const
+{
+    return toFull(m_room.mask);
+}
+
+MaskTool::Full MaskTool::shapesFull() const
+{
+    return toFull(m_room.shape);
+}
+
+MaskTool::Full MaskTool::copyFull() const
+{
+    return toFull(m_room.copy);
 }
 
 int MaskTool::most()
@@ -209,42 +329,98 @@ int MaskTool::most()
     return int(elea::bridge::most_masks());
 }
 
+int MaskTool::mostOfMask()
+{
+    return int(elea::bridge::most_mask_shapes());
+}
+
+int MaskTool::mostShapes()
+{
+    return int(elea::bridge::most_shapes());
+}
+
 MaskTool::Kind MaskTool::kind() const
 {
-    return has() ? toKind(m_masks[size_t(chosen())].kind) : Kind::Brush;
+    return shapeSummary() ? toKind(shapeSummary()->kind) : Kind::Brush;
+}
+
+MaskTool::Joining MaskTool::joining() const
+{
+    if (beginsShape())
+        return *m_begun->joining;
+    return shapeSummary() ? toJoining(shapeSummary()->joining) : Joining::Add;
+}
+
+void MaskTool::setJoining(Joining joining)
+{
+    if (has() && joining != this->joining())
+        m_editor->change([&](elea::bridge::Editor &editor) { editor.join_shape(place(), toBridge(joining)); });
+}
+
+qreal MaskTool::feather() const
+{
+    return has() ? m_editor->settings().feather(place()) : 0;
+}
+
+void MaskTool::setFeather(qreal feather)
+{
+    if (has())
+        m_editor->change([&](elea::bridge::Editor &editor) { editor.set_feather(place(), feather); });
 }
 
 bool MaskTool::isInverted() const
 {
-    return has() && m_masks[size_t(chosen())].inverted;
+    return has() && summary()->inverted;
 }
 
 qreal MaskTool::low() const
 {
-    return has() ? m_masks[size_t(chosen())].low : 0;
+    return has() ? summary()->low : 0;
 }
 
 qreal MaskTool::high() const
 {
-    return has() ? m_masks[size_t(chosen())].high : 100;
+    return has() ? summary()->high : 100;
+}
+
+bool MaskTool::isButRange() const
+{
+    return has() && summary()->but_range;
+}
+
+void MaskTool::setButRange(bool isBut)
+{
+    if (has() && isBut != isButRange())
+        m_editor->change([this](elea::bridge::Editor &editor) { editor.invert_mask_range(place().mask); });
+}
+
+bool MaskTool::isButColour() const
+{
+    return has() && summary()->but_colour;
+}
+
+void MaskTool::setButColour(bool isBut)
+{
+    if (hasColour() && isBut != isButColour())
+        m_editor->change([this](elea::bridge::Editor &editor) { editor.invert_mask_colour(place().mask); });
 }
 
 bool MaskTool::hasColour() const
 {
-    return has() && m_masks[size_t(chosen())].has_colour;
+    return has() && summary()->has_colour;
 }
 
 QColor MaskTool::colour() const
 {
     if (!hasColour())
         return {};
-    const auto &[red, green, blue] = m_masks[size_t(chosen())].colour;
+    const auto &[red, green, blue] = summary()->colour;
     return {red, green, blue};
 }
 
 qreal MaskTool::tolerance() const
 {
-    return hasColour() ? m_masks[size_t(chosen())].tolerance : usualTolerance();
+    return hasColour() ? summary()->tolerance : usualTolerance();
 }
 
 void MaskTool::setTolerance(qreal tolerance)
@@ -261,7 +437,7 @@ qreal MaskTool::usualTolerance()
 
 qreal MaskTool::angle() const
 {
-    return has() ? m_masks[size_t(chosen())].angle : 0;
+    return shapeSummary() ? shapeSummary()->angle : 0;
 }
 
 QList<QPointF> MaskTool::grips() const
@@ -272,6 +448,11 @@ QList<QPointF> MaskTool::grips() const
 QList<QPointF> MaskTool::lines() const
 {
     return m_lines;
+}
+
+QVariantList MaskTool::otherLines() const
+{
+    return m_otherLines;
 }
 
 bool MaskTool::isPainting() const
@@ -312,7 +493,7 @@ void MaskTool::setSoftness(qreal softness)
 bool MaskTool::isErasing() const
 {
     // There is nothing to erase yet.
-    return m_erases && !begins();
+    return m_erases && !begins() && !beginsShape();
 }
 
 void MaskTool::setErasing(bool erasing)
@@ -323,7 +504,7 @@ void MaskTool::setErasing(bool erasing)
 
 bool MaskTool::takesStroke() const
 {
-    return m_editor && chosen() >= 0 && m_editor->settings().takes_stroke(std::uint32_t(chosen()));
+    return m_editor && chosen() >= 0 && m_editor->settings().takes_stroke(place());
 }
 
 bool MaskTool::showsArea() const
@@ -379,22 +560,47 @@ void MaskTool::beginBrush()
     if (!m_editor || !canAdd())
         return;
     goOnWith(int(m_masks.size()));
-    m_begun = m_picked;
+    m_begun = Begun{m_picked, 0, std::nullopt};
     m_showsArea = true;
     follow();
 }
 
-void MaskTool::choose(int index)
+void MaskTool::addShape(Kind kind, Joining joining)
 {
-    if (index == chosen())
+    if (!has())
         return;
-    goOnWith(index);
+    const int mask = chosen();
+    const int shape = m_editor->change([&](elea::bridge::Editor &editor) {
+        return editor.add_shape(std::uint32_t(mask), toBridge(kind), toBridge(joining));
+    });
+    if (shape < 0)
+        return;
+    goOnWith(mask, shape);
+    m_showsArea = true;
+    follow();
+}
+
+void MaskTool::beginShape(Joining joining)
+{
+    if (!has() || shapesFull() != Full::Nothing)
+        return;
+    goOnWith(chosen(), int(summary()->shapes));
+    m_begun = Begun{m_picked, m_pickedShape, joining};
+    m_showsArea = true;
+    follow();
+}
+
+void MaskTool::choose(int index, int shape)
+{
+    if (index == chosen() && shape == this->shape())
+        return;
+    goOnWith(index, shape);
     follow();
 }
 
 void MaskTool::duplicate()
 {
-    if (!has() || !canAdd())
+    if (!has() || copyFull() != Full::Nothing)
         return;
     const auto index = std::uint32_t(chosen());
     const int place = m_editor->change([index](elea::bridge::Editor &editor) { return editor.duplicate_mask(index); });
@@ -419,6 +625,28 @@ void MaskTool::invert()
 {
     if (has())
         m_editor->change([this](elea::bridge::Editor &editor) { editor.invert_mask(std::uint32_t(chosen())); });
+}
+
+void MaskTool::invertShape()
+{
+    if (has())
+        m_editor->change([this](elea::bridge::Editor &editor) { editor.invert_shape(place()); });
+}
+
+void MaskTool::removeShape()
+{
+    if (!has() || shape() == 0) {
+        remove();
+        return;
+    }
+    const elea::bridge::ShapePlace gone = place();
+    letGo();
+    goOnWith(int(gone.mask), int(gone.shape) - 1);
+    // One that has not begun is gone with that already.
+    if (gone.shape < summary()->shapes)
+        m_editor->change([gone](elea::bridge::Editor &editor) { editor.remove_shape(gone); });
+    else
+        follow();
 }
 
 void MaskTool::setRange(qreal low, qreal high)
@@ -485,7 +713,7 @@ void MaskTool::grabLine(Grip grip, QPointF at)
         return;
     QPointF point = m_grips.front();
     if (grip == Grip::Edge) {
-        const elea::bridge::Spot edge = m_editor->settings().mask_edge(std::uint32_t(chosen()), at.x(), at.y());
+        const elea::bridge::Spot edge = m_editor->settings().mask_edge(place(), at.x(), at.y());
         point = {edge.x, edge.y};
     } else if (grip == Grip::From || grip == Grip::To) {
         point = m_grips[grip == Grip::From ? 1 : 2];
@@ -512,14 +740,14 @@ void MaskTool::put(Grip grip, QPointF point)
     if (!has() || grip == Grip::None)
         return;
     m_editor->change([&](elea::bridge::Editor &editor) {
-        editor.drag_mask(std::uint32_t(chosen()), toBridge(grip), point.x(), point.y());
+        editor.drag_mask(place(), toBridge(grip), point.x(), point.y());
     });
 }
 
 void MaskTool::turn(qreal degrees)
 {
     if (has())
-        m_editor->change([&](elea::bridge::Editor &editor) { editor.turn_mask(std::uint32_t(chosen()), degrees); });
+        m_editor->change([&](elea::bridge::Editor &editor) { editor.turn_mask(place(), degrees); });
 }
 
 elea::bridge::Brush MaskTool::brush() const
@@ -539,7 +767,7 @@ void MaskTool::beginStroke(QPointF at, qreal scaling)
 {
     if (!isPainting() || !takesStroke())
         return;
-    m_stroke = m_editor->settings().begin_stroke(std::uint32_t(chosen()), brush(), at.x(), at.y(), scaling);
+    m_stroke = m_editor->settings().begin_stroke(place(), toBridge(joining()), brush(), at.x(), at.y(), scaling);
     emit changed();
 }
 
@@ -556,7 +784,7 @@ void MaskTool::endStroke(bool keeps)
     if (!m_stroke)
         return;
     const rust::Box<elea::bridge::Stroke> stroke = *std::exchange(m_stroke, std::nullopt);
-    if (begins())
+    if (begins() || beginsShape())
         m_erases = false;
     if (keeps)
         m_editor->change([&](elea::bridge::Editor &editor) { return editor.add_stroke(*stroke); });

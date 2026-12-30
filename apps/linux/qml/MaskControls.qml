@@ -15,7 +15,22 @@ ColumnLayout {
     // Whether the server takes a range of colours, and whether the next click on the photo says which.
     required property bool colours
     required property bool tinting
+    // Whether it knows masks of several shapes, and all but a range.
+    required property bool joins
     readonly property bool has: root.tool.chosen >= 0 && !root.tool.begins
+    readonly property bool canJoin: root.joins && root.has
+    readonly property bool several: root.has && root.tool.shapes.length > 1
+    readonly property string shapesProblem: root.problem(root.tool.shapesFull)
+    readonly property var kinds: [
+        { value: MaskTool.Kind.Gradient, name: "Gradient", label: root.kindName(MaskTool.Kind.Gradient), icon: "square-axis-horizontal" },
+        { value: MaskTool.Kind.Circle, name: "Circle", label: root.kindName(MaskTool.Kind.Circle), icon: "circle-dashed" },
+        { value: MaskTool.Kind.Brush, name: "Brush", label: root.kindName(MaskTool.Kind.Brush), icon: "brush" }
+    ]
+    readonly property var joinings: [
+        { value: MaskTool.Joining.Add, name: "joinAdd", label: qsTr("Add"), icon: "squares-unite" },
+        { value: MaskTool.Joining.Subtract, name: "joinSubtract", label: qsTr("Subtract"), icon: "squares-subtract" },
+        { value: MaskTool.Joining.Within, name: "joinWithin", label: qsTr("Only within"), icon: "squares-intersect" }
+    ]
     readonly property var amounts: [
         { value: EditAmount.Setting.Exposure, label: qsTr("Exposure"), step: 0.05 },
         { value: EditAmount.Setting.Contrast, label: qsTr("Contrast") },
@@ -31,8 +46,9 @@ ColumnLayout {
         { value: EditAmount.Setting.Dehaze, label: qsTr("Dehaze") }
     ]
 
-    // The user wants to be rid of the chosen one.
+    // The user wants to be rid of the chosen mask, or of its chosen shape.
     signal removed()
+    signal shapeRemoved()
     signal tintingToggled()
 
     function kindName(kind: int): string {
@@ -49,6 +65,30 @@ ColumnLayout {
     function maskName(index: int): string {
         const name = root.tool.names[index]
         return name === undefined ? "" : root.kindName(name.kind) + " " + name.number
+    }
+
+    // What the shape does to those before it and its kind, with a number where that alone does not tell.
+    function shapeName(index: int): string {
+        const shape = root.tool.shapes[index]
+        if (shape === undefined)
+            return ""
+        const kind = root.kindName(shape.kind)
+        const name = index === 0 ? kind : root.joinings[shape.joining].label + ": " + kind
+        return shape.number > 0 ? name + " " + shape.number : name
+    }
+
+    // Why there can be no more; empty when there can.
+    function problem(full: int): string {
+        switch (full) {
+        case MaskTool.Full.Masks:
+            return qsTr("A photo has at most %n masks.", "", root.tool.most)
+        case MaskTool.Full.Parts:
+            return qsTr("A mask has at most %n shapes.", "", root.tool.mostOfMask)
+        case MaskTool.Full.Shapes:
+            return qsTr("The masks of a photo have at most %n shapes together.", "", root.tool.mostShapes)
+        default:
+            return ""
+        }
     }
 
     spacing: 6
@@ -73,6 +113,51 @@ ColumnLayout {
         font.pixelSize: 13
     }
 
+    // What a further shape may do to those before it.
+    component JoiningItem: AppMenuItem {
+        id: joiningItem
+
+        required property int place
+        readonly property var facts: root.joinings[joiningItem.place]
+
+        objectName: joiningItem.facts.name
+        visible: maskMenu.further
+        iconName: joiningItem.facts.icon
+        text: joiningItem.facts.label
+        tickable: true
+        ticked: root.tool.joining === joiningItem.facts.value
+        onTriggered: root.tool.joining = joiningItem.facts.value
+    }
+
+    x: moreButton.width - width
+    y: moreButton.height + 6
+    // Whether a mask is left in a range or in everything but that.
+    component Sides: Flow {
+        id: sides
+
+        required property string only
+        required property string others
+        required property bool isBut
+
+        signal turned(isBut: bool)
+
+        Layout.fillWidth: true
+        spacing: 6
+
+        Choice {
+            objectName: "only"
+            text: sides.only
+            chosen: !sides.isBut
+            onClicked: sides.turned(false)
+        }
+        Choice {
+            objectName: "but"
+            text: sides.others
+            chosen: sides.isBut
+            onClicked: sides.turned(true)
+        }
+    }
+
     RowLayout {
         Layout.fillWidth: true
 
@@ -86,9 +171,9 @@ ColumnLayout {
         Tool {
             id: addButton
             objectName: "addMask"
-            enabled: root.tool.canAdd
+            enabled: root.tool.canAdd || root.canJoin && root.shapesProblem === ""
             iconName: "plus"
-            tip: enabled ? qsTr("Add a mask") : qsTr("A photo has at most %n masks.", "", root.tool.most)
+            tip: enabled ? qsTr("Add a mask") : root.problem(root.tool.full)
             ToolTip.visible: hovered && !addMenu.visible
             onClicked: addMenu.open()
 
@@ -98,23 +183,82 @@ ColumnLayout {
                 x: addButton.width - width
                 y: addButton.height + 6
 
+                MenuNote {
+                    visible: root.canJoin
+                    width: addMenu.availableWidth
+                    topPadding: 6
+                    text: qsTr("New mask")
+                }
                 AppMenuItem {
                     objectName: "addGradient"
-                    iconName: "square-axis-horizontal"
-                    text: root.kindName(MaskTool.Kind.Gradient)
+                    enabled: root.tool.canAdd
+                    iconName: root.kinds[0].icon
+                    text: root.kinds[0].label
                     onTriggered: root.tool.add(MaskTool.Kind.Gradient)
                 }
                 AppMenuItem {
                     objectName: "addCircle"
-                    iconName: "circle-dashed"
-                    text: root.kindName(MaskTool.Kind.Circle)
+                    enabled: root.tool.canAdd
+                    iconName: root.kinds[1].icon
+                    text: root.kinds[1].label
                     onTriggered: root.tool.add(MaskTool.Kind.Circle)
                 }
                 AppMenuItem {
                     objectName: "addBrush"
-                    iconName: "brush"
-                    text: root.kindName(MaskTool.Kind.Brush)
+                    enabled: root.tool.canAdd
+                    iconName: root.kinds[2].icon
+                    text: root.kinds[2].label
                     onTriggered: root.tool.beginBrush()
+                }
+                MenuNote {
+                    objectName: "masksProblem"
+                    width: addMenu.availableWidth
+                    leftPadding: 42
+                    text: root.problem(root.tool.full)
+                }
+                AppMenuSeparator { visible: root.canJoin }
+                MenuNote {
+                    visible: root.canJoin
+                    width: addMenu.availableWidth
+                    topPadding: 6
+                    text: qsTr("This mask")
+                }
+                MaskShapeMenu {
+                    objectName: "uniteMenu"
+                    offered: root.canJoin
+                    title: root.joinings[0].label
+                    iconName: root.joinings[0].icon
+                    tool: root.tool
+                    joining: root.joinings[0].value
+                    kinds: root.kinds
+                    prefix: "unite"
+                }
+                MaskShapeMenu {
+                    objectName: "subtractMenu"
+                    offered: root.canJoin
+                    title: root.joinings[1].label
+                    iconName: root.joinings[1].icon
+                    tool: root.tool
+                    joining: root.joinings[1].value
+                    kinds: root.kinds
+                    prefix: "subtract"
+                }
+                MaskShapeMenu {
+                    objectName: "withinMenu"
+                    offered: root.canJoin
+                    title: root.joinings[2].label
+                    iconName: root.joinings[2].icon
+                    tool: root.tool
+                    joining: root.joinings[2].value
+                    kinds: root.kinds
+                    prefix: "within"
+                }
+                MenuNote {
+                    objectName: "shapesProblem"
+                    visible: root.canJoin && text !== ""
+                    width: addMenu.availableWidth
+                    leftPadding: 42
+                    text: root.shapesProblem
                 }
             }
         }
@@ -124,20 +268,50 @@ ColumnLayout {
         visible: root.tool.names.length === 0
         text: qsTr("A mask changes light and colour in one part of the photo only. Add one with the plus.")
     }
-    Flow {
+    ColumnLayout {
         Layout.fillWidth: true
         visible: root.tool.names.length > 0
-        spacing: 6
+        spacing: 2
 
         Repeater {
             model: root.tool.names.length
 
-            Choice {
+            ColumnLayout {
+                id: entry
+
                 required property int index
-                objectName: "mask" + index
-                text: root.maskName(index)
-                chosen: root.tool.chosen === index
-                onClicked: root.tool.choose(index)
+                readonly property bool chosen: root.tool.chosen === entry.index
+
+                spacing: 2
+
+                MaskRow {
+                    objectName: "mask" + entry.index
+                    Layout.fillWidth: true
+                    iconName: root.kinds[root.tool.names[entry.index]?.kind ?? 0].icon
+                    text: root.maskName(entry.index)
+                    chosen: entry.chosen
+                    onClicked: root.tool.choose(entry.index)
+                }
+                Repeater {
+                    // Those of the chosen one, where there are several.
+                    model: entry.chosen && root.several ? root.tool.shapes.length : 0
+
+                    MaskRow {
+                        id: shape
+
+                        required property int index
+                        readonly property var facts: root.tool.shapes[shape.index]
+
+                        objectName: "shape" + shape.index
+                        Layout.fillWidth: true
+                        nested: true
+                        iconName: shape.index === 0 ? root.kinds[shape.facts?.kind ?? 0].icon : root.joinings[shape.facts?.joining ?? 0].icon
+                        text: root.shapeName(shape.index)
+                        note: shape.facts?.around ? qsTr("Inverted") : ""
+                        chosen: root.tool.shape === shape.index
+                        onClicked: root.tool.choose(entry.index, shape.index)
+                    }
+                }
             }
         }
     }
@@ -166,7 +340,7 @@ ColumnLayout {
             objectName: "invert"
             on: root.tool.inverted
             iconName: "contrast"
-            tip: qsTr("Invert")
+            tip: qsTr("Invert the mask")
             onClicked: root.tool.invert()
         }
         Tool {
@@ -180,22 +354,56 @@ ColumnLayout {
             AppMenu {
                 id: maskMenu
                 objectName: "maskMenu"
-                x: moreButton.width - width
-                y: moreButton.height + 6
 
+                // Whether it is about a shape as well, and about one that joins others.
+                readonly property bool ofShape: root.several && !root.tool.beginsShape
+                readonly property bool further: maskMenu.ofShape && root.tool.shape > 0
+
+                MenuNote {
+                    objectName: "shapeTitle"
+                    visible: maskMenu.ofShape
+                    width: maskMenu.availableWidth
+                    topPadding: 6
+                    text: root.shapeName(root.tool.shape)
+                }
+                JoiningItem { place: 0 }
+                JoiningItem { place: 1 }
+                JoiningItem { place: 2 }
+                AppMenuSeparator { visible: maskMenu.further }
+                AppMenuItem {
+                    objectName: "invertShape"
+                    visible: maskMenu.ofShape
+                    iconName: "contrast"
+                    text: qsTr("Invert the shape")
+                    onTriggered: root.tool.invertShape()
+                }
+                AppMenuItem {
+                    objectName: "removeShape"
+                    visible: maskMenu.further
+                    iconName: "trash"
+                    text: qsTr("Delete the shape")
+                    hint: root.removeKey
+                    onTriggered: root.shapeRemoved()
+                }
+                AppMenuSeparator { visible: maskMenu.ofShape }
                 AppMenuItem {
                     objectName: "duplicateMask"
-                    enabled: root.tool.canAdd
+                    enabled: root.tool.copyFull === MaskTool.Full.Nothing
                     iconName: "copy"
-                    text: qsTr("Duplicate")
+                    text: qsTr("Duplicate the mask")
                     onTriggered: root.tool.duplicate()
+                }
+                MenuNote {
+                    width: maskMenu.availableWidth
+                    leftPadding: 42
+                    text: root.problem(root.tool.copyFull)
                 }
                 AppMenuSeparator {}
                 AppMenuItem {
                     objectName: "removeMask"
                     iconName: "trash"
                     text: qsTr("Delete the mask")
-                    hint: root.removeKey
+                    hint: maskMenu.further ? "" : root.removeKey
                     onTriggered: root.removed()
                 }
             }
@@ -203,8 +411,9 @@ ColumnLayout {
     }
 
     Note {
-        visible: root.tool.begins
-        text: qsTr("Paint over the part of the photo that is to change.")
+        visible: root.tool.begins || root.tool.beginsShape
+        text: root.tool.beginsShape ? qsTr("Paint over the part of the photo that the shape is to be.")
+                                    : qsTr("Paint over the part of the photo that is to change.")
     }
     ColumnLayout {
         objectName: "brushControls"
@@ -214,7 +423,8 @@ ColumnLayout {
         spacing: root.spacing
 
         RowLayout {
-            visible: root.has
+            // There is nothing to erase before the first stroke.
+            visible: root.has && !root.tool.beginsShape
             spacing: 6
 
             Choice {
@@ -255,7 +465,7 @@ ColumnLayout {
         Note {
             objectName: "brushFull"
             visible: !root.tool.takesStroke
-            text: qsTr("No further stroke fits: a mask has at most 100, and winding ones take more room.")
+            text: qsTr("No further stroke fits: a shape has at most 100, and winding ones take more room.")
             Accessible.role: Accessible.AlertMessage
         }
         Rectangle {
@@ -345,6 +555,14 @@ ColumnLayout {
             function onLeapt() { range.letGo() }
         }
     }
+    Sides {
+        objectName: "rangeSides"
+        visible: root.canJoin && (root.tool.butRange || root.tool.low > 0 || root.tool.high < 100)
+        only: qsTr("Only this range")
+        others: qsTr("All but this range")
+        isBut: root.tool.butRange
+        onTurned: isBut => root.tool.butRange = isBut
+    }
     ColumnLayout {
         objectName: "tintControls"
         Layout.fillWidth: true
@@ -370,7 +588,7 @@ ColumnLayout {
             }
             AppLabel {
                 Layout.fillWidth: true
-                text: qsTr("Only this colour")
+                text: qsTr("Colour range")
                 elide: Text.ElideRight
                 color: Theme.text
                 font.pixelSize: 14
@@ -381,6 +599,14 @@ ColumnLayout {
                 text: qsTr("Remove")
                 onClicked: root.tool.clearColour()
             }
+        }
+        Sides {
+            objectName: "tintSides"
+            visible: root.joins
+            only: qsTr("Only this colour")
+            others: qsTr("All but this colour")
+            isBut: root.tool.butColour
+            onTurned: isBut => root.tool.butColour = isBut
         }
         ValueSlider {
             id: tolerance
@@ -408,16 +634,26 @@ ColumnLayout {
             color: Theme.hairline
         }
     }
-    AmountSlider {
-        objectName: "amount" + setting
+    ValueSlider {
+        id: feather
+        objectName: "feather"
         Layout.fillWidth: true
         visible: root.has && root.tool.kind === MaskTool.Kind.Circle
-        editor: root.editor
-        mask: root.tool.chosen
-        setting: EditAmount.Setting.MaskFeather
         label: qsTr("Soft edge")
-        onMoved: root.tool.reshaping = true
-        onSettled: root.tool.reshaping = false
+        value: root.tool.feather
+        least: 0
+        greatest: 100
+        neutral: 50
+        onMoved: value => {
+            root.tool.reshaping = true
+            root.tool.feather = value
+        }
+        onSettled: root.tool.release()
+
+        Connections {
+            target: root.editor
+            function onLeapt() { feather.letGo() }
+        }
     }
     Repeater {
         model: root.amounts

@@ -447,14 +447,15 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   card puts the photo in place with the matrix of `crates/protocol`, the one it is turned and mirrored with too; a test
   compares that with the picture the crate draws. Zoomed in, the original shows the same spot as large as the edit does
   there.
-- **Masks** (see [Concept](concept.md#masks)) are a part of the editor. A gradient or circle is dragged by its lines and
-  handles, or with the arrow keys, which go further with Shift. `B` takes the brush, `X` switches between painting and
-  erasing, `,` and `.` make it smaller and larger, `Delete` removes the mask. A pipette beside the brightness has the
-  next click on the photo choose the colour it is left in; `Esc` ends that. The area shows in red while it changes and
-  on demand, and goes when a slider changes light or colour. The tables of the masks lie one after another in the
-  texture of that of the photo, and where they are is in the channels of another: of a slider only one table is new.
-  With masks the tables have 17 steps a side while something moves and 65 at rest. The test that compares the shader
-  with the crate has eight masks at once as well.
+- **Masks** (see [Concept](concept.md#masks)) are a part of the editor. A gradient or circle is dragged by its lines
+  and handles, or with the arrow keys, which go further with Shift. `B` takes the brush, `X` switches between painting
+  and erasing, `,` and `.` make it smaller and larger, `Delete` removes the chosen shape, and with the first one the
+  mask. The plus adds further shapes, which stand below their mask in the list; those that are not chosen are thin
+  lines on the photo. A pipette beside the brightness has the next click on the photo choose the colour it is left in;
+  `Esc` ends that. The area shows in red while it changes and on demand, and goes when a slider changes light or
+  colour. The tables of the masks lie one after another in the texture of that of the photo, and where they are is in
+  the channels of another: of a slider only one table is new. With masks the tables have 17 steps a side while
+  something moves and 65 at rest. The test that compares the shader with the crate has eight masks at once as well.
 - **Retouching** (see [Concept](concept.md#retouching)) is another part. Tab goes through the spots and chooses them, the
   arrow keys move what the chosen one shows, further with Shift, and `Delete` removes it. `,` and `.` change its size. The
   search runs in a worker of its own, and while a source is dragged only the areas that change are drawn.
@@ -466,9 +467,9 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   over the picture in it. While it is there the photo follows these amounts once they rest, so that the workers have
   time for it. It shows no grain. When the full size cannot be had, it says so. The original shows noise and sharpness
   as in the file.
-- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks or their colours,
-  spots, sharpness or noise reduction and refuses them. The app keeps what the server last said of that, so offline too
-  it hides them in the editor. A photo that has them already is drawn with them and keeps them.
+- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks, their colours
+  or further shapes, spots, sharpness or noise reduction and refuses them. The app keeps what the server last said of
+  that, so offline too it hides them in the editor. A photo that has them already is drawn with them and keeps them.
 - **A refused edit** is told: when the photo was changed elsewhere meanwhile, the app says that the edit was not saved,
   and the message stays until somebody is at the window.
 - **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The

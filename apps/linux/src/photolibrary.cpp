@@ -700,6 +700,11 @@ bool PhotoLibrary::drawsMaskColours() const
     return m_account.draws_mask_colours;
 }
 
+bool PhotoLibrary::drawsMaskShapes() const
+{
+    return m_account.draws_mask_shapes;
+}
+
 bool PhotoLibrary::drawsSpots() const
 {
     return m_account.draws_spots;

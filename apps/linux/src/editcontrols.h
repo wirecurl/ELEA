@@ -17,7 +17,7 @@ class EditAmount : public QObject
     Q_PROPERTY(Setting setting MEMBER m_setting NOTIFY changed)
     // Which of the colour ranges, in the order of their hues from red, or of the tones: dark, middle, light and all.
     Q_PROPERTY(int index MEMBER m_index NOTIFY changed)
-    // The place of the mask that adds to the setting, or whose own it is; -1 for the photo itself.
+    // The place of the mask that adds to the setting; -1 for the photo itself.
     Q_PROPERTY(int mask MEMBER m_mask NOTIFY changed)
     Q_PROPERTY(qreal value READ value NOTIFY changed)
     Q_PROPERTY(qreal least READ least NOTIFY changed)
@@ -65,9 +65,7 @@ public:
         Strength,
         // Of the perspective, as the photo is shown.
         TiltVertical,
-        TiltHorizontal,
-        // Of the circle of a mask.
-        MaskFeather
+        TiltHorizontal
     };
     Q_ENUM(Setting)
 

@@ -15,6 +15,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 using elea::bridge::LightSetting;
+using elea::bridge::MaskJoining;
 using elea::bridge::MaskKind;
 using elea::bridge::Phrase;
 using elea::bridge::PhraseKind;
@@ -118,14 +119,26 @@ QString perspectiveOf(const Phrase &phrase)
     return EditHistory::tr("Perspective: %1").arg(ways.join(u" / "_s));
 }
 
+QString kindOf(MaskKind kind)
+{
+    if (kind == MaskKind::Gradient)
+        return EditHistory::tr("Gradient");
+    return kind == MaskKind::Circle ? EditHistory::tr("Circle") : EditHistory::tr("Brush");
+}
+
 QString maskOf(const Phrase &phrase)
 {
-    QString kind = EditHistory::tr("Brush");
-    if (phrase.mask == MaskKind::Gradient)
-        kind = EditHistory::tr("Gradient");
-    else if (phrase.mask == MaskKind::Circle)
-        kind = EditHistory::tr("Circle");
-    return kind + u' ' + QLocale().toString(phrase.number);
+    return kindOf(phrase.mask) + u' ' + QLocale().toString(phrase.number);
+}
+
+QString shapeAdded(const Phrase &phrase)
+{
+    QString words = EditHistory::tr("%1: %2 added");
+    if (phrase.joining == MaskJoining::Subtract)
+        words = EditHistory::tr("%1: %2 subtracted");
+    else if (phrase.joining == MaskJoining::Within)
+        words = EditHistory::tr("%1: only within (%2)");
+    return words.arg(maskOf(phrase), kindOf(phrase.shape));
 }
 
 QString toText(const Phrase &phrase)
@@ -187,6 +200,10 @@ QString toText(const Phrase &phrase)
         return maskOf(phrase) + u": "_s + nameOf(phrase.setting) + u' ' + withSign(phrase.value, 2);
     case PhraseKind::MaskChanged:
         return EditHistory::tr("%1 changed").arg(maskOf(phrase));
+    case PhraseKind::ShapeAdded:
+        return shapeAdded(phrase);
+    case PhraseKind::ShapeRemoved:
+        return EditHistory::tr("%1: %2 removed").arg(maskOf(phrase), kindOf(phrase.shape));
     case PhraseKind::SpotsAdded:
         return EditHistory::tr("%Ln spot(s) retouched", nullptr, int(phrase.number));
     case PhraseKind::SpotsRemoved:

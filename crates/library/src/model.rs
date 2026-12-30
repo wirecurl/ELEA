@@ -3,8 +3,8 @@ use std::fmt;
 use elea_editing::Image;
 use elea_protocol::{
     Change as FieldChange, Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, GuestDuplicate,
-    GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch,
-    PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope,
+    GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE, MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE,
+    PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -1058,6 +1058,12 @@ impl Account {
     #[must_use]
     pub fn draws_mask_colours(&self) -> bool {
         self.editing >= MASK_COLORS_SINCE
+    }
+
+    /// The same for masks of several shapes and inverted ranges.
+    #[must_use]
+    pub fn draws_mask_shapes(&self) -> bool {
+        self.editing >= MASK_SHAPES_SINCE
     }
 
     /// The same for spots.

@@ -2362,6 +2362,18 @@
         <translation>Perspektive: %1</translation>
     </message>
     <message>
+        <source>%1: %2 added</source>
+        <translation>%1: %2 hinzugefügt</translation>
+    </message>
+    <message>
+        <source>%1: %2 subtracted</source>
+        <translation>%1: %2 abgezogen</translation>
+    </message>
+    <message>
+        <source>%1: only within (%2)</source>
+        <translation>%1: nur innerhalb (%2)</translation>
+    </message>
+    <message>
         <source>Cropped</source>
         <translation>Zugeschnitten</translation>
     </message>
@@ -2400,6 +2412,10 @@
     <message>
         <source>%1 changed</source>
         <translation>%1 geändert</translation>
+    </message>
+    <message>
+        <source>%1: %2 removed</source>
+        <translation>%1: %2 entfernt</translation>
     </message>
     <message numerus="yes">
         <source>%Ln spot(s) retouched</source>
@@ -4195,6 +4211,20 @@
         <source>Brush</source>
         <translation>Pinsel</translation>
     </message>
+    <message numerus="yes">
+        <source>A mask has at most %n shapes.</source>
+        <translation>
+            <numerusform>Eine Maske hat höchstens %n Form.</numerusform>
+            <numerusform>Eine Maske hat höchstens %n Formen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>The masks of a photo have at most %n shapes together.</source>
+        <translation>
+            <numerusform>Die Masken eines Fotos haben zusammen höchstens %n Form.</numerusform>
+            <numerusform>Die Masken eines Fotos haben zusammen höchstens %n Formen.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Masks</source>
         <translation>Masken</translation>
@@ -4211,8 +4241,32 @@
         </translation>
     </message>
     <message>
+        <source>Add</source>
+        <translation>Hinzufügen</translation>
+    </message>
+    <message>
+        <source>Subtract</source>
+        <translation>Abziehen</translation>
+    </message>
+    <message>
+        <source>Only within</source>
+        <translation>Nur innerhalb</translation>
+    </message>
+    <message>
+        <source>New mask</source>
+        <translation>Neue Maske</translation>
+    </message>
+    <message>
+        <source>This mask</source>
+        <translation>Diese Maske</translation>
+    </message>
+    <message>
         <source>A mask changes light and colour in one part of the photo only. Add one with the plus.</source>
         <translation>Eine Maske ändert Licht und Farbe nur in einem Teil des Fotos. Füge mit dem Plus eine hinzu.</translation>
+    </message>
+    <message>
+        <source>Inverted</source>
+        <translation>Umgekehrt</translation>
     </message>
     <message>
         <source>Show area</source>
@@ -4223,20 +4277,16 @@
         <translation>Pinsel (%1)</translation>
     </message>
     <message>
-        <source>Invert</source>
-        <translation>Umkehren</translation>
-    </message>
-    <message>
         <source>More</source>
         <translation>Mehr</translation>
     </message>
     <message>
-        <source>Duplicate</source>
-        <translation>Duplizieren</translation>
-    </message>
-    <message>
         <source>Delete the mask</source>
         <translation>Maske löschen</translation>
+    </message>
+    <message>
+        <source>Paint over the part of the photo that the shape is to be.</source>
+        <translation>Male über den Teil des Fotos, der die Form werden soll.</translation>
     </message>
     <message>
         <source>Paint over the part of the photo that is to change.</source>
@@ -4257,10 +4307,6 @@
     <message>
         <source>Soft edge</source>
         <translation>Weiche Kante</translation>
-    </message>
-    <message>
-        <source>No further stroke fits: a mask has at most 100, and winding ones take more room.</source>
-        <translation>Kein weiterer Strich passt: Eine Maske hat höchstens 100, und verschlungene brauchen mehr Platz.</translation>
     </message>
     <message>
         <source>Brightness range</source>
@@ -4285,6 +4331,42 @@
     <message>
         <source>Remove</source>
         <translation>Entfernen</translation>
+    </message>
+    <message>
+        <source>Invert the mask</source>
+        <translation>Maske umkehren</translation>
+    </message>
+    <message>
+        <source>Invert the shape</source>
+        <translation>Form umkehren</translation>
+    </message>
+    <message>
+        <source>Delete the shape</source>
+        <translation>Form löschen</translation>
+    </message>
+    <message>
+        <source>Duplicate the mask</source>
+        <translation>Maske duplizieren</translation>
+    </message>
+    <message>
+        <source>No further stroke fits: a shape has at most 100, and winding ones take more room.</source>
+        <translation>Kein weiterer Strich passt: Eine Form hat höchstens 100, und verschlungene brauchen mehr Platz.</translation>
+    </message>
+    <message>
+        <source>Only this range</source>
+        <translation>Nur dieser Bereich</translation>
+    </message>
+    <message>
+        <source>All but this range</source>
+        <translation>Alles außer ihm</translation>
+    </message>
+    <message>
+        <source>Colour range</source>
+        <translation>Farbbereich</translation>
+    </message>
+    <message>
+        <source>All but this colour</source>
+        <translation>Alles außer ihr</translation>
     </message>
     <message>
         <source>Tolerance</source>

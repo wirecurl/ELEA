@@ -82,7 +82,7 @@ void add(elea::bridge::Editor &settings, const Masked &masked)
     std::int32_t place = -1;
     if (masked.kind == MaskKind::Brush) {
         const std::uint32_t next = std::uint32_t(settings.masks().size());
-        auto stroke = settings.begin_stroke(next, {30, 60, false}, 20, 150, 1);
+        auto stroke = settings.begin_stroke({next, 0}, elea::bridge::MaskJoining::Add, {30, 60, false}, 20, 150, 1);
         stroke->go_to(kWidth / 2.0, 40);
         stroke->go_to(kWidth - 20, 160);
         place = settings.add_stroke(*stroke);
@@ -704,7 +704,7 @@ private slots:
         QCOMPARE(darkroom.photo()->maskRanges.front(), 0.2f);
         QVERIFY(!darkroom.photo()->brightness.isNull());
 
-        settings->drag_mask(0, elea::bridge::MaskGrip::Whole, 40, 40);
+        settings->drag_mask({0, 0}, elea::bridge::MaskGrip::Whole, 40, 40);
         darkroom.setLight(settings->light());
         QTRY_VERIFY(darkroom.photo()->coverage.cacheKey() != known);
         settings->remove_mask(0);

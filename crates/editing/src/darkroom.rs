@@ -75,11 +75,16 @@ impl Coverages {
         parts.iter().fold(shape.clone(), |all, part| all.with(&self.shape(part.shape()), part.subtracts))
     }
 
-    /// The same with a stroke of its own shape that is still being drawn.
+    /// The same with a stroke of one of its shapes that is still being drawn.
     #[must_use]
-    pub fn with_stroke(&self, mask: &Mask, stroke: &BrushStroke) -> Coverage {
-        let shape = self.shape(mask.shape()).with_stroke(stroke, mask.inverted, self.full);
-        self.with_parts(&shape, &mask.parts)
+    pub fn with_stroke(&self, mask: &Mask, shape: usize, stroke: &BrushStroke) -> Coverage {
+        let drawn = |shape: MaskShape<'_>| self.shape(shape).with_stroke(stroke, shape.inverted, self.full);
+        let own = self.shape(mask.shape());
+        let Some(index) = shape.checked_sub(1) else { return self.with_parts(&drawn(mask.shape()), &mask.parts) };
+        let (before, rest) = mask.parts.split_at(index.min(mask.parts.len()));
+        let below = self.with_parts(&own, before);
+        let Some((part, above)) = rest.split_first() else { return below };
+        self.with_parts(&below.with(&drawn(part.shape()), part.subtracts), above)
     }
 }
 
@@ -331,11 +336,11 @@ impl Darkroom {
         Development::new(adjustments, lut).masked(masks, self, lut)
     }
 
-    /// Where a mask is, as far as its ranges leave it, with a stroke that is still being drawn.
+    /// Where a mask is, as far as its ranges leave it, with a stroke of one of its shapes that is still being drawn.
     #[must_use]
-    pub fn area(&self, mask: &Mask, stroke: Option<&BrushStroke>) -> Arc<Coverage> {
+    pub fn area(&self, mask: &Mask, stroke: Option<(usize, &BrushStroke)>) -> Arc<Coverage> {
         let mut coverage = match stroke {
-            Some(stroke) => Arc::new(self.known.coverages.with_stroke(mask, stroke)),
+            Some((shape, stroke)) => Arc::new(self.known.coverages.with_stroke(mask, shape, stroke)),
             None => self.known.coverages.of(mask),
         };
         if let Some(range) = mask.brightness {
@@ -548,6 +553,7 @@ mod tests {
     use elea_protocol::{BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, Vignette};
 
     use super::*;
+    use crate::masks::{shape_at, with_shape};
     use crate::spots::tests::{spot, wall};
     use crate::{Excerpt, Stage};
 
@@ -787,17 +793,23 @@ mod tests {
     }
 
     #[test]
-    fn a_stroke_that_is_drawn_shows_beneath_the_parts() {
+    fn a_stroke_that_is_drawn_shows_in_its_shape_beneath_the_ones_after_it() {
         let coverages = Coverages::new((1000, 500));
         let circle = Some(MaskCircle { centre: [0.8, 0.2], radii: [0.1, 0.1], angle: 0.0, feather: 0.0 });
         let taken = MaskPart { subtracts: true, circle, ..MaskPart::default() };
-        let mut mask = Mask { parts: vec![taken], ..left(0.5) };
-        let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.6, 0.2], [0.8, 0.2]] };
-        let shown = coverages.with_stroke(&mask, &stroke);
-        let at = |x: usize| shown.cells()[200 * 1000 + x];
-        assert_eq!([at(100), at(600), at(800)], [255, 255, 0]);
-        mask.strokes = vec![stroke];
-        assert_eq!(shown, *coverages.of(&mask));
+        let added = MaskPart { gradient: left(0.7).gradient, ..MaskPart::default() };
+        let mask = Mask { parts: vec![taken, added], ..left(0.5) };
+        let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.2, 0.2], [0.9, 0.2]] };
+        for (shape, cells) in [[255, 255, 0, 0], [255, 163, 0, 0], [255, 255, 255, 0]].into_iter().enumerate() {
+            let shown = coverages.with_stroke(&mask, shape, &stroke);
+            assert_eq!([100, 640, 890, 990].map(|x| shown.cells()[200 * 1000 + x]), cells, "{shape}");
+            let mut alone = shape_at(&mask, shape).expect("a shape");
+            alone.strokes.push(stroke.clone());
+            let kept = coverages.of(&with_shape(mask.clone(), shape, alone));
+            let off = shown.cells().iter().zip(kept.cells()).map(|(one, other)| one.abs_diff(*other)).max();
+            assert!(off <= Some(1), "{shape}: {off:?} steps, of which one is rounding");
+        }
+        assert!(coverages.with_stroke(&mask, 3, &stroke) == *coverages.of(&mask), "there is no such shape");
     }
 
     #[test]
@@ -871,7 +883,7 @@ mod tests {
         let area = room.area(&bright, None);
         assert_eq!((at(&area, 100), at(&area, 700), at(&area, 1000)), (0, 255, 0));
         let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.976, 0.098]] };
-        let area = room.area(&bright, Some(&stroke));
+        let area = room.area(&bright, Some((0, &stroke)));
         assert_eq!((at(&area, 100), at(&area, 1000)), (0, 255));
     }
 
