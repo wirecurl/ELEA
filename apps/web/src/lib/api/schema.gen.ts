@@ -820,6 +820,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/sensor-light": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["asset_sensor_light"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/sensor-light/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["asset_sensor_light_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/text": {
         parameters: {
             query?: never;
@@ -7082,6 +7114,11 @@ export interface components {
              */
             rating?: number | null;
         };
+        /**
+         * @description Why no edit can start from the sensor data of a photo.
+         * @enum {string}
+         */
+        RawRefusal: "unsupported" | "damaged" | "tooLarge" | "unlike";
         ReadSoFar: {
             /** Format: int64 */
             read: number;
@@ -7325,6 +7362,22 @@ export interface components {
              * @description How many match in all.
              */
             total: number;
+        };
+        /** @description How the picture of a photo comes from the sensor data of its RAW, for an editor. */
+        SensorLight: {
+            /**
+             * Format: int32
+             * @description The way of starting from the data that this is for.
+             */
+            process: number;
+            /** @description What makes the colours of the picture of the light. The crate `elea-color` reads it. */
+            rendering: Record<string, never>;
+            /** @enum {string} */
+            state: "ready";
+        } | {
+            reason: components["schemas"]["RawRefusal"];
+            /** @enum {string} */
+            state: "refused";
         };
         /** @description What a client needs to know about the server before anyone signs in. */
         ServerInfo: {
@@ -8580,6 +8633,7 @@ export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
 export type RatingChange = components['schemas']['RatingChange'];
+export type RawRefusal = components['schemas']['RawRefusal'];
 export type ReadSoFar = components['schemas']['ReadSoFar'];
 export type Recognition = components['schemas']['Recognition'];
 export type RecognitionState = components['schemas']['RecognitionState'];
@@ -8599,6 +8653,7 @@ export type RuleYear = components['schemas']['RuleYear'];
 export type SearchProgress = components['schemas']['SearchProgress'];
 export type SearchQuery = components['schemas']['SearchQuery'];
 export type SearchResults = components['schemas']['SearchResults'];
+export type SensorLight = components['schemas']['SensorLight'];
 export type ServerInfo = components['schemas']['ServerInfo'];
 export type SessionCreate = components['schemas']['SessionCreate'];
 export type Settings = components['schemas']['Settings'];
@@ -12524,6 +12579,142 @@ export interface operations {
             };
             /** @description `asset_not_found`; `resource_not_found`, also when it is no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    asset_sensor_light: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A photo */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How the picture of the photo comes from the sensor data of its RAW, or why no edit can start from that. The light itself is there with it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SensorLight"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `raw_not_found` when the photo has no RAW; `not_ready` while the RAW is being developed, which takes some seconds, ask again later; `rendition_unavailable` when that failed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_trashed` or `not_a_photo` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    asset_sensor_light_picture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A photo */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The light that the sensor saw, as a JPEG that lies under `GET /api/assets/{id}/unedited/preview` or, where there is none, `GET /api/assets/{id}/preview?unedited=true`, and is as large. Its numbers are no colours but the light of the three channels, coded as the crate `elea-color` says. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description As for `GET /api/assets/{id}/sensor-light`, and `rendition_unavailable` when that refuses */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_trashed` or `not_a_photo` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

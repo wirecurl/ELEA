@@ -42,6 +42,7 @@ pub mod jobs;
 pub mod keys;
 pub mod labels;
 pub mod libraries;
+pub mod lights;
 pub mod luts;
 pub mod memories;
 pub mod navigation;

@@ -1809,6 +1809,32 @@ async fn a_power_cut_leaves_the_old_state_or_the_new_one() {
     assert_eq!((caption(&before.1), caption(&after.1)), ("now".to_owned(), "then".to_owned()));
 }
 
+/// Edits that start from sensor data would be drawn by what a later version finds otherwise.
+#[tokio::test]
+async fn how_pictures_come_from_their_sensor_data_comes_back_with_them() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    for _ in 0..2 {
+        app.upload(&anna, "photo", &camera.shoot()).await;
+    }
+    app.sql(
+        "INSERT INTO light_origins (raw_sha256, picture_sha256, raw_process, process, origin) \
+         SELECT sha256, sha256, 2, 1, '1' FROM blobs",
+        [],
+    )
+    .await;
+    let name = snapshot(&app).await;
+    app.sql("DELETE FROM light_origins WHERE raw_sha256 = (SELECT min(sha256) FROM blobs)", []).await;
+    app.sql("UPDATE light_origins SET origin = '2'", []).await;
+
+    go_back(&app, &anna, &name).await;
+
+    let origins =
+        app.query_text("SELECT group_concat(origin, '') FROM (SELECT origin FROM light_origins ORDER BY 1)").await;
+    assert_eq!(origins, "12", "what is known now stays");
+}
+
 /// Going back has to say for every table whose word counts. Whoever adds one decides that here and in the module.
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "one line for each table")]
@@ -1850,6 +1876,7 @@ async fn every_table_is_decided_about() {
         "imported_fields",
         "libraries",
         "library_members",
+        "light_origins",
         "luts",
         "people",
         "people_alike",

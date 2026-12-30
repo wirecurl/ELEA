@@ -1,7 +1,7 @@
 //! Forgetting what is kept only for a while: applied commands after 30 days, and with them how to undo corrections and
 //! what was said about people, tombstones of sync after 90, notices once the trash period passed after they were seen,
-//! exports after 30, photos made without their edits and copied parts of videos after 7, videos made for others 7 after
-//! somebody last played them, and the tables of looks that nothing uses any more.
+//! exports after 30, photos made without their edits, the light behind them and copied parts of videos after 7, videos
+//! made for others 7 after somebody last played them, and the tables of looks that nothing uses any more.
 
 use std::time::{Duration, SystemTime};
 
@@ -70,6 +70,8 @@ mod tests {
         let preview = || derived.wide_preview_path(Uuid::now_v7(), Uuid::now_v7(), RawProcess::Developed);
         let (old, recent, ahead) = (photo(), photo(), photo());
         let (old_preview, recent_preview) = (preview(), preview());
+        let light = || derived.light_path(Uuid::now_v7(), Uuid::now_v7(), RawProcess::Developed);
+        let (old_light, recent_light) = (light(), light());
         let asset = Uuid::now_v7();
         let others = [
             derived.unedited_dir().join("notes.jpg"),
@@ -92,6 +94,8 @@ mod tests {
         let made = [
             (&old_preview, long_ago),
             (&recent_preview, lately),
+            (&old_light, long_ago),
+            (&recent_light, lately),
             (&old_part, long_ago),
             (&recent_part, lately),
             (&old_bare, long_ago),
@@ -110,7 +114,7 @@ mod tests {
 
         assert_eq!([&old, &recent, &ahead].map(|path| path.exists()), [false, true, true]);
         let left = made.map(|(path, _)| path.exists());
-        assert_eq!(left, [false, true, false, true, false, true]);
+        assert_eq!(left, [false, true, false, true, false, true, false, true]);
         assert!(others.iter().all(|path| path.exists()));
     }
 

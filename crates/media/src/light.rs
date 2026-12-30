@@ -62,7 +62,9 @@ pub struct SensorData<'a> {
 }
 
 impl Origin {
-    pub(crate) fn rendering(&self) -> &Rendering {
+    /// How the camera made its colours of the light.
+    #[must_use]
+    pub fn rendering(&self) -> &Rendering {
         &self.rendering
     }
 }

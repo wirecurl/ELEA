@@ -5179,6 +5179,182 @@
         ]
       }
     },
+    "/api/assets/{id}/sensor-light": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_sensor_light",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A photo",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How the picture of the photo comes from the sensor data of its RAW, or why no edit can start from that. The light itself is there with it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SensorLight"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `raw_not_found` when the photo has no RAW; `not_ready` while the RAW is being developed, which takes some seconds, ask again later; `rendition_unavailable` when that failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`asset_trashed` or `not_a_photo`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{id}/sensor-light/picture": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "asset_sensor_light_picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A photo",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The light that the sensor saw, as a JPEG that lies under `GET /api/assets/{id}/unedited/preview` or, where there is none, `GET /api/assets/{id}/preview?unedited=true`, and is as large. Its numbers are no colours but the light of the three channels, coded as the crate `elea-color` says. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "As for `GET /api/assets/{id}/sensor-light`, and `rendition_unavailable` when that refuses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`asset_trashed` or `not_a_photo`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/text": {
       "get": {
         "tags": [
@@ -29263,6 +29439,16 @@
         },
         "additionalProperties": false
       },
+      "RawRefusal": {
+        "type": "string",
+        "description": "Why no edit can start from the sensor data of a photo.",
+        "enum": [
+          "unsupported",
+          "damaged",
+          "tooLarge",
+          "unlike"
+        ]
+      },
       "ReadSoFar": {
         "type": "object",
         "required": [
@@ -29885,6 +30071,57 @@
             "minimum": 0
           }
         }
+      },
+      "SensorLight": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The light is there.",
+            "required": [
+              "process",
+              "rendering",
+              "state"
+            ],
+            "properties": {
+              "process": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The way of starting from the data that this is for.",
+                "minimum": 0
+              },
+              "rendering": {
+                "type": "object",
+                "description": "What makes the colours of the picture of the light. The crate `elea-color` reads it."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No edit can start from the data.",
+            "required": [
+              "reason",
+              "state"
+            ],
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/RawRefusal"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "refused"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "How the picture of a photo comes from the sensor data of its RAW, for an editor."
       },
       "ServerInfo": {
         "type": "object",

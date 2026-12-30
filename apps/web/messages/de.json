@@ -95,6 +95,7 @@
   "error_command_conflict": "Die Änderung ließ sich nicht speichern. Lade die Seite neu und versuche es noch einmal.",
   "error_asset_trashed": "Einige Objekte sind im Papierkorb. Stelle sie zuerst wieder her.",
   "error_no_raw": "Einige Objekte haben keine RAW-Datei, die sich zeigen ließe.",
+  "error_raw_not_found": "Zu diesem Foto gibt es keine RAW-Datei.",
   "error_invalid_edit": "Diese Einstellungen passen nicht zum Foto.",
   "error_not_a_photo": "Nur Fotos lassen sich bearbeiten, keine Videos.",
   "error_photos_not_ready": "Einige Fotos haben noch keine Vorschau. Versuche es gleich noch einmal.",

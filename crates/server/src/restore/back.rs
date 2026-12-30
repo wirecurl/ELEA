@@ -606,8 +606,11 @@ fn traits(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 /// The edits of photos the snapshot has, and those of which there is something to draw or to remove. A photo shows what
-/// it did until its edit is drawn anew, since the pictures the snapshot knows may be gone.
+/// it did until its edit is drawn anew, since the pictures the snapshot knows may be gone. Those that start from sensor
+/// data are drawn as they were then.
 fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
+    let blobs = "(SELECT sha256 FROM main.blobs)";
+    copy(conn, "light_origins", &format!("s.raw_sha256 IN {blobs} AND s.picture_sha256 IN {blobs}"))?;
     let changed = ids(
         conn,
         "SELECT a.id FROM snapshot.assets a JOIN main.assets m ON m.id = a.id \

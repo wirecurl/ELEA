@@ -25,6 +25,13 @@ pub(super) fn process(row: &Row<'_>, index: usize) -> rusqlite::Result<RawProces
     }
 }
 
+pub(super) fn number(process: RawProcess) -> u8 {
+    match process {
+        RawProcess::Plain => 1,
+        RawProcess::Developed => 2,
+    }
+}
+
 /// Records that the RAW of a photo stays plain, as it shows a JPEG of its own or the decoder does not know its camera.
 /// A later one that does would change the picture an edit was made on.
 pub fn stays_plain(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {

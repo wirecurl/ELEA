@@ -675,12 +675,15 @@ impl TestResponse {
 
 #[path = "../../media/tests/dng/mod.rs"]
 mod dng;
+#[path = "../../media/tests/scene/mod.rs"]
+mod scene;
 
 /// Media files made by the media tools for tests; the tools must be installed.
 pub mod fixtures {
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::sync::LazyLock;
 
     use rxing::Writer;
 
@@ -864,6 +867,25 @@ pub mod fixtures {
         // What follows is nothing to whoever reads it but makes it another file.
         std::fs::write(&path, [raw, seed.to_le_bytes().to_vec()].concat()).expect("written");
         path
+    }
+
+    /// The RAW of a scene with a burnt out sun and the JPEG that its camera made of it, tagged alike so that they are one
+    /// photo. A phone makes one side of its picture brighter than the other.
+    pub fn scene(dir: &Path, phone: bool, tags: &[&str]) -> [PathBuf; 2] {
+        static SCENES: [LazyLock<[Vec<u8>; 2]>; 2] = [
+            LazyLock::new(|| super::scene::photo(|_| 1.0)),
+            LazyLock::new(|| super::scene::photo(|[x, _]| 1.0 + 0.8 / (1.0 + ((x - 580.0) / 20.0).exp()))),
+        ];
+        let [raw, pixels, jpeg] = ["scene.dng", "scene.ppm", "scene.jpg"].map(|name| dir.join(name));
+        let [sensor, picture] = &*SCENES[usize::from(phone)];
+        std::fs::write(&raw, sensor).expect("written");
+        std::fs::write(&pixels, picture).expect("written");
+        let quality = format!("{}[Q=95]", jpeg.display());
+        tool("vips", [OsStr::new("copy"), pixels.as_os_str(), OsStr::new(&quality)]);
+        for path in [&raw, &jpeg] {
+            tag(path, tags);
+        }
+        [raw, jpeg]
     }
 
     /// A two-second video in H.264, which every client plays.

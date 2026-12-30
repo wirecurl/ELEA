@@ -44,6 +44,8 @@ fn reading(path: &str) -> Reading {
         | "/api/assets/{id}/preview"
         | "/api/assets/{id}/resources/{resourceId}/original"
         | "/api/assets/{id}/resources/{resourceId}/preview"
+        | "/api/assets/{id}/sensor-light"
+        | "/api/assets/{id}/sensor-light/picture"
         | "/api/assets/{id}/text"
         | "/api/assets/{id}/thumbnail"
         | "/api/assets/{id}/trimmed"

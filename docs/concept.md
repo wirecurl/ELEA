@@ -787,6 +787,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     as large as the preview, whose numbers are the logarithm of light; a pattern of one step hides that they are few.
   - Cameras that brighten areas on their own, as phones do, cannot be followed: their skies get spots. How far the areas of
     the fitted picture are from the camera's tells, and beyond a limit the photo is not edited from its data.
+  - What was found for a photo stays in the table `light_origins`, by the hashes of the RAW and the picture and how
+    that was developed, so that an edit looks the same whenever it is drawn, and goes back with a snapshot. That the data is of no use is kept as well.
+  - The first editor that asks with `GET /api/assets/{id}/sensor-light` has the light made, for those who may edit the
+    photo, and works as without it until then. The light lies in `unedited/` like the preview for editors, for a week.
 - **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
   sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
   the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.

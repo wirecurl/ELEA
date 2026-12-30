@@ -29,6 +29,7 @@ const RESOURCE_PREFIX: &str = "resource-";
 const WIDE_PREVIEW_SUFFIX: &str = "-wide";
 /// Marks what is made of a RAW in [`RawProcess::Developed`].
 const DEVELOPED_SUFFIX: &str = "-developed";
+const LIGHT_SUFFIX: &str = "-light";
 /// Probes are small; this many cover the videos a household watches at once.
 const MAX_PROBES: usize = 1024;
 /// How long after its last use a file made for others is not removed to make room.
@@ -297,6 +298,13 @@ impl Derived {
         self.unedited_dir().join(format!("{asset}_{resource}{raw}{WIDE_PREVIEW_SUFFIX}.jpg"))
     }
 
+    /// The light under its preview, which goes like that one.
+    #[must_use]
+    pub fn light_path(&self, asset: Uuid, resource: Uuid, raw: RawProcess) -> PathBuf {
+        let raw = raw_suffix(raw);
+        self.unedited_dir().join(format!("{asset}_{resource}{raw}{LIGHT_SUFFIX}.jpg"))
+    }
+
     /// Removes the photos made without their edits that `which` picks by their asset and the time they were made. Blocks.
     pub fn remove_unedited(&self, which: impl Fn(Uuid, SystemTime) -> bool) -> io::Result<()> {
         remove_made(&self.unedited_dir(), unedited_asset, which)
@@ -405,10 +413,12 @@ fn raw_suffix(raw: RawProcess) -> &'static str {
     }
 }
 
-/// The asset of a file named as [`Derived::unedited_path`] or [`Derived::wide_preview_path`] does.
+/// The asset of a file named as [`Derived::unedited_path`], [`Derived::wide_preview_path`] or [`Derived::light_path`]
+/// does.
 fn unedited_asset(name: &str) -> Option<Uuid> {
     let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
-    let resource = resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource);
+    let suffix = [WIDE_PREVIEW_SUFFIX, LIGHT_SUFFIX].into_iter().find_map(|suffix| resource.strip_suffix(suffix));
+    let resource = suffix.unwrap_or(resource);
     resource.strip_suffix(DEVELOPED_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
     asset.parse().ok()
 }

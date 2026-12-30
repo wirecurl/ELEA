@@ -28,7 +28,7 @@ struct Queue {
 const QUEUES: [Queue; 15] = [
     Queue {
         name: JobQueueName::Pictures,
-        kinds: &["derive", "preview_resource", "draw_unedited", "draw_edit", "find_raws_to_redraw"],
+        kinds: &["derive", "preview_resource", "draw_unedited", "draw_light", "draw_edit", "find_raws_to_redraw"],
         pausable: &[],
         starts: &[],
         schedule: None,

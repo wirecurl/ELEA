@@ -62,6 +62,7 @@ mod places;
 mod presets;
 mod public;
 mod search;
+mod sensor_light;
 mod server;
 mod session;
 mod shown;
@@ -251,6 +252,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::resource_preview))
         .routes(routes!(assets::unedited))
         .routes(routes!(assets::unedited_preview))
+        .routes(routes!(sensor_light::show))
+        .routes(routes!(sensor_light::picture))
         .routes(routes!(downloads::create))
         .routes(routes!(downloads::fetch))
         .merge(copies::routes())

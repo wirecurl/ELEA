@@ -34,6 +34,7 @@ mod edit;
 mod expire_upload;
 pub mod faces;
 mod labels;
+mod light;
 mod places;
 mod preview;
 mod prune;
@@ -113,10 +114,11 @@ const DERIVED_KINDS: [&str; 17] = [
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
 /// Jobs that read or change the originals or what is to become some, which wait while they are out of reach. Copies to
 /// pass on are none of them, as with the space.
-const NEEDING_ORIGINALS: [&str; 21] = [
+const NEEDING_ORIGINALS: [&str; 22] = [
     "derive",
     "preview_resource",
     "draw_unedited",
+    "draw_light",
     "draw_edit",
     "immich_import",
     "import",
@@ -150,6 +152,8 @@ pub enum Job {
     PreviewResource(PreviewResource),
     /// Make a photo of an asset a JPEG in full size, for clients that cannot read its file, or a preview for editors.
     DrawUnedited(DrawUnedited),
+    /// Develop the RAW of a photo for editors and find how the picture of the photo comes from it.
+    DrawLight(DrawLight),
     /// Draw the edit of a photo, or remove what was drawn once it has none.
     DrawEdit(DrawEdit),
     /// Import what is new or changed in the Immich account of a source.
@@ -253,6 +257,14 @@ pub struct DrawUnedited {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DrawLight {
+    pub asset: Uuid,
+    /// The photo among its files that the light is to lie under.
+    pub resource: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DrawEdit {
     pub asset: Uuid,
 }
@@ -343,6 +355,7 @@ impl Job {
             Self::Derive(_) => "derive",
             Self::PreviewResource(_) => "preview_resource",
             Self::DrawUnedited(_) => "draw_unedited",
+            Self::DrawLight(_) => "draw_light",
             Self::DrawEdit(_) => "draw_edit",
             Self::ImmichImport(_) => "immich_import",
             Self::Import(_) => "import",
@@ -389,6 +402,7 @@ impl Job {
             Self::Derive(payload) => serde_json::to_string(payload),
             Self::PreviewResource(payload) => serde_json::to_string(payload),
             Self::DrawUnedited(payload) => serde_json::to_string(payload),
+            Self::DrawLight(payload) => serde_json::to_string(payload),
             Self::DrawEdit(payload) => serde_json::to_string(payload),
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::Import(payload) => serde_json::to_string(payload),
@@ -436,6 +450,7 @@ impl Job {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
             "preview_resource" => Ok(Self::PreviewResource(serde_json::from_str(payload)?)),
             "draw_unedited" => Ok(Self::DrawUnedited(serde_json::from_str(payload)?)),
+            "draw_light" => Ok(Self::DrawLight(serde_json::from_str(payload)?)),
             "draw_edit" => Ok(Self::DrawEdit(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "import" => Ok(Self::Import(serde_json::from_str(payload)?)),
@@ -644,6 +659,7 @@ async fn perform(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
         Job::PreviewResource(PreviewResource { asset, resource }) => preview::run(&state, asset, resource).await,
         Job::DrawUnedited(draw) => unedited::run(&state, draw).await,
+        Job::DrawLight(draw) => light::run(&state, draw).await,
         Job::DrawEdit(DrawEdit { asset }) => edit::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::Import(Import { import }) => crate::imports::work(&state, import).await,
@@ -958,8 +974,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        BARE_VIDEO, BarePhoto, BareVideo, CopyPart, CutVideo, Derive, DrawCopy, DrawEdit, DrawUnedited, Import, Job,
-        JobError, PreviewResource, Priority, Room, Runner, TRANSCODE, Transcode, enqueue, handle,
+        BARE_VIDEO, BarePhoto, BareVideo, CopyPart, CutVideo, Derive, DrawCopy, DrawEdit, DrawLight, DrawUnedited,
+        Import, Job, JobError, PreviewResource, Priority, Room, Runner, TRANSCODE, Transcode, enqueue, handle,
     };
     use crate::db::jobs::Claimed;
     use crate::error::Error;
@@ -1029,6 +1045,7 @@ mod tests {
             Job::Derive(Derive { asset })
             | Job::PreviewResource(PreviewResource { asset, .. })
             | Job::DrawUnedited(DrawUnedited { asset, .. })
+            | Job::DrawLight(DrawLight { asset, .. })
             | Job::DrawEdit(DrawEdit { asset }) => *asset,
             Job::ImmichImport(_)
             | Job::Import(_)
@@ -1783,7 +1800,8 @@ mod tests {
         let preview = Job::PreviewResource(PreviewResource { asset: Uuid::now_v7(), resource: Uuid::now_v7() });
         let unedited =
             Job::DrawUnedited(DrawUnedited { asset: Uuid::now_v7(), resource: Uuid::now_v7(), preview: true });
-        for job in [derive(Uuid::now_v7()), preview, unedited, Job::Snapshot, Job::Scrub] {
+        let light = Job::DrawLight(DrawLight { asset: Uuid::now_v7(), resource: Uuid::now_v7() });
+        for job in [derive(Uuid::now_v7()), preview, unedited, light, Job::Snapshot, Job::Scrub] {
             let payload = job.payload().expect("JSON");
             assert_eq!(Job::parse(job.kind(), &payload).expect("parsed"), job);
         }

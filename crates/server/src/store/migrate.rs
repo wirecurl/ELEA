@@ -85,6 +85,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0054_schedules"),
     migration!("0055_folder_import"),
     migration!("0056_raw_process"),
+    migration!("0057_light_origins"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.

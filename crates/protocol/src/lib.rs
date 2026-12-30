@@ -20,6 +20,7 @@ mod perspective;
 mod presets;
 mod process;
 mod retouch;
+mod sensor;
 mod trim;
 
 pub use adjustments::{
@@ -44,6 +45,7 @@ pub use presets::{
 };
 pub use process::{Exposing, PROCESS_SINCE, newest_process, settle};
 pub use retouch::{RetouchPiece, RetouchSpot};
+pub use sensor::{RAW_PROCESS, RawRefusal, SensorLight};
 pub use trim::{
     AssetTrim, MIN_TRIMMED_MS, TrimAction, TrimHistory, TrimHistoryEntry, VideoTrim, VideoTrimChange, VideoTrimUndo,
 };
