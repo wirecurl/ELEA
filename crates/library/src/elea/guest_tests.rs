@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use elea_protocol::{AlbumSelection, Command, GuestFileFilter, GuestFileState, LinkAccess};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -77,6 +78,11 @@ fn what_guests_send_shows_by_batch_and_leaves_nothing_on_the_disk() {
     host.wait_for_summary(0, 0);
     let odd = "Mia <b>&amp;</b> \u{1F496}";
     host.send("Ben", &[jpeg(1), jpeg(2)]);
+    // The server keeps the second a batch began in, and two of the same come in any order.
+    let second = OffsetDateTime::now_utc().unix_timestamp();
+    while OffsetDateTime::now_utc().unix_timestamp() == second {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     host.send(odd, &[jpeg(3), video(1), b"\xFF\xD8\xFF broken".to_vec()]);
     host.wait_for_summary(5, 0);
     assert!(!host.library.guest_files(WAITING).is_known, "nobody asked for them");
