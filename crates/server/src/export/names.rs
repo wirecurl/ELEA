@@ -44,12 +44,11 @@ impl Name {
         }
     }
 
-    /// The same name with `-<tag>` after the stem.
+    /// The same name with `-<tag>` after the stem, of which a long one gives way.
     pub fn tagged(&self, tag: &str) -> Self {
-        Self {
-            stem: cut(&format!("{}-{tag}", self.stem), self.extension.as_deref()),
-            extension: self.extension.clone(),
-        }
+        let tag = format!("-{tag}");
+        let stem = cut(&self.stem, tag.len(), self.extension.as_deref());
+        Self { stem: stem + &tag, extension: self.extension.clone() }
     }
 }
 
@@ -73,7 +72,7 @@ pub fn sanitize(name: &str) -> Option<Name> {
     let (stem, extension) = split(&cleaned);
     let base = stem.split('.').next().unwrap_or(stem).to_ascii_lowercase();
     let stem = if RESERVED.contains(&base.as_str()) { format!("_{stem}") } else { stem.to_owned() };
-    Some(Name { stem: cut(&stem, extension), extension: extension.map(str::to_owned) })
+    Some(Name { stem: cut(&stem, 0, extension), extension: extension.map(str::to_owned) })
 }
 
 /// The stem and the extension of a file name.
@@ -138,9 +137,9 @@ pub fn is_safe(name: &str) -> bool {
         && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
 }
 
-/// `stem` cut at a character boundary so that it and the extension fit [`MAX_NAME`].
-fn cut(stem: &str, extension: Option<&str>) -> String {
-    let room = MAX_NAME - extension.map_or(0, |extension| extension.len() + 1);
+/// `stem` cut at a character boundary so that it, `added` more bytes and the extension fit [`MAX_NAME`].
+fn cut(stem: &str, added: usize, extension: Option<&str>) -> String {
+    let room = MAX_NAME.saturating_sub(added + extension.map_or(0, |extension| extension.len() + 1));
     let mut end = stem.len().min(room);
     while !stem.is_char_boundary(end) {
         end -= 1;
@@ -225,6 +224,19 @@ mod tests {
         assert_eq!(name.numbered(2), "IMG_1 (2).HEIC");
         assert_eq!(name.tagged("full_size_photo").numbered(3), "IMG_1-full_size_photo (3).HEIC");
         assert_eq!(Name { stem: "README".to_owned(), extension: None }.numbered(2), "README (2)");
+    }
+
+    #[test]
+    fn a_long_name_gives_way_to_its_tag() {
+        for letter in ["x", "ä"] {
+            let long = sanitize(&format!("{}.jpeg", letter.repeat(300))).expect("a name");
+
+            let (one, other) = (long.tagged("2048").numbered(1), long.tagged("photo-2").numbered(1));
+
+            assert!(one.ends_with(&format!("{letter}-2048.jpeg")), "{one}");
+            assert!(other.ends_with(&format!("{letter}-photo-2.jpeg")), "{other}");
+            assert!(one.len() <= MAX_NAME && other.len() <= MAX_NAME);
+        }
     }
 
     #[test]
