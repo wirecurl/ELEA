@@ -8,7 +8,8 @@
 use std::error::Error;
 
 use crate::config::Config;
-use crate::storage::Storage;
+use crate::snapshots;
+use crate::storage::{self, Storage};
 
 pub mod files;
 pub mod identity;
@@ -31,6 +32,7 @@ pub(crate) fn open_at(config: &Config, pace: Pace) -> Result<Storage, Box<dyn Er
     let storage = Storage::open(root)
         .map_err(|error| format!("cannot use {} for the originals as this user: {error}", root.display()))?;
     let Some(id) = id else { return Ok(storage) };
+    storage::create_dir(&snapshots::beside(storage.originals_dir()))?;
     Ok(storage.within(identity::watch(root, id, pace)?))
 }
 

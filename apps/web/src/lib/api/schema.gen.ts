@@ -7413,6 +7413,11 @@ export interface components {
              * @description Those of every library, each file once.
              */
             originals: number;
+            /**
+             * Format: int64
+             * @description Their copies in the directory of the originals, when that is not the one of the database.
+             */
+            snapshotCopies: number;
             /** Format: int64 */
             snapshots: number;
             /**

@@ -536,7 +536,7 @@ pub(crate) fn create_dir(dir: &Path) -> io::Result<()> {
     }
 }
 
-fn hash(file: &mut File) -> io::Result<Sha256> {
+pub(crate) fn hash(file: &mut impl Read) -> io::Result<Sha256> {
     let mut hasher = Hasher::new();
     let mut buffer = vec![0; CHUNK];
     loop {

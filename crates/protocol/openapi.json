@@ -29772,6 +29772,7 @@
           "uploads",
           "database",
           "snapshots",
+          "snapshotCopies",
           "thumbnails",
           "transcodes",
           "faces",
@@ -29809,6 +29810,12 @@
             "type": "integer",
             "format": "int64",
             "description": "Those of every library, each file once.",
+            "minimum": 0
+          },
+          "snapshotCopies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their copies in the directory of the originals, when that is not the one of the database.",
             "minimum": 0
           },
           "snapshots": {

@@ -110,7 +110,7 @@ const DERIVED_KINDS: [&str; 17] = [
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
 /// Jobs that read or change the originals or what is to become some, which wait while they are out of reach. Copies to
 /// pass on are none of them, as with the space.
-const NEEDING_ORIGINALS: [&str; 19] = [
+const NEEDING_ORIGINALS: [&str; 20] = [
     "derive",
     "preview_resource",
     "draw_unedited",
@@ -125,6 +125,7 @@ const NEEDING_ORIGINALS: [&str; 19] = [
     BARE_PHOTO,
     "tidy_imports",
     "remove_files",
+    "copy_snapshots",
     "scrub",
     "find_clips",
     "find_traits",
@@ -177,6 +178,8 @@ pub enum Job {
     RemoveFiles,
     /// Write a snapshot of the database when snapshots are on.
     Snapshot,
+    /// Copy the snapshots that are missing there to the originals.
+    CopySnapshots,
     /// Read the next slice of originals and record what is missing or damaged.
     Scrub,
     /// Look for duplicates of the assets whose perceptual hash or library changed since they were checked.
@@ -348,6 +351,7 @@ impl Job {
             Self::PurgeTrash => "purge_trash",
             Self::RemoveFiles => "remove_files",
             Self::Snapshot => "snapshot",
+            Self::CopySnapshots => "copy_snapshots",
             Self::Scrub => "scrub",
             Self::FindDuplicates => "find_duplicates",
             Self::FindPlaces => "find_places",
@@ -391,6 +395,7 @@ impl Job {
             | Self::PurgeTrash
             | Self::RemoveFiles
             | Self::Snapshot
+            | Self::CopySnapshots
             | Self::Scrub
             | Self::FindDuplicates
             | Self::FindPlaces
@@ -435,6 +440,7 @@ impl Job {
             "purge_trash" => unit(Self::PurgeTrash),
             "remove_files" => unit(Self::RemoveFiles),
             "snapshot" => unit(Self::Snapshot),
+            "copy_snapshots" => unit(Self::CopySnapshots),
             "scrub" => unit(Self::Scrub),
             "find_duplicates" => unit(Self::FindDuplicates),
             "find_places" => unit(Self::FindPlaces),
@@ -571,6 +577,10 @@ pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
     if let Err(error) = state.store().write(|tx| enqueue(tx, &Job::FindHeavyVideos, Priority::Idle)).await {
         tracing::error!(%error, "cannot look for videos without a light version");
     }
+    // An update made one before anything ran, and the last ones may have missed the originals.
+    if let Err(error) = snapshots::request_copies(&state).await {
+        tracing::error!(%error, "cannot copy the snapshots to the originals");
+    }
     let limits = state.media().limits();
     let runner = Runner { concurrency: limits.jobs, place_for_edit: limits.room_for_another, grace: GRACE };
     let maintenance = tokio::spawn(schedule_maintenance(state.clone()));
@@ -620,6 +630,7 @@ async fn perform(state: AppState, job: Job) -> Result<(), JobError> {
         Job::PurgeTrash => trash::purge(&state).await,
         Job::RemoveFiles => trash::remove_files(&state).await,
         Job::Snapshot => snapshot(&state).await,
+        Job::CopySnapshots => snapshots::copy_to_originals(&state).await,
         Job::Scrub => Ok(scrub::run(&state).await?),
         Job::FindDuplicates => duplicates::run(&state).await,
         Job::FindPlaces => places::run(&state).await,
@@ -994,6 +1005,7 @@ mod tests {
             | Job::PurgeTrash
             | Job::RemoveFiles
             | Job::Snapshot
+            | Job::CopySnapshots
             | Job::Scrub
             | Job::FindDuplicates
             | Job::FindPlaces
@@ -1033,6 +1045,7 @@ mod tests {
             Job::TidyImports,
             Job::PurgeTrash,
             Job::RemoveFiles,
+            Job::CopySnapshots,
             Job::FindDuplicates,
             Job::FindPlaces,
             Job::FindClips,

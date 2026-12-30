@@ -8,11 +8,12 @@ use rusqlite::Connection;
 
 use super::{LibraryId, MARKER, PENDING, Refused, admit, check};
 use crate::config::DATABASE_FILE;
+use crate::jobs::{Job, run_now};
 use crate::restore::{RestoreError, restore};
 use crate::snapshots;
 use crate::storage::{Sha256, Storage};
 use crate::store::Store;
-use crate::testing::{TestApp, fixtures};
+use crate::testing::{TestApp, UNNOTICED, fixtures};
 
 /// A library with one photo beside its database, and an empty share.
 struct House {
@@ -250,6 +251,29 @@ async fn what_such_a_server_stored_meanwhile_has_to_be_copied_as_well() {
 
     house.copy();
     house.admit().expect("both are there");
+}
+
+#[tokio::test]
+async fn a_lost_disk_is_brought_back_from_the_share_alone() {
+    let (app, nas) = TestApp::with_nas(UNNOTICED);
+    let root = tempfile::tempdir().expect("temporary directory");
+    let photo = app.photo(root.path(), 1).await;
+    snapshots::make(app.state()).await.expect("snapshot");
+    run_now(app.state(), Job::CopySnapshots).await.expect("copy it");
+    let id = id_in(&app.state().config().data_dir);
+    let data = root.path().join("data");
+    std::fs::create_dir(&data).expect("a new disk");
+
+    let Err(Refused::NoDatabase { snapshot: Some(snapshot), .. }) = admit(&data, Some(nas.dir())) else {
+        panic!("a server that starts too early must not begin anew")
+    };
+    assert!(is_empty(&data));
+    let restored = restore(&snapshot, &data, Some(nas.dir()), &mut |_| ControlFlow::Continue(())).expect("restore");
+
+    assert_eq!(restored.originals, 1);
+    assert!(id.is_some());
+    assert_eq!(admit(&data, Some(nas.dir())).expect("the server starts"), id);
+    assert!(nas.dir().join(photo).is_file());
 }
 
 #[tokio::test]

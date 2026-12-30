@@ -5,6 +5,9 @@
 //!
 //! A snapshot is written to a hidden temporary file beside the others, `fsync`ed and renamed into place. Older
 //! snapshots are deleted only once the new one is complete, and only files with exactly that name pattern.
+//!
+//! When the originals are in a directory of their own, its `snapshots/` gets a copy of each: whoever loses the disk with
+//! the database has everything there that a restore needs.
 
 use std::fs::File;
 use std::io;
@@ -15,8 +18,11 @@ use std::time::Duration;
 use jiff::Timestamp;
 use jiff::tz::Offset;
 
+use crate::jobs::{self, Job, JobError, Priority};
+use crate::originals::files;
 use crate::space::Space;
 use crate::state::AppState;
+use crate::storage::Storage;
 use crate::store::{self, Error, Store};
 
 /// How many snapshots are kept.
@@ -73,10 +79,10 @@ pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join(DIR)
 }
 
-/// The snapshot directory that belongs to the database at this path.
+/// The snapshot directory that belongs to the database, or to the directory of originals, at this path.
 #[must_use]
-pub fn beside(database: &Path) -> PathBuf {
-    database.with_file_name(DIR)
+pub fn beside(path: &Path) -> PathBuf {
+    path.with_file_name(DIR)
 }
 
 /// The file name of a snapshot started at `time`.
@@ -128,7 +134,56 @@ async fn make_one(state: &AppState, chosen: Option<String>) -> Result<Snapshot, 
     .await
     .map_err(crate::error::Error::internal)??;
     tracing::info!(name = snapshot.name, size = snapshot.size, "wrote a snapshot of the database");
+    request_copies(state).await?;
     Ok(snapshot)
+}
+
+/// Queues copying the snapshots to the originals, when those are in a directory of their own.
+pub async fn request_copies(state: &AppState) -> Result<(), crate::error::Error> {
+    if state.storage().reach().is_watched() {
+        state.store().write(|tx| jobs::enqueue(tx, &Job::CopySnapshots, Priority::Backlog)).await?;
+        state.jobs_queued();
+    }
+    Ok(())
+}
+
+/// Copies the newest [`KEEP`] snapshots to the originals as far as they are missing there, and deletes older copies.
+pub async fn copy_to_originals(state: &AppState) -> Result<(), JobError> {
+    let reach = state.storage().reach();
+    let visit = reach.visit().await?;
+    let (from, storage, space) = (dir(&state.config().data_dir), state.storage().clone(), state.space().clone());
+    tokio::task::spawn_blocking(move || copy_missing(&from, &storage, &space)).await??;
+    // On another share the oldest copies would be somebody else's.
+    reach.still(visit).await?;
+    let to = beside(state.storage().originals_dir());
+    tokio::task::spawn_blocking(move || prune(&to, None)).await??;
+    Ok(())
+}
+
+fn copy_missing(from: &Path, storage: &Storage, space: &Space) -> Result<(), JobError> {
+    let to = &beside(storage.originals_dir());
+    // It was made when the server started. Without it the share is gone, and what is written now would miss it.
+    remove_leftovers(to)?;
+    let copies = list(to)?;
+    let is_copied = |snapshot: &Snapshot| copies.iter().any(|copy| copy.name == snapshot.name);
+    // An older one would be deleted again at once.
+    let oldest = copies.get(KEEP - 1).map_or(i64::MIN, |copy| copy.created_at);
+    let newest = list(from)?.into_iter().take(KEEP).filter(|snapshot| snapshot.created_at > oldest);
+    for snapshot in newest.filter(|snapshot| !is_copied(snapshot)) {
+        if !space.fits_beside(to, snapshot.size) {
+            return Err(crate::error::Error::InsufficientStorage.into());
+        }
+        let temp = tempfile::Builder::new().prefix(TEMP_PREFIX).suffix(TEMP_SUFFIX).tempfile_in(to)?;
+        match files::copy(&from.join(&snapshot.name), temp.as_file()) {
+            // It made way for a newer one meanwhile.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            done => done?,
+        }
+        files::put_new(temp.path(), &to.join(&snapshot.name))?;
+        files::sync_dir(to)?;
+        tracing::info!(name = snapshot.name, "copied a snapshot of the database to the originals");
+    }
+    Ok(())
 }
 
 /// Writes a snapshot of `store` named after `time` into `dir`, before going back to the one named `chosen` if any, then

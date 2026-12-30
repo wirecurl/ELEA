@@ -60,7 +60,7 @@ impl Usage {
 
 async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
     let originals = state.store().read(|conn| Ok::<_, Error>(db::blob_checks::total_size(conn)?)).await?;
-    let uploads = uploads(state).await;
+    let (uploads, copies) = beside_originals(state).await;
     let state = state.clone();
     tokio::task::spawn_blocking(move || {
         let (config, derived) = (state.config(), state.derived());
@@ -72,6 +72,7 @@ async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
             measured_at: OffsetDateTime::now_utc(),
             originals,
             uploads,
+            snapshot_copies: copies,
             database: database(&config.database_path()),
             snapshots: size(&snapshots::dir(&config.data_dir)),
             thumbnails: thumbnails
@@ -88,12 +89,20 @@ async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
     .map_err(Error::internal)
 }
 
-/// What is not in the library yet, or what it was before it went out of reach.
-async fn uploads(state: &AppState) -> u64 {
+/// What is not in the library yet, and the copies of the snapshots when the originals are in a directory of their own,
+/// or what both were before that went out of reach.
+async fn beside_originals(state: &AppState) -> (u64, u64) {
     let storage = state.storage().clone();
-    let size = tokio::task::spawn_blocking(move || storage.unfinished_dirs().iter().map(|dir| size(dir)).sum());
-    let size = state.storage().reach().using(async { size.await.map_err(Error::internal) }).await;
-    size.unwrap_or_else(|_| state.usage().last().measured.as_ref().map_or(0, |(_, usage)| usage.uploads))
+    let sizes = tokio::task::spawn_blocking(move || {
+        let uploads = storage.unfinished_dirs().iter().map(|dir| size(dir)).sum();
+        let copies = storage.reach().is_watched().then(|| size(&snapshots::beside(storage.originals_dir())));
+        (uploads, copies.unwrap_or(0))
+    });
+    let sizes = state.storage().reach().using(async { sizes.await.map_err(Error::internal) }).await;
+    sizes.unwrap_or_else(|_| {
+        let last = state.usage().last();
+        last.measured.as_ref().map_or((0, 0), |(_, usage)| (usage.uploads, usage.snapshot_copies))
+    })
 }
 
 /// The database with its journal.

@@ -32,6 +32,8 @@ struct Disks {
     is_away: bool,
     /// When the newest snapshot was made.
     snapshot: Option<i64>,
+    /// The snapshots are copied to the originals.
+    copied: bool,
 }
 
 /// Looks for what needs attention until `shutdown` completes.
@@ -60,7 +62,7 @@ pub(crate) async fn refresh(state: &AppState, caught_up: bool, now: i64) -> Resu
     let snapshot = snapshot.ok().and_then(|snapshots| snapshots.first().map(|newest| newest.created_at));
     let reach = state.storage().reach();
     let is_away = reach.away_for().is_some_and(|away_for| away_for >= AWAY_AFTER);
-    let disks = Disks { volumes, is_away, snapshot };
+    let disks = Disks { volumes, is_away, snapshot, copied: reach.is_watched() };
     let undecided = undecided(&disks.volumes);
     let look = disks.clone();
     let keep = undecided.clone();
@@ -139,7 +141,8 @@ fn snapshots_level(conn: &Connection, disks: &Disks, caught_up: bool, now: i64) 
     };
     let last = disks.snapshot.map_or(since, |newest| newest.max(since));
     let failed = db::jobs::failed_at(conn, Job::Snapshot.kind())?;
-    if failed.is_some_and(|failed| failed > last) {
+    let not_copied = disks.copied && db::jobs::failed_at(conn, Job::CopySnapshots.kind())?.is_some();
+    if not_copied || failed.is_some_and(|failed| failed > last) {
         return Ok(Some(FAILED));
     }
     Ok((caught_up && now - last > OVERDUE_AFTER).then_some(OVERDUE))

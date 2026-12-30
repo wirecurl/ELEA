@@ -13,6 +13,7 @@ use crate::db;
 use crate::error::Error;
 use crate::jobs::{self, Derive, DrawCopy, Job, run_now};
 use crate::originals::reach::is_away;
+use crate::snapshots;
 use crate::storage::Sha256;
 use crate::testing::{NOTICED, Nas, Session, TestApp, TestResponse, UNNOTICED, fixtures, request, until};
 
@@ -249,7 +250,7 @@ async fn no_job_takes_what_is_out_of_reach_for_lost() {
     house.app.sql("INSERT INTO asset_traits_pending (asset_id) SELECT id FROM assets", []).await;
     house.nas.unmount();
 
-    for job in [Job::Scrub, Job::FindClips, Job::FindTraits, Job::RemoveFiles, Job::TidyImports] {
+    for job in [Job::Scrub, Job::FindClips, Job::FindTraits, Job::RemoveFiles, Job::TidyImports, Job::CopySnapshots] {
         let waits = run_now(house.app.state(), job.clone()).await;
         // One that finds nothing to do does not need them.
         assert!(waits.as_ref().err().is_none_or(|error| is_away(&**error)), "{job:?}: {waits:?}");
@@ -412,6 +413,63 @@ async fn admins_see_that_they_are_away() {
 
     house.nas.mount().await;
     assert_eq!(away().await, json!(false));
+}
+
+#[tokio::test]
+async fn snapshots_are_copied_to_them_and_only_the_newest_stay() {
+    let house = House::new().await;
+    let (local, copies) = (snapshots::dir(&house.app.state().config().data_dir), house.nas.dir().join("snapshots"));
+    let names = |dir: &std::path::Path| {
+        let found = snapshots::list(dir).expect("snapshots");
+        found.into_iter().map(|snapshot| snapshot.name).collect::<Vec<_>>()
+    };
+    // An admin's own copy, and one of those from before the disk was replaced.
+    std::fs::create_dir_all(copies.join("@eaDir")).expect("a directory of the NAS");
+    std::fs::write(copies.join("notes.txt"), "mine").expect("a file of the admin");
+    std::fs::write(copies.join(".elea-half.tmp"), "half").expect("what a crash left");
+    for day in 10..24 {
+        std::fs::write(copies.join(format!("elea-202001{day}T030000Z.sqlite")), "old").expect("an old copy");
+    }
+    let made = snapshots::make(house.app.state()).await.expect("snapshot");
+    assert_eq!(house.jobs().await.matches("copy_snapshots queued").count(), 1);
+
+    run_now(house.app.state(), Job::CopySnapshots).await.expect("copy");
+    run_now(house.app.state(), Job::CopySnapshots).await.expect("nothing to do");
+
+    let found = names(&copies);
+    assert_eq!((found.len(), found.first()), (snapshots::KEEP, Some(&made.name)));
+    assert!(!copies.join("elea-20200110T030000Z.sqlite").exists());
+    assert_eq!(
+        std::fs::read(local.join(&made.name)).expect("the snapshot"),
+        std::fs::read(copies.join(&made.name)).expect("its copy")
+    );
+    assert!(copies.join("notes.txt").is_file() && copies.join("@eaDir").is_dir());
+    assert!(!copies.join(".elea-half.tmp").exists());
+
+    house.nas.unmount();
+    let second = snapshots::make(house.app.state()).await.expect("the snapshot itself needs no share");
+    assert!(is_away(&*run_now(house.app.state(), Job::CopySnapshots).await.expect_err("away")));
+    assert!(house.nothing_was_written());
+    house.nas.mount().await;
+    run_now(house.app.state(), Job::CopySnapshots).await.expect("copy");
+    assert_eq!(names(&copies).first(), Some(&second.name));
+}
+
+#[tokio::test]
+async fn admins_hear_of_snapshots_that_do_not_get_there() {
+    let house = House::new().await;
+    snapshots::make(house.app.state()).await.expect("snapshot");
+    std::fs::remove_dir_all(house.nas.dir().join("snapshots")).expect("somebody deleted it");
+    let level = async || {
+        crate::alerts::refresh(house.app.state(), true, db::now()).await.expect("refresh");
+        house.app.query_text("SELECT coalesce(max(kind || ' ' || level), 'none') FROM alerts").await
+    };
+    assert_eq!(level().await, "none");
+
+    run_now(house.app.state(), Job::CopySnapshots).await.expect_err("nowhere to put it");
+    house.app.sql("UPDATE jobs SET state = 'failed' WHERE kind = 'copy_snapshots'", []).await;
+
+    assert_ne!(level().await, "none");
 }
 
 #[tokio::test]

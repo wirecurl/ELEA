@@ -1040,6 +1040,8 @@ pub struct StorageUsage {
     pub uploads: u64,
     pub database: u64,
     pub snapshots: u64,
+    /// Their copies in the directory of the originals, when that is not the one of the database.
+    pub snapshot_copies: u64,
     /// Thumbnails, previews and photos in full size made for clients that cannot read their files.
     pub thumbnails: u64,
     /// Videos in a format every client plays.

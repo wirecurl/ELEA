@@ -5,14 +5,16 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io;
+use std::io::{self, Seek};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::fs::{Advice, CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
+
+use crate::storage::hash;
 
 /// What the file system does.
 trait Volume {
@@ -93,6 +95,24 @@ fn lacks(error: &io::Error) -> bool {
     error.raw_os_error().is_some_and(|code| missing.iter().any(|errno| errno.raw_os_error() == code))
 }
 
+/// Copies the file at `from` into the empty file `to` and makes it durable, then reads it back, past what the client
+/// remembers of it, and fails unless both are the same. Blocks.
+pub fn copy(from: &Path, mut to: &File) -> io::Result<()> {
+    let mut from = File::open(from)?;
+    io::copy(&mut from, &mut to)?;
+    to.sync_all()?;
+    from.rewind()?;
+    to.rewind()?;
+    if let Err(error) = rustix::fs::fadvise(to, 0, None, Advice::DontNeed) {
+        tracing::debug!(%error, "cannot forget what was written");
+    }
+    if hash(&mut from)? == hash(&mut to)? {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidData, "the copy is not what was written"))
+    }
+}
+
 /// Makes a directory's entries durable, so a renamed file survives a power loss. Where directories cannot be synced the
 /// server at the other end decides about that. Blocks.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
@@ -150,7 +170,7 @@ mod tests {
 
     use rustix::io::Errno;
 
-    use super::{Real, Volume, empty, put, put_new, remove_dir};
+    use super::{Real, Volume, copy, empty, put, put_new, remove_dir};
 
     /// Answers with the errors it was given, after doing the work where that is asked for.
     #[derive(Default)]
@@ -291,6 +311,19 @@ mod tests {
         let error = put_new(&from, &disk.path().join("original")).expect_err("two file systems");
 
         assert_eq!(error.kind(), io::ErrorKind::CrossesDevices);
+    }
+
+    #[test]
+    fn a_copy_is_compared_with_what_it_was_made_of() {
+        let (_dir, from, to) = dir();
+        fs::write(&to, "").expect("an empty file");
+        let copy_to = || copy(&from, &fs::File::options().read(true).append(true).open(&to).expect("a file"));
+
+        copy_to().expect("copy");
+        assert_eq!(fs::read_to_string(&to).expect("read"), "new");
+
+        // What is written lands behind what is there already.
+        assert_eq!(copy_to().expect_err("it is longer").kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
