@@ -99,7 +99,7 @@ impl Lut {
     }
 
     /// The places of all channels from 0 to `last`, in steps of the table.
-    fn shapes(&self, last: usize) -> Vec<f32> {
+    pub(crate) fn shapes(&self, last: usize) -> Vec<f32> {
         (0..=last).map(|level| self.place(part(level, last))).collect()
     }
 

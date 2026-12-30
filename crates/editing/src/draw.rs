@@ -516,7 +516,7 @@ mod tests {
             (simple, vec![mask]),
         ] {
             let lut = lut(&settings, None, SPACE, 17).expect("no look");
-            let layers = MaskLayer::all(&masks, &settings, None, SPACE, 17, (width, height)).expect("no look");
+            let layers = MaskLayer::all(&masks, &settings, None, None, SPACE, 17, (width, height)).expect("no look");
             let needs = Needs::of(&settings, &masks);
             let own = OwnMaps::of(&photo, needs, SPACE);
             let recipe = Recipe { masks: &layers, ..plain(&settings, SPACE, &lut, own.maps()) };

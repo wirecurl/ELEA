@@ -773,11 +773,17 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   finds its light changed. A preset keeps the way it was made with, unless the photo has an exposure that adds to its own
   or lies on a mask. The built-in looks multiply. `process-cases.json` in `crates/protocol` holds examples.
 - **From the sensor data of a camera file**, which no client offers yet, white balance and a darker exposure change the
-  light itself. `raw.rs` in `crates/color` fits a matrix, one curve and a small table to the camera's own picture, so
-  that the photo looks as before until somebody changes it. Where the sensor was full, the colour of the bright light
-  around it says what is missing. A brighter exposure stays as it is without the data, and a darker one keeps the colours
-  of the picture up to where the camera made them paler, both for the sake of skin. Cameras that brighten areas on their
-  own, as phones do, cannot be followed; how far the areas of the result are from the picture tells.
+  light itself, so that what burnt out in the camera's picture gets its colour back.
+  - The camera's picture stays the picture, with its sharpness, its size and what lies on it. The light only tells by how
+    much each place of it changes: `raw.rs` in `crates/color` fits a matrix, one curve and a small table to what the
+    camera made of the light, once for a photo, and compares what these make of it before and after. So nothing changes
+    until somebody asks for other light. A brighter exposure and all other settings work as they do without the data.
+  - Where the sensor was full, the colour of the bright light around it says what is missing. A darker exposure keeps the
+    colours of the picture up to where the camera made them paler, for the sake of skin.
+  - The temperature is that of any picture up to 25. Beyond, its steps get longer, and 100 is as much as 180 would be, so
+    that a photo taken with the white of daylight under a light bulb is right at about 75. The tint is the same.
+  - Cameras that brighten areas on their own, as phones do, cannot be followed: their skies get spots. How far the areas of
+    the fitted picture are from the camera's tells.
 - **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
   sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
   the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.

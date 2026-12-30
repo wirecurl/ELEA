@@ -174,7 +174,8 @@ fn with_masks(
     let tints = tints(pixels, full);
     let maps = Maps { light: Some(&light), detail: Some(&detail), brightness: Some(&brightness), tints: Some(&tints) };
     let lut = Lut::new(&Develop::new(&settings, None).expect("a known look"), Space::Srgb, Lut::SIZE);
-    let layers = MaskLayer::all(&masks(masked), &settings, None, Space::Srgb, Lut::SIZE, full).expect("a known look");
+    let layers =
+        MaskLayer::all(&masks(masked), &settings, None, None, Space::Srgb, Lut::SIZE, full).expect("a known look");
     draw(&LocalLight::new(&settings, Space::Srgb, &lut, &layers, maps, full));
 }
 
@@ -359,7 +360,7 @@ fn a_mask_with_a_range_waits_for_the_map() {
     mask["brightness"] = json!({"low": 0, "high": 40});
     tinted["color"] = json!({"red": 0, "yellow": 0, "tolerance": 100});
     let layers =
-        MaskLayer::all(&masks(&json!([mask, tinted])), &settings, None, Space::Srgb, 17, full).expect("no look");
+        MaskLayer::all(&masks(&json!([mask, tinted])), &settings, None, None, Space::Srgb, 17, full).expect("no look");
     let lut = Lut::new(&Develop::new(&settings, None).expect("no look"), Space::Srgb, 17);
     let mut drawn = pixels.clone();
     LocalLight::new(&settings, Space::Srgb, &lut, &layers, Maps::default(), full).apply_8(&mut drawn, 0);

@@ -5,22 +5,25 @@
 //!
 //! A [`Rendering`] tells what the camera made of it: a matrix, one curve for all channels and a small table of what these
 //! leave. White balance and a darker exposure go in front of all that, where they are what they would have been at the
-//! camera. Everything else works on the picture that comes out, as it does without the light.
+//! camera, and the camera's picture is changed by as much as what comes out ([`Relight`]). Everything else works on the
+//! picture as it does without the light.
 
+mod areas;
 mod fill;
 mod fit;
 
-use std::sync::Arc;
+use elea_protocol::{Adjustments, MAX_AMOUNT, Mask};
+use serde::{Deserialize, Serialize};
 
-use elea_protocol::{Adjustments, PROCESS};
-
+pub use areas::Areas;
 pub use fill::{FullMap, FullSurvey};
 pub use fit::{Miss, Sample};
 
 use crate::color::smooth;
-use crate::cube::{Cube, cell};
-use crate::develop::{Develop, UnknownLook, gain};
-use crate::space::{Matrix, Rgb, Space, apply, decode, dot, encode, inverse, product};
+use crate::cube::cell;
+use crate::develop::gain;
+use crate::lut::Lut;
+use crate::space::{Matrix, Rgb, Space, apply, decode, dot, inverse, product};
 
 /// The most light there is where the sensor was full, a guess by what is around it.
 pub const MOST_LIGHT: f64 = 4.0;
@@ -37,7 +40,16 @@ const LAST: f64 = 29.0;
 const SIDE: usize = 5;
 
 /// From which encoded light on a colour is close to white.
-const NEAR_WHITE: f64 = 0.7;
+const NEAR_WHITE: f64 = 0.85;
+/// Added to linear light before it is compared: where there is next to none, its noise tells nothing.
+const LEAST: f32 = 0.002;
+/// More than any setting asks of light that is more than noise.
+const MOST_CHANGE: f64 = 16.0;
+
+/// Up to which temperature the light of the sensor changes as a picture does.
+const FINE: f64 = 25.0;
+/// What the highest temperature is on the scale of a picture.
+const FURTHEST: f64 = 180.0;
 
 /// Light as a number from 0 to 1.
 #[must_use]
@@ -52,7 +64,8 @@ pub fn uncoded(code: f64) -> f64 {
 }
 
 /// What a camera made of the light of one photo.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Stored")]
 pub struct Rendering {
     /// From light of the sensor to linear sRGB, as the maker measured it. Tells what white balance does.
     camera: Matrix,
@@ -66,12 +79,44 @@ pub struct Rendering {
     table: Vec<Rgb>,
 }
 
+/// A [`Rendering`] as it is kept, whose table may have any length.
+#[derive(Deserialize)]
+struct Stored {
+    camera: Matrix,
+    matrix: Matrix,
+    rim: [f64; 2],
+    curve: [f64; KNOTS],
+    table: Vec<Rgb>,
+}
+
+impl TryFrom<Stored> for Rendering {
+    type Error = &'static str;
+
+    fn try_from(Stored { camera, matrix, rim, curve, table }: Stored) -> Result<Self, Self::Error> {
+        if table.len() != SIDE.pow(3) {
+            return Err("the table has another size");
+        }
+        Ok(Self { camera, matrix, rim, curve, table })
+    }
+}
+
 impl Rendering {
     /// What the light at a place is multiplied by, the place as in [`Sample`]. It goes in front of [`coded`], as nothing
     /// that follows knows where a pixel is.
     #[must_use]
     pub fn rim(&self, place: [f64; 2]) -> f64 {
         rim(self.rim, squared(place))
+    }
+
+    /// The picture that the camera made: encoded colours by coded light.
+    #[must_use]
+    pub fn table(&self, size: usize) -> Lut {
+        Lut::of(|code| self.shows(apply(&self.matrix, code.map(uncoded))), size)
+    }
+
+    /// The encoded colour the camera makes of light that went through the matrix.
+    fn shows(&self, light: Rgb) -> Rgb {
+        self.added(light.map(|channel| curved(&self.curve, channel).clamp(0.0, 1.0)))
     }
 
     fn added(&self, color: Rgb) -> Rgb {
@@ -105,79 +150,100 @@ fn rim([second, fourth]: [f64; 2], square: f64) -> f64 {
     (square * (second + square * fourth)).exp()
 }
 
-/// The settings as a function of coded light.
+/// What the light on the sensor changes in the camera's picture.
+///
+/// The picture stays what it is, with its sharpness and size, and each place of it is multiplied by what the light says
+/// about it: how the camera would show it now, compared to how it did. So a photo without such a change is the camera's.
 #[derive(Debug, Clone)]
-pub struct RawDevelop<'a> {
+pub struct Relight<'a> {
     rendering: &'a Rendering,
     matrix: Matrix,
     /// What a darker exposure multiplies light by.
     darker: Option<f64>,
-    develop: Develop,
     space: Space,
 }
 
-impl<'a> RawDevelop<'a> {
-    /// `space` is that of the picture `rendering` was fitted to. `imported` is as for [`Develop::new`].
-    pub fn new(
-        rendering: &'a Rendering,
-        space: Space,
-        adjustments: &Adjustments,
-        imported: Option<Arc<Cube>>,
-    ) -> Result<Self, UnknownLook> {
-        // Brighter light has nothing to show that the picture has not, and Elea's way there is kinder to skin than that of
-        // a camera.
-        let after = Adjustments {
-            exposure: adjustments.exposure.max(0.0),
-            process: Some(PROCESS),
-            temperature: 0.0,
-            tint: 0.0,
-            ..adjustments.clone()
-        };
-        let matrix = match gain(adjustments, 0.0) {
-            Some(gain) => {
-                let to_working = product(&Space::Srgb.to_working(), &rendering.camera);
-                product(&rendering.matrix, &product(&inverse(&to_working), &product(&gain, &to_working)))
-            }
-            None => rendering.matrix,
-        };
-        Ok(Self {
-            rendering,
-            matrix,
-            darker: (adjustments.exposure < 0.0).then(|| adjustments.exposure.exp2()),
-            develop: Develop::new(&after, imported)?,
-            space,
-        })
+impl<'a> Relight<'a> {
+    /// `None` if nothing in the settings asks for more than the picture has. `space` is that of the picture `rendering`
+    /// was fitted to. What is left to do on the picture after this is [`beside_light`].
+    #[must_use]
+    pub fn new(rendering: &'a Rendering, space: Space, adjustments: &Adjustments) -> Option<Self> {
+        let of_light = Adjustments { temperature: stretched(adjustments.temperature), ..adjustments.clone() };
+        let gain = gain(&of_light, 0.0);
+        let darker = (adjustments.exposure < 0.0).then(|| adjustments.exposure.exp2());
+        if gain.is_none() && darker.is_none() {
+            return None;
+        }
+        let matrix = gain.map_or(rendering.matrix, |gain| {
+            let to_working = product(&Space::Srgb.to_working(), &rendering.camera);
+            product(&rendering.matrix, &product(&inverse(&to_working), &product(&gain, &to_working)))
+        });
+        Some(Self { rendering, matrix, darker, space })
     }
 
-    /// From coded light to an encoded colour of the space.
+    /// Whether the photo or a mask asks for more than the picture has.
+    #[must_use]
+    pub fn is_asked_for(photo: &Adjustments, masks: &[Mask]) -> bool {
+        let asks =
+            |settings: &Adjustments| settings.temperature != 0.0 || settings.tint != 0.0 || settings.exposure < 0.0;
+        asks(photo) || masks.iter().any(|mask| !mask.adjustments.is_neutral() && asks(&mask.adjustments.on(photo)))
+    }
+
+    /// From coded light to the change of each channel, as [`LocalLight::relit`](crate::LocalLight::relit) uses it.
     pub fn function(&self) -> impl Fn(Rgb) -> Rgb + '_ {
-        let develop = self.develop.in_space(self.space);
-        move |code| develop(self.shown(apply(&self.matrix, code.map(uncoded))))
+        move |code| {
+            let light = code.map(uncoded);
+            let before = self.rendering.shows(apply(&self.rendering.matrix, light)).map(decode);
+            let now = self.shown(apply(&self.matrix, light));
+            let least = f64::from(LEAST);
+            [0, 1, 2].map(|channel| ((now[channel] + least) / (before[channel] + least)).min(MOST_CHANGE))
+        }
     }
 
-    /// What the camera makes of light, encoded.
+    /// The function as a table.
+    #[must_use]
+    pub fn table(&self, size: usize) -> Lut {
+        Lut::of(self.function(), size)
+    }
+
+    /// What the camera would make of light, linear.
     fn shown(&self, light: Rgb) -> Rgb {
-        let through = |light: Rgb| {
-            self.rendering.added(light.map(|channel| curved(&self.rendering.curve, channel).clamp(0.0, 1.0)))
-        };
-        let before = through(light);
-        let Some(gain) = self.darker else { return before };
-        let now = through(light.map(|channel| channel * gain));
+        let before = self.rendering.shows(light);
+        let Some(gain) = self.darker else { return before.map(decode) };
+        let now = self.rendering.shows(light.map(|channel| channel * gain)).map(decode);
         let high = before.into_iter().fold(0.0, f64::max);
-        let [before, now] = [before, now].map(|color| color.map(decode));
+        let before = before.map(decode);
         let [was, is] = [before, now].map(|color| dot(self.space.luminance(), color));
         if was <= 0.0 || is <= 0.0 {
-            return now.map(encode);
+            return now;
         }
         // Where the camera was close to white it lost colour, which the light still has. All other colours are as it
         // showed them.
         let part = smooth((high - NEAR_WHITE) / (1.0 - NEAR_WHITE));
         // The curve of a camera swallows light in the shadows, and dark skin would get darker than by these stops.
         let luminance = is.max(was * gain);
-        [0, 1, 2].map(|channel| {
-            encode(luminance * (before[channel] / was * (1.0 - part) + now[channel] / is * part)).min(1.0)
-        })
+        [0, 1, 2]
+            .map(|channel| (luminance * (before[channel] / was * (1.0 - part) + now[channel] / is * part)).min(1.0))
     }
+}
+
+/// The settings without what [`Relight`] does. Brighter light has nothing to show that the picture has not, and Elea's
+/// way there is kinder to skin than that of a camera.
+#[must_use]
+pub fn beside_light(adjustments: &Adjustments) -> Adjustments {
+    Adjustments { exposure: adjustments.exposure.max(0.0), temperature: 0.0, tint: 0.0, ..adjustments.clone() }
+}
+
+/// Linear light of the camera's picture after a change by the light of the sensor.
+pub(crate) fn changed(light: f32, change: f32) -> f32 {
+    ((light + LEAST) * change - LEAST).clamp(0.0, 1.0)
+}
+
+/// The temperature as it acts on the light of the sensor. Up to [`FINE`] it is the one of a picture, and the ends reach
+/// beyond the step from daylight to a light bulb.
+fn stretched(temperature: f64) -> f64 {
+    let beyond = (temperature.abs() - FINE).max(0.0) / (MAX_AMOUNT - FINE);
+    temperature + (FURTHEST - MAX_AMOUNT) * beyond * beyond * temperature.signum()
 }
 
 /// The curve between its knots.

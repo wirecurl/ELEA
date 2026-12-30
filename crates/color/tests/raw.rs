@@ -1,9 +1,11 @@
 //! What the light on the sensor is good for, on a camera and photos made up here.
 
 use elea_color::{
-    Develop, FullMap, FullSurvey, Lut, MOST_LIGHT, Miss, RawDevelop, Rendering, Sample, Space, coded, uncoded,
+    Develop, FullMap, FullSurvey, LocalLight, Lut, MOST_LIGHT, Maps, MaskLayer, Miss, Relight, Rendering, Sample,
+    Space, beside_light, coded, uncoded,
 };
-use elea_protocol::{Adjustments, PROCESS};
+use elea_protocol::{Adjustments, Mask, PROCESS};
+use serde_json::json;
 
 type Rgb = [f64; 3];
 
@@ -58,10 +60,54 @@ fn fitted() -> (Rendering, Miss) {
     Rendering::fitted(CAMERA, FULL, &places(20_000), Space::Srgb).expect("enough to learn from")
 }
 
-fn developed(rendering: &Rendering, adjustments: &Adjustments, light: Rgb) -> Rgb {
-    let develop = RawDevelop::new(rendering, Space::Srgb, adjustments, None).expect("no look");
-    let function = develop.function();
-    function(light.map(coded))
+/// The camera's picture in 8 bits once the settings changed it, where the sensor saw `light` in its middle.
+fn drawn(rendering: &Rendering, adjustments: &Adjustments, masks: &[Mask], light: &[Rgb]) -> Vec<[u8; 3]> {
+    let picture: Vec<u8> = light.iter().flat_map(|light| shown(*light, [0.0; 2]).map(byte)).collect();
+    drawn_on(picture, rendering, adjustments, masks, light)
+}
+
+fn drawn_on(
+    mut picture: Vec<u8>,
+    rendering: &Rendering,
+    adjustments: &Adjustments,
+    masks: &[Mask],
+    light: &[Rgb],
+) -> Vec<[u8; 3]> {
+    let full = (u32::try_from(light.len()).expect("small"), 1);
+    let codes: Vec<[u16; 3]> = light.iter().map(|light| light.map(sixteen)).collect();
+    let develop = Develop::new(&beside_light(adjustments), None).expect("no look");
+    let lut = Lut::new(&develop, Space::Srgb, Lut::SIZE);
+    let relight = Relight::new(rendering, Space::Srgb, adjustments).map(|relight| relight.table(Lut::SIZE));
+    let masks =
+        MaskLayer::all(masks, adjustments, None, Some(rendering), Space::Srgb, Lut::SIZE, full).expect("no look");
+    let local = LocalLight::new(adjustments, Space::Srgb, &lut, &masks, Maps::default(), full).relit(relight.as_ref());
+    let mut deep: Vec<u8> = picture.iter().flat_map(|level| (u16::from(*level) * 257).to_ne_bytes()).collect();
+    local.relight_8(&mut picture, &codes, 0);
+    local.relight_16(&mut deep, &codes, 0);
+    assert_eq!(picture, deep.iter().step_by(2).copied().collect::<Vec<_>>(), "the same with both depths");
+    picture.as_chunks::<3>().0.to_vec()
+}
+
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 1")]
+fn byte(value: f64) -> u8 {
+    (value * 255.0).round() as u8
+}
+
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 1")]
+fn sixteen(light: f64) -> u16 {
+    (coded(light) * 65535.0).round() as u16
+}
+
+/// The colour that comes out for light in the middle, encoded, before all that [`beside_light`] leaves.
+fn relit(rendering: &Rendering, adjustments: &Adjustments, light: Rgb) -> Rgb {
+    let picture = shown(light, [0.0; 2]).map(decoded);
+    let Some(relight) = Relight::new(rendering, Space::Srgb, adjustments) else { return picture.map(encoded) };
+    let change = relight.function()(light.map(coded));
+    [0, 1, 2].map(|channel| encoded(((picture[channel] + 0.002) * change[channel] - 0.002).clamp(0.0, 1.0)))
+}
+
+fn encoded(light: f64) -> f64 {
+    if light <= 0.003_130_8 { light * 12.92 } else { 1.055 * light.powf(1.0 / 2.4) - 0.055 }
 }
 
 fn exposed(stops: f64) -> Adjustments {
@@ -88,9 +134,12 @@ fn eight_bits_hold_all_light() {
 fn finds_what_the_camera_did() {
     let (rendering, miss) = fitted();
     assert!(miss.places < 0.3 && miss.areas < 0.1, "{miss:?}");
-    for light in [[0.18; 3], [0.3, 0.2, 0.1], [0.05, 0.08, 0.1], [0.02, 0.01, 0.01], [0.5, 0.5, 0.45]] {
-        let is = developed(&rendering, &Adjustments::default(), light);
-        assert!(off(is, shown(light, [0.0; 2])) < 0.015, "{light:?}: {is:?} {:?}", shown(light, [0.0; 2]));
+    let light = [[0.18; 3], [0.3, 0.2, 0.1], [0.05, 0.08, 0.1], [0.02, 0.01, 0.01], [0.5, 0.5, 0.45]];
+    let mut found: Vec<u8> = light.iter().flatten().flat_map(|light| sixteen(*light).to_ne_bytes()).collect();
+    rendering.table(Lut::SIZE).apply_16(&mut found);
+    for (light, found) in light.into_iter().zip(found.as_chunks::<6>().0) {
+        let found = [0, 2, 4].map(|channel| f64::from(found[channel]) / 255.0);
+        assert!(off(found, shown(light, [0.0; 2])) < 0.018, "{light:?}: {found:?} {:?}", shown(light, [0.0; 2]));
     }
     assert!((rendering.rim([0.0; 2]) - 1.0).abs() < 1e-12);
     assert!((rendering.rim([0.8, 0.6]).ln() - 0.3).abs() < 0.05, "{}", rendering.rim([0.8, 0.6]));
@@ -131,24 +180,28 @@ fn areas_that_the_camera_brightened_miss_it() {
 }
 
 #[test]
-fn black_and_white_stay() {
+fn what_asks_for_no_other_light_leaves_the_picture_alone() {
     let (rendering, _) = fitted();
-    for adjustments in [exposed(0.0), exposed(2.0), exposed(-2.0)] {
-        let black = developed(&rendering, &adjustments, [0.0; 3]);
-        assert!(off(black, [0.0; 3]) < 1e-6, "{adjustments:?}: {black:?}");
+    for adjustments in [Adjustments::default(), exposed(2.0), Adjustments { contrast: 40.0, ..Adjustments::default() }]
+    {
+        assert!(Relight::new(&rendering, Space::Srgb, &adjustments).is_none(), "{adjustments:?}");
+        assert_eq!(beside_light(&adjustments), adjustments);
     }
-    assert!(off(developed(&rendering, &exposed(0.0), [1.5; 3]), [1.0; 3]) < 1e-3);
 }
 
 #[test]
-fn brighter_light_is_that_of_the_picture() {
+fn a_small_change_is_a_small_change() {
     let (rendering, _) = fitted();
-    for stops in [0.5, 1.0, 3.0] {
-        let develop = Develop::new(&exposed(stops), None).expect("no look");
-        for light in [[0.02, 0.01, 0.007], [0.3, 0.2, 0.1], [0.6, 0.6, 0.7]] {
-            let picture = developed(&rendering, &Adjustments::default(), light);
-            let is = developed(&rendering, &exposed(stops), light);
-            assert!(off(is, develop.in_space(Space::Srgb)(picture)) < 1e-9);
+    let little = [
+        exposed(-0.01),
+        Adjustments { temperature: 0.2, ..Adjustments::default() },
+        Adjustments { tint: -0.2, ..Adjustments::default() },
+    ];
+    let light: Vec<Rgb> = places(3000).iter().map(|place| place.light).collect();
+    let before = drawn(&rendering, &Adjustments::default(), &[], &light);
+    for adjustments in little {
+        for (is, was) in drawn(&rendering, &adjustments, &[], &light).iter().zip(&before) {
+            assert!((0..3).all(|channel| is[channel].abs_diff(was[channel]) <= 2), "{adjustments:?}: {was:?} {is:?}");
         }
     }
 }
@@ -157,10 +210,10 @@ fn brighter_light_is_that_of_the_picture() {
 fn dark_skin_keeps_its_colour_when_it_gets_darker() {
     let (rendering, _) = fitted();
     for light in [[0.018, 0.008, 0.007], [0.039, 0.021, 0.013], [0.1, 0.06, 0.04]] {
-        let before = developed(&rendering, &exposed(0.0), light).map(decoded);
-        let after = developed(&rendering, &exposed(-1.0), light).map(decoded);
+        let before = shown(light, [0.0; 2]).map(decoded);
+        let after = relit(&rendering, &exposed(-1.0), light).map(decoded);
         let parts = [0, 1, 2].map(|channel| after[channel] / before[channel]);
-        assert!(off(parts, [parts[1]; 3]) < 1e-6 && parts[1] >= 0.5 - 1e-9, "{light:?}: {parts:?}");
+        assert!(off(parts, [parts[1]; 3]) < 0.03 && parts[1] >= 0.49, "{light:?}: {parts:?}");
     }
 }
 
@@ -168,48 +221,99 @@ fn dark_skin_keeps_its_colour_when_it_gets_darker() {
 fn darker_light_gives_white_its_colour_back() {
     let (rendering, _) = fitted();
     let sun = [3.0, 1.8, 1.0];
-    let [red, green, blue] = developed(&rendering, &exposed(0.0), sun);
+    let [red, green, blue] = shown(sun, [0.0; 2]);
     assert!(red > 0.99 && green > 0.99 && blue > 0.85, "{red} {green} {blue}");
-    let [red, green, blue] = developed(&rendering, &exposed(-2.0), sun);
+    let [red, green, blue] = relit(&rendering, &exposed(-2.0), sun);
     assert!(red > green + 0.1 && green > blue + 0.1, "{red} {green} {blue}");
 }
 
+/// The camera's picture has 8 bits and is white long before the light ends.
 #[test]
-fn light_never_jumps_nor_turns_around() {
+fn a_sky_that_burns_out_gets_darker_without_a_step() {
     let (rendering, _) = fitted();
-    for stops in [-3.0, -1.0, 0.0, 1.0] {
+    for stops in [-1.0, -2.0, -3.0] {
         for color in [[1.0; 3], [1.5, 1.0, 0.7], [0.7, 1.0, 1.4]] {
-            let develop = RawDevelop::new(&rendering, Space::Srgb, &exposed(stops), None).expect("no look");
-            let function = develop.function();
-            let mut last = [0.0; 3];
-            for step in 0..=1000 {
-                let light = uncoded(f64::from(step) / 1000.0);
-                let now = function(color.map(|channel| coded(channel * light)));
-                assert!(off(now, last) < 0.02, "{stops} {color:?} at {light}: {last:?} {now:?}");
-                let [before, after] = [last, now].map(|color| light_of(&[[0.2126, 0.7152, 0.0722]; 3], color)[0]);
-                assert!(after > before - 1e-3, "{stops} {color:?} at {light}: {before} {after}");
-                last = now;
+            let light: Vec<Rgb> = (0..4000_u16)
+                .map(|step| 2_f64.powf(-3.0 + 5.0 * f64::from(step) / 4000.0))
+                .map(|light| color.map(|channel| channel * light))
+                .collect();
+            let sky = drawn(&rendering, &exposed(stops), &[], &light);
+            for (index, pair) in sky.windows(2).enumerate() {
+                let steps = [0, 1, 2].map(|channel| pair[1][channel].abs_diff(pair[0][channel]));
+                assert!(steps.iter().all(|step| *step <= 2), "{stops} {color:?} at {:?}: {pair:?}", light[index]);
             }
+            // One step of the picture may go the wrong way by its rounding, a stretch of them may not.
+            let brightness = |pixels: &[[u8; 3]]| {
+                pixels
+                    .iter()
+                    .map(|[red, green, blue]| 2 * u32::from(*red) + 7 * u32::from(*green) + u32::from(*blue))
+                    .sum::<u32>()
+            };
+            let means: Vec<u32> = sky.chunks(100).map(brightness).collect();
+            assert!(means.is_sorted_by(|one, next| *next + 300 >= *one), "{stops} {color:?}: {means:?}");
+            assert!(means[39] > means[0]);
         }
     }
 }
 
 #[test]
+fn next_to_no_light_neither_divides_nor_lifts_noise() {
+    let (rendering, _) = fitted();
+    let settings = [
+        exposed(-5.0),
+        Adjustments { temperature: 100.0, tint: 100.0, ..Adjustments::default() },
+        Adjustments { temperature: -100.0, tint: -100.0, ..Adjustments::default() },
+    ];
+    for adjustments in &settings {
+        let relight = Relight::new(&rendering, Space::Srgb, adjustments).expect("a change");
+        let function = relight.function();
+        for light in places(3000).iter().map(|place| place.light).chain([[0.0; 3], [1e-9; 3], [0.0, 4.0, 0.0]]) {
+            let change = function(light.map(coded));
+            assert!(change.iter().all(|change| (0.0..=16.0).contains(change)), "{adjustments:?} {light:?}: {change:?}");
+        }
+        // Black of a camera is never quite black.
+        let noise = drawn_on(vec![0, 3, 1, 2, 2, 5], &rendering, adjustments, &[], &[[0.0; 3], [1e-5, 1e-4, 0.0]]);
+        assert!(noise.iter().flatten().all(|level| *level <= 8), "{adjustments:?}: {noise:?}");
+    }
+}
+
+#[test]
+fn a_mask_over_all_of_the_photo_does_what_the_photo_would() {
+    let (rendering, _) = fitted();
+    let light: Vec<Rgb> = places(500).iter().map(|place| place.light).chain([[3.0, 1.8, 1.0]; 12]).collect();
+    let everywhere = |adjustments: serde_json::Value| -> Mask {
+        let mask = json!({
+            "inverted": true, "adjustments": adjustments
+        });
+        serde_json::from_value(mask).expect("a mask")
+    };
+    let mask = everywhere(json!({"exposure": -1.5, "temperature": 35.0, "process": 2}));
+    let photo = Adjustments { contrast: 10.0, temperature: -5.0, ..Adjustments::default() };
+    let together = mask.adjustments.on(&photo);
+    let masked = drawn(&rendering, &photo, &[mask], &light);
+    for (is, right) in masked.iter().zip(drawn(&rendering, &together, &[], &light)) {
+        assert!((0..3).all(|channel| is[channel].abs_diff(right[channel]) <= 1), "{is:?} {right:?}");
+    }
+    // One that asks for nothing of the light takes nothing from that of the photo.
+    let other = everywhere(json!({"contrast": 10.0}));
+    let darker = Adjustments { exposure: -2.0, process: Some(PROCESS), ..Adjustments::default() };
+    let masked = drawn(&rendering, &darker, &[other], &light);
+    let [red, green, blue] = masked[505];
+    assert!(red > green + 25 && green > blue + 25, "{red} {green} {blue}");
+}
+
+#[test]
 fn a_table_of_it_is_as_good() {
     let (rendering, _) = fitted();
-    for adjustments in [exposed(0.0), exposed(-2.0), Adjustments { temperature: 40.0, ..Adjustments::default() }] {
-        let develop = RawDevelop::new(&rendering, Space::Srgb, &adjustments, None).expect("no look");
-        let function = develop.function();
-        let lut = Lut::of(&function, Lut::SIZE);
-        let mut offs: Vec<f64> = places(2000)
+    for adjustments in [exposed(-2.0), Adjustments { temperature: 40.0, ..Adjustments::default() }] {
+        let light: Vec<Rgb> = places(2000).iter().map(|place| place.light).collect();
+        let mut offs: Vec<f64> = drawn(&rendering, &adjustments, &[], &light)
             .iter()
-            .map(|place| {
-                let code = place.light.map(coded);
-                off(lut.at(code.map(|channel| lut.shape(channel))), function(code))
-            })
+            .zip(&light)
+            .map(|(is, light)| off(is.map(|level| f64::from(level) / 255.0), relit(&rendering, &adjustments, *light)))
             .collect();
         offs.sort_by(f64::total_cmp);
-        assert!(offs[1000] < 0.5 / 255.0 && offs[1980] < 3.0 / 255.0, "{} {}", offs[1000], offs[1980]);
+        assert!(offs[1000] < 1.0 / 255.0 && offs[1980] < 4.0 / 255.0, "{} {}", offs[1000], offs[1980]);
     }
 }
 
@@ -219,13 +323,30 @@ fn white_balance_is_that_of_the_light() {
     let warm = Adjustments { temperature: 30.0, ..Adjustments::default() };
     let cool = Adjustments { temperature: -30.0, ..Adjustments::default() };
     let grey = [0.18; 3];
-    let [red, _, blue] = developed(&rendering, &warm, grey);
+    let [red, _, blue] = relit(&rendering, &warm, grey);
     assert!(red > blue + 0.05, "{red} {blue}");
-    let [red, _, blue] = developed(&rendering, &cool, grey);
+    let [red, _, blue] = relit(&rendering, &cool, grey);
     assert!(blue > red + 0.05, "{red} {blue}");
     // What came out white still has the light to change.
-    let [red, _, blue] = developed(&rendering, &Adjustments { exposure: -2.0, ..warm }, [1.2; 3]);
+    let [red, _, blue] = relit(&rendering, &Adjustments { exposure: -2.0, ..warm }, [1.2; 3]);
     assert!(red > blue + 0.05, "{red} {blue}");
+}
+
+/// What a lamp of 2856 K makes of a photo that was meant for daylight is undone within the slider.
+#[test]
+fn the_temperature_reaches_beyond_a_light_bulb() {
+    let (rendering, _) = fitted();
+    let balance = |temperature: f64| {
+        let [red, _, blue] = relit(&rendering, &Adjustments { temperature, ..Adjustments::default() }, [0.18; 3]);
+        decoded(red) / decoded(blue)
+    };
+    let temperatures: Vec<f64> = (-20..=20).map(|step| f64::from(step) * 5.0).collect();
+    let balances: Vec<f64> = temperatures.iter().map(|temperature| balance(*temperature).ln()).collect();
+    let steps: Vec<f64> = balances.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert!(steps.iter().all(|step| *step > 0.0), "{steps:?}");
+    // The further out, the longer the steps, and none is much longer than the one before.
+    assert!(steps[20..].windows(2).take(16).all(|pair| pair[1] < 1.35 * pair[0]), "{steps:?}");
+    assert!(balance(100.0) / balance(50.0) > 1.8 * balance(25.0), "{balances:?}");
 }
 
 const SIZE: (u32, u32) = (300, 200);

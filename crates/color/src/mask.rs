@@ -19,6 +19,7 @@ use crate::cube::Cube;
 use crate::develop::{Develop, UnknownLook};
 use crate::grid::{cells_of, row_of, sides};
 use crate::lut::Lut;
+use crate::raw::{Relight, Rendering, beside_light};
 use crate::space::Space;
 use crate::tint::{TintMap, Tints};
 
@@ -37,6 +38,8 @@ pub struct Coverage {
 pub struct MaskLayer {
     pub(crate) adjustments: Adjustments,
     pub(crate) lut: Arc<Lut>,
+    /// What the light of the sensor changes there.
+    pub(crate) relight: Option<Lut>,
     pub(crate) coverage: Arc<Coverage>,
     pub(crate) range: Option<Range>,
     pub(crate) tints: Option<Tints>,
@@ -50,6 +53,7 @@ impl MaskLayer {
         Self {
             adjustments: mask.adjustments.on(photo),
             lut,
+            relight: None,
             coverage,
             range: mask.brightness.map(Range::from),
             tints: mask.color.map(Tints::from),
@@ -94,18 +98,24 @@ impl MaskLayer {
     }
 
     /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
-    /// with `steps` samples along each side. `imported` is the table of the look of `photo`.
+    /// with `steps` samples along each side. `imported` is the table of the look of `photo`, and `rendering` what the camera
+    /// made of the light where that is at hand.
     pub fn all(
         masks: &[Mask],
         photo: &Adjustments,
         imported: Option<&Arc<Cube>>,
+        rendering: Option<&Rendering>,
         space: Space,
         steps: usize,
         full: (u32, u32),
     ) -> Result<Vec<Self>, UnknownLook> {
         let layer = |mask: &Mask| {
-            let lut = Lut::new(&Develop::new(&mask.adjustments.on(photo), imported.cloned())?, space, steps);
-            Ok(Self::new(mask, photo, Arc::new(lut), Arc::new(Coverage::new(mask, full))))
+            let settings = mask.adjustments.on(photo);
+            let relight = rendering.and_then(|rendering| Relight::new(rendering, space, &settings));
+            let settings = if rendering.is_some() { beside_light(&settings) } else { settings };
+            let lut = Lut::new(&Develop::new(&settings, imported.cloned())?, space, steps);
+            let layer = Self::new(mask, photo, Arc::new(lut), Arc::new(Coverage::new(mask, full)));
+            Ok(Self { relight: relight.map(|relight| relight.table(steps)), ..layer })
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
     }
@@ -490,7 +500,7 @@ mod tests {
             })
             .collect();
         let photo = Adjustments { exposure: 0.5, ..Adjustments::default() };
-        let layers = MaskLayer::all(&masks, &photo, None, Space::Srgb, 17, (40, 30)).expect("no look");
+        let layers = MaskLayer::all(&masks, &photo, None, None, Space::Srgb, 17, (40, 30)).expect("no look");
         assert_eq!(layers.iter().map(|layer| layer.adjustments.exposure).collect::<Vec<_>>(), [1.5]);
         assert_eq!(layers[0].coverage.size(), (40, 30));
     }

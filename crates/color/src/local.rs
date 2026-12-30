@@ -17,6 +17,7 @@ use crate::even::{LightMap, change};
 use crate::grid::{between, dot, lights, luminance_of, mixed, sides, stops};
 use crate::lut::{Lut, byte};
 use crate::mask::MaskLayer;
+use crate::raw::changed;
 use crate::space::{Space, encode};
 use crate::tint::{TintMap, Tints, tint_of};
 
@@ -96,6 +97,14 @@ struct Table<'a> {
     exposure: f32,
     /// The places in the table by the root of the light.
     places: Vec<f32>,
+    relight: Option<Relit<'a>>,
+}
+
+/// The table of what the light of the sensor changes in a picture, and the places in it of all codes.
+#[derive(Debug)]
+struct Relit<'a> {
+    lut: &'a Lut,
+    places: Vec<f32>,
 }
 
 #[derive(Debug)]
@@ -171,7 +180,20 @@ impl<'a> Table<'a> {
     fn new(lut: &'a Lut, exposure: f32) -> Self {
         let place = |root: usize| lut.place(encode((root as f64 / ROOTS as f64).powi(2)));
         // One more than there are roots, to mix the last one with.
-        Self { lut, exposure, places: (0..=ROOTS).chain([ROOTS]).map(place).collect() }
+        Self { lut, exposure, places: (0..=ROOTS).chain([ROOTS]).map(place).collect(), relight: None }
+    }
+
+    /// Its settings are then without a darker exposure.
+    fn relight(&mut self, lut: Option<&'a Lut>) {
+        self.relight = lut.map(|lut| Relit { lut, places: lut.shapes(u16::MAX.into()) });
+        self.exposure = self.exposure.max(0.0);
+    }
+
+    /// The linear light of the picture after what that of the sensor changes in it.
+    fn changed(&self, light: [f32; 3], code: Option<[u16; 3]>) -> [f32; 3] {
+        let (Some(relight), Some(code)) = (&self.relight, code) else { return light };
+        let change = relight.lut.color(code.map(|channel| relight.places[usize::from(channel)]));
+        std::array::from_fn(|channel| changed(light[channel], change[channel]))
     }
 
     /// The place in the table of a pixel with this light, once it has `gain` times as much.
@@ -244,21 +266,42 @@ impl<'a> LocalLight<'a> {
         }
     }
 
+    /// For a photo whose sensor data is at hand. `relight` is the table of its settings, if they change what the light
+    /// tells; `lut` and the masks were made knowing of the light.
+    #[must_use]
+    pub fn relit(mut self, relight: Option<&'a Lut>) -> Self {
+        self.table.relight(relight);
+        for mask in &mut self.masks {
+            mask.table.relight(mask.layer.relight.as_ref());
+        }
+        self
+    }
+
     /// Changes pixels of 8 bits per channel, red, green and blue in turn. `first` is the place of the first of them in
     /// the photo, counted row by row.
     pub fn apply_8(&self, pixels: &mut [u8], first: usize) {
+        self.relight_8(pixels, &[], first);
+    }
+
+    /// As [`apply_8`](Self::apply_8), with the coded light of each pixel.
+    pub fn relight_8(&self, pixels: &mut [u8], codes: &[[u16; 3]], first: usize) {
         let lights = lights(u8::MAX.into());
         let read = |pixel: &[u8; 3]| pixel.map(|channel| lights[usize::from(channel)]);
-        self.apply(pixels.as_chunks_mut::<3>().0, first, read, |color| color);
+        self.apply(pixels.as_chunks_mut::<3>().0, codes, first, read, |color| color);
     }
 
     /// Changes pixels of 16 bits per channel in the byte order of this machine, as [`Lut::apply_16`] does.
     pub fn apply_16(&self, pixels: &mut [u8], first: usize) {
+        self.relight_16(pixels, &[], first);
+    }
+
+    /// As [`apply_16`](Self::apply_16), with the coded light of each pixel.
+    pub fn relight_16(&self, pixels: &mut [u8], codes: &[[u16; 3]], first: usize) {
         let lights = lights(u16::MAX);
         let read = |[r0, r1, g0, g1, b0, b1]: &[u8; 6]| {
             [[*r0, *r1], [*g0, *g1], [*b0, *b1]].map(|bytes| lights[usize::from(u16::from_ne_bytes(bytes))])
         };
-        self.apply(pixels.as_chunks_mut::<6>().0, first, read, |[red, green, blue]| {
+        self.apply(pixels.as_chunks_mut::<6>().0, codes, first, read, |[red, green, blue]| {
             [red, red, green, green, blue, blue]
         });
     }
@@ -266,12 +309,14 @@ impl<'a> LocalLight<'a> {
     fn apply<P>(
         &self,
         mut pixels: &mut [P],
+        codes: &[[u16; 3]],
         first: usize,
         read: impl Fn(&P) -> [f32; 3],
         write: impl Fn([u8; 3]) -> P,
     ) {
         let (width, height) = self.full;
         let (mut row, mut start) = (first / width, first % width);
+        let mut codes = codes.iter().copied();
         while !pixels.is_empty() {
             let (line, rest) = pixels.split_at_mut((width - start).min(pixels.len()));
             let even = self.even.as_ref().map(|even| (even.map.row(row, height), even.amount));
@@ -282,6 +327,7 @@ impl<'a> LocalLight<'a> {
             let tints = covered.as_ref().and(self.tints).map(|map| map.row(row, height));
             for (column, pixel) in (start..).zip(line) {
                 let mut light = read(pixel);
+                let code = codes.next();
                 let luminance = dot(self.luminance, light);
                 let parts = covered.as_ref().map(|cells| {
                     let brightness = brightness.as_ref().map(|cells| {
@@ -306,8 +352,8 @@ impl<'a> LocalLight<'a> {
                     more += amount * change(area + amounts.exposure, own - area, 1.0 - flat);
                 }
                 *pixel = write(match parts {
-                    Some(parts) => self.masked(&parts, light, more),
-                    None => self.table.lut.fast(self.table.lit(light, more.exp2())),
+                    Some(parts) => self.masked(&parts, light, code, more),
+                    None => self.table.lut.fast(self.table.lit(self.table.changed(light, code), more.exp2())),
                 });
             }
             (pixels, row, start) = (rest, row + 1, 0);
@@ -352,11 +398,12 @@ impl<'a> LocalLight<'a> {
     }
 
     /// The colour of a pixel with so much of the masks, once it is `more` stops brighter.
-    fn masked(&self, parts: &Parts, light: [f32; 3], more: f32) -> [u8; 3] {
+    fn masked(&self, parts: &Parts, light: [f32; 3], code: Option<[u16; 3]>, more: f32) -> [u8; 3] {
         // Without a change the light is the same for all tables.
-        let roots = (more == 0.0).then(|| light.map(root));
+        let roots = (more == 0.0 && code.is_none()).then(|| light.map(root));
         let color = |table: &Table<'_>| {
-            table.lut.color(roots.map_or_else(|| table.lit(light, more.exp2()), |roots| table.place(roots)))
+            let lit = || table.lit(table.changed(light, code), more.exp2());
+            table.lut.color(roots.map_or_else(lit, |roots| table.place(roots)))
         };
         let photo = color(&self.table);
         let mut result = photo;

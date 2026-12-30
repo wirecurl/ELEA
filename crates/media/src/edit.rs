@@ -376,7 +376,7 @@ impl<'a> Steps<'a> {
             }
             let surveyed = raster.survey(&picture, space, needs)?;
             let full = (raster.width, raster.height);
-            let masks = MaskLayer::all(&masks, &adjustments, imported.as_ref(), space, Lut::SIZE, full)?;
+            let masks = MaskLayer::all(&masks, &adjustments, imported.as_ref(), None, space, Lut::SIZE, full)?;
             let light = LocalLight::new(&adjustments, space, &lut, &masks, surveyed.maps(), full);
             raster.change(&picture, threads, |depth, pixels, first| match depth {
                 Depth::Eight => light.apply_8(pixels, first),
