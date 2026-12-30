@@ -1039,6 +1039,11 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   preview. One that is tapped or reached with the arrows shows in the viewer alone, and "Show this one" makes it the one
   shown everywhere. A right click or long press renames it or lets go of it, a plus keeps what is shown now. The ⋮ of
   the editor saves as a new version, and the history marks what is one and makes one of any other state.
+- **On Android** "Versions" behind the ⋮ of an edited photo opens the same strip in the place of the bar. Holding a tile
+  offers what the right click does. All of it works without a network, for each choice and each name waits for the
+  server like an edit; undoing a save takes its names back on the phone at once, as the server does. A name the server
+  refuses is told, and the edit stays. The phone compares states with the server's own code (`crates/protocol`). A
+  version with settings only a newer app knows is there by its name, to be renamed or let go of, but not to be chosen.
 - **An app that does not know them** goes on as before: it skips the field, and its edits leave the versions as they are.
   A server keeps them from `editing` 9 on.
 
@@ -1722,6 +1727,10 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   of the photo has shown for ten seconds, or when Android wants the memory. Before Android 13, and for files Android
   reads only as a whole, it is all of the photo within the same limit. Of a RAW it is what the server makes of it in full
   size, so without the server that stays at its preview. The same holds for the viewer, which then says so.
+- **[Versions](#versions) are drawn on the phone** when somebody looks at one: the tiles of the strip from the preview
+  without its edit, shrunk to 768 pixels, and the one looked at as an edit is until the server has drawn it.
+  Kept are the tiles in sight and that one picture, at most 2048 pixels wide or high; both go with the strip or when the
+  photo changes. The photo in full size makes room for it, so an enlarged version shows the detail of a preview.
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
   turned if that is all there is to it, else from the photo without its edit, which it takes from its cache, its own
