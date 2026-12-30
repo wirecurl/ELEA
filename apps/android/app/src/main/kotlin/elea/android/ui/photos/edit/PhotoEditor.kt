@@ -154,7 +154,7 @@ internal fun PhotoEditor(
     EditorFrame(stringResource(R.string.edit_title)) { onBack ->
         when (val photo = source) {
             is Source.Ready -> {
-                val state = rememberEditorState(asset, photo)
+                val state = rememberEditorState(asset, photo, library)
                 val masks = rememberSaveable(asset.key, saver = MaskTool.saver(state)) { MaskTool(state) }
                 val spots = rememberSaveable(asset.key, saver = SpotTool.saver(state)) { SpotTool(state) }
                 LaunchedEffect(photo, spots) { spots.search { photo.image.toFinder(photo.size) } }
@@ -329,12 +329,18 @@ internal val Resource.pixels: PhotoSize?
 internal fun rememberEditorState(
     asset: Asset,
     photo: Source.Ready,
-): EditorState =
-    rememberSaveable(asset.key, saver = EditorState.Saver) {
-        val draft = PhotoDraft.of(asset.edit?.settings ?: PhotoEdit.NONE, photo.size)
-        val colour = asset.edit?.colour?.let(Colour::of) ?: Colour.PLAIN
-        EditorState(Step(draft, colour, asset.edit?.masks.orEmpty(), asset.edit?.retouch ?: Retouch.NONE))
-    }
+    library: Library,
+): EditorState {
+    val editing by library.serverEditing.level.collectAsStateWithLifecycle()
+    val state =
+        rememberSaveable(asset.key, saver = EditorState.Saver) {
+            val draft = PhotoDraft.of(asset.edit?.settings ?: PhotoEdit.NONE, photo.size)
+            val colour = asset.edit?.colour?.let(Colour::of) ?: Colour.PLAIN
+            EditorState(Step(draft, colour, asset.edit?.masks.orEmpty(), asset.edit?.retouch ?: Retouch.NONE))
+        }
+    SideEffect { state.editing = editing }
+    return state
+}
 
 /** What can be changed, each with its own controls, on servers that draw it. */
 internal enum class EditorTab(

@@ -383,11 +383,15 @@ impl Colour {
         self
     }
 
+    /// `exposing` tells how an exposure changes the light of the photo.
     #[must_use]
-    pub fn with_amount(self, setting: Setting, value: f64) -> Self {
+    pub fn with_amount(self, setting: Setting, value: f64, exposing: Exposing) -> Self {
         self.change(|adjustments| {
             if let Some(place) = setting.place(adjustments) {
                 *place = setting.within_limits(value);
+            }
+            if setting == Setting::Exposure && adjustments.exposure != 0.0 {
+                adjustments.process = exposing.process();
             }
         })
     }
@@ -518,9 +522,11 @@ fn patched(raw: &Value, before: &Value, after: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::Look;
+    use elea_protocol::{Look, PROCESS};
 
     use super::*;
+
+    const OLD: Exposing = Exposing::First(None);
 
     fn colour(adjustments: &Value, style: &Value) -> Colour {
         let settings = Settings::made(None, &PhotoEdit::none(), [adjustments.clone(), style.clone()]);
@@ -530,6 +536,22 @@ mod tests {
     /// Light and colour and the style as they are sent.
     fn sent(colour: &Colour) -> [Value; 2] {
         colour.settings(None, &PhotoEdit::none().turned_by(1)).expect("it is turned").colour()
+    }
+
+    #[test]
+    fn only_an_exposure_says_how_it_changes_light() {
+        let new = Exposing::First(Some(PROCESS));
+        let half = json!({ "strength": 50.0, "own": { "tint": 2.0 }, "fitted": { "tint": 2.0, "contrast": 8.0 } });
+        let plain = colour(&json!({ "tint": 2.0, "contrast": 4.0 }), &half);
+        let tinted = plain.clone().with_amount(Setting::Tint, 3.0, new);
+        assert_eq!([&tinted.adjustments, &tinted.own()].map(|settings| settings.process), [None; 2]);
+        let exposed = plain.with_amount(Setting::Exposure, -1.0, new);
+        let style = exposed.style.clone().expect("the style stays");
+        for settings in [&exposed.adjustments, &style.own, &style.fitted] {
+            assert_eq!((settings.exposure, settings.process), (-1.0, Some(PROCESS)));
+        }
+        let none = exposed.with_amount(Setting::Exposure, 0.0, new).settled(&[], new);
+        assert_eq!(sent(&none), [json!({ "tint": 2.0, "contrast": 4.0 }), half]);
     }
 
     #[test]
@@ -548,9 +570,9 @@ mod tests {
 
         let after = before
             .clone()
-            .with_amount(Setting::Contrast, 5.0)
-            .with_amount(Setting::Range(0, ColorPart::Hue), 0.0)
-            .with_amount(Setting::Range(1, ColorPart::Luminance), -3.0)
+            .with_amount(Setting::Contrast, 5.0, OLD)
+            .with_amount(Setting::Range(0, ColorPart::Hue), 0.0, OLD)
+            .with_amount(Setting::Range(1, ColorPart::Luminance), -3.0, OLD)
             .without(Section::Grading);
         let [changed, style_after] = sent(&after);
         let mut expected = light.clone();
@@ -659,14 +681,17 @@ mod tests {
             (Setting::Exposure, 0.333_3, 0.33),
         ];
         for (setting, value, kept) in ends {
-            let set = plain.clone().with_amount(setting, value);
+            let set = plain.clone().with_amount(setting, value, OLD);
             assert_eq!(setting.of(&set.adjustments), kept, "{setting:?}");
             assert!(set.adjustments.is_valid());
-            assert_eq!(set.with_amount(setting, setting.neutral()), plain, "{setting:?}");
+            assert_eq!(set.with_amount(setting, setting.neutral(), OLD), plain, "{setting:?}");
         }
-        assert_eq!(plain.clone().with_amount(Setting::Range(8, ColorPart::Hue), 5.0), plain, "there are eight");
+        assert_eq!(plain.clone().with_amount(Setting::Range(8, ColorPart::Hue), 5.0, OLD), plain, "there are eight");
         assert_eq!(
-            plain.with_amount(Setting::Tint, 5.0).with_amount(Setting::Tint, 0.0).settings(None, &PhotoEdit::none()),
+            plain
+                .with_amount(Setting::Tint, 5.0, OLD)
+                .with_amount(Setting::Tint, 0.0, OLD)
+                .settings(None, &PhotoEdit::none()),
             None
         );
     }

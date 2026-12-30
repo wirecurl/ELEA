@@ -82,11 +82,16 @@ public data class Mask(
     /** Whether it changes nothing yet. */
     val isNeutral: Boolean get() = adjustments.values.all { it == 0.0 }
 
+    /** Whether it changes the exposure of the photo. */
+    val isExposed: Boolean get() = adjustments[EXPOSURE].let { it != null && it != 0.0 }
+
     public companion object {
+        private const val EXPOSURE = "exposure"
+
         /** The names of what a mask can change, in the order in which it is offered. */
         public val AMOUNTS: List<String> =
             listOf(
-                "exposure",
+                EXPOSURE,
                 "contrast",
                 "highlights",
                 "shadows",

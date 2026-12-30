@@ -1,5 +1,7 @@
 package elea.engine
 
+import elea.core.Mask
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -11,6 +13,9 @@ import org.junit.Test
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+
+internal val Colour.process
+    get() = FORMAT.parseToJsonElement(adjustments).jsonObject["process"]?.toString()
 
 class ColourTest {
     private val ranges = ColourRange.entries.flatMap { of -> ColourPart.entries.map { RangePart(of, it) } }
@@ -55,6 +60,31 @@ class ColourTest {
     }
 
     @Test
+    fun `an exposure is a new one where there was none, and as the one there is else`() {
+        val old = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
+        assertNull(old.process)
+        val darker = Colour.PLAIN.with(Setting.EXPOSURE, -1.0, Colour.PLAIN.exposing(emptyList(), editing = 12))
+        assertEquals("2", darker.process)
+        assertNull(Colour.PLAIN.with(Setting.EXPOSURE, -1.0, Colour.PLAIN.exposing(emptyList(), editing = 11)).process)
+        assertNull(old.with(Setting.EXPOSURE, -1.0, old.exposing(emptyList(), editing = 12)).process)
+        assertEquals("2", darker.with(Setting.EXPOSURE, 1.0).process)
+        val none = darker.with(Setting.EXPOSURE, 0.0)
+        assertEquals(Colour.PLAIN, none.settled(emptyList(), darker.exposing(emptyList(), editing = 12)))
+    }
+
+    @Test
+    fun `the exposed masks of a photo have its light tell how`() {
+        val masks = listOf(Mask(), Mask(adjustments = mapOf("exposure" to -1.0)))
+        val first = Colour.PLAIN.exposing(emptyList(), editing = 12)
+        val masked = Colour.PLAIN.settled(masks, first)
+        assertEquals("2", masked.process)
+        assertEquals("{\"process\":2}", masked.developing().adjustments)
+        assertEquals("one without an exposure needs none", Colour.PLAIN, Colour.PLAIN.settled(masks.take(1), first))
+        val old = Colour.PLAIN.exposing(masks, editing = 12)
+        assertNull("they were there before", masked.with(Setting.EXPOSURE, 1.0).settled(masks, old).process)
+    }
+
+    @Test
     fun `values stay within what the settings and the server allow`() {
         for (setting in all) {
             assertEquals(setting.range.start, Colour.PLAIN.with(setting, -1000.0)[setting], 0.0)
@@ -95,8 +125,9 @@ class ColourTest {
 
     @Test
     fun `a setting there is not is refused`() {
+        val exposing = Colour.PLAIN.exposing(emptyList(), editing = 0).text
         for (setting in listOf(-1, all.size)) {
-            assertThrows(RuntimeException::class.java) { Native.withAmount("{}", setting, 1.0) }
+            assertThrows(RuntimeException::class.java) { Native.withAmount("{}", setting, 1.0, exposing) }
         }
         assertThrows(RuntimeException::class.java) { Native.curve("{}", Channel.entries.size) }
         assertThrows(RuntimeException::class.java) { Native.has("{}", Section.entries.size) }

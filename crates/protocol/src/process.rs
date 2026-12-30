@@ -1,6 +1,8 @@
 //! How the exposures of an edit change light. Those of a photo, its masks and its style add up, so all of them do it the
 //! same way, and the one that was there first decides.
 
+use serde::{Deserialize, Serialize};
+
 use crate::adjustments::{Adjustments, PROCESS};
 use crate::edit::EditStyle;
 use crate::masks::Mask;
@@ -15,7 +17,8 @@ pub fn newest_process(editing: u32) -> Option<u8> {
 }
 
 /// What a further exposure of a photo gets as its [`Adjustments::process`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Exposing {
     /// That of the exposure there is.
     Again(Option<u8>),

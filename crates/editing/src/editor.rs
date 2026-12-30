@@ -6,7 +6,7 @@ use elea_color::{Aim, GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
     Adjustments, BrushStroke, CurvePoint, EditStyle, Exposing, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection,
-    RedEye, RetouchSpot, TintRange,
+    RedEye, RetouchSpot, TintRange, newest_process,
 };
 use serde::{Deserialize, Serialize};
 
@@ -105,6 +105,8 @@ pub struct Editor {
     held: Option<Draft>,
     /// What a drag over the photo changes: what it was at first and how far it goes along.
     aimed: Vec<(Setting, f64, f64)>,
+    /// How the first exposure of the photo changes light.
+    newest: Option<u8>,
 }
 
 /// A state of a photo in the editor; its file as it is without an edit.
@@ -226,7 +228,14 @@ impl Editor {
             joins: Joins::Never,
             held: None,
             aimed: Vec::new(),
+            newest: None,
         }
+    }
+
+    /// For a server with this `editing`.
+    #[must_use]
+    pub fn drawn_by(self, editing: u32) -> Self {
+        Self { newest: newest_process(editing), ..self }
     }
 
     #[must_use]
@@ -362,7 +371,8 @@ impl Editor {
 
     /// Sets a number of light and colour, or as far towards it as its slider goes.
     pub fn set_amount(&mut self, setting: Setting, value: f64) {
-        self.change_colour(self.colour().clone().with_amount(setting, value), Some(Subject::Amount(setting)));
+        let subject = Some(Subject::Amount(setting));
+        self.change_colour(self.colour().clone().with_amount(setting, value, self.exposing(subject)), subject);
     }
 
     /// Sets the temperature and the tint in one step so that what lies at a point of the frame becomes grey, as the photo
@@ -370,8 +380,9 @@ impl Editor {
     pub fn pick_white(&mut self, room: &Darkroom, at: [f64; 2]) -> Option<Result<(), Unpicked>> {
         let found = room.white_at(self.mask_map().to_photo(at))?;
         Some(found.map(|[temperature, tint]| {
-            let colour = self.colour().clone().with_amount(Setting::Temperature, temperature);
-            self.change_colour(colour.with_amount(Setting::Tint, tint), None);
+            let exposing = self.exposing(None);
+            let colour = self.colour().clone().with_amount(Setting::Temperature, temperature, exposing);
+            self.change_colour(colour.with_amount(Setting::Tint, tint, exposing), None);
         }))
     }
 
@@ -402,12 +413,14 @@ impl Editor {
 
     /// Changes what is held by so much from what it was.
     pub fn move_aimed(&mut self, by: f64) {
-        let Some((subject, ..)) = self.aimed.first() else { return };
+        let Some((setting, ..)) = self.aimed.first() else { return };
+        let subject = Some(Subject::Amount(*setting));
+        let exposing = self.exposing(subject);
         let turned = |colour: Colour, (setting, from, share): &(Setting, f64, f64)| {
-            colour.with_amount(*setting, (from + by * share).round())
+            colour.with_amount(*setting, (from + by * share).round(), exposing)
         };
         let colour = self.aimed.iter().fold(self.colour().clone(), turned);
-        self.change_colour(colour, Some(Subject::Amount(*subject)));
+        self.change_colour(colour, subject);
     }
 
     /// Whether there is anything to reset in a section.
@@ -468,7 +481,7 @@ impl Editor {
     #[must_use]
     pub fn ground(&self) -> Ground {
         let Work { draft, colour, masks, .. } = self.work();
-        let exposing = Exposing::of(&colour.own(), masks, None);
+        let exposing = Exposing::of(&colour.own(), masks, self.newest);
         Ground { own: colour.own(), geometry: draft.edit(self.size), size: self.size, exposing }
     }
 
@@ -692,7 +705,7 @@ impl Editor {
     fn change_masks(&mut self, masks: Vec<Mask>, subject: Option<Subject>) -> bool {
         let is_valid = Mask::are_valid(&masks);
         if is_valid {
-            self.change_to(Work { masks, ..self.work().clone() }, subject);
+            self.change_light(Work { masks, ..self.work().clone() }, subject);
         }
         is_valid
     }
@@ -766,14 +779,22 @@ impl Editor {
     pub fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<EditorStep>) {
         let opened = &self.steps[0].work;
         let is_as_opened = |same: fn(&Work, &Work) -> bool| self.steps.iter().all(|step| same(&step.work, opened));
-        let colour = is_as_opened(|work, opened| work.colour == opened.colour).then(|| Colour::of(now));
+        // What masks have it say of their exposure is no change of light and colour.
+        let alone = |work: &Work| work.colour.clone().settled(&[], work.colour.exposing(&[], None));
+        let is_lit_as_opened = self.steps.iter().all(|step| alone(&step.work) == alone(opened));
+        let colour = is_lit_as_opened.then(|| Colour::of(now));
         let masks = is_as_opened(|work, opened| work.masks == opened.masks)
             .then(|| now.map(Settings::masks).unwrap_or_default());
         let retouching = is_as_opened(|work, opened| work.retouching == opened.retouching)
             .then(|| now.map(Settings::retouching).unwrap_or_default());
+        let is_mixed = colour.is_some() != masks.is_some();
+        let shown = Colour::of(now).exposing(&now.map(Settings::masks).unwrap_or_default(), self.newest);
         let stage = |Step { work, .. }: &Step| {
-            Stage::new(work.draft.edit(self.size), colour.as_ref().unwrap_or(&work.colour).clone())
-                .with_masks(masks.as_ref().unwrap_or(&work.masks).clone())
+            let colour = colour.as_ref().unwrap_or(&work.colour).clone();
+            let masks = masks.as_ref().unwrap_or(&work.masks).clone();
+            let colour = if is_mixed { colour.settled(&masks, shown) } else { colour };
+            Stage::new(work.draft.edit(self.size), colour)
+                .with_masks(masks)
                 .with_retouching(retouching.as_ref().unwrap_or(&work.retouching).clone())
         };
         let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
@@ -798,7 +819,30 @@ impl Editor {
     }
 
     fn change_colour(&mut self, colour: Colour, subject: Option<Subject>) {
-        self.change_to(Work { colour, ..self.work().clone() }, subject);
+        self.change_light(Work { colour, ..self.work().clone() }, subject);
+    }
+
+    fn change_light(&mut self, work: Work, subject: Option<Subject>) {
+        let colour = work.colour.settled(&work.masks, self.exposing(subject));
+        self.change_to(Work { colour, ..work }, subject);
+    }
+
+    /// How an exposure changes light in the state before the step that a change of `subject` makes or belongs to: on its way
+    /// a slider passes 0, where nothing tells any more what the exposure was.
+    fn exposing(&self, subject: Option<Subject>) -> Exposing {
+        let step = &self.steps[self.at];
+        let Work { colour, masks, .. } = if self.goes_on(subject) { &self.steps[step.before].work } else { &step.work };
+        colour.exposing(masks, self.newest)
+    }
+
+    /// Whether a change of `subject` still belongs to the last step.
+    fn goes_on(&self, subject: Option<Subject>) -> bool {
+        let is_in_time = match self.joins {
+            Joins::Never => false,
+            Joins::Always => true,
+            Joins::Until(end) => Instant::now() < end,
+        };
+        is_in_time && subject.is_some() && self.at == self.steps.len() - 1 && self.steps[self.at].subject == subject
     }
 
     fn change_to(&mut self, work: Work, subject: Option<Subject>) {
@@ -811,12 +855,7 @@ impl Editor {
             return;
         }
         let last = self.steps.len() - 1;
-        let goes_on = match self.joins {
-            Joins::Never => false,
-            Joins::Always => true,
-            Joins::Until(end) => Instant::now() < end,
-        };
-        if goes_on && subject.is_some() && self.at == last && self.steps[last].subject == subject {
+        if self.goes_on(subject) {
             self.steps[last].work = work;
             self.joins = Joins::Always;
             return;
@@ -894,8 +933,8 @@ pub(crate) fn whole(side: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{CURVE_END, MAX_MASKS};
-    use serde_json::json;
+    use elea_protocol::{CURVE_END, MAX_MASKS, PROCESS, PROCESS_SINCE};
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::history::Phrase;
@@ -1567,6 +1606,106 @@ mod tests {
         assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
         assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
         assert!(laid.is_of_a_later_version(), "what a later version set stays");
+    }
+
+    fn exposed_edit(adjustments: &Value, masks: &[Mask]) -> Option<Settings> {
+        let edit = Settings::made(None, &PhotoEdit::none(), [adjustments.clone(), Value::Null]);
+        Settings::with_masks(edit.as_ref(), masks)
+    }
+
+    fn process(editor: &Editor) -> Option<u8> {
+        editor.adjustments().process
+    }
+
+    #[test]
+    fn the_first_exposure_is_a_new_one_and_so_is_the_next_after_none_was_left() {
+        for (editing, newest) in [(PROCESS_SINCE, Some(PROCESS)), (PROCESS_SINCE - 1, None)] {
+            let mut editor = Editor::new(SIZE, None, false).drawn_by(editing);
+            editor.set_amount(Setting::Contrast, 5.0);
+            assert_eq!(process(&editor), None);
+            editor.set_amount(Setting::Exposure, -1.0);
+            assert_eq!(process(&editor), newest);
+            editor.settle();
+            editor.set_amount(Setting::Contrast, 6.0);
+            editor.set_amount(Setting::Exposure, 0.0);
+            assert_eq!(process(&editor), None, "there is none to tell of");
+            editor.undo();
+            assert_eq!((editor.amount(Setting::Exposure), process(&editor)), (-1.0, newest));
+        }
+    }
+
+    #[test]
+    fn an_exposure_from_before_stays_as_it_is_until_none_is_left() {
+        let before = exposed_edit(&json!({ "exposure": 1.0 }), &[]);
+        let mut editor = Editor::new(SIZE, before, false).drawn_by(PROCESS_SINCE);
+        editor.turn(1);
+        editor.set_amount(Setting::Contrast, 5.0);
+        // A drag over 0 and beyond.
+        for exposure in [0.5, 0.0, -0.5] {
+            editor.set_amount(Setting::Exposure, exposure);
+            assert_eq!(process(&editor), None, "{exposure}");
+        }
+        editor.add_mask(exposed(new_circle(&PhotoEdit::none(), SIZE), 1.0));
+        assert_eq!(process(&editor), None);
+        editor.remove_mask(0);
+        editor.set_amount(Setting::Exposure, 0.0);
+        editor.set_amount(Setting::Contrast, 6.0);
+        editor.set_amount(Setting::Exposure, 0.5);
+        assert_eq!(process(&editor), Some(PROCESS));
+    }
+
+    #[test]
+    fn masks_and_what_is_laid_on_or_pasted_agree_on_how_exposure_changes_light() {
+        let circle = new_circle(&PhotoEdit::none(), SIZE);
+        let mut editor = Editor::new(SIZE, None, false).drawn_by(PROCESS_SINCE);
+        editor.add_mask(circle.clone());
+        assert_eq!(process(&editor), None);
+        editor.change_mask(0, None, |mask| exposed(mask, 1.0));
+        assert_eq!(process(&editor), Some(PROCESS), "the photo says it for its masks");
+        assert!(editor.copy_colour().is_none(), "that alone is no light and colour");
+        assert!(editor.result(None).0.is_some_and(|edit| edit.is_all_known()));
+
+        let old = Adjustments { exposure: -1.0, ..Adjustments::default() };
+        editor.lay(EditStyle::exactly(old.clone(), None, Adjustments::default()), 50.0);
+        let style = editor.style().expect("a style");
+        assert_eq!([process(&editor), style.own.process, style.fitted.process], [Some(PROCESS); 3]);
+        editor.remove_mask(0);
+        assert_eq!(process(&editor), Some(PROCESS));
+
+        let copy = CopiedColour::of(exposed_edit(&json!({ "exposure": -1.0, "process": 2 }), &[]).as_ref());
+        let copy = copy.expect("light and colour");
+        for (word, kept) in [(json!({}), None), (json!({ "process": 2 }), Some(PROCESS))] {
+            let masked = exposed_edit(&word, &[exposed(circle.clone(), 1.0)]);
+            let mut editor = Editor::new(SIZE, masked.clone(), false).drawn_by(PROCESS_SINCE);
+            editor.paste_colour(&copy);
+            assert_eq!((editor.amount(Setting::Exposure), process(&editor)), (-1.0, kept));
+            assert_eq!(editor.result(masked.as_ref()).0, copy.laid_on(masked.as_ref()));
+        }
+        assert_eq!(copy.laid_on(None).map(|edit| edit.adjustments().process), Some(Some(PROCESS)));
+    }
+
+    #[test]
+    fn what_changed_elsewhere_agrees_with_what_is_done_here_on_how_exposure_changes_light() {
+        let mask = exposed(new_circle(&PhotoEdit::none(), SIZE), 1.0);
+        let light = |settings: Option<Settings>| settings.map(|edit| (edit.adjustments(), edit.masks()));
+        let opened = || Editor::new(SIZE, exposed_edit(&json!({ "tint": 5.0 }), &[]), false).drawn_by(PROCESS_SINCE);
+
+        let mut editor = opened();
+        editor.add_mask(mask.clone());
+        assert_eq!(process(&editor), Some(PROCESS));
+        for (elsewhere, expected) in [
+            (json!({ "tint": 9.0 }), json!({ "tint": 9.0, "process": 2 })),
+            (json!({ "tint": 9.0, "exposure": 1.0 }), json!({ "tint": 9.0, "exposure": 1.0 })),
+        ] {
+            let result = editor.result(exposed_edit(&elsewhere, &[]).as_ref()).0;
+            assert_eq!(light(result), light(exposed_edit(&expected, std::slice::from_ref(&mask))));
+        }
+
+        let mut editor = opened();
+        editor.set_amount(Setting::Exposure, -1.0);
+        let elsewhere = exposed_edit(&json!({}), std::slice::from_ref(&mask));
+        let expected = exposed_edit(&json!({ "tint": 5.0, "exposure": -1.0 }), std::slice::from_ref(&mask));
+        assert_eq!(light(editor.result(elsewhere.as_ref()).0), light(expected));
     }
 
     #[test]

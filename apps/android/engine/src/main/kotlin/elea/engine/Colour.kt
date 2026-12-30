@@ -1,5 +1,7 @@
 package elea.engine
 
+import elea.core.Mask
+
 /** A number of light and colour, which changes nothing while it is [neutral]. */
 public sealed interface Adjustable {
     public val range: ClosedFloatingPointRange<Double>
@@ -146,6 +148,15 @@ public enum class Section {
     GRADING,
 }
 
+/** How a further exposure changes the light of a photo: as the one it has or, where there is none, the newest way. */
+@JvmInline
+public value class Exposing internal constructor(
+    internal val text: String,
+)
+
+/** Those of the masks that tell how an exposure changes light, for which one is enough; strokes are long. */
+internal fun List<Mask>.exposed(): String = FORMAT.encodeToString(listOfNotNull(find { it.isExposed }))
+
 /**
  * Light and colour of a photo and the style in them, with all that a later version wrote among them. Two are equal when
  * they are saved as the same. Several threads read one at the same time: the controls, and what draws the photo.
@@ -161,11 +172,30 @@ public class Colour private constructor(
 
     public operator fun get(setting: Adjustable): Double = amounts[setting.number]
 
-    /** With another [value] of a [setting]. The style stays as strong as it is. */
+    /**
+     * With another [value] of a [setting]. The style stays as strong as it is. An exposure changes light as [exposing]
+     * says.
+     */
     public fun with(
         setting: Adjustable,
         value: Double,
-    ): Colour = Colour(Native.withAmount(text, setting.number, value))
+        exposing: Exposing = exposing(emptyList(), editing = 0),
+    ): Colour = Colour(Native.withAmount(text, setting.number, value, exposing.text))
+
+    /** How a further exposure changes light in a photo with these [masks], on a server of that level of [editing]. */
+    public fun exposing(
+        masks: List<Mask>,
+        editing: Int,
+    ): Exposing = Exposing(Native.exposing(text, masks.exposed(), editing))
+
+    /**
+     * Made to agree with the [masks] on how exposure changes light, after a change. What was so [before] is that of the
+     * state it began with.
+     */
+    public fun settled(
+        masks: List<Mask>,
+        before: Exposing,
+    ): Colour = Colour(Native.settled(text, masks.exposed(), before.text))
 
     /** The points of a tone curve, at least those at its ends. */
     public fun curve(channel: Channel): List<CurvePoint> = Native.curve(text, channel.ordinal).toPoints()
@@ -219,11 +249,12 @@ public class Colour private constructor(
 
     /**
      * With the style that [pattern] is in the place of its own: unchanged if it is [exact][Pattern.isExact], else fitted
-     * by the [thumbnail] to what is [shown] of the photo. Null without what that takes, the thumbnail and the [table]
-     * that [Pattern.tableFor] names. Takes a while.
+     * by the [thumbnail] to what is [shown] of the photo, on which an exposure changes light as [exposing] says.
+     * Null without what that takes, the thumbnail and the [table] that [Pattern.tableFor] names. Takes a while.
      */
     public fun with(
         pattern: Pattern,
+        exposing: Exposing,
         shown: Shown? = null,
         thumbnail: Pixels? = null,
         table: LookTable? = null,
@@ -231,6 +262,7 @@ public class Colour private constructor(
         Native
             .withStyleOfAnother(
                 text,
+                exposing.text,
                 pattern.text,
                 shown?.geometry,
                 shown?.width ?: 0,

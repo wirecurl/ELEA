@@ -115,7 +115,7 @@ private fun Choice(
         }
     }
     val example = found ?: return Absent(isMissing, { attempt += 1 }, run::close, R.string.cancel)
-    val state = rememberEditorState(example.asset, example.photo)
+    val state = rememberEditorState(example.asset, example.photo, library)
     val darkroom = rememberDarkroom(example.photo, state, library)
     val looks = rememberLooks(example.photo, state, library, example.asset.key)
     val messages = remember { SnackbarHostState() }

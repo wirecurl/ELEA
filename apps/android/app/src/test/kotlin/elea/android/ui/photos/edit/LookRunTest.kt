@@ -1,5 +1,6 @@
 package elea.android.ui.photos.edit
 
+import elea.core.Mask
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.engine.Colour
@@ -42,6 +43,8 @@ class LookRunTest {
     private val swap = patternOf("""{"look":{"name":"Swap","lut":"$SHA","strength":100.0}}""")
 
     private class Store : LookRunStore {
+        override val editing = 12
+        var masks = emptyList<Mask>()
         val gone = HashSet<Long>()
         val problems = HashMap<Long, Unfit>()
         var stylable: (LongArray) -> Stylable = { Stylable(it.toList(), videos = 0, later = 0) }
@@ -63,7 +66,7 @@ class LookRunTest {
         override suspend fun stylable(keys: LongArray) = stylable.invoke(keys)
 
         override suspend fun unstyled(key: Long) =
-            Unstyled(key, PhotoEdit.NONE, """{"adjustments":{"tint":$key.0}}""", PhotoSize(400, 300))
+            Unstyled(key, PhotoEdit.NONE, """{"adjustments":{"tint":$key.0}}""", PhotoSize(400, 300), masks)
                 .takeIf { key !in gone }
 
         override suspend fun thumbnail(
@@ -130,6 +133,17 @@ class LookRunTest {
         start(pattern)
         scope.runCurrent()
     }
+
+    @Test
+    fun `an exposure of a look changes light as those of the masks of each photo do`() =
+        runTest {
+            val new = "\"process\":2"
+            val dark = patternOf("""{"exposure":-1.0,$new}""", ",\"exact\":true")
+            asked(1).lay(dark, this)
+            store.masks = listOf(Mask(adjustments = mapOf("exposure" to 0.5)))
+            asked(2).lay(dark, this)
+            assertEquals(listOf(true, false), store.saved.values.map { new in it.single().adjustments })
+        }
 
     @Test
     fun `each photo gets the look on its own light, all are saved at once and undone at once`() =

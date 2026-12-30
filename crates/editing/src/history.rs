@@ -388,7 +388,10 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
     let curves = |own: &Adjustments| {
         [Channel::All, Channel::Red, Channel::Green, Channel::Blue].map(|channel| channel.points(own))
     };
+    let exposure = |own: &Adjustments| (own.exposure != 0.0).then_some((own.exposure, own.process));
     let differs = |setting: &Setting| match setting {
+        // Or in the way it changes light.
+        Setting::Exposure => exposure(&old) != exposure(&new),
         // Its shape is told with it.
         Setting::Sharpness => old.sharpness != new.sharpness,
         Setting::Vignette => old.vignette != new.vignette,
@@ -546,6 +549,7 @@ fn steps(steps: &[Value], mut before: Stage, size: Size) -> Vec<(Words, Stage)> 
 
 #[cfg(test)]
 mod tests {
+    use elea_protocol::{Exposing, PROCESS};
     use serde_json::json;
 
     use elea_color::Space;
@@ -748,8 +752,13 @@ mod tests {
         assert_eq!(words(&dusk, &laid(look, None, 100.0, true)), [Phrase::Style(exact)]);
         let warm = style(|style| (style.preset, style.strength) = (Some("Warm".to_owned()), 40.0));
         assert_eq!(words(&dusk, &laid(json!({ "tint": 5.0 }), Some("Warm"), 40.0, false)), [Phrase::Style(warm)]);
-        let brighter = Stage { colour: dusk.colour.clone().with_amount(Setting::Exposure, 1.0), ..dusk.clone() };
-        assert_eq!(words(&dusk, &brighter), [Phrase::Amount(Setting::Exposure, 1.0)]);
+        let brighter = |process| {
+            let colour = dusk.colour.clone().with_amount(Setting::Exposure, 1.0, Exposing::First(process));
+            Stage { colour, ..dusk.clone() }
+        };
+        for (before, after) in [(&dusk, &brighter(None)), (&brighter(None), &brighter(Some(PROCESS)))] {
+            assert_eq!(words(before, after), [Phrase::Amount(Setting::Exposure, 1.0)]);
+        }
 
         // Without a style beside it, as from before there were any.
         let bought = adjusted(&json!({ "look": { "name": "Bought", "lut": "a".repeat(64), "strength": 60.0 } }));

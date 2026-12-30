@@ -14,6 +14,7 @@ import elea.android.ui.photos.decoding
 import elea.core.ApiException
 import elea.core.PhotoSize
 import elea.engine.Colour
+import elea.engine.Exposing
 import elea.engine.LookTable
 import elea.engine.Pattern
 import elea.engine.Pixels
@@ -59,6 +60,9 @@ internal class Found<T>(
 
 /** What of the library a [LookRun] needs. */
 internal interface LookRunStore {
+    /** What the server draws, which is a level of [Library.serverEditing]. */
+    val editing: Int
+
     suspend fun stylable(keys: LongArray): Stylable
 
     /** Null when nothing can be laid on it any more. */
@@ -98,6 +102,8 @@ internal sealed interface Saved {
 private class LibraryRuns(
     private val library: Library,
 ) : LookRunStore {
+    override val editing get() = library.serverEditing.level.value
+
     override suspend fun stylable(keys: LongArray) = library.stylable(keys)
 
     override suspend fun unstyled(key: Long) = library.unstyled(key)
@@ -397,20 +403,25 @@ internal class LookRun(
     ): Laid {
         val photo = store.unstyled(key) ?: return Laid.Gone
         val colour = Colour.of(photo.colour)
-        if (pattern.isExact) return on(photo, withContext(desk) { colour.with(pattern) })
+        val exposing = colour.withoutStyle().exposing(photo.masks, store.editing)
+        if (pattern.isExact) return on(photo, withContext(desk) { colour.with(pattern, exposing) }, exposing)
         val (table, lacking) = pattern.tableFor(colour)?.let { tables.of(it, fetch) } ?: (null to null)
         if (lacking != null) return Laid.Not(lacking)
         val thumbnail = store.thumbnail(key, fetch)
         val pixels = thumbnail.it ?: return Laid.Not(thumbnail.problem ?: Unfit.FAILED)
         val (width, height) = photo.size ?: PhotoSize(pixels.width, pixels.height)
         val shown = Shown(EDITS.encodeToString(photo.edit), width, height)
-        return on(photo, withContext(desk) { colour.with(pattern, shown, pixels, table) })
+        return on(photo, withContext(desk) { colour.with(pattern, exposing, shown, pixels, table) }, exposing)
     }
 
     private fun on(
         photo: Unstyled,
         colour: Colour?,
-    ) = if (colour == null) Laid.Not(Unfit.FAILED) else Laid.On(Restyled(photo, colour.text))
+        exposing: Exposing,
+    ): Laid {
+        val settled = colour?.settled(photo.masks, exposing) ?: return Laid.Not(Unfit.FAILED)
+        return Laid.On(Restyled(photo, settled.text))
+    }
 
     override fun onRetained() = Unit
 

@@ -27,7 +27,7 @@ internal fun dialOf(
     return Dial(
         stringResource(setting.label),
         Amount(value, labels.amount(setting, value), setting.range, setting.step, setting.neutral, setting.mark),
-    ) { state.now.copy(colour = state.colour.with(setting, it)) }
+    ) { state.now.copy(colour = state.colour.with(setting, it, state.exposing)) }
 }
 
 /** How far a finger may stray up or down from where it began, in dp, before it changes less than the whole. */

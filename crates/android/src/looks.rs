@@ -10,7 +10,7 @@ use jni::objects::{JByteArray, JString};
 use jni::sys::{jdouble, jint, jlong};
 use serde_json::{Value, json};
 
-use crate::colour::{read, text, written};
+use crate::colour::{exposing_from, read, text, written};
 use crate::export::exported;
 use crate::held::Held;
 use crate::retouch::Retouch;
@@ -55,9 +55,14 @@ fn style_from(env: &Env, style: &JString) -> Result<EditStyle, Error> {
 
 /// What of a photo with this light and colour, whose edit is `geometry` of a file of this size, a style is laid on.
 /// Without one, for what does not depend on it, `geometry` is null.
-fn ground(env: &Env, colour: &JString, geometry: &JString, width: jint, height: jint) -> Result<Ground, Error> {
+fn ground(
+    env: &Env,
+    colour: &JString,
+    exposing: Exposing,
+    geometry: &JString,
+    [width, height]: [jint; 2],
+) -> Result<Ground, Error> {
     let own = read(&text(env, colour)?).own();
-    let exposing = Exposing::of(&own, &[], None);
     if geometry.is_null() {
         return Ok(Ground::new(own, exposing, PhotoEdit::none(), (1, 1)));
     }
@@ -162,7 +167,8 @@ exported! { "elea.engine.Native"
 
     /// The SHA-256 of the table that `style` needs to be fitted to a photo with this light and colour; null for none.
     fn table_for_style<'local>(env, colour: JString<'local>, style: JString<'local>) -> JString<'local> {
-        let (ground, style) = (ground(env, &colour, &JString::null(), 0, 0)?, style_from(env, &style)?);
+        let ground = ground(env, &colour, Exposing::First(None), &JString::null(), [0; 2])?;
+        let style = style_from(env, &style)?;
         match ground.table_for(&style.adjustments) {
             Some(name) if !style.exact => Ok(env.new_string(name)?),
             _ => Ok(JString::null()),
@@ -175,6 +181,7 @@ exported! { "elea.engine.Native"
     fn with_style_of_another<'local>(
         env,
         colour: JString<'local>,
+        exposing: JString<'local>,
         style: JString<'local>,
         geometry: JString<'local>,
         width: jint,
@@ -185,7 +192,7 @@ exported! { "elea.engine.Native"
         table: jlong,
     ) -> JString<'local> {
         let style = style_from(env, &style)?;
-        let ground = ground(env, &colour, &geometry, width, height)?;
+        let ground = ground(env, &colour, exposing_from(env, &exposing)?, &geometry, [width, height])?;
         let thumbnail = if thumbnail.is_null() {
             None
         } else {
@@ -239,6 +246,7 @@ exported! { "elea.engine.Native"
         env,
         subject: jlong,
         own: JString<'local>,
+        exposing: JString<'local>,
         geometry: JString<'local>,
         retouch: JString<'local>,
         width: jint,
@@ -246,14 +254,13 @@ exported! { "elea.engine.Native"
         side: jint,
     ) -> jlong {
         let subject = SUBJECTS.get(subject)?;
-        let own: Adjustments = serde_json::from_str(&text(env, &own)?).map_err(|_| Error::Edit)?;
-        let exposing = Exposing::of(&own, &[], None);
+        let own = serde_json::from_str(&text(env, &own)?).map_err(|_| Error::Edit)?;
         let geometry: PhotoEdit = serde_json::from_str(&text(env, &geometry)?).map_err(|_| Error::Edit)?;
         let retouch: Retouch = serde_json::from_str(&text(env, &retouch)?).map_err(|_| Error::Edit)?;
         let retouching = Retouching::from(retouch);
         let full = Rows::new(0..height, width, height)?.full;
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
-        let ground = Ground::new(own, exposing, geometry, full);
+        let ground = Ground::new(own, exposing_from(env, &exposing)?, geometry, full);
         let retouched = if retouching.is_empty() { None } else { Some(subject.room.retouched(&retouching)) };
         let room = retouched.as_ref().unwrap_or(&subject.room);
         let sitting = Sitting::new(&ground, Ok(&subject.thumbnail), room, side);

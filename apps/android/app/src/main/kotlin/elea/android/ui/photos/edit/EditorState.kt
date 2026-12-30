@@ -3,8 +3,10 @@ package elea.android.ui.photos.edit
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
@@ -22,6 +24,7 @@ import elea.core.RedEye
 import elea.core.Retouch
 import elea.core.RetouchSpot
 import elea.engine.Colour
+import elea.engine.Exposing
 import kotlin.math.min
 
 /** Where the pixels of the turned photo are on the screen. */
@@ -90,6 +93,18 @@ internal class EditorState(
 
     constructor(start: Step) : this(Trail(start))
 
+    /** What the server draws, which is a level of [elea.store.Library.serverEditing]. */
+    var editing by mutableIntStateOf(0)
+
+    /**
+     * How a further exposure changes light, by the last step rather than by what a gesture shows: on its way a slider
+     * passes 0, where nothing tells any more what the exposure was.
+     */
+    val exposing: Exposing by derivedStateOf {
+        // Without `this` it would be the parameter, the trail at the start.
+        this.trail.shown.run { colour.exposing(masks, editing) }
+    }
+
     /** Whether the photo shows without the edit, or without its light and colour where those are changed. */
     var compares by mutableStateOf(false)
 
@@ -142,7 +157,7 @@ internal class EditorState(
     fun show(colour: Colour) = show(now.copy(colour = colour))
 
     fun show(step: Step) {
-        live = step
+        live = step.settled()
     }
 
     fun end() {
@@ -166,7 +181,15 @@ internal class EditorState(
     fun darken(eyes: List<RedEye>) = change(now.copy(retouch = now.retouch.copy(eyes = eyes)))
 
     /** Goes on to [step], once what a gesture made is one, too. */
-    fun change(step: Step) = move { it.with(step) }
+    fun change(step: Step) {
+        end()
+        goBackTo(step.settled())
+    }
+
+    /** Has the photo show as it once did, to the pixel. */
+    fun goBackTo(step: Step) = move { it.with(step) }
+
+    private fun Step.settled() = copy(colour = colour.settled(masks, exposing))
 
     fun undo() = move(Trail::undone)
 

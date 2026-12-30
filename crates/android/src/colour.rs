@@ -2,7 +2,7 @@
 //! left out when there is none. Kotlin keeps them, for that is what outlasts the end of the app.
 
 use elea_editing::{Channel, ColorPart, Colour, Section, Setting};
-use elea_protocol::{Adjustments, CurvePoint, Grain, Vignette};
+use elea_protocol::{Adjustments, CurvePoint, Exposing, Grain, Vignette, newest_process};
 use jni::Env;
 use jni::objects::{JDoubleArray, JString};
 use jni::sys::{jboolean, jdouble, jint};
@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Error;
 use crate::export::exported;
+use crate::masks;
 
 /// In the order of `elea.engine.Setting`. After them come the parts of the ranges and then those of the tones.
 pub(crate) const SETTINGS: [Setting; 28] = [
@@ -91,6 +92,10 @@ pub(crate) fn text(env: &Env, colour: &JString) -> Result<String, Error> {
     Ok(colour.try_to_string(env)?)
 }
 
+pub(crate) fn exposing_from(env: &Env, exposing: &JString) -> Result<Exposing, Error> {
+    serde_json::from_str(&text(env, exposing)?).map_err(|_| Error::Setting)
+}
+
 exported! { "elea.engine.Native"
     /// The one text there is for the same light and colour.
     fn colour<'local>(env, colour: JString<'local>) -> JString<'local> {
@@ -134,9 +139,30 @@ exported! { "elea.engine.Native"
         Ok(amounts)
     }
 
+    /// How a further exposure changes the light of a photo with these masks, for [`with_amount`] and [`settled`].
+    fn exposing<'local>(env, colour: JString<'local>, masks: JString<'local>, editing: jint) -> JString<'local> {
+        let editing = u32::try_from(editing).unwrap_or(0);
+        let exposing = read(&text(env, &colour)?).exposing(&masks::read::<Vec<_>>(env, &masks)?, newest_process(editing));
+        Ok(env.new_string(json!(exposing).to_string())?)
+    }
+
+    /// Made to agree with the masks on how exposure changes light, after a change; `before` is that of the state it began
+    /// with.
+    fn settled<'local>(env, colour: JString<'local>, masks: JString<'local>, before: JString<'local>) -> JString<'local> {
+        let colour = read(&text(env, &colour)?).settled(&masks::read::<Vec<_>>(env, &masks)?, exposing_from(env, &before)?);
+        Ok(env.new_string(written(&colour))?)
+    }
+
     /// With another value of one setting, which leaves the style as strong as it is.
-    fn with_amount<'local>(env, colour: JString<'local>, setting: jint, value: jdouble) -> JString<'local> {
-        let colour = read(&text(env, &colour)?).with_amount(counted(settings(), setting)?, value);
+    fn with_amount<'local>(
+        env,
+        colour: JString<'local>,
+        setting: jint,
+        value: jdouble,
+        exposing: JString<'local>,
+    ) -> JString<'local> {
+        let (setting, exposing) = (counted(settings(), setting)?, exposing_from(env, &exposing)?);
+        let colour = read(&text(env, &colour)?).with_amount(setting, value, exposing);
         Ok(env.new_string(written(&colour))?)
     }
 
@@ -201,14 +227,14 @@ mod tests {
 
     #[test]
     fn a_style_outlasts_that_what_it_does_is_taken_back_by_hand() {
-        let brighter = json!({ "exposure": 1.0 });
+        let (old, brighter) = (Exposing::First(None), json!({ "exposure": 1.0 }));
         let style = json!({ "strength": 100.0, "adjustments": brighter, "own": {}, "fitted": brighter });
         let before = json!({ "adjustments": brighter, "style": style }).to_string();
-        let plain = written(&read(&before).with_amount(Setting::Exposure, 0.0));
+        let plain = written(&read(&before).with_amount(Setting::Exposure, 0.0, old));
         let fields: Value = serde_json::from_str(&plain).expect("JSON");
         assert_eq!(fields.get("adjustments"), None);
         assert_eq!(fields["style"]["adjustments"], brighter);
-        let after = read(&plain).with_amount(Setting::Contrast, 5.0);
+        let after = read(&plain).with_amount(Setting::Contrast, 5.0, old);
         assert_eq!(after.json()[1]["own"], json!({ "contrast": 5.0 }));
     }
 

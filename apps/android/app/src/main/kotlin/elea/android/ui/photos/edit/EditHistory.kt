@@ -221,7 +221,7 @@ internal class EditHistory(
             }
 
             else -> {
-                state.change(Step.of(stageOf(row.place), state.draft.size))
+                state.goBackTo(Step.of(stageOf(row.place), state.draft.size))
             }
         }
     }

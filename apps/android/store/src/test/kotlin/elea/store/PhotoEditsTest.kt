@@ -678,6 +678,41 @@ class PhotoEditsTest {
     }
 
     @Test
+    fun `pasted light goes by the exposed masks of the photo, as at the server`() {
+        fun lit(
+            exposure: Double,
+            adjustments: String,
+        ): String {
+            val masks = """[{"gradient":{"from":[0.5,0.1],"to":[0.5,0.4]},"adjustments":{"exposure":$exposure}}]"""
+            return settings(more = ""","adjustments":$adjustments,"masks":$masks""")
+        }
+
+        fun colourOf(number: Int) = json(checkNotNull(asset(number).edit).colour)
+        val (old, new) = listOf("""{"exposure":0.5}""", """{"exposure":0.5,"process":2}""")
+        val sent = { light: String ->
+            """{"adjustments":$light,"style":{"adjustments":$new,"own":$light,"fitted":$light}}"""
+        }
+        sync(
+            page(
+                assets =
+                    listOf(
+                        photo(1, edit = edit(rendering = 0x900, settings = lit(1.0, "{}"))),
+                        photo(2, edit = edit(rendering = 0x900, settings = lit(1.0, """{"process":2}"""))),
+                        photo(4, edit = edit(rendering = 0x900, settings = lit(0.0, "{}"))),
+                    ),
+            ),
+        )
+        assertEquals("only how it changes light", false, asset(2).edit?.isAdjusted)
+        changes.enqueue(EditChange.Paste(sent(new)), keys(1, 4))
+        assertEquals(json(sent(old)), colourOf(1))
+        assertEquals("its mask has none", json(sent(new)), colourOf(4))
+        changes.enqueue(EditChange.Paste(sent(old)), keys(2))
+        assertEquals(json(sent(new)), colourOf(2))
+        changes.enqueue(EditChange.Paste(PLAIN), keys(2))
+        assertEquals(json("""{"adjustments":{"process":2}}"""), colourOf(2))
+    }
+
+    @Test
     fun `masks are not copied with light and colour`() {
         val lit = settings(more = light + masked(darkSky))
         sync(1, lit)
@@ -717,6 +752,22 @@ class PhotoEditsTest {
         // It queued no settings where nothing is left of an edit.
         database.write { it.run("UPDATE change_edits SET settings = NULL") }
         assertEquals(json(tilted("{}")), json(command()).jsonObject["edit"])
+    }
+
+    @Test
+    fun `an exposure that an earlier app queued is sent as it was, and is an old one here`() {
+        val lit = settings(more = ""","adjustments":{"exposure":1.0}""" + masked(darkSky))
+        val step = """{"edit":$lit}"""
+        changes.enqueue(set(half), keys(1))
+        database.write { it.run("UPDATE change_edits SET settings = ?, steps = ?", lit, "[$step]") }
+
+        val sent = json(command()).jsonObject
+        assertEquals(json(lit).jsonObject["adjustments"], sent["edit"]?.jsonObject?.get("adjustments"))
+        assertEquals(json(lit).jsonObject["masks"], sent["edit"]?.jsonObject?.get("masks"))
+        assertFalse("process" in sent.toString())
+        val shown = checkNotNull(asset(1).edit)
+        assertTrue(shown.isKnown)
+        assertEquals("""{"adjustments":{"exposure":1.0}}""", shown.colour)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package elea.engine
 
+import elea.core.Mask
 import elea.core.Place
 import elea.core.Retouch
 import elea.core.RetouchPiece
@@ -43,11 +44,15 @@ class LooksTest {
         value: Int,
     ) = Pixels(width, height, ByteArray(width * height * 4) { if (it % 4 == 3) -1 else value.toByte() })
 
+    /** As in a photo without any exposure. */
+    private val newest = Colour.PLAIN.exposing(emptyList(), editing = 12)
+
     private fun sitting(
         own: String = "{}",
         turns: Int = 0,
         of: Subject = subject,
-    ): Sitting = Sitting(of, own, edit(turns), 400, 300, side = 8)
+        exposing: Exposing = newest,
+    ): Sitting = Sitting(of, own, edit(turns), 400, 300, side = 8, exposing)
 
     private fun edit(turns: Int = 0): String {
         val crop = """{"left":0.0,"top":0.0,"width":1.0,"height":1.0}"""
@@ -110,6 +115,18 @@ class LooksTest {
     }
 
     @Test
+    fun `an exposure of the correction changes light as one of the photo would`() {
+        fun processOf(exposing: Exposing) =
+            sitting(exposing = exposing).use { sitting ->
+                Colour.PLAIN.with(checkNotNull(sitting.fitting(offers, "auto", null))).process
+            }
+        assertEquals("2", processOf(newest))
+        assertNull("the server knows only the old one", processOf(Colour.PLAIN.exposing(emptyList(), editing = 11)))
+        val masks = listOf(Mask(adjustments = mapOf("exposure" to 1.0)))
+        assertNull("its masks have an old one", processOf(Colour.PLAIN.exposing(masks, editing = 12)))
+    }
+
+    @Test
     fun `an imported look needs its table`() {
         swap().use { table ->
             sitting().use { sitting ->
@@ -155,12 +172,12 @@ class LooksTest {
             val pattern = checkNotNull(chosen(offer).pattern)
             assertFalse(pattern.isExact)
             assertNull(pattern.tableFor(own))
-            assertEquals(offer, there, own.with(pattern, shown, thumbnail))
-            assertEquals("in the place of another", there, there.with(pattern, shown, thumbnail))
-            assertNull("by nothing", own.with(pattern, shown))
+            assertEquals(offer, there, own.with(pattern, newest, shown, thumbnail))
+            assertEquals("in the place of another", there, there.with(pattern, newest, shown, thumbnail))
+            assertNull("by nothing", own.with(pattern, newest, shown))
         }
         val auto = checkNotNull(chosen("auto").pattern)
-        assertNotEquals(chosen("auto").adjustments, Colour.PLAIN.with(auto, shown, thumbnail)?.adjustments)
+        assertNotEquals(chosen("auto").adjustments, Colour.PLAIN.with(auto, newest, shown, thumbnail)?.adjustments)
     }
 
     @Test
@@ -168,13 +185,13 @@ class LooksTest {
         val own = Colour.PLAIN.with(Setting.TINT, 7.0)
         val pattern = checkNotNull(chosen("1").withExactStyle().pattern)
         assertTrue(pattern.isExact)
-        val laid = checkNotNull(own.with(pattern))
+        val laid = checkNotNull(own.with(pattern, newest))
         assertEquals("60 % of it", 18.0, laid[Setting.TEMPERATURE], 1e-9)
         assertEquals(own, laid.withoutStyle())
         swap().use { table ->
             val imported = checkNotNull(chosen("2", table).withExactStyle().pattern)
             assertNull(imported.tableFor(own))
-            assertEquals(SHA, own.with(imported)?.let { LookTable.neededBy(it.adjustments) })
+            assertEquals(SHA, own.with(imported, newest)?.let { LookTable.neededBy(it.adjustments) })
         }
     }
 
@@ -184,10 +201,10 @@ class LooksTest {
         swap().use { table ->
             val pattern = checkNotNull(chosen("2", table).pattern)
             assertEquals(SHA, pattern.tableFor(Colour.PLAIN))
-            assertNull(Colour.PLAIN.with(pattern, shown, grey(16, 12, 40)))
+            assertNull(Colour.PLAIN.with(pattern, newest, shown, grey(16, 12, 40)))
             val there =
                 sitting().use { Colour.PLAIN.with(checkNotNull(it.fitting(offers, "2", table)), 60.0) }
-            assertEquals(there, Colour.PLAIN.with(pattern, shown, grey(16, 12, 40), table))
+            assertEquals(there, Colour.PLAIN.with(pattern, newest, shown, grey(16, 12, 40), table))
         }
     }
 
@@ -229,7 +246,9 @@ class LooksTest {
         Subject(Pixels(400, 300, dust), grey(16, 12, 40)).use { photo ->
             fun middle(spots: List<RetouchSpot>): Int {
                 val tile =
-                    Sitting(photo, "{}", edit(), 4000, 3000, side = 30, Retouch(spots)).use { it.tile(null, null) }
+                    Sitting(photo, "{}", edit(), 4000, 3000, side = 30, newest, Retouch(spots)).use {
+                        it.tile(null, null)
+                    }
                 return tile.bytes[(15 * 30 + 15) * 4].toInt()
             }
             assertTrue(middle(emptyList()) < 50)
@@ -249,7 +268,7 @@ class LooksTest {
             assertEquals("light on the right", listOf(0, 255, 0, 255), corners(0))
             assertEquals("light below", listOf(0, 0, 255, 255), corners(1))
         }
-        val failure = runCatching { Sitting(subject, "{}", "{}", 400, 300, side = 8) }.exceptionOrNull()
+        val failure = runCatching { Sitting(subject, "{}", "{}", 400, 300, side = 8, newest) }.exceptionOrNull()
         assertTrue("$failure", failure is RuntimeException)
     }
 

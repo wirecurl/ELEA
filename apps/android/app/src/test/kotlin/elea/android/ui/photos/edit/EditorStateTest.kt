@@ -256,6 +256,70 @@ class EditorStateTest {
         assertFalse(state.isChanged)
     }
 
+    private val isNew get() = "\"process\":2" in state.colour.adjustments
+
+    /** Moves the slider of the exposure over these values, as one step. */
+    private fun expose(vararg values: Double) {
+        state.begin()
+        values.forEach { state.show(state.colour.with(Setting.EXPOSURE, it, state.exposing)) }
+        state.end()
+    }
+
+    @Test
+    fun `the first exposure is a new one, also after none was left`() {
+        state.editing = 12
+        expose(0.5, 1.0)
+        assertTrue(isNew)
+        expose(0.0)
+        assertEquals(Colour.PLAIN, state.colour)
+        state.undo()
+        assertTrue(isNew)
+
+        val before = EditorState(Step(start, brighter)).also { it.editing = 12 }
+        assertFalse("\"process\"" in before.colour.adjustments)
+        before.change(before.colour.with(Setting.EXPOSURE, 0.0, before.exposing))
+        before.change(before.colour.with(Setting.EXPOSURE, 1.0, before.exposing))
+        assertTrue("\"process\":2" in before.colour.adjustments)
+    }
+
+    @Test
+    fun `an old exposure stays one, whatever else is done and though its slider passes none`() {
+        state.goBackTo(Step(start, brighter))
+        state.editing = 12
+        state.change(state.draft.turned(1))
+        state.change(state.colour.with(Setting.CONTRAST, 5.0))
+        expose(0.5, 0.0, -0.5)
+        assertFalse(isNew)
+        assertEquals(-0.5, state.colour[Setting.EXPOSURE], 0.0)
+        state.change(listOf(Mask(adjustments = mapOf("exposure" to 1.0))))
+        assertFalse(isNew)
+    }
+
+    @Test
+    fun `a server that knows only the old exposure gets no other`() {
+        state.editing = 11
+        expose(1.0)
+        assertEquals(brighter, state.colour)
+    }
+
+    @Test
+    fun `masks and photo have their exposure in common, and going back changes neither`() {
+        state.editing = 12
+        val masks = listOf(Mask(adjustments = mapOf("exposure" to 1.0)))
+        val old = Step(start, Colour.PLAIN, masks)
+        state.change(masks)
+        assertTrue(isNew)
+        val new = state.now
+        state.goBackTo(old)
+        assertEquals("as it was, to the pixel", old, state.now)
+        expose(-1.0)
+        assertFalse(isNew)
+        state.goBackTo(new)
+        assertTrue(isNew)
+        state.change(emptyList<Mask>())
+        assertEquals(Colour.PLAIN, state.colour)
+    }
+
     @Test
     fun `however many steps there are, Android keeps them`() {
         val point = { it: Int -> """{"x":${it * 8}.0,"y":${it * 7 % 255}.0}""" }

@@ -75,6 +75,7 @@ public class Unstyled(
     public val colour: String,
     /** The size of its file; null when nobody knows it. */
     public val size: PhotoSize?,
+    public val masks: List<Mask> = emptyList(),
 )
 
 /** A photo and its [colour] with a style that was laid on it [before]. */
@@ -224,7 +225,8 @@ internal class EditSettings private constructor(
 
     val isKnown: Boolean get() = others.values.all { it.isEmpty() }
 
-    val isAdjusted: Boolean get() = adjustments != null
+    /** What only tells how the masks change light is no change of its own. */
+    val isAdjusted: Boolean get() = adjustments != null && (adjustments as? JsonObject)?.keys != setOf(PROCESS)
 
     /** Light and colour of the photo in the JSON of the server; null when neither they nor a mask change any. */
     val light: String?
@@ -260,6 +262,24 @@ internal class EditSettings private constructor(
     fun with(colour: String): EditSettings {
         val fields = Json.parseToJsonElement(colour).jsonObject.filterKeys { it in COLOUR }
         return EditSettings(JsonObject(json - COLOUR + fields), edit)
+    }
+
+    /** The same with the [colour] of another photo in place of its own, but for how its exposed masks change light. */
+    fun withCopied(colour: String): EditSettings {
+        val copied = with(colour)
+        if (masks.none { it.isExposed }) return copied
+        val process = (adjustments as? JsonObject)?.get(PROCESS)
+
+        fun JsonElement?.settled() =
+            JsonObject((this as? JsonObject).orEmpty() - PROCESS + listOfNotNull(process?.let { PROCESS to it }))
+        val fields = copied.json.toMutableMap()
+        fields[ADJUSTMENTS] = fields[ADJUSTMENTS].settled()
+        if (fields[ADJUSTMENTS] == JsonObject(emptyMap())) fields.remove(ADJUSTMENTS)
+        (fields[STYLE] as? JsonObject)?.let { style ->
+            fields[STYLE] =
+                JsonObject(style + listOf(OWN, FITTED).filter { it in style }.associateWith { style[it].settled() })
+        }
+        return EditSettings(JsonObject(fields), edit)
     }
 
     /** The same with these [masks]. As with a perspective, it says so when there are none. */
@@ -305,6 +325,9 @@ internal class EditSettings private constructor(
         const val EYES = "eyes"
         private const val ADJUSTMENTS = "adjustments"
         private const val STYLE = "style"
+        private const val OWN = "own"
+        private const val FITTED = "fitted"
+        private const val PROCESS = "process"
         private val COLOUR = setOf(ADJUSTMENTS, STYLE)
         private const val LOOK = "look"
         private const val LUT = "lut"
@@ -701,7 +724,8 @@ internal fun readUnstyled(
 ): Unstyled? {
     val (_, id) = photosAmong(connection, longArrayOf(key)).singleOrNull() ?: return null
     val settings = readEditing(connection, id)?.wanted.orNone()
-    return if (settings.isKnown) Unstyled(key, settings.edit, settings.colour, readFileSize(connection, id)) else null
+    if (!settings.isKnown) return null
+    return Unstyled(key, settings.edit, settings.colour, readFileSize(connection, id), settings.masks)
 }
 
 /**
@@ -815,7 +839,7 @@ private fun EditChange.of(before: EditSettings?): EditSettings? =
         }
 
         is EditChange.Paste -> {
-            before.orNone().with(colour)
+            before.orNone().withCopied(colour)
         }
 
         EditChange.Reset -> {

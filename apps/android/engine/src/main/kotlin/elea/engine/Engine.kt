@@ -413,10 +413,25 @@ internal object Native {
     external fun amounts(colour: String): DoubleArray
 
     @JvmStatic
+    external fun exposing(
+        colour: String,
+        masks: String,
+        editing: Int,
+    ): String
+
+    @JvmStatic
+    external fun settled(
+        colour: String,
+        masks: String,
+        before: String,
+    ): String
+
+    @JvmStatic
     external fun withAmount(
         colour: String,
         setting: Int,
         value: Double,
+        exposing: String,
     ): String
 
     @JvmStatic
@@ -543,6 +558,7 @@ internal object Native {
     @JvmStatic
     external fun withStyleOfAnother(
         colour: String,
+        exposing: String,
         style: String,
         geometry: String?,
         width: Int,
@@ -570,6 +586,7 @@ internal object Native {
     external fun sitting(
         subject: Long,
         own: String,
+        exposing: String,
         geometry: String,
         retouch: String,
         width: Int,
