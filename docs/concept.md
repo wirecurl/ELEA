@@ -881,7 +881,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The brush** in the web app begins a mask with its first stroke, or paints and erases on a gradient or circle. It has
   a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
   and shown in red; light and colour follow when it ends. It keeps no more points than tell where it went, to 3 % of its
-  radius, and is dropped when it was only the first of two fingers. Undo takes it back.
+  radius, and is dropped when it was only the first of two fingers. Undo takes it back. In every app painting adds to
+  what shows and erasing takes from it, also where the mask is inverted.
 - **While a slider moves** the web app draws masks with tables of 17 steps a side, else of 33, and works out only what
   changed: the area of a mask that moves, the table of one whose slider does. Without WebGL the processor draws the
   same, smaller.

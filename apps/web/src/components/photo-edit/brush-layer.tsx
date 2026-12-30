@@ -5,7 +5,7 @@ import { cellsOfMask, coverageSize, type OpenStroke, openStroke } from '@/lib/co
 import { sizeOf, type Source } from '@/lib/color/painter'
 import { maskMap } from '@/lib/mask-shape'
 import type { Draft, Size } from '@/lib/photo-edit'
-import { type Brush, radiusOn, strokeAlong } from '@/lib/stroke'
+import { type Brush, erasesShape, radiusOn, strokeAlong } from '@/lib/stroke'
 
 import type { ShowCells } from './mask-area'
 import { TOGETHER_MS } from './mask-frame'
@@ -100,7 +100,7 @@ export function BrushLayer({
         const used = {
           radius: radiusOn(brush, long),
           softness: brush.softness,
-          ...(brush.erases && { erases: true }),
+          ...(erasesShape(brush, mask) && { erases: true }),
         }
         const open = openStroke(mask, photo, used)
         drawing.current = { pointer: event.pointerId, since: event.timeStamp, brush: used, path: [], open }

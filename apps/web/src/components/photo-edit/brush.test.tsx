@@ -118,6 +118,19 @@ describe('a brush in the editor', () => {
     expect(strokes?.[0].erases).toBe(true)
   })
 
+  it('paints and erases what shows of an inverted mask', async () => {
+    const calls = api(withMasks({ ...line, inverted: true }))
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await user.keyboard('b')
+    paint(editor, [0.5, 0.2])
+    await user.keyboard('x')
+    paint(editor, [0.6, 0.3])
+    const [{ inverted, strokes }] = (await saved(user, editor, calls)).edit.masks ?? []
+    expect(inverted).toBe(true)
+    expect(strokes?.map(({ erases }) => erases ?? false)).toEqual([true, false])
+  })
+
   it('has a size on the screen, so it is finer on an enlarged photo', async () => {
     // Nothing glides, so the photo is as large as asked for at once.
     vi.stubGlobal('matchMedia', (query: string) => ({

@@ -272,6 +272,7 @@ internal class MaskTool(
         at: Offset,
         private val map: StageMap,
     ) : Stroke {
+        private val brush = mask?.let { this@MaskTool.brush.on(it) } ?: this@MaskTool.brush
         private val radius = brush.radiusOn(map.longAt(at))
         private var path = listOf(map.placeAt(at))
 

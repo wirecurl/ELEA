@@ -26,6 +26,9 @@ const radiusOf = ({ size }: Brush) => RADII[0] * (RADII[1] / RADII[0]) ** (size 
 export const radiusOn = (brush: Brush, long: number): number =>
   Math.min(Math.max(radiusOf(brush) / long, BRUSH_RADII[0]), BRUSH_RADII[1])
 
+/** Whether a stroke takes from the shape of a mask: an inverted one grows where it shows by what is taken from that. */
+export const erasesShape = (brush: Brush, { inverted = false }: Mask): boolean => brush.erases !== inverted
+
 /** Whether a mask takes another stroke, and how many points that may have. */
 export function roomIn(masks: readonly Mask[], mask: Mask | undefined): number {
   if ((mask?.strokes?.length ?? 0) >= MAX_STROKES) return 0

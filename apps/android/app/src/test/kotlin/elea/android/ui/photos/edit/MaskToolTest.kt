@@ -208,6 +208,17 @@ class MaskToolTest {
     }
 
     @Test
+    fun `the brush paints and erases what shows of an inverted mask`() {
+        tool.beginBrush()
+        swipe(listOf(Offset(100f, 100f), Offset(200f, 100f)))
+        tool.invert()
+        swipe(listOf(Offset(150f, 100f)))
+        tool.change(tool.brush.copy(erases = true))
+        swipe(listOf(Offset(150f, 100f)))
+        assertEquals(listOf(false, true, false), tool.mask?.strokes?.map { it.erases })
+    }
+
+    @Test
     fun `the first stroke makes a mask, and further ones belong to it`() {
         tool.beginBrush()
         assertTrue(tool.paints && tool.begins)

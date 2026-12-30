@@ -150,6 +150,12 @@ public data class Brush(
     /** Its radius in a photo whose longer side has [long] pixels of the screen, for which a larger brush paints finer. */
     public fun radiusOn(long: Double): Double = Native.brushRadius(size, long)
 
+    /**
+     * The one that does to the shape of the [mask] what this one is to do where the mask shows: an inverted one grows by
+     * what is taken from its shape.
+     */
+    public fun on(mask: Mask): Brush = copy(erases = erases != mask.inverted)
+
     /** The stroke along a [path] in at most so many points; null without any. */
     public fun strokeAlong(
         path: List<Place>,

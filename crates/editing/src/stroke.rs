@@ -40,6 +40,13 @@ impl Brush {
         (pixels / long).clamp(BRUSH_RADII[0], BRUSH_RADII[1])
     }
 
+    /// The one that does to the shape of `mask` what this one is to do where the mask shows: an inverted one grows by what
+    /// is taken from its shape.
+    #[must_use]
+    pub fn on(self, mask: &Mask) -> Self {
+        Self { erases: self.erases != mask.inverted, ..self }
+    }
+
     /// The stroke that goes where the pointer went, in no more than `most` points and with a radius from
     /// [`Self::radius_on`]; `None` without any.
     #[must_use]
@@ -109,6 +116,15 @@ mod tests {
         assert!((brush.radius_on(4000.0) - 0.005).abs() < 1e-9);
         assert_eq!(Brush { size: 100.0, ..brush }.radius_on(100.0), BRUSH_RADII[1]);
         assert_eq!(Brush { size: 1.0, ..brush }.radius_on(100_000.0), BRUSH_RADII[0]);
+    }
+
+    #[test]
+    fn in_an_inverted_mask_painting_takes_from_the_shape() {
+        let [paints, erases] = [false, true].map(|erases| Brush { size: 30.0, erases, ..Brush::default() });
+        let mut mask = dabs(1);
+        assert_eq!((paints.on(&mask), erases.on(&mask)), (paints, erases));
+        mask.inverted = true;
+        assert_eq!((paints.on(&mask), erases.on(&mask)), (erases, paints));
     }
 
     #[test]

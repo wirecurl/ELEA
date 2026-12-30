@@ -183,7 +183,8 @@ impl Editor {
 
     pub(crate) fn begin_stroke(&self, index: u32, brush: &ffi::Brush, x: f64, y: f64, scaling: f64) -> Box<Stroke> {
         let map = self.0.mask_map();
-        let (index, brush) = (at(index), brush_of(brush));
+        let index = at(index);
+        let brush = brush_of(brush).on(self.0.masks().get(index).unwrap_or(&Mask::default()));
         let radius = brush.radius_on(map.scale_at([x, y]) * scaling);
         let path = vec![map.to_photo([x, y])];
         Box::new(Stroke { index, brush, radius, map, path, room: room_in(self.0.masks(), index) })

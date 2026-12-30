@@ -893,6 +893,19 @@ private slots:
         QTRY_VERIFY(covered() < 50);
         editor()->undo();
         QTRY_VERIFY(covered() > 100);
+        // Of an inverted one it erases what shows, too.
+        tool()->invert();
+        QTRY_VERIFY(covered() < 50);
+        tool()->setErasing(false);
+        drag(middle - QPoint(30, 0), middle + QPoint(30, 0));
+        QTRY_VERIFY(covered() > 100);
+        tool()->setErasing(true);
+        drag(middle - QPoint(30, 0), middle + QPoint(30, 0));
+        QTRY_VERIFY(covered() < 50);
+        editor()->undo();
+        editor()->undo();
+        editor()->undo();
+        QTRY_VERIFY(covered() > 100);
         // Without its first stroke it is to begin again, which paints whatever was chosen.
         editor()->undo();
         QVERIFY(tool()->begins() && !tool()->isErasing());
