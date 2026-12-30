@@ -6,18 +6,16 @@ import { drawEdit } from '@/components/photo-edit/draw-edit'
 import { shownDrawing } from '@/components/photo-edit/show-edits'
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { usePhotoVersions } from '@/components/photo-edit/use-photo-versions'
-import { usePreviewSource } from '@/components/photo-edit/use-preview-source'
+import { useUneditedSource } from '@/components/photo-edit/use-unedited-source'
 import { KeepVersionDialog, RenameVersionDialog } from '@/components/photo-edit/version-dialog'
-import { librariesQuery, serverInfoQuery, uneditedPreviewUrl } from '@/lib/api/endpoints'
+import { librariesQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import type { Asset } from '@/lib/api/schema.gen'
 import type { DrawnEdit } from '@/lib/drawn-edits'
 import type { ActionEntry } from '@/lib/entries'
-import { photoSize } from '@/lib/photo-edit'
 import { isSameVersion, type ShownState, stateName, statesOf, VERSIONS_SINCE } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
 import { PictureNote } from './picture-note'
-import { shownResource } from './resource'
 import { VersionStrip } from './version-strip'
 
 export const VERSIONS_KEY = 'Shift+V'
@@ -49,10 +47,7 @@ export function useVersions(assetId: string, asset: Asset | undefined) {
   const pictures = usePictures(isOpen ? photo : undefined, tried)
   const picture = tried && pictures.get(tried.key)
 
-  const [image, setImage] = useState<HTMLImageElement>()
-  const file = photo && shownResource(photo)
-  const size = image && photoSize(file, { width: image.naturalWidth, height: image.naturalHeight })
-  const source = usePreviewSource(image, size)
+  const { source, loader } = useUneditedSource(photo)
 
   const close = () => setOpen(undefined)
   const entry: ActionEntry | undefined =
@@ -90,13 +85,7 @@ export function useVersions(assetId: string, asset: Asset | undefined) {
     ),
     strip: isOpen && picked && (
       <>
-        <img
-          key={assetId}
-          src={uneditedPreviewUrl(assetId, file?.id)}
-          alt=""
-          hidden
-          onLoad={({ currentTarget }) => setImage(currentTarget)}
-        />
+        {loader}
         <VersionStrip
           states={states}
           picked={picked}

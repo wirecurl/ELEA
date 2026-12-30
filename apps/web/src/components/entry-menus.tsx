@@ -36,7 +36,10 @@ export function EntryMenu({
 const isOwn = ({ currentTarget, target }: SyntheticEvent<Element>) =>
   target instanceof Node && currentTarget.contains(target)
 
-/** The same by a right click, a long press or the menu key on `render`, the element that holds it. */
+/**
+ * The same by a right click, a long press or the menu key on `render`, the element that holds `children` unless it brings
+ * its own.
+ */
 export function EntryContextMenu({
   groups,
   render,
@@ -44,7 +47,7 @@ export function EntryContextMenu({
 }: {
   groups: EntryGroups
   render: ReactElement
-  children: ReactNode
+  children?: ReactNode
 }) {
   const filled = groups.some((group) => entriesOf(group).length > 0)
   return (
@@ -65,7 +68,7 @@ export function ObjectContextMenu({
 }: {
   menu: ReactNode
   render: ReactElement
-  children: ReactNode
+  children?: ReactNode
 }) {
   // Asked as the button goes down: a Mac selects the word under the pointer before it opens the menu.
   const overSelection = useRef(false)

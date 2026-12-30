@@ -1,10 +1,10 @@
 import { toast } from 'sonner'
 
 import { INSUFFICIENT_STORAGE, isApiError } from '@/lib/api/client'
-import { copiesUrl, copyUrl, deleteCopies } from '@/lib/api/endpoints'
+import { type CopiedItem, copiesUrl, copyUrl, deleteCopies } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { CopyProgress } from '@/lib/api/schema.gen'
-import { awaitCopies } from '@/lib/copies'
+import { awaitCopies, doneOf } from '@/lib/copies'
 import { formatCount } from '@/lib/format'
 import { save } from '@/lib/made-download'
 import { m } from '@/paraglide/messages'
@@ -24,27 +24,25 @@ export function stopCopies(): void {
 }
 
 /**
- * Shows how far the copies of `assetIds` are, wherever in the app the user goes, and saves them once they are made: one
+ * Shows how far the copies of `items` are, wherever in the app the user goes, and saves them once they are made: one
  * as it is, several as an archive. `full` says that they have the full size.
  */
-export async function followCopies(id: string, assetIds: readonly string[], full: boolean): Promise<void> {
+export async function followCopies(id: string, items: readonly CopiedItem[], full: boolean): Promise<void> {
   const controller = new AbortController()
   underWay.add(controller)
   window.addEventListener('beforeunload', warn)
-  const count = assetIds.length
+  const count = items.length
   const tell = (progress?: CopyProgress, message?: string | number) =>
     toast.loading(m.copies_making({ count }), {
       id: message,
-      description: count > 1 && (
-        <CopiesProgress done={progress ? progress.made + progress.failed.length : 0} total={count} />
-      ),
+      description: count > 1 && <CopiesProgress done={progress ? doneOf(progress) : 0} total={count} />,
       cancel: { label: m.ui_cancel(), onClick: () => controller.abort() },
     })
   const message = tell()
   try {
     const progress = await awaitCopies(id, controller.signal, (next) => tell(next, message))
     // Those that were made wait for a while, in case the browser does not get to the end of them.
-    if (progress) handOver(id, assetIds, progress)
+    if (progress) handOver(id, items, progress)
     else deleteCopies(id).catch(() => undefined)
   } catch (error) {
     if (isApiError(error, 'unauthenticated')) return
@@ -57,15 +55,18 @@ export async function followCopies(id: string, assetIds: readonly string[], full
   }
 }
 
-function handOver(id: string, assetIds: readonly string[], { made, failed }: CopyProgress) {
-  const [first, ...others] = assetIds.filter((asset) => !failed.includes(asset))
+function handOver(id: string, items: readonly CopiedItem[], { made, failed, failedVersions = [] }: CopyProgress) {
+  const [first, ...others] = items.filter(({ assetId, version }) =>
+    version === undefined ? !failed.includes(assetId) : !failedVersions.includes(version),
+  )
+  const missing = failed.length + failedVersions.length
   if (first === undefined) {
-    toast.error(m.copies_none({ count: assetIds.length }))
+    toast.error(m.copies_none({ count: items.length }))
     return
   }
   const url = others.length === 0 ? copyUrl(id, first) : copiesUrl(id)
   const options = { duration: DONE_MS, action: { label: m.copies_again(), onClick: () => save(url) } }
   save(url)
-  if (failed.length === 0) toast.success(m.copies_done({ count: made }), options)
-  else toast.warning(m.copies_some({ count: failed.length, shown: formatCount(failed.length) }), options)
+  if (missing === 0) toast.success(m.copies_done({ count: made }), options)
+  else toast.warning(m.copies_some({ count: missing, shown: formatCount(missing) }), options)
 }

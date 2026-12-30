@@ -1,16 +1,16 @@
 import { cn } from 'cn'
-import { BookmarkMinusIcon, BookmarkPlusIcon, CheckIcon, PencilIcon, PlusIcon, XIcon } from 'lucide-react'
+import { BookmarkMinusIcon, BookmarkPlusIcon, PencilIcon, PlusIcon, XIcon } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
 
 import { EntryContextMenu } from '@/components/entry-menus'
 import { IconButton } from '@/components/icon-button'
-import { EditPreview } from '@/components/photo-edit/edit-preview'
 import type { PreviewSource } from '@/components/photo-edit/use-preview-source'
+import { VersionTile } from '@/components/photo-edit/version-tile'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ToggleGroup } from '@/components/ui/toggle-group'
 import type { EntryGroups } from '@/lib/entries'
-import { type ShownState, stateName } from '@/lib/versions'
+import type { ShownState } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
 import { GLASS } from './toolbar-button'
@@ -110,42 +110,23 @@ export function VersionStrip({
         spacing={1}
         className="max-w-full items-start overflow-x-auto p-0.5"
       >
-        {states.map((state) => {
-          const name = stateName(state)
-          return (
-            <EntryContextMenu
-              key={state.key}
-              groups={menuOf(state)}
-              render={
-                <ToggleGroupItem
-                  value={state.key}
-                  // The arrow keys move the focus along the strip; what is looked at follows it.
-                  onFocus={({ currentTarget }) => {
-                    if (state !== picked && !pending && currentTarget.matches(':focus-visible')) onPick(state)
-                  }}
-                  aria-label={state.isCurrent && state !== unnamed ? m.versions_current({ name }) : name}
-                  className="group h-auto w-20 flex-col gap-1 rounded-xl p-1 text-xs font-normal opacity-80 aria-pressed:font-medium aria-pressed:opacity-100"
-                />
-              }
-            >
-              <span className="relative w-full">
-                <EditPreview
-                  source={source}
-                  edit={state.edit}
-                  className="block h-14 w-full rounded-lg group-aria-pressed:ring-2 group-aria-pressed:ring-primary"
-                />
-                {state.isCurrent && (
-                  <span className="absolute right-1 bottom-1 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
-                    <CheckIcon className="size-3" />
-                  </span>
-                )}
-              </span>
-              <span className="line-clamp-2 w-full text-center text-balance wrap-anywhere whitespace-normal">
-                {name}
-              </span>
-            </EntryContextMenu>
-          )
-        })}
+        {states.map((state) => (
+          <EntryContextMenu
+            key={state.key}
+            groups={menuOf(state)}
+            render={
+              <VersionTile
+                state={state}
+                source={source}
+                checked={state.isCurrent}
+                // The arrow keys move the focus along the strip; what is looked at follows it.
+                onFocus={({ currentTarget }) => {
+                  if (state !== picked && !pending && currentTarget.matches(':focus-visible')) onPick(state)
+                }}
+              />
+            }
+          />
+        ))}
       </ToggleGroup>
       {shared && <p className="px-1.5 text-center text-xs text-pretty text-muted-foreground">{m.versions_shared()}</p>}
     </section>

@@ -4,6 +4,8 @@ import type { CopyProgress } from '@/lib/api/schema.gen'
 
 /** The level of `copying` from which on a server makes copies to pass on. */
 export const COPYING = 1
+/** The same for several versions of one photo. */
+export const COPY_VERSIONS_SINCE = 2
 
 /** The most characters of the text on a copy, as the server counts them. */
 export const MAX_TEXT = 80
@@ -61,7 +63,11 @@ const LONGEST_WAIT_MS = 5_000
 /** Without an answer for so long, the server has given the copies up. */
 const PATIENCE_MS = 2 * 60 * 1_000
 
-export const isMade = ({ total, made, failed }: CopyProgress) => made + failed.length >= total
+/** How many the server is done with. */
+export const doneOf = ({ made, failed, failedVersions = [] }: CopyProgress) =>
+  made + failed.length + failedVersions.length
+
+export const isMade = (progress: CopyProgress) => doneOf(progress) >= progress.total
 
 /** Until the next question is due, somebody looks at the page again or the signal ends it. */
 const pause = (wait: number, signal: AbortSignal) =>

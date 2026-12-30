@@ -713,8 +713,15 @@ const copiesPath = (id: string) => `/api/copies/${encodeURIComponent(id)}`
 /** A ZIP archive of all the copies, once they are made. */
 export const copiesUrl = (id: string) => `${copiesPath(id)}/archive`
 
+/** What one of them is of: an asset, or one of its versions by the place it was ordered in. */
+export interface CopiedItem {
+  assetId: string
+  version?: number
+}
+
 /** One of them. */
-export const copyUrl = (id: string, assetId: string) => `${copiesPath(id)}/files/${encodeURIComponent(assetId)}`
+export const copyUrl = (id: string, { assetId, version }: CopiedItem) =>
+  `${copiesPath(id)}/files/${encodeURIComponent(assetId)}${version === undefined ? '' : `?version=${version}`}`
 
 /** Assets already in the target stay as they are; the move happens for all of them or none. */
 export const moveAssets = (body: AssetMove) => request('post', '/api/assets/move', { body })

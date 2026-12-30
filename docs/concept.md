@@ -2138,7 +2138,8 @@ Choices made when building stage 1, with the reason for each.
     refused (`version_not_found`), and whoever does not see the photo gets the same answer. The server draws a state that
     does not show for the copy alone, into the directory of the order, and removes the picture at once. The name of a
     version is a note to oneself: files are numbered in the order asked for, `IMG_0001-2048.jpg`,
-    `IMG_0001-2048 (2).jpg`.
+    `IMG_0001-2048 (2).jpg`. For a single photo with versions the apps show its states as tiles to tick. At first only
+    what the photo shows is ticked; that alone is ordered without `versions`, which every server knows.
   - **A line of text** of up to 80 characters stands in the lower right corner of photos. It comes from a person, so it is
     checked at the API and set by vips in its confined process, with a font of the server and only with characters which
     that has; `text_not_drawable` refuses others, such as emoji.

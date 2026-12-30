@@ -1,6 +1,6 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { CircleAlertIcon } from 'lucide-react'
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useId, useRef, useState } from 'react'
 
 import { TextField } from '@/components/text-field'
 import { Alert, AlertTitle } from '@/components/ui/alert'
@@ -19,14 +19,25 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { isApiError } from '@/lib/api/client'
-import { createCopies } from '@/lib/api/endpoints'
+import { assetQuery, createCopies, serverInfoQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { AssetKind, CopyRequest } from '@/lib/api/schema.gen'
-import { loadChoice, longestSide, MAX_TEXT, saveChoice, type Side, SIDES, textLength } from '@/lib/copies'
+import {
+  COPY_VERSIONS_SINCE,
+  loadChoice,
+  longestSide,
+  MAX_TEXT,
+  saveChoice,
+  type Side,
+  SIDES,
+  textLength,
+} from '@/lib/copies'
 import { formatCount } from '@/lib/format'
+import { statesOf } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
 import { followCopies } from './follow-copies'
+import { VersionChoice } from './version-choice'
 
 interface Copied {
   id: string
@@ -40,6 +51,20 @@ const SIDE_NAMES: Record<Side, () => string> = {
   full: m.copies_side_full,
 }
 
+/** What a photo that is copied alone can be copied as; nothing when that is only what it shows. */
+function useVersionsOf(assets: readonly Copied[]) {
+  const server = useQuery(serverInfoQuery)
+  const [only, ...others] = assets
+  const isOffered = (server.data?.copying ?? 0) >= COPY_VERSIONS_SINCE && only?.kind === 'image' && others.length === 0
+  const photo = useQuery({ ...assetQuery(only?.id ?? ''), enabled: isOffered }).data
+  // What was picked of them, by its key; before that it is what the photo shows.
+  const [keys, setKeys] = useState<ReadonlySet<string>>()
+  if (!isOffered || !photo?.versions?.length) return undefined
+  const states = statesOf(photo)
+  const chosen = states.filter(({ key, isCurrent }) => keys?.has(key) ?? isCurrent)
+  return { photo, states, chosen, choose: setKeys }
+}
+
 /** Asks how copies to pass on are to be and has them made. `assets` is kept by the caller after closing. */
 export function CopiesDialog({
   open,
@@ -50,11 +75,15 @@ export function CopiesDialog({
   onOpenChange: (open: boolean) => void
   assets: readonly Copied[]
 }) {
+  const content = useRef<HTMLDivElement>(null)
   const order = useMutation({
     mutationFn: createCopies,
-    onSuccess: ({ id }, { assetIds, longestSide: side }) => {
+    onSuccess: ({ id }, { assetIds, longestSide: side, versions = [] }) => {
       onOpenChange(false)
-      void followCopies(id, assetIds, side === undefined)
+      const items = assetIds.flatMap((assetId) =>
+        versions.length > 0 ? versions.map((_, version) => ({ assetId, version })) : { assetId },
+      )
+      void followCopies(id, items, side === undefined)
     },
   })
   return (
@@ -66,7 +95,11 @@ export function CopiesDialog({
         onOpenChange(next)
       }}
     >
-      <DialogContent>
+      <DialogContent
+        ref={content}
+        // The version that goes along, as the first of many would have it scrolled out of sight.
+        initialFocus={() => content.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? true}
+      >
         {open && (
           <CopiesForm
             assets={assets}
@@ -95,7 +128,9 @@ function CopiesForm({
   onOrder: (request: CopyRequest) => void
 }) {
   const id = useId()
-  const count = assets.length
+  const versions = useVersionsOf(assets)
+  const chosen = versions?.chosen
+  const count = chosen?.length ?? assets.length
   const hasVideos = assets.some(({ kind }) => kind === 'video')
   const hasPhotos = assets.some(({ kind }) => kind === 'image')
   const [saved] = useState(loadChoice)
@@ -120,6 +155,10 @@ function CopiesForm({
       longestSide: longestSide(side),
       keepPlace,
       text: hasText ? text.trim() : undefined,
+      // What shows alone is an order that every server knows.
+      versions: chosen?.every(({ isCurrent }) => isCurrent)
+        ? undefined
+        : chosen?.map(({ edit, style }) => ({ edit, style })),
     })
   }
 
@@ -135,7 +174,18 @@ function CopiesForm({
         <DialogTitle>{m.copies_title({ count })}</DialogTitle>
         <DialogDescription>{m.copies_description()}</DialogDescription>
       </DialogHeader>
-      <FieldGroup className="gap-5">
+      <FieldGroup className="min-w-0 gap-5">
+        {versions && (
+          <VersionChoice
+            photo={versions.photo}
+            states={versions.states}
+            chosen={versions.chosen}
+            onChoose={(keys) => {
+              versions.choose(keys)
+              onEdit()
+            }}
+          />
+        )}
         <Field>
           <FieldTitle id={`${id}-side`}>{m.copies_size()}</FieldTitle>
           <ToggleGroup
@@ -210,7 +260,7 @@ function CopiesForm({
       )}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" disabled={pending} />}>{m.ui_cancel()}</DialogClose>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || count === 0}>
           {pending && <Spinner data-icon="inline-start" />}
           {m.copies_make({ count })}
         </Button>

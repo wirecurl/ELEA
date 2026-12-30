@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { CopyRequest, TimelineAsset } from '@/lib/api/schema.gen'
+import type { AssetEdit, CopyRequest, PhotoVersion, TimelineAsset } from '@/lib/api/schema.gen'
 import { forgetChoice, loadChoice } from '@/lib/copies'
+import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -189,6 +190,124 @@ describe('the dialog', () => {
     await make()
     expect(await dialog.findByText(m.error_too_many_copies())).toBeTruthy()
     expect(saved).toEqual([])
+  })
+})
+
+describe('the versions of a photo', () => {
+  const turned = (quarterTurns: number) => ({ ...UNEDITED, quarterTurns })
+  const print: PhotoVersion = { name: 'Print', edit: turned(1) }
+  const wall: PhotoVersion = { name: 'Wall', edit: turned(2) }
+  const shows = (settings: AssetEdit['settings']): AssetEdit => ({ settings, state: 'ready', rendering: null })
+  const everywhere = (name: string) => m.versions_current({ name })
+
+  /** The dialog for a photo that shows `edit` and has versions. */
+  async function choosing(edit: AssetEdit | null, versions: PhotoVersion[], handlers: Handlers = {}) {
+    const now = { edit, versions }
+    const rendered = await opened([photo], {
+      'GET /api/assets/photo': () => json(200, detail(photo, now)),
+      'GET /api/assets/photo/preview': () => empty(),
+      ...handlers,
+    })
+    const tiles = within(await screen.findByRole('group', { name: m.versions() }))
+    const press = (name: string) => rendered.user.click(tiles.getByRole('button', { name }))
+    const pressed = () =>
+      tiles.queryAllByRole('button', { pressed: true }).map((tile) => tile.getAttribute('aria-label'))
+    const make = (count: number) => rendered.user.click(screen.getByRole('button', { name: m.copies_make({ count }) }))
+    return { ...rendered, tiles, press, pressed, make, now }
+  }
+
+  it('are ordered in the order of their tiles, each as a file with its number', async () => {
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const { calls, press, pressed, make, tiles } = await choosing(shows(turned(2)), [print, wall], {
+      'GET /api/copies/order': () => json(200, { total: 3, made: 3, failed: [] }),
+    })
+    expect(tiles.getAllByRole('button').map((tile) => tile.getAttribute('aria-label'))).toEqual([
+      'Print',
+      everywhere('Wall'),
+      m.history_original(),
+    ])
+    expect(pressed()).toEqual([everywhere('Wall')])
+    const shown = tiles.getByRole('button', { name: everywhere('Wall') })
+    expect(scroll.mock.contexts).toContain(shown)
+    await waitFor(() => expect(document.activeElement).toBe(shown))
+
+    await press(m.history_original())
+    await press('Print')
+    expect(screen.getByRole('dialog', { name: m.copies_title({ count: 3 }) })).toBeTruthy()
+    await make(3)
+    await closed()
+
+    expect(orders(calls)).toEqual([
+      {
+        assetIds: ['photo'],
+        longestSide: 2048,
+        keepPlace: false,
+        versions: [{ edit: turned(1) }, { edit: turned(2) }, { edit: UNEDITED }],
+      },
+    ])
+    await waitFor(() => expect(saved).toEqual(['/api/copies/order/archive']))
+    expect(await screen.findByText(m.copies_done({ count: 3 }))).toBeTruthy()
+  })
+
+  it('are left out of the order of what shows alone, which every server knows', async () => {
+    const { calls, press, make } = await choosing(shows(turned(3)), [print])
+    await press('Print')
+    await press('Print')
+    await make(1)
+    await closed()
+    expect(orders(calls)).toEqual([{ assetIds: ['photo'], longestSide: 2048, keepPlace: false }])
+    await waitFor(() => expect(saved).toEqual(['/api/copies/order/files/photo']))
+  })
+
+  it('come as a file when there is one, or only one could be made', async () => {
+    const { press, make, user } = await choosing(null, [print, wall], {
+      'GET /api/copies/order': () => json(200, { total: 2, made: 1, failed: [], failedVersions: [0] }),
+    })
+    await press(everywhere(m.history_original()))
+    await press('Print')
+    await press('Wall')
+    await make(2)
+    await waitFor(() => expect(saved).toEqual(['/api/copies/order/files/photo?version=1']))
+    expect(await screen.findByText(m.copies_some({ count: 1, shown: '1' }))).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.copies_again() }))
+    expect(saved[1]).toBe(saved[0])
+  })
+
+  it('need at least one, and none is made without', async () => {
+    const { calls, press, pressed } = await choosing(null, [print])
+    await press(everywhere(m.history_original()))
+    expect(pressed()).toEqual([])
+    const button = screen.getByRole('button', { name: m.copies_make({ count: 0 }) })
+    expect(button.hasAttribute('disabled')).toBe(true)
+    await press('Print')
+    expect(button.hasAttribute('disabled')).toBe(false)
+    expect(orders(calls)).toEqual([])
+  })
+
+  it('that are gone by now are said to be', async () => {
+    const { press, make } = await choosing(null, [print], {
+      'POST /api/copies': () => apiError(404, 'version_not_found'),
+    })
+    await press('Print')
+    await make(2)
+    expect(await screen.findByText(m.error_version_not_found())).toBeTruthy()
+    expect(saved).toEqual([])
+    await press('Print')
+    expect(screen.queryByText(m.error_version_not_found())).toBeNull()
+  })
+
+  it.each([
+    ['the photo has none', [photo], { edit: shows(turned(1)) }, 2],
+    ['several photos are copied', [photo, live], { versions: [print] }, 2],
+    ['the server is older', [photo], { versions: [print] }, 1],
+  ])('are not offered when %s', async (_, assets, about, copying) => {
+    const { dialog, calls } = await opened(assets, {
+      'GET /api/assets/photo': () => json(200, detail(photo, about)),
+      'GET /api/server': () =>
+        json(200, { version: '0.6.0', needsSetup: false, passkeys: false, editing: 10, copying, linking: 1 }),
+    })
+    await waitFor(() => expect(calls.some(({ path }) => path === '/api/server')).toBe(true))
+    expect(dialog.queryByRole('group', { name: m.versions() })).toBeNull()
   })
 })
 
