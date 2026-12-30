@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -50,6 +51,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,6 +79,9 @@ private val TILE = 64.dp
 
 /** How wide a tile is with its name, of which two lines have to say enough; it grows with the text. */
 private val COLUMN = 80.dp
+
+/** As Material shows what cannot be used. */
+private const val DISABLED = 0.38f
 
 /**
  * What the photo can show, as small pictures to look at one after the other, and what can be done with them; [look] is
@@ -180,7 +186,7 @@ internal fun VersionStrip(
 }
 
 /** The same for as long as the state is, and nothing a list cannot keep. */
-private val ShownState.key: String
+internal val ShownState.key: String
     get() =
         when (place) {
             Place.Now -> "now"
@@ -222,19 +228,22 @@ private fun Heading(
 }
 
 /** What can be done with a state, which holding its tile offers. */
-private class TileAction(
+internal class TileAction(
     val label: Int,
     val icon: Int,
     val run: () -> Unit,
 )
 
+/** A [state] of a photo to pick. If it [ticks], any number can be, and the check says so and not what shows everywhere. */
 @Composable
-private fun StateTile(
+internal fun StateTile(
     state: ShownState,
     isPicked: Boolean,
     tiles: StageTiles,
     onPick: () -> Unit,
-    actions: List<TileAction>,
+    actions: List<TileAction> = emptyList(),
+    ticks: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val colours = MaterialTheme.colorScheme
     val name =
@@ -244,6 +253,7 @@ private fun StateTile(
             Place.Original -> stringResource(R.string.history_original)
         }
     val label = if (state.isShown && state.place != Place.Now) stringResource(R.string.versions_current, name) else name
+    val isChecked = if (ticks) isPicked else state.isShown
     val spoken = actions.map { stringResource(it.label) to it.run }
     // Only for as long as it is in view.
     val picture by produceState<ImageBitmap?>(null, tiles, state.state) {
@@ -255,13 +265,15 @@ private fun StateTile(
             Modifier
                 .width(COLUMN * LocalDensity.current.fontScale.coerceIn(1f, 1.5f))
                 .clip(MaterialTheme.shapes.medium)
+                .alpha(if (enabled) 1f else DISABLED)
                 .combinedClickable(
-                    role = Role.RadioButton,
+                    enabled,
+                    role = if (ticks) Role.Checkbox else Role.RadioButton,
                     onLongClickLabel = stringResource(R.string.more_actions).takeIf { actions.isNotEmpty() },
                     onLongClick = { asks = true }.takeIf { actions.isNotEmpty() },
                     onClick = onPick,
                 ).semantics {
-                    selected = isPicked
+                    if (ticks) toggleableState = ToggleableState(isPicked) else selected = isPicked
                     contentDescription = label
                     customActions =
                         spoken.map { (label, run) ->
@@ -283,7 +295,7 @@ private fun StateTile(
             ) {
                 picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 if (isPicked) Box(Modifier.fillMaxSize().border(3.dp, colours.primary, shape))
-                if (state.isShown) {
+                if (isChecked) {
                     Box(
                         Modifier
                             .align(Alignment.BottomEnd)
@@ -325,7 +337,7 @@ private val ShownState.stage: Stage
 
 /** Draws the states of the [asset] from its photo without an edit, which is loaded once the first of them shows. */
 @Composable
-private fun rememberTiles(
+internal fun rememberTiles(
     library: Library,
     asset: Asset,
 ): StageTiles {

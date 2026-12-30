@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,6 +32,7 @@ import elea.android.ui.components.announced
 import elea.android.ui.photos.Labels
 import elea.store.CopyWish
 import elea.store.LONGEST_COPY_TEXT
+import elea.store.Library
 
 /** The sizes a server knows beside the full one, by the pixels of the longer side. */
 private val SIDES = listOf(2048, 4096)
@@ -49,6 +51,7 @@ internal fun textProblem(text: String): Int? {
 @Composable
 internal fun CopiesSheet(
     asking: Copying.State.Asking,
+    library: Library,
     labels: Labels,
     onOrder: (CopyWish) -> Unit,
     onDismiss: () -> Unit,
@@ -61,6 +64,15 @@ internal fun CopiesSheet(
     var writes by rememberSaveable { mutableStateOf(wish?.text != null) }
     val field = rememberTextFieldState(last.text)
     var tried by rememberSaveable { mutableStateOf(false) }
+    val photo = versionedPhoto(subject, library)
+    var ticked by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    val versions =
+        photo?.let {
+            val states = remember(it) { statesToCopy(it) }
+            val before = remember(states) { CopiedVersions.keysOf(states, wish?.versions.orEmpty()) }
+            CopiedVersions.of(states, ticked ?: before)
+        }
+    val count = versions?.ticked?.size ?: subject.count
     val error = if (writes) textProblem(field.text.toString()) else null
     val submit = {
         tried = true
@@ -73,21 +85,23 @@ internal fun CopiesSheet(
                         .trim()
                         .toString()
                         .takeIf { writes },
+                    versions?.toOrder.orEmpty(),
                 ),
             )
         }
     }
     val isOfText = asking.problem == Copying.Problem.TEXT_NOT_DRAWN
     FormSheet(
-        labels.count(R.plurals.copies_title, subject.count),
+        labels.count(R.plurals.copies_title, count),
         stringResource(R.string.copies_description),
         stringResource(R.string.action_send),
-        enabled = true,
+        enabled = count > 0,
         busy = asking.isOrdering,
-        failure = asking.problem?.takeUnless { isOfText }?.text(side == null, subject, labels),
+        failure = asking.problem?.takeUnless { isOfText }?.text(side == null, count, labels),
         submit,
         onDismiss,
     ) {
+        if (photo != null && versions != null) VersionChoice(photo, versions, library) { ticked = it }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 stringResource(R.string.copies_size),
@@ -117,7 +131,7 @@ internal fun CopiesSheet(
             }
         }
         Text(
-            labels.count(R.plurals.copies_names, subject.count),
+            labels.count(R.plurals.copies_names, count),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )

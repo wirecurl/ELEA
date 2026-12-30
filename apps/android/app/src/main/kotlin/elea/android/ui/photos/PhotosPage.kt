@@ -740,7 +740,7 @@ internal fun PhotosPage(
         }
         LookPage(lookRun, library, labels)
         ShareDialog(sharing, labels, onShared = state.selection::clear)
-        CopiesDialogs(copying, labels, onShared = state.selection::clear)
+        CopiesDialogs(copying, library, labels, onShared = state.selection::clear)
         PhoneDeletionDialog(deletion, labels)
         HideDialogs(hidings, labels)
         LabelsDialog(labellings, library, labels)

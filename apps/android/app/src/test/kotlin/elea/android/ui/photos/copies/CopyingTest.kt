@@ -5,13 +5,17 @@ import elea.android.ui.photos.Handed
 import elea.android.ui.photos.daily
 import elea.android.ui.photos.timelineOf
 import elea.core.ApiException
+import elea.core.PhotoEdit
+import elea.store.CopyItem
 import elea.store.CopyOrder
 import elea.store.CopyProgress
 import elea.store.CopyWish
 import elea.store.LastCopies
 import elea.store.NoRoom
+import elea.store.PhotoState
 import elea.store.SavedFile
 import elea.store.Timeline
+import elea.store.itemsOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -43,18 +47,20 @@ class CopyingTest {
         var last = LastCopies()
         val ordered = mutableListOf<CopyWish>()
         val forgotten = mutableListOf<String>()
-        val saved = mutableListOf<Long>()
+        val saved = mutableListOf<CopyItem>()
         var order: suspend (
             List<Long>,
         ) -> CopyOrder? = { keys -> CopyOrder("c${ordered.size}", keys.associateWith { "$it" }) }
         var made = 0
-        var failed = emptySet<Long>()
+        var failed = emptySet<CopyItem>()
         var progress: suspend (CopyOrder) -> CopyProgress = {
             made += 1
-            CopyProgress(it.assets.size, minOf(made, it.assets.size - failed.size), failed)
+            val total = ordered.last().itemsOf(it.assets.keys.toList()).size
+            CopyProgress(total, minOf(made, total - failed.size), failed)
         }
-        var save: suspend (Long, File) -> SavedFile? = { key, directory ->
-            SavedFile(directory.resolve("IMG.jpg").apply { writeText("copy $key") }, "image/jpeg")
+        var save: suspend (CopyItem, File) -> SavedFile? = { (key, version), directory ->
+            val text = "copy $key" + version?.let { " as $it" }.orEmpty()
+            SavedFile(directory.resolve("IMG.jpg").apply { writeText(text) }, "image/jpeg")
         }
 
         override suspend fun order(
@@ -69,11 +75,11 @@ class CopyingTest {
 
         override suspend fun save(
             order: CopyOrder,
-            key: Long,
+            item: CopyItem,
             directory: File,
             onBytes: (Long) -> Unit,
-        ) = save(key, directory).also {
-            saved += key
+        ) = save(item, directory).also {
+            saved += item
             onBytes(10)
         }
 
@@ -184,6 +190,7 @@ class CopyingTest {
                     refused("insufficient_storage", 507) to Copying.Problem.SERVER_FULL,
                     refused("originals_unavailable", 507) to Copying.Problem.ORIGINALS_AWAY,
                     refused("too_many_copies", 429) to Copying.Problem.TOO_MANY_ORDERS,
+                    refused("version_not_found") to Copying.Problem.VERSION_GONE,
                     refused("not_found") to Copying.Problem.SERVER,
                     ApiException.Unexpected(200) to Copying.Problem.SERVER,
                     unreachable() to Copying.Problem.OFFLINE,
@@ -205,15 +212,15 @@ class CopyingTest {
     @Test
     fun `tells how many failed and gives the others`() =
         test { copying ->
-            server.failed = setOf(2)
-            server.save = { key, directory ->
-                if (key == 3L) null else SavedFile(directory.resolve("a").apply { writeText("a") }, null)
+            server.failed = setOf(CopyItem(2))
+            server.save = { item, directory ->
+                if (item == CopyItem(3)) null else SavedFile(directory.resolve("a").apply { writeText("a") }, null)
             }
             copying.start(count = 3)
             val ready = copying.reach<Copying.State.Ready>()
             assertEquals("one was not made, one is gone since", 2, ready.failed)
             assertEquals(listOf("*/*"), ready.files.map { (it as Handed.Saved).mimeType })
-            assertEquals(listOf(1L, 3L), server.saved)
+            assertEquals(listOf(CopyItem(1), CopyItem(3)), server.saved)
             copying.dismiss()
             assertEquals("somebody would not send so few", 0, leftovers())
         }
@@ -221,7 +228,7 @@ class CopyingTest {
     @Test
     fun `without a single copy there is nothing to give`() =
         test { copying ->
-            server.failed = setOf(1, 2)
+            server.failed = setOf(CopyItem(1), CopyItem(2))
             copying.start()
             val failed = copying.reach<Copying.State.Failed>()
             assertEquals(Copying.Problem.NONE_MADE, failed.problem)
@@ -268,7 +275,7 @@ class CopyingTest {
             val progress = server.progress
             server.progress = { if (broken++ < 5) throw unreachable() else progress(it) }
             val save = server.save
-            server.save = { key, directory -> if (broken++ < 9) throw unreachable() else save(key, directory) }
+            server.save = { item, directory -> if (broken++ < 9) throw unreachable() else save(item, directory) }
             copying.start()
             assertEquals(2, copying.reach<Copying.State.Ready>().files.size)
             assertEquals("the same copies all the time", 1, server.ordered.size)
@@ -279,9 +286,9 @@ class CopyingTest {
         test { copying ->
             var isGone = true
             val save = server.save
-            server.save = { key, directory ->
-                if (key == 2L && isGone) throw unreachable()
-                save(key, directory)
+            server.save = { item, directory ->
+                if (item == CopyItem(2) && isGone) throw unreachable()
+                save(item, directory)
             }
             val before = currentTime
             copying.start()
@@ -293,7 +300,7 @@ class CopyingTest {
             isGone = false
             copying.retry()
             assertEquals(2, copying.reach<Copying.State.Ready>().files.size)
-            assertEquals("the first one is not fetched again", listOf(1L, 2L), server.saved)
+            assertEquals("the first one is not fetched again", listOf(CopyItem(1), CopyItem(2)), server.saved)
             assertEquals(1, server.ordered.size)
         }
 
@@ -320,6 +327,44 @@ class CopyingTest {
             server.order = { CopyOrder("c", mapOf(1L to "1")) }
             copying.start()
             assertEquals("one is gone", Copying.Problem.GONE, copying.reach<Copying.State.Failed>().problem)
+        }
+
+    @Test
+    fun `gets a photo in each version, in the order they were ticked in, and tells how many of them failed`() =
+        test { copying ->
+            val turned = PhotoState(PhotoEdit.NONE.copy(quarterTurns = 1), "{}")
+            val both = small.copy(versions = listOf(turned, PhotoState.ORIGINAL))
+            copying.start(both, count = 1)
+            assertEquals(2, copying.reach<Copying.State.Making>().total)
+            val ready = copying.reach<Copying.State.Ready>()
+            assertEquals(listOf("copy 1 as 0", "copy 1 as 1"), ready.files.map { (it as Handed.Saved).file.readText() })
+            assertEquals(0, ready.failed)
+            copying.handedOver()
+
+            server.failed = setOf(CopyItem(1, 0))
+            copying.start(both, count = 1)
+            val rest = copying.reach<Copying.State.Ready>()
+            assertEquals(1, rest.failed)
+            assertEquals(listOf("copy 1 as 1"), rest.files.map { (it as Handed.Saved).file.readText() })
+            copying.dismiss()
+
+            server.failed = setOf(CopyItem(1, 0), CopyItem(1, 1))
+            copying.start(both, count = 1)
+            assertEquals("told as several", 2, copying.reach<Copying.State.Failed>().count)
+        }
+
+    @Test
+    fun `asks again when a version was dropped while the app slept`() =
+        test { copying ->
+            server.progress = {
+                server.order = { throw refused("version_not_found") }
+                throw refused("copy_not_found")
+            }
+            val wish = small.copy(versions = listOf(PhotoState.ORIGINAL))
+            copying.start(wish, count = 1)
+            assertEquals(Copying.Problem.VERSION_GONE, copying.reach<Copying.State.Failed>().problem)
+            copying.retry()
+            assertEquals("with the same ticked", wish, copying.reach<Copying.State.Asking>().wish)
         }
 
     @Test

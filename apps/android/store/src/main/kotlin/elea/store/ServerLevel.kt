@@ -44,6 +44,9 @@ public const val LABEL_FILTERS_SINCE: Int = 1
 /** From which level of [Library.serverCopying] on a server makes copies to pass on. */
 public const val COPYING_SINCE: Int = 1
 
+/** From which on it copies several versions of a photo. */
+public const val COPY_VERSIONS_SINCE: Int = 2
+
 /** From which level of [Library.serverLinking] on a link gives the originals only if it is told to. */
 public const val LINK_FILES_SINCE: Int = 1
 

@@ -2,9 +2,12 @@ package elea.store
 
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.PhotoEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
@@ -123,6 +126,45 @@ class CopiesTest {
         }
 
     @Test
+    fun `orders the versions of a photo as the server has them, and gets each`() =
+        test { copies ->
+            val turned = PhotoState(PhotoEdit.NONE.copy(quarterTurns = 1), """{"adjustments":{"exposure":1.0}}""")
+            val wish = CopyWish(2048, keepsPlace = false, text = null, listOf(turned, PhotoState.ORIGINAL))
+            assertEquals(listOf(CopyItem(7, 0), CopyItem(7, 1)), wish.itemsOf(listOf(7)))
+            answer("""{"id":"c1"}""", 201)
+            val order = copies.order(listOf(key(1)), wish) ?: error("no order")
+            val sent =
+                Json
+                    .parseToJsonElement(
+                        server
+                            .takeRequest()
+                            .body
+                            ?.utf8()
+                            .orEmpty(),
+                    ).jsonObject
+            assertEquals("""["${id(1)}"]""", sent["assetIds"].toString())
+            val states = sent.getValue("versions").jsonArray.map { it.jsonObject }
+            assertEquals(wish.versions.map { it.settings.toSend.first }, states.map { it["edit"] })
+            assertEquals(listOf(setOf("edit"), setOf("edit")), states.map { it.keys })
+
+            answer("""{"total":2,"made":1,"failed":[],"failedVersions":[0]}""")
+            val progress = copies.progress(order)
+            assertEquals(setOf(CopyItem(key(1), 0)) to true, progress.failed to progress.isDone)
+            server.takeRequest()
+            file("inline; filename=\"x\"; filename*=UTF-8''x%20%282%29.jpg")
+            assertEquals("x (2).jpg", copies.save(order, CopyItem(key(1), 1), folder.newFolder()) { }?.file?.name)
+            val url = server.takeRequest().url
+            assertEquals("/api/copies/c1/files/${id(1)}?version=1", "${url.encodedPath}?${url.query}")
+
+            refuse(404, "version_not_found")
+            val refused =
+                assertThrows(ApiException.Refused::class.java) {
+                    runBlocking { copies.order(listOf(key(1)), wish) }
+                }
+            assertEquals("the photo is still there", "version_not_found", refused.code)
+        }
+
+    @Test
     fun `orders nothing once one of them is gone`() =
         test { copies ->
             val wish = CopyWish(2048, keepsPlace = false, text = null)
@@ -147,7 +189,7 @@ class CopiesTest {
             assertEquals("/api/copies/c1", server.takeRequest().url.encodedPath)
             answer("""{"total":2,"made":1,"failed":["${id(2)}"]}""")
             val done = copies.progress(order)
-            assertEquals(setOf(key(2)), done.failed)
+            assertEquals(setOf(CopyItem(key(2))), done.failed)
             assertTrue(done.isDone)
         }
 
@@ -156,7 +198,7 @@ class CopiesTest {
         test { copies ->
             suspend fun saved(): File? =
                 copies
-                    .save(order, key(1), folder.newFolder()) { }
+                    .save(order, CopyItem(key(1)), folder.newFolder()) { }
                     ?.also { assertEquals("image/jpeg", it.mimeType) }
                     ?.file
 
@@ -173,7 +215,7 @@ class CopiesTest {
         test { copies ->
             val directory = folder.newFolder()
 
-            suspend fun save() = copies.save(order, key(1), directory) { }
+            suspend fun save() = copies.save(order, CopyItem(key(1)), directory) { }
 
             refuse(404, "asset_not_found")
             assertNull("the user does not see it any more", save())
@@ -188,7 +230,7 @@ class CopiesTest {
             val gone = directory.resolve("gone")
             file("inline; filename=\"x\"; filename*=UTF-8''x.jpg")
             assertThrows("no room", NoRoom::class.java) {
-                runBlocking { copies.save(order, key(1), gone) { } }
+                runBlocking { copies.save(order, CopyItem(key(1)), gone) { } }
             }
         }
 

@@ -75,12 +75,13 @@ internal fun rememberCopying(library: Library): Copying = retain(library) { Reta
 @Composable
 internal fun CopiesDialogs(
     copying: Copying,
+    library: Library,
     labels: Labels,
     onShared: () -> Unit,
 ) {
     when (val state = copying.state) {
         is Copying.State.Asking -> {
-            CopiesSheet(state, labels, copying::order, copying::dismiss)
+            CopiesSheet(state, library, labels, copying::order, copying::dismiss)
         }
 
         is Copying.State.Making -> {
@@ -207,7 +208,7 @@ private fun Failed(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.share_failed)) },
-        text = { Text(failed.problem.text(failed.isFullSize, failed.subject, labels)) },
+        text = { Text(failed.problem.text(failed.isFullSize, failed.count, labels)) },
         confirmButton = {
             if (mayHelp) {
                 TextButton(onRetry) { Text(stringResource(R.string.try_again)) }
@@ -219,11 +220,11 @@ private fun Failed(
     )
 }
 
-/** What went wrong with copies of the [subject], and that a smaller size would do if they were to have the full one. */
+/** What went wrong with this [count] of copies, and that a smaller size would do if they were to have the full one. */
 @Composable
 internal fun Copying.Problem.text(
     isFullSize: Boolean,
-    subject: CopySubject,
+    count: Int,
     labels: Labels,
 ): String {
     val told =
@@ -237,8 +238,9 @@ internal fun Copying.Problem.text(
             Copying.Problem.TEXT_NOT_DRAWN -> stringResource(R.string.copies_text_not_drawn)
             Copying.Problem.PHONE_FULL -> stringResource(R.string.copies_failed_phone_full)
             Copying.Problem.GONE -> stringResource(R.string.share_failed_gone)
+            Copying.Problem.VERSION_GONE -> stringResource(R.string.refused_version_gone)
             Copying.Problem.LOST -> stringResource(R.string.copies_failed_lost)
-            Copying.Problem.NONE_MADE -> labels.count(R.plurals.copies_none, subject.count)
+            Copying.Problem.NONE_MADE -> labels.count(R.plurals.copies_none, count)
         }
     val smaller = stringResource(R.string.copies_smaller).takeIf { isFullSize && isOfSize }
     return listOfNotNull(told, smaller).joinToString(" ")

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import elea.android.ui.photos.Handed
 import elea.core.ApiException
 import elea.core.problem
+import elea.store.CopyItem
 import elea.store.CopyOrder
 import elea.store.CopyProgress
 import elea.store.CopyWish
@@ -17,6 +18,7 @@ import elea.store.Library
 import elea.store.NoRoom
 import elea.store.SavedFile
 import elea.store.Timeline
+import elea.store.itemsOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,7 +67,7 @@ internal interface CopySource {
     /** Null when the asset is gone. */
     suspend fun save(
         order: CopyOrder,
-        key: Long,
+        item: CopyItem,
         directory: File,
         onBytes: (Long) -> Unit,
     ): SavedFile?
@@ -88,10 +90,10 @@ internal fun copiesOf(library: Library) =
 
         override suspend fun save(
             order: CopyOrder,
-            key: Long,
+            item: CopyItem,
             directory: File,
             onBytes: (Long) -> Unit,
-        ) = library.copies.save(order, key, directory, onBytes)
+        ) = library.copies.save(order, item, directory, onBytes)
 
         override fun forget(order: CopyOrder) = library.copies.forget(order)
 
@@ -119,6 +121,7 @@ internal class Copying(
         TEXT_NOT_DRAWN,
         PHONE_FULL,
         GONE,
+        VERSION_GONE,
         LOST,
         NONE_MADE,
         ;
@@ -176,6 +179,8 @@ internal class Copying(
             val problem: Problem,
             val subject: CopySubject,
             val isFullSize: Boolean,
+            /** How many copies there were to be. */
+            val count: Int = subject.count,
         ) : State
     }
 
@@ -185,8 +190,9 @@ internal class Copying(
         val wish: CopyWish,
         val directory: File,
     ) {
+        val items = wish.itemsOf(subject.keys)
         var order: CopyOrder? = null
-        val saved = HashMap<Long, Handed.Saved>()
+        val saved = HashMap<CopyItem, Handed.Saved>()
     }
 
     /** Null while there is nothing to tell. */
@@ -237,7 +243,7 @@ internal class Copying(
         val failed = state as? State.Failed ?: return
         val run = run
         if (run == null || failed.problem != Problem.OFFLINE) return askAgain(failed.subject, run?.wish)
-        state = State.Making(run.subject.count)
+        state = State.Making(run.items.size)
         job = scope.launch { follow(run) }
     }
 
@@ -270,7 +276,14 @@ internal class Copying(
             run.order?.let(source::forget)
             run.order = null
         }
-        state = if (problem == null) ready else State.Failed(problem, run.subject, run.wish.longestSide == null)
+        state =
+            if (problem ==
+                null
+            ) {
+                ready
+            } else {
+                State.Failed(problem, run.subject, run.wish.longestSide == null, run.items.size)
+            }
     }
 
     /** Null when one of the assets is gone. */
@@ -281,9 +294,9 @@ internal class Copying(
                 run.order ?: bridged { source.order(run.subject.keys, run.wish) }?.also { run.order = it }
                     ?: return null
             try {
-                val failed = made(order, run.subject.count)
+                val failed = made(order, run.items.size)
                 val missing = fetched(run, order, failed)
-                return State.Ready(run.subject.keys.mapNotNull(run.saved::get), failed.size + missing)
+                return State.Ready(run.items.mapNotNull(run.saved::get), failed.size + missing)
             } catch (e: ApiException.Refused) {
                 // Android stops an app nobody looks at, and the server gives up on who is silent. Nor do copies outlast
                 // a server that starts anew.
@@ -297,7 +310,7 @@ internal class Copying(
     private suspend fun made(
         order: CopyOrder,
         count: Int,
-    ): Set<Long> {
+    ): Set<CopyItem> {
         val making = State.Making(count)
         state = making
         var pause = FIRST_PAUSE
@@ -314,21 +327,21 @@ internal class Copying(
     private suspend fun fetched(
         run: Run,
         order: CopyOrder,
-        failed: Set<Long>,
+        failed: Set<CopyItem>,
     ): Int {
-        val keys = run.subject.keys.filter { it !in failed }
-        val fetching = State.Fetching(keys.size)
+        val items = run.items.filter { it !in failed }
+        val fetching = State.Fetching(items.size)
         state = fetching
         var before = 0L
         var missing = 0
-        keys.forEachIndexed { index, key ->
+        items.forEachIndexed { index, item ->
             fetching.item = index + 1
-            if (key in run.saved) return@forEachIndexed
+            if (item in run.saved) return@forEachIndexed
             // Two assets may have the same name once it is one for a file.
             val directory = run.directory.resolve("$index")
             withContext(Dispatchers.IO) { directory.mkdirs() }
-            val saved = bridged { source.save(order, key, directory) { fetching.bytes = before + it } }
-            if (saved == null) missing += 1 else run.saved[key] = Handed.Saved(saved.file, saved.mimeType ?: "*/*")
+            val saved = bridged { source.save(order, item, directory) { fetching.bytes = before + it } }
+            if (saved == null) missing += 1 else run.saved[item] = Handed.Saved(saved.file, saved.mimeType ?: "*/*")
             before = fetching.bytes
         }
         return missing
@@ -381,6 +394,7 @@ internal class Copying(
                 "copy_too_large" to Problem.TOO_LARGE,
                 "too_many_copies" to Problem.TOO_MANY_ORDERS,
                 "text_not_drawable" to Problem.TEXT_NOT_DRAWN,
+                "version_not_found" to Problem.VERSION_GONE,
                 LOST to Problem.LOST,
             )
     }

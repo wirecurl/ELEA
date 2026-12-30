@@ -10,6 +10,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -31,7 +32,21 @@ public data class CopyWish(
     val keepsPlace: Boolean,
     /** What is written on photos; null for nothing. */
     val text: String?,
+    /** The states to copy a single photo in, in this order; none for photos and videos as they show. */
+    val versions: List<PhotoState> = emptyList(),
 )
+
+/** What one copy is of: the asset with this [key], or in the [version] at this place in [CopyWish.versions]. */
+public data class CopyItem(
+    val key: Long,
+    val version: Int? = null,
+)
+
+/** The copies this makes of the assets with these [keys]. */
+public fun CopyWish.itemsOf(keys: List<Long>): List<CopyItem> =
+    keys.flatMap { key ->
+        if (versions.isEmpty()) listOf(CopyItem(key)) else versions.indices.map { CopyItem(key, it) }
+    }
 
 /** What is suggested for the next copies. That a place was kept is not remembered. */
 @Serializable
@@ -50,8 +65,8 @@ public data class CopyOrder(
 public data class CopyProgress(
     val total: Int,
     val made: Int,
-    /** The keys of those that could not be made. */
-    val failed: Set<Long>,
+    /** Those that could not be made. */
+    val failed: Set<CopyItem>,
 ) {
     val isDone: Boolean get() = made + failed.size >= total
 }
@@ -91,6 +106,17 @@ public class Copies internal constructor(
                 wish.longestSide?.let { put("longestSide", it) }
                 put("keepPlace", wish.keepsPlace)
                 wish.text?.let { put("text", it) }
+                if (wish.versions.isNotEmpty()) {
+                    putJsonArray("versions") {
+                        for (state in wish.versions) {
+                            val (settings, style) = state.settings.toSend
+                            addJsonObject {
+                                put("edit", settings)
+                                style?.let { put("style", it) }
+                            }
+                        }
+                    }
+                }
             }
         return try {
             CopyOrder(requests.answered { api.send<JsonObject, Ordered>("POST", PATH, body) }.id, assets)
@@ -103,23 +129,31 @@ public class Copies internal constructor(
     public suspend fun progress(order: CopyOrder): CopyProgress {
         val told = requests.answered { api.get<Told>("$PATH/${order.id}") }
         val failed = told.failed.toSet()
-        return CopyProgress(told.total, told.made, order.assets.filterValues { it in failed }.keys)
+        val assets =
+            order.assets
+                .filterValues { it in failed }
+                .keys
+                .map { CopyItem(it) }
+        // Versions are ordered of a single photo.
+        val versions = told.failedVersions.map { CopyItem(order.assets.keys.single(), it) }
+        return CopyProgress(told.total, told.made, (assets + versions).toSet())
     }
 
     /**
-     * Writes the copy of the asset with this [key] into [directory], under the name the server gives it, and tells
+     * Writes the copy of this [item] into [directory], under the name the server gives it, and tells
      * [onBytes] how much is there. Null when the user does not see the asset any more. Fails with [NoRoom] when the
      * phone cannot keep it; then nothing is left of it.
      */
     public suspend fun save(
         order: CopyOrder,
-        key: Long,
+        item: CopyItem,
         directory: File,
         onBytes: (Long) -> Unit,
     ): SavedFile? =
         withContext(Dispatchers.IO) {
-            val request =
-                Request.Builder().url(api.url("$PATH/${order.id}/files/${order.assets.getValue(key)}")).build()
+            val version = item.version?.let { mapOf("version" to "$it") }.orEmpty()
+            val url = api.url("$PATH/${order.id}/files/${order.assets.getValue(item.key)}", version)
+            val request = Request.Builder().url(url).build()
             val partial = directory.resolve("partial")
             try {
                 requests.answered {
@@ -181,6 +215,7 @@ public class Copies internal constructor(
         val total: Int,
         val made: Int,
         val failed: List<String>,
+        val failedVersions: List<Int> = emptyList(),
     )
 
     private companion object {
