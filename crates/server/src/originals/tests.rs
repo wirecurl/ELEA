@@ -226,7 +226,13 @@ async fn jobs_wait_without_counting_as_failed_and_go_on_by_themselves() {
     let derive = "SELECT coalesce((SELECT state || attempts FROM jobs WHERE kind = 'derive'), 'done')";
 
     until(|| !house.app.state().storage().reach().is_here()).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let begun = Instant::now();
+    // One that began before anybody noticed may still be ending.
+    while house.app.query_text(derive).await != "queued0" {
+        assert!(begun.elapsed() < Duration::from_secs(30), "{}", house.jobs().await);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(house.app.query_text(derive).await, "queued0");
 
     house.nas.mount().await;
