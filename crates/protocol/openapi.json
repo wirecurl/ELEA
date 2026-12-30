@@ -1383,7 +1383,17 @@
             }
           },
           "403": {
-            "description": "`forbidden` or `origin_not_allowed`",
+            "description": "`forbidden` or `origin_not_allowed`, or `not_a_member` of the shared library the photos are to go to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`import_folder_not_found`: the server offers none, or the folder is gone or closed to it; or `shared_library_not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1393,7 +1403,7 @@
             }
           },
           "409": {
-            "description": "`jobs_not_pausable` or `jobs_not_scheduled`",
+            "description": "`jobs_not_pausable`, `jobs_not_scheduled`, or `import_folder_not_chosen` before the import of a folder is turned on",
             "content": {
               "application/json": {
                 "schema": {
@@ -24363,6 +24373,64 @@
           }
         }
       },
+      "FolderImport": {
+        "type": "object",
+        "description": "The folder on the server whose new photos and videos come in every day.",
+        "required": [
+          "folder",
+          "userId",
+          "userName"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Below the server's import folder, `/` between its parts and empty for all of it."
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryKind",
+                "description": "Where new photos go; the contribution rules of the user decide without it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Whose photos they become: the admin who chose the folder."
+          },
+          "userName": {
+            "type": "string"
+          }
+        }
+      },
+      "FolderImportUpdate": {
+        "type": "object",
+        "required": [
+          "folder"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Below the server's import folder, `/` between its parts and empty for all of it."
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryKind",
+                "description": "Where new photos go; the contribution rules of the user decide without it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "FoundIn": {
         "type": "string",
         "description": "Where a row of text is from.",
@@ -25227,6 +25295,7 @@
         "required": [
           "id",
           "state",
+          "automatic",
           "waiting",
           "createdAt",
           "files",
@@ -25237,6 +25306,10 @@
           "undoable"
         ],
         "properties": {
+          "automatic": {
+            "type": "boolean",
+            "description": "Whether the server started it by itself, to bring what is new in the folder."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -26221,6 +26294,7 @@
           "pictures",
           "videos",
           "imports",
+          "folder",
           "search",
           "faces",
           "text",
@@ -26273,6 +26347,17 @@
           "enabled": {
             "type": "boolean"
           },
+          "folder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FolderImport",
+                "description": "What the import of a folder reads; missing for all others, and until an admin chose it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "nextAt": {
             "type": [
               "string",
@@ -26298,6 +26383,17 @@
             "type": [
               "boolean",
               "null"
+            ]
+          },
+          "folder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FolderImportUpdate",
+                "description": "Only for the import of a folder, whose photos become those of the admin who sets it."
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },

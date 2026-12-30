@@ -31,11 +31,16 @@ pub struct Bringing {
     pub import: Uuid,
     pub user: Uuid,
     pub albums: bool,
+    /// Whether the server does so by itself, which leaves what is there as it is.
+    pub automatic: bool,
 }
 
 impl Bringing {
     /// Records that the file is in `asset`, puts that into the album of the file's folder and fills in what it lacks.
     pub fn arrived(self, conn: &Connection, entry: &Entry, asset: Uuid, outcome: Outcome) -> Result<(), Error> {
+        if self.automatic && outcome == Outcome::Present {
+            return Ok(db::import_entries::end(conn, entry.id, outcome, None, Some(asset))?);
+        }
         let now = db::now();
         let mut remark = None;
         // The parts of a photo are described by the same words as the photo.

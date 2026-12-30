@@ -77,6 +77,7 @@ describe('Jobs', () => {
       pictures: m.jobs_pictures(),
       videos: m.jobs_videos(),
       imports: m.jobs_imports(),
+      folder: m.jobs_folder(),
       search: m.nav_smart_search(),
       faces: m.nav_faces(),
       text: m.nav_text_recognition(),
@@ -211,15 +212,21 @@ describe('Schedules', () => {
     enabled: true,
     at: '03:00',
     nextAt,
+    folder: null,
     ...change,
   })
   const off = daily({ enabled: false, nextAt: null })
+  const icloud = { folder: 'icloud/2026', library: null, userId: me.id, userName: me.name }
+  const folderQueue = (schedule: JobSchedule) =>
+    queue('folder', { enabled: schedule.enabled, actions: ['pause'], schedule })
+  const configured = { 'GET /api/admin/import-folder': () => json(200, { configured: true, open: false }) }
 
   /** Opens the page with one queue, which every change answers with `after`. */
   async function openSchedule(before: JobQueue, after = before, handlers: Parameters<typeof mockApi>[0] = {}) {
     const opened = await openJobs({
       'GET /api/admin/jobs': () => json(200, [before]),
       [`PATCH /api/admin/jobs/${before.name}`]: () => json(200, [after]),
+      ...configured,
       ...handlers,
     })
     const name = screen.getAllByRole('listitem').at(-1)?.getAttribute('aria-label') ?? ''
@@ -232,12 +239,19 @@ describe('Schedules', () => {
   it('tells when a queue starts by itself, and offers it only where there is a time', async () => {
     await openJobs({
       'GET /api/admin/jobs': () =>
-        json(200, [queue('integrity', { schedule: daily() }), queue('imports', { schedule: off }), duplicates]),
+        json(200, [
+          queue('integrity', { schedule: daily() }),
+          queue('imports', { schedule: off }),
+          folderQueue(daily({ folder: { ...icloud, folder: '' } })),
+          duplicates,
+        ]),
     })
 
     const next = m.schedule_daily({ time: formatTime('03:00'), next: formatDateTime(nextAt) })
     expect(within(row(m.nav_integrity())).getByText(next)).toBeTruthy()
     expect(within(row(m.jobs_imports())).getByText(`${m.schedule_none()} ${m.schedule_immich_only()}`)).toBeTruthy()
+    const from = m.schedule_folder_of({ folder: m.import_server_root(), name: me.name })
+    expect(within(row(m.jobs_folder())).getByText(`${next} ${from}`)).toBeTruthy()
     const name = m.nav_duplicates()
     expect(within(row(name)).queryByRole('button', { name: m.schedule_of({ name }) })).toBeNull()
   })
@@ -275,14 +289,63 @@ describe('Schedules', () => {
     expect(sent()).toEqual([{ schedule: { enabled: false } }])
   })
 
+  it('turns the import of a folder on only with a folder', async () => {
+    const { user, dialog, sent } = await openSchedule(
+      folderQueue(off),
+      folderQueue(daily({ folder: { ...icloud, folder: 'icloud' } })),
+      { 'GET /api/imports/folders': () => json(200, { folders: ['icloud'], files: 0 }) },
+    )
+    const save = dialog.getByRole('button', { name: m.ui_save() })
+    expect(await dialog.findByText(m.schedule_folder_none())).toBeTruthy()
+    expect(dialog.getByText(m.schedule_folder_yours())).toBeTruthy()
+
+    await user.click(dialog.getByRole('switch', { name: m.schedule_enabled() }))
+    expect(save).toHaveProperty('disabled', true)
+    await user.click(dialog.getByRole('button', { name: m.schedule_folder_choose() }))
+    await user.click(await screen.findByRole('button', { name: 'icloud' }))
+    await user.click(screen.getByRole('button', { name: m.schedule_folder_take() }))
+    expect(await dialog.findByText('icloud')).toBeTruthy()
+    await user.click(save)
+
+    await waitFor(() =>
+      expect(sent()).toEqual([{ schedule: { enabled: true, folder: { folder: 'icloud', library: null } } }]),
+    )
+  })
+
+  it('says whose photos they are before another admin takes the import over', async () => {
+    const theirs = { ...icloud, userId: 'another', userName: 'Ben' }
+    const { user, dialog, sent } = await openSchedule(folderQueue(daily({ folder: theirs })), undefined, {
+      'GET /api/libraries': () => json(200, [personal, { ...personal, id: 'shared', kind: 'shared' }]),
+    })
+
+    expect(await dialog.findByText(m.schedule_folder_theirs({ name: 'Ben' }))).toBeTruthy()
+    expect(dialog.getByText('icloud / 2026')).toBeTruthy()
+    await user.click(await dialog.findByRole('combobox', { name: m.import_library() }))
+    await user.click(await screen.findByRole('option', { name: m.import_library_shared() }))
+    await user.click(dialog.getByRole('button', { name: m.ui_save() }))
+
+    await waitFor(() =>
+      expect(sent()).toEqual([{ schedule: { folder: { folder: 'icloud/2026', library: 'shared' } } }]),
+    )
+  })
+
+  it('offers no folder where the server has none', async () => {
+    const { dialog } = await openSchedule(folderQueue(off), undefined, {
+      'GET /api/admin/import-folder': () => json(200, { configured: false, open: false }),
+    })
+
+    expect(await dialog.findByText(m.import_folder_unset())).toBeTruthy()
+    expect(dialog.queryByRole('button', { name: m.schedule_folder_choose() })).toBeNull()
+  })
+
   it('keeps the dialog open and says why a change failed', async () => {
-    const { user, dialog } = await openSchedule(queue('integrity', { schedule: daily() }), undefined, {
-      'PATCH /api/admin/jobs/integrity': () => apiError(409, 'jobs_not_scheduled'),
+    const { user, dialog } = await openSchedule(folderQueue(daily({ folder: icloud })), undefined, {
+      'PATCH /api/admin/jobs/folder': () => apiError(404, 'import_folder_not_found'),
     })
 
     await user.click(dialog.getByRole('switch', { name: m.schedule_enabled() }))
     await user.click(dialog.getByRole('button', { name: m.ui_save() }))
 
-    expect(await dialog.findByText(m.error_jobs_not_scheduled())).toBeTruthy()
+    expect(await dialog.findByText(m.error_import_folder_not_found())).toBeTruthy()
   })
 })

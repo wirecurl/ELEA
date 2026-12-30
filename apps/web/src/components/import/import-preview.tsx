@@ -1,15 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
 import { TriangleAlertIcon, UsersIcon } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { librariesQuery, startImport } from '@/lib/api/endpoints'
+import { startImport } from '@/lib/api/endpoints'
 import type { Import, ImportOptions, ImportPreview as Preview } from '@/lib/api/schema.gen'
 import { formatBytes, formatCount, formatList } from '@/lib/format'
 import { importUploads } from '@/lib/import'
@@ -17,10 +15,9 @@ import type { FoundFile } from '@/lib/upload/dropped'
 import { m } from '@/paraglide/messages'
 
 import { DiscardButton, Expiry, Step } from './import-step'
+import { LibraryChoice, type Target } from './library-choice'
 import { PickFiles } from './pick-files'
 import { useImportStep } from './use-import-step'
-
-type Target = 'rules' | 'personal' | 'shared'
 
 /** What the files hold, and what of it the user wants. Nothing has changed until they start it. */
 export function ImportPreview({ current }: { current: Import }) {
@@ -169,36 +166,6 @@ function Choice({
         <FieldDescription id={`${id}-about`}>{description}</FieldDescription>
       </FieldContent>
       <Switch id={id} aria-describedby={`${id}-about`} checked={checked} onCheckedChange={onChange} />
-    </Field>
-  )
-}
-
-/** Where new photos go; only who is in the shared library has a choice. */
-function LibraryChoice({ value, onChange }: { value: Target; onChange: (value: Target) => void }) {
-  const id = useId()
-  const libraries = useQuery(librariesQuery)
-  if (!libraries.data?.some(({ kind }) => kind === 'shared')) return null
-  const items: { value: Target; label: string }[] = [
-    { value: 'rules', label: m.import_library_rules() },
-    { value: 'personal', label: m.import_library_personal() },
-    { value: 'shared', label: m.import_library_shared() },
-  ]
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{m.import_library()}</FieldLabel>
-      <Select items={items} value={value} onValueChange={(next) => next !== null && onChange(next)}>
-        <SelectTrigger id={id} className="w-full sm:w-80">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <FieldDescription>{m.import_library_description()}</FieldDescription>
     </Field>
   )
 }

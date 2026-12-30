@@ -30,6 +30,7 @@ pub mod duplicates;
 pub mod edits;
 pub mod embeddings;
 pub mod faces;
+pub mod folder_import;
 pub mod guests;
 pub mod hidden;
 pub mod immich;

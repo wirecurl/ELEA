@@ -18,6 +18,7 @@ use crate::originals::reach::Away;
 use crate::state::AppState;
 
 mod archive;
+pub mod automatic;
 mod files;
 mod fill;
 pub mod folders;
@@ -101,7 +102,12 @@ pub async fn work(state: &AppState, import: Uuid) -> Result<(), JobError> {
         let later = db::now() + TURN;
         state
             .store()
-            .write(move |tx| jobs::enqueue_at(tx, &Job::Import(jobs::Import { import }), Priority::Upload, later))
+            .write(move |tx| {
+                let is_automatic =
+                    db::imports::current(tx, import)?.is_some() && db::imports::is_automatic(tx, import)?;
+                let priority = if is_automatic { Priority::Backlog } else { Priority::Upload };
+                jobs::enqueue_at(tx, &Job::Import(jobs::Import { import }), priority, later)
+            })
             .await?;
         state.jobs_queued();
         return Ok(());
@@ -151,8 +157,15 @@ async fn bring_in(state: &AppState, import: Uuid, user: Uuid) -> Result<(), Stop
             if !db::imports::is(tx, import, ImportState::Running)? {
                 return Ok(false);
             }
+            let is_automatic = db::imports::is_automatic(tx, import)?;
+            if is_automatic {
+                db::folder_import::record_passed(tx, import)?;
+            }
             if all_through {
                 db::imports::finish(tx, import, Over::Done, now)?;
+                if is_automatic {
+                    db::imports::forget_empty(tx, import)?;
+                }
             } else {
                 db::imports::fail(tx, import, "import_incomplete", now)?;
             }
@@ -169,7 +182,18 @@ async fn look_through(state: &AppState, import: Uuid, user: Uuid) -> Result<(), 
     scan::run(state, import).await?;
     let preview = matching::run(state, import, user).await?;
     let now = db::now();
-    state.store().write(move |tx| db::imports::preview(tx, import, &preview, now)).await?;
+    state
+        .store()
+        .write(move |tx| {
+            db::imports::preview(tx, import, &preview, now)?;
+            if db::imports::is(tx, import, ImportState::Ready)? && db::imports::is_automatic(tx, import)? {
+                db::imports::start(tx, import, db::imports::options(tx, import)?, now)?;
+                jobs::enqueue(tx, &Job::Import(jobs::Import { import }), Priority::Backlog)?;
+            }
+            Ok::<_, Error>(())
+        })
+        .await?;
+    state.jobs_queued();
     Ok(())
 }
 

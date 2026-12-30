@@ -1,8 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleAlertIcon } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { toast } from 'sonner'
 
+import { folderName } from '@/components/import/folder-name'
+import { LibraryChoice, type Target } from '@/components/import/library-choice'
+import { ServerFolderDialog } from '@/components/import/server-folder-dialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,17 +17,30 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+  FieldTitle,
+} from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { jobQueuesQuery, settingsQuery, updateJobQueue } from '@/lib/api/endpoints'
+import { importFolderQuery, jobQueuesQuery, meQuery, settingsQuery, updateJobQueue } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { JobQueueName, JobSchedule, JobScheduleUpdate } from '@/lib/api/schema.gen'
 import { formatHour } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
-/** When a queue starts by itself. */
+const DESCRIPTIONS: Partial<Record<JobQueueName, () => string>> = {
+  imports: m.schedule_description_imports,
+  folder: m.schedule_description_folder,
+}
+
+/** When a queue starts by itself, and for the import of a folder what it reads. */
 export function ScheduleDialog({
   queue,
   name,
@@ -98,12 +114,19 @@ function ScheduleForm({
   const [before] = useState(schedule)
   const [enabled, setEnabled] = useState(before.enabled)
   const [at, setAt] = useState(before.at)
+  const [folder, setFolder] = useState(before.folder?.folder)
+  const [target, setTarget] = useState<Target>(before.folder?.library ?? 'rules')
 
+  const library = target === 'rules' ? null : target
+  const readsAnother =
+    folder !== undefined && (folder !== before.folder?.folder || library !== (before.folder.library ?? null))
   const body: JobScheduleUpdate = {
     enabled: enabled === before.enabled ? undefined : enabled,
     at: at === before.at ? undefined : at,
+    folder: readsAnother ? { folder, library } : undefined,
   }
   const isChanged = Object.values(body).some((value) => value !== undefined)
+  const lacksFolder = queue === 'folder' && enabled && folder === undefined
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -113,9 +136,7 @@ function ScheduleForm({
     <form noValidate onSubmit={submit} className="flex flex-col gap-6">
       <DialogHeader>
         <DialogTitle>{m.schedule_of({ name })}</DialogTitle>
-        <DialogDescription>
-          {queue === 'imports' ? m.schedule_description_imports() : m.schedule_description()}
-        </DialogDescription>
+        <DialogDescription>{(DESCRIPTIONS[queue] ?? m.schedule_description)()}</DialogDescription>
       </DialogHeader>
       {error && (
         <Alert variant="destructive">
@@ -129,10 +150,12 @@ function ScheduleForm({
           <Switch id={`${id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
         </Field>
         <TimeChoice value={at} onChange={setAt} />
+        {queue === 'folder' && <FolderChoice before={before} folder={folder} onChange={setFolder} />}
+        {queue === 'folder' && <LibraryChoice value={target} onChange={setTarget} />}
       </FieldGroup>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" disabled={pending} />}>{m.ui_cancel()}</DialogClose>
-        <Button type="submit" disabled={pending || !isChanged}>
+        <Button type="submit" disabled={pending || !isChanged || lacksFolder}>
           {pending && <Spinner data-icon="inline-start" />}
           {m.ui_save()}
         </Button>
@@ -191,5 +214,45 @@ function Part({
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+function FolderChoice({
+  before,
+  folder,
+  onChange,
+}: {
+  before: JobSchedule
+  folder: string | undefined
+  onChange: (folder: string) => void
+}) {
+  const [browsing, setBrowsing] = useState(false)
+  const offered = useQuery(importFolderQuery)
+  const me = useQuery(meQuery)
+  const theirs = before.folder && me.data && before.folder.userId !== me.data.id ? before.folder.userName : undefined
+  if (offered.data?.configured === false) return <FieldDescription>{m.import_folder_unset()}</FieldDescription>
+  return (
+    <Field>
+      <FieldTitle>{m.schedule_folder()}</FieldTitle>
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 wrap-anywhere">{folder === undefined ? m.schedule_folder_none() : folderName(folder)}</p>
+        <Button variant="outline" onClick={() => setBrowsing(true)}>
+          {m.schedule_folder_choose()}
+        </Button>
+      </div>
+      <FieldDescription>
+        {theirs === undefined ? m.schedule_folder_yours() : m.schedule_folder_theirs({ name: theirs })}
+      </FieldDescription>
+      <ServerFolderDialog
+        open={browsing}
+        onOpenChange={setBrowsing}
+        choose={m.schedule_folder_take()}
+        pending={false}
+        onChosen={(chosen) => {
+          onChange(chosen)
+          setBrowsing(false)
+        }}
+      />
+    </Field>
   )
 }

@@ -74,18 +74,20 @@ pub(super) fn size(value: u64) -> rusqlite::Result<i64> {
     i64::try_from(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
+pub(super) fn library_name(library: LibraryKind) -> &'static str {
+    match library {
+        LibraryKind::Personal => "personal",
+        LibraryKind::Shared => "shared",
+    }
+}
+
 /// Whether nothing happens to an import in this state before the user does something, so that it expires.
 fn waits_for_user(state: ImportState) -> bool {
     matches!(state, ImportState::Collecting | ImportState::Ready | ImportState::Paused | ImportState::Failed)
 }
 
 fn check_none_open(conn: &Connection, user: Uuid) -> Result<(), Error> {
-    let open: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM imports WHERE user_id = ?1 AND state NOT IN ('done', 'cancelled', 'undone'))",
-        [user.to_string()],
-        |row| row.get(0),
-    )?;
-    if open {
+    if open(conn, user)?.is_some() {
         return Err(Error::conflict("import_open", "another import of the user is not over yet"));
     }
     Ok(())
@@ -102,6 +104,57 @@ pub fn create(conn: &Connection, user: Uuid, id: Uuid, folder: Option<&str>, now
     if folder.is_some() {
         add_on_server(conn, id, FileKind::Folder, "", 0, None, now)?;
     }
+    Ok(())
+}
+
+/// Creates an import of `folder` for `user` that starts by itself and brings only what is new, without albums.
+pub fn create_automatic(
+    conn: &Connection,
+    user: Uuid,
+    id: Uuid,
+    folder: &str,
+    library: Option<LibraryKind>,
+    now: i64,
+) -> Result<(), Error> {
+    create(conn, user, id, Some(folder), now)?;
+    conn.execute(
+        "UPDATE imports SET automatic = 1, albums = 0, library = ?2 WHERE id = ?1",
+        (id.to_string(), library.map(library_name)),
+    )?;
+    Ok(())
+}
+
+/// Whether the server started it by itself.
+pub fn is_automatic(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT automatic FROM imports WHERE id = ?1", [id.to_string()], |row| row.get(0))
+}
+
+/// The user's import that is not over yet.
+pub fn open(conn: &Connection, user: Uuid) -> rusqlite::Result<Option<Uuid>> {
+    conn.query_row(
+        "SELECT id FROM imports WHERE user_id = ?1 AND state NOT IN ('done', 'cancelled', 'undone')",
+        [user.to_string()],
+        |row| uuid(row, 0),
+    )
+    .optional()
+}
+
+/// Whether the import paused or failed over a problem rather than being paused by its user.
+pub fn has_problem(conn: &Connection, id: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT state IN ('paused', 'failed') AND problem IS NOT NULL FROM imports WHERE id = ?1",
+        [id.to_string()],
+        |row| row.get(0),
+    )
+}
+
+/// Forgets a finished import that neither brought nor failed at anything.
+pub fn forget_empty(conn: &Connection, id: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM imports WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM import_entries \
+           WHERE import_id = ?1 AND outcome IN ('created', 'extended', 'failed'))",
+        [id.to_string()],
+    )?;
     Ok(())
 }
 
@@ -265,17 +318,7 @@ pub fn start(conn: &Connection, id: Uuid, options: ImportOptions, now: i64) -> r
     conn.execute(
         "UPDATE imports SET state = 'running', albums = ?2, archived = ?3, others = ?4, library = ?5, \
            started_at = ?6, changed_at = ?6 WHERE id = ?1",
-        (
-            id.to_string(),
-            options.albums,
-            options.archived,
-            options.others,
-            options.library.map(|library| match library {
-                LibraryKind::Personal => "personal",
-                LibraryKind::Shared => "shared",
-            }),
-            now,
-        ),
+        (id.to_string(), options.albums, options.archived, options.others, options.library.map(library_name), now),
     )?;
     Ok(())
 }
@@ -430,7 +473,7 @@ pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Import> {
     };
     conn.query_row(
         "SELECT folder, state, problem, created_at, started_at, finished_at, changed_at, albums, archived, others, \
-           library, preview, freed FROM imports WHERE id = ?1",
+           library, preview, freed, automatic FROM imports WHERE id = ?1",
         [id.to_string()],
         |row| {
             let state = parsed(row, 1)?;
@@ -441,6 +484,7 @@ pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Import> {
                 id,
                 folder: row.get(0)?,
                 state,
+                automatic: row.get(13)?,
                 waiting: false,
                 problem: row.get(2)?,
                 created_at: time(row, 3)?,

@@ -1804,6 +1804,8 @@ async fn every_table_is_decided_about() {
         "device_backups",
         "devices",
         "file_removals",
+        "folder_files",
+        "folder_import",
         "guest_batches",
         "guest_files",
         "guest_notices",

@@ -20,15 +20,20 @@ import { importFoldersQuery } from '@/lib/api/endpoints'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
+import { folderName } from './folder-name'
+
 /** Picks a folder below the one the server offers for imports. */
 export function ServerFolderDialog({
   open,
   onOpenChange,
+  choose,
   pending,
   onChosen,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** What the button that takes the folder says. */
+  choose: string
   pending: boolean
   onChosen: (folder: string) => void
 }) {
@@ -43,7 +48,7 @@ export function ServerFolderDialog({
           <DialogDescription>{m.import_server_description()}</DialogDescription>
         </DialogHeader>
         <p className="text-sm font-medium wrap-anywhere" aria-live="polite">
-          {path.length === 0 ? m.import_server_root() : path.join(' / ')}
+          {folderName(folder)}
         </p>
         <ScrollArea className="h-64 rounded-2xl border">
           <div className="flex flex-col p-1.5">
@@ -79,7 +84,7 @@ export function ServerFolderDialog({
           <DialogClose render={<Button variant="outline" disabled={pending} />}>{m.ui_cancel()}</DialogClose>
           <Button disabled={pending || !found.isSuccess} onClick={() => onChosen(folder)}>
             {pending && <Spinner data-icon="inline-start" />}
-            {m.import_server_choose()}
+            {choose}
           </Button>
         </DialogFooter>
       </DialogContent>

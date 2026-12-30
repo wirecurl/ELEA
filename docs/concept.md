@@ -1177,6 +1177,11 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   is in them. Photos that were there before stay, with what they gained, and so does one a phone or Immich has as well,
   since those rely on it. The next import brings back what was taken back.
 - An import left alone for 14 days ends and its files go. A finished one can be looked up and taken back for 90 days.
+- **Every day by itself**, once an admin turns it on and picks a folder below `ELEA_IMPORT_DIR`, such as the one icloudpd
+  fills. New photos become that admin's. This import starts without a preview, so it only adds: photos in Elea stay as
+  they are, no album is made, and what was deleted, trashed or taken back stays out. What it dealt with it passes over
+  until size or time of the file change, and a file that changed in the last ten minutes waits for the next day. Nothing
+  remains of a day without news; the others are listed among the user's imports and can be taken back.
 - **A file that is still being loaded** (`.part`, `.crdownload` and the like) is no photo in any import, although its
   bytes begin like one.
 
@@ -2032,12 +2037,12 @@ Choices made when building stage 1, with the reason for each.
   who come behind the members, wait for theirs until the videos go on. Previews, copies, guests, snapshots and tidying
   up cannot be paused, as people or the safety of the library rely on them. Imports are started
   and stopped on their own pages only. What runs daily has its time and its switch there.
-- **Daily jobs** are the snapshot, the scrub and an import run of each Immich source unless one is waiting or running.
-  Each is queued at backlog priority at its own time in the server's time zone, or at `ELEA_NIGHTLY_AT` (03:00 by
-  default) where no admin set one. The database keeps for each the last day it was looked at for: a server that was down
-  at that time queues it once when it is back, not once per missed day, and a new server, a changed time and a job turned
-  on again wait for the next time. A time a DST change skips runs at the same wall-clock time after the change; one that
-  occurs twice runs at the first.
+- **Daily jobs** are the snapshot, the scrub, an import run of each Immich source unless one is waiting or running, and
+  the import of a server folder, which is off until an admin turns it on. Each is queued at backlog priority at its own
+  time in the server's time zone, or at `ELEA_NIGHTLY_AT` (03:00 by default) where no admin set one. The database keeps
+  for each the last day it was looked at for: a server that was down at that time queues it once when it is back, not
+  once per missed day, and a new server, a changed time and a job turned on again wait for the next time. A time a DST
+  change skips runs at the same wall-clock time after the change; one that occurs twice runs at the first.
 - **Snapshots** use SQLite's online backup from a connection of their own, in one read transaction (a consistent
   state that never holds up writers in WAL mode), 4 MiB per step with a short pause. The copy is written to a
   hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,

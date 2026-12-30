@@ -8,6 +8,7 @@ use std::io::{self, Read};
 use std::ops::ControlFlow;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::Arc;
 
 use elea_protocol::{ImportReason, ImportState};
 use sha2::{Digest, Sha256 as Hasher};
@@ -15,6 +16,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::archive::{self, Failure, Head};
+use super::automatic::Passed;
 use super::files::{Files, Picked};
 use super::place::{Place, locate};
 use super::server_folder::Met;
@@ -53,6 +55,7 @@ struct Looked {
 /// Looks through the files that were not yet.
 pub async fn run(state: &AppState, import: Uuid) -> Result<(), Stop> {
     let files = Files::of(state, import).await?;
+    let passed = Passed::of(state, import).await?.map(Arc::new);
     loop {
         let visit = state.storage().reach().visit().await?;
         let sources =
@@ -71,8 +74,8 @@ pub async fn run(state: &AppState, import: Uuid) -> Result<(), Stop> {
             })
             .await?;
         let (finds, mut found) = mpsc::channel(2);
-        let from = files.clone();
-        let reading = tokio::task::spawn_blocking(move || read(&from, sources, &finds));
+        let (from, passed) = (files.clone(), passed.clone());
+        let reading = tokio::task::spawn_blocking(move || read(&from, passed.as_deref(), sources, &finds));
         while let Some(batch) = found.recv().await {
             // Dropping `found` on the way out ends the reading.
             write(state, import, batch).await?;
@@ -112,7 +115,12 @@ async fn write(state: &AppState, import: Uuid, batch: Found) -> Result<(), Stop>
 }
 
 /// Reads the files. Blocks.
-fn read(from: &Files, sources: Vec<Source>, finds: &mpsc::Sender<Found>) -> io::Result<Looked> {
+fn read(
+    from: &Files,
+    passed: Option<&Passed>,
+    sources: Vec<Source>,
+    finds: &mpsc::Sender<Found>,
+) -> io::Result<Looked> {
     let mut reader = Reader { head: Vec::with_capacity(sniff::HEAD), buffer: vec![0; CHUNK] };
     let mut batch = Vec::new();
     let mut looked = Looked::default();
@@ -154,7 +162,7 @@ fn read(from: &Files, sources: Vec<Source>, finds: &mpsc::Sender<Found>) -> io::
             FileKind::Folder => {
                 // An import of uploads has none.
                 if let Files::OnServer(picked) = from {
-                    reader.look_into(picked, &mut looked, &mut keep)?;
+                    reader.look_into(picked, passed, &mut looked, &mut keep)?;
                 }
                 None
             }
@@ -187,6 +195,7 @@ impl Reader {
     fn look_into(
         &mut self,
         picked: &Picked,
+        passed: Option<&Passed>,
         looked: &mut Looked,
         keep: &mut dyn FnMut(Option<NewEntry>) -> ControlFlow<()>,
     ) -> io::Result<()> {
@@ -199,6 +208,9 @@ impl Reader {
             let head = |size, modified_at, obstacle| Head { position, name: name.clone(), size, modified_at, obstacle };
             let entry = match met {
                 Met::File { size, modified_at } => {
+                    if passed.is_some_and(|passed| passed.has(below.as_os_str().as_bytes(), size, modified_at)) {
+                        return ControlFlow::Continue(());
+                    }
                     if path.parent() == Some(&picked.folder) && is_opened(&name) && below.to_str().is_some() {
                         looked.archives.push(FoundArchive { name, size, modified_at });
                         return ControlFlow::Continue(());

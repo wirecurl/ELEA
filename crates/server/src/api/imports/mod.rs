@@ -77,13 +77,8 @@ pub(super) async fn create(
     let folder = match body.folder {
         Some(folder) => {
             state.store().read(move |conn| folders::check_allowed(conn, auth)).await?;
-            let (root, folder) = (imports::server_folder(&state)?, folders::checked(&folder)?);
-            let path = folder.clone();
-            let is_there =
-                tokio::task::spawn_blocking(move || root.has(path.as_ref())).await.map_err(Error::internal)?;
-            if !is_there {
-                return Err(Error::not_found("import_folder_not_found"));
-            }
+            let folder = folders::checked(&folder)?;
+            imports::automatic::check_folder(&state, &folder).await?;
             Some(folder)
         }
         None => None,

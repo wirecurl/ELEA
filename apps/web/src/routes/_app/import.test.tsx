@@ -60,6 +60,7 @@ const one = (change: Partial<Import> = {}): Import => ({
   waiting: false,
   problem: null,
   undoable: false,
+  automatic: false,
   freedBytes: 0,
   files: { count: 0, complete: 0, bytes: 0, receivedBytes: 0, scanned: 0 },
   options: { albums: true, archived: true, others: true, library: null },
@@ -543,6 +544,18 @@ describe('earlier imports', () => {
     file: 'takeout-001.zip',
     outcome: 'skipped',
     reason,
+  })
+
+  it('tells the imports the server started from those somebody did', async () => {
+    await openImports([
+      done({ total: 1, created: 1 }, { automatic: true }),
+      done({ total: 1, created: 1 }, { id: 'own' }),
+    ])
+    const [automatic, own] = await screen.findAllByRole('listitem', { name: m.import_past_of({ date }) })
+    if (!automatic || !own) throw new Error('two imports are listed')
+
+    expect(within(automatic).getByText(m.import_automatic())).toBeTruthy()
+    expect(within(own).queryByText(m.import_automatic())).toBeNull()
   })
 
   it('says what came in and leaves out what does not apply', async () => {

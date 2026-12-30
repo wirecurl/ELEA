@@ -5,6 +5,7 @@ import {
   CalendarClockIcon,
   CopyIcon,
   FilesIcon,
+  FolderSyncIcon,
   ImageIcon,
   ImportIcon,
   type LucideIcon,
@@ -23,6 +24,7 @@ import {
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { folderName } from '@/components/import/folder-name'
 import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
@@ -46,6 +48,7 @@ const QUEUES: Record<JobQueueName, { label: () => string; description: () => str
   pictures: { label: m.jobs_pictures, description: m.jobs_pictures_description, icon: ImageIcon },
   videos: { label: m.jobs_videos, description: m.jobs_videos_description, icon: VideoIcon },
   imports: { label: m.jobs_imports, description: m.jobs_imports_description, icon: ImportIcon },
+  folder: { label: m.jobs_folder, description: m.jobs_folder_description, icon: FolderSyncIcon },
   search: { label: m.nav_smart_search, description: m.jobs_search_description, icon: ScanSearchIcon },
   faces: { label: m.nav_faces, description: m.jobs_faces_description, icon: ScanFaceIcon },
   text: { label: m.nav_text_recognition, description: m.jobs_text_description, icon: ScanTextIcon },
@@ -208,11 +211,12 @@ function State({ queue }: { queue: JobQueue }) {
 }
 
 function Schedule({ queue, schedule }: { queue: JobQueueName; schedule: JobSchedule }) {
-  const { at, nextAt } = schedule
+  const { at, folder, nextAt } = schedule
   return (
     <p className="text-sm text-muted-foreground tabular-nums wrap-anywhere">
       {nextAt == null ? m.schedule_none() : m.schedule_daily({ time: formatTime(at), next: formatDateTime(nextAt) })}
       {queue === 'imports' && ` ${m.schedule_immich_only()}`}
+      {folder && ` ${m.schedule_folder_of({ folder: folderName(folder.folder), name: folder.userName })}`}
     </p>
   )
 }

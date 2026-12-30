@@ -1023,6 +1023,8 @@ pub enum JobQueueName {
     Videos,
     /// Imports from Immich, archives and folders.
     Imports,
+    /// Looking every day for what is new in a folder on the server.
+    Folder,
     /// Smart search and what photos show.
     Search,
     Faces,
@@ -1111,6 +1113,21 @@ pub struct JobSchedule {
     /// The next time it runs; empty while it is turned off.
     #[serde(with = "time::serde::rfc3339::option")]
     pub next_at: Option<OffsetDateTime>,
+    /// What the import of a folder reads; missing for all others, and until an admin chose it.
+    pub folder: Option<FolderImport>,
+}
+
+/// The folder on the server whose new photos and videos come in every day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderImport {
+    /// Below the server's import folder, `/` between its parts and empty for all of it.
+    pub folder: String,
+    /// Where new photos go; the contribution rules of the user decide without it.
+    pub library: Option<LibraryKind>,
+    /// Whose photos they become: the admin who chose the folder.
+    pub user_id: Uuid,
+    pub user_name: String,
 }
 
 /// An admin changing a queue. Fields left out stay as they are.
@@ -1132,6 +1149,19 @@ pub struct JobScheduleUpdate {
     #[serde(default)]
     #[schema(pattern = "^([01][0-9]|2[0-3]):[0-5][0-9]$")]
     pub at: Option<String>,
+    /// Only for the import of a folder, whose photos become those of the admin who sets it.
+    #[serde(default)]
+    pub folder: Option<FolderImportUpdate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FolderImportUpdate {
+    /// Below the server's import folder, `/` between its parts and empty for all of it.
+    pub folder: String,
+    /// Where new photos go; the contribution rules of the user decide without it.
+    #[serde(default)]
+    pub library: Option<LibraryKind>,
 }
 
 /// How far the space on a disk has run out. Work stops in this order, before the disk is full.
@@ -2052,6 +2082,8 @@ pub struct Import {
     /// for an import of uploaded files.
     pub folder: Option<String>,
     pub state: ImportState,
+    /// Whether the server started it by itself, to bring what is new in the folder.
+    pub automatic: bool,
     /// Whether it waits for the import of somebody else to end.
     pub waiting: bool,
     /// Why it paused by itself or failed, as an error code.

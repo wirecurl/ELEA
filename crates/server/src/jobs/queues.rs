@@ -25,7 +25,7 @@ struct Queue {
     schedule: Option<Scheduled>,
 }
 
-const QUEUES: [Queue; 14] = [
+const QUEUES: [Queue; 15] = [
     Queue {
         name: JobQueueName::Pictures,
         kinds: &["derive", "preview_resource", "draw_unedited", "draw_edit"],
@@ -46,6 +46,13 @@ const QUEUES: [Queue; 14] = [
         pausable: &[],
         starts: &[],
         schedule: Some(Scheduled::Immich),
+    },
+    Queue {
+        name: JobQueueName::Folder,
+        kinds: &["folder_import"],
+        pausable: &["folder_import"],
+        starts: &[Job::FolderImport],
+        schedule: Some(Scheduled::Folder),
     },
     Queue {
         name: JobQueueName::Search,
@@ -131,6 +138,7 @@ impl Queue {
             JobQueueName::Faces => db::settings::faces_enabled(conn),
             JobQueueName::Text => db::settings::text_recognition_enabled(conn),
             JobQueueName::Snapshots => Scheduled::Snapshots.is_enabled(conn),
+            JobQueueName::Folder => Scheduled::Folder.is_enabled(conn),
             _ => Ok(true),
         }
     }

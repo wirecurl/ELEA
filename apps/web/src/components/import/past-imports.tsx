@@ -98,6 +98,7 @@ function PastImport({
       <ItemContent className="min-w-0 flex-[1_1_16rem]">
         <ItemTitle className="flex-wrap">
           <span>{date}</span>
+          {past.automatic && <Badge variant="outline">{m.import_automatic()}</Badge>}
           {state === 'cancelled' && <Badge variant="secondary">{m.import_state_cancelled()}</Badge>}
           {state === 'undone' && <Badge variant="secondary">{m.import_state_undone()}</Badge>}
         </ItemTitle>

@@ -154,6 +154,8 @@ pub enum Job {
     ImmichImport(ImmichImport),
     /// Go on with an import of files a user brought.
     Import(Import),
+    /// Import what is new in the folder an admin chose.
+    FolderImport,
     /// Remove a resumable upload once it expired, or look again when it was used meanwhile.
     ExpireUpload(ExpireUpload),
     /// Make the light version of the video an asset plays, unless that is light itself.
@@ -340,6 +342,7 @@ impl Job {
             Self::DrawEdit(_) => "draw_edit",
             Self::ImmichImport(_) => "immich_import",
             Self::Import(_) => "import",
+            Self::FolderImport => "folder_import",
             Self::ExpireUpload(_) => "expire_upload",
             Self::Transcode(_) => TRANSCODE,
             Self::CutVideo(_) => CUT_VIDEO,
@@ -391,7 +394,8 @@ impl Job {
             Self::BareVideo(payload) => serde_json::to_string(payload),
             Self::BarePhoto(payload) => serde_json::to_string(payload),
             Self::DrawCopy(payload) => serde_json::to_string(payload),
-            Self::FindHeavyVideos
+            Self::FolderImport
+            | Self::FindHeavyVideos
             | Self::Prune
             | Self::TidyImports
             | Self::PurgeTrash
@@ -436,6 +440,7 @@ impl Job {
             BARE_VIDEO => Ok(Self::BareVideo(serde_json::from_str(payload)?)),
             BARE_PHOTO => Ok(Self::BarePhoto(serde_json::from_str(payload)?)),
             DRAW_COPY => Ok(Self::DrawCopy(serde_json::from_str(payload)?)),
+            "folder_import" => unit(Self::FolderImport),
             "find_heavy_videos" => unit(Self::FindHeavyVideos),
             "prune" => unit(Self::Prune),
             "tidy_imports" => unit(Self::TidyImports),
@@ -635,6 +640,7 @@ async fn perform(state: AppState, job: Job) -> Result<(), JobError> {
         Job::DrawEdit(DrawEdit { asset }) => edit::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::Import(Import { import }) => crate::imports::work(&state, import).await,
+        Job::FolderImport => Ok(crate::imports::automatic::start(&state).await?),
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
         Job::CutVideo(CutVideo { asset }) => trim::run(&state, asset).await,
@@ -1025,6 +1031,7 @@ mod tests {
             | Job::DrawCopy(_)
             | Job::BareVideo(_)
             | Job::BarePhoto(_)
+            | Job::FolderImport
             | Job::FindHeavyVideos
             | Job::Prune
             | Job::TidyImports
@@ -1066,6 +1073,7 @@ mod tests {
             Job::BareVideo(BareVideo { asset: Uuid::now_v7() }),
             Job::BarePhoto(BarePhoto { asset: Uuid::now_v7() }),
             Job::DrawCopy(DrawCopy { copy: Uuid::now_v7() }),
+            Job::FolderImport,
             Job::FindHeavyVideos,
             Job::Prune,
             Job::TidyImports,

@@ -1,12 +1,15 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, JobQueue, JobQueueName, JobQueueUpdate, JobScheduleUpdate};
+use elea_protocol::{ErrorBody, FolderImportUpdate, JobQueue, JobQueueName, JobQueueUpdate};
 use jiff::civil::Time;
 
 use crate::auth::Admin;
 use crate::config::parse_time;
+use crate::db;
+use crate::db::folder_import::Target;
 use crate::error::Error;
 use crate::extract::{Json, Path};
+use crate::imports::{automatic, checked_folder};
 use crate::jobs::queues;
 use crate::state::AppState;
 
@@ -39,25 +42,43 @@ pub(in crate::api) async fn list(State(state): State<AppState>, _: Admin) -> Res
           a member waits for starts", body = [JobQueue]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),
-        (status = CONFLICT, description = "`jobs_not_pausable` or `jobs_not_scheduled`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`, or `not_a_member` of the shared library the photos are to go to", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_folder_not_found`: the server offers none, or the folder is gone or closed to it; or `shared_library_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`jobs_not_pausable`, `jobs_not_scheduled`, or `import_folder_not_chosen` before the import of a folder is turned on", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn update(
     State(state): State<AppState>,
-    _: Admin,
+    Admin(admin): Admin,
     Path(queue): Path<JobQueueName>,
     Json(body): Json<JobQueueUpdate>,
 ) -> Result<axum::Json<Vec<JobQueue>>, Error> {
-    let schedule = body.schedule.map(checked).transpose()?;
+    let mut schedule = body.schedule;
+    let at = schedule.as_ref().and_then(|schedule| schedule.at.as_deref()).map(checked_time).transpose()?;
+    let folder = match schedule.as_mut().and_then(|schedule| schedule.folder.take()) {
+        Some(_) if queue != JobQueueName::Folder => {
+            return Err(Error::invalid_request("only the import of a folder reads one"));
+        }
+        Some(FolderImportUpdate { folder, library }) => {
+            let folder = checked_folder(&folder)
+                .ok_or_else(|| Error::invalid_request("the folder is not a path below the import folder"))?;
+            automatic::check_folder(&state, &folder).await?;
+            Some(Target { user: admin.user, folder, library })
+        }
+        None => None,
+    };
     state
         .store()
         .write(move |tx| {
             if let Some(paused) = body.paused {
                 queues::set_paused(tx, queue, paused)?;
             }
-            if let Some((enabled, at)) = schedule {
-                queues::scheduled(queue)?.change(tx, enabled, at)?;
+            if let Some(target) = &folder {
+                automatic::check_library(tx, target.user, target.library)?;
+                db::folder_import::set_target(tx, target)?;
+            }
+            if let Some(schedule) = schedule {
+                queues::scheduled(queue)?.change(tx, schedule.enabled, at)?;
             }
             Ok::<_, Error>(())
         })
@@ -67,12 +88,8 @@ pub(in crate::api) async fn update(
     Ok(axum::Json(queues::describe(&state).await?))
 }
 
-fn checked(schedule: JobScheduleUpdate) -> Result<(Option<bool>, Option<Time>), Error> {
-    let at = schedule
-        .at
-        .map(|at| parse_time(&at).ok_or_else(|| Error::invalid_request("the time is not HH:MM")))
-        .transpose()?;
-    Ok((schedule.enabled, at))
+fn checked_time(at: &str) -> Result<Time, Error> {
+    parse_time(at).ok_or_else(|| Error::invalid_request("the time is not HH:MM"))
 }
 
 #[utoipa::path(
@@ -348,7 +365,10 @@ mod tests {
         let changed = schedule(&app, &admin, "integrity", json!({ "at": "23:45" })).await;
         assert_eq!(changed.status, StatusCode::OK, "{:?}", changed.body);
         let off = schedule(&app, &admin, "integrity", json!({ "enabled": false })).await.json();
-        assert_eq!(queue(&off, "integrity")["schedule"], json!({ "enabled": false, "at": "23:45", "nextAt": null }));
+        assert_eq!(
+            queue(&off, "integrity")["schedule"],
+            json!({ "enabled": false, "at": "23:45", "nextAt": null, "folder": null })
+        );
         // It can still be started by hand.
         assert_eq!(queue(&off, "integrity")["actions"], json!(["run", "pause"]));
         for name in ["imports", "snapshots"] {

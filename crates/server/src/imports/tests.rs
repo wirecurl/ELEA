@@ -13,6 +13,7 @@ use crate::db;
 use crate::jobs::{self, Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
+mod automatic;
 mod xmp;
 
 /// A file of an archive: its path and its bytes.

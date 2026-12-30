@@ -231,6 +231,7 @@ const messages = new Map<string, () => string>([
   ['import_too_many_files', m.error_import_too_many_files],
   ['import_files_missing', m.error_import_files_missing],
   ['import_folder_not_found', m.error_import_folder_not_found],
+  ['import_folder_not_chosen', m.error_import_folder_not_chosen],
   ['import_folder_not_allowed', m.error_import_folder_not_allowed],
   ['import_incomplete', m.error_import_incomplete],
   ['import_expired', m.error_import_expired],

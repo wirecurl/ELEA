@@ -26,7 +26,7 @@ use super::fill::Bringing;
 use super::names::Part;
 use super::{MAX_ORIGINAL, Stop};
 use crate::db;
-use crate::db::import_entries::{Entry, Known, Outcome};
+use crate::db::import_entries::{Ended, Entry, Known, Outcome};
 use crate::error::Error;
 use crate::ingest::{self, ClientFacts, Ingested, MAX_SIDECAR, Uploader, ingest_into};
 use crate::jobs::Priority;
@@ -42,9 +42,14 @@ const MAX_PLACING: usize = 4;
 /// Brings in what is left of the import of `user`. Returns whether every file came through; those the server failed
 /// at can be tried again.
 pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<bool, Stop> {
-    let options = state.store().read(move |conn| Ok::<_, Error>(db::imports::options(conn, import)?)).await?;
+    let (options, automatic) = state
+        .store()
+        .read(move |conn| {
+            Ok::<_, Error>((db::imports::options(conn, import)?, db::imports::is_automatic(conn, import)?))
+        })
+        .await?;
     let files = Files::of(state, import).await?;
-    let run = Run { state, import, user, options, files: &files };
+    let run = Run { state, import, user, options, automatic, files: &files };
     run.write(move |tx| Ok(db::import_entries::leave_out(tx, import, options)?)).await?;
     run.settle_known().await?;
     let mut pending = run.pending().await?;
@@ -81,6 +86,7 @@ struct Run<'a> {
     import: Uuid,
     user: Uuid,
     options: ImportOptions,
+    automatic: bool,
     files: &'a Files,
 }
 
@@ -131,6 +137,7 @@ impl Run<'_> {
                             Some(Known::Present(asset)) => {
                                 bringing.arrived(tx, &db::import_entries::entry(tx, *id)?, asset, Outcome::Present)?;
                             }
+                            Some(Known::TakenBack(_)) if bringing.automatic => skip(tx, *id, ImportReason::InTrash)?,
                             Some(Known::TakenBack(asset)) => {
                                 restore(tx, bringing.user, asset, options.library)?;
                                 bringing.arrived(tx, &db::import_entries::entry(tx, *id)?, asset, Outcome::Created)?;
@@ -176,7 +183,7 @@ impl Run<'_> {
     }
 
     fn bringing(&self) -> Bringing {
-        Bringing { import: self.import, user: self.user, albums: self.options.albums }
+        Bringing { import: self.import, user: self.user, albums: self.options.albums, automatic: self.automatic }
     }
 
     /// Brings in the next uploaded single files; returns whether there were any.
@@ -393,7 +400,11 @@ async fn place(
             let entry = db::import_entries::entry(conn, entry)?;
             let plan = match entry.part_of {
                 Some((Part::Xmp, _)) if size > MAX_SIDECAR => Plan::Skip(ImportReason::TooLarge),
-                Some((Part::Xmp, photo)) => plan_xmp(conn, bringing.user, options.library, photo, sha256)?,
+                Some((Part::Xmp, photo)) => match db::import_entries::ended(conn, photo)? {
+                    // It would change the photo.
+                    Ended { asset: Some(asset), created: false, .. } if bringing.automatic => Plan::Present(asset),
+                    _ => plan_xmp(conn, bringing.user, options.library, photo, sha256)?,
+                },
                 _ => plan(conn, bringing.user, &entry)?,
             };
             Ok::<_, Error>((entry, plan))

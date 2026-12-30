@@ -66,6 +66,7 @@ export function NewImport({ folderAvailable }: { folderAvailable: boolean }) {
         <ServerFolderDialog
           open={browsing}
           onOpenChange={setBrowsing}
+          choose={m.import_server_choose()}
           pending={read.isPending}
           onChosen={(folder) => read.mutate(folder)}
         />

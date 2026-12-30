@@ -8,7 +8,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use elea_protocol::JobSchedule;
+use elea_protocol::{FolderImport, JobSchedule};
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
@@ -33,9 +33,11 @@ pub enum Scheduled {
     Integrity,
     /// An import run of every Immich source.
     Immich,
+    /// The import of what is new in a folder on the server.
+    Folder,
 }
 
-const ALL: [Scheduled; 3] = [Scheduled::Snapshots, Scheduled::Integrity, Scheduled::Immich];
+const ALL: [Scheduled; 4] = [Scheduled::Snapshots, Scheduled::Integrity, Scheduled::Immich, Scheduled::Folder];
 
 impl Scheduled {
     fn name(self) -> &'static str {
@@ -43,6 +45,7 @@ impl Scheduled {
             Self::Snapshots => "snapshots",
             Self::Integrity => "integrity",
             Self::Immich => "immich",
+            Self::Folder => "folder",
         }
     }
 
@@ -51,6 +54,7 @@ impl Scheduled {
         match self {
             Self::Snapshots => jobs::enqueue(conn, &Job::Snapshot, Priority::Backlog),
             Self::Integrity => jobs::enqueue(conn, &Job::Scrub, Priority::Backlog),
+            Self::Folder => jobs::enqueue(conn, &Job::FolderImport, Priority::Backlog),
             Self::Immich => db::immich::ids(conn)?.into_iter().try_for_each(|source| immich::request_run(conn, source)),
         }
     }
@@ -69,12 +73,28 @@ impl Scheduled {
             .flatten()
             .map(|next| OffsetDateTime::from_unix_timestamp(next.timestamp().as_second()).map_err(Error::internal))
             .transpose()?;
-        Ok(JobSchedule { enabled: schedule.enabled, at: at.strftime("%H:%M").to_string(), next_at })
+        let target = if self == Self::Folder { db::folder_import::target(conn)? } else { None };
+        let folder = target
+            .map(|target| {
+                let user = db::users::get(conn, target.user)?.ok_or_else(|| Error::internal("a folder of nobody"))?;
+                Ok::<_, Error>(FolderImport {
+                    folder: target.folder,
+                    library: target.library,
+                    user_id: user.id,
+                    user_name: user.name,
+                })
+            })
+            .transpose()?;
+        Ok(JobSchedule { enabled: schedule.enabled, at: at.strftime("%H:%M").to_string(), next_at, folder })
     }
 
-    /// Changes when it runs. Call [`AppState::schedules_changed`] once it is committed.
+    /// Changes when it runs. The import of a folder is turned on only once one was chosen. Call
+    /// [`AppState::schedules_changed`] once it is committed.
     pub fn change(self, conn: &Connection, enabled: Option<bool>, at: Option<Time>) -> Result<(), Error> {
         if let Some(enabled) = enabled {
+            if enabled && self == Self::Folder && db::folder_import::target(conn)?.is_none() {
+                return Err(Error::conflict("import_folder_not_chosen", "no folder was chosen yet"));
+            }
             if self == Self::Snapshots {
                 let settings = db::settings::get(conn)?;
                 let settings = elea_protocol::Settings { snapshots_enabled: enabled, ..settings };
@@ -328,7 +348,7 @@ mod tests {
     #[tokio::test]
     async fn each_runs_at_its_own_time() {
         let app = TestApp::new();
-        let kinds = || app.query_text("SELECT coalesce(group_concat(kind), '') FROM jobs");
+        let kinds = || app.query_text("SELECT coalesce(group_concat(kind, ',' ORDER BY kind), '') FROM jobs");
         look(&app, date(2026, 6, 10), FOUR).await;
         change(&app, Scheduled::Integrity, None, Some(time(13, 5, 0, 0))).await;
 
@@ -352,7 +372,7 @@ mod tests {
         }
 
         look(&app, date(2026, 6, 11), FOUR).await;
-        for scheduled in ALL {
+        for scheduled in [Scheduled::Snapshots, Scheduled::Integrity] {
             change(&app, scheduled, Some(true), None).await;
         }
         look(&app, date(2026, 6, 11), time(5, 0, 0, 0)).await;

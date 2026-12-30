@@ -681,18 +681,24 @@ pub fn asset_in(conn: &Connection, id: i64, library: Uuid) -> rusqlite::Result<O
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ended {
     pub asset: Option<Uuid>,
+    pub created: bool,
     pub skipped: bool,
     pub reason: Option<ImportReason>,
 }
 
 pub fn ended(conn: &Connection, id: i64) -> rusqlite::Result<Ended> {
-    conn.query_row("SELECT asset_id, outcome IS 'skipped', reason FROM import_entries WHERE id = ?1", [id], |row| {
-        Ok(Ended {
-            asset: optional_uuid(row, 0)?,
-            skipped: row.get(1)?,
-            reason: row.get::<_, Option<String>>(2)?.map(|_| parsed(row, 2)).transpose()?,
-        })
-    })
+    conn.query_row(
+        "SELECT asset_id, outcome IS 'created', outcome IS 'skipped', reason FROM import_entries WHERE id = ?1",
+        [id],
+        |row| {
+            Ok(Ended {
+                asset: optional_uuid(row, 0)?,
+                created: row.get(1)?,
+                skipped: row.get(2)?,
+                reason: row.get::<_, Option<String>>(3)?.map(|_| parsed(row, 3)).transpose()?,
+            })
+        },
+    )
 }
 
 /// A copy of a file that has its outcome, with the asset it is in.

@@ -5077,6 +5077,23 @@ export interface components {
                 [key: string]: components["schemas"]["Adjustments"];
             };
         };
+        /** @description The folder on the server whose new photos and videos come in every day. */
+        FolderImport: {
+            /** @description Below the server's import folder, `/` between its parts and empty for all of it. */
+            folder: string;
+            library?: components["schemas"]["LibraryKind"] | null;
+            /**
+             * Format: uuid
+             * @description Whose photos they become: the admin who chose the folder.
+             */
+            userId: string;
+            userName: string;
+        };
+        FolderImportUpdate: {
+            /** @description Below the server's import folder, `/` between its parts and empty for all of it. */
+            folder: string;
+            library?: components["schemas"]["LibraryKind"] | null;
+        };
         /**
          * @description Where a row of text is from.
          * @enum {string}
@@ -5454,6 +5471,8 @@ export interface components {
          *     Its files are collected, looked through and shown as a preview; nothing changes before the user starts it.
          */
         Import: {
+            /** @description Whether the server started it by itself, to bring what is new in the folder. */
+            automatic: boolean;
             /** Format: date-time */
             createdAt: string;
             /**
@@ -5878,7 +5897,7 @@ export interface components {
          * @description Background work of the server that belongs together, as administration shows it.
          * @enum {string}
          */
-        JobQueueName: "pictures" | "videos" | "imports" | "search" | "faces" | "text" | "duplicates" | "places" | "metadata" | "copies" | "guests" | "snapshots" | "integrity" | "maintenance";
+        JobQueueName: "pictures" | "videos" | "imports" | "folder" | "search" | "faces" | "text" | "duplicates" | "places" | "metadata" | "copies" | "guests" | "snapshots" | "integrity" | "maintenance";
         /** @description An admin changing a queue. Fields left out stay as they are. */
         JobQueueUpdate: {
             paused?: boolean | null;
@@ -5889,6 +5908,7 @@ export interface components {
             /** @description The time as `HH:MM` in the server's time zone. */
             at: string;
             enabled: boolean;
+            folder?: components["schemas"]["FolderImport"] | null;
             /**
              * Format: date-time
              * @description The next time it runs; empty while it is turned off.
@@ -5899,6 +5919,7 @@ export interface components {
             /** @description The time as `HH:MM` in the server's time zone. */
             at?: string | null;
             enabled?: boolean | null;
+            folder?: components["schemas"]["FolderImportUpdate"] | null;
         };
         /**
          * @description Why a group suggests keeping the asset it does, by the first rule that tells it from the next best.
@@ -8367,6 +8388,8 @@ export type FaceSelection = components['schemas']['FaceSelection'];
 export type FacesOfPerson = components['schemas']['FacesOfPerson'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type FittedStyles = components['schemas']['FittedStyles'];
+export type FolderImport = components['schemas']['FolderImport'];
+export type FolderImportUpdate = components['schemas']['FolderImportUpdate'];
 export type FoundIn = components['schemas']['FoundIn'];
 export type FoundPart = components['schemas']['FoundPart'];
 export type FoundRow = components['schemas']['FoundRow'];
@@ -9700,7 +9723,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `forbidden` or `origin_not_allowed` */
+            /** @description `forbidden` or `origin_not_allowed`, or `not_a_member` of the shared library the photos are to go to */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9709,7 +9732,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `jobs_not_pausable` or `jobs_not_scheduled` */
+            /** @description `import_folder_not_found`: the server offers none, or the folder is gone or closed to it; or `shared_library_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jobs_not_pausable`, `jobs_not_scheduled`, or `import_folder_not_chosen` before the import of a folder is turned on */
             409: {
                 headers: {
                     [name: string]: unknown;
