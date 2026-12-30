@@ -29,6 +29,8 @@ import type {
   ImportReport,
   InvitationAccept,
   InvitationCreate,
+  JobQueueName,
+  JobQueueUpdate,
   LeaveKeep,
   NavigationSettings,
   NoticeSettings,
@@ -280,6 +282,23 @@ export const integrityQuery = queryOptions({
   queryKey: ['admin', 'integrity'],
   queryFn: ({ signal }) => request('get', '/api/admin/integrity', { signal }),
 })
+
+export const jobQueuesQuery = queryOptions({
+  queryKey: ['admin', 'jobs'],
+  queryFn: ({ signal }) => request('get', '/api/admin/jobs', { signal }),
+})
+
+/** Every change of a queue answers with all of them. */
+export const updateJobQueue = (queue: JobQueueName, body: JobQueueUpdate) =>
+  request('patch', '/api/admin/jobs/{queue}', { params: { queue }, body })
+
+/** Has the queue look for what there is to do now. */
+export const runJobQueue = (queue: JobQueueName) =>
+  request('post', '/api/admin/jobs/{queue}/run', { params: { queue } })
+
+/** Queues the jobs that ran out of attempts again. */
+export const retryJobQueue = (queue: JobQueueName) =>
+  request('post', '/api/admin/jobs/{queue}/retry', { params: { queue } })
 
 export const immichSourcesQuery = queryOptions({
   queryKey: ['admin', 'immich-sources'],

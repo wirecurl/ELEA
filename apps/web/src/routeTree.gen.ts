@@ -33,6 +33,7 @@ import { Route as AppAdminFacesRouteImport } from './routes/_app/admin/faces'
 import { Route as AppAdminGuestsRouteImport } from './routes/_app/admin/guests'
 import { Route as AppAdminImmichRouteImport } from './routes/_app/admin/immich'
 import { Route as AppAdminIntegrityRouteImport } from './routes/_app/admin/integrity'
+import { Route as AppAdminJobsRouteImport } from './routes/_app/admin/jobs'
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminSignInRouteImport } from './routes/_app/admin/sign-in'
 import { Route as AppAdminSmartSearchRouteImport } from './routes/_app/admin/smart-search'
@@ -184,6 +185,11 @@ const AppAdminImmichRoute = AppAdminImmichRouteImport.update({
 const AppAdminIntegrityRoute = AppAdminIntegrityRouteImport.update({
   id: '/integrity',
   path: '/integrity',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminJobsRoute = AppAdminJobsRouteImport.update({
+  id: '/jobs',
+  path: '/jobs',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminSettingsRoute = AppAdminSettingsRouteImport.update({
@@ -386,6 +392,7 @@ export interface FileRoutesByFullPath {
   '/admin/guests': typeof AppAdminGuestsRoute
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/integrity': typeof AppAdminIntegrityRoute
+  '/admin/jobs': typeof AppAdminJobsRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/sign-in': typeof AppAdminSignInRoute
   '/admin/smart-search': typeof AppAdminSmartSearchRoute
@@ -440,6 +447,7 @@ export interface FileRoutesByTo {
   '/admin/guests': typeof AppAdminGuestsRoute
   '/admin/immich': typeof AppAdminImmichRoute
   '/admin/integrity': typeof AppAdminIntegrityRoute
+  '/admin/jobs': typeof AppAdminJobsRoute
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/sign-in': typeof AppAdminSignInRoute
   '/admin/smart-search': typeof AppAdminSmartSearchRoute
@@ -500,6 +508,7 @@ export interface FileRoutesById {
   '/_app/admin/guests': typeof AppAdminGuestsRoute
   '/_app/admin/immich': typeof AppAdminImmichRoute
   '/_app/admin/integrity': typeof AppAdminIntegrityRoute
+  '/_app/admin/jobs': typeof AppAdminJobsRoute
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/sign-in': typeof AppAdminSignInRoute
   '/_app/admin/smart-search': typeof AppAdminSmartSearchRoute
@@ -561,6 +570,7 @@ export interface FileRouteTypes {
     | '/admin/guests'
     | '/admin/immich'
     | '/admin/integrity'
+    | '/admin/jobs'
     | '/admin/settings'
     | '/admin/sign-in'
     | '/admin/smart-search'
@@ -615,6 +625,7 @@ export interface FileRouteTypes {
     | '/admin/guests'
     | '/admin/immich'
     | '/admin/integrity'
+    | '/admin/jobs'
     | '/admin/settings'
     | '/admin/sign-in'
     | '/admin/smart-search'
@@ -674,6 +685,7 @@ export interface FileRouteTypes {
     | '/_app/admin/guests'
     | '/_app/admin/immich'
     | '/_app/admin/integrity'
+    | '/_app/admin/jobs'
     | '/_app/admin/settings'
     | '/_app/admin/sign-in'
     | '/_app/admin/smart-search'
@@ -889,6 +901,13 @@ declare module '@tanstack/react-router' {
       path: '/integrity'
       fullPath: '/admin/integrity'
       preLoaderRoute: typeof AppAdminIntegrityRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
+    '/_app/admin/jobs': {
+      id: '/_app/admin/jobs'
+      path: '/jobs'
+      fullPath: '/admin/jobs'
+      preLoaderRoute: typeof AppAdminJobsRouteImport
       parentRoute: typeof AppAdminRoute
     }
     '/_app/admin/settings': {
@@ -1152,6 +1171,7 @@ interface AppAdminRouteChildren {
   AppAdminGuestsRoute: typeof AppAdminGuestsRoute
   AppAdminImmichRoute: typeof AppAdminImmichRoute
   AppAdminIntegrityRoute: typeof AppAdminIntegrityRoute
+  AppAdminJobsRoute: typeof AppAdminJobsRoute
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
   AppAdminSignInRoute: typeof AppAdminSignInRoute
   AppAdminSmartSearchRoute: typeof AppAdminSmartSearchRoute
@@ -1168,6 +1188,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminGuestsRoute: AppAdminGuestsRoute,
   AppAdminImmichRoute: AppAdminImmichRoute,
   AppAdminIntegrityRoute: AppAdminIntegrityRoute,
+  AppAdminJobsRoute: AppAdminJobsRoute,
   AppAdminSettingsRoute: AppAdminSettingsRoute,
   AppAdminSignInRoute: AppAdminSignInRoute,
   AppAdminSmartSearchRoute: AppAdminSmartSearchRoute,

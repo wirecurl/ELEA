@@ -111,6 +111,7 @@ describe('administration', () => {
     'GET /api/admin/snapshots': () => json(200, []),
     'GET /api/admin/restore': () => json(200, idle),
     'GET /api/admin/integrity': () => json(200, { originals: 0, checked: 0, lastCheckedAt: null, problems: [] }),
+    'GET /api/admin/jobs': () => json(200, []),
     'GET /api/admin/immich-sources': () => json(200, []),
     'GET /api/admin/import-folder': () => json(200, { configured: false, open: false }),
   }
@@ -120,6 +121,7 @@ describe('administration', () => {
     m.nav_backups(),
     m.nav_trash(),
     m.nav_integrity(),
+    m.nav_jobs(),
     m.nav_immich(),
   ]
   const openMenu = async (user: ReturnType<typeof renderApp>['user']) => {
