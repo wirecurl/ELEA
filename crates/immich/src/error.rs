@@ -1,8 +1,10 @@
+use crate::AddressProblem;
+
 /// Everything that can go wrong when talking to a server.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid server address: {0}")]
-    InvalidAddress(String),
+    InvalidAddress(#[from] AddressProblem),
     /// The request would change the server, but the account is read-only. Nothing was sent.
     #[error("the account is read-only")]
     ReadOnly,

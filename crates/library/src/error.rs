@@ -408,7 +408,7 @@ mod tests {
         assert_eq!(server(elea_immich::Error::Unauthorized), ErrorKind::Unauthorized);
         assert_eq!(server(elea_immich::Error::Forbidden), ErrorKind::Unauthorized);
         assert_eq!(server(elea_immich::Error::ReadOnly), ErrorKind::ReadOnly);
-        assert_eq!(server(elea_immich::Error::InvalidAddress("x".into())), ErrorKind::InvalidAddress);
+        assert_eq!(server(elea_immich::AddressProblem::Empty.into()), ErrorKind::InvalidAddress);
         assert_eq!(server(elea_immich::Error::Server { status: 503, message: String::new() }), ErrorKind::Offline);
         assert_eq!(server(elea_immich::Error::Server { status: 400, message: String::new() }), ErrorKind::Other);
         assert_eq!(

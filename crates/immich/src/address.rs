@@ -4,6 +4,23 @@ use url::{Host, Url};
 
 use crate::Error;
 
+/// Why a text cannot be the address of a server.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AddressProblem {
+    #[error("the address is empty")]
+    Empty,
+    #[error("{0}")]
+    Malformed(String),
+    #[error("unsupported scheme {0}")]
+    UnsupportedScheme(String),
+    #[error("plain HTTP is only allowed for servers on the local network")]
+    PlainHttp,
+    #[error("the address must not contain credentials")]
+    Credentials,
+    #[error("the address must not contain a query or fragment")]
+    QueryOrFragment,
+}
+
 /// Parses the server address a user typed, such as `photos.example.com`,
 /// `https://photos.example.com/api/` or `http://192.168.1.5:2283`, into the base URL that API
 /// paths are appended to.
@@ -13,26 +30,24 @@ use crate::Error;
 pub fn parse_server_address(input: &str) -> Result<Url, Error> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err(Error::InvalidAddress("the address is empty".into()));
+        return Err(AddressProblem::Empty.into());
     }
     let with_scheme = if trimmed.contains("://") { trimmed.to_owned() } else { format!("https://{trimmed}") };
-    let mut url = Url::parse(&with_scheme).map_err(|error| Error::InvalidAddress(error.to_string()))?;
+    let mut url = Url::parse(&with_scheme).map_err(|error| AddressProblem::Malformed(error.to_string()))?;
     match url.scheme() {
         "https" => {}
         "http" if is_local(&url) => {}
-        "http" => {
-            return Err(Error::InvalidAddress("plain HTTP is only allowed for servers on the local network".into()));
-        }
-        scheme => return Err(Error::InvalidAddress(format!("unsupported scheme {scheme}"))),
+        "http" => return Err(AddressProblem::PlainHttp.into()),
+        scheme => return Err(AddressProblem::UnsupportedScheme(scheme.to_owned()).into()),
     }
     if url.host().is_none() {
-        return Err(Error::InvalidAddress("the address has no host".into()));
+        return Err(AddressProblem::Malformed("the address has no host".into()).into());
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(Error::InvalidAddress("the address must not contain credentials".into()));
+        return Err(AddressProblem::Credentials.into());
     }
     if url.query().is_some() || url.fragment().is_some() {
-        return Err(Error::InvalidAddress("the address must not contain a query or fragment".into()));
+        return Err(AddressProblem::QueryOrFragment.into());
     }
 
     let path = url.path().trim_end_matches('/');
@@ -94,17 +109,19 @@ mod tests {
     }
 
     #[test]
-    fn rejects_what_cannot_be_a_server_address() {
-        for input in [
-            "",
-            "   ",
-            "ftp://example.com",
-            "https://user:secret@example.com",
-            "https://example.com/?a=b",
-            "https://example.com/#top",
-            "https://",
-        ] {
-            assert!(parse_server_address(input).is_err(), "{input:?} should be rejected");
-        }
+    fn says_why_something_cannot_be_a_server_address() {
+        let problem = |input: &str| match parse_server_address(input) {
+            Err(Error::InvalidAddress(problem)) => problem,
+            other => panic!("{input:?} should be rejected, not {other:?}"),
+        };
+        assert_eq!(problem(""), AddressProblem::Empty);
+        assert_eq!(problem("   "), AddressProblem::Empty);
+        assert_eq!(problem("ftp://example.com"), AddressProblem::UnsupportedScheme("ftp".into()));
+        assert_eq!(problem("http://photos.example.com"), AddressProblem::PlainHttp);
+        assert_eq!(problem("https://user:secret@example.com"), AddressProblem::Credentials);
+        assert_eq!(problem("https://example.com/?a=b"), AddressProblem::QueryOrFragment);
+        assert_eq!(problem("https://example.com/#top"), AddressProblem::QueryOrFragment);
+        assert!(matches!(problem("https://"), AddressProblem::Malformed(_)));
+        assert!(matches!(problem("photos example com"), AddressProblem::Malformed(_)));
     }
 }

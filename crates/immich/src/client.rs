@@ -8,12 +8,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::{Host, Url};
 
-use crate::Error;
 use crate::model::{
     Access, Album, AlbumDto, ApiKey, AssetChanges, AssetDetails, AssetDto, AssetPage, AssetStatistics, BucketColumns,
     BucketDto, BucketFilter, MediaSize, Memory, MemoryDto, PeoplePageDto, Person, SearchDto, ServerFeatures,
     ServerVersion, TimeBucket, TimelineAsset, User,
 };
+use crate::{AddressProblem, Error};
 
 /// The oldest server version the client has been verified against.
 pub const MINIMUM_VERSION: ServerVersion = ServerVersion { major: 3, minor: 0, patch: 0 };
@@ -342,7 +342,8 @@ impl Client {
         if self.access == Access::ReadOnly && changes_server(&method, path) {
             return Err(Error::ReadOnly);
         }
-        let url = self.base.join(&format!("api/{path}")).map_err(|error| Error::InvalidAddress(error.to_string()))?;
+        let url =
+            self.base.join(&format!("api/{path}")).map_err(|error| AddressProblem::Malformed(error.to_string()))?;
         Ok(self.http.request(method, url).header("x-api-key", self.key.expose()).query(query))
     }
 }
