@@ -1,4 +1,4 @@
-import { ApiError, INSUFFICIENT_STORAGE } from '@/lib/api/client'
+import { ApiError, takesNothing } from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 import type { ResumableCallbacks } from './api'
@@ -25,7 +25,7 @@ export interface UploadItem {
   readonly status: UploadStatus
   /** Bytes the server holds or is receiving. */
   readonly sent: number
-  /** Why the upload failed. */
+  /** Why the upload failed or is held. */
   readonly error?: unknown
   /** The album the file goes into once uploaded. */
   readonly albumId?: string
@@ -54,7 +54,7 @@ export interface UploadQueueOptions {
   memory?: UploadMemory
   /** Uploads that run at once. */
   concurrency?: number
-  /** How long the queue rests after the server had no space for a file. */
+  /** How long the queue rests after the server took nothing. */
   holdMs?: number
   /** Larger files go up in resumable parts and skip the check, since hashing them needs the whole file in memory. */
   largeFileBytes?: number
@@ -167,10 +167,10 @@ export class UploadQueue {
   }
 
   /** Keeps the file for later. The others would fail as well, so the queue rests with it. */
-  #holdBack(id: string) {
+  #holdBack(id: string, error: unknown) {
     // Only an upload in parts keeps on the server what was sent of it.
     const kept = this.#jobs.get(id)?.location !== undefined
-    this.#update(id, { status: 'held', ...(!kept && { sent: 0 }) })
+    this.#update(id, { status: 'held', error, ...(!kept && { sent: 0 }) })
     this.#hold ??= setTimeout(() => this.#release(), this.#holdMs)
   }
 
@@ -178,7 +178,9 @@ export class UploadQueue {
   #release() {
     clearTimeout(this.#hold)
     this.#hold = undefined
-    this.#set(this.#items.map((item) => (item.status === 'held' ? { ...item, status: 'waiting' } : item)))
+    this.#set(
+      this.#items.map((item) => (item.status === 'held' ? { ...item, status: 'waiting', error: undefined } : item)),
+    )
     this.#pump()
   }
 
@@ -272,8 +274,8 @@ export class UploadQueue {
       if (uploaded.outcome !== 'alreadyPresent') for (const listener of this.#uploadListeners) listener(uploaded)
     } catch (error) {
       if (signal.aborted) return
-      if (error instanceof ApiError && error.code === INSUFFICIENT_STORAGE) {
-        this.#holdBack(id)
+      if (takesNothing(error)) {
+        this.#holdBack(id, error)
         return
       }
       if (!recoverable(error)) {

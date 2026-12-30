@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, INSUFFICIENT_STORAGE, INVALID_RESPONSE, NETWORK_ERROR } from '@/lib/api/client'
+import {
+  ApiError,
+  INSUFFICIENT_STORAGE,
+  INVALID_RESPONSE,
+  NETWORK_ERROR,
+  ORIGINALS_UNAVAILABLE,
+} from '@/lib/api/client'
 import type { Uploaded } from '@/lib/api/schema.gen'
 
 import type { ResumableCallbacks } from './api'
@@ -404,8 +410,8 @@ describe('UploadQueue', () => {
     expect(transport.cancelUpload).not.toHaveBeenCalled()
   })
 
-  describe('while the server has no space', () => {
-    const full = () => new ApiError(507, INSUFFICIENT_STORAGE, 'full')
+  describe.each([INSUFFICIENT_STORAGE, ORIGINALS_UNAVAILABLE])('while the server takes nothing: %s', (code) => {
+    const full = () => new ApiError(507, code, 'full')
 
     it('holds the files and starts no others, then goes on by itself where it stopped', async () => {
       vi.useFakeTimers()
@@ -420,12 +426,13 @@ describe('UploadQueue', () => {
       await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
 
       expect(statuses()).toEqual(['a:held', 'b:waiting'])
-      expect(queue.items()[0]?.sent).toBe(LARGE)
+      expect(queue.items()[0]).toMatchObject({ sent: LARGE, error: { code } })
       expect(saved.get(fileKey(large))?.location).toBe('/api/uploads/u1')
       expect(summarize(queue.items())).toMatchObject({ failed: 0, active: 2 })
 
       await vi.advanceTimersByTimeAsync(1)
       expect(statuses()).toEqual(['a:uploading', 'b:waiting'])
+      expect(queue.items()[0]?.error).toBeUndefined()
       expect(transport.uploadInParts.mock.lastCall?.[1].location).toBe('/api/uploads/u1')
     })
 

@@ -1,4 +1,4 @@
-import { ApiError, INSUFFICIENT_STORAGE, isApiError } from '@/lib/api/client'
+import { ApiError, isApiError, ORIGINALS_UNAVAILABLE, takesNothing } from '@/lib/api/client'
 import type { ImportFile } from '@/lib/api/schema.gen'
 import type { ResumableCallbacks } from '@/lib/upload/api'
 import type { FoundFile } from '@/lib/upload/dropped'
@@ -39,12 +39,14 @@ export interface ImportUpload {
   readonly bytesSent: number
   /** A file on its way. */
   readonly current?: string
-  /** The connection was lost and is tried again, or the server has no space for now. */
-  readonly trouble?: 'connection' | 'space'
+  readonly trouble?: Trouble
   readonly failed: readonly FailedFile[]
   /** Why the upload ended early as a whole. */
   readonly error?: unknown
 }
+
+/** The connection was lost and is tried again, or the server takes nothing for now, for lack of space or of the originals. */
+type Trouble = 'connection' | 'space' | 'originals'
 
 /** Errors that hold for the import, so the other files need not be tried. */
 const ENDS_ALL = new Set(['import_not_found', 'import_busy', 'import_too_many_files', 'unauthenticated'])
@@ -62,7 +64,7 @@ interface Run {
   filesDone: number
   bytes: number
   bytesDone: number
-  trouble?: 'connection' | 'space'
+  trouble?: Trouble
 }
 
 const sizeOf = (found: readonly FoundFile[]) => found.reduce((sum, { file }) => sum + file.size, 0)
@@ -184,7 +186,7 @@ export class ImportUploader {
       run.trouble = undefined
       this.#show(run)
     }
-    const trouble = (kind: 'connection' | 'space') => {
+    const trouble = (kind: Trouble) => {
       run.trouble = kind
       this.#show(run)
     }
@@ -218,8 +220,8 @@ export class ImportUploader {
         return
       } catch (error) {
         if (signal.aborted) throw error
-        if (isApiError(error, INSUFFICIENT_STORAGE)) {
-          trouble('space')
+        if (takesNothing(error)) {
+          trouble(isApiError(error, ORIGINALS_UNAVAILABLE) ? 'originals' : 'space')
           await this.#sleep(HOLD_MS, signal)
           continue
         }

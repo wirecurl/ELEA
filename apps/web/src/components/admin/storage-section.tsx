@@ -26,11 +26,12 @@ import { formatBytes, formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
 const MEASURING_POLL_MS = 2_000
+const AWAY_POLL_MS = 10_000
 
 interface Part {
   key: Exclude<keyof StorageUsage, 'measuredAt'>
   /** The directory it lies in, and so the disk. */
-  derived: boolean
+  disk: 'originals' | 'data' | 'derived'
   label: () => string
   description: () => string
   icon: LucideIcon
@@ -39,51 +40,64 @@ interface Part {
 const PARTS: Part[] = [
   {
     key: 'originals',
-    derived: false,
+    disk: 'originals',
     label: m.storage_originals,
     description: m.storage_originals_hint,
     icon: ImagesIcon,
   },
   {
     key: 'database',
-    derived: false,
+    disk: 'data',
     label: m.storage_database,
     description: m.storage_database_hint,
     icon: DatabaseIcon,
   },
   {
     key: 'snapshots',
-    derived: false,
+    disk: 'data',
     label: m.storage_snapshots,
     description: m.storage_snapshots_hint,
     icon: DatabaseBackupIcon,
   },
   {
+    key: 'snapshotCopies',
+    disk: 'originals',
+    label: m.storage_snapshot_copies,
+    description: m.storage_snapshot_copies_hint,
+    icon: DatabaseBackupIcon,
+  },
+  {
     key: 'uploads',
-    derived: false,
+    disk: 'originals',
     label: m.storage_uploads,
     description: m.storage_uploads_hint,
     icon: CloudUploadIcon,
   },
   {
     key: 'thumbnails',
-    derived: true,
+    disk: 'derived',
     label: m.storage_thumbnails,
     description: m.storage_thumbnails_hint,
     icon: ImageIcon,
   },
   {
     key: 'transcodes',
-    derived: true,
+    disk: 'derived',
     label: m.storage_transcodes,
     description: m.storage_transcodes_hint,
     icon: FilmIcon,
   },
-  { key: 'faces', derived: true, label: m.storage_faces, description: m.storage_faces_hint, icon: ScanFaceIcon },
-  { key: 'mapTiles', derived: true, label: m.storage_map_tiles, description: m.storage_map_tiles_hint, icon: MapIcon },
+  { key: 'faces', disk: 'derived', label: m.storage_faces, description: m.storage_faces_hint, icon: ScanFaceIcon },
+  {
+    key: 'mapTiles',
+    disk: 'derived',
+    label: m.storage_map_tiles,
+    description: m.storage_map_tiles_hint,
+    icon: MapIcon,
+  },
   {
     key: 'models',
-    derived: true,
+    disk: 'derived',
     label: m.storage_models,
     description: m.storage_models_hint,
     icon: BrainCircuitIcon,
@@ -100,7 +114,10 @@ const WARNINGS: Record<Exclude<SpaceLevel, 'enough'>, { title: () => string; des
 export function StorageSection() {
   const storage = useQuery({
     ...storageQuery,
-    refetchInterval: (query) => (query.state.data?.usage === null ? MEASURING_POLL_MS : false),
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.usage === null) return MEASURING_POLL_MS
+      return data?.originalsAway ? AWAY_POLL_MS : false
+    },
   })
   return (
     <Section title={m.storage_title()} description={m.storage_description()}>
@@ -115,12 +132,19 @@ export function StorageSection() {
   )
 }
 
-function Report({ report: { volumes, usage } }: { report: StorageReport }) {
+function Report({ report: { volumes, originalsAway, usage } }: { report: StorageReport }) {
   return (
     <>
+      {originalsAway && (
+        <Alert variant="destructive">
+          <TriangleAlertIcon />
+          <AlertTitle>{m.storage_originals_away()}</AlertTitle>
+          <AlertDescription>{m.storage_originals_away_hint()}</AlertDescription>
+        </Alert>
+      )}
       {volumes.length === 0 && <p className="text-sm text-muted-foreground">{m.storage_unknown()}</p>}
       {volumes.map((volume) => (
-        <Volume key={String(volume.data)} volume={volume} usage={usage ?? undefined} />
+        <Volume key={volumeTitle(volume)} volume={volume} usage={usage ?? undefined} />
       ))}
       <Card>
         <CardHeader>
@@ -132,7 +156,7 @@ function Report({ report: { volumes, usage } }: { report: StorageReport }) {
         <CardContent>
           {usage ? (
             <ItemGroup aria-label={m.storage_usage_title()} className="gap-4">
-              {PARTS.map((part) => (
+              {PARTS.filter(({ key }) => key !== 'snapshotCopies' || usage[key] > 0).map((part) => (
                 <PartItem key={part.key} part={part} size={usage[part.key]} />
               ))}
             </ItemGroup>
@@ -145,19 +169,15 @@ function Report({ report: { volumes, usage } }: { report: StorageReport }) {
   )
 }
 
-function volumeTitle({ data, derived }: StorageVolume): string {
-  if (data && derived) return m.storage_volume_all()
-  return data ? m.storage_volume_data() : m.storage_volume_derived()
+function volumeTitle({ data, originals, derived }: StorageVolume): string {
+  if (originals) return data && derived ? m.storage_volume_all() : m.storage_volume_data()
+  if (data) return derived ? m.storage_volume_database_derived() : m.storage_volume_database()
+  return m.storage_volume_derived()
 }
 
 function Volume({ volume, usage }: { volume: StorageVolume; usage?: StorageUsage }) {
   const used = volume.total - volume.free
-  const own =
-    usage &&
-    PARTS.filter(({ derived }) => (derived ? volume.derived : volume.data)).reduce(
-      (sum, { key }) => sum + usage[key],
-      0,
-    )
+  const own = usage && PARTS.filter(({ disk }) => volume[disk]).reduce((sum, { key }) => sum + usage[key], 0)
   const title = volumeTitle(volume)
   const warning = volume.level === 'enough' ? undefined : WARNINGS[volume.level]
   return (

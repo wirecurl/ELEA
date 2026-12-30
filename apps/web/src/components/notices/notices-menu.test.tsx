@@ -85,6 +85,8 @@ describe('notices', () => {
     const about: [AlertSubject, string, string][] = [
       [{ type: 'space', level: 'full', originals: true }, m.alerts_space(), '/admin/storage'],
       [{ type: 'space', level: 'derivedWaits', originals: false }, m.alerts_space_derived(), '/admin/storage'],
+      [{ type: 'space', level: 'low', originals: false, database: true }, m.alerts_space_database(), '/admin/storage'],
+      [{ type: 'space', level: 'full', originals: true, away: true }, m.storage_originals_away(), '/admin/storage'],
       [{ type: 'snapshotFailed' }, m.alerts_snapshot_failed(), '/admin/backups'],
       [{ type: 'snapshotOverdue' }, m.alerts_snapshot_overdue(), '/admin/backups'],
       [{ type: 'damage', originals: 2 }, m.alerts_damage({ count: 2, shown: '2' }), '/admin/integrity'],
@@ -101,7 +103,7 @@ describe('notices', () => {
     const { user } = renderApp('/trash')
 
     await waitFor(async () =>
-      expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '6' })),
+      expect((await bell()).getAttribute('aria-label')).toBe(m.notices_label_unseen({ shown: '8' })),
     )
     const items = within(await openMenu(user)).getAllByRole('listitem')
     expect(items).toHaveLength(about.length)

@@ -1,5 +1,5 @@
 import { copiesProgress } from '@/lib/api/endpoints'
-import { INSUFFICIENT_STORAGE, isApiError, isTransient } from '@/lib/api/client'
+import { isTransient, takesNothing } from '@/lib/api/client'
 import type { CopyProgress } from '@/lib/api/schema.gen'
 
 /** The level of `copying` from which on a server makes copies to pass on. */
@@ -99,7 +99,7 @@ export async function awaitCopies(
       onProgress(progress)
     } catch (error) {
       if (signal.aborted) return undefined
-      if (!isTransient(error) || isApiError(error, INSUFFICIENT_STORAGE)) throw error
+      if (!isTransient(error) || takesNothing(error)) throw error
       silentSince ??= Date.now()
       if (Date.now() - silentSince >= PATIENCE_MS) throw error
     }

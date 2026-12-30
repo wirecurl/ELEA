@@ -1,4 +1,11 @@
-import { ApiError, FILE_UNREADABLE, INSUFFICIENT_STORAGE, isApiError, NETWORK_ERROR } from '@/lib/api/client'
+import {
+  ApiError,
+  FILE_UNREADABLE,
+  INSUFFICIENT_STORAGE,
+  isApiError,
+  NETWORK_ERROR,
+  ORIGINALS_UNAVAILABLE,
+} from '@/lib/api/client'
 import type { ResumableCallbacks } from '@/lib/upload/api'
 import { recoverable } from '@/lib/upload/resumable'
 import { fileKey } from '@/lib/upload/saved'
@@ -58,7 +65,7 @@ const HALTS = new Set([
 ])
 /** Sending the file again changes nothing. */
 const REFUSED = new Set(['unsupported_media', 'payload_too_large', FILE_UNREADABLE])
-const BUSY = new Set(['too_many_attempts', INSUFFICIENT_STORAGE])
+const BUSY = new Set(['too_many_attempts', INSUFFICIENT_STORAGE, ORIGINALS_UNAVAILABLE])
 /** The server let go of what came long ago. */
 const FORGOTTEN = new Set(['guest_batch_not_found', 'guest_file_not_found'])
 

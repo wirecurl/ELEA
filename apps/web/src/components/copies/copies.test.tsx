@@ -276,6 +276,16 @@ describe('copies being made', () => {
     expect(screen.queryByText(m.copies_smaller())).toBeNull()
   })
 
+  it('say when the server does not get to the originals, not to choose a smaller size', async () => {
+    const { dialog, make, user } = await opened([photo, live], {
+      'GET /api/copies/order': () => apiError(507, 'originals_unavailable'),
+    })
+    await user.click(dialog.getByRole('button', { name: m.copies_side_full() }))
+    await make()
+    expect(await screen.findByText(m.error_originals_unavailable())).toBeTruthy()
+    expect(screen.queryByText(m.copies_smaller())).toBeNull()
+  })
+
   it('end when the user signs out, and what was chosen is forgotten', async () => {
     const { dialog, make, user } = await opened([photo, live], {
       'GET /api/copies/order': () => json(200, { total: 2, made: 0, failed: [] }),

@@ -26,6 +26,10 @@ export class ApiError extends Error {
   }
 }
 
+/** The server takes no files for now, whichever they are. */
+export const takesNothing = (error: unknown) =>
+  isApiError(error, INSUFFICIENT_STORAGE) || isApiError(error, ORIGINALS_UNAVAILABLE)
+
 export function isApiError(error: unknown, code?: string): error is ApiError {
   return error instanceof ApiError && (code === undefined || error.code === code)
 }

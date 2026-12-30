@@ -25,8 +25,18 @@ interface Text {
 function textOf(about: AlertSubject): Text {
   switch (about.type) {
     case 'space':
+      if (about.away)
+        return {
+          title: m.storage_originals_away(),
+          description: m.storage_originals_away_hint(),
+          page: { to: '/admin/storage', label: m.nav_storage() },
+        }
       return {
-        title: about.originals ? m.alerts_space() : m.alerts_space_derived(),
+        title: about.originals
+          ? m.alerts_space()
+          : about.database
+            ? m.alerts_space_database()
+            : m.alerts_space_derived(),
         description: SPACE[about.level](),
         page: { to: '/admin/storage', label: m.nav_storage() },
       }

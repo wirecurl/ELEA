@@ -19,6 +19,7 @@ import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigg
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
+import { isApiError, ORIGINALS_UNAVAILABLE } from '@/lib/api/client'
 import { errorMessage } from '@/lib/api/errors'
 import type { ActionEntry } from '@/lib/entries'
 import { formatBytes, formatCount } from '@/lib/format'
@@ -213,7 +214,7 @@ function statusText(item: UploadItem): string {
     case 'waiting':
       return m.upload_waiting()
     case 'held':
-      return m.upload_held()
+      return isApiError(item.error, ORIGINALS_UNAVAILABLE) ? m.upload_held_originals() : m.upload_held()
     case 'checking':
       return m.upload_checking()
     case 'uploading':

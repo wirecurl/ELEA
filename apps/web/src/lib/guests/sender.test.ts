@@ -168,6 +168,7 @@ describe('trouble', () => {
     refusal(502, 'unexpected'),
     refusal(429, 'too_many_attempts'),
     refusal(507, 'insufficient_storage'),
+    refusal(507, 'originals_unavailable'),
   ])('rests and goes on by itself after $code', async (error) => {
     const { sender, statuses, sends, send } = setup('a.jpg')
     sender.start('Lena')

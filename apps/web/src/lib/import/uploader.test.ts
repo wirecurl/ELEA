@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, INSUFFICIENT_STORAGE, NETWORK_ERROR } from '@/lib/api/client'
+import { ApiError, INSUFFICIENT_STORAGE, NETWORK_ERROR, ORIGINALS_UNAVAILABLE } from '@/lib/api/client'
 import type { ImportFile } from '@/lib/api/schema.gen'
 import { HOLD_MS } from '@/lib/upload/queue'
 import { CHUNK_BYTES, RETRY_DELAYS_MS } from '@/lib/upload/resumable'
@@ -107,8 +107,11 @@ describe('ImportUploader', () => {
     expect(waits).toEqual([RETRY_DELAYS_MS[0]])
   })
 
-  it('waits for space on the server and says so meanwhile', async () => {
-    const answers = [new ApiError(507, INSUFFICIENT_STORAGE, 'full')]
+  it.each([
+    [INSUFFICIENT_STORAGE, 'space'],
+    [ORIGINALS_UNAVAILABLE, 'originals'],
+  ])('waits while the server takes nothing and says why: %s', async (code, trouble) => {
+    const answers = [new ApiError(507, code, 'nothing')]
     let goOn = () => {}
     const waited: number[] = []
     const transport = setup([], async (_, { path }) => {
@@ -123,7 +126,7 @@ describe('ImportUploader', () => {
     running.push(uploader)
     uploader.add(IMPORT, [found('a.jpg')])
 
-    await vi.waitFor(() => expect(uploader.current()?.trouble).toBe('space'))
+    await vi.waitFor(() => expect(uploader.current()?.trouble).toBe(trouble))
     expect(waited).toEqual([HOLD_MS])
     goOn()
     await vi.waitFor(() => expect(transport.scan).toHaveBeenCalled())

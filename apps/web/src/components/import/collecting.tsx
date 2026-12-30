@@ -56,6 +56,7 @@ export function Collecting({ current, upload }: { current: Import; upload: Impor
         {upload.current !== undefined && <p className="truncate text-sm text-muted-foreground">{upload.current}</p>}
         {upload.trouble === 'connection' && <Note>{m.upload_resuming()}</Note>}
         {upload.trouble === 'space' && <Note>{m.upload_held()}</Note>}
+        {upload.trouble === 'originals' && <Note>{m.upload_held_originals()}</Note>}
         <div className="flex flex-wrap items-end justify-between gap-2">
           <PickFiles secondary onPicked={onPicked} />
           <div className="flex flex-1 flex-wrap justify-end gap-2">

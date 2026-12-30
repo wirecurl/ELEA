@@ -88,6 +88,7 @@ describe('waiting for copies', () => {
 
   it.each([
     [507, 'insufficient_storage'],
+    [507, 'originals_unavailable'],
     [400, 'copy_too_large'],
     [404, 'copy_not_found'],
   ])('ends at once when the server says %i %s', async (status, code) => {
