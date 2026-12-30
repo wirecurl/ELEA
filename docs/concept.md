@@ -1180,8 +1180,11 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
 - **Every day by itself**, once an admin turns it on and picks a folder below `ELEA_IMPORT_DIR`, such as the one icloudpd
   fills. New photos become that admin's. This import starts without a preview, so it only adds: photos in Elea stay as
   they are, no album is made, and what was deleted, trashed or taken back stays out. What it dealt with it passes over
-  until size or time of the file change, and a file that changed in the last ten minutes waits for the next day. Nothing
-  remains of a day without news; the others are listed among the user's imports and can be taken back.
+  until size or time of the file change, and a file that changed in the last ten minutes waits for the next day. A
+  folder with Google's descriptions is read, and waits, as a whole, since what belongs together there is told by all its
+  names. A photo that came in before its description stays without, so a Takeout is better imported by hand once all of
+  it is there. Nothing remains of a day without news; the others are listed among the user's imports and can be taken
+  back.
 - **A file that is still being loaded** (`.part`, `.crdownload` and the like) is no photo in any import, although its
   bytes begin like one.
 

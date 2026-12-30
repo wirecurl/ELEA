@@ -3,10 +3,14 @@
 //! It is an import like any other, but it starts by itself and only adds: a photo that is in Elea stays as it is, and
 //! what was deleted or taken back stays out. Nothing remains of one that found nothing new.
 
+use std::collections::HashMap;
+
 use elea_protocol::LibraryKind;
 use uuid::Uuid;
 
+use super::place::Location;
 use super::server_folder;
+use super::sidecar::is_description;
 use crate::db;
 use crate::db::folder_import::Files;
 use crate::error::Error;
@@ -38,10 +42,50 @@ impl Passed {
             .await
     }
 
-    /// Whether an earlier import dealt with the file as it is, or it may not be all there yet.
-    pub fn has(&self, path: &[u8], size: u64, modified_at: Option<i64>) -> bool {
+    /// Whether an earlier import dealt with the file as it is.
+    fn knows(&self, path: &[u8], size: u64, modified_at: Option<i64>) -> bool {
+        self.files.get(path).is_some_and(|&known| known == (size, modified_at))
+    }
+
+    /// Whether the file may not be all there yet.
+    fn awaits(&self, modified_at: Option<i64>) -> bool {
         modified_at.is_some_and(|at| at.abs_diff(self.now) < SETTLED.unsigned_abs())
-            || self.files.get(path).is_some_and(|&known| known == (size, modified_at))
+    }
+
+    /// Whether a file is passed over that is in none of the folders in [`Described`].
+    pub fn has(&self, path: &[u8], size: u64, modified_at: Option<i64>) -> bool {
+        self.awaits(modified_at) || self.knows(path, size, modified_at)
+    }
+}
+
+/// The folders with descriptions by Google, by [`Location::directory`]. What belongs together in them is told by the
+/// names of all their files, so they are read as a whole once something in them is new, and wait as a whole.
+///
+/// [`Location::directory`]: super::place::Location::directory
+#[derive(Debug, Default)]
+pub struct Described(HashMap<String, Folder>);
+
+#[derive(Debug, Default)]
+struct Folder {
+    is_described: bool,
+    has_news: bool,
+    is_arriving: bool,
+}
+
+impl Described {
+    /// Notes a file; each is before [`Self::passes`] is asked about any.
+    pub fn note(&mut self, passed: &Passed, at: Location, path: &[u8], size: u64, modified_at: Option<i64>) {
+        let folder = self.0.entry(at.directory).or_default();
+        folder.is_described |= is_description(&at.name);
+        folder.has_news |= !passed.knows(path, size, modified_at);
+        folder.is_arriving |= passed.awaits(modified_at);
+    }
+
+    /// Whether the file is passed over, `None` where its folder has no descriptions.
+    pub fn passes(&self, passed: &Passed, directory: &str, modified_at: Option<i64>) -> Option<bool> {
+        let folder = self.0.get(directory).filter(|folder| folder.is_described)?;
+        // It may have begun to arrive since the folder was looked at.
+        Some(!folder.has_news || folder.is_arriving || passed.awaits(modified_at))
     }
 }
 

@@ -66,6 +66,11 @@ impl Facts {
     }
 }
 
+/// Whether a file of this name may be one.
+pub fn is_description(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".json")
+}
+
 /// Reads a JSON file; `None` when it is none of Google Photos.
 pub fn parse(bytes: &[u8]) -> Option<Sidecar> {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);

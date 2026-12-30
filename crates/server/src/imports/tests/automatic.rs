@@ -217,3 +217,124 @@ async fn the_daily_import_is_off_until_an_admin_chooses_what_it_reads() {
     let refused = a_day(&app).await.expect_err("no admin");
     assert!(refused.contains("may not read"), "{refused}");
 }
+
+/// Makes opening the file fail, or no longer.
+fn lock(dir: &tempfile::TempDir, path: &str, is_locked: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if is_locked { 0o000 } else { 0o644 };
+    std::fs::set_permissions(dir.path().join("import").join(path), std::fs::Permissions::from_mode(mode))
+        .expect("the mode");
+}
+
+const YEAR: &str = "Takeout/Google Fotos/Fotos von 2019";
+
+/// A folder of a Takeout with a photo Google describes and one more, after its first day.
+async fn takeout_arrives() -> (TestApp, tempfile::TempDir, Session) {
+    let (app, dir) = with_folder();
+    let anna = app.sign_up("anna", true).await;
+    let about = described("Live.HEIC", 1_561_939_300, &json!({ "description": "Am Strand" }));
+    put_settled(&dir, &format!("{YEAR}/Live.HEIC"), &picture(30, &[]));
+    put_settled(&dir, &format!("{YEAR}/Live.HEIC.json"), &about);
+    put_settled(&dir, &format!("{YEAR}/Metadaten.json"), &album("Fotos von 2019"));
+    put_settled(&dir, &format!("{YEAR}/Datum.jpg"), &picture(20, &[]));
+    choose(&app, &anna, "", None).await;
+    a_day(&app).await.expect("the first day");
+    assert_eq!(progress(&all(&app, &anna).await[0]), json!({ "total": 2, "created": 2 }));
+    (app, dir, anna)
+}
+
+const PARTS: &str = "SELECT coalesce(a.caption, '') || '|' || (SELECT group_concat(r.role || ' ' || r.original_filename, ', ' \
+     ORDER BY r.role DESC) FROM resources r WHERE r.asset_id = a.id) FROM assets a WHERE a.trashed_at IS NULL ORDER BY 1";
+
+#[tokio::test]
+async fn what_belongs_to_a_photo_of_a_takeout_finds_it_days_later() {
+    let (app, dir, anna) = takeout_arrives().await;
+    app.sql("UPDATE assets SET caption = 'Von Anna' WHERE caption = 'Am Strand'", []).await;
+
+    // While something arrives the whole folder waits.
+    put_settled(&dir, &format!("{YEAR}/Live.MP4"), &clip());
+    put(&dir, format!("{YEAR}/Datum-bearbeitet.jpg"), &upright(20));
+    a_day(&app).await.expect("a day amid the download");
+    assert_eq!(all(&app, &anna).await.len(), 1);
+
+    let edited = format!("{YEAR}/Datum-bearbeitet.jpg");
+    touch(&dir, &edited, Duration::from_secs(3600));
+    put_settled(&dir, &format!("{YEAR}/Datum.jpg.json"), &described("Datum.jpg", 1_546_300_800, &json!({})));
+    a_day(&app).await.expect("the day after");
+    let imports = all(&app, &anna).await;
+    assert_eq!(progress(&imports[0]), json!({ "total": 4, "present": 2, "extended": 2 }));
+    let whole =
+        ["Von Anna|photo Live.HEIC, paired_video Live.MP4", "|photo Datum.jpg, full_size_photo Datum-bearbeitet.jpg"];
+    let mut expected = whole.map(str::to_owned);
+    expected.sort();
+    assert_eq!(rows(&app, PARTS).await, expected, "what the user wrote stays");
+}
+
+#[tokio::test]
+async fn the_video_of_a_photo_in_the_trash_stays_out() {
+    let (app, dir, anna) = takeout_arrives().await;
+    app.sql("UPDATE assets SET trashed_at = 1, trashed_by = contributor_id WHERE caption = 'Am Strand'", []).await;
+
+    put_settled(&dir, &format!("{YEAR}/Live.MP4"), &clip());
+    a_day(&app).await.expect("the day after");
+
+    assert_eq!(rows(&app, PARTS).await, ["|photo Datum.jpg"]);
+    assert_eq!(app.query_i64("SELECT count(*) FROM resources WHERE role LIKE '%video'", []).await, 0);
+    assert_eq!(all(&app, &anna).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_folder_is_read_as_a_whole_only_with_descriptions_and_news() {
+    let (app, dir, anna) = takeout_arrives().await;
+    put_settled(&dir, "DCIM/a.jpg", &picture(1, &[]));
+    a_day(&app).await.expect("the second day");
+    // Only the photo that is new was read, and nothing of the Takeout.
+    assert_eq!(progress(&all(&app, &anna).await[0]), json!({ "total": 1, "created": 1 }));
+
+    // What cannot be opened would fail and leave an import.
+    let known = ["DCIM/a.jpg".to_owned(), format!("{YEAR}/Live.HEIC"), format!("{YEAR}/Live.HEIC.json")];
+    for path in &known {
+        lock(&dir, path, true);
+    }
+    a_day(&app).await.expect("a day without news");
+    assert_eq!(all(&app, &anna).await.len(), 2);
+    put_settled(&dir, "DCIM/b.jpg", &picture(2, &[]));
+    a_day(&app).await.expect("a day with news elsewhere");
+    assert_eq!(progress(&all(&app, &anna).await[0]), json!({ "total": 1, "created": 1 }));
+    for path in &known {
+        lock(&dir, path, false);
+    }
+}
+
+/// What Apple's camera writes into a photo to name the video that belongs to it.
+fn apples_note(content_id: &str) -> Vec<u8> {
+    let length = u32::try_from(content_id.len() + 1).expect("short");
+    let mut note = b"Apple iOS\0\0\x01MM\0\x01\0\x11\0\x02".to_vec();
+    note.extend(length.to_be_bytes());
+    note.extend(32_u32.to_be_bytes());
+    note.extend([0; 4]);
+    note.extend(content_id.as_bytes());
+    note.push(0);
+    note
+}
+
+#[tokio::test]
+async fn the_video_of_a_live_photo_from_icloud_finds_it_a_day_later() {
+    const CONTENT_ID: &str = "0A1B2C3D-4E5F-4071-8293-A4B5C6D7E8F9";
+    let (app, dir) = with_folder();
+    let anna = app.sign_up("anna", true).await;
+    let note = dir.path().join("note");
+    std::fs::write(&note, apples_note(CONTENT_ID)).expect("the note");
+    put_settled(&dir, "2026/IMG_1.HEIC", &picture(1, &[&format!("-MakerNoteApple<={}", note.display())]));
+    choose(&app, &anna, "", None).await;
+    a_day(&app).await.expect("the first day");
+
+    let film = dir.path().join("film.mp4");
+    std::fs::write(&film, clip()).expect("the video");
+    fixtures::tag(&film, &[&format!("-Keys:ContentIdentifier={CONTENT_ID}")]);
+    put_settled(&dir, "2026/IMG_1_HEVC.MOV", &std::fs::read(&film).expect("the video"));
+    a_day(&app).await.expect("the second day");
+
+    assert_eq!(progress(&all(&app, &anna).await[0]), json!({ "total": 1, "extended": 1 }));
+    assert_eq!(rows(&app, PARTS).await, ["|photo IMG_1.HEIC, paired_video IMG_1_HEVC.MOV"]);
+}

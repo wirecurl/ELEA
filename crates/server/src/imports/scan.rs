@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::archive::{self, Failure, Head};
-use super::automatic::Passed;
+use super::automatic::{Described, Passed};
 use super::files::{Files, Picked};
 use super::place::{Place, locate};
 use super::server_folder::Met;
@@ -202,16 +202,41 @@ impl Reader {
         let mut position = 0;
         let shown = |path: &Path| path.strip_prefix(picked.base()).unwrap_or(path).to_owned();
         let enters = |path: &Path| locate(&shown(path).to_string_lossy(), None) != Place::Litter;
+        let is_archive = |path: &Path| {
+            let name = path.to_str();
+            path.parent() == Some(&picked.folder) && name.is_some_and(is_opened)
+        };
+        let mut described = Described::default();
+        if let Some(passed) = passed {
+            picked.root.walk(&picked.folder, &enters, &mut |path, met| {
+                let below = shown(path);
+                if let Met::File { size, modified_at } = met
+                    && !is_archive(path)
+                    && let Place::At(at) = locate(&below.to_string_lossy(), None)
+                {
+                    described.note(passed, at, below.as_os_str().as_bytes(), size, modified_at);
+                }
+                ControlFlow::Continue(())
+            })?;
+        }
+        let skips = |path: &Path, below: &Path, size, modified_at| {
+            let Some(passed) = passed else { return false };
+            let together = match locate(&below.to_string_lossy(), None) {
+                Place::At(at) if !is_archive(path) => described.passes(passed, &at.directory, modified_at),
+                _ => None,
+            };
+            together.unwrap_or_else(|| passed.has(below.as_os_str().as_bytes(), size, modified_at))
+        };
         picked.root.walk(&picked.folder, &enters, &mut |path, met| {
             let below = shown(path);
             let name = below.to_string_lossy().into_owned();
             let head = |size, modified_at, obstacle| Head { position, name: name.clone(), size, modified_at, obstacle };
             let entry = match met {
                 Met::File { size, modified_at } => {
-                    if passed.is_some_and(|passed| passed.has(below.as_os_str().as_bytes(), size, modified_at)) {
+                    if skips(path, &below, size, modified_at) {
                         return ControlFlow::Continue(());
                     }
-                    if path.parent() == Some(&picked.folder) && is_opened(&name) && below.to_str().is_some() {
+                    if is_archive(path) {
                         looked.archives.push(FoundArchive { name, size, modified_at });
                         return ControlFlow::Continue(());
                     }
@@ -281,7 +306,7 @@ impl Reader {
                 Ok(_) => (entry.sha256, entry.beside) = (Some(Sha256::of(&self.head)), xmp::beside(&self.head)),
                 Err(_) => entry.end = end(ImportReason::Broken),
             }
-        } else if entry.name.to_ascii_lowercase().ends_with(".json") && head.size <= sidecar::MAX_BYTES {
+        } else if sidecar::is_description(&entry.name) && head.size <= sidecar::MAX_BYTES {
             match self.describe(content) {
                 Ok(Some((kind, facts))) => (entry.kind, entry.facts) = (kind, Some(facts)),
                 Ok(None) => entry.end = end(ImportReason::NotMedia),

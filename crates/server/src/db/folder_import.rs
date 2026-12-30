@@ -56,15 +56,15 @@ pub fn passed(conn: &Connection, import: Uuid) -> rusqlite::Result<Files> {
         .collect()
 }
 
-/// Records what the import dealt with. What the server failed at comes up again, as do the descriptions of a Takeout,
-/// which a photo that arrives later may need.
+/// Records what the import dealt with, the descriptions of a Takeout among it. What the server failed at comes up again.
 pub fn record_passed(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
     conn.execute(
         &format!(
             "INSERT OR REPLACE INTO folder_files (path, size, modified_at) \
              SELECT coalesce(e.raw_path, CAST(e.path AS BLOB)), e.size, e.modified_at \
              FROM import_entries e JOIN import_files f ON f.id = e.file_id AND f.kind = 'folder' \
-             WHERE e.import_id = ?1 AND e.outcome IS NOT NULL AND e.reason IS NOT 'internal' AND {IS_CURRENT} \
+             WHERE e.import_id = ?1 AND (e.outcome IS NOT NULL OR e.kind IN ('sidecar', 'album')) \
+               AND e.reason IS NOT 'internal' AND {IS_CURRENT} \
              UNION ALL \
              SELECT CAST(f.name AS BLOB), f.length, f.modified_at FROM import_files f \
              WHERE f.import_id = ?1 AND f.kind = 'archive' AND {IS_CURRENT} \
