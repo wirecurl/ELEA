@@ -74,7 +74,7 @@ Dialog {
 
     // Inside an item, as the dialog itself would close whenever the box is accepted.
     footer: Item {
-        implicitWidth: buttons.implicitWidth
+        implicitWidth: shownButtons.implicitWidth + buttons.leftPadding + buttons.rightPadding
         implicitHeight: buttons.implicitHeight
 
         DialogButtonBox {
@@ -88,6 +88,16 @@ Dialog {
             rightPadding: 24
             bottomPadding: 20
             background: null
+            // The box gives hidden buttons their room; a row does not.
+            contentWidth: shownButtons.implicitWidth
+            contentItem: Row {
+                id: shownButtons
+                spacing: buttons.spacing
+
+                Repeater {
+                    model: buttons.contentModel
+                }
+            }
             onRejected: root.reject()
             onAccepted: root.waits ? root.applied() : root.accept()
 
