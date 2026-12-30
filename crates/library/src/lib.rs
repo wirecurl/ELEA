@@ -81,7 +81,7 @@ pub use labels::{LabelChange, LabelsChanged, LabelsRestored};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinkChange, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole,
     AlbumSharing, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames,
-    CollectionSummary, Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion,
+    CollectionSummary, Collections, Corrected, Correction, Details, Disk, Face, FaceChoice, FacePerson, FaceSuggestion,
     FavoritesSummary, Found, FoundNote, FoundPlace, HidingFacts, Household, ImageSize, Invitation, LabelShares, Labels,
     LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus,
     PeopleSuggestions, Person, PersonSummary, PhotoFaces, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope,

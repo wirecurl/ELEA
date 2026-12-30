@@ -473,6 +473,10 @@
         <translation>Dem Server geht der Speicherplatz aus</translation>
     </message>
     <message>
+        <source>The disk with the database is filling up</source>
+        <translation>Der Datenträger mit der Datenbank wird voll</translation>
+    </message>
+    <message>
         <source>The disk with the previews is filling up</source>
         <translation>Der Datenträger mit den Vorschauen wird voll</translation>
     </message>
@@ -493,6 +497,14 @@
         <translation>Mehr dazu findest du in der Web-App unter Verwaltung → Speicher.</translation>
     </message>
     <message>
+        <source>The originals are out of reach</source>
+        <translation>Die Originale sind nicht erreichbar</translation>
+    </message>
+    <message>
+        <source>The server does not get to their directory. Previews still show, but uploads, backups and work on originals wait and go on by themselves once it is back. Nothing is lost. See whether the NAS is running and on the network.</source>
+        <translation>Der Server kommt nicht an ihren Ordner. Vorschauen sind weiter zu sehen, aber Uploads, Backups und alles, was Originale braucht, warten und gehen von selbst weiter, sobald er wieder da ist. Nichts ist verloren. Sieh nach, ob das NAS läuft und im Netz ist.</translation>
+    </message>
+    <message>
         <source>The nightly snapshot of the database failed</source>
         <translation>Der nächtliche Snapshot der Datenbank ist fehlgeschlagen</translation>
     </message>
@@ -501,8 +513,8 @@
         <translation>Seit zwei Tagen kein Snapshot der Datenbank</translation>
     </message>
     <message>
-        <source>Snapshots are what albums, people and accounts are restored from. Make one by hand to see what is wrong.</source>
-        <translation>Aus Snapshots werden Alben, Personen und Konten wiederhergestellt. Erstelle einen von Hand, um zu sehen, was los ist.</translation>
+        <source>Snapshots are what albums, people and accounts are restored from. Make one by hand to see what is wrong; if that works, its copy beside the originals failed.</source>
+        <translation>Aus Snapshots werden Alben, Personen und Konten wiederhergestellt. Erstelle einen von Hand, um zu sehen, was los ist; klappt das, scheiterte seine Kopie neben den Originalen.</translation>
     </message>
     <message>
         <source>You can do so in the web app, under Administration → Backups.</source>
@@ -2116,6 +2128,10 @@
     <message>
         <source>The full size is on your server, which can’t be reached right now. This is the preview.</source>
         <translation>Die volle Größe liegt auf deinem Server, der gerade nicht erreichbar ist. Das ist die Vorschau.</translation>
+    </message>
+    <message>
+        <source>Your server doesn’t get to the originals right now. This is the preview.</source>
+        <translation>Dein Server kommt gerade nicht an die Originale. Das ist die Vorschau.</translation>
     </message>
     <message>
         <source>The full size couldn’t be loaded. This is the preview.</source>
@@ -4876,6 +4892,10 @@
     <message>
         <source>The server could not make this file.</source>
         <translation>Der Server konnte diese Datei nicht erstellen.</translation>
+    </message>
+    <message>
+        <source>Your server doesn’t get to the originals right now. Try again in a few minutes.</source>
+        <translation>Dein Server kommt gerade nicht an die Originale. Versuche es in ein paar Minuten wieder.</translation>
     </message>
     <message>
         <source>You have as many presets as there may be. Delete some in the web app first.</source>

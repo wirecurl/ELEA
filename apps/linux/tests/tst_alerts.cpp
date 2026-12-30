@@ -5,6 +5,7 @@
 using namespace Qt::StringLiterals;
 using elea::bridge::Alert;
 using elea::bridge::AlertKind;
+using elea::bridge::Disk;
 using elea::bridge::Shortage;
 
 class TestAlerts : public QObject
@@ -16,33 +17,35 @@ private slots:
     {
         QTest::addColumn<AlertKind>("kind");
         QTest::addColumn<Shortage>("shortage");
-        QTest::addColumn<bool>("originals");
+        QTest::addColumn<Disk>("disk");
         QTest::addColumn<QString>("title");
         QTest::addColumn<QString>("text");
         QTest::addColumn<QString>("page");
         const auto space = u"The server is running out of disk space"_s;
         const auto previews = u"The disk with the previews is filling up"_s;
-        QTest::newRow("little space") << AlertKind::Space << Shortage::Low << true << space << u"Everything still works."_s << u"Storage"_s;
-        QTest::newRow("previews wait") << AlertKind::Space << Shortage::DerivedWaits << true << space << u"Files are still taken"_s << u"Storage"_s;
-        QTest::newRow("uploads wait") << AlertKind::Space << Shortage::Full << true << space << u"Uploads, phone backups"_s << u"Storage"_s;
-        QTest::newRow("disk of the previews") << AlertKind::Space << Shortage::DerivedWaits << false << previews << u"Files are still taken"_s << u"Storage"_s;
-        QTest::newRow("snapshot failed") << AlertKind::SnapshotFailed << Shortage::Low << false << u"The nightly snapshot of the database failed"_s << u"Snapshots are"_s << u"Backups"_s;
-        QTest::newRow("no snapshot") << AlertKind::SnapshotOverdue << Shortage::Low << false << u"No snapshot of the database for two days"_s << u"Snapshots are"_s << u"Backups"_s;
-        QTest::newRow("damage") << AlertKind::Damage << Shortage::Low << false << u"12 original(s) are damaged or missing"_s << u"The integrity check"_s << u"Integrity"_s;
-        QTest::newRow("silent device") << AlertKind::SilentDevice << Shortage::Low << false << u"Nothing heard from Anna's %1 phone since May 1, 2024"_s << u"It used to back up"_s << u"Account"_s;
+        QTest::newRow("little space") << AlertKind::Space << Shortage::Low << Disk::Originals << space << u"Everything still works."_s << u"Storage"_s;
+        QTest::newRow("previews wait") << AlertKind::Space << Shortage::DerivedWaits << Disk::Originals << space << u"Files are still taken"_s << u"Storage"_s;
+        QTest::newRow("uploads wait") << AlertKind::Space << Shortage::Full << Disk::Originals << space << u"Uploads, phone backups"_s << u"Storage"_s;
+        QTest::newRow("disk of the previews") << AlertKind::Space << Shortage::DerivedWaits << Disk::Previews << previews << u"Files are still taken"_s << u"Storage"_s;
+        QTest::newRow("disk of the database") << AlertKind::Space << Shortage::Full << Disk::Database << u"The disk with the database is filling up"_s << u"Uploads, phone backups"_s << u"Storage"_s;
+        QTest::newRow("originals away") << AlertKind::OriginalsAway << Shortage::Low << Disk::Originals << u"The originals are out of reach"_s << u"The server does not get to"_s << u"Storage"_s;
+        QTest::newRow("snapshot failed") << AlertKind::SnapshotFailed << Shortage::Low << Disk::Originals << u"The nightly snapshot of the database failed"_s << u"Snapshots are"_s << u"Backups"_s;
+        QTest::newRow("no snapshot") << AlertKind::SnapshotOverdue << Shortage::Low << Disk::Originals << u"No snapshot of the database for two days"_s << u"Snapshots are"_s << u"Backups"_s;
+        QTest::newRow("damage") << AlertKind::Damage << Shortage::Low << Disk::Originals << u"12 original(s) are damaged or missing"_s << u"The integrity check"_s << u"Integrity"_s;
+        QTest::newRow("silent device") << AlertKind::SilentDevice << Shortage::Low << Disk::Originals << u"Nothing heard from Anna's %1 phone since May 1, 2024"_s << u"It used to back up"_s << u"Account"_s;
     }
 
     void saysWhatIsWrongAndWhereToLook()
     {
         QFETCH(const AlertKind, kind);
         QFETCH(const Shortage, shortage);
-        QFETCH(const bool, originals);
+        QFETCH(const Disk, disk);
         QFETCH(const QString, title);
         QFETCH(const QString, text);
         QFETCH(const QString, page);
         const QDateTime last(QDate(2024, 5, 1), QTime(12, 0));
         const QVariantMap entry = Alerts::entry(
-            {"0a", last.toSecsSinceEpoch() + 60, true, kind, shortage, originals, 12, "1f", "Anna's %1 phone", last.toSecsSinceEpoch()},
+            {"0a", last.toSecsSinceEpoch() + 60, true, kind, shortage, disk, 12, "1f", "Anna's %1 phone", last.toSecsSinceEpoch()},
             QLocale(QLocale::English, QLocale::UnitedStates));
         QCOMPARE(entry[u"title"_s].toString(), title);
         QVERIFY2(entry[u"text"_s].toString().startsWith(text), qPrintable(entry[u"text"_s].toString()));

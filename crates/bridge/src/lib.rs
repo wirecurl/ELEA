@@ -1529,6 +1529,8 @@ mod ffi {
     enum AlertKind {
         /// A disk of the server fills up.
         Space,
+        /// The server does not get to the originals.
+        OriginalsAway,
         SnapshotFailed,
         SnapshotOverdue,
         /// Originals are missing or damaged.
@@ -1544,6 +1546,13 @@ mod ffi {
         Full,
     }
 
+    /// What a disk of the server holds. One with several of these goes by the first.
+    enum Disk {
+        Originals,
+        Database,
+        Previews,
+    }
+
     /// Something that needs the user's attention.
     struct Alert {
         id: String,
@@ -1551,9 +1560,9 @@ mod ffi {
         created_at: i64,
         seen: bool,
         kind: AlertKind,
-        /// For `Space`, with whether the disk holds the originals.
+        /// Those of `Space`.
         shortage: Shortage,
-        holds_originals: bool,
+        disk: Disk,
         /// How many, for `Damage`.
         damaged: u32,
         /// Those of `SilentDevice`, the time in seconds since 1970.
@@ -1634,6 +1643,8 @@ mod ffi {
         InvalidTrim,
         /// The server could not make what is asked for.
         RenditionUnavailable,
+        /// The server does not get to the originals right now.
+        OriginalsAway,
         TooManyPresets,
         TooManyPins,
         ImplausibleTime,
@@ -5306,21 +5317,26 @@ fn alert(alert: elea_library::Alert) -> ffi::Alert {
         seen: alert.seen,
         kind: ffi::AlertKind::Space,
         shortage: ffi::Shortage::Low,
-        holds_originals: false,
+        disk: ffi::Disk::Originals,
         damaged: 0,
         device_id: String::new(),
         device: String::new(),
         last_seen_at: 0,
     };
     match alert.about {
-        Subject::Space { shortage, originals } => {
+        Subject::Space { shortage, disk } => {
             shown.shortage = match shortage {
                 elea_library::Shortage::Low => ffi::Shortage::Low,
                 elea_library::Shortage::DerivedWaits => ffi::Shortage::DerivedWaits,
                 elea_library::Shortage::Full => ffi::Shortage::Full,
             };
-            shown.holds_originals = originals;
+            shown.disk = match disk {
+                elea_library::Disk::Originals => ffi::Disk::Originals,
+                elea_library::Disk::Database => ffi::Disk::Database,
+                elea_library::Disk::Previews => ffi::Disk::Previews,
+            };
         }
+        Subject::OriginalsAway => shown.kind = ffi::AlertKind::OriginalsAway,
         Subject::SnapshotFailed => shown.kind = ffi::AlertKind::SnapshotFailed,
         Subject::SnapshotOverdue => shown.kind = ffi::AlertKind::SnapshotOverdue,
         Subject::Damage { originals } => {
@@ -5409,6 +5425,7 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::NotAVideo => ffi::ErrorKind::NotAVideo,
         elea_library::ErrorKind::InvalidTrim => ffi::ErrorKind::InvalidTrim,
         elea_library::ErrorKind::RenditionUnavailable => ffi::ErrorKind::RenditionUnavailable,
+        elea_library::ErrorKind::OriginalsAway => ffi::ErrorKind::OriginalsAway,
         elea_library::ErrorKind::TooManyPresets => ffi::ErrorKind::TooManyPresets,
         elea_library::ErrorKind::TooManyPins => ffi::ErrorKind::TooManyPins,
         elea_library::ErrorKind::ImplausibleTime => ffi::ErrorKind::ImplausibleTime,

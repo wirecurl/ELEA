@@ -42,6 +42,7 @@ FocusScope {
         case FullPicture.Status.Offline:
             return smaller ? qsTr("Your server can’t be reached right now. This is a small picture that is kept here.")
                            : qsTr("Your server can’t be reached right now, and no picture of this photo is kept here.")
+        case FullPicture.Status.OriginalsAway:
         case FullPicture.Status.Failed:
             return smaller ? qsTr("The photo couldn’t be loaded. This is a small picture that is kept here.") : qsTr("The photo couldn’t be loaded.")
         }

@@ -10,7 +10,7 @@ use elea_protocol::{AlbumMemberRole, AlbumNotice, NoticePage, SpaceLevel, TrashN
 use uuid::Uuid;
 
 use super::{Client, Result};
-use crate::model::{AlbumRole, Alert, AlertSubject, SharedAlbum, Shortage};
+use crate::model::{AlbumRole, Alert, AlertSubject, Disk, SharedAlbum, Shortage};
 
 /// Notices per request; most users have a handful.
 const PAGE: u32 = 100;
@@ -62,14 +62,21 @@ impl From<elea_protocol::AlertSubject> for AlertSubject {
     fn from(about: elea_protocol::AlertSubject) -> Self {
         use elea_protocol::AlertSubject as Subject;
         match about {
-            Subject::Space { level, originals, .. } => Self::Space {
+            Subject::Space { away: true, .. } => Self::OriginalsAway,
+            Subject::Space { level, originals, database, away: false } => Self::Space {
                 shortage: match level {
                     // The server sends none about a disk with enough.
                     SpaceLevel::Enough | SpaceLevel::Low => Shortage::Low,
                     SpaceLevel::DerivedWaits => Shortage::DerivedWaits,
                     SpaceLevel::Full => Shortage::Full,
                 },
-                originals,
+                disk: if originals {
+                    Disk::Originals
+                } else if database {
+                    Disk::Database
+                } else {
+                    Disk::Previews
+                },
             },
             Subject::SnapshotFailed => Self::SnapshotFailed,
             Subject::SnapshotOverdue => Self::SnapshotOverdue,
@@ -222,6 +229,9 @@ mod tests {
         let (alert, device) = (Uuid::now_v7(), Uuid::now_v7());
         let subjects = [
             json!({ "type": "space", "level": "derivedWaits", "originals": false }),
+            json!({ "type": "space", "level": "full", "originals": false, "database": true }),
+            json!({ "type": "space", "level": "low", "originals": true }),
+            json!({ "type": "space", "level": "full", "originals": true, "away": true }),
             json!({ "type": "snapshotFailed" }),
             json!({ "type": "snapshotOverdue" }),
             json!({ "type": "damage", "originals": 3 }),
@@ -242,10 +252,14 @@ mod tests {
         let fetched = fetch(&client).await.expect("notices").alerts;
 
         let of = |about| Alert { id: alert.to_string(), created_at: 1_797_847_200, seen: true, about };
+        let space = |shortage, disk| of(AlertSubject::Space { shortage, disk });
         assert_eq!(
             fetched,
             [
-                of(AlertSubject::Space { shortage: Shortage::DerivedWaits, originals: false }),
+                space(Shortage::DerivedWaits, Disk::Previews),
+                space(Shortage::Full, Disk::Database),
+                space(Shortage::Low, Disk::Originals),
+                of(AlertSubject::OriginalsAway),
                 of(AlertSubject::SnapshotFailed),
                 of(AlertSubject::SnapshotOverdue),
                 of(AlertSubject::Damage { originals: 3 }),

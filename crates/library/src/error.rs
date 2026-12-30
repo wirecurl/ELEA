@@ -128,6 +128,9 @@ pub enum ErrorKind {
     InvalidTrim,
     /// The server cannot make the file of what an asset shows, such as the part of a trimmed video.
     RenditionUnavailable,
+    /// The server is there, but not the disk or network storage that it keeps the originals on; trying again later can
+    /// help.
+    OriginalsAway,
     /// The user has as many presets as there may be.
     TooManyPresets,
     /// The user has as many pins as there may be.
@@ -219,7 +222,7 @@ pub enum ErrorKind {
 impl Error {
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
-        use crate::elea::{Error as Elea, code};
+        use crate::elea::Error as Elea;
         match self {
             Self::Server(elea_immich::Error::Network(error)) | Self::Elea(Elea::Network(error)) if is_tls(error) => {
                 ErrorKind::Tls
@@ -231,70 +234,7 @@ impl Error {
             Self::Elea(Elea::AnotherServer(_)) => ErrorKind::AnotherServer,
             Self::Server(elea_immich::Error::UnsupportedVersion { .. }) => ErrorKind::UnsupportedServer,
             Self::Server(elea_immich::Error::ReadOnly) => ErrorKind::ReadOnly,
-            Self::Elea(error) => match error.code() {
-                Some(code::INVALID_CREDENTIALS) => ErrorKind::InvalidCredentials,
-                Some(code::WRONG_PASSWORD) => ErrorKind::WrongPassword,
-                Some(code::CONFIRMATION_REQUIRED) => ErrorKind::HiddenClosed,
-                Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
-                Some(code::ASSET_NOT_FOUND | code::ASSETS_NOT_FOUND | code::PLACE_NOT_FOUND) => ErrorKind::AssetsGone,
-                Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
-                Some(code::ASSET_NOT_STACKED) => ErrorKind::NotStacked,
-                Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
-                Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
-                Some(code::NOT_A_PHOTO) => ErrorKind::NotAPhoto,
-                Some(code::INVALID_EDIT) => ErrorKind::InvalidEdit,
-                Some(code::NOT_A_VIDEO) => ErrorKind::NotAVideo,
-                Some(code::INVALID_TRIM) => ErrorKind::InvalidTrim,
-                Some(code::RENDITION_UNAVAILABLE) => ErrorKind::RenditionUnavailable,
-                Some(code::TOO_MANY_PRESETS) => ErrorKind::TooManyPresets,
-                Some(code::TOO_MANY_PINS) => ErrorKind::TooManyPins,
-                Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
-                Some(code::SHARED_LIBRARY_EXISTS) => ErrorKind::SharedLibraryExists,
-                Some(code::ALREADY_MEMBER) => ErrorKind::AlreadyMember,
-                Some(code::ALREADY_INVITED) => ErrorKind::AlreadyInvited,
-                Some(code::USER_NOT_FOUND) => ErrorKind::UnknownUser,
-                Some(code::LIBRARY_INVITATION_NOT_FOUND) => ErrorKind::InvitationGone,
-                Some(code::PERSON_NOT_FOUND) => ErrorKind::PersonGone,
-                Some(code::FACES_NOT_FOUND | code::FACE_NOT_FOUND) => ErrorKind::FacesGone,
-                Some(code::PICTURE_CHANGED) => ErrorKind::PictureChanged,
-                Some(code::PLACE_TAKEN) => ErrorKind::PlaceTaken,
-                Some(code::TOO_MANY_FACES) => ErrorKind::TooManyFaces,
-                Some(code::FACE_NOT_DRAWN) => ErrorKind::FaceNotDrawn,
-                Some(code::ANOTHER_LIBRARY) => ErrorKind::AnotherLibrary,
-                Some(
-                    code::EDIT_NOT_FOUND
-                    | code::CORRECTION_NOT_FOUND
-                    | code::PHOTO_EDIT_NOT_FOUND
-                    | code::VIDEO_TRIM_NOT_FOUND
-                    | code::ALBUM_CHANGE_NOT_FOUND
-                    | code::HIDING_NOT_FOUND,
-                ) => ErrorKind::UndoGone,
-                Some(code::ALBUM_NOT_FOUND) => ErrorKind::AlbumGone,
-                Some(code::TRIP_NOT_FOUND) => ErrorKind::TripGone,
-                Some(code::ALBUM_FORBIDDEN) => ErrorKind::AlbumForbidden,
-                Some(code::ALBUM_ENTRY_FORBIDDEN) => ErrorKind::AlbumEntryForbidden,
-                Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
-                Some(code::ALBUM_MEMBER_NOT_FOUND) => ErrorKind::NotAlbumMember,
-                Some(code::ALBUM_NOT_SHAREABLE) => ErrorKind::AlbumNotShareable,
-                Some(code::LINK_NOT_FOUND) => ErrorKind::LinkGone,
-                Some(code::INVALID_LINK_EXPIRY) => ErrorKind::LinkExpiryPast,
-                Some(code::FUTURE_PHOTOS_NOT_ACCEPTED) => ErrorKind::FuturePhotosNotAccepted,
-                Some(code::CRITERIA_GONE) => ErrorKind::CriteriaGone,
-                Some(code::ASSET_NOT_IN_ALBUM) => ErrorKind::NotInAlbum,
-                Some(code::DOWNLOADS_NOT_ALLOWED) => ErrorKind::DownloadsForbidden,
-                Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
-                Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
-                Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
-                    ErrorKind::SearchUnavailable
-                }
-                Some(code::INSUFFICIENT_STORAGE) => ErrorKind::ServerFull,
-                Some(code::COPY_TOO_LARGE) => ErrorKind::CopiesTooLarge,
-                Some(code::TOO_MANY_COPIES) => ErrorKind::TooManyCopies,
-                Some(code::COPY_NOT_FOUND) => ErrorKind::CopiesGone,
-                Some(code::TEXT_NOT_DRAWABLE) => ErrorKind::TextNotDrawable,
-                _ if error.is_transient() => ErrorKind::Offline,
-                _ => ErrorKind::Other,
-            },
+            Self::Elea(error) => refused(error),
             Self::Unsaved(error) => unsaved(error.kind()),
             Self::Keyring(_) => ErrorKind::Keyring,
             Self::NotInAlbum => ErrorKind::NotInAlbum,
@@ -319,6 +259,75 @@ impl Error {
             Self::SignInTimedOut => ErrorKind::TimedOut,
             _ => ErrorKind::Other,
         }
+    }
+}
+
+/// What an Elea server refused, by the code of its answer.
+fn refused(error: &crate::elea::Error) -> ErrorKind {
+    use crate::elea::code;
+
+    match error.code() {
+        Some(code::INVALID_CREDENTIALS) => ErrorKind::InvalidCredentials,
+        Some(code::WRONG_PASSWORD) => ErrorKind::WrongPassword,
+        Some(code::CONFIRMATION_REQUIRED) => ErrorKind::HiddenClosed,
+        Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
+        Some(code::ASSET_NOT_FOUND | code::ASSETS_NOT_FOUND | code::PLACE_NOT_FOUND) => ErrorKind::AssetsGone,
+        Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
+        Some(code::ASSET_NOT_STACKED) => ErrorKind::NotStacked,
+        Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
+        Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
+        Some(code::NOT_A_PHOTO) => ErrorKind::NotAPhoto,
+        Some(code::INVALID_EDIT) => ErrorKind::InvalidEdit,
+        Some(code::NOT_A_VIDEO) => ErrorKind::NotAVideo,
+        Some(code::INVALID_TRIM) => ErrorKind::InvalidTrim,
+        Some(code::RENDITION_UNAVAILABLE) => ErrorKind::RenditionUnavailable,
+        Some(code::ORIGINALS_UNAVAILABLE) => ErrorKind::OriginalsAway,
+        Some(code::TOO_MANY_PRESETS) => ErrorKind::TooManyPresets,
+        Some(code::TOO_MANY_PINS) => ErrorKind::TooManyPins,
+        Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
+        Some(code::SHARED_LIBRARY_EXISTS) => ErrorKind::SharedLibraryExists,
+        Some(code::ALREADY_MEMBER) => ErrorKind::AlreadyMember,
+        Some(code::ALREADY_INVITED) => ErrorKind::AlreadyInvited,
+        Some(code::USER_NOT_FOUND) => ErrorKind::UnknownUser,
+        Some(code::LIBRARY_INVITATION_NOT_FOUND) => ErrorKind::InvitationGone,
+        Some(code::PERSON_NOT_FOUND) => ErrorKind::PersonGone,
+        Some(code::FACES_NOT_FOUND | code::FACE_NOT_FOUND) => ErrorKind::FacesGone,
+        Some(code::PICTURE_CHANGED) => ErrorKind::PictureChanged,
+        Some(code::PLACE_TAKEN) => ErrorKind::PlaceTaken,
+        Some(code::TOO_MANY_FACES) => ErrorKind::TooManyFaces,
+        Some(code::FACE_NOT_DRAWN) => ErrorKind::FaceNotDrawn,
+        Some(code::ANOTHER_LIBRARY) => ErrorKind::AnotherLibrary,
+        Some(
+            code::EDIT_NOT_FOUND
+            | code::CORRECTION_NOT_FOUND
+            | code::PHOTO_EDIT_NOT_FOUND
+            | code::VIDEO_TRIM_NOT_FOUND
+            | code::ALBUM_CHANGE_NOT_FOUND
+            | code::HIDING_NOT_FOUND,
+        ) => ErrorKind::UndoGone,
+        Some(code::ALBUM_NOT_FOUND) => ErrorKind::AlbumGone,
+        Some(code::TRIP_NOT_FOUND) => ErrorKind::TripGone,
+        Some(code::ALBUM_FORBIDDEN) => ErrorKind::AlbumForbidden,
+        Some(code::ALBUM_ENTRY_FORBIDDEN) => ErrorKind::AlbumEntryForbidden,
+        Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
+        Some(code::ALBUM_MEMBER_NOT_FOUND) => ErrorKind::NotAlbumMember,
+        Some(code::ALBUM_NOT_SHAREABLE) => ErrorKind::AlbumNotShareable,
+        Some(code::LINK_NOT_FOUND) => ErrorKind::LinkGone,
+        Some(code::INVALID_LINK_EXPIRY) => ErrorKind::LinkExpiryPast,
+        Some(code::FUTURE_PHOTOS_NOT_ACCEPTED) => ErrorKind::FuturePhotosNotAccepted,
+        Some(code::CRITERIA_GONE) => ErrorKind::CriteriaGone,
+        Some(code::ASSET_NOT_IN_ALBUM) => ErrorKind::NotInAlbum,
+        Some(code::DOWNLOADS_NOT_ALLOWED) => ErrorKind::DownloadsForbidden,
+        Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
+        Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
+        Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => ErrorKind::SearchUnavailable,
+        Some(code::INSUFFICIENT_STORAGE) => ErrorKind::ServerFull,
+        Some(code::COPY_TOO_LARGE) => ErrorKind::CopiesTooLarge,
+        Some(code::TOO_MANY_COPIES) => ErrorKind::TooManyCopies,
+        Some(code::COPY_NOT_FOUND) => ErrorKind::CopiesGone,
+        Some(code::TEXT_NOT_DRAWABLE) => ErrorKind::TextNotDrawable,
+        _ if error.is_transient() => ErrorKind::Offline,
+        _ => ErrorKind::Other,
     }
 }
 
@@ -453,6 +462,7 @@ mod tests {
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
         // Not offline: the server is there, its model is not.
         assert_eq!(api(503, code::SEARCH_UNAVAILABLE).kind(), ErrorKind::SearchUnavailable);
+        assert_eq!(api(507, code::ORIGINALS_UNAVAILABLE).kind(), ErrorKind::OriginalsAway);
         assert_eq!(api(503, "unavailable").kind(), ErrorKind::Offline);
         assert_eq!(api(409, "command_conflict").kind(), ErrorKind::Other);
         assert_eq!(Error::Elea(Elea::Malformed("x".into())).kind(), ErrorKind::Other);

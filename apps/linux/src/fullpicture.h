@@ -45,7 +45,7 @@ class FullPicture : public QObject
 
 public:
     // Unmade: the server has yet to draw the edit.
-    enum class Status { None, Loading, Ready, Unmade, Offline, Failed };
+    enum class Status { None, Loading, Ready, Unmade, Offline, OriginalsAway, Failed };
     Q_ENUM(Status)
     // How many pixels a photo is shown with at most.
     enum Limit { MostPixels = 50'000'000 };

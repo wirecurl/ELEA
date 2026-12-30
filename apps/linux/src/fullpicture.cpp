@@ -352,7 +352,10 @@ void FullPicture::take(elea::bridge::FullSizeState state, elea::bridge::ErrorKin
     const bool offline = error == elea::bridge::ErrorKind::Offline
         || (m_preview && m_library->problem() == PhotoLibrary::Problem::Offline);
     // A preview may come smaller than it was asked for.
-    setStatus(offline ? Status::Offline : Status::Failed, levels);
+    setStatus(offline                                                   ? Status::Offline
+                  : error == elea::bridge::ErrorKind::OriginalsAway ? Status::OriginalsAway
+                                                                    : Status::Failed,
+              levels);
 }
 
 void FullPicture::setStatus(Status status, const QList<QImage> &levels)

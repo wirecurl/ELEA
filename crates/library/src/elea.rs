@@ -95,6 +95,7 @@ pub(crate) mod code {
     pub const NOT_A_PHOTO: &str = "not_a_photo";
     pub const INVALID_EDIT: &str = "invalid_edit";
     pub const NOT_READY: &str = "not_ready";
+    pub const ORIGINALS_UNAVAILABLE: &str = "originals_unavailable";
     pub const RENDITION_UNAVAILABLE: &str = "rendition_unavailable";
     pub const NOT_TRIMMED: &str = "not_trimmed";
     pub const NOT_A_VIDEO: &str = "not_a_video";

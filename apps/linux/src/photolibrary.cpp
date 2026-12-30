@@ -228,6 +228,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::InvalidTrim;
     case ErrorKind::RenditionUnavailable:
         return PhotoLibrary::Problem::RenditionUnavailable;
+    case ErrorKind::OriginalsAway:
+        return PhotoLibrary::Problem::OriginalsAway;
     case ErrorKind::TooManyPresets:
         return PhotoLibrary::Problem::TooManyPresets;
     case ErrorKind::TooManyPins:
@@ -1738,6 +1740,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("At least a second of the video has to be left.");
     case Problem::RenditionUnavailable:
         return tr("The server could not make this file.");
+    case Problem::OriginalsAway:
+        return tr("Your server doesn’t get to the originals right now. Try again in a few minutes.");
     case Problem::TooManyPresets:
         return tr("You have as many presets as there may be. Delete some in the web app first.");
     case Problem::TooManyPins:

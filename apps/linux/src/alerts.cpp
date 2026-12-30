@@ -6,6 +6,7 @@
 
 using namespace Qt::StringLiterals;
 using elea::bridge::AlertKind;
+using elea::bridge::Disk;
 using elea::bridge::Shortage;
 
 QVariantMap Alerts::entry(const elea::bridge::Alert &alert, const QLocale &locale)
@@ -16,8 +17,9 @@ QVariantMap Alerts::entry(const elea::bridge::Alert &alert, const QLocale &local
     QString page;
     switch (alert.kind) {
     case AlertKind::Space:
-        title = alert.holds_originals ? tr("The server is running out of disk space")
-                                      : tr("The disk with the previews is filling up");
+        title = alert.disk == Disk::Originals ? tr("The server is running out of disk space")
+            : alert.disk == Disk::Database    ? tr("The disk with the database is filling up")
+                                              : tr("The disk with the previews is filling up");
         if (alert.shortage == Shortage::Full)
             text = tr("Uploads, phone backups and imports wait until there is room, then go on by themselves. Nothing is lost.");
         else if (alert.shortage == Shortage::DerivedWaits)
@@ -27,11 +29,19 @@ QVariantMap Alerts::entry(const elea::bridge::Alert &alert, const QLocale &local
             text = tr("Everything still works. Make room soon, or move the library to a larger disk.");
         page = tr("You can look into it in the web app, under Administration → Storage.");
         break;
+    case AlertKind::OriginalsAway:
+        title = tr("The originals are out of reach");
+        text = tr("The server does not get to their directory. Previews still show, but uploads, backups and work on "
+                  "originals wait and go on by themselves once it is back. Nothing is lost. See whether the NAS is running "
+                  "and on the network.");
+        page = tr("You can look into it in the web app, under Administration → Storage.");
+        break;
     case AlertKind::SnapshotFailed:
     case AlertKind::SnapshotOverdue:
         title = alert.kind == AlertKind::SnapshotFailed ? tr("The nightly snapshot of the database failed")
                                                         : tr("No snapshot of the database for two days");
-        text = tr("Snapshots are what albums, people and accounts are restored from. Make one by hand to see what is wrong.");
+        text = tr("Snapshots are what albums, people and accounts are restored from. Make one by hand to see what is wrong; "
+                  "if that works, its copy beside the originals failed.");
         page = tr("You can do so in the web app, under Administration → Backups.");
         break;
     case AlertKind::Damage:

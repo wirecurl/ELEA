@@ -14,6 +14,8 @@ FullPicture {
             return ""
         return root.status === FullPicture.Status.Offline
              ? qsTr("The full size is on your server, which can’t be reached right now. This is the preview.")
+             : root.status === FullPicture.Status.OriginalsAway
+             ? qsTr("Your server doesn’t get to the originals right now. This is the preview.")
              : qsTr("The full size couldn’t be loaded. This is the preview.")
     }
     readonly property Timer missing: Timer {
@@ -25,7 +27,7 @@ FullPicture {
     most: FullPicture.MostPixels
     scalable: true
     onChanged: {
-        if (root.status === FullPicture.Status.Offline || root.status === FullPicture.Status.Failed)
+        if ([FullPicture.Status.Offline, FullPicture.Status.OriginalsAway, FullPicture.Status.Failed].includes(root.status))
             root.missing.restart()
         else
             root.missing.stop()

@@ -198,6 +198,8 @@ public:
         InvalidTrim,
         // The server could not make what is asked for.
         RenditionUnavailable,
+        // The server is there, but not the disk or network storage that it keeps the originals on.
+        OriginalsAway,
         TooManyPresets,
         TooManyPins,
         ImplausibleTime,

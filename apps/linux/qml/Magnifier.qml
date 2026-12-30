@@ -57,7 +57,8 @@ Item {
     }
     // Whether it shows the photo as before because it is pressed.
     readonly property bool peeking: boxArea.pressed && close.ready && !root.failed
-    readonly property bool failed: full.status === FullPicture.Status.Offline || full.status === FullPicture.Status.Failed || close.foreign
+    readonly property bool failed: close.foreign
+                                   || [FullPicture.Status.Offline, FullPicture.Status.OriginalsAway, FullPicture.Status.Failed].includes(full.status)
 
     // On whole pixels of the screen, or it would show none as it is.
     function whole(length: real): real {
@@ -225,6 +226,7 @@ Item {
                 width: parent.width
                 text: full.status === FullPicture.Status.Offline
                       ? qsTr("The actual pixels are on your server, which can’t be reached right now")
+                      : full.status === FullPicture.Status.OriginalsAway ? Library.describe(Library.Problem.OriginalsAway)
                       : root.failed ? qsTr("Actual pixels couldn’t be loaded")
                       : close.ready ? "" : qsTr("Loading full size")
                 wrapMode: Text.Wrap

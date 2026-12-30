@@ -754,8 +754,10 @@ pub struct Alert {
 /// All but `SilentDevice` are for the admins of the server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AlertSubject {
-    /// A disk of the server fills up: the one with the originals, or one with nothing but what is made from them.
-    Space { shortage: Shortage, originals: bool },
+    /// A disk of the server fills up.
+    Space { shortage: Shortage, disk: Disk },
+    /// The server does not get to the originals, which lie on a disk or network storage of their own.
+    OriginalsAway,
     /// The nightly snapshot of the server's database failed.
     SnapshotFailed,
     /// The server made no snapshot of its database for two days.
@@ -769,6 +771,15 @@ pub enum AlertSubject {
         /// Seconds since 1970.
         last_seen_at: i64,
     },
+}
+
+/// What a disk of the server holds. One with several of these goes by the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Disk {
+    Originals,
+    Database,
+    /// Nothing but what is made from the originals.
+    Previews,
 }
 
 /// What waits for space on a disk of the server.
