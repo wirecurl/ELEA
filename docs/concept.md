@@ -1177,6 +1177,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   is in them. Photos that were there before stay, with what they gained, and so does one a phone or Immich has as well,
   since those rely on it. The next import brings back what was taken back.
 - An import left alone for 14 days ends and its files go. A finished one can be looked up and taken back for 90 days.
+- **A file that is still being loaded** (`.part`, `.crdownload` and the like) is no photo in any import, although its
+  bytes begin like one.
 
 ## Accounts and access
 

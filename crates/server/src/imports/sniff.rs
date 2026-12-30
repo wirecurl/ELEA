@@ -18,9 +18,14 @@ const VIDEOS: [&str; 19] = [
     "tod", "vob", "insv",
 ];
 const ARCHIVES: [&str; 8] = ["zip", "tgz", "gz", "tar", "7z", "rar", "bz2", "xz"];
+/// What browsers, icloudpd and others call a file while they load it. Its bytes begin like those of the whole one.
+const UNFINISHED: [&str; 4] = ["part", "partial", "crdownload", "filepart"];
 
 /// What the file is, by its first bytes and only where they are unknown by its name.
 pub fn kind_of(head: &[u8], name: &str) -> EntryKind {
+    if UNFINISHED.contains(&extension(name).as_str()) {
+        return EntryKind::Other;
+    }
     by_bytes(head).unwrap_or_else(|| by_name(name))
 }
 
@@ -171,6 +176,14 @@ impl MovieDate {
 #[cfg(test)]
 mod tests {
     use super::{EntryKind, MovieDate, is_archive, kind_of, photo_is_dated};
+
+    #[test]
+    fn a_file_that_is_still_loading_is_no_photo_yet() {
+        for name in ["KRSXG5A.part", "IMG_1.HEIC.crdownload", "a.jpg.PART"] {
+            assert_eq!(kind_of(b"\xff\xd8\xff\xe1", name), EntryKind::Other, "{name}");
+        }
+        assert_eq!(kind_of(b"\xff\xd8\xff\xe1", "part"), EntryKind::Photo);
+    }
 
     #[test]
     fn files_are_told_by_their_bytes_before_their_name() {
