@@ -30,8 +30,9 @@ impl Library {
             (Picture::Drawn, Some(rendering)) if !unedited => (rendering, false),
             _ => (photo.file.ok_or(Error::Unsupported)?, true),
         };
-        let version =
-            |made: bool| Some(rendition_version(Some(&format!("{resource}{}", if made { " made" } else { "" }))));
+        // The file never changes, but the server may develop a RAW anew, which its small pictures tell.
+        let made_version = format!("{resource} made {}", photo.file_version);
+        let version = |made: bool| Some(rendition_version(Some(if made { &made_version } else { &resource })));
         let good: &[bool] = match (is_file, types) {
             (false, _) => &[false],
             (true, []) => &[true],

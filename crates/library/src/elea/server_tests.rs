@@ -2989,7 +2989,7 @@ fn a_photo_in_full_size_is_its_file_or_what_the_server_makes_of_it_and_never_pas
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let assets = [server.upload_noise(&anna), server.upload_quarters(&anna), server.upload(&anna, 7)];
-    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 3);
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 3);
     let [key, second, third] = assets.map(|asset| key_of(&library, &Scope::Library, asset));
     let jpeg = ["image/jpeg".to_owned()];
     let full_of = |key: i64, unedited: bool, types: &[String]| {
@@ -3032,7 +3032,14 @@ fn a_photo_in_full_size_is_its_file_or_what_the_server_makes_of_it_and_never_pas
     settle(&events);
     server.stop();
     assert_eq!(full(false, &jpeg), Some(drawn), "kept");
-    assert_eq!((full(true, &jpeg), full(true, &[])), (Some(uploaded), Some(made)));
+    assert_eq!((full(true, &jpeg), full(true, &[])), (Some(uploaded.clone()), Some(made)));
+    // As when the server developed the photo anew.
+    let store = rusqlite::Connection::open(paths(&directory).data.join("library.sqlite3")).expect("the store");
+    let anew = "UPDATE assets SET file_thumbhash = 'another' WHERE key = ?1";
+    assert_eq!(store.execute(anew, [key]).expect("anew"), 1);
+    drop(store);
+    assert_eq!(library.full_size(key, true, &[]).expect_err("not the old one").kind(), ErrorKind::Offline);
+    assert_eq!(full(true, &jpeg), Some(uploaded), "the file is the same");
     assert_eq!(library.full_size(third, false, &jpeg).expect_err("offline").kind(), ErrorKind::Offline);
     library.delete_permanently(&[key]).expect("delete");
     assert!(library.full_size(key, false, &jpeg).is_err());
