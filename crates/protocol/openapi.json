@@ -18569,6 +18569,14 @@
             "description": "How much noise is taken out of the light, 0 to 100.",
             "default": 0.0
           },
+          "process": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How exposure changes light, that of masks included: 2 as if the camera had caught more or less of it, so that\nwhite stays bright in a darker photo. Left out, it multiplies the finished picture, as every edit from before\n`editing` 12 of the server does. Only there when the photo, a mask or, in a preset, the preset has an exposure.",
+            "default": null,
+            "maximum": 2,
+            "minimum": 2
+          },
           "ranges": {
             "$ref": "#/components/schemas/ColorRanges",
             "default": {}
@@ -29896,7 +29904,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted, from 11 on red eyes.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted, from 11 on red eyes, from 12 on the `process` of an exposure.",
             "minimum": 0
           },
           "linking": {

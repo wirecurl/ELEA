@@ -10,7 +10,7 @@ import type {
   RetouchSpot,
 } from '@/lib/api/schema.gen'
 
-import { isAdjustments, isNeutral, sameAdjustments, tidy, withoutDetail } from './adjustments'
+import { isAdjustments, isNeutral, sameAdjustments, tidy, withoutDetail, withoutGaps } from './adjustments'
 import { sameStyle, tidyStyle } from './edit-style'
 import { activeMasks, areMasks, sameMasks, tidyMask } from './masks'
 import { affine, enlargement, pointOf, type Point, type Projection, projectionOf, followedBy } from './projection'
@@ -301,17 +301,20 @@ export function cropOf(draft: Draft, size: Size): Rect {
   return fit(aspect === undefined ? area : reshape(area, aspect, frame), draft, size)
 }
 
-export const settingsOf = (draft: Draft, size: Size): PhotoEdit => ({
-  mirrored: draft.mirrored,
-  quarterTurns: draft.quarterTurns,
-  straighten: draft.straighten,
-  crop: toFractions(cropOf(draft, size), turnedSize(size, draft.quarterTurns)),
-  ...(isTilted(draft) && { perspective: tidyTilt(draft.perspective) }),
-  ...(!isNeutral(draft.adjustments) && { adjustments: tidy(draft.adjustments) }),
-  ...(draft.masks.length > 0 && { masks: draft.masks.map(tidyMask) }),
-  ...(draft.retouch.length > 0 && { retouch: draft.retouch.map(tidySpot) }),
-  ...(draft.eyes.length > 0 && { eyes: draft.eyes.map(tidyEye) }),
-})
+export function settingsOf(draft: Draft, size: Size): PhotoEdit {
+  const adjustments = withoutGaps(tidy(draft.adjustments))
+  return {
+    mirrored: draft.mirrored,
+    quarterTurns: draft.quarterTurns,
+    straighten: draft.straighten,
+    crop: toFractions(cropOf(draft, size), turnedSize(size, draft.quarterTurns)),
+    ...(isTilted(draft) && { perspective: tidyTilt(draft.perspective) }),
+    ...(adjustments && { adjustments }),
+    ...(draft.masks.length > 0 && { masks: draft.masks.map(tidyMask) }),
+    ...(draft.retouch.length > 0 && { retouch: draft.retouch.map(tidySpot) }),
+    ...(draft.eyes.length > 0 && { eyes: draft.eyes.map(tidyEye) }),
+  }
+}
 
 export const stateOf = (draft: Draft, size: Size): EditState => ({ edit: settingsOf(draft, size), style: draft.style })
 

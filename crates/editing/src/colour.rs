@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use elea_detail::RADII;
 use elea_protocol::{
-    Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, EditStyle, Grading, MAX_AMOUNT,
-    MAX_CURVE_POINTS, MAX_EXPOSURE, PhotoEdit, Tone,
+    Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, EditStyle, Exposing, Grading, MAX_AMOUNT,
+    MAX_CURVE_POINTS, MAX_EXPOSURE, Mask, PhotoEdit, Tone, settle,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -390,6 +390,21 @@ impl Colour {
                 *place = setting.within_limits(value);
             }
         })
+    }
+
+    /// How a further exposure changes the light of a photo with these `masks`. `newest` is what
+    /// [`newest_process`](elea_protocol::newest_process) gives.
+    #[must_use]
+    pub fn exposing(&self, masks: &[Mask], newest: Option<u8>) -> Exposing {
+        Exposing::of(&self.adjustments, masks, newest)
+    }
+
+    /// Made to agree with the `masks` on how exposure changes light, after a change; `before` is that of the state it
+    /// began with.
+    #[must_use]
+    pub fn settled(mut self, masks: &[Mask], before: Exposing) -> Self {
+        settle(&mut self.adjustments, self.style.as_mut(), masks, Some(before));
+        self
     }
 
     /// The points of a tone curve, both 0 to 255, at least those at its ends.

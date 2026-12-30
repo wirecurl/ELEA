@@ -1,8 +1,10 @@
+import { PROCESS } from '@/lib/adjustments'
 import type { Adjustments } from '@/lib/api/schema.gen'
 
 import { type Aim, color, rangesAt } from './color'
 import { type Cube, through } from './cube'
 import { light, spline } from './curve'
+import { exposed } from './exposure'
 import { BUILT_IN_LOOKS } from './looks'
 import {
   apply,
@@ -78,7 +80,9 @@ function stage(adjustments: Adjustments): Develop {
 
 /** What they do before they change colours. */
 function beforeColors(adjustments: Adjustments): Develop {
-  const gain = gainOf(adjustments)
+  const isBeforeCurve = adjustments.process === PROCESS
+  const expose = isBeforeCurve ? exposed(adjustments.exposure ?? 0) : undefined
+  const gain = gainOf(isBeforeCurve ? { ...adjustments, exposure: 0 } : adjustments)
   const bend = light(adjustments, gain ? Math.max(...apply(gain, [1, 1, 1])) : 1)
   const { red, green, blue } = adjustments.curves ?? {}
   const channels = [spline(red), spline(green), spline(blue)] as const
@@ -89,6 +93,7 @@ function beforeColors(adjustments: Adjustments): Develop {
   }
   return (given) => {
     let working = notNegative(given)
+    if (expose) working = expose(working)
     if (gain) working = notNegative(apply(gain, working))
     if (bend) working = keepingHue(working, bend)
     if (hasChannels) working = [along(0, working[0]), along(1, working[1]), along(2, working[2])]

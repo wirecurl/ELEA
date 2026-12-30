@@ -70,6 +70,13 @@ describe('settings', () => {
     expect(sameAdjustments({ tint: 1 }, { tint: 1.5 })).toBe(false)
     expect(sameAdjustments(undefined, {})).toBe(true)
     expect(sameAdjustments({ look: { name: 'deep', strength: 0 } }, {})).toBe(false)
+    expect(sameAdjustments({ exposure: 1, process: 2 }, { process: 2, exposure: 1 })).toBe(true)
+    expect(sameAdjustments({ exposure: 1, process: 2 }, { exposure: 1 })).toBe(false)
+  })
+
+  it('change nothing with a word on how exposure changes light, which stays for the masks', () => {
+    expect(isNeutral({ process: 2 })).toBe(true)
+    expect(tidy({ process: 2, exposure: 0 })).toEqual({ process: 2 })
   })
 
   it('are told from anything else', () => {
@@ -79,6 +86,7 @@ describe('settings', () => {
     ]
     const everything = {
       exposure: -5,
+      process: 2,
       evenLight: 100,
       saturation: 100,
       texture: -100,
@@ -101,6 +109,8 @@ describe('settings', () => {
       [],
       'deep',
       { exposure: 5.1 },
+      { exposure: 1, process: 1 },
+      { exposure: 1, process: 3 },
       { evenLight: -1 },
       { contrast: '20' },
       { dehaze: 101 },
@@ -137,6 +147,7 @@ describe('settings', () => {
   it('are all there at full strength and gone without', () => {
     const settings = {
       exposure: 1,
+      process: 2,
       dehaze: 20,
       noise: 60,
       sharpness: { amount: 50, radius: 2 },
@@ -152,6 +163,8 @@ describe('settings', () => {
     expect(atStrength(settings, 100)).toEqual(settings)
     expect(atStrength(settings, 0)).toEqual({})
     expect(atStrength(settings, 50)).toMatchObject({
+      exposure: 0.5,
+      process: 2,
       dehaze: 10,
       noise: 30,
       sharpness: { amount: 25, radius: 2 },
@@ -241,5 +254,13 @@ describe('changes', () => {
       protection: 10,
     })
     expect(withChanges({ contrast: 3 }, before, { ...before, tint: 0 })).toEqual({ contrast: 3 })
+  })
+
+  it('take an exposure over with the way it changes light', () => {
+    const newer = { exposure: 3, process: 2 }
+    const older = { exposure: 1 }
+    expect(withChanges(older, newer, { ...newer, tint: 4 })).toEqual({ ...older, tint: 4 })
+    expect(withChanges(older, { exposure: 2 }, newer)).toEqual(newer)
+    expect(withChanges(newer, newer, older)).toEqual(older)
   })
 })

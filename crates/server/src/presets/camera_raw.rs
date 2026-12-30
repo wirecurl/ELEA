@@ -7,7 +7,7 @@ use elea_color::Spline;
 use elea_detail::RADII;
 use elea_protocol::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Grain, MAX_AMOUNT, MAX_CURVE_POINTS,
-    MAX_EXPOSURE, PresetFailureReason, PresetNote, PresetNoteKind, Sharpness, Tone, Vignette,
+    MAX_EXPOSURE, PROCESS, PresetFailureReason, PresetNote, PresetNoteKind, Sharpness, Tone, Vignette,
 };
 
 use super::Refusal;
@@ -229,6 +229,8 @@ impl Settings {
             // Camera Raw has no even light, and a look is not in the settings.
             ..Adjustments::default()
         };
+        // Camera Raw changes the light a camera caught, too.
+        adjustments.process = (adjustments.exposure != 0.0).then_some(PROCESS);
         if grey {
             (adjustments.vibrance, adjustments.saturation) = (0.0, -MAX_AMOUNT);
             if self.is_true("AutoGrayscaleMix") || self.is_true("AutoGrayscaleWeights") {
@@ -637,7 +639,7 @@ mod tests {
         assert_eq!(
             adjustments,
             json!({
-                "exposure": 0.35, "contrast": -12.0, "highlights": -100.0, "shadows": 40.0, "blacks": -5.0,
+                "exposure": 0.35, "process": 2, "contrast": -12.0, "highlights": -100.0, "shadows": 40.0, "blacks": -5.0,
                 "temperature": 8.0, "tint": -3.0, "vibrance": 20.0, "saturation": -10.0,
                 "texture": 25.0, "clarity": -30.0, "dehaze": 12.0,
                 "ranges": {
@@ -889,7 +891,7 @@ mod tests {
         let (_, notes) = json_of(settings(&[("Vibrance", "5"), ("FillLight", "20"), ("Shadows", "5")]));
         assert_eq!(kinds(&notes), [PresetNoteKind::OldProcess]);
         let both = settings(&[("Exposure2012", "1"), ("Exposure", "0.8"), ("ToneCurveName2012", "Linear")]);
-        assert_eq!(json_of(both), (json!({ "exposure": 1.0 }), vec![]));
+        assert_eq!(json_of(both), (json!({ "exposure": 1.0, "process": 2 }), vec![]));
     }
 
     #[test]

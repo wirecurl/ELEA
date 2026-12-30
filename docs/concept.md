@@ -745,9 +745,21 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   puts the steps where the function bends. The server, and every client on its graphics card, only look pixels up in
   such a table, so they need no colour mathematics while they draw, and a look costs no more than a slider.
 - **Colour space:** the numbers are linear light with the primaries of ProPhoto RGB and the white of D65, wide enough
-  for Display P3. Exposure and white balance multiply light, and what rises above white is rolled off. Tone bends one
+  for Display P3. White balance multiplies light, and what rises above white is rolled off. Tone bends one
   curve that keeps hues; ranges, vibrance, saturation and grading work in Oklab, where grey stays grey. The result is
   brought back into the space of the photo, a wide one stays wide.
+- **Exposure changes the light in front of the camera.** A photo is what the curve of the camera made of that light, and the
+  curve brings the brightest down to white. So it is undone, the light multiplied and the curve gone through again, all in
+  the same table: in a darker photo clouds, windows and sunlit water stay bright instead of turning grey, and a brighter
+  one runs into white later. No file tells its curve, so `exposure.rs` in `crates/color` has one that is usual among
+  cameras. Tests hold it to limits: down to −1.5 no skin of the Monk scale gets darker or paler than by plain
+  multiplying, and no step of the slider jumps.
+- **An exposure from before that stays as it is.** It multiplies the finished picture, and so does any without `"process":
+  2` beside it. That is written with the first exposure of a photo, be it by hand, by the correction or on a mask, from
+  `editing` 12 of the server on. From then on all exposures of the photo follow it, as those of the photo, its style and
+  its masks add up, until the last of them is back at 0. So nobody who crops an older edit, or moves another slider of it,
+  finds its light changed. A preset keeps the way it was made with, unless the photo has an exposure that adds to its own
+  or lies on a mask. The built-in looks multiply. `process-cases.json` in `crates/protocol` holds examples.
 - **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
   sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
   the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.
@@ -1046,7 +1058,7 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   lists what it had of those, in the result of the import and later. A file with nothing usable is refused with the
   reason.
 - **Importing a file again** adds nothing the user has already. A preset from before Elea drew a setting takes it over
-  then, if that is all it lacks.
+  then, if that is all it lacks. How its exposure changes light is none of those: an old one stays.
 - **How close it comes:** the sliders do the same kind of thing with a similar reach, following what Adobe documents
   and what can be seen of it. The formulas are not public, and nothing here was compared with Lightroom itself. Expect
   small settings to look alike, strong highlights, shadows and colour ranges to differ, and presets built on a profile

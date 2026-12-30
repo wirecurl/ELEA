@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{
     Adjustments, ErrorBody, Grain, Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove,
-    PresetNoteKind, PresetRename, PresetSelection, Vignette,
+    PresetNoteKind, PresetRename, PresetSelection, Vignette, settle,
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -82,12 +82,13 @@ async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Ve
 async fn create(
     State(state): State<AppState>,
     auth: Auth,
-    Json(PresetCreate { name, group, adjustments }): Json<PresetCreate>,
+    Json(PresetCreate { name, group, mut adjustments }): Json<PresetCreate>,
 ) -> Result<(StatusCode, axum::Json<Preset>), Error> {
     let (name, group) = (name_of(&name)?, group_of(group.as_deref())?);
     if !adjustments.is_valid() || adjustments.is_neutral() {
         return Err(Error::bad_request("invalid_edit", "a setting is out of range, or nothing is set"));
     }
+    settle(&mut adjustments, None, &[], None);
     let preset = Preset { id: Uuid::now_v7(), name, group, adjustments, notes: Vec::new(), created_at: now()? };
     let preset = state
         .store()
@@ -230,12 +231,17 @@ fn store(conn: &Connection, user: Uuid, contents: Contents, created_at: OffsetDa
         if let (Some(cube), Some(look)) = (&cube, &mut adjustments.look) {
             look.lut = Some(db::luts::insert(conn, cube)?);
         }
-        if !db::presets::same(conn, user, &name, group.as_deref(), &adjustments)?.is_empty() {
+        // The exposure of one imported before 12 goes on changing light as it did.
+        let before = Adjustments { process: None, ..adjustments.clone() };
+        let is_there = |adjustments: &Adjustments| {
+            Ok::<_, rusqlite::Error>(!db::presets::same(conn, user, &name, group.as_deref(), adjustments)?.is_empty())
+        };
+        if is_there(&adjustments)? || is_there(&before)? {
             import.existing += 1;
             continue;
         }
-        if let Some(id) = imported_before(conn, user, &name, group.as_deref(), &adjustments)? {
-            db::presets::replace(conn, user, id, &adjustments, &notes)?;
+        if let Some(id) = imported_before(conn, user, &name, group.as_deref(), &before)? {
+            db::presets::replace(conn, user, id, &before, &notes)?;
             import.updated += 1;
             continue;
         }

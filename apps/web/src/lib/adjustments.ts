@@ -45,6 +45,8 @@ export type GrainPart = (typeof GRAIN_PARTS)[number]
 /** What each part of grain is when it is left out. */
 export const GRAIN: Required<Grain> = { amount: 0, size: 25, roughness: 50 }
 export const MAX_EXPOSURE = 5
+/** The `process` of an exposure that changes light as if the camera had caught more or less of it. */
+export const PROCESS = 2
 export const MAX_AMOUNT = 100
 
 export const CURVES = ['master', 'red', 'green', 'blue'] as const
@@ -101,6 +103,7 @@ export function tidy(settings: Adjustments): Adjustments {
   return (
     withoutGaps<Adjustments>({
       ...Object.fromEntries(AMOUNTS.map((name) => [name, orNothing(settings[name])])),
+      process: settings.process,
       sharpness: sharpness && tidySharpness(sharpness),
       vignette: vignette && tidyVignette(vignette),
       grain: grain && tidyGrain(grain),
@@ -116,8 +119,9 @@ export function tidy(settings: Adjustments): Adjustments {
   )
 }
 
+/** Whether settings change nothing. They may still say how the exposure of masks changes light. */
 export const isNeutral = (settings: Adjustments | undefined): boolean =>
-  settings === undefined || Object.keys(tidy(settings)).length === 0
+  settings === undefined || Object.keys(tidy({ ...settings, process: undefined })).length === 0
 
 export const sameAdjustments = (a: Adjustments = {}, b: Adjustments = {}): boolean =>
   JSON.stringify(tidy(a)) === JSON.stringify(tidy(b))
@@ -137,6 +141,7 @@ export function atStrength(settings: Adjustments, strength: number): Adjustments
   const scaledCurve = (points: readonly CurvePoint[]) => points.map(({ x, y }) => ({ x, y: x + (y - x) * part }))
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, times(settings[name])])),
+    process: settings.process,
     sharpness: sharpness && { ...sharpness, amount: times(sharpness.amount) },
     vignette: vignette && { ...vignette, amount: times(vignette.amount) },
     grain: grain && { ...grain, amount: times(grain.amount) },
@@ -189,14 +194,14 @@ export const isOnlyLook = ({ look, ...rest }: Adjustments): boolean => look !== 
  */
 export function styled(settings: Adjustments, current: Adjustments): Adjustments {
   if (isOnlyLook(settings)) return tidy({ ...current, look: settings.look })
-  const exposure = settings.exposure || current.exposure
+  const { exposure, process } = settings.exposure ? settings : current
   const evenLight = settings.evenLight || current.evenLight
   const dehaze = settings.dehaze || current.dehaze
   const { temperature, tint } = settings.temperature || settings.tint ? settings : current
   const sharpness = settings.sharpness?.amount ? settings.sharpness : current.sharpness
   const noise = settings.noise || current.noise
   const colorNoise = settings.colorNoise || current.colorNoise
-  return tidy({ ...settings, exposure, evenLight, temperature, tint, dehaze, sharpness, noise, colorNoise })
+  return tidy({ ...settings, exposure, process, evenLight, temperature, tint, dehaze, sharpness, noise, colorNoise })
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -204,7 +209,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /**
  * The settings `strength` percent of the way from `own` to `fitted`, which are these with a style. What is the same in
  * both stays at every strength. A curve, a tone of the grading or a look that takes the place of another does so at
- * once and only then grows, since there is nothing between the two.
+ * once and only then grows, since there is nothing between the two; so does the way an exposure changes light.
  */
 export function towards(own: Adjustments, fitted: Adjustments, strength: number): Adjustments {
   const [from, to] = [tidy(own), tidy(fitted)]
@@ -225,6 +230,7 @@ export function towards(own: Adjustments, fitted: Adjustments, strength: number)
   const sameLook = from.look && to.look && from.look.name === to.look.name && from.look.lut === to.look.lut
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, mix(from[name], to[name])])),
+    process: (from.exposure && !to.exposure ? from : to).process,
     sharpness: shaped(from.sharpness, to.sharpness),
     vignette: shaped(from.vignette, to.vignette),
     grain: shaped(from.grain, to.grain),
@@ -256,8 +262,10 @@ export function withChanges(settings: Adjustments, earlier: Adjustments, later: 
     }
   }
   const [held, old, next] = [settings, before, after].map(({ grading }) => grading ?? {})
+  const hasExposed = before.exposure !== after.exposure || before.process !== after.process
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, pick(settings[name], before[name], after[name])])),
+    process: (hasExposed ? after : settings).process,
     sharpness: Object.fromEntries(
       SHARPNESS_PARTS.map((part) => [
         part,
@@ -300,6 +308,7 @@ const curvePoints: Check = (value) =>
 const settingsFields = fields({
   ...all(AMOUNTS, amount),
   exposure: between(-MAX_EXPOSURE, MAX_EXPOSURE),
+  process: (value) => value === PROCESS,
   evenLight: between(0, MAX_AMOUNT),
   ...all(NOISE, between(0, MAX_AMOUNT)),
   sharpness: fields({ ...all(SHARPNESS_PARTS, between(0, MAX_AMOUNT)), radius: between(...RADII) }),

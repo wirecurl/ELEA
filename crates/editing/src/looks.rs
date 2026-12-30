@@ -5,7 +5,9 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use elea_color::{Cube, Picture, built_in_look_keys, with_style};
-use elea_protocol::{Adjustments, EditStyle, Look, PhotoEdit, PixelArea, PresetCreate, PresetNote, PresetNoteKind};
+use elea_protocol::{
+    Adjustments, EditStyle, Exposing, Look, PhotoEdit, PixelArea, PresetCreate, PresetNote, PresetNoteKind,
+};
 use serde_json::{Value, json};
 
 use crate::colour::Colour;
@@ -49,6 +51,8 @@ pub struct Ground {
     pub(crate) geometry: PhotoEdit,
     /// Of the file as displayed.
     pub(crate) size: Size,
+    /// How an exposure that comes with a style changes light.
+    pub(crate) exposing: Exposing,
 }
 
 /// Why styles are not fitted to a photo, for now or at all.
@@ -173,16 +177,20 @@ fn preset(value: &Value) -> Option<Preset> {
 }
 
 impl Ground {
-    /// What styles are laid on of a photo that shows `geometry` of its file, which is of `size` as displayed.
+    /// What styles are laid on of a photo that shows `geometry` of its file, which is of `size` as displayed. `exposing`
+    /// tells how a further exposure than that of its `own` changes its light.
     #[must_use]
-    pub fn new(own: Adjustments, geometry: PhotoEdit, (width, height): (u32, u32)) -> Self {
-        Self { own, geometry, size: Size { width: f64::from(width), height: f64::from(height) } }
+    pub fn new(own: Adjustments, exposing: Exposing, geometry: PhotoEdit, (width, height): (u32, u32)) -> Self {
+        Self { own, geometry, size: Size { width: f64::from(width), height: f64::from(height) }, exposing }
     }
 
-    /// Of a photo of `size` pixels as displayed that shows `edit`.
+    /// Of a photo of `size` pixels as displayed that shows `edit`. `newest` is what
+    /// [`newest_process`](elea_protocol::newest_process) gives.
     #[must_use]
-    pub fn of(edit: Option<&Settings>, size: (u32, u32)) -> Self {
-        Self::new(Colour::of(edit).own(), Settings::geometry_of(edit), size)
+    pub fn of(edit: Option<&Settings>, size: (u32, u32), newest: Option<u8>) -> Self {
+        let own = Colour::of(edit).own();
+        let exposing = Exposing::of(&own, &edit.map(Settings::masks).unwrap_or_default(), newest);
+        Self::new(own, exposing, Settings::geometry_of(edit), size)
     }
 
     /// Light and colour of the photo without a style.
@@ -208,7 +216,7 @@ impl Ground {
         if exact {
             return Some(EditStyle { strength, ..EditStyle::exactly(adjustments, name, own) });
         }
-        let fitted = with_style(&judged(thumbnail?, self), &own, &adjustments, table).ok()?;
+        let fitted = with_style(&judged(thumbnail?, self), &own, &adjustments, table, self.exposing).ok()?;
         Some(EditStyle { adjustments, name, exact, strength, own, fitted })
     }
 }
@@ -236,10 +244,9 @@ impl Sitting {
             Some(Ok(table)) => Some(table),
             None => None,
         };
-        let found =
-            self.picture.as_ref().map_err(|problem| *problem).and_then(|picture| {
-                with_style(picture, own, &style, table.as_ref()).map_err(|_| FittingProblem::Failed)
-            });
+        let found = self.picture.as_ref().map_err(|problem| *problem).and_then(|picture| {
+            with_style(picture, own, &style, table.as_ref(), self.ground.exposing).map_err(|_| FittingProblem::Failed)
+        });
         match found {
             Ok(fitted) => Fitting {
                 style: Some(EditStyle {
@@ -292,7 +299,7 @@ impl Editor {
 /// Without what is right for one photo only.
 #[must_use]
 pub fn without_exposure(adjustments: &Adjustments) -> Adjustments {
-    Adjustments { exposure: 0.0, temperature: 0.0, tint: 0.0, ..adjustments.clone() }
+    Adjustments { exposure: 0.0, process: None, temperature: 0.0, tint: 0.0, ..adjustments.clone() }
 }
 
 /// The colours of what the edit shows of a thumbnail.
@@ -457,7 +464,7 @@ mod tests {
             "adjustments": { "exposure": 0.4, "haze": 3 },
         }));
         let size = (4000, 3000);
-        let (ground, editor) = (Ground::of(before.as_ref(), size), Editor::new(size, before.clone(), false));
+        let (ground, editor) = (Ground::of(before.as_ref(), size, None), Editor::new(size, before.clone(), false));
         assert_eq!(ground.own(), &editor.ground().own);
         let room = Darkroom::new(thumbnail.clone());
         let sitting = Sitting::new(&editor.ground(), Ok(&thumbnail), &room, 8);
@@ -480,7 +487,7 @@ mod tests {
             assert_eq!(now["adjustments"]["haze"], 3, "of a later version");
             assert_eq!(after.adjustments(), there.own.towards(&there.fitted, 50.0));
             // Another style takes its place and is laid on the same light.
-            assert_eq!(Ground::of(Some(&after), size).own(), ground.own());
+            assert_eq!(Ground::of(Some(&after), size, None).own(), ground.own());
         }
         let imported = EditStyle { exact: false, ..style(None, table("Swap")) };
         assert_eq!(ground.laid(imported, Some(&thumbnail), None), None);

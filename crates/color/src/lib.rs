@@ -3,7 +3,9 @@
 //! A pixel goes through these steps. Its numbers are linear light with the primaries of `ProPhoto` RGB and the white
 //! of D65, which hold every colour of sRGB and Display P3; `encoded` means through the curve of sRGB.
 //!
-//! 1. Exposure and white balance multiply light. What rises above white is rolled off instead of cut.
+//! 1. Exposure and white balance multiply light. What rises above white is rolled off instead of cut. With a
+//!    [`process`](elea_protocol::Adjustments::process) of 2 exposure comes before that and changes the light in front of
+//!    the camera instead: the curve of a usual one is undone for it and gone through again.
 //! 2. Whites, blacks, highlights, shadows, contrast and the master curve bend one curve over encoded values. The
 //!    largest and the smallest channel follow it and the middle one keeps its place between them, so hues stay.
 //! 3. The curves of the channels bend each encoded channel on its own.
@@ -34,6 +36,7 @@ mod curve;
 mod detail;
 mod develop;
 mod even;
+mod exposure;
 mod fit;
 mod grain;
 mod grid;

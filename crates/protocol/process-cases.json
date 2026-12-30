@@ -1,0 +1,108 @@
+[
+  {
+    "name": "without any exposure no word is left",
+    "editing": 12,
+    "before": { "adjustments": { "exposure": 1, "process": 2 } },
+    "after": { "adjustments": { "contrast": 5, "process": 2 }, "masks": [{ "adjustments": { "contrast": 5 } }] },
+    "result": { "adjustments": { "contrast": 5 }, "masks": [{ "adjustments": { "contrast": 5 } }] }
+  },
+  {
+    "name": "an old exposure stays as it is",
+    "editing": 12,
+    "before": { "adjustments": { "exposure": 1 } },
+    "after": { "adjustments": { "exposure": 2, "tint": 5 } },
+    "result": { "adjustments": { "exposure": 2, "tint": 5 } }
+  },
+  {
+    "name": "so does a new one",
+    "editing": 12,
+    "before": { "adjustments": { "exposure": 1, "process": 2 } },
+    "after": { "adjustments": { "exposure": -2, "process": 2 } },
+    "result": { "adjustments": { "exposure": -2, "process": 2 } }
+  },
+  {
+    "name": "the first exposure of a mask is a new one",
+    "editing": 12,
+    "before": { "adjustments": { "tint": 5 }, "masks": [{}] },
+    "after": { "adjustments": { "tint": 5 }, "masks": [{ "adjustments": { "exposure": 1 } }] },
+    "result": { "adjustments": { "tint": 5, "process": 2 }, "masks": [{ "adjustments": { "exposure": 1 } }] }
+  },
+  {
+    "name": "but not for a server that does not know of it",
+    "editing": 11,
+    "before": {},
+    "after": { "masks": [{ "adjustments": { "exposure": 1 } }] },
+    "result": { "masks": [{ "adjustments": { "exposure": 1 } }] }
+  },
+  {
+    "name": "that of a mask follows an old one of the photo",
+    "editing": 12,
+    "before": { "adjustments": { "exposure": 1 } },
+    "after": { "adjustments": { "exposure": 1 }, "masks": [{ "adjustments": { "exposure": 1 } }] },
+    "result": { "adjustments": { "exposure": 1 }, "masks": [{ "adjustments": { "exposure": 1 } }] }
+  },
+  {
+    "name": "light and colour of another photo follow an old one of a mask",
+    "editing": 12,
+    "before": { "masks": [{ "adjustments": { "exposure": 1 } }] },
+    "after": { "adjustments": { "exposure": -1, "process": 2 }, "masks": [{ "adjustments": { "exposure": 1 } }] },
+    "result": { "adjustments": { "exposure": -1 }, "masks": [{ "adjustments": { "exposure": 1 } }] }
+  },
+  {
+    "name": "and a new one, which stays when they have none",
+    "editing": 12,
+    "before": { "adjustments": { "process": 2 }, "masks": [{ "adjustments": { "exposure": 1 } }] },
+    "after": { "adjustments": { "contrast": 5 }, "masks": [{ "adjustments": { "exposure": 1 } }] },
+    "result": { "adjustments": { "contrast": 5, "process": 2 }, "masks": [{ "adjustments": { "exposure": 1 } }] }
+  },
+  {
+    "name": "without masks they keep theirs",
+    "editing": 12,
+    "before": { "adjustments": { "exposure": 1 } },
+    "after": { "adjustments": { "exposure": -1, "process": 2 } },
+    "result": { "adjustments": { "exposure": -1, "process": 2 } }
+  },
+  {
+    "name": "both ends of a style agree with the masks",
+    "editing": 12,
+    "before": {
+      "adjustments": { "exposure": 1, "process": 2 },
+      "style": { "strength": 100, "fitted": { "exposure": 1, "process": 2 } }
+    },
+    "after": {
+      "adjustments": { "exposure": 1, "process": 2 },
+      "style": { "strength": 100, "fitted": { "exposure": 1, "process": 2 } },
+      "masks": [{ "adjustments": { "exposure": 1 } }]
+    },
+    "result": {
+      "adjustments": { "exposure": 1, "process": 2 },
+      "style": { "strength": 100, "own": { "process": 2 }, "fitted": { "exposure": 1, "process": 2 } },
+      "masks": [{ "adjustments": { "exposure": 1 } }]
+    }
+  },
+  {
+    "name": "without them only the end with an exposure tells",
+    "editing": 12,
+    "before": null,
+    "after": {
+      "adjustments": { "process": 2 },
+      "style": { "strength": 0, "own": { "process": 2 }, "fitted": { "exposure": 1, "process": 2 } }
+    },
+    "result": { "style": { "strength": 0, "fitted": { "exposure": 1, "process": 2 } } }
+  },
+  {
+    "name": "without a state before the photo's word counts",
+    "editing": 12,
+    "before": null,
+    "after": {
+      "adjustments": { "process": 2 },
+      "style": { "strength": 0, "fitted": { "tint": 1 } },
+      "masks": [{ "adjustments": { "exposure": 1 } }]
+    },
+    "result": {
+      "adjustments": { "process": 2 },
+      "style": { "strength": 0, "own": { "process": 2 }, "fitted": { "tint": 1, "process": 2 } },
+      "masks": [{ "adjustments": { "exposure": 1 } }]
+    }
+  }
+]

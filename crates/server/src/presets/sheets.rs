@@ -17,7 +17,7 @@ use std::{
 };
 
 use elea_color::{Cube, Develop, Lut, Picture, Space, built_in_looks, corrected, fitted};
-use elea_protocol::{Adjustments, Look};
+use elea_protocol::{Adjustments, Look, PROCESS};
 use image::{RgbImage, codecs::jpeg::JpegEncoder, imageops};
 
 use super::pairs::{oklab, pixels};
@@ -241,7 +241,7 @@ fn summary(label: &str, all: &[Numbers]) {
 #[ignore = "needs photos: see the top of the file"]
 fn sheets_of_styles_on_photos() {
     let photos = photos();
-    let own = Adjustments::default();
+    let own = Adjustments { process: Some(PROCESS), ..Adjustments::default() };
 
     sheets("auto", &photos, |photo| {
         let auto =
@@ -284,7 +284,7 @@ fn how_long_it_takes() {
     let noise = |width: usize, height: usize| -> Vec<u8> {
         (0..width * height * 3).map(|at| ((at / 90 * 7 + at % 13) % 251).to_le_bytes()[0]).collect()
     };
-    let (photos, styles, own) = (photos(), styles(), Adjustments::default());
+    let (photos, styles, own) = (photos(), styles(), Adjustments { process: Some(PROCESS), ..Adjustments::default() });
     let start = Instant::now();
     let pictures: Vec<_> = photos.iter().map(|photo| Picture::new(&photo.picture, across(&photo.picture))).collect();
     let measured = milliseconds(start);

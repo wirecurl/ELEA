@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::iter;
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, Picture, Space, built_in_looks, corrected, fitted};
-use elea_protocol::Adjustments;
+use elea_color::{Cube, Develop, Picture, Space, built_in_looks, corrected, fitted, with_style};
+use elea_protocol::{Adjustments, Exposing, PROCESS};
 use serde_json::{Value, json};
 
 const WIDTH: usize = 96;
@@ -73,11 +73,12 @@ fn picture(pixels: &[u8]) -> Picture {
 }
 
 fn auto(pixels: &[u8]) -> Adjustments {
-    corrected(&picture(pixels), &Adjustments::default(), None).expect("no look")
+    laid(pixels, &Adjustments::default())
 }
 
 fn laid(pixels: &[u8], style: &Adjustments) -> Adjustments {
-    fitted(&picture(pixels), &Adjustments::default(), style, None).expect("a known look")
+    let first = Exposing::First(Some(PROCESS));
+    with_style(&picture(pixels), &Adjustments::default(), style, None, first).expect("a known look")
 }
 
 fn finished(pixels: &[u8], settings: &Adjustments) -> Vec<u8> {
@@ -539,6 +540,27 @@ fn a_style_of_more_than_a_look_replaces_all_but_exposure_and_white_balance() {
     assert_eq!((sharp.sharpness.amount, sharp.sharpness.radius, sharp.noise), (10.0, 1.0, 20.0));
     let even = fitted(&picture(&good), &own, &adjustments(json!({"contrast": 5, "evenLight": 10})), None);
     assert!((even.expect("no look").even_light - 10.0).abs() < 1e-9);
+}
+
+#[test]
+fn an_exposure_that_is_chosen_changes_light_as_the_one_there_is_or_that_of_the_style() {
+    let (dark, good) = (picture(&people(brighter(-1.5))), picture(&people(|light| light)));
+    let newest = Some(PROCESS);
+    let none = Adjustments::default();
+    let old = adjustments(json!({"exposure": 0.4, "contrast": 5}));
+    let new = Adjustments { process: newest, ..old.clone() };
+    let of = |picture: &Picture, own: &Adjustments, style: &Adjustments, newest: Option<u8>| {
+        let found = with_style(picture, own, style, None, Exposing::of(own, &[], newest)).expect("a known look");
+        (found.exposure != 0.0, found.process)
+    };
+    assert_eq!(of(&dark, &none, &none, newest), (true, newest));
+    assert_eq!(of(&dark, &none, &look("dusk"), newest), (true, newest));
+    assert_eq!(of(&dark, &none, &none, None), (true, None), "the server knows no other");
+    assert_eq!(of(&dark, &none, &old, newest), (true, None), "a preset from before");
+    assert_eq!(of(&dark, &none, &new, newest), (true, newest));
+    assert_eq!(of(&dark, &old, &new, newest), (true, None), "both add up");
+    assert_eq!(of(&dark, &new, &old, newest), (true, newest));
+    assert_eq!(of(&good, &none, &adjustments(json!({"contrast": 5})), newest).1, None, "nothing to say it of");
 }
 
 #[test]

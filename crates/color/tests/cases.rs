@@ -97,6 +97,13 @@ fn settings() -> Vec<(String, Value, Option<String>)> {
             Some("LUT_1D_SIZE 3\nDOMAIN_MAX 1 1 0.9\n0.1 0 0\n0.5 0.6 0.4\n1 0.9 1.1\n".to_owned()),
         ),
     ];
+    for stops in [-5.0, -1.5, -0.05, 0.05, 1.5, 5.0] {
+        settings.push(named(&format!("exposure {stops} as in the camera"), json!({"exposure": stops, "process": 2})));
+    }
+    settings.push(named(
+        "exposure as in the camera with more",
+        json!({"exposure": -0.8, "process": 2, "temperature": 30, "highlights": -40, "contrast": 15, "vibrance": 20}),
+    ));
     settings.extend(built_in_looks().keys().map(|name| named(name, json!({"look": {"name": name, "strength": 100}}))));
     settings
 }

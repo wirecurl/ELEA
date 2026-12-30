@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_color::{Lut, Space};
 use elea_editing::{Darkroom, Development, Ground, Image, Offer, Presets, Retouching, Sitting, draw};
-use elea_protocol::{Adjustments, EditStyle, PhotoEdit};
+use elea_protocol::{Adjustments, EditStyle, Exposing, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jdouble, jint, jlong};
@@ -57,11 +57,12 @@ fn style_from(env: &Env, style: &JString) -> Result<EditStyle, Error> {
 /// Without one, for what does not depend on it, `geometry` is null.
 fn ground(env: &Env, colour: &JString, geometry: &JString, width: jint, height: jint) -> Result<Ground, Error> {
     let own = read(&text(env, colour)?).own();
+    let exposing = Exposing::of(&own, &[], None);
     if geometry.is_null() {
-        return Ok(Ground::new(own, PhotoEdit::none(), (1, 1)));
+        return Ok(Ground::new(own, exposing, PhotoEdit::none(), (1, 1)));
     }
     let geometry = serde_json::from_str(&text(env, geometry)?).map_err(|_| Error::Edit)?;
-    Ok(Ground::new(own, geometry, Rows::new(0..height, width, height)?.full))
+    Ok(Ground::new(own, exposing, geometry, Rows::new(0..height, width, height)?.full))
 }
 
 fn described(offer: &Offer) -> Value {
@@ -245,13 +246,14 @@ exported! { "elea.engine.Native"
         side: jint,
     ) -> jlong {
         let subject = SUBJECTS.get(subject)?;
-        let own = serde_json::from_str(&text(env, &own)?).map_err(|_| Error::Edit)?;
+        let own: Adjustments = serde_json::from_str(&text(env, &own)?).map_err(|_| Error::Edit)?;
+        let exposing = Exposing::of(&own, &[], None);
         let geometry: PhotoEdit = serde_json::from_str(&text(env, &geometry)?).map_err(|_| Error::Edit)?;
         let retouch: Retouch = serde_json::from_str(&text(env, &retouch)?).map_err(|_| Error::Edit)?;
         let retouching = Retouching::from(retouch);
         let full = Rows::new(0..height, width, height)?.full;
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
-        let ground = Ground::new(own, geometry, full);
+        let ground = Ground::new(own, exposing, geometry, full);
         let retouched = if retouching.is_empty() { None } else { Some(subject.room.retouched(&retouching)) };
         let room = retouched.as_ref().unwrap_or(&subject.room);
         let sitting = Sitting::new(&ground, Ok(&subject.thumbnail), room, side);

@@ -10,7 +10,9 @@ use std::thread;
 
 use axum::http::StatusCode;
 use elea_color::{Cube, Picture, with_style};
-use elea_protocol::{AdjustmentMode, Adjustments, CropArea, PhotoEdit, PhotosAdjustment, PixelArea};
+use elea_protocol::{
+    AdjustmentMode, Adjustments, CropArea, EDITING, Exposing, PhotoEdit, PhotosAdjustment, PixelArea, newest_process,
+};
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 use image::DynamicImage;
 use image::codecs::jpeg::JpegDecoder;
@@ -77,8 +79,9 @@ pub fn fit(
     own: &Adjustments,
     style: &Adjustments,
     imported: Option<&Arc<Cube>>,
+    exposing: Exposing,
 ) -> Result<Adjustments, Error> {
-    with_style(picture, own, style, imported)
+    with_style(picture, own, style, imported, exposing)
         .map_err(|_| Error::bad_request("unknown_look", "the server does not have this look"))
 }
 
@@ -108,7 +111,8 @@ pub async fn fit_each(state: &AppState, user: Uuid, change: &PhotosAdjustment) -
                     Some(shown) => (shown.own(), shown.settings),
                     None => (Adjustments::default(), PhotoEdit::none()),
                 };
-                Ok::<_, Error>((asset, own, Subject::new(conn, &derived, asset, &edit)?))
+                let exposing = Exposing::of(&own, edit.masks(), newest_process(EDITING));
+                Ok::<_, Error>((asset, own, exposing, Subject::new(conn, &derived, asset, &edit)?))
             };
             assets.into_iter().map(subject).collect::<Result<Vec<_>, _>>()
         })
@@ -116,14 +120,14 @@ pub async fn fit_each(state: &AppState, user: Uuid, change: &PhotosAdjustment) -
     let style = Arc::new(change.adjustments.clone());
     let imported = table(state, &style).await?;
     let found: Vec<(Uuid, Option<Fitted>)> = stream::iter(subjects)
-        .map(|(asset, own, subject)| {
+        .map(|(asset, own, exposing, subject)| {
             let (style, imported) = (Arc::clone(&style), imported.clone());
             async move {
                 let imported = if style.is_neutral() { table(state, &own).await? } else { imported };
                 let _turn = turn().await?;
                 let work = move || {
                     let Some(picture) = subject.picture()? else { return Ok::<_, Error>((asset, None)) };
-                    let fitted = fit(&picture, &own, &style, imported.as_ref())?;
+                    let fitted = fit(&picture, &own, &style, imported.as_ref(), exposing)?;
                     Ok((asset, Some(Fitted { own, fitted })))
                 };
                 tokio::task::spawn_blocking(work).await.map_err(Error::internal)?

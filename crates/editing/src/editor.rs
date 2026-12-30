@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use elea_color::{Aim, GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
-    Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection, RedEye,
-    RetouchSpot, TintRange,
+    Adjustments, BrushStroke, CurvePoint, EditStyle, Exposing, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection,
+    RedEye, RetouchSpot, TintRange,
 };
 use serde::{Deserialize, Serialize};
 
@@ -127,13 +127,13 @@ impl CopiedColour {
     }
 
     fn from_colour(colour: &Colour) -> Option<Self> {
-        (colour.adjustments != Adjustments::default()).then(|| Self(colour.clone()))
+        (!colour.adjustments.is_neutral()).then(|| Self(colour.clone()))
     }
 
     /// The edit of another photo, or none, with this light and colour and their style in the place of its own.
     #[must_use]
     pub fn laid_on(&self, edit: Option<&Settings>) -> Option<Settings> {
-        self.0.settings(edit, &Settings::geometry_of(edit))
+        Settings::coloured(edit, self.0.clone())
     }
 }
 
@@ -467,7 +467,9 @@ impl Editor {
     /// What styles are laid on.
     #[must_use]
     pub fn ground(&self) -> Ground {
-        Ground { own: self.colour().own(), geometry: self.draft().edit(self.size), size: self.size }
+        let Work { draft, colour, masks, .. } = self.work();
+        let exposing = Exposing::of(&colour.own(), masks, None);
+        Ground { own: colour.own(), geometry: draft.edit(self.size), size: self.size, exposing }
     }
 
     /// Lays so many percent of a style on the photo in the place of the one there was. It has to be made for the

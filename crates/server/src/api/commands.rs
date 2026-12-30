@@ -846,6 +846,9 @@ pub(super) mod mask_tests;
 pub(super) mod retouch_tests;
 
 #[cfg(test)]
+mod process_tests;
+
+#[cfg(test)]
 mod sidecar_tests;
 
 #[cfg(test)]

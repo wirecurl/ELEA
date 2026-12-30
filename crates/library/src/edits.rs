@@ -181,6 +181,11 @@ impl Library {
         Ok(Editor::new(size, photo.edits.shown, summary.status == EditStatus::Failed))
     }
 
+    /// What the server draws of an edit; nothing while nobody is signed in.
+    fn editing(&self) -> u32 {
+        self.session().map_or(0, |session| session.file.editing)
+    }
+
     /// The picture to edit a photo on. Blocks; call it from a worker thread.
     pub fn darkroom(&self, key: i64) -> Result<Darkroom> {
         let photo = self.photo_source(key)?;
@@ -387,8 +392,8 @@ impl Library {
             Picture::File => self.file_picture(source, photo, of)?,
             Picture::Made(settings) => {
                 let adjustments = settings.adjustments();
-                let colours = settings.masks().iter().any(|mask| !mask.adjustments.is_neutral())
-                    || adjustments != Adjustments::default();
+                let colours =
+                    settings.masks().iter().any(|mask| !mask.adjustments.is_neutral()) || !adjustments.is_neutral();
                 let wide = match of {
                     ImageSize::Large | ImageSize::Full if colours => self.kept_wide_picture(photo, of),
                     _ => None,
@@ -491,7 +496,7 @@ impl Library {
     fn colour(&self, source: Source, picture: &mut Image, edit: &Settings, space: Space) -> Result<()> {
         let (adjustments, mut masks) = (edit.adjustments(), edit.masks());
         masks.retain(|mask| !mask.adjustments.is_neutral());
-        if adjustments == Adjustments::default() && masks.is_empty() {
+        if adjustments.is_neutral() && masks.is_empty() {
             return Ok(());
         }
         let full = (picture.width, picture.height);

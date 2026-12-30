@@ -104,7 +104,7 @@ fn a_preset_is_read_with_its_name_in_the_language_of_the_user() {
     let master = json!([{ "x": 0.0, "y": 10.0 }, { "x": 255.0, "y": 250.0 }]);
     let blue = json!([{ "x": 30.0, "y": 30.0 }, { "x": 255.0, "y": 255.0 }]);
     let curves = json!({ "master": master, "blue": blue });
-    assert_eq!(json_of(&german), json!({ "exposure": 0.35, "vibrance": 12.0, "curves": curves }));
+    assert_eq!(json_of(&german), json!({ "exposure": 0.35, "process": 2, "vibrance": 12.0, "curves": curves }));
     assert_eq!(german.notes, []);
     assert_eq!(found("a.xmp", text.as_bytes(), Some("fr")).name, "Warm");
     assert_eq!(found("a.XMP", format!("\u{feff}{text}").as_bytes(), None).name, "Warm");
@@ -208,7 +208,7 @@ fn templates_of_older_versions_are_read_and_never_run() {
     assert_eq!(
         json_of(&found),
         json!({
-            "exposure": 0.5, "contrast": -12.0, "curves": { "master": master },
+            "exposure": 0.5, "process": 2, "contrast": -12.0, "curves": { "master": master },
             "ranges": { "red": { "hue": 10.0 } }, "sharpness": { "amount": 18.0 },
         })
     );

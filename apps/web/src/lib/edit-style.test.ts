@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { isEditStyle } from './adjustments'
-import { laidExactlyOn, laidOn, ownOf, resultOf, sameStyle, styleIn, withOwnChange } from './edit-style'
+import { laidExactlyOn, laidOn, ownOf, resultOf, sameStyle, styleIn, tidyStyle, withOwnChange } from './edit-style'
 
 const dusk = { look: { name: 'dusk', strength: 100 } }
 const own = { contrast: 10 }
@@ -43,6 +43,10 @@ describe('a style on a photo', () => {
     expect(sameStyle(style, { ...style, strength: 90 })).toBe(false)
     expect(sameStyle(style, undefined)).toBe(false)
     expect(sameStyle(undefined, undefined)).toBe(true)
+  })
+
+  it('may only say how the exposure of masks changes light', () => {
+    expect(tidyStyle({ strength: 50, own: { process: 2 }, fitted: {} })).toEqual({ strength: 50, own: { process: 2 } })
   })
 })
 

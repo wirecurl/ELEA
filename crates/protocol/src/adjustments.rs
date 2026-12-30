@@ -15,6 +15,8 @@ pub const CURVE_END: f64 = 255.0;
 pub const MAX_CURVE_POINTS: usize = 32;
 /// The most characters of the name of a look.
 pub const MAX_LOOK_NAME: usize = 100;
+/// What [`Adjustments::process`] is for an exposure that changes light as if the camera had caught more or less of it.
+pub const PROCESS: u8 = 2;
 const DEFAULT_BLENDING: f64 = 50.0;
 const DEFAULT_MIDPOINT: f64 = 50.0;
 const DEFAULT_FEATHER: f64 = 50.0;
@@ -32,6 +34,12 @@ pub struct Adjustments {
     /// In stops, -5 to 5.
     #[serde(skip_serializing_if = "is_zero")]
     pub exposure: f64,
+    /// How exposure changes light, that of masks included: 2 as if the camera had caught more or less of it, so that
+    /// white stays bright in a darker photo. Left out, it multiplies the finished picture, as every edit from before
+    /// `editing` 12 of the server does. Only there when the photo, a mask or, in a preset, the preset has an exposure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, minimum = 2, maximum = 2)]
+    pub process: Option<u8>,
     #[serde(skip_serializing_if = "is_zero")]
     pub contrast: f64,
     #[serde(skip_serializing_if = "is_zero")]
@@ -408,8 +416,14 @@ impl Adjustments {
         ]
     }
 
+    /// Whether they change nothing.
     #[must_use]
     pub fn is_neutral(&self) -> bool {
+        *self == Self { process: self.process, ..Self::default() }
+    }
+
+    /// Whether there is nothing to be written. Those of a photo may only say how the exposure of its masks changes light.
+    pub(crate) fn is_empty(&self) -> bool {
         is_neutral(self)
     }
 
@@ -433,6 +447,7 @@ impl Adjustments {
         let points = |settings: &Self| settings.curves.all().map(Vec::len);
         let (numbers, others) = (self.numbers(), other.numbers());
         look(self) == look(other)
+            && (self.exposure == 0.0 || self.process == other.process)
             && points(self) == points(other)
             && numbers.iter().zip(&others).all(|(a, b)| (a - b).abs() <= ROUNDING)
     }
@@ -483,6 +498,7 @@ impl Adjustments {
         let tone =
             |tone: &Tone| (0.0..=360.0).contains(&tone.hue) && is_part(tone.saturation) && is_amount(tone.luminance);
         (-MAX_EXPOSURE..=MAX_EXPOSURE).contains(&self.exposure)
+            && self.process.is_none_or(|process| process == PROCESS)
             && amounts.into_iter().all(is_amount)
             && self.curves.all().into_iter().all(curve)
             && self.ranges.all().into_iter().all(range)
@@ -541,7 +557,8 @@ impl Adjustments {
         if self.look.is_some() && (Self { look: None, ..self.clone() }).is_neutral() {
             return Self { look: self.look, ..current.clone() };
         }
-        let exposure = if self.exposure == 0.0 { current.exposure } else { self.exposure };
+        let (exposure, process) =
+            if self.exposure == 0.0 { (current.exposure, current.process) } else { (self.exposure, self.process) };
         let even_light = if self.even_light == 0.0 { current.even_light } else { self.even_light };
         let dehaze = if self.dehaze == 0.0 { current.dehaze } else { self.dehaze };
         let (temperature, tint) = if self.temperature == 0.0 && self.tint == 0.0 {
@@ -550,7 +567,7 @@ impl Adjustments {
             (self.temperature, self.tint)
         };
         let Self { sharpness, noise, color_noise, .. } = self.or_detail_of(current);
-        Self { exposure, even_light, temperature, tint, dehaze, sharpness, noise, color_noise, ..self }
+        Self { exposure, process, even_light, temperature, tint, dehaze, sharpness, noise, color_noise, ..self }
     }
 
     /// Only what is done to a photo after it was sharpened and its noise taken away.
@@ -572,7 +589,8 @@ impl Adjustments {
 
     /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
     /// it. At 0 they are these. What is the same in both stays at every strength. A curve, a tone of the grading or a
-    /// look that takes the place of another does so at once and only then grows, since there is nothing between the two.
+    /// look that takes the place of another does so at once and only then grows, since there is nothing between the two; so
+    /// does the way an exposure changes light.
     ///
     /// `towards-cases.json` beside this crate's manifest holds examples.
     #[must_use]
@@ -584,6 +602,9 @@ impl Adjustments {
         let mix = |from: f64, to: f64| from + (to - from) * part;
         let mut result = fitted.clone();
         result.exposure = mix(self.exposure, fitted.exposure);
+        if fitted.exposure == 0.0 && self.exposure != 0.0 {
+            result.process = self.process;
+        }
         for (value, from) in result.amounts_mut().into_iter().zip(self.clone().amounts_mut()) {
             *value = mix(*from, *value);
         }
@@ -635,6 +656,10 @@ impl Adjustments {
         // The sliders are only to be had to be changed.
         let (mut old, mut new) = (before.clone(), after.clone());
         take(&mut result.exposure, &before.exposure, &after.exposure);
+        let exposed = |settings: &Self| (settings.exposure, settings.process);
+        if exposed(before) != exposed(after) {
+            result.process = after.process;
+        }
         for ((value, old), new) in result.amounts_mut().into_iter().zip(old.amounts_mut()).zip(new.amounts_mut()) {
             take(value, old, new);
         }
@@ -671,12 +696,13 @@ impl From<&Adjustments> for Amounts {
 
 /// The same types refusing fields they do not know, which responses may have.
 pub(crate) mod strict {
+    use serde::de::{Error as _, Unexpected};
     use serde::{Deserialize, Deserializer};
 
     use super::{
         Adjustments, ColorRange, ColorRanges, CurvePoint, Curves, DEFAULT_BLENDING, DEFAULT_FEATHER,
         DEFAULT_GRAIN_SIZE, DEFAULT_MIDPOINT, DEFAULT_PROTECTION, DEFAULT_RADIUS, DEFAULT_ROUGHNESS, Grading, Grain,
-        Look, Sharpness, Tone, Vignette,
+        Look, PROCESS, Sharpness, Tone, Vignette,
     };
 
     pub fn adjustments<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Adjustments, D::Error> {
@@ -687,11 +713,21 @@ pub(crate) mod strict {
         StrictLook::deserialize(deserializer).map(Some)
     }
 
+    /// Another way for an exposure to change light would give another picture.
+    fn process<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u8>, D::Error> {
+        match u8::deserialize(deserializer)? {
+            PROCESS => Ok(Some(PROCESS)),
+            other => Err(D::Error::invalid_value(Unexpected::Unsigned(other.into()), &"2")),
+        }
+    }
+
     #[derive(Deserialize)]
     #[serde(remote = "Adjustments", rename_all = "camelCase", deny_unknown_fields)]
     struct StrictAdjustments {
         #[serde(default)]
         exposure: f64,
+        #[serde(default, deserialize_with = "process")]
+        process: Option<u8>,
         #[serde(default)]
         contrast: f64,
         #[serde(default)]
@@ -896,7 +932,7 @@ mod tests {
         let tone = json!({"hue": 210.0, "saturation": 20.0, "luminance": -5.0});
         let curve = json!([{"x": 0.0, "y": 10.0}, {"x": 255.0, "y": 240.0}]);
         json!({
-            "exposure": 0.5, "contrast": 1.0, "highlights": 2.0, "shadows": 3.0, "whites": 4.0, "blacks": 5.0,
+            "exposure": 0.5, "process": 2, "contrast": 1.0, "highlights": 2.0, "shadows": 3.0, "whites": 4.0, "blacks": 5.0,
             "evenLight": 12.0, "temperature": 6.0, "tint": 7.0, "vibrance": 8.0, "saturation": 9.0,
             "texture": 11.0, "clarity": -12.0, "dehaze": 13.0,
             "sharpness": {"amount": 40.0, "radius": 1.5, "protection": 20.0}, "noise": 25.0, "colorNoise": 35.0,
@@ -956,10 +992,23 @@ mod tests {
         }
     }
 
+    /// An app that drew it as if it knew would show another picture than the server.
+    #[test]
+    fn another_way_for_exposure_to_change_light_is_not_known() {
+        for process in [json!(3), json!(1), json!(null)] {
+            assert!(strict::adjustments(json!({"exposure": 1.0, "process": process})).is_err(), "{process}");
+        }
+        assert_eq!(adjustments(json!({"exposure": 1.0, "process": 3})).process, Some(3));
+        let word = adjustments(json!({"process": 2}));
+        assert!(word.is_neutral() && !word.is_empty(), "it is there for the masks");
+    }
+
     #[test]
     fn numbers_outside_their_ranges_are_invalid() {
         for (path, bad) in [
             ("/exposure", json!(5.01)),
+            ("/process", json!(1)),
+            ("/process", json!(3)),
             ("/contrast", json!(-100.5)),
             ("/saturation", json!(101)),
             ("/evenLight", json!(-1)),
@@ -1154,6 +1203,13 @@ mod tests {
         assert_eq!((changed.noise, changed.sharpness), (15.0, Sharpness { radius: 2.0, ..own.sharpness }));
         assert_eq!(changed.grain, Grain { size: 60.0, ..own.grain });
         assert_eq!(own.with_changes(&before, &before), own);
+        let newer = Adjustments { exposure: 3.0, process: Some(PROCESS), ..before.clone() };
+        assert_eq!(own.with_changes(&newer, &newer), own);
+        let same = Adjustments { exposure: 1.0, ..newer.clone() };
+        for before in [&before, &same] {
+            let changed = own.with_changes(before, &newer);
+            assert_eq!((changed.exposure, changed.process), (3.0, Some(PROCESS)), "one with the other");
+        }
         assert_eq!(before.with_changes(&before, &after), after);
     }
 

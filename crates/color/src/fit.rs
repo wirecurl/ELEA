@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use elea_protocol::{Adjustments, ColorRange, ColorRanges, MAX_AMOUNT, MAX_EXPOSURE};
+use elea_protocol::{Adjustments, ColorRange, ColorRanges, Exposing, MAX_AMOUNT, MAX_EXPOSURE, settle};
 
 use crate::color::{from_oklab, smooth};
 use crate::cube::Cube;
@@ -40,18 +40,28 @@ const NEAR_BLACK: Rgb = [0.02; 3];
 const GREYS: [f64; 3] = [0.35, 0.6, 0.85];
 
 /// `own`, the settings a user made, with all of `style` laid on the photo: [`fitted`], or [`corrected`] for a style that
-/// sets nothing. `imported` is the table of the look of `style`, or for the correction that of `own`.
+/// sets nothing. `imported` is the table of the look of `style`, or for the correction that of `own`; `exposing` tells how
+/// an exposure that comes of it changes light.
 pub fn with_style(
     picture: &Picture,
     own: &Adjustments,
     style: &Adjustments,
     imported: Option<&Arc<Cube>>,
+    exposing: Exposing,
 ) -> Result<Adjustments, UnknownLook> {
-    if style.is_neutral() { corrected(picture, own, imported.cloned()) } else { fitted(picture, own, style, imported) }
+    let own = &Adjustments { process: exposing.process_with(style), ..own.clone() };
+    let mut found = if style.is_neutral() {
+        corrected(picture, own, imported.cloned())
+    } else {
+        fitted(picture, own, style, imported)
+    }?;
+    settle(&mut found, None, &[], None);
+    Ok(found)
 }
 
 /// `own`, the settings a user made, with what the photo lacks beside them. What `own` sets stays as it is, white
-/// balance as one, so a photo that was corrected before is not corrected again. `imported` is the table of its look.
+/// balance as one, so a photo that was corrected before is not corrected again. An exposure it lacks changes light by the
+/// `process` of `own`. `imported` is the table of its look.
 pub fn corrected(
     picture: &Picture,
     own: &Adjustments,
@@ -100,7 +110,8 @@ fn lean(picture: &Picture, settings: &mut Adjustments, imported: Option<Arc<Cube
 /// that was right without. Light is evened out, haze and noise are taken away and edges sharpened as far as in `own`
 /// unless the style asks for it, too.
 /// What stays of `own` stays exactly: only what it leaves neutral is chosen for the photo. `own` must not hold an earlier
-/// style, or both add up. `imported` is the table of the look of `style`.
+/// style, or both add up. All of the exposure changes light by the `process` of `own`. `imported` is the table of the look
+/// of `style`.
 pub fn fitted(
     picture: &Picture,
     own: &Adjustments,
@@ -111,11 +122,11 @@ pub fn fitted(
     let kept = if only_a_look {
         Adjustments { look: None, ..own.clone() }
     } else {
-        let Adjustments { exposure, temperature, tint, .. } = *own;
+        let Adjustments { exposure, process, temperature, tint, .. } = *own;
         let even_light = if style.even_light == 0.0 { own.even_light } else { style.even_light };
         let dehaze = if style.dehaze == 0.0 { own.dehaze } else { style.dehaze };
         let Adjustments { sharpness, noise, color_noise, .. } = style.or_detail_of(own);
-        let light = Adjustments { exposure, even_light, temperature, tint, dehaze, ..Adjustments::default() };
+        let light = Adjustments { exposure, process, even_light, temperature, tint, dehaze, ..Adjustments::default() };
         Adjustments { sharpness, noise, color_noise, ..light }
     };
     // Refuses an unknown look before anything counts on it.
@@ -514,6 +525,7 @@ impl Laid<'_> {
             let base = self.base;
             Adjustments {
                 exposure: style.exposure + base.exposure,
+                process: base.process,
                 contrast: style.contrast + base.contrast,
                 highlights: style.highlights + base.highlights,
                 shadows: style.shadows + base.shadows,

@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
-use elea_protocol::{Adjustments, MAX_AMOUNT};
+use elea_protocol::{Adjustments, MAX_AMOUNT, PROCESS};
 
 use crate::color::{Aim, Color, from_oklab, oklab};
 use crate::cube::Cube;
 use crate::curve::{Light, Spline};
+use crate::exposure::Exposure;
 use crate::looks::built_in_looks;
 use crate::space::{
     Matrix, Rgb, Space, WORKING_TO_CONES, apply, decode, encode, inverse, luminance, not_negative, product,
@@ -50,6 +51,7 @@ struct Table {
 /// Settings without a look, in linear light of the working space.
 #[derive(Debug, Clone)]
 struct Stage {
+    exposure: Option<Exposure>,
     gain: Option<Matrix>,
     light: Option<Light>,
     channels: Option<[Option<Spline>; 3]>,
@@ -104,11 +106,14 @@ impl Develop {
 
 impl Stage {
     fn new(adjustments: &Adjustments) -> Self {
-        let gain = gain(adjustments);
+        let is_before_curve = adjustments.process == Some(PROCESS);
+        let exposure = is_before_curve.then(|| Exposure::new(adjustments.exposure)).flatten();
+        let gain = gain(adjustments, if is_before_curve { 0.0 } else { adjustments.exposure });
         let white = gain.map_or(1.0, |gain| apply(&gain, [1.0; 3]).into_iter().fold(0.0, f64::max));
         let curves = &adjustments.curves;
         let channels = [&curves.red, &curves.green, &curves.blue].map(|points| Spline::through(points));
         Self {
+            exposure,
             gain,
             light: Light::new(adjustments, white),
             channels: channels.iter().any(Option::is_some).then_some(channels),
@@ -127,6 +132,9 @@ impl Stage {
     /// Before its colours are changed.
     fn lit(&self, working: Rgb) -> Rgb {
         let mut color = not_negative(working);
+        if let Some(exposure) = &self.exposure {
+            color = exposure.at(color);
+        }
         if let Some(gain) = &self.gain {
             color = not_negative(apply(gain, color));
         }
@@ -159,10 +167,10 @@ impl Table {
     }
 }
 
-/// What exposure and white balance multiply light by, or `None` when they are neutral.
-fn gain(adjustments: &Adjustments) -> Option<Matrix> {
-    let Adjustments { exposure, temperature, tint, .. } = adjustments;
-    if *exposure == 0.0 && *temperature == 0.0 && *tint == 0.0 {
+/// What so many stops and white balance multiply light by, or `None` when they are neutral.
+fn gain(adjustments: &Adjustments, exposure: f64) -> Option<Matrix> {
+    let Adjustments { temperature, tint, .. } = adjustments;
+    if exposure == 0.0 && *temperature == 0.0 && *tint == 0.0 {
         return None;
     }
     // By Wien's law, light of another temperature differs at each wavelength by an exponential of the change in
@@ -194,7 +202,7 @@ pub fn balancing(color: Rgb) -> [f64; 2] {
 /// A colour of linear light with a temperature and a tint.
 pub fn balanced(color: Rgb, [temperature, tint]: [f64; 2]) -> Rgb {
     let settings = Adjustments { temperature, tint, ..Adjustments::default() };
-    gain(&settings).map_or(color, |gain| apply(&gain, color))
+    gain(&settings, 0.0).map_or(color, |gain| apply(&gain, color))
 }
 
 /// The temperature and tint that turn a grey in light of colour `from` into one of colour `to`, both the axes of Oklab
@@ -296,6 +304,19 @@ mod tests {
         assert!((decode(develop([encode(0.18); 3])[1]) - 0.36).abs() < 1e-6);
         assert_near(develop([1.0; 3]), [1.0; 3], 1e-9);
         assert!(develop([0.9; 3])[0] < 1.0);
+    }
+
+    #[test]
+    fn without_exposure_both_ways_to_change_light_are_the_same() {
+        let settings = json!({"contrast": 30, "highlights": -40, "temperature": 20, "vibrance": 25});
+        let mut newer = settings.clone();
+        newer["process"] = json!(PROCESS);
+        let (old, new) = (develop(settings), develop(newer));
+        for space in [Space::Srgb, Space::DisplayP3] {
+            for color in colors() {
+                assert_eq!(old.in_space(space)(color), new.in_space(space)(color));
+            }
+        }
     }
 
     #[test]

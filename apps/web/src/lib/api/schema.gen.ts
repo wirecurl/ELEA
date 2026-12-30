@@ -3150,6 +3150,14 @@ export interface components {
              * @default 0
              */
             noise?: number;
+            /**
+             * Format: int32
+             * @description How exposure changes light, that of masks included: 2 as if the camera had caught more or less of it, so that
+             *     white stays bright in a darker photo. Left out, it multiplies the finished picture, as every edit from before
+             *     `editing` 12 of the server does. Only there when the photo, a mask or, in a preset, the preset has an exposure.
+             * @default null
+             */
+            process?: number;
             /** @default {} */
             ranges?: components["schemas"]["ColorRanges"];
             /**
@@ -7331,7 +7339,7 @@ export interface components {
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
              *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
-             *     inverted, from 11 on red eyes.
+             *     inverted, from 11 on red eyes, from 12 on the `process` of an exposure.
              */
             editing?: number;
             /**

@@ -309,6 +309,21 @@ async fn a_preset_that_left_something_out_does_it_after_another_import() {
     let again = import_it().await;
     assert_eq!((&again["existing"], &again["updated"]), (&json!(1), &json!(0)));
 
+    // The exposure of one that is there goes on changing light as it did, that of a new one does as in Camera Raw.
+    let brighter = PRESET.replace("crs:GrainAmount", r#"crs:Exposure2012="+0.50" crs:GrainAmount"#);
+    let mut exposed = now.clone();
+    exposed["exposure"] = json!(0.5);
+    let kept = insert(&anna, "Warm", &[], &exposed).await;
+    let again = import(&app, &anna, "Warm.xmp", brighter.clone()).await.json();
+    assert_eq!((&again["existing"], &again["presets"]), (&json!(1), &json!([])), "{kept}");
+    app.sql("DELETE FROM presets WHERE id = ?1", [kept]).await;
+    exposed["process"] = json!(2);
+    let first = import(&app, &anna, "Warm.xmp", brighter.clone()).await.json();
+    assert_eq!(first["presets"][0]["adjustments"], exposed);
+    assert_eq!(import(&app, &anna, "Warm.xmp", brighter).await.json()["existing"], 1);
+    let new = first["presets"][0]["id"].as_str().expect("an id").to_owned();
+    app.sql("DELETE FROM presets WHERE id = ?1", [new]).await;
+
     // This one is from when only grain could not be drawn.
     let mut without = now.clone();
     without.as_object_mut().expect("settings").remove("grain");

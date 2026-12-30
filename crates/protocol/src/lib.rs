@@ -18,12 +18,13 @@ mod keyword;
 mod masks;
 mod perspective;
 mod presets;
+mod process;
 mod retouch;
 mod trim;
 
 pub use adjustments::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Grain, Look, MAX_AMOUNT,
-    MAX_CURVE_POINTS, MAX_EXPOSURE, MAX_LOOK_NAME, Sharpness, Tone, Vignette,
+    MAX_CURVE_POINTS, MAX_EXPOSURE, MAX_LOOK_NAME, PROCESS, Sharpness, Tone, Vignette,
 };
 pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
@@ -41,6 +42,7 @@ pub use presets::{
     Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove, PresetNote, PresetNoteKind,
     PresetRename, PresetSelection,
 };
+pub use process::{Exposing, PROCESS_SINCE, newest_process, settle};
 pub use retouch::{RetouchPiece, RetouchSpot};
 pub use trim::{
     AssetTrim, MIN_TRIMMED_MS, TrimAction, TrimHistory, TrimHistoryEntry, VideoTrim, VideoTrimChange, VideoTrimUndo,
@@ -80,7 +82,7 @@ pub struct ServerInfo {
     /// texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
     /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
     /// from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
-    /// inverted, from 11 on red eyes.
+    /// inverted, from 11 on red eyes, from 12 on the `process` of an exposure.
     #[serde(default)]
     pub editing: u32,
     /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -109,7 +111,7 @@ pub const LINKING: u32 = 1;
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 11;
+pub const EDITING: u32 = 12;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;

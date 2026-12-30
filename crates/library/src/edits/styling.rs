@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use elea_editing::{FittingProblem, Ground, Settings};
-use elea_protocol::EditStyle;
+use elea_protocol::{EditStyle, newest_process};
 
 use super::looks::problem_of;
 use super::{Edited, Source, edited};
@@ -167,6 +167,7 @@ impl Library {
             return Ok(Outcome::Gone);
         }
         let before = photo.edits.shown.clone();
+        let newest = newest_process(self.editing());
         let made = |style: Option<EditStyle>| match style {
             Some(style) => {
                 let after = Settings::styled(before.as_ref(), style);
@@ -176,14 +177,14 @@ impl Library {
         };
         if style.exact {
             // Of the size only the crop depends on.
-            return Ok(made(Ground::of(before.as_ref(), (1, 1)).laid(style.clone(), None, None)));
+            return Ok(made(Ground::of(before.as_ref(), (1, 1), newest).laid(style.clone(), None, None)));
         }
         let thumbnail = match self.file_picture(source, &photo, ImageSize::Regular) {
             Ok(thumbnail) => thumbnail,
             Err(error) => return Ok(Outcome::Missed(key, problem_of(&error))),
         };
         let size = photo.edits.file.unwrap_or((thumbnail.width, thumbnail.height));
-        let ground = Ground::of(before.as_ref(), size);
+        let ground = Ground::of(before.as_ref(), size, newest);
         let table = match ground.table_for(&style.adjustments).map(|sha256| self.look(sha256, source)).transpose() {
             Ok(table) => table,
             Err(problem) => return Ok(Outcome::Missed(key, problem)),

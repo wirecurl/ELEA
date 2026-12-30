@@ -162,6 +162,12 @@ describe('turning and mirroring', () => {
     expect(settingsOf(mirror(mirror(round)), LANDSCAPE)).toEqual(UNEDITED)
     expect(sameEdit(settingsOf(mirror(round), LANDSCAPE), UNEDITED)).toBe(false)
   })
+
+  it('says how the exposure of masks changes light, though that alone changes nothing', () => {
+    expect(settingsOf({ ...start(LANDSCAPE), adjustments: { process: 2 } }, LANDSCAPE).adjustments).toEqual({
+      process: 2,
+    })
+  })
 })
 
 describe('straightening', () => {

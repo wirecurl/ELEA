@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use elea_color::{Picture, built_in_looks};
-use elea_protocol::{Adjustments, ErrorBody, FittedStyles, Look, StylesToFit};
+use elea_protocol::{Adjustments, EDITING, ErrorBody, Exposing, FittedStyles, Look, StylesToFit, newest_process};
 use uuid::Uuid;
 
 use crate::auth::Auth;
@@ -46,6 +46,7 @@ pub(super) async fn fit(
         return Err(Error::invalid_request("presetIds holds at most 50 presets"));
     }
     let own = Arc::new(edit.adjustments.clone());
+    let exposing = Exposing::of(&own, edit.masks(), newest_process(EDITING));
     let derived = state.derived().clone();
     let found = state
         .store()
@@ -72,8 +73,8 @@ pub(super) async fn fit(
     let settings = Arc::clone(&own);
     let measured = blocking(move || {
         let Some(picture) = subject.picture()? else { return Ok(None) };
-        let correction = fitting::fit(&picture, &settings, &Adjustments::default(), own_table.as_ref())?;
-        let looks = if looks { fitted_looks(&picture, &settings)? } else { BTreeMap::new() };
+        let correction = fitting::fit(&picture, &settings, &Adjustments::default(), own_table.as_ref(), exposing)?;
+        let looks = if looks { fitted_looks(&picture, &settings, exposing)? } else { BTreeMap::new() };
         Ok(Some((picture, correction, looks)))
     })
     .await?;
@@ -86,16 +87,20 @@ pub(super) async fn fit(
     for (id, style) in presets {
         let table = fitting::table(&state, &style).await?;
         let (picture, own) = (Arc::clone(&picture), Arc::clone(&own));
-        fitted.insert(id, blocking(move || fitting::fit(&picture, &own, &style, table.as_ref())).await?);
+        fitted.insert(id, blocking(move || fitting::fit(&picture, &own, &style, table.as_ref(), exposing)).await?);
     }
     Ok(axum::Json(FittedStyles { correction, looks, presets: fitted }))
 }
 
-fn fitted_looks(picture: &Picture, own: &Adjustments) -> Result<BTreeMap<String, Adjustments>, Error> {
+fn fitted_looks(
+    picture: &Picture,
+    own: &Adjustments,
+    exposing: Exposing,
+) -> Result<BTreeMap<String, Adjustments>, Error> {
     let looks = built_in_looks().keys().map(|name| {
         let look = Look { name: name.clone(), lut: None, strength: 100.0 };
         let style = Adjustments { look: Some(look), ..Adjustments::default() };
-        Ok((name.clone(), fitting::fit(picture, own, &style, None)?))
+        Ok((name.clone(), fitting::fit(picture, own, &style, None, exposing)?))
     });
     looks.collect()
 }

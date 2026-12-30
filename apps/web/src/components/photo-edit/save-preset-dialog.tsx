@@ -28,7 +28,7 @@ import { GroupField } from '@/components/presets/group-field'
 
 /** What is right for one photo only: how it was exposed and the light it was taken in. */
 const withoutExposure = (adjustments: Adjustments) =>
-  tidy({ ...adjustments, exposure: undefined, temperature: undefined, tint: undefined })
+  tidy({ ...adjustments, exposure: undefined, process: undefined, temperature: undefined, tint: undefined })
 
 /** Keeps light and colour as a preset of the user. */
 export function SavePresetDialog({

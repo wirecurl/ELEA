@@ -8,8 +8,9 @@ use std::collections::HashMap;
 
 use axum::http::StatusCode;
 use elea_protocol::{
-    AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditAction, EditRendering, EditState, EditStep,
-    EditStyle, Look, PhotoEdit, PhotosAdjustment, ResourceRole, VersionNames, VersionRefusal,
+    AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EDITING, EditAction, EditRendering, EditState,
+    EditStep, EditStyle, Exposing, Look, PhotoEdit, PhotosAdjustment, ResourceRole, VersionNames, VersionRefusal,
+    newest_process, settle,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -62,6 +63,14 @@ pub struct Shown {
 impl Shown {
     fn as_its_file() -> Self {
         Self { settings: PhotoEdit::none(), style: None }
+    }
+
+    /// As it is kept, with one word on how all of its exposures change light, after a change that `before` tells the state
+    /// before of.
+    fn settled(self, before: Option<Exposing>) -> Self {
+        let Self { mut settings, mut style } = self;
+        settle(&mut settings.adjustments, style.as_mut(), settings.masks.as_deref().unwrap_or_default(), before);
+        Self { settings: settings.tidied(), style }
     }
 
     /// Light and colour without the style. The look of an edit that keeps none beside it is one, too.
@@ -132,8 +141,12 @@ pub fn set(
             }
         }
     }
-    let edit = Shown { settings: edit.settings.tidied(), ..edit };
-    let steps: Vec<_> = steps.iter().cloned().map(|step| EditStep { edit: step.edit.tidied(), ..step }).collect();
+    let edit = edit.settled(None);
+    let settled = |EditStep { edit, style, name }| {
+        let Shown { settings: edit, style } = Shown { settings: edit, style }.settled(None);
+        EditStep { edit, style, name }
+    };
+    let steps: Vec<_> = steps.iter().cloned().map(settled).collect();
     let action = if edit.settings == PhotoEdit::none() { EditAction::Reset } else { EditAction::Edited };
     let style = match edit.style {
         Some(style) => Some(style),
@@ -210,13 +223,12 @@ pub fn adjust(
     };
     change_each(conn, by, asset_ids, Change { action, name: name.as_deref(), steps: &[] }, |asset, shown| {
         let own = shown.own();
+        let before = Some(Exposing::of(&shown.settings.adjustments, shown.settings.masks(), newest_process(EDITING)));
         let fitted = match mode {
             AdjustmentMode::Replace => {
                 let adjustments = adjustments.clone().at_strength(*strength);
-                return Ok(Some(Shown {
-                    settings: PhotoEdit { adjustments, ..shown.settings },
-                    style: copied.clone(),
-                }));
+                let settings = PhotoEdit { adjustments, ..shown.settings };
+                return Ok(Some(Shown { settings, style: copied.clone() }.settled(before)));
             }
             AdjustmentMode::Style if *exact => adjustments.clone().styled(&own),
             AdjustmentMode::Style => match fitted.get(&asset) {
@@ -240,7 +252,7 @@ pub fn adjust(
             fitted,
         };
         let settings = PhotoEdit { adjustments: style.result(), ..shown.settings };
-        Ok(Some(Shown { settings, style: Some(style) }))
+        Ok(Some(Shown { settings, style: Some(style) }.settled(before)))
     })
 }
 

@@ -1,6 +1,6 @@
 import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
 
-import { isNeutral, styled, tidy, towards, withChanges, withLook } from './adjustments'
+import { styled, tidy, towards, withChanges, withLook, withoutGaps } from './adjustments'
 
 /*
  * The look or preset in the light and colour of a photo, as it is kept beside them. What its fields mean is defined in
@@ -12,7 +12,7 @@ export type StyleChoice = Pick<EditStyle, 'adjustments' | 'name' | 'exact'>
 
 /** A style without anything that is neutral, its fields always in the same order. */
 export function tidyStyle({ adjustments, name, exact, strength, own, fitted }: EditStyle): EditStyle {
-  const settings = (value: Adjustments | undefined) => (value && !isNeutral(value) ? tidy(value) : undefined)
+  const settings = (value: Adjustments | undefined) => value && withoutGaps(tidy(value))
   return {
     adjustments: settings(adjustments),
     name: name ?? undefined,

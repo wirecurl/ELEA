@@ -9,6 +9,7 @@ use crate::adjustments::{Adjustments, Look, strict};
 use crate::eyes::{self, RedEye};
 use crate::masks::{self, Mask};
 use crate::perspective::{self, Perspective, Projection};
+use crate::process::settle;
 use crate::retouch::{self, RetouchSpot};
 
 /// The furthest a photo is straightened either way, in degrees.
@@ -64,7 +65,7 @@ pub struct PhotoEdit {
     #[schema(nullable = false)]
     pub perspective: Option<Perspective>,
     /// Light and colour, left out when they are as in the file.
-    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[serde(default, skip_serializing_if = "Adjustments::is_empty")]
     #[schema(required = false)]
     pub adjustments: Adjustments,
     /// Parts of the photo with further light and colour, at most eight, whose order does not matter. As with the
@@ -126,7 +127,7 @@ pub struct AssetEdit {
 #[serde(rename_all = "camelCase")]
 pub struct EditStyle {
     /// The look or preset itself, left out for the correction alone.
-    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[serde(default, skip_serializing_if = "Adjustments::is_empty")]
     #[schema(required = false)]
     pub adjustments: Adjustments,
     /// The name of the preset, if it is one.
@@ -139,11 +140,11 @@ pub struct EditStyle {
     /// 0 to 100 percent.
     pub strength: f64,
     /// Light and colour of the photo without the style.
-    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[serde(default, skip_serializing_if = "Adjustments::is_empty")]
     #[schema(required = false)]
     pub own: Adjustments,
     /// Light and colour with all of the style.
-    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[serde(default, skip_serializing_if = "Adjustments::is_empty")]
     #[schema(required = false)]
     pub fitted: Adjustments,
 }
@@ -331,7 +332,7 @@ pub(crate) struct StrictEdit {
     crop: CropArea,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "perspective::strict")]
     perspective: Option<Perspective>,
-    #[serde(default, skip_serializing_if = "Adjustments::is_neutral", deserialize_with = "strict::adjustments")]
+    #[serde(default, skip_serializing_if = "Adjustments::is_empty", deserialize_with = "strict::adjustments")]
     adjustments: Adjustments,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "masks::strict")]
     masks: Option<Vec<Mask>>,
@@ -464,9 +465,11 @@ impl PhotoEdit {
         self.perspective.filter(|perspective| !perspective.is_neutral())
     }
 
-    /// The edit as it is kept: a perspective that changes nothing and empty lists are none.
+    /// The edit as it is kept: a perspective that changes nothing and empty lists are none, and no exposure needs no word
+    /// on how it changes light.
     #[must_use]
-    pub fn tidied(self) -> Self {
+    pub fn tidied(mut self) -> Self {
+        settle(&mut self.adjustments, None, self.masks.as_deref().unwrap_or_default(), None);
         Self {
             perspective: self.tilt(),
             masks: self.masks.filter(|masks| !masks.is_empty()),
@@ -486,14 +489,16 @@ impl PhotoEdit {
     #[must_use]
     pub fn is_same_state(&self, style: Option<&EditStyle>, other: &Self, other_style: Option<&EditStyle>) -> bool {
         let normal = |edit: &Self, style: Option<&EditStyle>| {
-            let edit = Self { adjustments: edit.adjustments.clone().tidied(), masks: None, ..edit.clone().tidied() };
-            let style = EditStyle::in_adjustments(&edit.adjustments, style).map(|style| EditStyle {
+            let mut edit = edit.clone().tidied();
+            edit.adjustments = edit.adjustments.tidied();
+            let mut style = EditStyle::in_adjustments(&edit.adjustments, style).map(|style| EditStyle {
                 adjustments: style.adjustments.tidied(),
                 own: style.own.tidied(),
                 fitted: style.fitted.tidied(),
                 ..style
             });
-            (edit, style)
+            settle(&mut edit.adjustments, style.as_mut(), edit.masks.as_deref().unwrap_or_default(), None);
+            (Self { masks: None, ..edit }, style)
         };
         let mut masks: Vec<&Mask> = other.masks().iter().collect();
         self.masks().len() == masks.len()
@@ -732,6 +737,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::adjustments::PROCESS;
 
     fn cropped(left: f64, top: f64, width: f64, height: f64) -> PhotoEdit {
         PhotoEdit { crop: CropArea { left, top, width, height }, ..PhotoEdit::none() }
@@ -768,6 +774,10 @@ mod tests {
         assert_eq!(style.result(), exposure(1.5));
         assert!(style.is_valid(&exposure(1.5 + 1e-12)), "other clients round differently");
         assert!(!style.is_valid(&exposure(1.6)));
+        let other = Adjustments { process: Some(PROCESS), ..exposure(1.5) };
+        assert!(!style.is_valid(&other), "it would show another picture");
+        let none = EditStyle { own: exposure(-2.0), ..style.clone() };
+        assert!(none.is_valid(&Adjustments { exposure: 0.0, ..other }), "there is nothing it could change");
         assert!(!EditStyle { strength: 101.0, ..style.clone() }.is_valid(&exposure(2.0)));
         assert!(!EditStyle { strength: f64::NAN, ..style.clone() }.is_valid(&exposure(1.0)));
         assert!(!EditStyle { fitted: exposure(9.0), ..style.clone() }.is_valid(&exposure(5.0)));
@@ -1196,6 +1206,27 @@ mod tests {
         }
         assert!(!same(&edit(json!({ "masks": [circle, circle] })), &edit(json!({ "masks": [circle, brush] }))));
         assert!(!same(&edit(json!({ "masks": [circle] })), &edit(json!({ "masks": [circle, circle] }))));
+    }
+
+    /// An app from before 12 leaves the word where it takes the last exposure away.
+    #[test]
+    fn a_word_on_how_exposure_changes_light_counts_only_with_one() {
+        let edit = |adjustments: Value, masks: Value| {
+            let none = serde_json::to_value(PhotoEdit::none()).expect("JSON");
+            let mut edit = none.as_object().expect("fields").clone();
+            edit.extend([("adjustments".to_owned(), adjustments), ("masks".to_owned(), masks)]);
+            PhotoEdit::all_known(Value::Object(edit)).expect("an edit")
+        };
+        let idle = edit(json!({ "process": 2 }), json!([]));
+        assert!(idle.is_same_state(None, &PhotoEdit::none(), None));
+        assert_eq!(idle.tidied(), PhotoEdit::none());
+        let circle = json!({ "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 0 });
+        let exposed = json!([{ "circle": circle, "adjustments": { "exposure": 1 } }]);
+        let [new, old] = [json!({ "process": 2 }), json!({})].map(|word| edit(word, exposed.clone()));
+        assert!(!new.is_same_state(None, &old, None));
+        assert_eq!(new.clone().tidied(), new);
+        let written = serde_json::to_value(&new).expect("JSON");
+        assert_eq!(written["adjustments"], json!({ "process": 2 }), "though it changes nothing else");
     }
 
     #[test]

@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use elea_color::{Cube, Develop, Grains, Patch, Space};
 use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
-use elea_protocol::{Adjustments, CropArea, Grain, Mask, Perspective, PhotoEdit, RedEye, RetouchPiece, RetouchSpot};
+use elea_protocol::{
+    Adjustments, CropArea, Grain, Mask, PROCESS, Perspective, PhotoEdit, RedEye, RetouchPiece, RetouchSpot,
+};
 use serde::Deserialize;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -445,10 +447,18 @@ async fn light_and_colour_are_those_of_the_settings_whatever_the_file_holds() {
     std::fs::copy(&png, &wide).expect("a copy");
     mean_display_p3(&wide);
     let (media, out, edit) = (media(), Out::new(), adjusted());
+    let mut darker = edit.clone();
+    (darker.adjustments.exposure, darker.adjustments.process) = (-1.5, Some(PROCESS));
 
-    for (photo, space) in [(&png, Space::Srgb), (&alpha, Space::Srgb), (&deep, Space::Srgb), (&wide, Space::DisplayP3)]
-    {
-        out.draw(&media, photo, &edit).await.expect("drawn");
+    for (photo, space, edit) in [
+        (&png, Space::Srgb, &edit),
+        (&alpha, Space::Srgb, &edit),
+        (&deep, Space::Srgb, &edit),
+        (&wide, Space::DisplayP3, &edit),
+        (&png, Space::Srgb, &darker),
+        (&wide, Space::DisplayP3, &darker),
+    ] {
+        out.draw(&media, photo, edit).await.expect("drawn");
         assert_fields(&out.full, &colors, &edit.adjustments, space);
         let profile = media.read(&out.full).await.expect("readable").raw.keys().any(|key| key.starts_with("ICC_"));
         assert_eq!(profile, space == Space::DisplayP3, "the file keeps the profile it had");

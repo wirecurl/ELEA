@@ -189,7 +189,15 @@ impl Settings {
     /// This edit, or none, with `style` in the place of the one it has. `None` when the photo shows as its file then.
     #[must_use]
     pub fn styled(this: Option<&Self>, style: EditStyle) -> Option<Self> {
-        Colour::of(this).with_style(Some(style)).settings(this, &Self::geometry_of(this))
+        Self::coloured(this, Colour::of(this).with_style(Some(style)))
+    }
+
+    /// This edit, or none, with `colour` in the place of its own, which follows the exposure of its masks.
+    pub(crate) fn coloured(this: Option<&Self>, colour: Colour) -> Option<Self> {
+        let masks = this.map(Self::masks).unwrap_or_default();
+        // Without exposed masks it keeps its own way, whatever the newest is.
+        let before = Colour::of(this).exposing(&masks, None);
+        colour.settled(&masks, before).settings(this, &Self::geometry_of(this))
     }
 
     /// Whether it does something this version does not know, beyond light and colour.
