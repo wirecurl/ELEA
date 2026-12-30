@@ -7,7 +7,9 @@ use std::process::Command;
 use std::sync::Arc;
 
 use elea_color::{Cube, Develop, Grains, Patch, Space};
-use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
+use elea_media::{
+    Confine, EditedFiles, EditedPicture, Error, Limits, Media, RawProcess, Renditions, Tool, Tools, Workplaces,
+};
 use elea_protocol::{
     Adjustments, CropArea, Grain, Mask, PROCESS, Perspective, PhotoEdit, RedEye, RetouchPiece, RetouchSpot,
 };
@@ -163,7 +165,16 @@ impl Out {
     ) -> Result<EditedPicture, Error> {
         let metadata = media.read(photo).await.expect("metadata");
         let renditions = Renditions { thumbnail: &self.thumbnail, preview: &self.preview };
-        media.render_edit(photo, &metadata, edit, imported, EditedFiles { full: &self.full, renditions }).await
+        media
+            .render_edit(
+                photo,
+                &metadata,
+                RawProcess::Plain,
+                edit,
+                imported,
+                EditedFiles { full: &self.full, renditions },
+            )
+            .await
     }
 
     fn files(&self) -> usize {
@@ -489,7 +500,7 @@ async fn previews_of_wide_photos_are_what_editors_make_of_them() {
     mean_display_p3(&wide);
     let (media, preview) = (media(), dir.path().join("preview.jpg"));
     let metadata = media.read(&wide).await.expect("metadata");
-    media.render_preview(&wide, &metadata, &preview).await.expect("drawn");
+    media.render_preview(&wide, &metadata, RawProcess::Plain, &preview).await.expect("drawn");
 
     let made = Pixels::read(&preview);
     for (field, case) in (0..).zip(&cases) {
@@ -538,7 +549,7 @@ async fn editors_get_a_preview_in_the_colours_that_edits_are_drawn_in() {
     ] {
         let (out, photo) = (Out::new(), path(photo));
         let metadata = media.read(&photo).await.expect("metadata");
-        let made = media.render_wide_preview(&photo, &metadata, &out.preview).await.expect("drawn");
+        let made = media.render_wide_preview(&photo, &metadata, RawProcess::Plain, &out.preview).await.expect("drawn");
         assert_eq!((made, out.files()), (is_wide, usize::from(is_wide)), "{photo:?}");
         if is_wide {
             let raw = media.read(&out.preview).await.expect("readable").raw;

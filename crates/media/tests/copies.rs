@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use elea_media::{
     CaptureTimeSource, Clip, Confine, CopyFormat, Credit, Cut, Error, Facts, Limits, Media, PhotoCopy, PhotoSource,
-    Recorded, TextLine, Tools, VideoCodec, VideoFacts, Workplaces,
+    RawProcess, Recorded, TextLine, Tools, VideoCodec, VideoFacts, Workplaces,
 };
 use elea_protocol::Coordinates;
 use jiff::civil::date;
@@ -54,7 +54,7 @@ async fn a_copy_is_an_upright_jpeg_no_larger_than_wanted() {
     let metadata = media.read(&photo).await.expect("readable");
     let out = dir.path().join("copy.jpg");
     for (edge, size) in [(Some(2048), (1365, 2048)), (Some(4096), (2000, 3000)), (None, (2000, 3000))] {
-        let source = PhotoSource::Original { path: &photo, metadata: &metadata };
+        let source = PhotoSource::Original { path: &photo, metadata: &metadata, raw: RawProcess::Plain };
         media.copy_photo(source, PhotoCopy { edge, ..PhotoCopy::default() }, &out).await.expect("drawn");
         let copy = media.read(&out).await.expect("readable").parsed;
         assert_eq!((copy.width, copy.height), (Some(size.0), Some(size.1)), "{edge:?}");
@@ -76,7 +76,7 @@ async fn a_text_stands_in_the_lower_right_corner_of_every_kind_of_photo() {
         grey(dir.path(), "grey.png", (800, 600), &["-pix_fmt", "gray"]),
     ] {
         let metadata = media.read(&photo).await.expect("readable");
-        let source = PhotoSource::Original { path: &photo, metadata: &metadata };
+        let source = PhotoSource::Original { path: &photo, metadata: &metadata, raw: RawProcess::Plain };
         for (text, from) in [(&short, 600), (&wide, 60)] {
             let copy = PhotoCopy { text: Some(text), ..PhotoCopy::default() };
             media.copy_photo(source, copy, &out).await.expect("drawn");
@@ -124,7 +124,7 @@ async fn a_photo_that_cannot_be_drawn_leaves_no_copy() {
     std::fs::write(&photo, &bytes[..bytes.len() / 2]).expect("written");
     let out = dir.path().join("copy.jpg");
     for edge in [None, Some(2048)] {
-        let source = PhotoSource::Original { path: &photo, metadata: &metadata };
+        let source = PhotoSource::Original { path: &photo, metadata: &metadata, raw: RawProcess::Plain };
         let result = media.copy_photo(source, PhotoCopy { edge, ..PhotoCopy::default() }, &out).await;
         assert!(matches!(result, Err(Error::Failed { .. })), "{result:?}");
         assert!(!out.exists());
@@ -279,7 +279,7 @@ async fn a_copy_tells_what_it_is_told_to_and_nothing_else() {
     tool("exiftool", tags.map(OsStr::new).into_iter().chain([photo.as_os_str()]));
     let metadata = media.read(&photo).await.expect("readable");
     let out = dir.path().join("copy.jpg");
-    let source = PhotoSource::Original { path: &photo, metadata: &metadata };
+    let source = PhotoSource::Original { path: &photo, metadata: &metadata, raw: RawProcess::Plain };
     media.copy_photo(source, PhotoCopy { edge: Some(2048), ..PhotoCopy::default() }, &out).await.expect("drawn");
     let read = media.read(&out).await.expect("readable").raw;
     let beside: Vec<(&String, &Value)> = read

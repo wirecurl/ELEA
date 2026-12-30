@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use elea_media::{
-    Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, PhotoCopy, PhotoSource, Probe, Reach,
-    Renditions, Scale, Share, TextLine, Tools, VideoCodec, VideoFacts, Workplaces, parse,
+    Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, PhotoCopy, PhotoSource, Probe, RawProcess,
+    Reach, Renditions, Scale, Share, TextLine, Tools, VideoCodec, VideoFacts, Workplaces, parse,
 };
 use elea_protocol::{Camera, PhotoEdit};
 use serde_json::json;
@@ -313,16 +313,16 @@ async fn every_use_of_a_tool_is_confined_to_its_file() {
         let read = media.read(&house.photo).await.expect("the spy answers");
         assert_eq!(read.raw["Spy:Saw"], "", "{read:?}");
         saw_nothing(&media.probe(&house.photo, None).await);
-        saw_nothing(&media.render_image(&house.photo, &read, renditions).await);
-        saw_nothing(&media.render_preview(&house.photo, &read, preview).await);
+        saw_nothing(&media.render_image(&house.photo, &read, RawProcess::Plain, renditions).await);
+        saw_nothing(&media.render_preview(&house.photo, &read, RawProcess::Plain, preview).await);
         saw_nothing(&media.render_video(&house.photo, &probe, renditions).await);
         saw_nothing(&media.transcode(&house.photo, None, &probe, transcode).await);
         saw_nothing(&media.transcode(&house.photo, None, &light, transcode).await);
         let edited = EditedFiles { full, renditions };
-        saw_nothing(&media.render_edit(&house.photo, &read, &edit, None, edited).await);
+        saw_nothing(&media.render_edit(&house.photo, &read, RawProcess::Plain, &edit, None, edited).await);
         saw_nothing(&media.write_facts(&house.photo, &facts).await);
         let (text, copy) = (TextLine::new("Anna").expect("a line"), out.join("copy"));
-        let original = PhotoSource::Original { path: &house.photo, metadata: &read };
+        let original = PhotoSource::Original { path: &house.photo, metadata: &read, raw: RawProcess::Plain };
         let small = PhotoCopy { edge: Some(2048), facts, ..PhotoCopy::default() };
         saw_nothing(&media.copy_photo(original, small, &copy).await);
         for text in [None, Some(&text)] {
@@ -332,7 +332,7 @@ async fn every_use_of_a_tool_is_confined_to_its_file() {
         saw_nothing(&media.copy_video(&house.photo, &probe, None, VideoFacts::default(), &copy).await);
         saw_nothing(&media.copy_light_video(&house.photo, VideoFacts::default(), &copy).await);
     }
-    saw_nothing(&media.render_image(&house.photo, &raw, renditions).await);
+    saw_nothing(&media.render_image(&house.photo, &raw, RawProcess::Plain, renditions).await);
     saw_nothing(&media.develop(&house.photo, Scale::Full, &out.join("developed")).await);
     // The process that stays sees one file at a time, a copy.
     for photo in [&house.photo, &house.neighbour] {

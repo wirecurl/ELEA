@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use elea_media::{
-    CopyFormat, Cut, EditedFiles, Facts, Metadata, PhotoCopy, PhotoSource, Recorded, Renditions, VideoFacts,
+    CopyFormat, Cut, EditedFiles, Facts, Metadata, PhotoCopy, PhotoSource, RawProcess, Recorded, Renditions, VideoFacts,
 };
 use elea_protocol::{Coordinates, PhotoEdit};
 use jiff::civil::DateTime;
@@ -162,7 +162,11 @@ impl Work<'_> {
         let raw = serde_json::from_str(&source.metadata)?;
         let metadata = Metadata { parsed: elea_media::parse(&raw)?, raw };
         let path = edit::intact(self.state, source.sha256).await?;
-        self.draw(PhotoSource::Original { path: &path, metadata: &metadata }, self.next.order.longest_side).await
+        self.draw(
+            PhotoSource::Original { path: &path, metadata: &metadata, raw: RawProcess::Plain },
+            self.next.order.longest_side,
+        )
+        .await
     }
 
     async fn edited(&self, rendering: Uuid) -> Result<Copied, JobError> {

@@ -16,6 +16,7 @@ use crate::error::Error;
 use crate::files::{persist, private, regular_file, vips_input};
 use crate::metadata::Metadata;
 use crate::raster::{Depth, Kind, Profile, Raster};
+use crate::raw_picture::RawProcess;
 use crate::render::{PREVIEW, Renditions, VIPS_TIMEOUT, strings};
 
 /// The full-size JPEG is what an edited photo is downloaded as: colour in full resolution and no loss one can see.
@@ -51,6 +52,7 @@ impl Media {
         &self,
         source: &Path,
         metadata: &Metadata,
+        raw: RawProcess,
         edit: &PhotoEdit,
         imported: Option<Arc<Cube>>,
         out: EditedFiles<'_>,
@@ -61,7 +63,7 @@ impl Media {
             .then(|| Develop::new(&edit.adjustments, imported.clone()))
             .transpose()?;
         let work = self.work_dir()?;
-        let mut steps = Steps::of(self, source, metadata, work.path()).await?;
+        let mut steps = Steps::of(self, source, metadata, raw, work.path()).await?;
         steps.run("autorot", &[]).await?;
         let Raster { width: source_width, height: source_height, .. } = raster_of(&steps.picture).await?;
         if !edit.retouch().is_empty() {
@@ -123,19 +125,31 @@ impl Media {
 
     /// Makes an image a JPEG in full size, upright, for clients that cannot read its file. `out` is as
     /// [`EditedFiles::full`] is.
-    pub async fn render_unedited(&self, source: &Path, metadata: &Metadata, out: &Path) -> Result<(), Error> {
+    pub async fn render_unedited(
+        &self,
+        source: &Path,
+        metadata: &Metadata,
+        raw: RawProcess,
+        out: &Path,
+    ) -> Result<(), Error> {
         let work = self.work_dir()?;
         let full = work.path().join("full.jpg");
-        Steps::of(self, source, metadata, work.path()).await?.save("autorot", &[], &full, FULL_QUALITY).await?;
+        Steps::of(self, source, metadata, raw, work.path()).await?.save("autorot", &[], &full, FULL_QUALITY).await?;
         persist(&full, out, private()).await
     }
 
     /// Makes a preview of an image in Display P3, in which [`Media::render_edit`] draws it. An image that is drawn in
     /// sRGB gets none, as its other preview has all its colours. Returns whether it made one. `out` is as
     /// [`EditedFiles::full`] is.
-    pub async fn render_wide_preview(&self, source: &Path, metadata: &Metadata, out: &Path) -> Result<bool, Error> {
+    pub async fn render_wide_preview(
+        &self,
+        source: &Path,
+        metadata: &Metadata,
+        raw: RawProcess,
+        out: &Path,
+    ) -> Result<bool, Error> {
         let work = self.work_dir()?;
-        let mut steps = Steps::of(self, source, metadata, work.path()).await?;
+        let mut steps = Steps::of(self, source, metadata, raw, work.path()).await?;
         steps.run("thumbnail", &["--size=down", &PREVIEW.edge.to_string()]).await?;
         if steps.bring_into_known_space().await? == Space::Srgb {
             return Ok(false);
@@ -196,9 +210,16 @@ pub(crate) struct Steps<'a> {
 
 impl<'a> Steps<'a> {
     /// No step yet on the picture of `source`.
-    pub async fn of(media: &'a Media, source: &Path, metadata: &Metadata, dir: &'a Path) -> Result<Self, Error> {
+    pub async fn of(
+        media: &'a Media,
+        source: &Path,
+        metadata: &Metadata,
+        raw: RawProcess,
+        dir: &'a Path,
+    ) -> Result<Self, Error> {
         let source = regular_file(source).await?;
-        let picture = if metadata.parsed.camera_raw { media.raw_input(&source, metadata, dir).await? } else { source };
+        let picture =
+            if metadata.parsed.camera_raw { media.raw_input(&source, metadata, raw, dir).await?.path } else { source };
         Ok(Self::on(media, picture, dir))
     }
 

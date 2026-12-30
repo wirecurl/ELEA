@@ -20,6 +20,7 @@ use crate::lettering::TextLine;
 use crate::metadata::Metadata;
 use crate::motion::Clip;
 use crate::raster::Raster;
+use crate::raw_picture::RawProcess;
 use crate::render::strings;
 use crate::trim::{CopyFormat, Cut, Recorded, Stream};
 use crate::video::{Probe, VideoCodec};
@@ -33,7 +34,7 @@ const TO_THE_END: Duration = Duration::from_secs(366 * 24 * 3600);
 #[derive(Debug, Clone, Copy)]
 pub enum PhotoSource<'a> {
     /// The file the photo came in.
-    Original { path: &'a Path, metadata: &'a Metadata },
+    Original { path: &'a Path, metadata: &'a Metadata, raw: RawProcess },
     /// A JPEG [`Media`] made of it: upright, and with a colour profile at most.
     Made(&'a Path),
 }
@@ -117,7 +118,7 @@ impl Media {
         drawn: &Path,
     ) -> Result<(), Error> {
         let mut steps = match source {
-            PhotoSource::Original { path, metadata } => Steps::of(self, path, metadata, work).await?,
+            PhotoSource::Original { path, metadata, raw } => Steps::of(self, path, metadata, raw, work).await?,
             PhotoSource::Made(path) => Steps::on(self, regular_file(path).await?, work),
         };
         match edge {

@@ -5,7 +5,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use elea_media::{Clip, Error as MediaError, Facts, Metadata, PhotoCopy, PhotoSource, VideoFacts};
+use elea_media::{Clip, Error as MediaError, Facts, Metadata, PhotoCopy, PhotoSource, RawProcess, VideoFacts};
 use uuid::Uuid;
 
 use super::{JobError, Postponed, edit, make_of_original, trash};
@@ -130,7 +130,7 @@ pub(super) async fn photo(state: &AppState, asset: Uuid) -> Result<(), JobError>
                 let raw = serde_json::from_str(&source.metadata)?;
                 let metadata = Metadata { parsed: elea_media::parse(&raw)?, raw };
                 let original = edit::intact(state, source.sha256).await?;
-                let source = PhotoSource::Original { path: &original, metadata: &metadata };
+                let source = PhotoSource::Original { path: &original, metadata: &metadata, raw: RawProcess::Plain };
                 state.media().copy_photo(source, copy, &path).await?;
             }
             Picture::Edited(rendering) => {

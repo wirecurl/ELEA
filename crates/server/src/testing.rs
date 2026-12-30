@@ -826,7 +826,7 @@ pub mod fixtures {
     pub fn raw_around(dir: &Path, name: &str, preview: &Path) -> PathBuf {
         let preview = std::fs::read(preview).expect("the preview");
         let path = dir.join(name);
-        std::fs::write(&path, super::dng::dng(320, 240, 1, false, &preview)).expect("written");
+        std::fs::write(&path, super::dng::dng(320, 240, 1, None, Some(&preview))).expect("written");
         path
     }
 

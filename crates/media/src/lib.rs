@@ -28,6 +28,7 @@ mod pixels;
 mod process;
 mod raster;
 mod raw;
+mod raw_picture;
 mod render;
 mod retouch;
 mod sidecar;
@@ -54,6 +55,7 @@ pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, Vide
 pub use motion::{Clip, speaks_of_clip};
 pub use phash::PerceptualHash;
 pub use raw::{Developed, Refusal, Scale};
+pub use raw_picture::RawProcess;
 pub use render::{Rendered, Renditions};
 pub use sidecar::Sidecar;
 pub use traits::Trait;

@@ -1,6 +1,6 @@
 //! Thumbnail, preview, thumbhash and perceptual hash of an asset, from the resource it displays.
 
-use elea_media::{MediaKind, Metadata, Rendered, Renditions};
+use elea_media::{MediaKind, Metadata, RawProcess, Rendered, Renditions};
 use uuid::Uuid;
 
 use super::{CutVideo, DrawEdit, Job, JobError, Priority, trash};
@@ -28,7 +28,7 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
         MediaKind::Image => {
             let raw = serde_json::from_str(&source.metadata)?;
             let parsed = elea_media::parse(&raw)?;
-            state.media().render_image(&original, &Metadata { raw, parsed }, out).await?
+            state.media().render_image(&original, &Metadata { raw, parsed }, RawProcess::Plain, out).await?
         }
         MediaKind::Video => {
             let probe = state.media().probe(&original, None).await?;
@@ -75,7 +75,7 @@ mod tests {
 
     use uuid::Uuid;
 
-    use elea_media::Rendered;
+    use elea_media::{RawProcess, Rendered};
 
     use super::{record, run};
     use crate::derived::Rendition;
@@ -179,7 +179,8 @@ mod tests {
         app.sql("DELETE FROM resources", []).await;
         app.sql("DELETE FROM assets", []).await;
 
-        let rendered = Rendered { thumbhash: vec![1], perceptual_hash: elea_media::PerceptualHash(1) };
+        let rendered =
+            Rendered { thumbhash: vec![1], perceptual_hash: elea_media::PerceptualHash(1), raw: RawProcess::Plain };
         record(app.state(), asset, rendered).await.expect("record");
         assert!(app.state().derived().path(asset, Rendition::Thumbnail).exists(), "removed by the removal job");
         remove_files(app.state()).await.expect("remove");

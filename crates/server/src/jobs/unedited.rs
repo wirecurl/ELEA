@@ -25,8 +25,9 @@ pub(super) async fn run(
         let metadata = elea_media::Metadata { raw, parsed };
         tokio::fs::create_dir_all(derived.unedited_dir()).await?;
         if !preview {
-            state.media().render_unedited(&original, &metadata, &made).await?;
-        } else if !state.media().render_wide_preview(&original, &metadata, &made).await? {
+            state.media().render_unedited(&original, &metadata, elea_media::RawProcess::Plain, &made).await?;
+        } else if !state.media().render_wide_preview(&original, &metadata, elea_media::RawProcess::Plain, &made).await?
+        {
             tokio::fs::write(&made, []).await?;
         }
     }

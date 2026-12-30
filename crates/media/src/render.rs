@@ -1,29 +1,25 @@
 //! Thumbnails, previews, hashes, video posters and transcodes.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
-
-use serde_json::{Map, Value};
 
 use crate::Media;
 use crate::confine::{Reach, Share};
 use crate::error::{Error, Tool};
 use crate::files::{ffmpeg_file, ffmpeg_input, persist, private, regular_file, vips_input};
-use crate::metadata::{Metadata, Parsed, Tags};
+use crate::metadata::Metadata;
 use crate::motion::Clip;
 use crate::netpbm::{self, Pixels};
 use crate::phash::{self, PerceptualHash};
 use crate::process::Run;
+use crate::raw_picture::RawProcess;
 use crate::trim::Cut;
 use crate::video::{
     KEY_FRAME_SECONDS, MAX_FRAME_RATE, Probe, key_frames_are_close, light_bit_rate, tone_map, transcode_size,
 };
 
 pub(crate) const VIPS_TIMEOUT: Duration = Duration::from_secs(120);
-/// A full RAW decode through `ImageMagick` takes seconds even on fast machines.
-const RAW_DECODE_TIMEOUT: Duration = Duration::from_secs(600);
-const EXTRACT_TIMEOUT: Duration = Duration::from_secs(60);
 const POSTER_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub(crate) struct Size {
@@ -37,9 +33,6 @@ const THUMBNAIL: Size = Size { edge: 512, quality: 80 };
 const THUMBHASH_EDGE: u32 = 100;
 /// The poster frame of a video in its work directory.
 const POSTER: &str = "poster.jpg";
-
-/// Embedded JPEGs in RAW files, as exiftool names them.
-const EMBEDDED_JPEGS: &[&str] = &["JpgFromRaw", "PreviewImage", "OtherImage"];
 
 /// Where the derived images go. The directories must exist, on the file system of [`Workplaces::drafts`]; each file is
 /// made there and renamed into place when complete.
@@ -58,6 +51,9 @@ pub struct Renditions<'a> {
 pub struct Rendered {
     pub thumbhash: Vec<u8>,
     pub perceptual_hash: PerceptualHash,
+    /// How a RAW was developed. That is [`RawProcess::Plain`] too where [`RawProcess::Camera`] was asked for but makes
+    /// nothing of it: with a large JPEG or none, or when [`Media::develop`] refuses it.
+    pub raw: RawProcess,
 }
 
 impl Media {
@@ -65,11 +61,12 @@ impl Media {
     ///
     /// A RAW file is rendered from its largest embedded JPEG when that is at least as large as
     /// the preview (or the RAW itself): the camera rendered it from the same exposure, and it
-    /// takes a fraction of the time and memory of a full decode. Otherwise the RAW is decoded.
+    /// takes a fraction of the time and memory of a full decode. Otherwise the RAW is developed by `raw`.
     pub async fn render_image(
         &self,
         source: &Path,
         metadata: &Metadata,
+        raw: RawProcess,
         out: Renditions<'_>,
     ) -> Result<Rendered, Error> {
         let source = regular_file(source).await?;
@@ -80,16 +77,25 @@ impl Media {
             return Err(Error::Unsupported { mime_type: metadata.parsed.mime_type.clone() });
         }
         let work = self.work_dir()?;
-        let input = self.raw_input(&source, metadata, work.path()).await?;
-        self.render_from(&input, out).await
+        let input = self.raw_input(&source, metadata, raw, work.path()).await?;
+        Ok(Rendered { raw: input.process, ..self.render_from(&input.path, out).await? })
     }
 
     /// Renders an image's preview alone, as [`render_image`](Self::render_image) does.
-    pub async fn render_preview(&self, source: &Path, metadata: &Metadata, preview: &Path) -> Result<(), Error> {
+    pub async fn render_preview(
+        &self,
+        source: &Path,
+        metadata: &Metadata,
+        raw: RawProcess,
+        preview: &Path,
+    ) -> Result<(), Error> {
         let source = regular_file(source).await?;
         let work = self.work_dir()?;
-        let input =
-            if metadata.parsed.camera_raw { self.raw_input(&source, metadata, work.path()).await? } else { source };
+        let input = if metadata.parsed.camera_raw {
+            self.raw_input(&source, metadata, raw, work.path()).await?.path
+        } else {
+            source
+        };
         let output = work.path().join("preview.jpg");
         self.thumbnail(&input, &output, &PREVIEW, work.path()).await?;
         persist(&output, preview, private()).await
@@ -216,7 +222,7 @@ impl Media {
             .map_err(|_| Error::Output { tool: Tool::Vips, message: "the hash rendering has the wrong size".into() })?;
         persist(&preview, out.preview, private()).await?;
         persist(&thumbnail, out.thumbnail, private()).await?;
-        Ok(Rendered { thumbhash, perceptual_hash: PerceptualHash::from_grey(&grey) })
+        Ok(Rendered { thumbhash, perceptual_hash: PerceptualHash::from_grey(&grey), raw: RawProcess::Plain })
     }
 
     /// Writes a JPEG that fits `size`: shrunk on load, never enlarged, oriented, converted to
@@ -264,56 +270,6 @@ impl Media {
             timeout,
         };
         self.runner.run(run).await.map(drop)
-    }
-
-    /// The file to render a RAW from: its embedded JPEG with the RAW's orientation, or the decoded
-    /// RAW. Intermediate files go to `work`.
-    pub(crate) async fn raw_input(&self, source: &Path, metadata: &Metadata, work: &Path) -> Result<PathBuf, Error> {
-        if let Some(tag) = embedded_jpeg(&metadata.raw) {
-            let run = Run {
-                tool: Tool::ExifTool,
-                program: &self.tools.exiftool,
-                reach: Reach { read: &[source], work: None },
-                args: &[OsString::from("-b"), format!("-{tag}").into(), source.into()],
-                envs: &[],
-                share: Share::default(),
-                timeout: EXTRACT_TIMEOUT,
-            };
-            let jpeg = self.runner.run(run).await?;
-            if jpeg.starts_with(&[0xff, 0xd8]) {
-                let path = work.join("embedded.jpg");
-                tokio::fs::write(&path, &jpeg).await?;
-                let embedded = self.read(&path).await?;
-                if large_enough(&embedded.parsed, &metadata.parsed) {
-                    let orientation = metadata.parsed.orientation.exif();
-                    if Tags::new(&embedded.raw).integer(&["IFD0:Orientation"]).unwrap_or(1) != orientation {
-                        self.exiftool.write_orientation(&path, orientation).await?;
-                    }
-                    return Ok(path);
-                }
-            }
-        }
-        self.decode_raw(source, metadata, work).await
-    }
-
-    /// Decodes a RAW with vips' `ImageMagick` loader. vips' own TIFF loader would take TIFF-based
-    /// RAWs and return only their small preview; the format prefix makes `ImageMagick` use its RAW
-    /// coder although content-addressed originals have no extension.
-    async fn decode_raw(&self, source: &Path, metadata: &Metadata, work: &Path) -> Result<PathBuf, Error> {
-        let extension = Tags::new(&metadata.raw)
-            .string(&["File:FileTypeExtension"])
-            .filter(|extension| !extension.is_empty() && extension.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-            .ok_or_else(|| Error::Unsupported { mime_type: metadata.parsed.mime_type.clone() })?;
-        // ImageMagick reads a trailing `[...]` as a frame or size selection.
-        if source.as_os_str().as_encoded_bytes().ends_with(b"]") {
-            return Err(Error::UnsafePath { path: source.to_path_buf() });
-        }
-        let mut input = OsString::from(format!("{extension}:"));
-        input.push(source);
-        let output = work.join("decoded.v");
-        let args = [OsString::from("magickload"), input, output.clone().into()];
-        self.vips(&args, Reach { read: &[source], work: Some(work) }, RAW_DECODE_TIMEOUT).await?;
-        Ok(output)
     }
 
     async fn poster(&self, source: &Path, probe: &Probe, work: &Path, seek: f64) -> Result<(), Error> {
@@ -369,74 +325,4 @@ fn encoding(probe: &Probe) -> Vec<OsString> {
 
 pub(crate) fn strings(args: &[&str]) -> Vec<OsString> {
     args.iter().map(OsString::from).collect()
-}
-
-/// The largest embedded JPEG as exiftool's `Group:Tag`, judged by the byte count exiftool reports
-/// in place of binary data.
-fn embedded_jpeg(raw: &Map<String, Value>) -> Option<&str> {
-    Tags::new(raw)
-        .with_tags(EMBEDDED_JPEGS)
-        .filter(|(key, _)| key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b':' || byte == b'-'))
-        .filter_map(|(key, value)| {
-            let bytes = value.as_str()?.strip_prefix("(Binary data ")?.split_once(' ')?.0.parse::<u64>().ok()?;
-            Some((bytes, key))
-        })
-        .max()
-        .map(|(_, key)| key)
-}
-
-/// Whether an embedded JPEG can stand in for the RAW: its long edge reaches the preview's, or the
-/// RAW's own when that is smaller.
-fn large_enough(embedded: &Parsed, raw: &Parsed) -> bool {
-    let long_edge = |parsed: &Parsed| parsed.width.zip(parsed.height).map(|(width, height)| width.max(height));
-    let needed = long_edge(raw).map_or(PREVIEW.edge, |edge| edge.min(PREVIEW.edge));
-    long_edge(embedded).is_some_and(|edge| edge >= needed)
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-    use crate::metadata::parse;
-
-    fn object(value: &Value) -> Map<String, Value> {
-        value.as_object().cloned().expect("the sample is an object")
-    }
-
-    #[test]
-    fn the_largest_embedded_jpeg_is_chosen() {
-        let raw = object(&json!({
-            "IFD0:PreviewImage": "(Binary data 400000 bytes, use -b option to extract)",
-            "SubIFD2:JpgFromRaw": "(Binary data 4500000 bytes, use -b option to extract)",
-            "IFD1:ThumbnailImage": "(Binary data 9000000 bytes, use -b option to extract)",
-            "Nikon:OtherImage": "not binary",
-        }));
-        assert_eq!(embedded_jpeg(&raw), Some("SubIFD2:JpgFromRaw"));
-        assert_eq!(embedded_jpeg(&object(&json!({"IFD1:ThumbnailImage": "(Binary data 9 bytes)"}))), None);
-        let odd_group =
-            object(&json!({"Odd Group:PreviewImage": "(Binary data 400000 bytes, use -b option to extract)"}));
-        assert_eq!(embedded_jpeg(&odd_group), None);
-    }
-
-    fn image(width: u32, height: u32) -> Parsed {
-        let mut parsed = parse(&object(&json!({"File:MIMEType": "image/jpeg"}))).expect("an image");
-        parsed.width = Some(width);
-        parsed.height = Some(height);
-        parsed
-    }
-
-    #[test]
-    fn an_embedded_jpeg_must_reach_the_preview_size() {
-        let raw = image(6048, 4024);
-        assert!(large_enough(&image(6048, 4024), &raw));
-        assert!(large_enough(&image(2048, 1365), &raw));
-        assert!(large_enough(&image(1365, 2048), &raw));
-        assert!(!large_enough(&image(1616, 1080), &raw));
-        assert!(large_enough(&image(1600, 1200), &image(1600, 1200)), "a small RAW needs no more than itself");
-        let mut unknown = image(0, 0);
-        unknown.width = None;
-        assert!(!large_enough(&unknown, &raw));
-        assert!(large_enough(&image(2048, 1536), &unknown));
-    }
 }

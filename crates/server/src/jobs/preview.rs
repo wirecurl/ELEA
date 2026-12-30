@@ -20,6 +20,7 @@ pub(super) async fn run(state: &AppState, asset: Uuid, resource: Uuid) -> Result
             .render_preview(
                 &state.storage().original_path(picture.sha256),
                 &elea_media::Metadata { raw, parsed },
+                elea_media::RawProcess::Plain,
                 &preview,
             )
             .await?;

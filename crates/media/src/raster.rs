@@ -7,7 +7,8 @@ use std::path::Path;
 
 use base64ct::{Base64, Encoding};
 use elea_color::{
-    BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Survey, TintMap, TintSurvey,
+    BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Survey, TintMap,
+    TintSurvey, ToneSurvey, Tones,
 };
 
 use crate::error::{Error, Tool};
@@ -144,18 +145,12 @@ impl Raster {
     /// What the picture has where, as far as that is needed. It has three channels.
     pub fn survey(self, picture: &Path, space: Space, needs: Needs) -> Result<Surveyed, Error> {
         let depth = self.colored()?;
-        let mut pixels = File::open(picture)?;
-        pixels.seek(SeekFrom::Start(HEADER))?;
         let full = (self.width, self.height);
         let mut light = needs.light.then(|| Survey::new(full, space));
         let mut detail = needs.detail.then(|| DetailSurvey::new(full, space));
         let mut brightness = needs.brightness.then(|| BrightnessSurvey::new(full, space));
         let mut tints = needs.tints.then(|| TintSurvey::new(full, space));
-        let mut buffer = vec![0; CHUNK];
-        let mut left = self.row() * u64::from(self.height);
-        while left > 0 {
-            let part = &mut buffer[..usize::try_from(left.min(CHUNK as u64)).map_err(io::Error::other)?];
-            pixels.read_exact(part)?;
+        self.go_through(picture, |part| {
             if let Some(survey) = &mut light {
                 match depth {
                     Depth::Eight => survey.add_8(part),
@@ -180,14 +175,39 @@ impl Raster {
                     Depth::Sixteen => survey.add_16(part),
                 }
             }
-            left -= part.len() as u64;
-        }
+        })?;
         Ok(Surveyed {
             light: light.map(Survey::map),
             detail: detail.map(DetailSurvey::map),
             brightness: brightness.map(BrightnessSurvey::map),
             tints: tints.map(TintSurvey::map),
         })
+    }
+
+    /// How bright how much of the picture is. It has three channels, with the numbers of sRGB.
+    pub fn tones(self, picture: &Path) -> Result<Tones, Error> {
+        let depth = self.colored()?;
+        let mut survey = ToneSurvey::new((self.width, self.height), Space::Srgb);
+        self.go_through(picture, |part| match depth {
+            Depth::Eight => survey.add_8(part),
+            Depth::Sixteen => survey.add_16(part),
+        })?;
+        Ok(survey.tones())
+    }
+
+    /// Hands out all pixels, row by row in pieces that hold whole ones.
+    fn go_through(self, picture: &Path, mut look: impl FnMut(&[u8])) -> Result<(), Error> {
+        let mut pixels = File::open(picture)?;
+        pixels.seek(SeekFrom::Start(HEADER))?;
+        let mut buffer = vec![0; CHUNK];
+        let mut left = self.row() * u64::from(self.height);
+        while left > 0 {
+            let part = &mut buffer[..usize::try_from(left.min(CHUNK as u64)).map_err(io::Error::other)?];
+            pixels.read_exact(part)?;
+            look(part);
+            left -= part.len() as u64;
+        }
+        Ok(())
     }
 
     /// Has `change` work on all pixels, in place and with `threads` threads. It gets some of them at a time and the

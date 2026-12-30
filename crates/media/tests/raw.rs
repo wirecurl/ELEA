@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 mod dng;
 
-use dng::{dng, dng_of};
+use dng::{Sensor, dng, dng_of};
 
 /// The colours of a square of the sensors of Fujifilm.
 const X_TRANS: [u8; 36] =
@@ -82,7 +82,9 @@ async fn a_photo_of_several_strips_has_every_row_once() {
         [TALL, LESS_TALL].into_iter().flat_map(|height| sensors.map(|sensor| (height, sensor)))
     {
         let row = |y: u16| 1000 + y * 11;
-        let file = dng_of([WIDE, height], 1, true, channels, filters, &samples(WIDE, height, |_, y| row(y)));
+        let values = samples(WIDE, height, |_, y| row(y));
+        let sensor_data = Sensor { channels, filters, ..Sensor::bayer(&values) };
+        let file = dng_of([WIDE, height], 1, Some(sensor_data), None);
         for (scale, side) in [(Scale::Full, 1), (Scale::Half, 2)] {
             let (developed, pixels) = bench.develop(&file, scale).await.expect("developed");
             assert_eq!((developed.width, developed.height), (u32::from(WIDE / side), u32::from(height / side)));
@@ -101,15 +103,17 @@ async fn a_photo_of_several_strips_has_every_row_once() {
 #[tokio::test]
 async fn the_colours_are_those_of_the_sensor() {
     let bench = Bench::new();
-    let size = [WIDE, WIDE];
+    let file = |channels, filters: &[u8], values: &[u8]| {
+        dng_of([WIDE, WIDE], 1, Some(Sensor { channels, filters, ..Sensor::bayer(values) }), None)
+    };
     let filtered = |side: u16, filters: &'static [u8]| {
         samples(WIDE, WIDE, move |x, y| 10_000 * (1 + u16::from(filters[usize::from(y % side * side + x % side)])))
     };
     let linear = [10_000_u16, 20_000, 30_000].map(u16::to_le_bytes).concat().repeat(usize::from(WIDE).pow(2));
     let files = [
-        ("Bayer", dng_of(size, 1, true, 1, &BAYER, &filtered(2, &BAYER))),
-        ("X-Trans", dng_of(size, 1, true, 1, &X_TRANS, &filtered(6, &X_TRANS))),
-        ("three layers", dng_of(size, 1, true, 3, &[], &linear)),
+        ("Bayer", file(1, &BAYER, &filtered(2, &BAYER))),
+        ("X-Trans", file(1, &X_TRANS, &filtered(6, &X_TRANS))),
+        ("three layers", file(3, &[], &linear)),
     ];
     for (sensor, file) in files {
         for scale in [Scale::Full, Scale::Half] {
@@ -132,7 +136,7 @@ async fn the_orientation_is_told_and_the_picture_stays_as_it_lies() {
     let image = samples(64, 32, |x, _| 1000 + x * 100);
     for orientation in 1..=8 {
         let (developed, pixels) =
-            bench.develop(&dng(64, 32, orientation, true, &image), Scale::Full).await.expect("developed");
+            bench.develop(&dng(64, 32, orientation, Some(&image), None), Scale::Full).await.expect("developed");
         assert_eq!(Some(developed.orientation), Orientation::from_exif(orientation.into()));
         assert_eq!((developed.width, developed.height), (64, 32));
         assert!(pixels[16 * 64 + 8][1] < pixels[16 * 64 + 56][1]);
@@ -144,7 +148,7 @@ async fn a_sensor_that_is_full_below_what_the_file_says_is_full_there() {
     let bench = Bench::new();
     // In the last of the strips, yet it counts for all.
     let image = samples(48, TALL, |_, y| if y > TALL - 20 { 60_000 } else { 30_000 });
-    let (_, pixels) = bench.develop(&dng(48, TALL, 1, true, &image), Scale::Full).await.expect("developed");
+    let (_, pixels) = bench.develop(&dng(48, TALL, 1, Some(&image), None), Scale::Full).await.expect("developed");
     let (first, last) = (pixels[48 * 100 + 24], pixels[pixels.len() - 48 * 8 + 24]);
     assert!(first.iter().all(|value| value.abs_diff(32_768) <= 4), "{first:?}");
     assert!(last.iter().all(|value| *value >= 65_534), "{last:?}");
@@ -154,15 +158,17 @@ async fn a_sensor_that_is_full_below_what_the_file_says_is_full_there() {
 async fn what_cannot_be_read_is_refused() {
     let bench = Bench::new();
     let image = samples(640, 480, |x, y| x * 50 + y * 20);
-    let whole = dng(640, 480, 1, true, &image);
+    let whole = dng(640, 480, 1, Some(&image), None);
     bench.refuses(b"", Refusal::Damaged, "nothing").await;
     bench.refuses(&b"not a photo. ".repeat(5000), Refusal::Unsupported, "a text").await;
-    bench.refuses(&dng(640, 480, 1, false, &[0xff, 0xd8, 0xff, 0xd9]), Refusal::Unsupported, "no sensor data").await;
+    bench
+        .refuses(&dng(640, 480, 1, None, Some(&[0xff, 0xd8, 0xff, 0xd9])), Refusal::Unsupported, "no sensor data")
+        .await;
     for part in [2, 3] {
         bench.refuses(&whole[..whole.len() * (part - 1) / part], Refusal::Damaged, "cut off").await;
     }
-    bench.refuses(&dng(4000, 3000, 1, true, &image), Refusal::Damaged, "larger than what it holds").await;
-    bench.refuses(&dng(20_000, 20_000, 1, true, &image), Refusal::TooLarge, "far too large").await;
+    bench.refuses(&dng(4000, 3000, 1, Some(&image), None), Refusal::Damaged, "larger than what it holds").await;
+    bench.refuses(&dng(20_000, 20_000, 1, Some(&image), None), Refusal::TooLarge, "far too large").await;
     assert!(bench.develop(&whole, Scale::Full).await.is_ok());
 }
 
@@ -170,7 +176,7 @@ async fn what_cannot_be_read_is_refused() {
 async fn files_of_strangers_are_not_developed() {
     let bench = Bench::new();
     let raw = bench.dir.path().join("photo");
-    std::fs::write(&raw, dng(64, 32, 1, true, &samples(64, 32, |x, _| x * 100))).expect("written");
+    std::fs::write(&raw, dng(64, 32, 1, Some(&samples(64, 32, |x, _| x * 100)), None)).expect("written");
     let result = bench.media.for_strangers().develop(&raw, Scale::Full, &bench.picture()).await;
     assert!(matches!(result, Err(Error::Undeveloped(Refusal::Unsupported))), "{result:?}");
 }

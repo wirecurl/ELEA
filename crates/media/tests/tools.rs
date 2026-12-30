@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use elea_media::{
     AudioCodec, CaptureTimeSource, Confine, Container, Error, Hdr, Limits, Media, MediaKind, Orientation, Playback,
-    Renditions, Tool, Tools, Trait, VideoCodec, Workplaces, needs_transcode,
+    RawProcess, Renditions, Tool, Tools, Trait, VideoCodec, Workplaces, needs_transcode,
 };
 use jiff::civil::date;
 use jiff::tz::Offset;
@@ -189,21 +189,24 @@ async fn a_rotated_image_is_rendered_upright() {
     assert_eq!((metadata.parsed.width, metadata.parsed.height), (Some(400), Some(600)));
 
     let out = Out::new();
-    let from_exif = media.render_image(&rotated, &metadata, out.renditions()).await.expect("renders");
+    let from_exif =
+        media.render_image(&rotated, &metadata, RawProcess::Plain, out.renditions()).await.expect("renders");
     assert_eq!(size(&media, &out.preview).await, (Some(400), Some(600)), "never enlarged");
     assert_eq!(size(&media, &out.thumbnail).await, (Some(341), Some(512)));
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
 
     let upright_metadata = media.read(&upright).await.expect("readable");
     let other = Out::new();
-    let from_pixels = media.render_image(&upright, &upright_metadata, other.renditions()).await.expect("renders");
+    let from_pixels =
+        media.render_image(&upright, &upright_metadata, RawProcess::Plain, other.renditions()).await.expect("renders");
     assert!(from_exif.perceptual_hash.distance(from_pixels.perceptual_hash) <= 4);
     assert_eq!(from_exif.thumbhash.len(), from_pixels.thumbhash.len());
 
     let plain = picture(dir.path(), "plain.jpg", 600, 400);
     let plain_metadata = media.read(&plain).await.expect("readable");
     let unrotated = Out::new();
-    let from_plain = media.render_image(&plain, &plain_metadata, unrotated.renditions()).await.expect("renders");
+    let from_plain =
+        media.render_image(&plain, &plain_metadata, RawProcess::Plain, unrotated.renditions()).await.expect("renders");
     assert!(from_exif.perceptual_hash.distance(from_plain.perceptual_hash) > 10);
 }
 
@@ -220,7 +223,7 @@ async fn a_large_png_without_metadata_is_shrunk_and_flattened() {
     assert_eq!((metadata.parsed.mime_type.as_str(), metadata.parsed.capture_time), ("image/png", None));
     assert!(!metadata.parsed.names_camera());
     let out = Out::new();
-    let rendered = media.render_image(&path, &metadata, out.renditions()).await.expect("renders");
+    let rendered = media.render_image(&path, &metadata, RawProcess::Plain, out.renditions()).await.expect("renders");
     assert_eq!(size(&media, &out.preview).await, (Some(2048), Some(683)));
     assert_eq!(size(&media, &out.thumbnail).await, (Some(512), Some(171)));
     let aspect = thumbhash::thumb_hash_to_approximate_aspect_ratio(&rendered.thumbhash).expect("a valid thumbhash");
@@ -238,11 +241,11 @@ async fn heic_and_avif_render() {
         let metadata = media.read(&path).await.expect("readable");
         assert_eq!(metadata.parsed.mime_type, mime_type);
         let out = Out::new();
-        media.render_image(&path, &metadata, out.renditions()).await.expect("renders");
+        media.render_image(&path, &metadata, RawProcess::Plain, out.renditions()).await.expect("renders");
         assert_eq!(size(&media, &out.preview).await, (Some(640), Some(480)), "{name}");
 
         let alone = Out::new();
-        media.render_preview(&path, &metadata, &alone.preview).await.expect("renders");
+        media.render_preview(&path, &metadata, RawProcess::Plain, &alone.preview).await.expect("renders");
         assert_eq!(std::fs::read(&alone.preview).expect("preview"), std::fs::read(&out.preview).expect("preview"));
         assert!(!alone.thumbnail.exists() && alone.leftovers().is_empty(), "{:?}", alone.leftovers());
     }
@@ -262,7 +265,7 @@ async fn files_of_strangers_are_read_and_rendered_like_others() {
     for photo in photos {
         let metadata = strangers.read(&photo).await.expect("readable");
         let out = Out::new();
-        strangers.render_image(&photo, &metadata, out.renditions()).await.expect("renders");
+        strangers.render_image(&photo, &metadata, RawProcess::Plain, out.renditions()).await.expect("renders");
         assert_eq!(size(&media(), &out.preview).await, (Some(640), Some(480)), "{}", photo.display());
         assert_eq!(out.leftovers(), Vec::<PathBuf>::new());
     }
@@ -296,11 +299,11 @@ async fn files_of_strangers_reach_no_other_decoder_and_no_other_file() {
     std::fs::write(&drawing, r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>"#).expect("written");
     let metadata = media().read(&picture(dir.path(), "any.jpg", 64, 64)).await.expect("readable");
     let out = Out::new();
-    let rendered = strangers.render_image(&drawing, &metadata, out.renditions()).await;
+    let rendered = strangers.render_image(&drawing, &metadata, RawProcess::Plain, out.renditions()).await;
     assert!(matches!(rendered, Err(Error::Failed { tool: Tool::Vips, .. })), "{rendered:?}");
     let mut raw = metadata;
     raw.parsed.camera_raw = true;
-    let rendered = strangers.render_image(&drawing, &raw, out.renditions()).await;
+    let rendered = strangers.render_image(&drawing, &raw, RawProcess::Plain, out.renditions()).await;
     assert!(matches!(rendered, Err(Error::Unsupported { .. })), "{rendered:?}");
 }
 
@@ -314,12 +317,12 @@ async fn hostile_file_names_stay_file_names() {
     let media = media();
     let metadata = media.read(&hostile).await.expect("readable");
     let out = Out::new();
-    media.render_image(&hostile, &metadata, out.renditions()).await.expect("renders");
+    media.render_image(&hostile, &metadata, RawProcess::Plain, out.renditions()).await.expect("renders");
     assert_eq!(size(&media, &out.preview).await, (Some(800), Some(600)));
 
     let unloadable = dir.path().join("picture [shrink=8]");
     std::fs::rename(&hostile, &unloadable).expect("renamed");
-    let result = media.render_image(&unloadable, &metadata, out.renditions()).await;
+    let result = media.render_image(&unloadable, &metadata, RawProcess::Plain, out.renditions()).await;
     assert!(matches!(result, Err(Error::UnsafePath { .. })), "{result:?}");
 
     let clip = video(dir.path(), "clip.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
@@ -580,9 +583,9 @@ async fn a_truncated_jpeg_fails_to_render_with_a_typed_error() {
     let media = media();
     let metadata = media.read(&path).await.expect("the header is still readable");
     let out = Out::new();
-    let result = media.render_image(&path, &metadata, out.renditions()).await;
+    let result = media.render_image(&path, &metadata, RawProcess::Plain, out.renditions()).await;
     assert!(matches!(result, Err(Error::Failed { tool: Tool::Vips, .. })), "{result:?}");
-    let result = media.render_preview(&path, &metadata, &out.preview).await;
+    let result = media.render_preview(&path, &metadata, RawProcess::Plain, &out.preview).await;
     assert!(matches!(result, Err(Error::Failed { tool: Tool::Vips, .. })), "{result:?}");
     assert!(!out.preview.exists() && !out.thumbnail.exists());
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
@@ -603,7 +606,7 @@ async fn a_raw_without_a_usable_embedded_jpeg_is_decoded() {
     assert!(metadata.parsed.camera_raw);
     assert_eq!(metadata.parsed.mime_type, "image/x-adobe-dng");
     let out = Out::new();
-    let result = media.render_image(&path, &metadata, out.renditions()).await;
+    let result = media.render_image(&path, &metadata, RawProcess::Plain, out.renditions()).await;
     assert!(
         matches!(&result, Err(Error::Failed { tool: Tool::Vips, stderr, .. }) if stderr.contains("magick")),
         "{result:?}"
@@ -617,12 +620,12 @@ async fn a_raw_is_rendered_from_its_sensor_data() {
     let path = dir.path().join("sensor");
     let samples: Vec<u8> =
         (0..480_u16).flat_map(|y| (0..640).map(move |x| x * 90 + y * 15)).flat_map(u16::to_le_bytes).collect();
-    std::fs::write(&path, dng(640, 480, 1, true, &samples)).expect("written");
+    std::fs::write(&path, dng(640, 480, 1, Some(&samples), None)).expect("written");
     let media = media();
     let metadata = media.read(&path).await.expect("readable");
     assert!(metadata.parsed.camera_raw);
     let out = Out::new();
-    media.render_image(&path, &metadata, out.renditions()).await.expect("decoded");
+    media.render_image(&path, &metadata, RawProcess::Plain, out.renditions()).await.expect("decoded");
     assert_eq!(size(&media, &out.preview).await, (Some(640), Some(480)));
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
 }
@@ -641,7 +644,7 @@ async fn a_raw_is_rendered_from_its_preview_the_right_way_up() {
             write_tags(&preview, &[&format!("-Orientation#={orientation}")]);
         }
         let jpeg = std::fs::read(&preview).expect("readable");
-        std::fs::write(&path, dng(640, 480, in_raw, false, &jpeg)).expect("written");
+        std::fs::write(&path, dng(640, 480, in_raw, None, Some(&jpeg))).expect("written");
         write_tags(&preview, &[&format!("-Orientation#={in_raw}")]);
 
         let [from_raw, expected] = [&path, &preview].map(|path| {
@@ -649,7 +652,8 @@ async fn a_raw_is_rendered_from_its_preview_the_right_way_up() {
             async move {
                 let metadata = media.read(path).await.expect("readable");
                 let out = Out::new();
-                let rendered = media.render_image(path, &metadata, out.renditions()).await.expect("renders");
+                let rendered =
+                    media.render_image(path, &metadata, RawProcess::Plain, out.renditions()).await.expect("renders");
                 (metadata.parsed.camera_raw, rendered, std::fs::read(&out.preview).expect("made"))
             }
         });
@@ -669,7 +673,7 @@ async fn photos_that_browsers_cannot_read_become_jpegs_in_full_size() {
     let input = [OsStr::new("icc_transform"), source.as_os_str(), wide.as_os_str(), OsStr::new("p3")];
     tool("vips", input.into_iter().chain([OsStr::new("--input-profile"), OsStr::new("srgb")]));
     let raw = dir.path().join("raw");
-    std::fs::write(&raw, dng(3000, 2000, 6, false, &std::fs::read(&source).expect("readable"))).expect("written");
+    std::fs::write(&raw, dng(3000, 2000, 6, None, Some(&std::fs::read(&source).expect("readable")))).expect("written");
     let heic = dir.path().join("photo.heic");
     tool("vips", [OsStr::new("copy"), wide.as_os_str(), heic.as_os_str()]);
     let place = ["-GPSLatitude=47", "-GPSLatitudeRef=N", "-Make=Elea"];
@@ -683,10 +687,14 @@ async fn photos_that_browsers_cannot_read_become_jpegs_in_full_size() {
     ] {
         let out = Out::new();
         let metadata = media.read(path).await.expect("readable");
-        media.render_unedited(path, &metadata, &out.preview).await.expect("made");
+        media.render_unedited(path, &metadata, RawProcess::Plain, &out.preview).await.expect("made");
 
         let preview = out.preview.with_file_name("wide.jpg");
-        assert_eq!(media.render_wide_preview(path, &metadata, &preview).await.expect("made"), has_profile, "{path:?}");
+        assert_eq!(
+            media.render_wide_preview(path, &metadata, RawProcess::Plain, &preview).await.expect("made"),
+            has_profile,
+            "{path:?}"
+        );
         if has_profile {
             let made = media.read(&preview).await.expect("readable").parsed;
             let fits = |side: Option<u32>| side.map(|side| if side == 3000 { 2048 } else { 1365 });
@@ -719,7 +727,7 @@ async fn files_behind_links_and_on_other_disks_are_read() {
         for path in [&link, &dir.path().join("disk/picture.jpg")] {
             let metadata = media.read(path).await.expect("readable");
             let out = Out::new();
-            media.render_image(path, &metadata, out.renditions()).await.expect("renders");
+            media.render_image(path, &metadata, RawProcess::Plain, out.renditions()).await.expect("renders");
         }
     }
 }
@@ -1004,7 +1012,10 @@ async fn missing_tools_are_reported_by_name() {
     assert_eq!(missing(absent.read(&picture).await.map(drop)), Some(Tool::ExifTool));
     assert_eq!(missing(absent.probe(&clip, None).await.map(drop)), Some(Tool::Ffprobe));
     let out = Out::new();
-    assert_eq!(missing(absent.render_image(&picture, &metadata, out.renditions()).await.map(drop)), Some(Tool::Vips));
+    assert_eq!(
+        missing(absent.render_image(&picture, &metadata, RawProcess::Plain, out.renditions()).await.map(drop)),
+        Some(Tool::Vips)
+    );
     assert_eq!(missing(absent.render_video(&clip, &probe, out.renditions()).await.map(drop)), Some(Tool::Ffmpeg));
 }
 

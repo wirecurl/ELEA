@@ -1,7 +1,7 @@
 //! Looks into the files of guests, one at a time and with confined tools, so that the owner sees what they are and
 //! nothing that the tools choke on gets any further.
 
-use elea_media::{MediaKind, Metadata, Rendered, Renditions};
+use elea_media::{MediaKind, Metadata, RawProcess, Rendered, Renditions};
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -146,7 +146,7 @@ async fn render(state: &AppState, file: Uuid, metadata: &Metadata) -> Result<Ren
     let preview = state.derived().guest_path(file, Rendition::Preview);
     let out = Renditions { thumbnail: &thumbnail, preview: &preview };
     match metadata.parsed.kind {
-        MediaKind::Image => media.render_image(&path, metadata, out).await,
+        MediaKind::Image => media.render_image(&path, metadata, RawProcess::Plain, out).await,
         MediaKind::Video => match media.probe(&path, None).await {
             Ok(probe) => media.render_video(&path, &probe, out).await,
             Err(error) => Err(error),
