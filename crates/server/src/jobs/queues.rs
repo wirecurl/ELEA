@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use super::{CUT_VIDEO, DRAW_COPY, Job, Priority, TRANSCODE, enqueue, without_originals, without_space};
 use crate::db;
 use crate::error::Error;
+use crate::schedules::Scheduled;
 use crate::state::AppState;
 
 /// The kinds that are queued long before they are due.
@@ -20,6 +21,8 @@ struct Queue {
     pausable: &'static [&'static str],
     /// What finds the work there is to do. Empty where it only comes from elsewhere, or has a page that starts it.
     starts: &'static [Job],
+    /// What of it starts once a day.
+    schedule: Option<Scheduled>,
 }
 
 const QUEUES: [Queue; 14] = [
@@ -28,64 +31,92 @@ const QUEUES: [Queue; 14] = [
         kinds: &["derive", "preview_resource", "draw_unedited", "draw_edit"],
         pausable: &[],
         starts: &[],
+        schedule: None,
     },
     Queue {
         name: JobQueueName::Videos,
         kinds: &[TRANSCODE, CUT_VIDEO, "find_heavy_videos"],
         pausable: &[TRANSCODE, "find_heavy_videos"],
         starts: &[Job::FindHeavyVideos],
+        schedule: None,
     },
-    Queue { name: JobQueueName::Imports, kinds: &["immich_import", "import"], pausable: &[], starts: &[] },
+    Queue {
+        name: JobQueueName::Imports,
+        kinds: &["immich_import", "import"],
+        pausable: &[],
+        starts: &[],
+        schedule: Some(Scheduled::Immich),
+    },
     Queue {
         name: JobQueueName::Search,
         kinds: &["download_models", "embed", "sort_contents"],
         pausable: &["embed", "sort_contents"],
         starts: &[Job::Embed, Job::SortContents],
+        schedule: None,
     },
     Queue {
         name: JobQueueName::Faces,
         kinds: &["download_face_models", "find_faces", "group_faces", "remove_face_images"],
         pausable: &["find_faces", "group_faces"],
         starts: &[Job::FindFaces, Job::GroupFaces],
+        schedule: None,
     },
     Queue {
         name: JobQueueName::Text,
         kinds: &["download_text_models", "read_texts"],
         pausable: &["read_texts"],
         starts: &[Job::ReadTexts],
+        schedule: None,
     },
     Queue {
         name: JobQueueName::Duplicates,
         kinds: &["find_duplicates"],
         pausable: &["find_duplicates"],
         starts: &[Job::FindDuplicates],
+        schedule: None,
     },
     Queue {
         name: JobQueueName::Places,
         kinds: &["find_places", "find_trips"],
         pausable: &["find_places", "find_trips"],
         starts: &[Job::FindPlaces, Job::FindTrips],
+        schedule: None,
     },
     Queue {
         name: JobQueueName::Metadata,
         kinds: &["find_clips", "find_traits", "read_labels", "read_codes"],
         pausable: &["find_clips", "find_traits", "read_labels", "read_codes"],
         starts: &[Job::FindClips, Job::FindTraits, Job::ReadLabels, Job::ReadCodes],
+        schedule: None,
     },
     Queue {
         name: JobQueueName::Copies,
         kinds: &[DRAW_COPY, "copy_part", super::BARE_VIDEO, super::BARE_PHOTO],
         pausable: &[],
         starts: &[],
+        schedule: None,
     },
-    Queue { name: JobQueueName::Guests, kinds: &["check_guest_files"], pausable: &[], starts: &[] },
-    Queue { name: JobQueueName::Snapshots, kinds: &["snapshot", "copy_snapshots"], pausable: &[], starts: &[] },
-    Queue { name: JobQueueName::Integrity, kinds: &["scrub"], pausable: &["scrub"], starts: &[Job::Scrub] },
+    Queue { name: JobQueueName::Guests, kinds: &["check_guest_files"], pausable: &[], starts: &[], schedule: None },
+    Queue {
+        name: JobQueueName::Snapshots,
+        kinds: &["snapshot", "copy_snapshots"],
+        pausable: &[],
+        starts: &[],
+        schedule: Some(Scheduled::Snapshots),
+    },
+    Queue {
+        name: JobQueueName::Integrity,
+        kinds: &["scrub"],
+        pausable: &["scrub"],
+        starts: &[Job::Scrub],
+        schedule: Some(Scheduled::Integrity),
+    },
     Queue {
         name: JobQueueName::Maintenance,
         kinds: &["prune", "tidy_imports", "purge_trash", "remove_files", "tidy_guests", "expire_upload"],
         pausable: &[],
         starts: &[Job::Prune, Job::TidyImports, Job::PurgeTrash, Job::RemoveFiles, Job::TidyGuests],
+        schedule: None,
     },
 ];
 
@@ -99,7 +130,7 @@ impl Queue {
             JobQueueName::Search => db::settings::smart_search_enabled(conn),
             JobQueueName::Faces => db::settings::faces_enabled(conn),
             JobQueueName::Text => db::settings::text_recognition_enabled(conn),
-            JobQueueName::Snapshots => Ok(db::settings::get(conn)?.snapshots_enabled),
+            JobQueueName::Snapshots => Scheduled::Snapshots.is_enabled(conn),
             _ => Ok(true),
         }
     }
@@ -120,6 +151,7 @@ impl Queue {
 /// Every queue and how it stands.
 pub async fn describe(state: &AppState) -> Result<Vec<JobQueue>, Error> {
     let (no_space, no_originals) = (without_space(state).await, without_originals(state));
+    let default = state.config().nightly_at;
     state
         .store()
         .read(move |conn| {
@@ -159,6 +191,7 @@ pub async fn describe(state: &AppState) -> Result<Vec<JobQueue>, Error> {
                             None
                         },
                         actions: queue.actions(enabled, is_paused, failed > 0),
+                        schedule: queue.schedule.map(|scheduled| scheduled.describe(conn, default)).transpose()?,
                     })
                 })
                 .collect()
@@ -195,6 +228,13 @@ pub fn set_paused(conn: &Connection, name: JobQueueName, paused: bool) -> Result
         db::jobs::resume(conn, queue.pausable)?;
     }
     Ok(())
+}
+
+/// What of the queue starts once a day.
+pub fn scheduled(name: JobQueueName) -> Result<Scheduled, Error> {
+    Queue::named(name)?
+        .schedule
+        .ok_or_else(|| Error::conflict("jobs_not_scheduled", "these jobs start whenever there is something to do"))
 }
 
 /// Queues the jobs that ran out of attempts again. Call [`AppState::jobs_queued`] once it is committed.

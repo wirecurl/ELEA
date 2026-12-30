@@ -464,7 +464,7 @@ empty entry for them in its details.
 
 ## Backups
 
-- Every night the server writes a snapshot of the database with SQLite's online backup into the
+- Every day the server writes a snapshot of the database with SQLite's online backup into the
   originals volume and keeps the last 14. Snapshots are on by default; the admin turns them off and
   on in the settings, which also list the snapshots and make one on request. A file backup of that
   one volume therefore holds originals and a matching database. When the originals have a directory of their own, a
@@ -1114,7 +1114,7 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   guard makes changes to Immich impossible.
 - Copies originals (Live Photo videos included), favourites, archive state, descriptions and albums,
   and records the Immich id of each asset. A rerun only fetches what is new or changed, so the
-  import can run every night while both servers are in use.
+  import can run every day while both servers are in use.
 - Everything lands in the personal library of the user whose Immich account it came from. What goes
   into the shared library is decided afterwards, by the contribution rules or by hand.
 - Faces and search vectors are not imported; they are recomputed.
@@ -2031,12 +2031,13 @@ Choices made when building stage 1, with the reason for each.
   no member waits for: a video a member opens is still made, and models are still downloaded. Guests of an album link,
   who come behind the members, wait for theirs until the videos go on. Previews, copies, guests, snapshots and tidying
   up cannot be paused, as people or the safety of the library rely on them. Imports are started
-  and stopped on their own pages only.
-- **Nightly jobs** (snapshot, scrub, an import run of each Immich source unless one is waiting or running) are queued
-  at backlog priority at `ELEA_NIGHTLY_AT` (03:00 by default) in the server's time zone. The database keeps the date
-  of the last night queued: a server that was down at that time queues them once when it is back, not once per missed
-  night, and a new server waits for its first night. A time a DST change skips runs at the same wall-clock time after
-  the change; one that occurs twice runs at the first.
+  and stopped on their own pages only. What runs daily has its time and its switch there.
+- **Daily jobs** are the snapshot, the scrub and an import run of each Immich source unless one is waiting or running.
+  Each is queued at backlog priority at its own time in the server's time zone, or at `ELEA_NIGHTLY_AT` (03:00 by
+  default) where no admin set one. The database keeps for each the last day it was looked at for: a server that was down
+  at that time queues it once when it is back, not once per missed day, and a new server, a changed time and a job turned
+  on again wait for the next time. A time a DST change skips runs at the same wall-clock time after the change; one that
+  occurs twice runs at the first.
 - **Snapshots** use SQLite's online backup from a connection of their own, in one read transaction (a consistent
   state that never holds up writers in WAL mode), 4 MiB per step with a short pause. The copy is written to a
   hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,
@@ -2172,13 +2173,13 @@ Choices made when building stage 1, with the reason for each.
     name until it is whole, so that a full disk or a cancel leaves nothing half. Connection errors are bridged for 2
     minutes, and copies the server gave up are ordered again. In the end it says how many are there and how many are not,
     and goes on with those when asked.
-- **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
+- **Scrub:** a daily job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
   problems; the scrub never repairs, and a problem clears once the original reads intact again.
 - **Disk space:** the server never fills a disk to the end, where SQLite and everything running would fail at once.
   Of the volume with the data it keeps a reserve free of 2 GiB and the size of the database, the room the journal and
-  the nightly snapshot need. Work stops in an order: 3 GiB above the reserve the derived files wait (thumbnails,
+  the daily snapshot need. Work stops in an order: 3 GiB above the reserve the derived files wait (thumbnails,
   transcodes, models, search index, faces, text, map tiles), at the reserve uploads (`507 insufficient_storage`, before a
   byte is read when the length is known) and imports, while exports beside the data stop there too and a
   snapshot is still made as long as 1 GiB remains after it. Long work looks again every 64 MiB. Waiting jobs spend no
@@ -2190,7 +2191,7 @@ Choices made when building stage 1, with the reason for each.
 - **Alerts** (`alerts` of `/api/me/notices`) tell people what needs their attention without a log: once when it
   begins, again only when it gets worse than what they were told, and gone when it is solved. The server looks every
   minute and writes only when something changed. Admins hear of a disk that fills up (until a tenth more than the
-  threshold is free, so it does not come and go), of originals out of reach for five minutes, of a nightly snapshot that failed or is missing for 48 hours (an hour
+  threshold is free, so it does not come and go), of originals out of reach for five minutes, of a daily snapshot that failed or is missing for 48 hours (an hour
   after a start at the earliest, as a server that was off makes up for the night first), and of originals the scrub
   found missing or damaged, with more of them as news also after some were repaired. Each marks them as seen for
   themselves. There is no switch for them: what is solved goes, and a phone can be said to be no longer used.

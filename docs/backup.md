@@ -1,7 +1,7 @@
 # Backup and restore
 
 Everything Elea cannot rebuild lives in its data directory (`ELEA_DATA_DIR`, `/data` in the Docker image). A backup
-is a copy of that directory, taken after the nightly database snapshot. With `ELEA_ORIGINALS_DIR` it is a copy of
+is a copy of that directory, taken after the daily database snapshot. With `ELEA_ORIGINALS_DIR` it is a copy of
 [that one](#originals-in-a-directory-of-their-own) instead.
 
 - Something went wrong in the library and the server is fine: [go back to a snapshot](#going-back-to-a-snapshot).
@@ -44,16 +44,17 @@ A NAS may put directories of its own there, such as `@eaDir`, `#recycle` or `#sn
 
 ## Snapshots
 
-Every night at `ELEA_NIGHTLY_AT` (03:00 by default, in the server's time zone) the server writes a snapshot with
-SQLite's online backup, which does not interrupt it, unless *Nightly database snapshots* is turned off on the Backups
-page of administration. Admins can list snapshots and make one right away with `GET` and `POST /api/admin/snapshots`.
+Every day at `ELEA_NIGHTLY_AT` (03:00 by default, in the server's time zone), or at the time set on the Jobs page of
+administration, the server writes a snapshot with SQLite's online backup, which does not interrupt it, unless *Daily
+database snapshots* is turned off on the Backups page. Admins can list snapshots and make one right away with `GET` and
+`POST /api/admin/snapshots`.
 When a snapshot fails, or there was none for two days, every admin sees it at the bell of the web app and
 the desktop app.
 
 Before a newer Elea changes the database for the first time, it writes a snapshot too, whichever of its commands comes
-first and whether or not the nightly ones are on. If that is not possible, or the update fails or is interrupted, the
+first and whether or not the daily ones are on. If that is not possible, or the update fails or is interrupted, the
 database stays as it was and the older Elea still starts with it. Every start tries again and replaces the snapshot of
-the attempt before, so a server that restarts for ever keeps one and all the nightly ones. An update needs the size of
+the attempt before, so a server that restarts for ever keeps one and all the daily ones. An update needs the size of
 the database and 1 GiB free.
 
 An older Elea can start with the database of a newer one as long as no update in between changed the database. The

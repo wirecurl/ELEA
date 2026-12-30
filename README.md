@@ -98,8 +98,8 @@ volumes:
   (`cat /sys/kernel/security/lsm` on the host names it). Docker's default settings let it through. Without it, as with
   the kernel of Raspberry Pi OS, the server works all the same and warns at start-up that the tools are not confined.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
-- `TZ` sets the time zone the nightly jobs follow (`ELEA_NIGHTLY_AT`). The image holds the time zone database; without
-  `TZ` it runs in UTC. The log line `nightly jobs` at start-up names the zone in use.
+- `TZ` sets the time zone the daily jobs follow (`ELEA_NIGHTLY_AT`). The image holds the time zone database; without
+  `TZ` it runs in UTC. The log line `daily jobs` at start-up names the zone in use.
 - To build the image instead: `mise run docker:build` for this machine's platform, tagged `elea:dev`, or
   `mise run docker:build-all` for both; the foreign platform's runtime stages need QEMU registered with binfmt_misc.
 
@@ -171,7 +171,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_PUBLIC_URL` | unset | The URL users reach the server at, e.g. `https://photos.example.org`. Used for invitation and album links, `Secure` cookies (with `https`), the origin check, passkeys and sign-in with an OIDC provider, which is off without it. Passkeys need a host name, not an IP address, and `https` unless it is `localhost`; otherwise they are off. |
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
-| `ELEA_NIGHTLY_AT` | `03:00` | When the nightly jobs (database snapshot, scrub of the originals, Immich imports) run, as `HH:MM` in the server's time zone. |
+| `ELEA_NIGHTLY_AT` | `03:00` | When the daily jobs (database snapshot, scrub of the originals, Immich imports) run, as `HH:MM` in the server's time zone, unless an admin gives them a time of their own on the Jobs page. |
 | `ELEA_MODELS_URL` | where they are published | A directory smart search and text recognition download their model files from instead, an `http` or `https` address ending in `/`, such as a mirror on the local network. The files are checked by SHA-256 wherever they come from. |
 | `ELEA_TRUSTED_PROXIES` | unset | The reverse proxies in front of the server, as comma-separated addresses and networks, e.g. `127.0.0.1, ::1` or `10.0.0.0/8`. Only for a request from one of them is the client's address taken from `X-Forwarded-For`; see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |

@@ -39,7 +39,7 @@ QVariantMap Alerts::entry(const elea::bridge::Alert &alert, const QLocale &local
         break;
     case AlertKind::SnapshotFailed:
     case AlertKind::SnapshotOverdue:
-        title = alert.kind == AlertKind::SnapshotFailed ? tr("The nightly snapshot of the database failed")
+        title = alert.kind == AlertKind::SnapshotFailed ? tr("The daily snapshot of the database failed")
                                                         : tr("No snapshot of the database for two days");
         text = tr("Snapshots are what albums, people and accounts are restored from. Make one by hand to see what is wrong; "
                   "if that works, its copy beside the originals failed.");

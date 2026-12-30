@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArchiveIcon,
   BrushCleaningIcon,
+  CalendarClockIcon,
   CopyIcon,
   FilesIcon,
   ImageIcon,
@@ -19,6 +20,7 @@ import {
   UserPlusIcon,
   VideoIcon,
 } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { IconButton } from '@/components/icon-button'
@@ -30,10 +32,12 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, 
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { jobQueuesQuery, retryJobQueue, runJobQueue, updateJobQueue } from '@/lib/api/endpoints'
-import type { JobAction, JobObstacle, JobQueue, JobQueueName } from '@/lib/api/schema.gen'
-import { formatCount, formatDateTime } from '@/lib/format'
+import type { JobAction, JobObstacle, JobQueue, JobQueueName, JobSchedule } from '@/lib/api/schema.gen'
+import { formatCount, formatDateTime, formatTime } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
+
+import { ScheduleDialog } from './schedule-dialog'
 
 /** How often the queues are read again; nothing tells that a job began or ended. */
 export const POLL_MS = 3000
@@ -99,6 +103,7 @@ export function JobsSection() {
 
 function QueueItem({ queue }: { queue: JobQueue }) {
   const queryClient = useQueryClient()
+  const [scheduling, setScheduling] = useState(false)
   const { label, description, icon: Icon } = QUEUES[queue.name]
   const name = label()
   const change = useMutation({
@@ -116,7 +121,7 @@ function QueueItem({ queue }: { queue: JobQueue }) {
       await queryClient.invalidateQueries({ queryKey: jobQueuesQuery.queryKey })
     },
   })
-  const { lastFailure, obstacle } = queue
+  const { lastFailure, obstacle, schedule } = queue
   return (
     <Item role="listitem" variant="outline" size="sm" aria-label={name}>
       <ItemMedia variant="icon">
@@ -128,6 +133,7 @@ function QueueItem({ queue }: { queue: JobQueue }) {
           <State queue={queue} />
         </ItemTitle>
         <ItemDescription className="line-clamp-none">{description()}</ItemDescription>
+        {schedule && <Schedule queue={queue.name} schedule={schedule} />}
         <Counts queue={queue} />
         {obstacle && <p className="text-sm">{OBSTACLES[obstacle]()}</p>}
         {lastFailure && (
@@ -167,7 +173,21 @@ function QueueItem({ queue }: { queue: JobQueue }) {
             </IconButton>
           )
         })}
+        {schedule && (
+          <IconButton label={m.schedule_of({ name })} onClick={() => setScheduling(true)}>
+            <CalendarClockIcon />
+          </IconButton>
+        )}
       </ItemActions>
+      {schedule && (
+        <ScheduleDialog
+          queue={queue.name}
+          name={name}
+          schedule={schedule}
+          open={scheduling}
+          onOpenChange={setScheduling}
+        />
+      )}
     </Item>
   )
 }
@@ -184,6 +204,16 @@ function State({ queue }: { queue: JobQueue }) {
         </Badge>
       )}
     </>
+  )
+}
+
+function Schedule({ queue, schedule }: { queue: JobQueueName; schedule: JobSchedule }) {
+  const { at, nextAt } = schedule
+  return (
+    <p className="text-sm text-muted-foreground tabular-nums wrap-anywhere">
+      {nextAt == null ? m.schedule_none() : m.schedule_daily({ time: formatTime(at), next: formatDateTime(nextAt) })}
+      {queue === 'imports' && ` ${m.schedule_immich_only()}`}
+    </p>
   )
 }
 

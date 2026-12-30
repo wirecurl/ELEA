@@ -29,13 +29,13 @@ mod ingest;
 mod jobs;
 mod lock;
 mod ml;
-mod nightly;
 mod oidc;
 mod originals;
 mod outgoing;
 mod presets;
 mod proxies;
 mod restore;
+mod schedules;
 mod scrub;
 mod search;
 mod secrets;
@@ -67,13 +67,13 @@ pub use ingest::{ClientFacts, ImmichKey, Ingested, Outcome, Uploader, ingest};
 pub use jobs::{Priority, run as run_jobs};
 pub use lock::{DataLock, LockError, lock as lock_data_dir};
 pub use ml::{FilesFailure as ModelFailure, Worker};
-pub use nightly::run as run_nightly;
 pub use originals::check::check as check_storage;
 pub use originals::{open as open_originals, read as read_originals};
 pub use restore::{
     Damaged, Progress, RestoreError, Restored, SealedKey, check_secret_key,
     remove_leftovers as remove_restore_leftovers, restore, verify,
 };
+pub use schedules::run as run_schedules;
 pub use search::{SIGLIP2, Search};
 pub use space::Space;
 pub use state::AppState;

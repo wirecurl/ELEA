@@ -82,6 +82,7 @@ struct Inner {
     probes: Probes,
     imports: Turn,
     jobs_queued: Notify,
+    schedules_changed: Notify,
     changes: watch::Sender<i64>,
     sign_outs: watch::Sender<u64>,
     streams: Streams,
@@ -146,6 +147,7 @@ impl AppState {
                 probes: Probes::default(),
                 imports: Turn::default(),
                 jobs_queued: Notify::new(),
+                schedules_changed: Notify::new(),
                 changes: watch::Sender::new(0),
                 sign_outs: watch::Sender::new(0),
                 streams: Streams::default(),
@@ -392,6 +394,15 @@ impl AppState {
 
     pub(crate) async fn wait_for_jobs(&self) {
         self.inner.jobs_queued.notified().await;
+    }
+
+    /// Has the scheduler look at its times again after one was changed.
+    pub(crate) fn schedules_changed(&self) {
+        self.inner.schedules_changed.notify_one();
+    }
+
+    pub(crate) async fn wait_for_schedules(&self) {
+        self.inner.schedules_changed.notified().await;
     }
 
     /// Runs `f` in a write transaction and, once it is committed, tells subscribers of [`AppState::changes`] about

@@ -1,8 +1,10 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, JobQueue, JobQueueName, JobQueueUpdate};
+use elea_protocol::{ErrorBody, JobQueue, JobQueueName, JobQueueUpdate, JobScheduleUpdate};
+use jiff::civil::Time;
 
 use crate::auth::Admin;
+use crate::config::parse_time;
 use crate::error::Error;
 use crate::extract::{Json, Path};
 use crate::jobs::queues;
@@ -38,7 +40,7 @@ pub(in crate::api) async fn list(State(state): State<AppState>, _: Admin) -> Res
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),
-        (status = CONFLICT, description = "`jobs_not_pausable`", body = ErrorBody),
+        (status = CONFLICT, description = "`jobs_not_pausable` or `jobs_not_scheduled`", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn update(
@@ -47,9 +49,30 @@ pub(in crate::api) async fn update(
     Path(queue): Path<JobQueueName>,
     Json(body): Json<JobQueueUpdate>,
 ) -> Result<axum::Json<Vec<JobQueue>>, Error> {
-    state.store().write(move |tx| queues::set_paused(tx, queue, body.paused)).await?;
+    let schedule = body.schedule.map(checked).transpose()?;
+    state
+        .store()
+        .write(move |tx| {
+            if let Some(paused) = body.paused {
+                queues::set_paused(tx, queue, paused)?;
+            }
+            if let Some((enabled, at)) = schedule {
+                queues::scheduled(queue)?.change(tx, enabled, at)?;
+            }
+            Ok::<_, Error>(())
+        })
+        .await?;
     state.jobs_queued();
+    state.schedules_changed();
     Ok(axum::Json(queues::describe(&state).await?))
+}
+
+fn checked(schedule: JobScheduleUpdate) -> Result<(Option<bool>, Option<Time>), Error> {
+    let at = schedule
+        .at
+        .map(|at| parse_time(&at).ok_or_else(|| Error::invalid_request("the time is not HH:MM")))
+        .transpose()?;
+    Ok((schedule.enabled, at))
 }
 
 #[utoipa::path(
@@ -163,6 +186,7 @@ mod tests {
                 "lastFailure": { "message": "error 6", "failedAt": "2025-12-22T03:00:06Z" },
                 "obstacle": null,
                 "actions": ["retry"],
+                "schedule": null,
             })
         );
         assert_eq!(
@@ -177,6 +201,7 @@ mod tests {
                 "lastFailure": null,
                 "obstacle": null,
                 "actions": ["run", "pause"],
+                "schedule": null,
             })
         );
     }
@@ -305,5 +330,61 @@ mod tests {
         assert_eq!(app.query_i64("SELECT count(*) FROM paused_jobs", []).await, 0);
         let anonymous = app.send(request(Method::GET, URL).empty()).await;
         assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+    }
+
+    async fn schedule(app: &TestApp, admin: &Session, queue: &str, change: Value) -> TestResponse {
+        let body = json!({ "schedule": change });
+        app.send(request(Method::PATCH, &format!("{URL}/{queue}")).session(admin).json(&body)).await
+    }
+
+    #[tokio::test]
+    async fn an_admin_sets_when_a_queue_starts_every_day() {
+        let app = TestApp::new();
+        let admin = app.sign_up("admin", true).await;
+        let before = shown(&app, &admin, "integrity").await["schedule"].clone();
+        assert_eq!((&before["enabled"], &before["at"]), (&json!(true), &json!("03:00")));
+        assert!(before["nextAt"].is_string(), "{before}");
+
+        let changed = schedule(&app, &admin, "integrity", json!({ "at": "23:45" })).await;
+        assert_eq!(changed.status, StatusCode::OK, "{:?}", changed.body);
+        let off = schedule(&app, &admin, "integrity", json!({ "enabled": false })).await.json();
+        assert_eq!(queue(&off, "integrity")["schedule"], json!({ "enabled": false, "at": "23:45", "nextAt": null }));
+        // It can still be started by hand.
+        assert_eq!(queue(&off, "integrity")["actions"], json!(["run", "pause"]));
+        for name in ["imports", "snapshots"] {
+            assert_eq!(queue(&off, name)["schedule"]["at"], "03:00", "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn snapshots_are_turned_off_in_both_places_at_once() {
+        let app = TestApp::new();
+        let admin = app.sign_up("admin", true).await;
+
+        schedule(&app, &admin, "snapshots", json!({ "enabled": false })).await;
+
+        let settings = app.send(request(Method::GET, "/api/admin/settings").session(&admin).empty()).await.json();
+        assert_eq!(settings, json!({ "snapshotsEnabled": false, "trashDays": 30 }));
+        let snapshots = shown(&app, &admin, "snapshots").await;
+        assert_eq!((&snapshots["enabled"], &snapshots["schedule"]["enabled"]), (&json!(false), &json!(false)));
+    }
+
+    #[tokio::test]
+    async fn refuses_times_there_are_not_and_queues_without_one() {
+        let app = TestApp::new();
+        let admin = app.sign_up("admin", true).await;
+        let ben = app.sign_up("ben", false).await;
+
+        for at in ["24:00", "3:00", "03:60", "03:00:00", ""] {
+            let refused = schedule(&app, &admin, "integrity", json!({ "at": at })).await;
+            assert_eq!((refused.status, refused.error()), (StatusCode::BAD_REQUEST, "invalid_request".into()), "{at}");
+        }
+        let refused = schedule(&app, &admin, "faces", json!({ "enabled": false })).await;
+        assert_eq!((refused.status, refused.error()), (StatusCode::CONFLICT, "jobs_not_scheduled".into()));
+        assert_eq!(schedule(&app, &ben, "integrity", json!({ "enabled": false })).await.status, StatusCode::FORBIDDEN);
+        // Nothing of a change that is refused stays.
+        let both = json!({ "paused": true, "schedule": { "enabled": true } });
+        app.send(request(Method::PATCH, &format!("{URL}/faces")).session(&admin).json(&both)).await;
+        assert_eq!(shown(&app, &admin, "faces").await["paused"], json!(false));
     }
 }

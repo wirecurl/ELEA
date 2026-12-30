@@ -38,7 +38,7 @@ pub struct Config {
     pub secret_key_file: PathBuf,
     /// The largest file an upload may carry.
     pub max_upload_bytes: u64,
-    /// When the nightly jobs run, in the server's time zone.
+    /// When the daily jobs run that have no time of their own, in the server's time zone.
     pub nightly_at: Time,
     /// The reverse proxies whose `X-Forwarded-For` names the client; none unless set.
     pub trusted_proxies: TrustedProxies,
@@ -180,7 +180,8 @@ fn models_url(text: &str) -> Result<Url, Error> {
 }
 
 /// A 24-hour time written `HH:MM`.
-fn parse_time(text: &str) -> Option<Time> {
+/// A time as `HH:MM`.
+pub fn parse_time(text: &str) -> Option<Time> {
     let (hour, minute) = text.split_once(':')?;
     let digits = |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit());
     if !digits(hour) || !digits(minute) {

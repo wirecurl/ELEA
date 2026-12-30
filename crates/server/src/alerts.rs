@@ -17,7 +17,7 @@ use crate::space::Volume;
 use crate::state::AppState;
 
 const INTERVAL: Duration = Duration::from_secs(60);
-/// Snapshots are nightly, so none for two days means that at least one night went without.
+/// Snapshots are daily, so none for two days means that at least one day went without.
 const OVERDUE_AFTER: i64 = 48 * 60 * 60;
 /// A server that was off for days makes up for the missed night first.
 const CATCH_UP: Duration = Duration::from_secs(60 * 60);

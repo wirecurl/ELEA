@@ -5870,6 +5870,7 @@ export interface components {
             paused: boolean;
             /** Format: int64 */
             running: number;
+            schedule?: components["schemas"]["JobSchedule"] | null;
             /** Format: int64 */
             waiting: number;
         };
@@ -5878,9 +5879,26 @@ export interface components {
          * @enum {string}
          */
         JobQueueName: "pictures" | "videos" | "imports" | "search" | "faces" | "text" | "duplicates" | "places" | "metadata" | "copies" | "guests" | "snapshots" | "integrity" | "maintenance";
-        /** @description Pauses a queue or lets it go on. */
+        /** @description An admin changing a queue. Fields left out stay as they are. */
         JobQueueUpdate: {
-            paused: boolean;
+            paused?: boolean | null;
+            schedule?: components["schemas"]["JobScheduleUpdate"] | null;
+        };
+        /** @description When something runs once a day. */
+        JobSchedule: {
+            /** @description The time as `HH:MM` in the server's time zone. */
+            at: string;
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description The next time it runs; empty while it is turned off.
+             */
+            nextAt?: string | null;
+        };
+        JobScheduleUpdate: {
+            /** @description The time as `HH:MM` in the server's time zone. */
+            at?: string | null;
+            enabled?: boolean | null;
         };
         /**
          * @description Why a group suggests keeping the asset it does, by the first rule that tells it from the next best.
@@ -7320,7 +7338,7 @@ export interface components {
         };
         /** @description Server-wide settings. */
         Settings: {
-            /** @description Whether the database is snapshotted every night. */
+            /** @description Whether the database is snapshotted every day. */
             snapshotsEnabled: boolean;
             /**
              * Format: int32
@@ -8415,6 +8433,8 @@ export type JobObstacle = components['schemas']['JobObstacle'];
 export type JobQueue = components['schemas']['JobQueue'];
 export type JobQueueName = components['schemas']['JobQueueName'];
 export type JobQueueUpdate = components['schemas']['JobQueueUpdate'];
+export type JobSchedule = components['schemas']['JobSchedule'];
+export type JobScheduleUpdate = components['schemas']['JobScheduleUpdate'];
 export type KeepReason = components['schemas']['KeepReason'];
 export type KeywordChange = components['schemas']['KeywordChange'];
 export type KeywordSummary = components['schemas']['KeywordSummary'];
@@ -9689,7 +9709,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `jobs_not_pausable` */
+            /** @description `jobs_not_pausable` or `jobs_not_scheduled` */
             409: {
                 headers: {
                     [name: string]: unknown;

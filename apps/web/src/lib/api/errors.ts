@@ -27,6 +27,7 @@ const messages = new Map<string, () => string>([
   ['jobs_disabled', m.error_jobs_disabled],
   ['jobs_paused', m.error_jobs_paused],
   ['jobs_not_pausable', m.error_jobs_not_pausable],
+  ['jobs_not_scheduled', m.error_jobs_not_scheduled],
   ['origin_not_allowed', m.error_origin_not_allowed],
   ['invalid_username', m.error_invalid_username],
   ['invalid_name', m.error_invalid_name],

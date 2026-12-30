@@ -13,6 +13,14 @@ export const formatExactTime = (iso: string) =>
 export const formatDate = (iso: string) =>
   new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }).format(new Date(iso))
 
+/** A wall-clock time `HH:MM` from the API, such as "3:00 AM", in the interface language. */
+export const formatTime = (at: string) =>
+  new Intl.DateTimeFormat(getLocale(), { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(`1970-01-01T${at}Z`))
+
+/** An hour of the day from 0 to 23, such as "3 AM", in the interface language. */
+export const formatHour = (hour: number) =>
+  new Intl.DateTimeFormat(getLocale(), { hour: 'numeric', timeZone: 'UTC' }).format(new Date(hour * 3_600_000))
+
 /** Makes a formatter once per interface language; a grid labels hundreds of tiles a frame, and making one is slow. */
 function perLocale<F>(make: (locale: string) => F): () => F {
   const made = new Map<string, F>()

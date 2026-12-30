@@ -509,8 +509,8 @@
         <translation>Der Server kommt nicht an ihren Ordner. Vorschauen sind weiter zu sehen, aber Uploads, Backups und alles, was Originale braucht, warten und gehen von selbst weiter, sobald er wieder da ist. Nichts ist verloren. Sieh nach, ob das NAS läuft und im Netz ist.</translation>
     </message>
     <message>
-        <source>The nightly snapshot of the database failed</source>
-        <translation>Der nächtliche Snapshot der Datenbank ist fehlgeschlagen</translation>
+        <source>The daily snapshot of the database failed</source>
+        <translation>Der tägliche Snapshot der Datenbank ist fehlgeschlagen</translation>
     </message>
     <message>
         <source>No snapshot of the database for two days</source>

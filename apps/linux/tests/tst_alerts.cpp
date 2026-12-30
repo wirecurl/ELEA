@@ -29,7 +29,7 @@ private slots:
         QTest::newRow("disk of the previews") << AlertKind::Space << Shortage::DerivedWaits << Disk::Previews << previews << u"Files are still taken"_s << u"Storage"_s;
         QTest::newRow("disk of the database") << AlertKind::Space << Shortage::Full << Disk::Database << u"The disk with the database is filling up"_s << u"Uploads, phone backups"_s << u"Storage"_s;
         QTest::newRow("originals away") << AlertKind::OriginalsAway << Shortage::Low << Disk::Originals << u"The originals are out of reach"_s << u"The server does not get to"_s << u"Storage"_s;
-        QTest::newRow("snapshot failed") << AlertKind::SnapshotFailed << Shortage::Low << Disk::Originals << u"The nightly snapshot of the database failed"_s << u"Snapshots are"_s << u"Backups"_s;
+        QTest::newRow("snapshot failed") << AlertKind::SnapshotFailed << Shortage::Low << Disk::Originals << u"The daily snapshot of the database failed"_s << u"Snapshots are"_s << u"Backups"_s;
         QTest::newRow("no snapshot") << AlertKind::SnapshotOverdue << Shortage::Low << Disk::Originals << u"No snapshot of the database for two days"_s << u"Snapshots are"_s << u"Backups"_s;
         QTest::newRow("damage") << AlertKind::Damage << Shortage::Low << Disk::Originals << u"12 original(s) are damaged or missing"_s << u"The integrity check"_s << u"Integrity"_s;
         QTest::newRow("silent device") << AlertKind::SilentDevice << Shortage::Low << Disk::Originals << u"Nothing heard from Anna's %1 phone since May 1, 2024"_s << u"It used to back up"_s << u"Account"_s;

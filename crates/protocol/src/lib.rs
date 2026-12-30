@@ -717,7 +717,7 @@ pub struct UserUpdate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    /// Whether the database is snapshotted every night.
+    /// Whether the database is snapshotted every day.
     pub snapshots_enabled: bool,
     /// How many days deleted assets stay in the trash.
     pub trash_days: u16,
@@ -1096,13 +1096,42 @@ pub struct JobQueue {
     pub obstacle: Option<JobObstacle>,
     /// What an admin can have it do as it stands.
     pub actions: Vec<JobAction>,
+    /// When it starts by itself every day; missing for what starts whenever there is something to do.
+    pub schedule: Option<JobSchedule>,
 }
 
-/// Pauses a queue or lets it go on.
+/// When something runs once a day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobSchedule {
+    pub enabled: bool,
+    /// The time as `HH:MM` in the server's time zone.
+    #[schema(pattern = "^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+    pub at: String,
+    /// The next time it runs; empty while it is turned off.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub next_at: Option<OffsetDateTime>,
+}
+
+/// An admin changing a queue. Fields left out stay as they are.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct JobQueueUpdate {
-    pub paused: bool,
+    #[serde(default)]
+    pub paused: Option<bool>,
+    #[serde(default)]
+    pub schedule: Option<JobScheduleUpdate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JobScheduleUpdate {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// The time as `HH:MM` in the server's time zone.
+    #[serde(default)]
+    #[schema(pattern = "^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+    pub at: Option<String>,
 }
 
 /// How far the space on a disk has run out. Work stops in this order, before the disk is full.
@@ -3393,7 +3422,7 @@ pub enum AlertSubject {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         away: bool,
     },
-    /// The nightly snapshot of the database failed.
+    /// The daily snapshot of the database failed.
     SnapshotFailed,
     /// Snapshots of the database are on, but there was none for two days.
     SnapshotOverdue,

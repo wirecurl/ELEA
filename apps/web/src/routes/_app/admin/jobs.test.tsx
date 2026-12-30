@@ -2,8 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { POLL_MS } from '@/components/admin/jobs-section'
-import type { JobQueue, JobQueueName } from '@/lib/api/schema.gen'
-import { formatDateTime } from '@/lib/format'
+import type { JobQueue, JobQueueName, JobSchedule } from '@/lib/api/schema.gen'
+import { formatDateTime, formatHour, formatTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
@@ -23,6 +23,7 @@ const queue = (name: JobQueueName, change: Partial<JobQueue> = {}): JobQueue => 
   lastFailure: null,
   obstacle: null,
   actions: ['run', 'pause'],
+  schedule: null,
   ...change,
 })
 const failedAt = '2026-12-30T10:00:00Z'
@@ -201,5 +202,87 @@ describe('Jobs', () => {
     renderApp('/admin/jobs')
 
     expect(await screen.findByText(m.error_forbidden())).toBeTruthy()
+  })
+})
+
+describe('Schedules', () => {
+  const nextAt = '2026-12-31T02:00:00Z'
+  const daily = (change: Partial<JobSchedule> = {}): JobSchedule => ({
+    enabled: true,
+    at: '03:00',
+    nextAt,
+    ...change,
+  })
+  const off = daily({ enabled: false, nextAt: null })
+
+  /** Opens the page with one queue, which every change answers with `after`. */
+  async function openSchedule(before: JobQueue, after = before, handlers: Parameters<typeof mockApi>[0] = {}) {
+    const opened = await openJobs({
+      'GET /api/admin/jobs': () => json(200, [before]),
+      [`PATCH /api/admin/jobs/${before.name}`]: () => json(200, [after]),
+      ...handlers,
+    })
+    const name = screen.getAllByRole('listitem').at(-1)?.getAttribute('aria-label') ?? ''
+    await opened.user.click(screen.getByRole('button', { name: m.schedule_of({ name }) }))
+    const dialog = within(await screen.findByRole('dialog'))
+    const sent = () => opened.calls.filter((call) => call.method === 'PATCH').map((call) => call.body)
+    return { ...opened, name, dialog, sent }
+  }
+
+  it('tells when a queue starts by itself, and offers it only where there is a time', async () => {
+    await openJobs({
+      'GET /api/admin/jobs': () =>
+        json(200, [queue('integrity', { schedule: daily() }), queue('imports', { schedule: off }), duplicates]),
+    })
+
+    const next = m.schedule_daily({ time: formatTime('03:00'), next: formatDateTime(nextAt) })
+    expect(within(row(m.nav_integrity())).getByText(next)).toBeTruthy()
+    expect(within(row(m.jobs_imports())).getByText(`${m.schedule_none()} ${m.schedule_immich_only()}`)).toBeTruthy()
+    const name = m.nav_duplicates()
+    expect(within(row(name)).queryByRole('button', { name: m.schedule_of({ name }) })).toBeNull()
+  })
+
+  it('changes the time and sends nothing else', async () => {
+    const before = queue('integrity', { schedule: daily({ at: '03:07' }) })
+    const after = queue('integrity', { schedule: daily({ at: '14:07' }) })
+    const { user, name, dialog, sent } = await openSchedule(before, after)
+    const save = dialog.getByRole('button', { name: m.ui_save() })
+    expect(save).toHaveProperty('disabled', true)
+    // A time between the five minutes the choice offers stays as it was set.
+    expect(dialog.getByRole('combobox', { name: m.schedule_minute() }).textContent).toContain('07')
+
+    await user.click(dialog.getByRole('combobox', { name: m.schedule_hour() }))
+    await user.click(await screen.findByRole('option', { name: formatHour(14) }))
+    await user.click(save)
+
+    expect(await screen.findByText(m.schedule_saved({ name }))).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(sent()).toEqual([{ schedule: { at: '14:07' } }])
+    const next = m.schedule_daily({ time: formatTime('14:07'), next: formatDateTime(nextAt) })
+    expect(within(row(name)).getByText(next)).toBeTruthy()
+  })
+
+  it('turns a schedule off', async () => {
+    const { user, name, dialog, sent } = await openSchedule(
+      queue('integrity', { schedule: daily() }),
+      queue('integrity', { schedule: off }),
+    )
+
+    await user.click(dialog.getByRole('switch', { name: m.schedule_enabled() }))
+    await user.click(dialog.getByRole('button', { name: m.ui_save() }))
+
+    expect(await within(row(name)).findByText(m.schedule_none())).toBeTruthy()
+    expect(sent()).toEqual([{ schedule: { enabled: false } }])
+  })
+
+  it('keeps the dialog open and says why a change failed', async () => {
+    const { user, dialog } = await openSchedule(queue('integrity', { schedule: daily() }), undefined, {
+      'PATCH /api/admin/jobs/integrity': () => apiError(409, 'jobs_not_scheduled'),
+    })
+
+    await user.click(dialog.getByRole('switch', { name: m.schedule_enabled() }))
+    await user.click(dialog.getByRole('button', { name: m.ui_save() }))
+
+    expect(await dialog.findByText(m.error_jobs_not_scheduled())).toBeTruthy()
   })
 })
