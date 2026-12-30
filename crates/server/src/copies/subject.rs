@@ -1,7 +1,7 @@
 //! What the copy of an asset is made from.
 
 use elea_media::{Cut, MediaKind};
-use elea_protocol::EditState;
+use elea_protocol::{EditState, PhotoEdit};
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -66,10 +66,62 @@ pub fn shown(conn: &Connection, asset: Uuid) -> Result<Option<Subject>, crate::e
             None => Picture::Awaited(Job::DrawEdit(DrawEdit { asset })),
         }
     } else {
-        let derive = crate::jobs::status(conn, &Job::Derive(Derive { asset }))?;
-        Picture::Photo { source, has_preview: derive == db::jobs::Status::Absent }
+        Picture::Photo { source, has_preview: has_preview(conn, asset)? }
     };
     Ok(Some(Subject { shown, known, picture }))
+}
+
+/// The file of a photo that is to be copied in one of its states, and the picture there is of that.
+#[derive(Debug)]
+pub struct PhotoState {
+    pub shown: ShownOriginal,
+    pub known: Known,
+    pub source: DisplaySource,
+    pub picture: StatePicture,
+}
+
+#[derive(Debug)]
+pub enum StatePicture {
+    /// The file itself; as [`Picture::Photo`].
+    File { has_preview: bool },
+    /// The rendering of the photo's edit, which is the same.
+    Edited(Uuid),
+    /// It has to be drawn.
+    Undrawn,
+}
+
+/// `None` unless `user` sees the photo, and when `edit` does not fit the file it shows by now.
+pub fn in_state(
+    conn: &Connection,
+    user: Uuid,
+    asset: Uuid,
+    edit: &PhotoEdit,
+) -> Result<Option<PhotoState>, crate::error::Error> {
+    if !db::assets::is_visible(conn, user, asset)?
+        || !db::edits::size(conn, asset)?.is_some_and(|(width, height)| edit.is_valid(width, height))
+    {
+        return Ok(None);
+    }
+    let (Some(shown), Some(source), Some(known)) = (
+        db::assets::shown_original(conn, asset)?,
+        db::assets::display_source(conn, asset)?,
+        db::copies::known(conn, asset)?,
+    ) else {
+        return Ok(None);
+    };
+    let picture = if *edit == PhotoEdit::none() {
+        StatePicture::File { has_preview: has_preview(conn, asset)? }
+    } else {
+        db::edits::rendering(conn, asset)?
+            .filter(|drawn| drawn.settings == *edit && drawn.source == source.sha256)
+            .map_or(StatePicture::Undrawn, |drawn| StatePicture::Edited(drawn.id))
+    };
+    Ok(Some(PhotoState { shown, known, source, picture }))
+}
+
+/// Whether the preview is of the file the photo shows.
+fn has_preview(conn: &Connection, asset: Uuid) -> Result<bool, crate::error::Error> {
+    Ok(crate::jobs::status(conn, &Job::Derive(Derive { asset }))? == db::jobs::Status::Absent)
 }
 
 fn video(conn: &Connection, asset: Uuid) -> rusqlite::Result<Picture> {

@@ -2132,6 +2132,13 @@ Choices made when building stage 1, with the reason for each.
     action cameras write their position into tracks of their own. Camcorders write it among the pictures (SEI messages),
     which is taken out of H.264 and HEVC. Of a codec for which that is not known, such as AV1, and at the smaller sizes a
     copy is the light version, from which the same is taken out.
+  - **Versions:** an order of a single photo can name the states to copy it in: the original, what the photo shows, and
+    those kept as versions, from level 2 of `copying` on. It tells them by their settings, not by their names. A name may
+    be another state's by now, and what a crop hides must not get out that way. So a state that was dropped meanwhile is
+    refused (`version_not_found`), and whoever does not see the photo gets the same answer. The server draws a state that
+    does not show for the copy alone, into the directory of the order, and removes the picture at once. The name of a
+    version is a note to oneself: files are numbered in the order asked for, `IMG_0001-2048.jpg`,
+    `IMG_0001-2048 (2).jpg`.
   - **A line of text** of up to 80 characters stands in the lower right corner of photos. It comes from a person, so it is
     checked at the API and set by vips in its confined process, with a font of the server and only with characters which
     that has; `text_not_drawable` refuses others, such as emoji.

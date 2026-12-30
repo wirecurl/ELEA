@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use elea_media::TextLine;
-use elea_protocol::CopyProgress;
+use elea_protocol::{CopyProgress, PhotoEdit};
 use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -41,6 +41,16 @@ pub struct Order {
     pub longest_side: Option<u32>,
     pub keep_place: bool,
     pub text: Option<TextLine>,
+    /// The states to copy a single photo in; none for photos and videos as they show.
+    pub versions: Vec<PhotoEdit>,
+}
+
+/// What one copy is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Item {
+    pub asset: Uuid,
+    /// Its place among the [`Order::versions`]; `None` for the asset as it shows.
+    pub version: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -48,15 +58,15 @@ struct Copy {
     order: Arc<Order>,
     total: usize,
     /// Those that are left, the next one first.
-    waiting: VecDeque<Uuid>,
+    waiting: VecDeque<Item>,
     /// How many of them were looked at in a row whose video is still being made.
     awaited: usize,
     /// The videos that cannot be copied as they were recorded.
     light_only: HashSet<Uuid>,
     /// The one being made.
-    current: Option<Uuid>,
+    current: Option<Item>,
     made: Vec<Made>,
-    failed: Vec<Uuid>,
+    failed: Vec<Item>,
     names: HashSet<String>,
     /// Gone once the copies were given up.
     files: Result<Arc<TempDir>, Stop>,
@@ -68,7 +78,7 @@ struct Copy {
 /// A copy that can be fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Made {
-    pub asset: Uuid,
+    pub item: Item,
     pub path: PathBuf,
     pub name: String,
     pub size: u64,
@@ -110,7 +120,7 @@ impl From<Stop> for Error {
 #[derive(Debug)]
 pub struct Next {
     pub order: Arc<Order>,
-    pub asset: Uuid,
+    pub item: Item,
     /// It is a video that is known not to be copied as it was recorded.
     pub light_only: bool,
     pub files: Arc<TempDir>,
@@ -159,17 +169,22 @@ impl Copies {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes an order for `assets`, whose copies go to `files`; `None` when the user has too many.
+    /// Takes an order for `assets`, each in all versions if there are any, whose copies go to `files`; `None` when the
+    /// user has too many.
     pub fn create(&self, order: Order, assets: Vec<Uuid>, files: TempDir) -> Option<Uuid> {
         let mut copies = self.lock();
         if copies.values().filter(|copy| copy.order.user == order.user).count() >= COPIES_PER_USER {
             return None;
         }
         let id = Uuid::now_v7();
+        let versions: Vec<_> =
+            if order.versions.is_empty() { vec![None] } else { (0..order.versions.len()).map(Some).collect() };
+        let items = |asset| versions.iter().map(move |&version| Item { asset, version });
+        let waiting: VecDeque<_> = assets.into_iter().flat_map(items).collect();
         let copy = Copy {
             order: Arc::new(order),
-            total: assets.len(),
-            waiting: assets.into(),
+            total: waiting.len(),
+            waiting,
             awaited: 0,
             light_only: HashSet::new(),
             current: None,
@@ -196,7 +211,18 @@ impl Copies {
         self.ask(user, id, |copy| {
             copy.files.as_ref().map_err(|stop| *stop)?;
             let count = |count| u32::try_from(count).map_err(Error::internal);
-            Ok(CopyProgress { total: count(copy.total)?, made: count(copy.made.len())?, failed: copy.failed.clone() })
+            let (assets, versions): (Vec<Item>, Vec<Item>) =
+                copy.failed.iter().copied().partition(|item| item.version.is_none());
+            Ok(CopyProgress {
+                total: count(copy.total)?,
+                made: count(copy.made.len())?,
+                failed: assets.into_iter().map(|item| item.asset).collect(),
+                failed_versions: versions
+                    .into_iter()
+                    .filter_map(|item| item.version)
+                    .map(count)
+                    .collect::<Result<_, _>>()?,
+            })
         })
     }
 
@@ -208,14 +234,14 @@ impl Copies {
         })
     }
 
-    /// The copy of one asset, as soon as it is made.
-    pub fn one(&self, user: Uuid, id: Uuid, asset: Uuid) -> Result<Made, Error> {
+    /// One of the copies, as soon as it is made.
+    pub fn one(&self, user: Uuid, id: Uuid, item: Item) -> Result<Made, Error> {
         self.ask(user, id, |copy| {
             copy.files.as_ref().map_err(|stop| *stop)?;
-            if let Some(made) = copy.made.iter().find(|made| made.asset == asset) {
+            if let Some(made) = copy.made.iter().find(|made| made.item == item) {
                 return Ok(made.clone());
             }
-            let waits = copy.current == Some(asset) || copy.waiting.contains(&asset);
+            let waits = copy.current == Some(item) || copy.waiting.contains(&item);
             Err(if waits { not_ready() } else { Error::not_found("asset_not_found") })
         })
     }
@@ -257,10 +283,10 @@ impl Copies {
         // The one it was at brought the job down.
         copy.failed.extend(copy.current.take());
         let files = Arc::clone(copy.files.as_ref().ok()?);
-        let asset = copy.waiting.pop_front()?;
-        copy.current = Some(asset);
-        let (order, light_only) = (Arc::clone(&copy.order), copy.light_only.contains(&asset));
-        Some(Next { order, asset, light_only, files, left, alive: copy.alive.subscribe() })
+        let item = copy.waiting.pop_front()?;
+        copy.current = Some(item);
+        let (order, light_only) = (Arc::clone(&copy.order), copy.light_only.contains(&item.asset));
+        Some(Next { order, item, light_only, files, left, alive: copy.alive.subscribe() })
     }
 
     /// Notes what came of the copy that [`next`](Self::next) gave. The files of an order that is given up go, which
@@ -268,23 +294,23 @@ impl Copies {
     pub fn record(&self, id: Uuid, outcome: Outcome) -> Then {
         let mut copies = self.lock();
         let Some(copy) = copies.get_mut(&id) else { return Then::Never };
-        let Some(asset) = copy.current.take() else { return Then::Never };
+        let Some(item) = copy.current.take() else { return Then::Never };
         if !matches!(outcome, Outcome::Awaited { .. }) {
             copy.awaited = 0;
         }
         match outcome {
             Outcome::Made { path, name, size, mime_type, captured_local } => {
                 let name = name.unique(&mut copy.names);
-                copy.made.push(Made { asset, path, name, size, mime_type, captured_local });
+                copy.made.push(Made { item, path, name, size, mime_type, captured_local });
             }
             Outcome::Awaited { light_only } => {
                 copy.awaited += 1;
                 if light_only {
-                    copy.light_only.insert(asset);
+                    copy.light_only.insert(item.asset);
                 }
-                copy.waiting.push_back(asset);
+                copy.waiting.push_back(item);
             }
-            Outcome::Failed => copy.failed.push(asset),
+            Outcome::Failed => copy.failed.push(item),
             Outcome::Stopped(stop) => {
                 copy.waiting.clear();
                 copy.made.clear();
@@ -356,7 +382,7 @@ mod tests {
     }
 
     fn order(user: Uuid) -> Order {
-        Order { user, longest_side: None, keep_place: false, text: None }
+        Order { user, longest_side: None, keep_place: false, text: None, versions: Vec::new() }
     }
 
     fn files() -> TempDir {
@@ -442,7 +468,7 @@ mod tests {
         let Ordered { copies, user, id, assets, .. } = ordered(3);
         let next = || {
             let next = copies.next(id).expect("a copy to make");
-            (next.asset, next.light_only)
+            (next.item.asset, next.light_only)
         };
 
         assert_eq!(next(), (assets[0], false));
@@ -465,12 +491,12 @@ mod tests {
     #[test]
     fn a_photo_that_brings_the_job_down_is_not_tried_again() {
         let Ordered { copies, user, id, assets, .. } = ordered(2);
-        assert_eq!(copies.next(id).expect("a copy to make").asset, assets[0]);
+        assert_eq!(copies.next(id).expect("a copy to make").item.asset, assets[0]);
 
-        assert_eq!(copies.next(id).expect("a copy to make").asset, assets[1]);
+        assert_eq!(copies.next(id).expect("a copy to make").item.asset, assets[1]);
         copies.record(id, made(1));
 
         let progress = copies.progress(user, id).expect("progress");
-        assert_eq!(progress, CopyProgress { total: 2, made: 1, failed: vec![assets[0]] });
+        assert_eq!(progress, CopyProgress { total: 2, made: 1, failed: vec![assets[0]], failed_versions: Vec::new() });
     }
 }

@@ -347,4 +347,4 @@ fn ids_of(ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

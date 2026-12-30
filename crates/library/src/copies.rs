@@ -107,7 +107,13 @@ impl CopyOrder {
 }
 
 fn request(asset_ids: Vec<Uuid>, wish: &CopyWish) -> CopyRequest {
-    CopyRequest { asset_ids, longest_side: wish.longest_side, keep_place: wish.keep_place, text: wish.text.clone() }
+    CopyRequest {
+        asset_ids,
+        longest_side: wish.longest_side,
+        keep_place: wish.keep_place,
+        text: wish.text.clone(),
+        versions: Vec::new(),
+    }
 }
 
 /// What came of [`Library::save_copies`].

@@ -125,6 +125,14 @@ impl State {
     }
 }
 
+/// The state of the photo that `wanted` tells of, if it is its file, what it shows, or a version. That it once was one is
+/// not enough: what was cropped away may be why it is none any more.
+pub fn find(conn: &Connection, asset: Uuid, wanted: &Shown) -> rusqlite::Result<Option<Shown>> {
+    let kept = of_asset(conn, asset)?.into_iter().map(|version| Shown { settings: version.edit, style: version.style });
+    let offered = [Shown::as_its_file()].into_iter().chain(super::current(conn, asset)?).chain(kept);
+    Ok(offered.into_iter().find(|state| is_same(state, wanted)))
+}
+
 fn is_same(a: &Shown, b: &Shown) -> bool {
     a.settings.is_same_state(a.style.as_ref(), &b.settings, b.style.as_ref())
 }

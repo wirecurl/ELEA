@@ -34,11 +34,11 @@ pub(super) async fn get(app: &TestApp, session: &Session, uri: &str) -> TestResp
     app.send(request(Method::GET, uri).session(session).empty()).await
 }
 
-async fn delete(app: &TestApp, session: &Session, id: &str) -> TestResponse {
+pub(super) async fn delete(app: &TestApp, session: &Session, id: &str) -> TestResponse {
     app.send(request(Method::DELETE, &format!("/api/copies/{id}")).session(session).empty()).await
 }
 
-async fn order(app: &TestApp, session: &Session, body: &Value) -> TestResponse {
+pub(super) async fn order(app: &TestApp, session: &Session, body: &Value) -> TestResponse {
     app.send(request(Method::POST, "/api/copies").session(session).json(body)).await
 }
 
@@ -54,7 +54,8 @@ pub(super) async fn done(app: &TestApp, session: &Session, id: &str) -> Value {
         let progress = get(app, session, &format!("/api/copies/{id}")).await;
         assert_eq!(progress.status, StatusCode::OK, "{:?}", progress.body);
         let progress = progress.json();
-        let failed = progress["failed"].as_array().expect("a list").len() as u64;
+        let count = |list: &str| progress[list].as_array().map_or(0, Vec::len) as u64;
+        let failed = count("failed") + count("failedVersions");
         if progress["made"].as_u64().expect("a number") + failed == progress["total"] {
             return progress;
         }
@@ -64,15 +65,15 @@ pub(super) async fn done(app: &TestApp, session: &Session, id: &str) -> Value {
 }
 
 /// The next step of the order alone, without a runner.
-async fn step(app: &TestApp, id: &str) {
+pub(super) async fn step(app: &TestApp, id: &str) {
     run_now(app.state(), Job::DrawCopy(DrawCopy { copy: id.parse().expect("an id") })).await.expect("it ran");
 }
 
-fn error(response: &TestResponse) -> (StatusCode, String) {
+pub(super) fn error(response: &TestResponse) -> (StatusCode, String) {
     (response.status, response.error())
 }
 
-fn not_found(code: &str) -> (StatusCode, String) {
+pub(super) fn not_found(code: &str) -> (StatusCode, String) {
     (StatusCode::NOT_FOUND, code.to_owned())
 }
 
@@ -83,7 +84,7 @@ fn size(bytes: &[u8]) -> (u32, u32) {
 }
 
 /// What lies in the directory of copies.
-fn stored(app: &TestApp) -> Vec<PathBuf> {
+pub(super) fn stored(app: &TestApp) -> Vec<PathBuf> {
     let read = |dir: &Path| {
         std::fs::read_dir(dir).expect("a directory").map(|entry| entry.expect("an entry").path()).collect::<Vec<_>>()
     };

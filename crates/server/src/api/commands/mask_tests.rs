@@ -34,7 +34,7 @@ fn painted() -> Value {
     })
 }
 
-fn masks() -> Value {
+pub(in crate::api) fn masks() -> Value {
     json!([left_half(&json!({ "exposure": -5.0 })), painted()])
 }
 

@@ -4430,10 +4430,12 @@ export interface components {
              */
             id: string;
         };
-        /** @description How far copies are. All are done once `made` and `failed` add up to `total`. */
+        /** @description How far copies are. All are done once `made`, `failed` and `failed_versions` add up to `total`. */
         CopyProgress: {
             /** @description The assets no copy could be made of, or that are no longer visible. */
             failed: string[];
+            /** @description The same for `versions` of the request, by their places in it from 0; `failed` is empty then. */
+            failedVersions?: number[];
             /** Format: int32 */
             made: number;
             /** Format: int32 */
@@ -4459,6 +4461,19 @@ export interface components {
              *     line.
              */
             text?: string | null;
+            /**
+             * @description Copies the one photo in `asset_ids` in each of these states, in this order, and not as it shows: 1 to 22, none
+             *     twice.
+             */
+            versions?: components["schemas"]["CopyVersion"][];
+        };
+        /**
+         * @description A state of a photo to copy: the original, what the photo shows, or one that is kept as a version. It is told by its
+         *     settings, as a name may belong to another state by now.
+         */
+        CopyVersion: {
+            edit: components["schemas"]["PhotoEdit"];
+            style?: components["schemas"]["EditStyle"] | null;
         };
         CorrectionUndo: {
             /**
@@ -8284,6 +8299,7 @@ export type Coordinates = components['schemas']['Coordinates'];
 export type Copies = components['schemas']['Copies'];
 export type CopyProgress = components['schemas']['CopyProgress'];
 export type CopyRequest = components['schemas']['CopyRequest'];
+export type CopyVersion = components['schemas']['CopyVersion'];
 export type CorrectionUndo = components['schemas']['CorrectionUndo'];
 export type CountedAlbums = components['schemas']['CountedAlbums'];
 export type CropArea = components['schemas']['CropArea'];
@@ -13779,7 +13795,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_not_found` lists in `assetIds` the assets the user does not see */
+            /** @description `asset_not_found` lists in `assetIds` the assets the user does not see; `version_not_found` when the user does not see the photo or it has no such version */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13936,7 +13952,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A ZIP archive of all copies. Photos are JPEG, videos MP4 or QuickTime. They have the names the assets arrived with, ending in the longest side or `-light` unless they have their full size; names that would clash get a number. Those of assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
+            /** @description A ZIP archive of all copies. Photos are JPEG, videos MP4 or QuickTime. They have the names the assets arrived with, ending in the longest side or `-light` unless they have their full size; names that would clash get a number, as those of several versions do, in the order they were asked for. Those of assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13994,7 +14010,10 @@ export interface operations {
     };
     fetch_copy: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The place of one of the `versions` that were asked for, from 0. Needed when there were any */
+                version?: number;
+            };
             header?: never;
             path: {
                 /** @description The copies */

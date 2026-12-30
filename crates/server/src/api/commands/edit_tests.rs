@@ -22,7 +22,7 @@ const PHOTO_SIZE: (u32, u32) = (320, 240);
 const TURNED: [&str; 4] = ["blue", "red", "white", "green"];
 
 /// A photo whose quarters are [`PHOTO`]; `seed` makes its file another one.
-fn quarters(dir: &Path, seed: u32) -> PathBuf {
+pub(in crate::api) fn quarters(dir: &Path, seed: u32) -> PathBuf {
     let path = dir.join(format!("quarters-{seed}.jpg"));
     let picture = image::RgbImage::from_fn(PHOTO_SIZE.0, PHOTO_SIZE.1, |x, y| match (x < 160, y < 120) {
         (true, true) => image::Rgb([255, 0, 0]),
@@ -76,7 +76,7 @@ async fn queued(app: &TestApp) -> i64 {
     app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'draw_edit' AND state = 'queued'", []).await
 }
 
-fn edit(quarter_turns: u8, crop: (f64, f64, f64, f64)) -> Value {
+pub(in crate::api) fn edit(quarter_turns: u8, crop: (f64, f64, f64, f64)) -> Value {
     let (left, top, width, height) = crop;
     json!({
         "mirrored": false, "quarterTurns": quarter_turns, "straighten": 0.0,
@@ -112,7 +112,7 @@ fn error(response: &TestResponse) -> (StatusCode, String) {
 }
 
 /// The size of a picture and the colours of its quarters.
-fn picture(response: &TestResponse) -> ((u32, u32), [&'static str; 4]) {
+pub(in crate::api) fn picture(response: &TestResponse) -> ((u32, u32), [&'static str; 4]) {
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     let picture = image::load_from_memory(&response.body).expect("a picture");
     let (width, height) = picture.dimensions();

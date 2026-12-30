@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use elea_color::Cube;
-use elea_media::{EditedFiles, Metadata, Renditions};
+use elea_media::{EditedFiles, EditedPicture, Metadata, Renditions};
 use elea_protocol::PhotoEdit;
 use uuid::Uuid;
 
 use super::{JobError, trash};
 use crate::db;
+use crate::db::assets::DisplaySource;
 use crate::db::edits::{Order, Rendering};
 use crate::derived::Rendition;
 use crate::error::Error;
@@ -49,8 +50,6 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
 
 async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<Rendering, JobError> {
     let Order { settings, source, .. } = order;
-    let raw = serde_json::from_str(&source.metadata)?;
-    let parsed = elea_media::parse(&raw)?;
     let derived = state.derived();
     tokio::fs::create_dir_all(derived.asset_dir(asset)).await?;
     let full = derived.edited_path(asset, id, None);
@@ -59,9 +58,7 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         derived.edited_path(asset, id, Some(Rendition::Preview)),
     );
     let files = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
-    let original = intact(state, source.sha256).await?;
-    let imported = look(state, settings).await?;
-    let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, imported, files).await?;
+    let drawn = render(state, source, settings, files).await?;
     let size = tokio::fs::metadata(&full).await?.len();
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
     Ok(Rendering {
@@ -77,6 +74,20 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         height: drawn.height,
         thumbhash: versioned(drawn.thumbhash, id),
     })
+}
+
+/// Draws the photo in the file `source` with `settings`.
+pub(super) async fn render(
+    state: &AppState,
+    source: &DisplaySource,
+    settings: &PhotoEdit,
+    files: EditedFiles<'_>,
+) -> Result<EditedPicture, JobError> {
+    let raw = serde_json::from_str(&source.metadata)?;
+    let parsed = elea_media::parse(&raw)?;
+    let original = intact(state, source.sha256).await?;
+    let imported = look(state, settings).await?;
+    Ok(state.media().render_edit(&original, &Metadata { raw, parsed }, settings, imported, files).await?)
 }
 
 /// The path of an original that is what arrived. Decoders read something into nearly any bytes, which would take the

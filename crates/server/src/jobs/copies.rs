@@ -2,18 +2,20 @@
 
 use std::path::PathBuf;
 
-use elea_media::{CopyFormat, Cut, Facts, Metadata, PhotoCopy, PhotoSource, Recorded, VideoFacts};
-use elea_protocol::Coordinates;
+use elea_media::{
+    CopyFormat, Cut, EditedFiles, Facts, Metadata, PhotoCopy, PhotoSource, Recorded, Renditions, VideoFacts,
+};
+use elea_protocol::{Coordinates, PhotoEdit};
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
 use uuid::Uuid;
 
 use super::trim::uncopied;
 use super::{CutVideo, DrawCopy, DrawEdit, Job, JobError, Priority, Transcode, edit, enqueue_at, is_coming};
-use crate::copies::subject::{self, Picture, Subject};
-use crate::copies::{Next, Outcome, Stop, Then};
+use crate::copies::subject::{self, PhotoState, Picture, StatePicture, Subject};
+use crate::copies::{Item, Next, Outcome, Stop, Then};
 use crate::db;
-use crate::db::assets::{DisplaySource, VideoSource};
+use crate::db::assets::{DisplaySource, ShownOriginal, VideoSource};
 use crate::db::copies::Known;
 use crate::db::jobs::Status;
 use crate::derived::Rendition;
@@ -40,7 +42,7 @@ pub(super) async fn run(state: &AppState, copy: Uuid) -> Result<(), JobError> {
         () = next.unwanted() => return Ok(()),
     };
     let mut outcome = made.unwrap_or_else(|error| {
-        tracing::warn!(asset = %next.asset, %error, "a copy could not be made");
+        tracing::warn!(asset = %next.item.asset, %error, "a copy could not be made");
         if space::ran_out(&*error) { Outcome::Stopped(Stop::NoSpace) } else { Outcome::Failed }
     });
     // The tools do not say why they could not read or write.
@@ -76,7 +78,11 @@ async fn make(state: &AppState, next: &Next) -> Result<Outcome, JobError> {
     if !state.space().fits_derived(0).await {
         return Ok(Outcome::Stopped(Stop::NoSpace));
     }
-    let (user, asset) = (next.order.user, next.asset);
+    let (user, asset) = (next.order.user, next.item.asset);
+    if let Some(place) = next.item.version {
+        let Some(edit) = next.order.versions.get(place).cloned() else { return Ok(Outcome::Failed) };
+        return version(state, next, edit).await;
+    }
     let Some(subject) = state.store().read(move |conn| subject::of(conn, user, asset)).await? else {
         return Ok(Outcome::Failed);
     };
@@ -90,6 +96,28 @@ async fn make(state: &AppState, next: &Next) -> Result<Outcome, JobError> {
         Picture::Awaited(job) => work.wait_for(job).await?,
         Picture::Missing => Copied::No(Outcome::Failed),
     };
+    handed(next, &shown, made).await
+}
+
+/// The copy of a photo in one of its states.
+async fn version(state: &AppState, next: &Next, edit: PhotoEdit) -> Result<Outcome, JobError> {
+    let (user, asset, wanted) = (next.order.user, next.item.asset, edit.clone());
+    let photo = state.store().read(move |conn| subject::in_state(conn, user, asset, &wanted)).await?;
+    let Some(PhotoState { shown, known, source, picture }) = photo else { return Ok(Outcome::Failed) };
+    let work = Work { state, next, known };
+    let made = match picture {
+        StatePicture::File { has_preview } => work.photo(&source, has_preview).await?,
+        StatePicture::Edited(rendering) => match work.rendering(rendering).await? {
+            Some(made) => made,
+            None => work.undrawn(&source, &edit).await?,
+        },
+        StatePicture::Undrawn => work.undrawn(&source, &edit).await?,
+    };
+    handed(next, &shown, made).await
+}
+
+/// What was `made`, under the name it goes out with.
+async fn handed(next: &Next, shown: &ShownOriginal, made: Copied) -> Result<Outcome, JobError> {
     let (path, tag, extension, mime_type) = match made {
         Copied::Photo(path) => (path, next.order.longest_side.map(|side| side.to_string()), "jpg", "image/jpeg"),
         Copied::Streams(path, format) => (path, None, format.extension(), format.mime_type()),
@@ -100,7 +128,7 @@ async fn make(state: &AppState, next: &Next) -> Result<Outcome, JobError> {
     if size > next.left {
         return Ok(Outcome::Stopped(Stop::TooLarge));
     }
-    let name = Name { extension: Some(extension.to_owned()), ..downloads::name(asset, &shown) };
+    let name = Name { extension: Some(extension.to_owned()), ..downloads::name(next.item.asset, shown) };
     let name = tag.map_or_else(|| name.clone(), |tag| name.tagged(&tag));
     Ok(Outcome::Made { path, name, size, mime_type, captured_local: shown.captured_local })
 }
@@ -121,11 +149,13 @@ struct Work<'a> {
 
 impl Work<'_> {
     fn out(&self, extension: &str) -> PathBuf {
-        self.next.files.path().join(format!("{}.{extension}", self.next.asset))
+        let Item { asset, version } = self.next.item;
+        let name = version.map_or_else(|| asset.to_string(), |place| format!("{asset}-{place}"));
+        self.next.files.path().join(format!("{name}.{extension}"))
     }
 
     async fn photo(&self, source: &DisplaySource, has_preview: bool) -> Result<Copied, JobError> {
-        let preview = self.state.derived().path(self.next.asset, Rendition::Preview);
+        let preview = self.state.derived().path(self.next.item.asset, Rendition::Preview);
         if self.next.order.longest_side == Some(PREVIEW_SIDE) && has_preview && tokio::fs::try_exists(&preview).await? {
             return self.draw(PhotoSource::Made(&preview), None).await;
         }
@@ -136,16 +166,39 @@ impl Work<'_> {
     }
 
     async fn edited(&self, rendering: Uuid) -> Result<Copied, JobError> {
-        let asset = self.next.asset;
-        let (rendition, edge) = match self.next.order.longest_side {
+        match self.rendering(rendering).await? {
+            Some(made) => Ok(made),
+            None => self.wait_for(Job::DrawEdit(DrawEdit { asset: self.next.item.asset })).await,
+        }
+    }
+
+    /// The copy of what was drawn for the photo before; `None` when that is gone.
+    async fn rendering(&self, rendering: Uuid) -> Result<Option<Copied>, JobError> {
+        let (rendition, edge) = self.taken_from();
+        let path = self.state.derived().edited_path(self.next.item.asset, rendering, rendition);
+        if !tokio::fs::try_exists(&path).await? {
+            return Ok(None);
+        }
+        self.draw(PhotoSource::Made(&path), edge).await.map(Some)
+    }
+
+    /// Draws the photo for this copy alone. What the photo shows, and what is drawn of that, stay as they are.
+    async fn undrawn(&self, source: &DisplaySource, edit: &PhotoEdit) -> Result<Copied, JobError> {
+        let drawn = tempfile::tempdir_in(self.next.files.path())?;
+        let [full, preview, thumbnail] =
+            ["full.jpg", "preview.jpg", "thumbnail.jpg"].map(|name| drawn.path().join(name));
+        let renditions = Renditions { thumbnail: &thumbnail, preview: &preview };
+        edit::render(self.state, source, edit, EditedFiles { full: &full, renditions }).await?;
+        let (rendition, edge) = self.taken_from();
+        self.draw(PhotoSource::Made(if rendition.is_some() { &preview } else { &full }), edge).await
+    }
+
+    /// Which picture of an edit the copy is made from, and to what size.
+    fn taken_from(&self) -> (Option<Rendition>, Option<u32>) {
+        match self.next.order.longest_side {
             Some(PREVIEW_SIDE) => (Some(Rendition::Preview), None),
             side => (None, side),
-        };
-        let path = self.state.derived().edited_path(asset, rendering, rendition);
-        if !tokio::fs::try_exists(&path).await? {
-            return self.wait_for(Job::DrawEdit(DrawEdit { asset })).await;
         }
-        self.draw(PhotoSource::Made(&path), edge).await
     }
 
     async fn draw(&self, source: PhotoSource<'_>, edge: Option<u32>) -> Result<Copied, JobError> {
@@ -165,7 +218,7 @@ impl Work<'_> {
     /// Copies a video or the `part` of it, for which there is a light video of its own. In full size that is how it was
     /// recorded, else or where that cannot be copied its light version. Both stand in for each other.
     async fn video(&self, source: &VideoSource, part: Option<(Cut, Uuid)>) -> Result<Copied, JobError> {
-        let (derived, asset) = (self.state.derived(), self.next.asset);
+        let (derived, asset) = (self.state.derived(), self.next.item.asset);
         let is_full = self.next.order.longest_side.is_none();
         let cut = part.map(|(cut, _)| cut);
         if is_full
@@ -215,7 +268,7 @@ impl Work<'_> {
         let copy = async {
             match media.copy_video(&original, &probe, cut, self.video_facts(), &out).await {
                 Ok(format) => Ok(format),
-                Err(error) => uncopied(self.next.asset, error).map(|()| None).map_err(JobError::from),
+                Err(error) => uncopied(self.next.item.asset, error).map(|()| None).map_err(JobError::from),
             }
         };
         // ffmpeg takes a file it can read no further for one that ends there.

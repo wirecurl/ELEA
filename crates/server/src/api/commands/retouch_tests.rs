@@ -13,7 +13,7 @@ use crate::api::libraries::tests::{leave, shared_with};
 use crate::testing::{Session, TestApp, request};
 
 /// A large spot in the red quarter of a photo that shows the blue one, and a stroke of two pieces.
-fn spots() -> Value {
+pub(in crate::api) fn spots() -> Value {
     json!([
         { "radius": 0.05, "copies": true, "pieces": [{ "points": [[0.25, 0.1875]], "from": [0.0, 0.375] }] },
         { "radius": 0.01, "pieces": [

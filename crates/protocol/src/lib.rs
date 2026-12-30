@@ -97,7 +97,10 @@ pub struct ServerInfo {
 }
 
 /// What this version has for [`ServerInfo::copying`].
-pub const COPYING: u32 = 1;
+pub const COPYING: u32 = 2;
+
+/// From which [`ServerInfo::copying`] on a server copies several versions of a photo. Before, it refuses to hear of any.
+pub const COPY_VERSIONS_SINCE: u32 = 2;
 
 /// What this version has for [`ServerInfo::linking`].
 pub const LINKING: u32 = 1;
@@ -1394,7 +1397,7 @@ pub const COPY_SIDES: [u32; 2] = [2048, 4096];
 
 /// Assets to make copies of that are passed on. A copy tells when it was taken, whom the file names as its artist and
 /// its copyright, and nothing else unless it is asked for.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CopyRequest {
     /// 1 to 500 assets; repeated ids count once.
@@ -1410,6 +1413,25 @@ pub struct CopyRequest {
     /// line.
     #[serde(default)]
     pub text: Option<String>,
+    /// Copies the one photo in `asset_ids` in each of these states, in this order, and not as it shows: 1 to 22, none
+    /// twice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(max_items = 22)]
+    pub versions: Vec<CopyVersion>,
+}
+
+/// The most [`CopyRequest::versions`]: all that are kept, what the photo shows and the original.
+pub const COPY_VERSIONS: usize = MAX_VERSIONS + 2;
+
+/// A state of a photo to copy: the original, what the photo shows, or one that is kept as a version. It is told by its
+/// settings, as a name may belong to another state by now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CopyVersion {
+    #[serde(with = "edit::StrictEdit")]
+    pub edit: PhotoEdit,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "edit::strict_style")]
+    pub style: Option<EditStyle>,
 }
 
 impl fmt::Debug for CopyRequest {
@@ -1430,7 +1452,7 @@ pub struct Copies {
     pub id: Uuid,
 }
 
-/// How far copies are. All are done once `made` and `failed` add up to `total`.
+/// How far copies are. All are done once `made`, `failed` and `failed_versions` add up to `total`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyProgress {
@@ -1438,6 +1460,9 @@ pub struct CopyProgress {
     pub made: u32,
     /// The assets no copy could be made of, or that are no longer visible.
     pub failed: Vec<Uuid>,
+    /// The same for `versions` of the request, by their places in it from 0; `failed` is empty then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_versions: Vec<u32>,
 }
 
 /// Whether an asset is a photo or a video.
@@ -5233,11 +5258,12 @@ mod local_date_time {
 mod tests {
     use serde_json::json;
     use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
+    use uuid::Uuid;
 
     use super::{
         AlbumLink, AlbumLinkCreate, AlbumLinkUpdate, Capture, CaptureSource, Change, Command, CommandRequest,
-        FavouriteChange, ImmichSourceCreate, ImmichSourceUpdate, LinkAccess, LinkUnlock, OidcProviderCreate,
-        OidcProviderUpdate, PublicAsset, ServerInfo,
+        CopyProgress, CopyRequest, FavouriteChange, ImmichSourceCreate, ImmichSourceUpdate, LinkAccess, LinkUnlock,
+        OidcProviderCreate, OidcProviderUpdate, PublicAsset, ServerInfo,
     };
 
     #[test]
@@ -5383,6 +5409,24 @@ mod tests {
         let info: ServerInfo =
             serde_json::from_value(json!({ "version": "1", "needsSetup": false, "passkeys": true })).expect("parsed");
         assert_eq!((info.editing, info.linking), (0, 0));
+    }
+
+    #[test]
+    fn an_order_without_versions_is_what_servers_know_from_before() {
+        let id = Uuid::nil();
+        let order = CopyRequest {
+            asset_ids: vec![id],
+            longest_side: Some(2048),
+            keep_place: false,
+            text: None,
+            versions: Vec::new(),
+        };
+        let written = format!(r#"{{"assetIds":["{id}"],"longestSide":2048,"keepPlace":false,"text":null}}"#);
+        assert_eq!(serde_json::to_string(&order).expect("written"), written);
+
+        let progress: CopyProgress =
+            serde_json::from_value(json!({ "total": 1, "made": 1, "failed": [] })).expect("parsed");
+        assert_eq!(progress.failed_versions, [0; 0]);
     }
 
     #[test]

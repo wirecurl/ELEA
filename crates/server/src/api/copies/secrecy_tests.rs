@@ -368,3 +368,32 @@ async fn a_copy_that_keeps_the_place_tells_it_and_the_offset_and_nothing_else() 
         }
     }
 }
+
+#[tokio::test]
+async fn a_copy_of_a_version_tells_neither_the_place_nor_the_offset() {
+    let Copied { app, anna, library, dir, _running } = Copied::new().await;
+    for (kind, asset) in library.into_iter().filter(|(kind, _)| !kind.contains("video")) {
+        let mut kept = set(asset, &turned(3));
+        kept["keep"] = json!({ "name": PLACE });
+        applied(&app, &anna, &kept).await;
+        applied(&app, &anna, &set(asset, &turned(2))).await;
+        let versions = [0, 3].map(|quarters| json!({ "edit": turned(quarters) }));
+        let mut order = json!({ "assetIds": [asset], "versions": versions });
+        for side in [json!(2048), Value::Null] {
+            order["longestSide"] = side;
+            let id = ordered(&app, &anna, &order).await;
+            assert_eq!(done(&app, &anna, &id).await["made"], 2, "{kind}");
+            for version in 0..2 {
+                let uri = format!("/api/copies/{id}/files/{asset}?version={version}");
+                let copy = get(&app, &anna, &uri).await;
+                assert_eq!(copy.status, StatusCode::OK, "{kind}");
+                assert!(!format!("{:?}", copy.headers).contains(PLACE), "nor the name of the version");
+                let path = dir.path().join("copy");
+                std::fs::write(&path, &copy.body).expect("written");
+                let found = look(&path);
+                assert_eq!((found.secrets.len(), found.beside(PHOTO_TAGS)), (0, BTreeMap::new()), "{kind} {version}");
+            }
+            super::tests::delete(&app, &anna, &id).await;
+        }
+    }
+}

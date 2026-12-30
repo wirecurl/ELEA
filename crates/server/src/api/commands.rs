@@ -840,10 +840,10 @@ mod eye_tests;
 mod label_tests;
 
 #[cfg(test)]
-mod mask_tests;
+pub(super) mod mask_tests;
 
 #[cfg(test)]
-mod retouch_tests;
+pub(super) mod retouch_tests;
 
 #[cfg(test)]
 mod sidecar_tests;

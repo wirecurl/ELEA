@@ -9,9 +9,15 @@ use crate::jobs::{Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, request};
 
 /// Swaps red and blue.
-const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
+pub(in crate::api) const SWAP: &str =
+    "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
 
-async fn import(app: &TestApp, session: &Session, file: &str, bytes: impl Into<Vec<u8>>) -> TestResponse {
+pub(in crate::api) async fn import(
+    app: &TestApp,
+    session: &Session,
+    file: &str,
+    bytes: impl Into<Vec<u8>>,
+) -> TestResponse {
     let asked = request(Method::POST, "/api/presets/import").session(session).header("elea-filename", file);
     app.send(asked.body("application/octet-stream", bytes.into())).await
 }
