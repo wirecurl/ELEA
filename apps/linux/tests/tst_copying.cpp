@@ -278,9 +278,15 @@ private slots:
     {
         ask(2, 0, 0);
         click(button(u"4096 pixels"_s));
+        // The refusal may be there before the click returns.
+        QObject watching;
+        QList<bool> enabledWhileOrdering;
+        connect(m_copying, &Copying::statusChanged, &watching, [&] {
+            if (m_copying->status() == Copying::Status::Ordering)
+                enabledWhileOrdering.append(button(u"Make copies"_s)->isEnabled());
+        });
         click(button(u"Make copies"_s));
-        QCOMPARE(m_copying->status(), Copying::Status::Ordering);
-        QVERIFY(!button(u"Make copies"_s)->isEnabled());
+        QTRY_COMPARE(enabledWhileOrdering, QList<bool>{false});
         QTRY_COMPARE(m_copying->problem(), PhotoLibrary::Problem::Unsupported);
         QTRY_VERIFY(shows(PhotoLibrary::describe(PhotoLibrary::Problem::Unsupported)));
         QVERIFY(dialog("choices")->property("visible").toBool());
