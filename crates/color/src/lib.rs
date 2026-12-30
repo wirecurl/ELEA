@@ -22,6 +22,9 @@
 //! tells how much of it is where, [`BrightnessMap`] and [`TintMap`] where its ranges of brightness and colour leave it, and
 //! [`LocalLight`] lays it on the photo.
 //!
+//! A RAW may first get the light its camera gave the small picture in the file, by a [`CameraCurve`]. That belongs to
+//! drawing the photo, not to its settings, and only what develops RAWs does it.
+//!
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
 //! another implementation against.
@@ -30,6 +33,7 @@
 //! tells what somebody tapped.
 
 mod brightness;
+mod camera;
 mod color;
 mod cube;
 mod curve;
@@ -45,12 +49,14 @@ mod looks;
 mod lut;
 mod mask;
 mod pick;
+mod roots;
 mod share;
 mod space;
 mod tint;
 mod vignette;
 
 pub use brightness::{BrightnessMap, BrightnessSurvey};
+pub use camera::{CameraCurve, ToneSurvey, Tones};
 pub use color::Aim;
 pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
 pub use curve::Spline;
