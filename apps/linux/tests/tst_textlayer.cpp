@@ -549,6 +549,7 @@ private slots:
 
     void warnsOfLettersThatLookLikeOthers()
     {
+        const Opener opener;
         const auto warns = [this] {
             const QStringList all = texts();
             return std::ranges::any_of(all, [](const QString &text) { return text.contains(u"other alphabets"_s); });
@@ -561,6 +562,7 @@ private slots:
         QVERIFY(warns());
         press(u"Close"_s);
         QTRY_VERIFY(!dialog()->property("visible").toBool());
+        QCOMPARE(opener.opened, QStringList());
         readCode(u"https://apple.example/"_s);
         click({700, 300});
         QTRY_VERIFY(dialog()->property("opened").toBool());
@@ -626,6 +628,8 @@ private:
 
     void press(const QString &name) const
     {
+        // The buttons of a dialog lie on each other until its first frame.
+        static_cast<void>(m_window->grabWindow());
         for (const QQuickItem *item : visibleItems([](const QQuickItem *) { return true; })) {
             if (item->property("down").isValid() && item->property("text").toString() == name)
                 return click(sceneRect(item).center().toPoint());

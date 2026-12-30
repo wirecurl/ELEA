@@ -340,6 +340,8 @@ private:
 
     void press(const QString &name) const
     {
+        // The buttons of a dialog lie on each other until its first frame.
+        static_cast<void>(m_window->grabWindow());
         QQuickItem *item = button(name);
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
     }
