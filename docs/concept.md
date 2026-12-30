@@ -956,13 +956,14 @@ picture of such a photo.
 
 - **One tap on an eye** is all it takes. `find_eye` in `crates/retouch` looks around it for a round thing clearly
   redder than what is beside it. How red it is says little, as skin in candlelight is redder than a pale pupil in
-  daylight. So around it there also has to be an iris: a colour that is no mixture of the pupil and what is further
+  daylight, and most pupils in photos are pale. So around it there also has to be an iris: a colour that is no mixture of the pupil and what is further
   away. A red dot on skin has none.
 - **What was found is kept:** place, radius and how red a pixel is at least that changes (`eyes`). Apps draw from these,
   and a better search changes no photo. `cases.json` holds examples.
-- **Drawn** pixel by pixel after the spots and before everything else, from `editing` 11 on. Red becomes what green and
-  blue say, and that a third darker. A glint is not red and stays. Outside the circle and below the limit nothing changes,
-  which is what keeps skin as it is.
+- **Drawn** pixel by pixel after the spots and before everything else, from `editing` 11 on. What glows more
+  than the limit loses the red beyond it and gets darker the more it glows, so that no red rim is left and a brown iris
+  stays. Fully dark is red as green and blue say, and all that a third darker. A glint is not red and stays. Outside the
+  circle and below the limit nothing changes, which is what keeps skin as it is.
 - **When nothing is found** nothing changes, the tool says so and what to try, and there is no setting by hand.
 - **The tool** is a third choice beside healing and copying, if the server is new enough. The result shows at once, with a
   ring around the pupil to take it away again or to drag it to another one. Where the ring is dropped is searched like a
@@ -970,14 +971,19 @@ picture of such a photo.
 - **How far around the tap** it looks depends on what is on the screen: 10 pixels for a mouse, 20 for a finger, at most
   0.03 of the longer side. So a tap from close up is a precise one.
 - **The web app searches** the preview first. A pupil less than 8 pixels wide there, or none, is looked for again in the
-  part of the file around the tap, for HEIC and RAW in the large picture that the server makes of them. In a browser
+  part of the file around the tap, even if that is no larger, as a preview has lost some colour; for HEIC and RAW in the large picture that the server makes of them. In a browser
   that cannot draw in Display P3, and until the preview with all colours is loaded, the limit of a photo with more
   colours than sRGB comes out a little too high, which leaves more of the red rim.
-- **Checked on drawn eyes only,** not on photos: ten tones of skin, four lights, exposure, noise, colour kept for every
-  fourth pixel, half closed lids, glasses, the edge of the photo. In these no skin changed. Of clearly drawn pupils at
-  least 8 pixels wide it finds nine in ten; pale ones before a dark brown iris are what it misses. Below 6 pixels it is
-  unreliable: it may miss the pupil, take the iris along or a red dot on skin for one. The red corner of an eye may be
-  taken for one as well if it is tapped. A pupil wider than about a fifteenth of the longer side is not found.
+- **Checked on drawn eyes:** ten tones of skin, four lights, exposure, noise, colour kept for every fourth pixel, half
+  closed lids, glasses, the edge of the photo. Of 1,800 found ones a single one changed skin, two pixels by less than a
+  step of 8 bits.
+- **Checked on photos,** 30 clearly red pupils at least 7 pixels wide in 14 photos taken with a flash: 24 were found with
+  a tap on them and nearly as many with one 10 pixels beside. Half of the photos were kept back until the search was
+  done; of theirs it was 11 of 14. Two more came out too large, before a brown iris that is hardly less red. It misses
+  pupils in bluish light, very pale ones and those so bright that they are orange or white and not red. Below 7 pixels it
+  is unreliable: it may miss the pupil or take the iris along.
+- **Tapped elsewhere,** it may take other round red things for a pupil, such as a button, a lamp or a finger before
+  something dark. A pupil wider than about a fifteenth of the longer side is not found.
 - **Not for animals:** a search for eyes that shine yellow, green or blue found a third of them and took blue, green and
   brown human eyes for some.
 - **Limits,** which the server checks: 100 eyes in a photo, a radius of up to a twentieth of the longer side. As with

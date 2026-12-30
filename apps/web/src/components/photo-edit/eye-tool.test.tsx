@@ -99,9 +99,9 @@ describe('the correction of red eyes', () => {
     await tap(editor, [0.7, 0.2])
     await user.click(button(editor, m.edit_undo()))
     expect(marks(editor)).toHaveLength(2)
-    const [, place, long, space] = vi.mocked(findInPreview).mock.calls[0]
+    const [, place, space] = vi.mocked(findInPreview).mock.calls[0]
     expect(place).toEqual({ at: near(0.3, 0.2), reach: expect.closeTo(10 / WIDE, 3) })
-    expect([long, space]).toEqual([3000, 'srgb'])
+    expect(space).toBe('srgb')
     const { edit, steps } = await saved(user, editor, calls)
     expect(eyesOf(edit)).toEqual([near(0.3, 0.2), near(0.5, 0.2)])
     expect(steps?.map((step) => step.edit.eyes?.length).slice(0, 3)).toEqual([1, 2, 3])

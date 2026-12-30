@@ -148,10 +148,13 @@ mod tests {
                         values.map(|value| u8::try_from((u32::from(value) + 128) / 257).expect("a byte")).collect()
                     }
                 };
+                // Eight bits round what a spot shows before an eye there is darkened, which makes twice as much of it.
+                let is_rounded_twice = depth == Depth::Eight && !case.retouch.is_empty() && !case.eyes.is_empty();
+                let most = if is_rounded_twice { 2 } else { 1 };
                 for ([column, row], expected) in &case.pixels {
                     let start = (row * cases.scene.width + column) * 3;
                     let pixel = &drawn[start..start + 3];
-                    let near = pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 1);
+                    let near = pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= most);
                     assert!(near, "{}, {depth:?}: {pixel:?}, not {expected:?} at {column}, {row}", case.name);
                 }
             }

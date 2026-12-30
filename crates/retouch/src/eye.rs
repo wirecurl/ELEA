@@ -4,9 +4,10 @@
 //! Drawing it looks at nothing but the pixel itself:
 //!
 //! 1. How much a pixel glows is `(r + 0.02) / (max(g, b) + 0.02)`, all of them from 0 to 1 as the file has them.
-//! 2. Up to `least` it stays as it is, and from a tenth more on it counts fully, smoothly between. So does everything
-//!    within the circle, which fades to nothing over the last fifth of its radius.
-//! 3. Red becomes the mean of green and blue, and all of them two thirds as bright: a glint has no colour and stays.
+//! 2. Up to `least` it stays as it is. What glows more loses the red that is too much for that, so no rim is left, and
+//!    gets dark the more it glows, smoothly and fully from 0.45 times more on, so an iris that glows a little stays.
+//! 3. Dark is red as the mean of green and blue, and all of them two thirds as bright: a glint has no colour and stays.
+//! 4. All that counts fully within the circle, and fades to nothing over the last fifth of its radius.
 
 use crate::heal::{area_of, smooth};
 use crate::photo::{Area, Rgb};
@@ -21,8 +22,8 @@ pub const LEAST: [f64; 2] = [0.1, 20.0];
 
 /// Keeps what is almost black from being red.
 pub const DARK: f32 = 0.02;
-/// How much more than the least glow counts fully, in parts of it.
-const RISE: f32 = 0.1;
+/// How much more than the least glow is fully dark, in parts of it.
+const RISE: f32 = 0.45;
 /// On how much of the way from its edge to its middle the circle fades.
 const FADE: f32 = 0.2;
 /// How bright a pupil is of what its green and blue say.
@@ -82,14 +83,17 @@ impl Eye {
     fn darkened(&self, pixel: Rgb, part: f32) -> Rgb {
         let color = pixel.map(|value| f32::from(value) / 65535.0);
         let least = self.least as f32;
-        let part = part * smooth((glow(color) / least - 1.0) / RISE);
-        if part <= 0.0 {
+        let more = glow(color) / least - 1.0;
+        if part <= 0.0 || more <= 0.0 {
             return pixel;
         }
         let [_, green, blue] = color;
+        let pale = [least * (green.max(blue) + DARK) - DARK, green, blue];
         let dark = [f32::midpoint(green, blue), green, blue].map(|value| value * BRIGHTNESS);
+        let depth = smooth(more / RISE);
         std::array::from_fn(|channel| {
-            let value = color[channel] + part * (dark[channel] - color[channel]);
+            let new = pale[channel] + depth * (dark[channel] - pale[channel]);
+            let value = color[channel] + part * (new - color[channel]);
             (value * 65535.0 + 0.5).clamp(0.0, 65535.0) as u16
         })
     }

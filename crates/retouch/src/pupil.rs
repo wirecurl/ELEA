@@ -1,8 +1,11 @@
 //! Finding the pupil that somebody points at.
 //!
 //! No amount of red tells a pupil from skin: that is as red in warm light as a pale pupil in daylight. So what is looked
-//! for is a round thing that glows clearly more than all that is right around it, and around which there is an iris: a
+//! for is a round thing that is clearly redder than all that is right around it, and around which there is an iris: a
 //! colour that is no mixture of that of the pupil and what is further away, as the edge of a red dot on skin is.
+//!
+//! Only what goes beyond grey counts as red. It is taken once in parts of how bright a pixel is, which shows a pale pupil,
+//! and once as it is, which shows one before a dark brown iris.
 
 use std::ops::RangeInclusive;
 
@@ -16,27 +19,37 @@ const RADII: RangeInclusive<f64> = 4.0..=9.5;
 const SMALLEST: f64 = 1.1;
 /// How much further than twice the largest pupil the copy reaches, in pixels.
 const AROUND: f64 = 36.0;
-/// By how much the least glows differ that are tried.
-const STEP: f32 = 1.06;
-/// How much more a pupil glows than what is right around it, in all directions but two of eight, and usually.
-const JUMP: f32 = 1.35;
-const USUAL_JUMP: f32 = 1.5;
-/// How much more in what the glow around it usually differs by.
-const CLEAR: f32 = 7.0;
+/// By how much the least reds differ that are tried, and down to which.
+const STEP: f32 = 1.08;
+const FAINTEST: f32 = 0.08;
+/// How much redder a pupil is than what is right around it, in all directions but two of eight, and usually.
+const JUMP: f32 = 1.8;
+const USUAL_JUMP: f32 = 2.0;
+/// How much more in what the red around it usually differs by.
+const CLEAR: f32 = 5.0;
 /// How far an iris is from any mixture of the pupil and what is beyond, in parts of how bright that is.
 const THIRD: f32 = 0.12;
-/// How much of the glow of a pupil there is around it at most.
+/// How much of the red of a pupil there is around it at most.
 const LEFT: f32 = 0.25;
-/// The least glow of a pupil.
-const RED: f32 = 1.8;
-/// How long a pupil is at most for its width, with half of it under a lid.
-const LONGEST: f64 = 2.3;
+/// How much a pupil glows at least, and how much more than skin.
+const RED: f32 = 1.35;
+const OF_SKIN: f32 = 1.12;
+/// How much more red than green and blue there is in a pupil at least, as shadows and noise may glow as much.
+const MORE: f32 = 0.12;
+/// How long a pupil is at most for its width, and one with half of it under a lid. That has to be so much redder than
+/// what is around it, as fingers and folds are long as well.
+const LONGEST: [f64; 2] = [1.4, 2.3];
+const LONG_JUMP: f32 = 4.0;
+/// On how many of eight sides there is an iris at least.
+const SIDES: usize = 3;
 /// How much of an ellipse as long and as wide it fills.
 const FULL: f64 = 0.86;
 /// How much further a pupil reaches at most than its reddest part, beside a pixel.
 const GROWN: f64 = 1.15;
+/// From how many times the radius of a pupil on what is found around it is another thing.
+const WITHIN: f64 = 1.4;
 /// How far on the way from what is around a pupil to what is in it begins what is drawn.
-const BEGIN: f32 = 0.2;
+const BEGIN: f32 = 0.15;
 
 /// The part of a photo that a pupil is looked for in, in a size that suits it.
 struct Copy {
@@ -55,6 +68,8 @@ struct Copy {
 struct Look<'a> {
     colors: &'a [[f32; 3]],
     glows: Vec<f32>,
+    /// How red each pixel is in the way that is tried: none is as much as grey.
+    reds: Vec<f32>,
     radii: RangeInclusive<f64>,
     /// Where somebody pointed at.
     at: Place,
@@ -67,6 +82,8 @@ struct Glow {
     inside: f32,
     /// The most that is around it.
     around: f32,
+    /// How red it is half way between, in the way it was found.
+    half: f32,
     jump: f32,
     /// How far it is from where somebody pointed at.
     off: f64,
@@ -83,14 +100,16 @@ pub fn find_eye<P: Photo>(photo: &P, at: Place, reach: f64, most: f64) -> Result
             && let Some(mut found) = copy.search(at.map(|at| at * long), reach / scale)
             && drawn(found.radius) * scale <= EYE_RADII[1]
         {
+            let place = [copy.left, copy.top].map(|at| f64::from(at) / long);
+            let eye = Eye {
+                at: rounded([0, 1].map(|axis| place[axis] + found.middle[axis] * scale)),
+                radius: (drawn(found.radius) * scale).max(EYE_RADII[0]),
+                least: f64::from(found.around + BEGIN * (found.inside - found.around)).clamp(LEAST[0], LEAST[1]),
+            };
+            // One of another copy is compared in parts of the photo.
             found.off *= scale;
+            found.radius *= scale;
             if best.as_ref().is_none_or(|(best, _)| found.is_better(best, reach)) {
-                let place = [copy.left, copy.top].map(|at| f64::from(at) / long);
-                let eye = Eye {
-                    at: rounded([0, 1].map(|axis| place[axis] + found.middle[axis] * scale)),
-                    radius: (drawn(found.radius) * scale).max(EYE_RADII[0]),
-                    least: f64::from(found.around + BEGIN * (found.inside - found.around)).clamp(LEAST[0], LEAST[1]),
-                };
                 best = Some((found, eye));
             }
         }
@@ -132,9 +151,17 @@ fn drawn(radius: f64) -> f64 {
 }
 
 impl Glow {
-    /// Whether it is clearly closer to where somebody pointed at, or as close and clearer.
+    /// Whether it is clearly closer to where somebody pointed at, or as close and clearer. One within the other needs only
+    /// half of that, as an iris may be redder than the white around it.
     fn is_better(&self, than: &Self, reach: f64) -> bool {
-        self.off < than.off - reach / 4.0 || (self.off < than.off + reach / 4.0 && self.jump > than.jump)
+        let part = if self.radius * WITHIN < than.radius {
+            0.5
+        } else if than.radius * WITHIN < self.radius {
+            2.0
+        } else {
+            1.0
+        };
+        self.off < than.off - reach / 4.0 || (self.off < than.off + reach / 4.0 && self.jump > part * than.jump)
     }
 }
 
@@ -187,28 +214,31 @@ impl Copy {
         let place = [self.left, self.top];
         let at = [0, 1].map(|axis| (at[axis] - f64::from(place[axis])) / f64::from(self.every));
         let look = |colors: &[[f32; 3]], radii: RangeInclusive<f64>| {
-            let glows = colors.iter().map(|color| glow(*color)).collect();
-            self.brightest(&Look { colors, glows, radii, at }, reach)
+            let glows: Vec<f32> = colors.iter().map(|color| glow(*color)).collect();
+            // A dark iris may glow as much as a pupil before it, which has more red all the same.
+            let more = colors.iter().map(|[red, green, blue]| red - green.max(*blue)).collect();
+            let reds = [glows.iter().map(|glow| glow - 1.0).collect(), more];
+            let found = reds.map(|reds| {
+                self.brightest(&Look { colors, glows: glows.clone(), reds, radii: radii.clone(), at }, reach)
+            });
+            better(found, reach)
         };
         let small = if self.every == 1 { look(&self.colors, SMALLEST..=*RADII.start()) } else { None };
-        match (small, look(&self.smoothed(), RADII)) {
-            (Some(small), Some(large)) => Some(if large.is_better(&small, reach) { large } else { small }),
-            (small, large) => small.or(large),
-        }
+        better([look(&self.smoothed(), RADII), small], reach)
     }
 
     /// The best pupil among all that glow more than some amount and more than what is around them.
     fn brightest(&self, look: &Look, reach: f64) -> Option<Glow> {
         let mut best: Option<Glow> = None;
         let near = self.near(look.at, reach);
-        let mut least = near.iter().map(|index| look.glows[*index]).fold(0.0, f32::max) / STEP;
-        while least > 1.0 {
-            let mut seen = vec![false; look.glows.len()];
+        let mut least = near.iter().map(|index| look.reds[*index]).fold(0.0, f32::max) / STEP;
+        while least > FAINTEST {
+            let mut seen = vec![false; look.reds.len()];
             for start in &near {
-                if look.glows[*start] < least || seen[*start] {
+                if look.reds[*start] < least || seen[*start] {
                     continue;
                 }
-                let pixels = self.joined(&look.glows, least, *start, &mut seen);
+                let pixels = self.joined(&look.reds, least, *start, &mut seen);
                 if let Some(found) = pixels.and_then(|pixels| self.judged(look, &pixels))
                     && best.as_ref().is_none_or(|best| found.is_better(best, reach))
                 {
@@ -222,12 +252,12 @@ impl Copy {
 
     /// The same with what a glint cuts off from it: all that hangs together with it and is at least half as red.
     fn grown(&self, look: &Look, found: Glow) -> Glow {
-        let half = f32::midpoint(found.inside, found.around);
+        let half = found.half;
         let near = self.near(found.middle, found.radius);
-        let Some(start) = near.into_iter().max_by(|a, b| look.glows[*a].total_cmp(&look.glows[*b])) else {
+        let Some(start) = near.into_iter().max_by(|a, b| look.reds[*a].total_cmp(&look.reds[*b])) else {
             return found;
         };
-        let pixels = self.joined(&look.glows, half, start, &mut vec![false; look.glows.len()]).unwrap_or_default();
+        let pixels = self.joined(&look.reds, half, start, &mut vec![false; look.reds.len()]).unwrap_or_default();
         let radius = pixels.iter().map(|index| self.off(*index, found.middle)).fold(0.0, f64::max);
         if radius > found.radius * GROWN + 1.0 { found } else { Glow { radius: radius.max(found.radius), ..found } }
     }
@@ -315,19 +345,21 @@ impl Copy {
 
     /// Whether pixels are a pupil.
     fn judged(&self, look: &Look, pixels: &[usize]) -> Option<Glow> {
-        let Look { colors, glows, at, .. } = look;
+        let Look { colors, glows, reds, at, .. } = look;
         let (middle, long, wide, full) = self.shape(pixels);
-        if long > LONGEST * wide || full < FULL {
+        if long > LONGEST[1] * wide || full < FULL {
             return None;
         }
         let radius = pixels.iter().map(|index| self.off(*index, middle)).fold(0.0, f64::max);
         if !look.radii.contains(&radius) {
             return None;
         }
-        let inside = median(pixels.iter().map(|index| glows[*index]));
-        if inside < RED {
+        let glowing = median(pixels.iter().map(|index| glows[*index]));
+        let more = median(pixels.iter().map(|index| colors[*index][0] - colors[*index][1].max(colors[*index][2])));
+        if glowing < RED || more < MORE {
             return None;
         }
+        let inside = median(pixels.iter().map(|index| reds[*index]));
         let mut is_inside = vec![false; colors.len()];
         for index in pixels {
             is_inside[*index] = true;
@@ -343,20 +375,21 @@ impl Copy {
             }
             sectors
         };
-        let close = ring(radius + 0.5, radius * 1.5 + 1.0);
+        let beside = ring(radius + 0.5, radius * 1.5 + 1.0);
         let around = |sector: &Vec<usize>| {
-            let usual = median(sector.iter().map(|index| glows[*index]));
-            (usual, median(sector.iter().map(|index| (glows[*index] - usual).abs())))
+            let usual = median(sector.iter().map(|index| reds[*index]));
+            (usual, median(sector.iter().map(|index| (reds[*index] - usual).abs())))
         };
         let (mut around, mut noise): (Vec<f32>, Vec<f32>) =
-            close.iter().filter(|sector| !sector.is_empty()).map(around).unzip();
+            beside.iter().filter(|sector| !sector.is_empty()).map(around).unzip();
         around.sort_unstable_by(f32::total_cmp);
         noise.sort_unstable_by(f32::total_cmp);
         let (most, usual) = (*around.get(around.len().checked_sub(3)?)?, around[around.len() / 2]);
-        if inside < JUMP * most || inside < USUAL_JUMP * usual || inside - most < CLEAR * noise[noise.len() / 2] {
+        let jump = if long > LONGEST[0] * wide { LONG_JUMP } else { JUMP };
+        if inside < jump * most || inside < USUAL_JUMP * usual || inside - most < CLEAR * noise[noise.len() / 2] {
             return None;
         }
-        let usual = |sector: &[usize]| median(sector.iter().map(|index| glows[*index]));
+        let usual = |sector: &[usize]| median(sector.iter().map(|index| reds[*index]));
         let own = usual_color(&pixels.iter().map(|index| colors[*index]));
         let close = ring(radius, radius * 1.5 + 0.5);
         let far = ring(long * 2.0 + 1.0, long * 3.6 + 1.0);
@@ -366,19 +399,29 @@ impl Copy {
         });
         // On two sides, as what is on one may be a shadow.
         let is_across = |at: usize| (3..6).any(|by| has_iris[(at + by) % 8] || far[(at + by) % 8].is_empty());
-        if !(0..8).any(|at| has_iris[at] && is_across(at)) {
+        let sides = has_iris.iter().filter(|has_iris| **has_iris).count();
+        if sides < SIDES || !(0..8).any(|at| has_iris[at] && is_across(at)) {
             return None;
         }
-        // Skin may be redder than the iris before it, and is not to change either.
-        let mut beyond: Vec<f32> = far.iter().filter(|sector| !sector.is_empty()).map(|sector| usual(sector)).collect();
-        beyond.sort_unstable_by(f32::total_cmp);
-        let beyond = beyond.len().checked_sub(3).map_or(most, |index| beyond[index]);
+        // Neither the iris nor skin, which may glow more, is to change, unless an iris glows as much as the pupil.
+        let third = |sectors: &[Vec<usize>; 8]| {
+            let glow = |sector: &Vec<usize>| median(sector.iter().map(|index| glows[*index]));
+            let mut usual: Vec<f32> = sectors.iter().filter(|sector| !sector.is_empty()).map(glow).collect();
+            usual.sort_unstable_by(f32::total_cmp);
+            usual.len().checked_sub(3).map(|index| usual[index])
+        };
+        let skin = third(&far).unwrap_or(1.0);
+        if glowing < OF_SKIN * skin {
+            return None;
+        }
+        let around = third(&beside).unwrap_or(1.0).min(glowing / OF_SKIN).max(skin);
         Some(Glow {
             middle,
             radius,
-            inside,
-            around: most.max(beyond.min(inside / JUMP)),
-            jump: inside / most,
+            inside: glowing,
+            around,
+            half: f32::midpoint(inside, most),
+            jump: inside / most.max(FAINTEST),
             off: ((middle[0] - at[0]).hypot(middle[1] - at[1]) - radius).max(0.0),
         })
     }
@@ -397,6 +440,14 @@ impl Copy {
         let (half, root) = (f64::midpoint(across, down), ((across - down) / 2.0).hypot(both));
         let (long, wide) = (2.0 * (half + root).sqrt(), 2.0 * (half - root).max(1.0 / 12.0).sqrt());
         (middle, long, wide, count / (std::f64::consts::PI * long * wide))
+    }
+}
+
+/// The better one of two, the first when none is.
+fn better([one, other]: [Option<Glow>; 2], reach: f64) -> Option<Glow> {
+    match (one, other) {
+        (Some(one), Some(other)) => Some(if other.is_better(&one, reach) { other } else { one }),
+        (one, other) => one.or(other),
     }
 }
 

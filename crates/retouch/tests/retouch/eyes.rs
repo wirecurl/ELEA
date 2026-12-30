@@ -40,15 +40,17 @@ fn check(look: &Look, size: (u32, u32), at: [f64; 2], radius: f64, beside: [f64;
     assert!(are_valid_eyes(&[eye], size), "{eye:?}");
     let before = whole(&drawn.picture);
     let after = dark(&drawn.picture, &[eye]);
+    let Thing::Eye { pupil, .. } = look.thing else { panic!("no eye") };
+    let is_red = 1.8_f64.min(f64::midpoint(eye.least, redness(pupil.map(|value| u16::from(value) * 257))));
     let (mut red, mut left) = (0, 0);
     for (index, (before, after)) in before.iter().zip(&after).enumerate() {
         let place = [index as u32 % size.0, index as u32 / size.0].map(|at| f64::from(at) + 0.5);
         let far = (place[0] - at[0]).hypot(place[1] - at[1]) / radius;
         assert!(before == after || !drawn.is_skin[index], "skin at {place:?} in {look:?}");
         assert!(before == after || far < 1.9 + 1.5 / radius, "{far} radii from the middle in {look:?}");
-        if far < 0.9 && redness(*before) > 1.8 {
+        if far < 0.9 && redness(*before) > is_red {
             red += 1;
-            left += u32::from(redness(*after) > 1.8);
+            left += u32::from(redness(*after) > is_red);
         }
     }
     assert!(red > 0 && left * 20 <= red, "{left} of {red} pixels are still red with {eye:?} of {long} in {look:?}");
@@ -83,6 +85,17 @@ fn a_pupil_is_found_whatever_is_in_front_of_it_and_wherever_it_is() {
     for at in [[3.0, 120.0], [317.0, 3.0], [160.0, 238.0]] {
         check(&of(-1.5, 1.75), SIZE, at, 7.0, [0.0, 0.0]);
     }
+}
+
+/// Most of those in photos are pale, hardly redder than skin.
+#[test]
+fn a_pale_pupil_is_found_and_none_that_hardly_shows() {
+    let thing = Thing::Eye { pupil: [190, 106, 110], iris: IRISES[2], lid: -1.5, wide: 1.75 };
+    for (index, skin) in TONES.into_iter().enumerate() {
+        check(&Look { skin, exposure: [0.0, -1.0][index % 2], ..Look::of(thing) }, SIZE, MIDDLE, 7.0, [0.5, 0.0]);
+    }
+    let drawn = Look { exposure: -6.0, ..Look::of(eye(RED[0])) }.drawn(SIZE, MIDDLE, 7.0);
+    assert_eq!(found(&drawn.picture, MIDDLE, 7.0, [0.0, 0.0]), None, "noise in the dark is as red");
 }
 
 #[test]
@@ -189,6 +202,16 @@ fn only_what_glows_within_the_circle_changes() {
             }
         }
     }
+}
+
+#[test]
+fn what_glows_a_little_more_loses_that_and_stays_as_bright() {
+    let color = [30000, 13000, 12000];
+    let photo = Picture::new((200, 150), vec![color; 30_000]).expect("as many pixels");
+    let least = redness(color) / 1.05;
+    let after = dark(&photo, &[Eye { least, ..PUPIL }])[75 * 200 + 100];
+    assert!(redness(after) < least + 0.01 && redness(after) > 0.9 * least, "{after:?}");
+    assert!(after[1] > 12000 && after[2] > 11000, "the edge of a brown iris stays brown: {after:?}");
 }
 
 #[test]

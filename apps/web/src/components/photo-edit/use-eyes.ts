@@ -52,7 +52,6 @@ export function useEyes({
   const needsFile = first?.rough !== undefined
   const full = useFullPhoto(file, needsFile, size)
   const isLost = full.state === 'failed' || full.state === 'unsupported'
-  const long = size && Math.max(size.width, size.height)
 
   const end = useEffectEvent((done: WaitingEye, eye: RedEye | undefined) => {
     setWaiting((held) => held.filter((each) => each !== done))
@@ -68,12 +67,12 @@ export function useEyes({
     onSettle()
   })
   useEffect(() => {
-    if (!first || !ground || !long) return
+    if (!first || !ground) return
     let isWanted = true
     const space = spaceOf(ground)
     const look = async () => {
       if (!first.rough) {
-        const { eye, sure } = await findInPreview(ground, first, long, space)
+        const { eye, sure } = await findInPreview(ground, first, space)
         if (!isWanted) return
         if (sure) end(first, eye)
         else setWaiting((held) => held.map((each) => (each === first ? { ...first, rough: { eye } } : each)))
@@ -90,7 +89,7 @@ export function useEyes({
     return () => {
       isWanted = false
     }
-  }, [first, ground, long, full.image, isLost])
+  }, [first, ground, full.image, isLost])
 
   return {
     eyes,
