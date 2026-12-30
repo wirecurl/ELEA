@@ -8,6 +8,7 @@ members = [
   "crates/detail",
   "crates/editing",
   "crates/immich",
+  "crates/ios",
   "crates/level",
   "crates/library",
   "crates/map",
@@ -93,6 +94,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "env-filter", "fmt"] }
 time = { version = "0.3", features = ["serde-human-readable", "serde-well-known"] }
 tzf-rs = { version = "2.3", default-features = false, features = ["bundled"] }
+uniffi = { version = "0.33", default-features = false, features = ["macro-scaffolding"] }
 url = "2.5"
 utoipa = { version = "6.0", features = ["time", "uuid"] }
 utoipa-axum = "0.3"

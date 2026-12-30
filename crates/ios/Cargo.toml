@@ -1,0 +1,44 @@
+[package]
+name = "elea-ios"
+version = "0.1.0"
+description = "The local library as the iOS app sees it, with Swift bindings (UniFFI)"
+license = "GPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib"]
+
+[[bin]]
+name = "elea-ios-bindings"
+path = "src/bin/bindings.rs"
+required-features = ["bindings"]
+
+[features]
+# The program that writes the Swift side, which the app has no use for.
+bindings = ["uniffi/cli"]
+
+[dependencies]
+elea-immich.workspace = true
+elea-library.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints.rust]
+# UniFFI's glue is unsafe; nothing written here is.
+unsafe_code = "allow"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+# What crosses to Swift is owned.
+needless_pass_by_value = "allow"
