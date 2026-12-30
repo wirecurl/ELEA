@@ -52,6 +52,8 @@ public:
     // Picks everything between the asset last toggled, or `from` when none was, and this one.
     Q_INVOKABLE void extend(int index, int from = -1);
     Q_INVOKABLE void selectAll();
+    // Picks `count` assets from the first on, or drops them when all of them are picked already.
+    Q_INVOKABLE void toggleAll(int first, int count);
     Q_INVOKABLE void clear();
 
     // Sweeping across photos: everything between the photo it began on and the one it reached is

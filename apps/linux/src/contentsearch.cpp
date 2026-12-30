@@ -61,8 +61,9 @@ QList<FoundPiece> toPieces(const rust::Vec<elea::bridge::FoundRow> &rows)
 } // namespace
 
 ContentSearch::ContentSearch(QObject *parent)
-    : QObject(parent)
+    : TileNotes(parent)
 {
+    connect(this, &ContentSearch::statusChanged, this, &TileNotes::notesChanged);
 }
 
 PhotoLibrary *ContentSearch::library() const

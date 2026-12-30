@@ -72,6 +72,8 @@ qt_add_qml_module(eleaui
         src/foundnotes.cpp src/foundnotes.h
         src/fullpicture.cpp src/fullpicture.h
         src/grainlayer.cpp src/grainlayer.h
+        src/guestdesk.cpp src/guestdesk.h
+        src/guestfiles.cpp src/guestfiles.h
         src/helddown.cpp src/helddown.h
         src/hiddenarea.cpp src/hiddenarea.h
         src/hidingfacts.cpp src/hidingfacts.h
@@ -110,6 +112,7 @@ qt_add_qml_module(eleaui
         src/thumbnailloader.cpp src/thumbnailloader.h
         src/stylepicture.cpp src/stylepicture.h
         src/tilemarks.cpp src/tilemarks.h
+        src/tilenotes.h
         src/tileuploads.cpp src/tileuploads.h
         src/timelineitem.cpp src/timelineitem.h
         src/trimdraft.cpp src/trimdraft.h
@@ -236,7 +239,10 @@ qt_add_qml_module(eleaui
         qml/AlbumMembersDialog.qml
         qml/AlbumMenu.qml
         qml/AlbumOrderButton.qml
+        qml/CountBadge.qml
+        qml/GuestHeading.qml
         qml/GuestsNote.qml
+        qml/GuestsPage.qml
         qml/LinkAddressDialog.qml
         qml/LinkDialog.qml
         qml/Paragraph.qml
@@ -308,7 +314,7 @@ qt_add_qml_module(eleaui
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/scissors.svg icons/start-here.svg icons/end-here.svg icons/upright.svg icons/warning.svg
         icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/move-vertical.svg icons/pipette.svg icons/square-axis-horizontal.svg icons/stamp.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
-        icons/star.svg icons/star-filled.svg icons/luggage.svg icons/image-down.svg
+        icons/star.svg icons/star-filled.svg icons/luggage.svg icons/image-down.svg icons/inbox.svg icons/ban.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

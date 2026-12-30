@@ -12,8 +12,12 @@ AppDialog {
     readonly property bool smart: root.album?.smart === true
     readonly property bool ready: shared.status === AlbumLinks.Status.Ready
     readonly property bool empty: root.ready && shared.links.length === 0
+    // Whether guests add photos through one of them.
+    readonly property bool added: root.ready && shared.links.some(link => link.access !== AlbumLinks.Access.View)
     // Why the last link was not revoked; empty for none.
     property string failure
+
+    signal guestsRequested
 
     function ask(album: var) {
         root.album = album
@@ -240,8 +244,18 @@ AppDialog {
                 onClicked: linkDialog.ask(null)
             }
             GuestsNote {
-                adds: shared.links.some(link => link.access !== AlbumLinks.Access.View)
-                refused: adds && shared.refusesGuests
+                visible: root.added && shared.refusesGuests
+            }
+            LeadingText {
+                objectName: "guestsLink"
+                visible: root.added
+                iconName: "inbox"
+                text: qsTr("From guests")
+                color: Theme.text
+                onClicked: {
+                    root.close()
+                    root.guestsRequested()
+                }
             }
             Paragraph {
                 // What keeps the list from showing says enough.

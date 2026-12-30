@@ -144,6 +144,19 @@ void Selection::selectAll()
     replace(std::move(keys));
 }
 
+void Selection::toggleAll(int first, int count)
+{
+    QSet<qint64> some;
+    for (int i = first; m_assets && i < first + count; ++i) {
+        if (const qint64 key = m_assets->assetKey(i); key >= 0)
+            some.insert(key);
+    }
+    if (some.isEmpty())
+        return;
+    setActive(true);
+    replace(m_keys.contains(some) ? m_keys - some : m_keys + some);
+}
+
 void Selection::clear()
 {
     m_anchor = -1;

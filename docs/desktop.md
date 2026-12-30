@@ -291,10 +291,27 @@ with how many people they are shared, and that they are smart (see [Concept](con
 - **Links** to an album of the user are listed, made, changed and revoked, not queued either. The address of a new one
   is shown once, never stored, and copied with the hint that keeps it out of the history of a clipboard manager. A
   change sends only what the user changed, so what somebody else changed meanwhile stays. A link may let guests add
-  photos where the server does; to look at what they sent is left to the browser and the phone, which the dialog says.
+  photos where the server does, and the list leads to [what they sent](#from-guests).
 - **Once sharing ends,** the entries and all pictures fetched for them are deleted as soon as the app hears of it, also
   while a picture is still on its way, and a viewer that shows one moves on or closes. Pictures of albums are in a
   directory of the cache apart from those of the libraries.
+
+## From guests
+
+What guests sent through links to the user's albums has a page of its own, by who sent it, with those that wait and those
+the user declined. It is in the dock while the server lets guests send anything or there is something to decide about;
+the notices and the links of an album lead there as well.
+
+- **Tiles and viewer** are those of the library. Files of guests have keys of their own, far above those of the store, so
+  they come through the same models and image provider.
+- **A stranger's file is never fetched.** Only the pictures the server made of it are, so a video shows a picture until it
+  is accepted. A file the server still checks, or cannot read, says so and has none.
+- **Nothing is written to this computer:** the list and the thumbnails, 64 MiB of them at most, are in memory and go with
+  the decision, with the page and with the account.
+- **Decisions** need the server and are not queued. While the list may be out of date nothing can be decided. When a
+  decision fails the list is read again, since the server may have made it, in part or as a whole.
+- **Accepting** leaves out what is not ready and says so. Declining can be undone while the message shows, and until its
+  days are over from the page. Only deleting is for good, and asks first.
 
 ## Collections
 
@@ -551,8 +568,9 @@ Direction "Canvas", structured the way Apple Photos structures a library, withou
   view and just beside it: at most 8 with each frame, all pictures of a window together, and at most 256 MB. Above
   50 megapixels it is made smaller. What was fetched stays in the cache, and the pixels leave the memory when the photo
   fits the window again. While they come and when they cannot be had, a note says so.
-- A frosted dock at the bottom holds the destinations (Photos, Albums, People, Places, Memories) and the zoom;
-  the header holds what is done with all of the page, such as the selection, as icons.
+- A frosted dock at the bottom holds the destinations (Photos, Albums, People, Places, Memories, Search and, where
+  there is something of them, From guests) and the zoom; the header holds what is done with all of the page, such as the
+  selection, as icons.
 - Its own icon set; the typeface is Fira Sans, bundled.
 
 ## Timeline

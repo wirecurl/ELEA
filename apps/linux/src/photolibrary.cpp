@@ -1484,6 +1484,8 @@ void PhotoLibrary::readNotices()
             notices.append(Alerts::entry(alert));
         for (const auto &album : read.albums)
             notices.append(Alerts::entry(album));
+        for (const auto &notice : read.guests)
+            notices.append(Alerts::entry(notice));
         for (const auto &notice : read.entries) {
             QStringList names;
             for (const auto &name : notice.trashed_by)

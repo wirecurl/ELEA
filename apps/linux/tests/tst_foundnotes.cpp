@@ -115,6 +115,16 @@ private slots:
         QVERIFY(widthOf(line) <= 121);
         QCOMPARE(FoundNotes::fitted({}, 120, small(), strong()).text, QString());
     }
+
+    void aTextByItselfAlwaysShows()
+    {
+        const QString text = u"You already have this"_s;
+        const qreal width = QFontMetricsF(small()).horizontalAdvance(text);
+        QCOMPARE(FoundNotes::fitted({{text, false}}, width + 1, small(), strong()).text, text);
+        const auto line = FoundNotes::fitted({{text, false}}, width - 20, small(), strong());
+        QVERIFY2(line.text.startsWith("You alr"_L1) && line.text.endsWith(u"…"_s), qPrintable(line.text));
+        QVERIFY(widthOf(line) <= width - 19);
+    }
 };
 
 QTEST_MAIN(TestFoundNotes)

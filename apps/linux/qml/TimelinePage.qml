@@ -499,6 +499,7 @@ LibraryPage {
             if (root.inAlbum && root.scopeId === id)
                 root.back()
         }
+        onGuestsRequested: root.guestsRequested()
     }
 
     TripActions {
@@ -847,7 +848,7 @@ LibraryPage {
         anchors.fill: parent
         visible: !viewer.active
         timeline: timelineView
-        search: contentSearch
+        source: contentSearch
         color: Theme.text
         foundColor: Theme.found
     }

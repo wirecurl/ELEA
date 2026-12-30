@@ -107,6 +107,10 @@ void Assets::setLibrary(PhotoLibrary *library)
             if (m_scope == Scope::Hidden)
                 reload();
         });
+        connect(m_library, &PhotoLibrary::guestsChanged, this, [this] {
+            if (m_scope == Scope::Guests)
+                reload();
+        });
         connect(m_library, &PhotoLibrary::albumRead, this, [this](const QString &id, PhotoLibrary::Problem problem) {
             if (id == m_openAlbum)
                 emit albumRead(problem);
@@ -211,7 +215,7 @@ bool Assets::chronological() const
         return m_albumOrder != PhotoLibrary::AlbumOrder::Added;
     if (m_scope == Scope::Search)
         return toQString(elea::bridge::search_with(toRust(m_scopeId.toUtf8())).text).isEmpty();
-    return m_scope != Scope::Memory;
+    return m_scope != Scope::Memory && m_scope != Scope::Guests;
 }
 
 PhotoLibrary::AlbumOrder Assets::albumOrder() const
@@ -419,10 +423,7 @@ QString Assets::durationText(int index) const
 {
     if (!isVideo(index))
         return {};
-    const qint64 seconds = (m_assets[size_t(index)].durationMs + 500) / 1000;
-    if (seconds >= 3600)
-        return u"%1:%2:%3"_s.arg(seconds / 3600).arg(seconds / 60 % 60, 2, 10, u'0').arg(seconds % 60, 2, 10, u'0');
-    return u"%1:%2"_s.arg(seconds / 60).arg(seconds % 60, 2, 10, u'0');
+    return lengthText(m_assets[size_t(index)].durationMs);
 }
 
 QString Assets::dateText(int index, Span span) const
@@ -616,6 +617,6 @@ elea::bridge::Scope Assets::bridgeScope() const
     static constexpr std::array kKinds{ScopeKind::Library, ScopeKind::Favorites, ScopeKind::Collection,
                                        ScopeKind::Archive, ScopeKind::Trash, ScopeKind::Album, ScopeKind::Person,
                                        ScopeKind::Place, ScopeKind::Trip, ScopeKind::Memory, ScopeKind::Search,
-                                       ScopeKind::Notice, ScopeKind::Hidden};
+                                       ScopeKind::Notice, ScopeKind::Hidden, ScopeKind::Guests};
     return {kKinds[size_t(m_scope)], rust::String(m_scopeId.toStdString())};
 }

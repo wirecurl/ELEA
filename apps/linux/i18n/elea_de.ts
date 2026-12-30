@@ -269,6 +269,10 @@
         <translation>Noch keine Links.</translation>
     </message>
     <message>
+        <source>From guests</source>
+        <translation>Von Gästen</translation>
+    </message>
+    <message>
         <source>New link…</source>
         <translation>Neuer Link …</translation>
     </message>
@@ -558,6 +562,27 @@
     <message>
         <source>You can look at it and add photos of yours.</source>
         <translation>Du kannst es ansehen und eigene Fotos hinzufügen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) and video(s) from guests will be deleted on %1 unless you decide</source>
+        <translation>
+            <numerusform>Ein Foto oder Video von Gästen wird am %1 gelöscht, wenn du nicht entscheidest</numerusform>
+            <numerusform>%Ln Fotos und Videos von Gästen werden am %1 gelöscht, wenn du nicht entscheidest</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 and others sent %Ln photo(s) and video(s)</source>
+        <translation>
+            <numerusform>%1 und andere haben ein Foto oder Video geschickt</numerusform>
+            <numerusform>%1 und andere haben %Ln Fotos und Videos geschickt</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 sent %Ln photo(s) and video(s)</source>
+        <translation>
+            <numerusform>%1 hat ein Foto oder Video geschickt</numerusform>
+            <numerusform>%1 hat %Ln Fotos und Videos geschickt</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -2741,14 +2766,238 @@
     </message>
 </context>
 <context>
+    <name>GuestFiles</name>
+    <message>
+        <source>You already have this</source>
+        <translation>Hast du schon</translation>
+    </message>
+    <message>
+        <source>You have a similar one</source>
+        <translation>Du hast ein ähnliches</translation>
+    </message>
+    <message>
+        <source>Already in your trash</source>
+        <translation>Schon in deinem Papierkorb</translation>
+    </message>
+    <message>
+        <source>A similar one is in your trash</source>
+        <translation>Ein ähnliches ist in deinem Papierkorb</translation>
+    </message>
+    <message>
+        <source>For %1</source>
+        <translation>Für %1</translation>
+    </message>
+    <message>
+        <source>The album no longer exists</source>
+        <translation>Das Album gibt es nicht mehr</translation>
+    </message>
+    <message>
+        <source>through “%1”</source>
+        <translation>über „%1“</translation>
+    </message>
+    <message>
+        <source>Being checked</source>
+        <translation>Wird geprüft</translation>
+    </message>
+    <message>
+        <source>Can’t be read</source>
+        <translation>Nicht lesbar</translation>
+    </message>
+    <message>
+        <source>Deleted soon</source>
+        <translation>Wird bald gelöscht</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln day(s) left</source>
+        <translation>
+            <numerusform>Noch %Ln Tag</numerusform>
+            <numerusform>Noch %Ln Tage</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Video</source>
+        <translation>Video</translation>
+    </message>
+    <message>
+        <source>Photo</source>
+        <translation>Foto</translation>
+    </message>
+    <message>
+        <source>Will be deleted on %1</source>
+        <translation>Wird am %1 gelöscht</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln still being checked</source>
+        <translation>
+            <numerusform>%Ln noch in Prüfung</numerusform>
+            <numerusform>%Ln noch in Prüfung</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln that can’t be read</source>
+        <translation>
+            <numerusform>%Ln nicht lesbar</numerusform>
+            <numerusform>%Ln nicht lesbar</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Stays here: %1</source>
+        <translation>Bleibt hier: %1</translation>
+    </message>
+    <message>
+        <source>Still being checked. You can accept it in a moment.</source>
+        <translation>Wird noch geprüft. Gleich kannst du es übernehmen.</translation>
+    </message>
+    <message>
+        <source>The server can’t read this file, so it can only be declined.</source>
+        <translation>Der Server kann diese Datei nicht lesen, deshalb lässt sie sich nur ablehnen.</translation>
+    </message>
+    <message>
+        <source>%1 (guest)</source>
+        <translation>%1 (Gast)</translation>
+    </message>
+</context>
+<context>
+    <name>GuestHeading</name>
+    <message>
+        <source>Select all: %1</source>
+        <translation>Alle auswählen: %1</translation>
+    </message>
+</context>
+<context>
     <name>GuestsNote</name>
     <message>
         <source>Guests can’t add photos on this server. An administrator can allow it in the browser.</source>
         <translation>Gäste können auf diesem Server keine Fotos hinzufügen. Jemand aus der Verwaltung kann es im Browser erlauben.</translation>
     </message>
+</context>
+<context>
+    <name>GuestsPage</name>
     <message>
-        <source>What guests send waits for you in the browser or in the app on your phone. You can’t look at it on this computer yet.</source>
-        <translation>Was Gäste schicken, wartet im Browser oder in der App auf dem Telefon auf dich. Auf diesem Computer kannst du es noch nicht ansehen.</translation>
+        <source>From guests</source>
+        <translation>Von Gästen</translation>
+    </message>
+    <message numerus="yes">
+        <source>Delete %Ln item(s) permanently?</source>
+        <translation>
+            <numerusform>%Ln Objekt endgültig löschen?</numerusform>
+            <numerusform>%Ln Objekte endgültig löschen?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>This can’t be undone. The files the guest sent are removed from the server.</source>
+        <translation>Das lässt sich nicht rückgängig machen. Was der Gast geschickt hat, wird vom Server entfernt.</translation>
+    </message>
+    <message>
+        <source>Delete permanently</source>
+        <translation>Endgültig löschen</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <translation>Offen</translation>
+    </message>
+    <message>
+        <source>Declined</source>
+        <translation>Abgelehnt</translation>
+    </message>
+    <message>
+        <source>What you declined can be put back until its days are over.</source>
+        <translation>Was du abgelehnt hast, kannst du zurückholen, bis seine Tage abgelaufen sind.</translation>
+    </message>
+    <message>
+        <source>Only you see these. What stays undecided is deleted on the day given.</source>
+        <translation>Nur du siehst das hier. Was offen bleibt, wird am angegebenen Tag gelöscht.</translation>
+    </message>
+    <message>
+        <source>Not loaded yet</source>
+        <translation>Noch nicht geladen</translation>
+    </message>
+    <message>
+        <source>Nothing declined</source>
+        <translation>Nichts abgelehnt</translation>
+    </message>
+    <message>
+        <source>Nothing waits for you</source>
+        <translation>Nichts wartet auf dich</translation>
+    </message>
+    <message>
+        <source>What you decline stays here for a few days, so you can put it back.</source>
+        <translation>Was du ablehnst, bleibt noch ein paar Tage hier, damit du es zurückholen kannst.</translation>
+    </message>
+    <message>
+        <source>Guests can’t add photos on this server. An administrator can allow it.</source>
+        <translation>Gäste können auf diesem Server keine Fotos hinzufügen. Jemand aus der Verwaltung kann es erlauben.</translation>
+    </message>
+    <message>
+        <source>What guests add through a link to one of your albums shows up here, and only you see it.</source>
+        <translation>Was Gäste über einen Link zu einem deiner Alben hinzufügen, erscheint hier, und nur du siehst es.</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>%L1 selected</source>
+        <translation>%L1 ausgewählt</translation>
+    </message>
+    <message>
+        <source>Select items</source>
+        <translation>Objekte auswählen</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Offline</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Auswählen</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>You can play the video once you accept it, or now in the browser.</source>
+        <translation>Abspielen kannst du das Video, sobald du es übernimmst, oder jetzt im Browser.</translation>
+    </message>
+    <message>
+        <source>Accept (%1)</source>
+        <translation>Übernehmen (%1)</translation>
+    </message>
+    <message>
+        <source>Decline (%1)</source>
+        <translation>Ablehnen (%1)</translation>
+    </message>
+    <message>
+        <source>Put back</source>
+        <translation>Zurückholen</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Mehr</translation>
+    </message>
+    <message>
+        <source>Delete permanently…</source>
+        <translation>Endgültig löschen …</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Öffnen</translation>
+    </message>
+    <message>
+        <source>Accept</source>
+        <translation>Übernehmen</translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation>Ablehnen</translation>
     </message>
 </context>
 <context>
@@ -4167,10 +4416,6 @@
         <source>No notifications</source>
         <translation>Keine Benachrichtigungen</translation>
     </message>
-    <message>
-        <source>You’ll hear here when a phone stops backing up, someone shares an album with you or puts a photo you shared in the trash.</source>
-        <translation>Hier erfährst du, wenn ein Handy nicht mehr sichert, jemand ein Album mit dir teilt oder ein Foto, das du geteilt hast, in den Papierkorb legt.</translation>
-    </message>
     <message numerus="yes">
         <source>%1 put %Ln of your photo(s) in the trash</source>
         <comment>several people</comment>
@@ -4224,8 +4469,16 @@
         <translation>Im Papierkorb zeigen</translation>
     </message>
     <message>
+        <source>You’ll hear here when a phone stops backing up, someone shares an album with you, a guest sends photos, or a photo you shared goes to the trash.</source>
+        <translation>Hier erfährst du, wenn ein Handy nicht mehr sichert, jemand ein Album mit dir teilt, ein Gast Fotos schickt oder ein Foto von dir in den Papierkorb kommt.</translation>
+    </message>
+    <message>
         <source>Open Album</source>
         <translation>Album öffnen</translation>
+    </message>
+    <message>
+        <source>Look through</source>
+        <translation>Durchsehen</translation>
     </message>
     <message>
         <source>No Longer Used</source>
@@ -5480,6 +5733,10 @@
         <source>Search</source>
         <translation>Suchen</translation>
     </message>
+    <message>
+        <source>From guests</source>
+        <translation>Von Gästen</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln item(s) are as they were before.</source>
         <translation>
@@ -5500,6 +5757,21 @@
             <numerusform>%Ln Foto liegt im Papierkorb.</numerusform>
             <numerusform>%Ln Fotos liegen im Papierkorb.</numerusform>
         </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) deleted permanently.</source>
+        <translation>
+            <numerusform>%Ln Objekt endgültig gelöscht.</numerusform>
+            <numerusform>%Ln Objekte endgültig gelöscht.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The server’s answer got lost. What you see now is what it has.</source>
+        <translation>Die Antwort des Servers ging verloren. Hier steht jetzt, was er hat.</translation>
+    </message>
+    <message>
+        <source>The server can’t be reached. Whether it got this shows here once it is back.</source>
+        <translation>Der Server ist nicht erreichbar. Ob es noch ankam, siehst du hier, sobald er wieder da ist.</translation>
     </message>
     <message>
         <source>Undone.</source>
@@ -5549,6 +5821,13 @@
         <source>Trash</source>
         <translation>Papierkorb</translation>
     </message>
+    <message numerus="yes">
+        <source>%1, %Ln waiting</source>
+        <translation>
+            <numerusform>%1, %Ln offen</numerusform>
+            <numerusform>%1, %Ln offen</numerusform>
+        </translation>
+    </message>
     <message>
         <source>%1 (%2)</source>
         <translation>%1 (%2)</translation>
@@ -5589,6 +5868,34 @@
     <message>
         <source>Undo</source>
         <translation>Rückgängig</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) added to %1.</source>
+        <translation>
+            <numerusform>%Ln Objekt zu %1 hinzugefügt.</numerusform>
+            <numerusform>%Ln Objekte zu %1 hinzugefügt.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) added to your library.</source>
+        <translation>
+            <numerusform>%Ln Objekt in deine Mediathek übernommen.</numerusform>
+            <numerusform>%Ln Objekte in deine Mediathek übernommen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) declined.</source>
+        <translation>
+            <numerusform>%Ln Objekt abgelehnt.</numerusform>
+            <numerusform>%Ln Objekte abgelehnt.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) put back.</source>
+        <translation>
+            <numerusform>%Ln Objekt zurückgeholt.</numerusform>
+            <numerusform>%Ln Objekte zurückgeholt.</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
         <source>%Ln item(s) removed from the album.</source>

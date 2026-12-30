@@ -114,21 +114,21 @@ void FoundNotes::setTimeline(TimelineItem *timeline)
     update();
 }
 
-ContentSearch *FoundNotes::search() const
+TileNotes *FoundNotes::source() const
 {
-    return m_search;
+    return m_source;
 }
 
-void FoundNotes::setSearch(ContentSearch *search)
+void FoundNotes::setSource(TileNotes *source)
 {
-    if (m_search == search)
+    if (m_source == source)
         return;
-    if (m_search)
-        disconnect(m_search, nullptr, this, nullptr);
-    m_search = search;
-    if (search)
-        connect(search, &ContentSearch::statusChanged, this, &FoundNotes::renew);
-    emit searchChanged();
+    if (m_source)
+        disconnect(m_source, nullptr, this, nullptr);
+    m_source = source;
+    if (source)
+        connect(source, &TileNotes::notesChanged, this, &FoundNotes::renew);
+    emit sourceChanged();
     renew();
 }
 
@@ -177,6 +177,9 @@ FoundNotes::Line FoundNotes::fitted(const QList<FoundPiece> &pieces, qreal room,
                                     const QTextCharFormat &found)
 {
     const QFontMetricsF plain(font);
+    // A text by itself does not begin with where it is from.
+    if (pieces.size() == 1 && !pieces.front().found)
+        return {plain.elidedText(pieces.front().text, Qt::ElideRight, room), {}};
     QFont strong = font;
     strong.setWeight(QFont::Weight(found.fontWeight()));
     const QFontMetricsF bold(strong);
@@ -235,7 +238,7 @@ QSGNode *FoundNotes::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     if (!node)
         node = new NotesNode;
     const Assets *assets = m_timeline ? m_timeline->assets() : nullptr;
-    if (!assets || !m_search || !m_search->hasNotes()) {
+    if (!assets || !m_source || !m_source->hasNotes()) {
         node->trim();
         return node;
     }
@@ -259,7 +262,7 @@ QSGNode *FoundNotes::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         if (i == m_timeline->hiddenIndex() || tile.width() < kMinTile || tile.bottom() <= 0)
             continue;
         const qint64 key = assets->assetKey(i);
-        const QList<FoundPiece> pieces = m_search->noteOf(key);
+        const QList<FoundPiece> pieces = m_source->noteOf(key);
         if (pieces.isEmpty())
             continue;
         const qreal room = tile.width() - 2 * kMargin - (picking ? kCheckRoom : 0);

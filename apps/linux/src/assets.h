@@ -22,7 +22,8 @@ class Assets : public QObject
     QML_ELEMENT
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     Q_PROPERTY(Scope scope READ scope WRITE setScope NOTIFY scopeChanged)
-    // The collection, album, person, city, trip, memory or notice of the scope, or the id of a search as ContentSearch has it.
+    // The collection, album, person, city, trip, memory or notice of the scope, the id of a search as ContentSearch has
+    // it, or "waiting" or "refused" for files of guests.
     Q_PROPERTY(QString scopeId READ scopeId WRITE setScopeId NOTIFY scopeChanged)
     Q_PROPERTY(int count READ count NOTIFY reset)
     Q_PROPERTY(int videoCount READ videoCount NOTIFY reset)
@@ -33,9 +34,10 @@ class Assets : public QObject
     Q_PROPERTY(PhotoLibrary::AlbumOrder albumOrder READ albumOrder NOTIFY orderChanged)
 
 public:
-    // Notice: what one of the user's notices names that is still in the trash.
+    // Notice: what one of the user's notices names that is still in the trash. Guests: what guests sent and the user has
+    // yet to take in, each batch as a day of its own.
     enum class Scope {
-        Library, Favorites, Collection, Archive, Trash, Album, Person, Place, Trip, Memory, Search, Notice, Hidden
+        Library, Favorites, Collection, Archive, Trash, Album, Person, Place, Trip, Memory, Search, Notice, Hidden, Guests
     };
     Q_ENUM(Scope)
 

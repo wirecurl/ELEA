@@ -24,6 +24,9 @@ QString savedText(qint64 seconds, const QLocale &locale = QLocale());
 // A place in a video to a tenth of a second, such as "1:02.5", from milliseconds.
 QString placeText(qint64 ms, const QLocale &locale = QLocale());
 
+// How long a video plays, such as "1:02".
+QString lengthText(qint64 ms);
+
 // Seconds east of UTC, such as "UTC+02:00".
 QString offsetText(int seconds);
 

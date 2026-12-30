@@ -1,24 +1,16 @@
 #pragma once
 
 #include "photolibrary.h"
+#include "tilenotes.h"
 
 #include <QHash>
 #include <QList>
-#include <QObject>
 #include <QPointer>
 #include <QtQml/qqmlregistration.h>
 
-// A piece of the text a photo was found by, and whether it is what was looked for.
-struct FoundPiece
-{
-    QString text;
-    bool found = false;
-    bool operator==(const FoundPiece &) const = default;
-};
-
 // Asks the server for photos matching a description. The results land in the store and are
 // read with the search scope of Assets. Without a text there is nothing to ask, as the store filters.
-class ContentSearch : public QObject
+class ContentSearch : public TileNotes
 {
     Q_OBJECT
     QML_ELEMENT
@@ -53,8 +45,8 @@ public:
     PhotoLibrary::Problem problem() const;
     Pictures pictures() const;
     // By which text the photo was found and where that is from; empty when it was by what it shows.
-    QList<FoundPiece> noteOf(qint64 key) const;
-    bool hasNotes() const;
+    QList<FoundPiece> noteOf(qint64 key) const override;
+    bool hasNotes() const override;
 
     // Takes the answer of the search the status refers to; fetch() calls it.
     void setResult(const elea::bridge::SearchResult &result);

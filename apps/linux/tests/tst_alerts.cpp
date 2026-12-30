@@ -72,6 +72,28 @@ private slots:
         entry = Alerts::entry(shared);
         QCOMPARE(entry[u"text"_s].toString(), u"You can look at it and add photos of yours."_s);
     }
+
+    void saysWhatGuestsSentAndWhenItGoes()
+    {
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        elea::bridge::GuestNotice notice{"0a", 3, "Mia %1 <b>", false, 0, 60, true};
+        QVariantMap entry = Alerts::entry(notice, english);
+        QCOMPARE(entry[u"title"_s].toString(), u"Mia %1 <b> (guest) sent 3 photo(s) and video(s)"_s);
+        QCOMPARE(entry[u"id"_s].toString(), u"0a"_s);
+        QCOMPARE(entry[u"updatedAt"_s].toDateTime(), QDateTime::fromSecsSinceEpoch(60));
+        QVERIFY(entry[u"seen"_s].toBool());
+        QVERIFY(entry[u"ofGuests"_s].toBool());
+
+        notice.others = true;
+        notice.guest = std::string(100, 'M');
+        entry = Alerts::entry(notice, english);
+        QCOMPARE(entry[u"title"_s].toString(), QString(39, u'M') + u"… (guest) and others sent 3 photo(s) and video(s)"_s);
+
+        notice.expires_at = QDateTime(QDate(2024, 5, 1), QTime(12, 0)).toSecsSinceEpoch();
+        entry = Alerts::entry(notice, english);
+        QCOMPARE(entry[u"title"_s].toString(),
+                 u"3 photo(s) and video(s) from guests will be deleted on May 1, 2024 unless you decide"_s);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAlerts)

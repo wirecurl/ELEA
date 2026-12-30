@@ -51,6 +51,21 @@ private slots:
         QVERIFY(m_selection->active());
     }
 
+    void aGroupIsPickedWholeOrDropped()
+    {
+        m_selection->toggle(1);
+        m_selection->toggle(4);
+        m_selection->toggleAll(1, 2);
+        QCOMPARE(m_selection->keys(), (QList<qint64>{11, 12, 14}));
+        m_selection->toggleAll(1, 2);
+        QCOMPARE(m_selection->keys(), (QList<qint64>{14}));
+        // As far as there are any.
+        m_selection->toggleAll(5, 9);
+        QCOMPARE(m_selection->keys(), (QList<qint64>{14, 15}));
+        m_selection->toggleAll(6, 2);
+        QCOMPARE(m_selection->count(), 2);
+    }
+
     void toggleOutsideTheAssetsDoesNothing()
     {
         m_selection->toggle(-1);

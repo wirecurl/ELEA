@@ -161,8 +161,7 @@ AppDialog {
                     description: qsTr("Guests see the name of the album, but none of the photos in it. What they send waits for you.")
                 }
                 GuestsNote {
-                    refused: root.links.refusesGuests
-                    adds: !shows.checked
+                    visible: root.links.refusesGuests
                 }
             }
             Column {

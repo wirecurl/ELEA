@@ -63,6 +63,14 @@ QString placeText(qint64 ms, const QLocale &locale)
     return QString::number(minutes / 60) + u':' + QString::number(minutes % 60).rightJustified(2, u'0') + u':' + seconds;
 }
 
+QString lengthText(qint64 ms)
+{
+    const qint64 seconds = (ms + 500) / 1000;
+    if (seconds >= 3600)
+        return u"%1:%2:%3"_s.arg(seconds / 3600).arg(seconds / 60 % 60, 2, 10, u'0').arg(seconds % 60, 2, 10, u'0');
+    return u"%1:%2"_s.arg(seconds / 60).arg(seconds % 60, 2, 10, u'0');
+}
+
 QString offsetText(int seconds)
 {
     const int minutes = qRound(qAbs(seconds) / 60.0);

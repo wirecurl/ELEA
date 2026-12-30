@@ -1,6 +1,7 @@
 #include "alerts.h"
 
 #include "datetexts.h"
+#include "guestfiles.h"
 
 #include <QDateTime>
 
@@ -78,4 +79,25 @@ QVariantMap Alerts::entry(const elea::bridge::SharedAlbum &shared)
             {u"name"_s, name},
             {u"updatedAt"_s, QDateTime::fromSecsSinceEpoch(shared.created_at)},
             {u"seen"_s, shared.seen}};
+}
+
+QVariantMap Alerts::entry(const elea::bridge::GuestNotice &notice, const QLocale &locale)
+{
+    const int count = int(notice.count);
+    QString title;
+    if (notice.expires_at > 0) {
+        const QDate day = QDateTime::fromSecsSinceEpoch(notice.expires_at).date();
+        title = tr("%Ln photo(s) and video(s) from guests will be deleted on %1 unless you decide", nullptr, count)
+                    .arg(locale.toString(day, dateFormat(locale)));
+    } else {
+        const QString guest = GuestFiles::named(GuestFiles::withinSentence(toQString(notice.guest)));
+        title = (notice.others ? tr("%1 and others sent %Ln photo(s) and video(s)", nullptr, count)
+                               : tr("%1 sent %Ln photo(s) and video(s)", nullptr, count))
+                    .arg(guest);
+    }
+    return {{u"id"_s, toQString(notice.id)},
+            {u"title"_s, title},
+            {u"ofGuests"_s, true},
+            {u"updatedAt"_s, QDateTime::fromSecsSinceEpoch(notice.updated_at)},
+            {u"seen"_s, notice.seen}};
 }

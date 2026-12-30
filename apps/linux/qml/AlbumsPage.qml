@@ -37,6 +37,7 @@ CollectionPage {
         id: albumActions
         onTold: text => root.told(text, "")
         onCreated: (id, name) => root.opened(Assets.Album, id, name)
+        onGuestsRequested: root.guestsRequested()
     }
 
     tools: IconButton {

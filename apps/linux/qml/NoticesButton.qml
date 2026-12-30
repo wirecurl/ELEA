@@ -5,7 +5,7 @@ import Elea
 
 // The bell: how many notices the user has not seen, and the notices themselves. They tell what needs attention, such as
 // a phone that stopped backing up, which albums others share with the user, and what they put in the trash of what the
-// user added to the shared library.
+// user added to the shared library. What guests sent waits on a page of its own.
 IconButton {
     id: root
 
@@ -26,6 +26,7 @@ IconButton {
     signal restore(var keys)
     signal showInTrash(string id)
     signal showAlbum(string id, string name)
+    signal showGuests()
 
     height: 44
     iconName: "bell"
@@ -40,24 +41,11 @@ IconButton {
         function onWidthChanged() { glass.updateOrigin() }
     }
 
-    Rectangle {
+    CountBadge {
         objectName: "badge"
         x: root.width - width + 2
         y: -2
-        visible: root.unseen > 0
-        width: Math.max(height, badgeText.implicitWidth + 10)
-        height: 18
-        radius: height / 2
-        color: Theme.accent
-
-        AppLabel {
-            id: badgeText
-            anchors.centerIn: parent
-            text: Qt.locale().toString(root.unseen)
-            color: Theme.text
-            font.pixelSize: 11
-            font.weight: Font.Bold
-        }
+        count: root.unseen
     }
 
     Popup {
@@ -121,7 +109,7 @@ IconButton {
                     width: parent.width - 32
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: qsTr("You’ll hear here when a phone stops backing up, someone shares an album with you or puts a photo you shared in the trash.")
+                    text: qsTr("You’ll hear here when a phone stops backing up, someone shares an album with you, a guest sends photos, or a photo you shared goes to the trash.")
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
@@ -209,7 +197,7 @@ IconButton {
 
                         AppLabel {
                             width: parent.width
-                            visible: entry.worded
+                            visible: text !== ""
                             wrapMode: Text.Wrap
                             text: [entry.modelData.text, entry.modelData.page].filter(part => part).join(" ")
                             color: Theme.secondaryText
@@ -301,6 +289,18 @@ IconButton {
                                 onClicked: {
                                     popup.close()
                                     root.showAlbum(entry.modelData.album, entry.modelData.name)
+                                }
+                            }
+                            IconButton {
+                                objectName: "lookThroughButton"
+                                height: 32
+                                visible: entry.modelData.ofGuests === true
+                                text: qsTr("Look through")
+                                fill: Theme.control
+                                font.pixelSize: 13
+                                onClicked: {
+                                    popup.close()
+                                    root.showGuests()
                                 }
                             }
                             IconButton {

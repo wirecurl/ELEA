@@ -9,6 +9,8 @@ Item {
     // The user deleted the album with this id, or is no longer in it.
     signal gone(string id)
     signal created(string id, string name)
+    // To where the user decides about what guests sent.
+    signal guestsRequested()
 
     function askName() {
         createDialog.open()
@@ -94,6 +96,7 @@ Item {
 
     AlbumLinksDialog {
         id: linksDialog
+        onGuestsRequested: root.guestsRequested()
     }
 
     ConfirmDialog {

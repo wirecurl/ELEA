@@ -71,6 +71,27 @@
             <numerusform>%Ln originals are damaged or missing</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) and video(s) from guests will be deleted on %1 unless you decide</source>
+        <translation>
+            <numerusform>A photo or video from guests is deleted on %1 unless you decide</numerusform>
+            <numerusform>%Ln photos and videos from guests are deleted on %1 unless you decide</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 and others sent %Ln photo(s) and video(s)</source>
+        <translation>
+            <numerusform>%1 and others sent a photo or video</numerusform>
+            <numerusform>%1 and others sent %Ln photos and videos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 sent %Ln photo(s) and video(s)</source>
+        <translation>
+            <numerusform>%1 sent a photo or video</numerusform>
+            <numerusform>%1 sent %Ln photos and videos</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>Assets</name>
@@ -263,6 +284,47 @@
         <translation>
             <numerusform>%1 and %n more</numerusform>
             <numerusform>%1 and %n more</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>GuestFiles</name>
+    <message numerus="yes">
+        <source>%Ln day(s) left</source>
+        <translation>
+            <numerusform>%Ln day left</numerusform>
+            <numerusform>%Ln days left</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln still being checked</source>
+        <translation>
+            <numerusform>%Ln still being checked</numerusform>
+            <numerusform>%Ln still being checked</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln that can’t be read</source>
+        <translation>
+            <numerusform>%Ln that can’t be read</numerusform>
+            <numerusform>%Ln that can’t be read</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>GuestsPage</name>
+    <message numerus="yes">
+        <source>Delete %Ln item(s) permanently?</source>
+        <translation>
+            <numerusform>Delete %Ln item permanently?</numerusform>
+            <numerusform>Delete %Ln items permanently?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
         </translation>
     </message>
 </context>
@@ -766,6 +828,48 @@
         <translation>
             <numerusform>%Ln photo is in the trash.</numerusform>
             <numerusform>%Ln photos are in the trash.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) added to %1.</source>
+        <translation>
+            <numerusform>%Ln item added to %1.</numerusform>
+            <numerusform>%Ln items added to %1.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) added to your library.</source>
+        <translation>
+            <numerusform>%Ln item added to your library.</numerusform>
+            <numerusform>%Ln items added to your library.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) declined.</source>
+        <translation>
+            <numerusform>%Ln item declined.</numerusform>
+            <numerusform>%Ln items declined.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) put back.</source>
+        <translation>
+            <numerusform>%Ln item put back.</numerusform>
+            <numerusform>%Ln items put back.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) deleted permanently.</source>
+        <translation>
+            <numerusform>%Ln item deleted permanently.</numerusform>
+            <numerusform>%Ln items deleted permanently.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%1, %Ln waiting</source>
+        <translation>
+            <numerusform>%1, %Ln waiting</numerusform>
+            <numerusform>%1, %Ln waiting</numerusform>
         </translation>
     </message>
     <message numerus="yes">

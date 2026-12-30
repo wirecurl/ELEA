@@ -15,8 +15,11 @@ FocusScope {
         { icon: "people", label: qsTr("People"), page: peoplePage },
         { icon: "map", label: qsTr("Places"), page: placesPage },
         { icon: "sparkle", label: qsTr("Memories"), page: memoriesPage },
-        { icon: "search", label: qsTr("Search"), page: searchPage }
+        { icon: "search", label: qsTr("Search"), page: searchPage },
+        // While somebody is there, it does not go away under them.
+        ...(guestDesk.offered || section === guestSection ? [{ icon: "inbox", label: qsTr("From guests"), page: guestsPage }] : [])
     ]
+    readonly property int guestSection: 6
     property int section: 0
     readonly property LibraryPage page: pages.currentItem as LibraryPage
     readonly property bool viewing: page !== null && page.viewing
@@ -73,6 +76,11 @@ FocusScope {
             pages.push(householdPage, { backTitle: page.title })
     }
 
+    function openGuests() {
+        if (!(page instanceof GuestsPage))
+            pages.push(guestsPage, { backTitle: page.title })
+    }
+
     // Something decided about people, which can be taken back also once its page is gone.
     function tell(text, undo) {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => people.undo(undo))
@@ -112,6 +120,29 @@ FocusScope {
     // Corrected photos may have moved away, so there is more time to look and take it back.
     function tellCorrected(text, details, undo) {
         message.show(text, details, qsTr("Undo"), () => corrections.undo(undo), 12000)
+    }
+
+    function tellGuests(decision: int, ids: var, albums: string) {
+        const count = ids.length
+        const text = decision === GuestDesk.Decision.Accept
+            ? albums !== "" ? qsTr("%Ln item(s) added to %1.", "", count).arg(albums) : qsTr("%Ln item(s) added to your library.", "", count)
+            : decision === GuestDesk.Decision.Refuse ? qsTr("%Ln item(s) declined.", "", count)
+            : decision === GuestDesk.Decision.Restore ? qsTr("%Ln item(s) put back.", "", count)
+            : qsTr("%Ln item(s) deleted permanently.", "", count)
+        const isRefusal = decision === GuestDesk.Decision.Refuse
+        message.show(text, "", isRefusal ? qsTr("Undo") : "", () => guestDesk.undoRefusal(ids), isRefusal ? 12000 : 8000)
+    }
+
+    GuestDesk {
+        id: guestDesk
+        library: Library
+        onDone: (decision, ids, albums) => root.tellGuests(decision, ids, albums)
+        onFailed: (problem, details, known) => {
+            const text = problem !== Library.Problem.Offline ? Library.describeLive(problem)
+                         : known ? qsTr("The server’s answer got lost. What you see now is what it has.")
+                         : qsTr("The server can’t be reached. Whether it got this shows here once it is back.")
+            message.show(text, problem === Library.Problem.Other ? details : "")
+        }
     }
 
     People {
@@ -240,6 +271,7 @@ FocusScope {
             onRestore: keys => Library.restore(keys)
             onShowInTrash: id => root.open(Assets.Notice, id, qsTr("Trash"))
             onShowAlbum: (id, name) => root.open(Assets.Album, id, name)
+            onShowGuests: root.openGuests()
         }
 
         AccountButton {
@@ -299,6 +331,10 @@ FocusScope {
                     required property var modelData
                     required property int index
                     readonly property bool current: destination.index === root.section
+                    readonly property int waiting: destination.index === root.guestSection ? guestDesk.waiting : 0
+                    readonly property string called: destination.waiting > 0
+                                                     ? qsTr("%1, %Ln waiting", "", destination.waiting).arg(destination.modelData.label)
+                                                     : destination.modelData.label
                     width: destination.current ? root.unfoldedWidth : implicitWidth
                     height: 44
                     // The label of the current section unfolds instead of appearing at once.
@@ -307,13 +343,21 @@ FocusScope {
                     text: destination.current ? destination.modelData.label : ""
                     // Through the count, so the tip follows once the shortcuts exist.
                     tip: sectionKeys.count > destination.index
-                         ? qsTr("%1 (%2)").arg(destination.modelData.label).arg((sectionKeys.objectAt(destination.index) as Shortcut).nativeText)
-                         : destination.modelData.label
+                         ? qsTr("%1 (%2)").arg(destination.called).arg((sectionKeys.objectAt(destination.index) as Shortcut).nativeText)
+                         : destination.called
                     fill: destination.current ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
                     hoverFill: Qt.rgba(1, 1, 1, destination.current ? 0.2 : 0.1)
                     onClicked: root.show(destination.index)
                     Behavior on width { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
                     Behavior on fill { ColorAnimation { duration: Theme.slow } }
+
+                    CountBadge {
+                        objectName: "waitingBadge"
+                        // The button cuts off what reaches out of it.
+                        x: Math.min(22, destination.width - width - 2)
+                        y: 3
+                        count: destination.waiting
+                    }
                 }
             }
         }
@@ -530,6 +574,7 @@ FocusScope {
         id: photosPage
         TimelinePage {
             title: qsTr("Photos")
+            onGuestsRequested: root.openGuests()
             blurSource: blurredScene
             backdrop: scene
             onOpened: (scope, id, title) => root.open(scope, id, title)
@@ -546,6 +591,7 @@ FocusScope {
     Component {
         id: timelinePage
         TimelinePage {
+            onGuestsRequested: root.openGuests()
             blurSource: blurredScene
             backdrop: scene
             onBack: pages.pop()
@@ -562,6 +608,16 @@ FocusScope {
     }
 
     Component {
+        id: guestsPage
+        GuestsPage {
+            desk: guestDesk
+            blurSource: blurredScene
+            backdrop: scene
+            onBack: pages.pop()
+        }
+    }
+
+    Component {
         id: householdPage
         HouseholdPage {
             household: sharing
@@ -572,6 +628,7 @@ FocusScope {
     Component {
         id: albumsPage
         AlbumsPage {
+            onGuestsRequested: root.openGuests()
             onOpened: (scope, id, title) => root.open(scope, id, title)
             onTold: (text, undo) => root.tell(text, undo)
             onCollectionsRequested: pages.push(collectionsPage, { backTitle: title })

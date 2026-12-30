@@ -28,8 +28,7 @@ const QString linkId = u"0199c2a4-0000-7000-8000-00000000000a"_s;
 const QString address = u"https://photos.example/s/token"_s;
 const QString refused =
     u"Guests can’t add photos on this server. An administrator can allow it in the browser."_s;
-const QString whereGuestsWait =
-    u"What guests send waits for you in the browser or in the app on your phone. You can’t look at it on this computer yet."_s;
+const QString whereGuestsWait = u"From guests"_s;
 
 QVariantMap lake(bool smart = false, int members = 0)
 {
@@ -146,6 +145,18 @@ private slots:
         m_links->setLinks(disabled);
         QTRY_VERIFY(!shows(refused));
         QVERIFY(!shows(whereGuestsWait));
+    }
+
+    void leadsToWhatGuestsSent()
+    {
+        auto adding = link("Party", QDate::currentDate());
+        adding.access = elea::bridge::LinkAccess::Add;
+        show(lake(), links({adding}));
+        auto *dialog = m_root->property("dialog").value<QObject *>();
+        QSignalSpy asked(dialog, SIGNAL(guestsRequested()));
+        click(named(u"guestsLink"_s));
+        QCOMPARE(asked.size(), 1);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
     }
 
     void whatDoesNotFitIsStillWithinReach()
@@ -555,7 +566,6 @@ private slots:
         QVERIFY(checked(u"showsAndAdds"_s) && !checked(u"shows"_s) && !checked(u"adds"_s));
         QVERIFY(shows(u"This link has a password. Leave this empty to keep it. A new one asks everyone for it again."_s));
         QVERIFY(named(u"password"_s)->property("text").toString().isEmpty());
-        QVERIFY(shows(whereGuestsWait));
         QVERIFY(!AlbumLinks::changeOf(saved, draft()));
 
         // Nothing changed, so nothing is asked.
@@ -638,10 +648,8 @@ private slots:
         askNew(lake());
         QVERIFY(checked(u"shows"_s));
         QVERIFY(!shows(refused));
-        QVERIFY(!shows(whereGuestsWait));
         click(named(u"adds"_s));
         QTRY_COMPARE(draft().access, AlbumLinks::Access::Add);
-        QVERIFY(shows(whereGuestsWait));
         QVERIFY2(!shows(u"Allow downloads"_s), "what guests do not see they cannot download");
         QTest::keyClick(m_window.get(), Qt::Key_Backtab, Qt::ShiftModifier);
         QTRY_VERIFY(named(u"showsAndAdds"_s)->hasActiveFocus());

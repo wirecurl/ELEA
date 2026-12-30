@@ -178,6 +178,26 @@ private slots:
         QTRY_VERIFY(!popup()->property("visible").toBool());
     }
 
+    void leadsToWhatGuestsSent()
+    {
+        m_button->setProperty("notices", QVariantList{QVariantMap{{u"id"_s, u"g"_s},
+                                                                  {u"title"_s, u"Mia (guest) sent a photo or video"_s},
+                                                                  {u"ofGuests"_s, true},
+                                                                  {u"updatedAt"_s, QDateTime(QDate(2026, 12, 20), QTime(10, 0))},
+                                                                  {u"seen"_s, false}},
+                                                      notice(u"a"_s, true, {}, 3)});
+        open();
+        const QStringList shown = visibleTexts();
+        QVERIFY2(shown.contains(u"Mia (guest) sent a photo or video"_s), qPrintable(shown.join(u'|')));
+        QCOMPARE(shown.count(u"Look through"_s), 1);
+        QCOMPARE(shown.count(u"Open Album"_s) + shown.count(u"No Longer Used"_s), 0);
+
+        QSignalSpy asked(m_button, SIGNAL(showGuests()));
+        click(button(u"Look through"_s));
+        QCOMPARE(asked.size(), 1);
+        QTRY_VERIFY(!popup()->property("visible").toBool());
+    }
+
     void waitsWhileANoticeIsSavedOrTheLibraryIsReadOnly()
     {
         m_button->setProperty("notices", QVariantList{notice(u"a"_s, false, {1}, 0)});

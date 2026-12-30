@@ -20,6 +20,8 @@ FocusScope {
 
     // Opens a part of the library as a timeline.
     signal opened(int scope, string id, string title)
+    // To where the user decides about what guests sent.
+    signal guestsRequested()
     // Something was decided about people; undo is what People.undo takes, empty when nothing takes it back.
     signal told(string text, string undo)
     // Photos were turned, cropped or shown as they were; undo is what Library.undoEdits takes.
