@@ -56,6 +56,8 @@ internal val Target = 48.dp
 private const val MOVE = 0.05
 private const val TURN = 15.0
 
+private const val FAINT = 0.7f
+
 @Composable
 internal fun rememberMaskReach(): MaskReach {
     val density = LocalDensity.current
@@ -95,6 +97,9 @@ internal fun MaskStage(
                 }
             }
             if (!changesColour && !tool.paints) {
+                clipRect(crop.left, crop.top, crop.right, crop.bottom) {
+                    tool.otherOutlines.forEach { drawFaintly(MaskShape(it, map, gap), pen) }
+                }
                 tool.shapeOn(map, gap)?.let { shape ->
                     clipRect(crop.left, crop.top, crop.right, crop.bottom) { drawLines(shape, pen) }
                     shape.handles.forEach { drawHandle(it.at, if (it.grip == MaskGrip.WHOLE) 9.dp else 6.dp, pen) }
@@ -107,7 +112,7 @@ internal fun MaskStage(
                 drawRing(crop.center, (tool.brush.radiusOn(long) * long).toFloat(), pen, softness)
             }
         }
-        if (!tool.paints) tool.mask?.let { HandlesForReaders(state, tool, it, zoom, gap, labels) }
+        if (!tool.paints) tool.alone?.let { HandlesForReaders(state, tool, it, zoom, gap, labels) }
     }
 }
 
@@ -159,6 +164,18 @@ private fun DrawScope.drawLines(
     shape.top?.let { drawLine(lineThrough(listOf(it, shape.handles.last().at)), isDashed = false, pen) }
 }
 
+/** How a shape is seen while another one is chosen: from where to where a gradient fades, or the edge of a circle. */
+private fun DrawScope.drawFaintly(
+    shape: MaskShape,
+    pen: Pen,
+) {
+    val lines = shape.lines.drop(1).map { lineThrough(it.toList()) }
+    val edges = shape.edges.take(1).map { lineThrough(it, isClosed = true) }
+    for ((colour, width) in listOf(pen.edge to 2.dp, pen.colour to 1.dp)) {
+        (lines + edges).forEach { drawPath(it, colour, FAINT, Stroke(width.toPx())) }
+    }
+}
+
 internal fun DrawScope.drawHandle(
     at: Offset,
     radius: Dp,
@@ -191,12 +208,12 @@ internal val WAYS =
         R.string.move_down to Offset(0f, 1f),
     )
 
-/** The handles of the [mask] for a screen reader, which moves them by its actions. */
+/** The handles of the chosen shape, given [alone], for a screen reader, which moves them by its actions. */
 @Composable
 private fun HandlesForReaders(
     state: EditorState,
     tool: MaskTool,
-    mask: Mask,
+    alone: Mask,
     zoom: StageZoom,
     gap: Float,
     labels: Labels,
@@ -210,7 +227,7 @@ private fun HandlesForReaders(
         val told =
             when (grip) {
                 MaskGrip.TOP -> {
-                    stringResource(R.string.edit_degrees, labels.degrees(mask.circle?.angle ?: 0.0))
+                    stringResource(R.string.edit_degrees, labels.degrees(alone.circle?.angle ?: 0.0))
                 }
 
                 else -> {
@@ -224,12 +241,12 @@ private fun HandlesForReaders(
         val actions =
             if (grip == MaskGrip.TOP) {
                 listOf(R.string.action_turn_left to -TURN, R.string.action_turn_right to TURN)
-                    .map { (text, degrees) -> stringResource(text) to { mask.turned(degrees) } }
+                    .map { (text, degrees) -> stringResource(text) to { alone.turned(degrees) } }
             } else {
                 WAYS.map { (text, way) ->
                     stringResource(text) to {
                         val step = MOVE * max(frame.width, frame.height)
-                        mask.dragged(grip, state.draft.placeAt(at.x + way.x * step, at.y + way.y * step))
+                        alone.dragged(grip, state.draft.placeAt(at.x + way.x * step, at.y + way.y * step))
                     }
                 }
             }
@@ -252,7 +269,7 @@ private fun HandlesForReaders(
                     customActions =
                         actions.map { (text, change) ->
                             CustomAccessibilityAction(text) {
-                                state.change(tool.with(change()))
+                                state.change(tool.withShape(change()))
                                 true
                             }
                         }

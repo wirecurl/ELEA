@@ -106,6 +106,7 @@ import elea.store.EditState
 import elea.store.Library
 import elea.store.MASKS_SINCE
 import elea.store.MASK_COLOURS_SINCE
+import elea.store.MASK_SHAPES_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.RETOUCH_SINCE
 import elea.store.Resource
@@ -182,6 +183,7 @@ internal fun PhotoEditor(
                         detailOn(editing),
                         editing >= PERSPECTIVE_SINCE,
                         editing >= MASK_COLOURS_SINCE,
+                        editing >= MASK_SHAPES_SINCE,
                         photo,
                         state,
                         masks,
@@ -353,6 +355,7 @@ internal class Desk(
     val detail: List<Setting>,
     val tilts: Boolean,
     val tints: Boolean,
+    val shapes: Boolean,
     val photo: Source.Ready,
     val state: EditorState,
     val masks: MaskTool,
@@ -685,7 +688,8 @@ private fun Tools(
 
             tab == EditorTab.MASKS -> {
                 val tint = desk.tint.takeIf { desk.tints }
-                MaskControls(state, desk.masks, tint, labels, space, if (isBeside) Modifier.fillMaxSize() else low)
+                val whole = if (isBeside) Modifier.fillMaxSize() else low
+                MaskControls(state, desk.masks, tint, desk.shapes, labels, space, whole)
             }
 
             tab == EditorTab.RETOUCH -> {

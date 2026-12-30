@@ -419,7 +419,8 @@ private val ButtonInset = 12.dp
 
 /**
  * A [slider] below its [title] and [number], or between them if it [is to be in line][isInLine] and there is room. What
- * is [beside] the title keeps its size: a long title breaks, and in one line the slider begins later.
+ * is [beside] the title keeps its size: in one line a long title breaks and the slider begins later, above the slider it
+ * gets a line of its own.
  */
 @Composable
 internal fun SliderLayout(
@@ -459,14 +460,20 @@ internal fun SliderLayout(
         val end = width - told.width + ButtonInset.roundToPx()
         // It may reach as far into the button of the number as the text of that stands back.
         val taken = (icon.width - ButtonInset.roundToPx()).coerceAtLeast(0)
-        val name = title.measure(free.copy(maxWidth = (end - taken).coerceAtLeast(0)))
+        val isApart = taken > 0 && title.maxIntrinsicWidth(Constraints.Infinity) > end - taken
+        val name = title.measure(free.copy(maxWidth = (if (isApart) end else end - taken).coerceAtLeast(0)))
         val bar = slider.measure(free.copy(minWidth = width))
-        val line = maxOf(name.height, icon.height, told.height)
-        layout(width, line + bar.height) {
+        val line = maxOf(name.height, told.height, if (isApart) 0 else icon.height)
+        val below = if (isApart) icon.height else 0
+        layout(width, line + below + bar.height) {
             name.placeRelative(0, (line - name.height) / 2)
             told.placeRelative(end, (line - told.height) / 2)
-            icon.placeRelative(name.width, (line - icon.height) / 2)
-            bar.placeRelative(0, line)
+            if (isApart) {
+                icon.placeRelative(width - taken, line)
+            } else {
+                icon.placeRelative(name.width, (line - icon.height) / 2)
+            }
+            bar.placeRelative(0, line + below)
         }
     }
 }

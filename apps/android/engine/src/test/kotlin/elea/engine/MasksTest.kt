@@ -93,8 +93,8 @@ class MasksTest {
             assertEquals(40, darker.at(20, 250))
             assertTrue(darker.at(380, 250) < 200)
             MaskPlaces(WIDTH, HEIGHT).use { places ->
-                assertEquals(255, places.area(bright, null, null, null).at(20, 250))
-                val area = places.area(bright, null, map, null)
+                assertEquals(255, places.area(bright, 0, null, null, null).at(20, 250))
+                val area = places.area(bright, 0, null, map, null)
                 assertEquals(0 to 255, area.at(20, 250) to area.at(380, 250))
             }
             assertEquals(WIDTH to HEIGHT, map.texture().run { width to height })
@@ -117,7 +117,7 @@ class MasksTest {
     @Test
     fun `a further shape adds to a mask or takes away from it`() {
         MaskPlaces(WIDTH, HEIGHT).use { places ->
-            val area = { mask: Mask -> places.area(mask, null, null, null) }
+            val area = { mask: Mask -> places.area(mask, 0, null, null, null) }
             val within = MaskPart(subtracts = true, inverted = true, circle = round.circle)
             val kept = area(upper.copy(parts = listOf(within)))
             val alone =
@@ -150,9 +150,9 @@ class MasksTest {
             assertTrue(drawn(listOf(darker.copy(color = yellow)), tints = map).at(380, 250) < 200)
             assertArrayEquals(photo, drawn(listOf(darker.copy(color = blue)), tints = map))
             MaskPlaces(WIDTH, HEIGHT).use { places ->
-                assertEquals(255, places.area(darker.copy(color = blue), null, null, null).at(380, 250))
-                assertEquals(0, places.area(darker.copy(color = blue), null, null, map).at(380, 250))
-                assertEquals(255, places.area(darker.copy(color = yellow), null, null, map).at(380, 250))
+                assertEquals(255, places.area(darker.copy(color = blue), 0, null, null, null).at(380, 250))
+                assertEquals(0, places.area(darker.copy(color = blue), 0, null, null, map).at(380, 250))
+                assertEquals(255, places.area(darker.copy(color = yellow), 0, null, null, map).at(380, 250))
             }
             val texture = map.texture()
             assertEquals("one half for each", 0, texture.height % 2)
@@ -177,9 +177,16 @@ class MasksTest {
         MaskPlaces(WIDTH, HEIGHT).use { places ->
             val before = places.coverage(round)
             assertEquals(WIDTH to HEIGHT, before.width to before.height)
-            val drawn = places.area(round, stroke, null, null)
+            val drawn = places.area(round, 0, stroke, null, null)
             assertEquals(0 to 255, before.at(100, 80) to drawn.at(100, 80))
             assertArrayEquals(places.coverage(round.copy(strokes = listOf(stroke))).bytes, drawn.bytes)
+        }
+        MaskPlaces(WIDTH, HEIGHT).use { places ->
+            val within = MaskPart(subtracts = true, inverted = true)
+            val whole = Mask(strokes = listOf(stroke), inverted = true, parts = listOf(within))
+            val drawn = places.area(whole, 1, stroke.copy(radius = 0.1), null, null)
+            assertEquals("the next shape leaves it only there", 0 to 255, drawn.at(20, 250) to drawn.at(100, 105))
+            assertEquals(0, places.area(whole, 1, null, null, null).at(100, 105))
         }
         val closed = MaskPlaces(WIDTH, HEIGHT).also { it.close() }
         assertThrows(RuntimeException::class.java) { closed.coverage(round) }
@@ -273,7 +280,8 @@ class MasksTest {
         assertNull(brush.strokeAlong(emptyList(), 0.05, most = 100))
         assertNull(brush.strokeAlong(path, 0.05, most = 0))
         val masks = listOf(round, Mask(strokes = List(100) { stroke }))
-        assertEquals(listOf(2800, 0, 2800), List(3) { Brush.roomIn(masks, it) })
+        assertEquals(listOf(2800, 0, 2800), List(3) { Brush.roomIn(masks, it, 0) })
+        assertEquals("in the next shape", 2800, Brush.roomIn(masks, 1, 1))
     }
 
     @Test

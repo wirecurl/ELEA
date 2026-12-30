@@ -31,9 +31,13 @@ internal data class OpenStroke(
     fun within(room: Int): BrushStroke? = brush.strokeAlong(path, radius, room)
 }
 
-/** Where a [mask] is with the [stroke] that is being drawn in it, which gets no more points than there is [room] for. */
+/**
+ * Where a [mask] is with the [stroke] that is being drawn in one [shape] of it, which gets no more points than there is
+ * [room] for.
+ */
 internal data class MaskArea(
     val mask: Mask,
+    val shape: Int,
     val stroke: OpenStroke?,
     val room: Int,
 )
@@ -53,10 +57,10 @@ internal class MaskGround(
 
     /** How much of a mask is where, for laying a colour over the photo. */
     fun draw(area: MaskArea): Bitmap {
-        val (mask, stroke, room) = area
+        val (mask, shape, stroke, room) = area
         val brightness = if (mask.brightness == null) null else brightness
         val tints = if (mask.color == null) null else tints
-        val cells = places.area(mask, stroke?.within(room), brightness, tints)
+        val cells = places.area(mask, shape, stroke?.within(room), brightness, tints)
         return createBitmap(cells.width, cells.height, Bitmap.Config.ALPHA_8).also {
             it.copyPixelsFromBuffer(ByteBuffer.wrap(cells.bytes))
         }

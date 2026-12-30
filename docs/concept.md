@@ -1730,7 +1730,9 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   of a shape within 20 dp; anywhere else it swipes the chosen setting of the mask. While the brush is on, one finger
   paints instead. Two still move and zoom, and a second one within 300 ms takes back the shape or the stroke. The area
   shows in red while a shape, a stroke or what narrows it changes, and on demand. A screen reader finds each handle
-  and moves it with actions.
+  and moves it with actions. A mask of several shapes has a row of them above that of the masks, whose icons say whether
+  each adds, takes away or leaves the mask only within it. Where height is short, one row has either: the shapes of the
+  chosen mask, beside a chip back to the masks. The other shapes are thin lines on the photo.
 - **[Retouching](#retouching)** takes all that one finger does on the photo. It takes hold of what is closest within
   20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
   top of the photo beside it, with no other mark than a line around the brush, the spot or the source it drags. A screen

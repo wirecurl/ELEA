@@ -1,0 +1,79 @@
+package elea.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ShapesTest {
+    private val line = Mask(Gradient(Place(0.5, 0.1), Place(0.5, 0.4)))
+    private val round = Mask(circle = Circle(Place(0.5, 0.375), Place(0.2, 0.1), feather = 50.0))
+    private val painted = Mask(strokes = listOf(BrushStroke(0.1, 50.0, points = listOf(Place(0.5, 0.5)))))
+    private val exposed = line.copy(adjustments = mapOf("exposure" to 1.0), brightness = BrightnessRange(0.0, 40.0))
+
+    @Test
+    fun `a further shape is the same alone, and joins the others as it is told`() {
+        val mask = Joining.entries.fold(exposed) { mask, joining -> mask.withFurther(round, joining) }
+        assertEquals(Joining.entries, mask.parts.map { it.joining })
+        assertEquals(
+            listOf(false to false, true to false, true to true),
+            mask.parts.map { it.subtracts to it.inverted },
+        )
+        assertEquals(line to round, mask.shapeAt(0) to mask.shapeAt(1))
+        assertNull(mask.shapeAt(4))
+        assertEquals(
+            "whatever it was before",
+            listOf(Joining.WITHIN, Joining.ADD, Joining.WITHIN),
+            mask
+                .joinedAs(1, Joining.WITHIN)
+                .joinedAs(2, Joining.ADD)
+                .parts
+                .map { it.joining },
+        )
+        assertEquals("nothing is before the first", mask, mask.joinedAs(0, Joining.WITHIN))
+        assertEquals(listOf(Joining.ADD, Joining.WITHIN), mask.withoutPart(2).parts.map { it.joining })
+        assertEquals(mask, mask.withoutPart(0))
+    }
+
+    @Test
+    fun `a changed shape leaves the others, the ranges and what it does as they are`() {
+        val mask = exposed.withFurther(round, Joining.SUBTRACT)
+        val first = mask.withShape(0, painted.copy(inverted = true))
+        assertEquals(mask.copy(gradient = null, strokes = painted.strokes, inverted = true), first)
+        val second = mask.withShape(1, painted.copy(inverted = true))
+        assertEquals(exposed.withFurther(painted, Joining.WITHIN), second)
+        assertEquals(mask, mask.withShape(2, painted))
+    }
+
+    @Test
+    fun `shapes are numbered where the rest does not tell them apart`() {
+        val mask =
+            line
+                .withFurther(line, Joining.SUBTRACT)
+                .withFurther(round, Joining.ADD)
+                .withFurther(line, Joining.SUBTRACT)
+        val turned = mask.withShape(2, round.copy(inverted = true)).copy(inverted = true)
+        assertEquals(
+            listOf(
+                ShapeName(MaskKind.GRADIENT, null, null, isAround = true),
+                ShapeName(MaskKind.GRADIENT, Joining.SUBTRACT, 1, isAround = false),
+                ShapeName(MaskKind.CIRCLE, Joining.ADD, null, isAround = true),
+                ShapeName(MaskKind.GRADIENT, Joining.SUBTRACT, 2, isAround = false),
+            ),
+            turned.shapeNames,
+        )
+        assertEquals(listOf(true, false, true, false, false), List(5, turned::isAround))
+        assertEquals("what it is only within", false, round.withFurther(round, Joining.WITHIN).isAround(1))
+    }
+
+    @Test
+    fun `it is told what is in the way of more`() {
+        val large = (1..MOST_PARTS).fold(line) { mask, _ -> mask.withFurther(round, Joining.ADD) }
+        assertNull(emptyList<Mask>().fullForMask())
+        assertEquals(Full.MASKS, List(MOST_MASKS) { line }.fullForMask())
+        assertNull(List(MOST_MASKS) { line }.fullForShape(line))
+        assertEquals(Full.PARTS, listOf(large).fullForShape(large))
+        assertEquals("a copy of it", Full.SHAPES, listOf(large, large, line).fullForMask(MOST_PARTS + 1))
+        assertNull(listOf(large, large, line).fullForMask())
+        assertEquals(Full.SHAPES to Full.SHAPES, List(3) { large }.let { it.fullForMask() to it.fullForShape(line) })
+    }
+}

@@ -761,6 +761,7 @@ internal object Native {
     external fun strokeRoom(
         masks: String,
         index: Int,
+        shape: Int,
     ): Int
 
     @JvmStatic
@@ -794,6 +795,7 @@ internal object Native {
     external fun maskArea(
         places: Long,
         mask: String,
+        shape: Int,
         stroke: String?,
         brightness: Long,
         tints: Long,

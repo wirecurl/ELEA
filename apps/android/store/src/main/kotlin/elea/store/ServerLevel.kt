@@ -29,6 +29,9 @@ public const val MASK_COLOURS_SINCE: Int = 8
 /** From which on it keeps states of a photo as versions. */
 public const val VERSIONS_SINCE: Int = 9
 
+/** From which on it draws masks of several shapes, and those left everywhere but in a range. */
+public const val MASK_SHAPES_SINCE: Int = 10
+
 /**
  * From which level of [Library.serverSearching] on a server narrows a search by stars and keywords, and knows a smart
  * album of what has no stars or all of several keywords.

@@ -4,15 +4,21 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import elea.core.BrightnessRange
 import elea.core.BrushStroke
 import elea.core.CropGrip
+import elea.core.Full
+import elea.core.Joining
 import elea.core.MOST_MASKS
+import elea.core.MOST_PARTS
 import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.core.TintRange
+import elea.core.joining
+import elea.core.shapeAt
 import elea.engine.MASK_SETTINGS
 import elea.engine.MaskGrip
 import elea.engine.Setting
@@ -32,7 +38,7 @@ class MaskToolTest {
     private val map get() = StageMap(state.draft, state.placement)
     private val shape get() = checkNotNull(tool.shapeOn(map, reach.gap))
 
-    private fun held(at: Offset) = shape.heldAt(at, checkNotNull(tool.mask), map, reach)?.grip
+    private fun held(at: Offset) = shape.heldAt(at, checkNotNull(tool.alone), map, reach)?.grip
 
     /** A finger goes along these points. */
     private fun swipe(
@@ -102,7 +108,7 @@ class MaskToolTest {
         tool.duplicate()
         tool.beginBrush()
         assertEquals(MOST_MASKS, state.masks.size)
-        assertFalse(tool.canAdd || tool.paints)
+        assertEquals(Full.MASKS to false, tool.full to tool.paints)
         assertEquals(MOST_MASKS - 1, tool.index)
     }
 
@@ -259,6 +265,118 @@ class MaskToolTest {
     }
 
     @Test
+    fun `a further shape is chosen, moved, joined another way and deleted, each a step`() {
+        tool.add(MaskKind.GRADIENT)
+        tool.add(MaskKind.CIRCLE, Joining.SUBTRACT)
+        assertEquals("one mask of two shapes", 1 to 1, state.masks.size to tool.shape)
+        assertEquals(listOf(null, Joining.SUBTRACT), tool.shapeNames.map { it.joining })
+        assertTrue(MaskPart.FEATHER in tool.parts)
+        assertEquals(
+            "the gradient",
+            3,
+            tool.otherOutlines
+                .single()
+                .lines.size,
+        )
+        val gradient = tool.mask?.gradient
+        val start = shape.handles.first().at
+        swipe(listOf(start, start + Offset(40f, 20f)))
+        assertNear(start + Offset(40f, 20f), shape.handles.first().at)
+        assertEquals("the other one stays", gradient, tool.mask?.gradient)
+        tool.join(Joining.ADD)
+        tool.invertShape()
+        assertEquals(listOf(true), tool.mask?.parts?.map { it.inverted && !it.subtracts })
+        tool.chooseShape(0)
+        assertFalse(MaskPart.FEATHER in tool.parts)
+        tool.deleteShape()
+        assertEquals("the first one goes with its mask only", 1, tool.mask?.parts?.size)
+        tool.chooseShape(1)
+        tool.deleteShape()
+        assertEquals(0 to 0, tool.mask?.parts?.size to tool.shape)
+        repeat(6) { state.undo() }
+        assertFalse(state.canUndo)
+    }
+
+    @Test
+    fun `a stroke begins a further shape, and begins it anew once it was undone`() {
+        tool.add(MaskKind.CIRCLE)
+        tool.beginBrush(Joining.WITHIN)
+        assertTrue(tool.paints && !tool.begins)
+        assertEquals(Triple(Joining.WITHIN, 1, null), Triple(tool.joins, tool.shape, tool.alone))
+        assertEquals(listOf(null, Joining.WITHIN), tool.shapeNames.map { it.joining })
+        assertEquals("nothing is painted yet", state.masks.single(), tool.area?.mask)
+        val stroke = checkNotNull(tool.strokeAt(Offset(100f, 100f), map, reach))
+        stroke.begin(Offset(100f, 100f))
+        stroke.move(Offset(200f, 100f), isSure = true)
+        assertEquals("as it will be", 1 to 1, tool.area?.run { shape to mask.parts.size })
+        stroke.end()
+        val mask = checkNotNull(tool.mask)
+        assertEquals(Joining.WITHIN to 1, mask.parts.single().run { joining to strokes.size })
+        swipe(listOf(Offset(100f, 150f)))
+        assertEquals(1 to 2, tool.shape to tool.alone?.strokes?.size)
+        repeat(2) { state.undo() }
+        assertEquals(Joining.WITHIN to true, tool.joins to tool.paints)
+        swipe(listOf(Offset(100f, 200f)))
+        assertEquals(listOf(Joining.WITHIN), tool.mask?.parts?.map { it.joining })
+        state.undo()
+        tool.paint(false)
+        assertNull(tool.joins)
+        assertEquals(0, tool.shape)
+    }
+
+    @Test
+    fun `the brush paints what a shape stands for`() {
+        tool.add(MaskKind.CIRCLE)
+        tool.add(MaskKind.CIRCLE, Joining.ADD)
+        tool.invertShape()
+        tool.add(MaskKind.CIRCLE, Joining.WITHIN)
+        for (shape in 0..2) {
+            tool.chooseShape(shape)
+            tool.paint(true)
+            swipe(listOf(Offset(100f, 100f)))
+        }
+        val mask = checkNotNull(tool.mask)
+        val erases = List(3) { checkNotNull(mask.shapeAt(it)).strokes.single().erases }
+        assertEquals("one that is all around grows by what is erased", listOf(false, true, false), erases)
+    }
+
+    @Test
+    fun `there are no more shapes than there may be`() {
+        tool.add(MaskKind.CIRCLE)
+        repeat(MOST_PARTS + 1) { tool.add(MaskKind.CIRCLE, Joining.ADD) }
+        assertEquals(MOST_PARTS to Full.PARTS, tool.mask?.parts?.size to tool.fullOfShapes)
+        tool.beginBrush(Joining.ADD)
+        assertNull(tool.joins)
+        assertFalse(tool.paints || tool.begins)
+        repeat(3) { tool.duplicate() }
+        assertEquals("as many as all masks may have", 3, state.masks.size)
+        assertEquals(Full.SHAPES to Full.SHAPES, tool.full to tool.fullForCopy)
+        tool.beginBrush()
+        assertFalse(tool.paints)
+        tool.deleteShape()
+        assertEquals("the copy was chosen by its first shape", MOST_PARTS, tool.mask?.parts?.size)
+    }
+
+    @Test
+    fun `a mask is left everywhere but in its ranges, and stays so when they change`() {
+        tool.leaveRange(but = true)
+        tool.leaveColour(but = true)
+        assertFalse("there is no mask", state.isChanged)
+        tool.add(MaskKind.GRADIENT)
+        tool.leaveRange(but = true)
+        assertNull("it has none", tool.mask?.brightness)
+        state.change(tool.with(checkNotNull(tool.mask).copy(brightness = BrightnessRange(20.0, 70.0))))
+        tool.leaveRange(but = true)
+        assertEquals(BrightnessRange(20.0, 70.0, inverted = true), tool.mask?.brightness)
+        tool.tint(TintRange(0.1, 0.0, 30.0))
+        tool.leaveColour(but = true)
+        tool.tint(TintRange(0.0, 0.2, 40.0))
+        assertEquals(TintRange(0.0, 0.2, 40.0, inverted = true), tool.mask?.color)
+        tool.leaveColour(but = false)
+        assertEquals(false, tool.mask?.color?.inverted)
+    }
+
+    @Test
     fun `a stroke shows while it is drawn, and is gone if a second finger lands`() {
         tool.add(MaskKind.CIRCLE)
         tool.paint(true)
@@ -332,11 +450,12 @@ class MaskToolTest {
     fun `what is chosen comes back`() {
         repeat(3) { tool.add(MaskKind.GRADIENT) }
         tool.choose(1)
+        tool.add(MaskKind.CIRCLE, Joining.SUBTRACT)
         tool.choose(MaskPart.SHADOWS)
         tool.paint(true)
         tool.change(tool.brush.copy(size = 20.0))
         val back = MaskTool.saver(state).reopened(tool)
-        assertEquals(1 to MaskPart.SHADOWS, back.index to back.part)
+        assertEquals(Triple(1, 1, MaskPart.SHADOWS), Triple(back.index, back.shape, back.part))
         assertEquals(tool.brush to true, back.brush to back.paints)
     }
 

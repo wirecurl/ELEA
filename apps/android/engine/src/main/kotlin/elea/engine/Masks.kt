@@ -5,6 +5,7 @@ import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.Place
 import elea.core.TintRange
+import elea.core.isAround
 import kotlinx.serialization.Serializable
 
 /** What a mask can change, in the order in which it is offered. */
@@ -151,10 +152,13 @@ public data class Brush(
     public fun radiusOn(long: Double): Double = Native.brushRadius(size, long)
 
     /**
-     * The one that does to the shape of the [mask] what this one is to do where the mask shows: an inverted one grows by
-     * what is taken from its shape.
+     * The one that does to a [shape] of the [mask] what this one is to do to what that stands for, which grows by what is
+     * taken from a shape that it is all around.
      */
-    public fun on(mask: Mask): Brush = copy(erases = erases != mask.inverted)
+    public fun on(
+        mask: Mask,
+        shape: Int,
+    ): Brush = copy(erases = erases != mask.isAround(shape))
 
     /** The stroke along a [path] in at most so many points; null without any. */
     public fun strokeAlong(
@@ -168,11 +172,12 @@ public data class Brush(
         public const val MIDDLE: Double = 50.0
         public val SIZES: ClosedFloatingPointRange<Double> = 1.0..100.0
 
-        /** How many points a further stroke of the mask at [index] may have, or of a new one after the last. */
+        /** How many points a further stroke may have in a [shape] of the mask at [index]; either may yet have to begin. */
         public fun roomIn(
             masks: List<Mask>,
             index: Int,
-        ): Int = Native.strokeRoom(FORMAT.encodeToString(masks), index)
+            shape: Int,
+        ): Int = Native.strokeRoom(FORMAT.encodeToString(masks), index, shape)
     }
 }
 
@@ -245,15 +250,20 @@ public class MaskPlaces(
     /** How much of a [mask] is where, in 255 steps, without its ranges. */
     public fun coverage(mask: Mask): Cells = Cells(across, Native.coverage(number, mask.text))
 
-    /** The same as it shows: with each of its ranges once there is a map for it, and a [stroke] that is being drawn. */
+    /**
+     * The same as it shows: with each of its ranges once there is a map for it, and a [stroke] that is being drawn in one
+     * [shape] of it.
+     */
     public fun area(
         mask: Mask,
+        shape: Int,
         stroke: BrushStroke?,
         brightness: BrightnessMap?,
         tints: TintMap?,
     ): Cells {
         val drawn = stroke?.let { FORMAT.encodeToString(it) }
-        return Cells(across, Native.maskArea(number, mask.text, drawn, brightness?.number ?: 0, tints?.number ?: 0))
+        val maps = (brightness?.number ?: 0L) to (tints?.number ?: 0L)
+        return Cells(across, Native.maskArea(number, mask.text, shape, drawn, maps.first, maps.second))
     }
 
     override fun close(): Unit = Native.closeMaskPlaces(number)

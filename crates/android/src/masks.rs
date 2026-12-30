@@ -63,6 +63,11 @@ pub(crate) fn read<T: DeserializeOwned>(env: &Env, sent: &JString) -> Result<T, 
     serde_json::from_str(&text(env, sent)?).map_err(|_| Error::Mask)
 }
 
+/// Which one of some Kotlin means.
+fn place(index: jint) -> Result<usize, Error> {
+    usize::try_from(index).map_err(|_| Error::Mask)
+}
+
 fn written<'local>(env: &mut Env<'local>, mask: &Mask) -> Result<JString<'local>, Error> {
     Ok(env.new_string(json!(mask).to_string())?)
 }
@@ -141,11 +146,11 @@ exported! { "elea.engine.Native"
         Ok(Brush { size, ..Brush::default() }.radius_on(long))
     }
 
-    /// How many points a further stroke of the mask at `index` may have.
-    fn stroke_room<'local>(env, masks: JString<'local>, index: jint) -> jint {
+    /// How many points a further stroke of a shape of the mask at `index` may have.
+    fn stroke_room<'local>(env, masks: JString<'local>, index: jint, shape: jint) -> jint {
         let masks: Vec<Mask> = read(env, &masks)?;
-        let index = usize::try_from(index).map_err(|_| Error::Mask)?;
-        jint::try_from(room_in(&masks, ShapePlace { mask: index, shape: 0 })).map_err(|_| Error::Mask)
+        let place = ShapePlace { mask: place(index)?, shape: place(shape)? };
+        jint::try_from(room_in(&masks, place)).map_err(|_| Error::Mask)
     }
 
     /// The stroke that goes where a finger went, whose places are two numbers each; null without any.
@@ -190,11 +195,12 @@ exported! { "elea.engine.Native"
     }
 
     /// The same with its ranges, for which `brightness` and `tints` are maps or 0 while there is none, and with a `stroke`
-    /// that is being drawn, or null.
+    /// that is being drawn in one `shape` of it, or null.
     fn mask_area<'local>(
         env,
         places: jlong,
         mask: JString<'local>,
+        shape: jint,
         stroke: JString<'local>,
         brightness: jlong,
         tints: jlong,
@@ -204,7 +210,7 @@ exported! { "elea.engine.Native"
         let mut area = if stroke.is_null() {
             Coverage::clone(&places.coverages.of(&mask))
         } else {
-            places.coverages.with_stroke(&mask, 0, &read::<BrushStroke>(env, &stroke)?)
+            places.coverages.with_stroke(&mask, place(shape)?, &read::<BrushStroke>(env, &stroke)?)
         };
         if let Some(range) = mask.brightness.filter(|_| brightness != 0) {
             area = area.within(range, BRIGHTNESSES.get(brightness)?.map()?);

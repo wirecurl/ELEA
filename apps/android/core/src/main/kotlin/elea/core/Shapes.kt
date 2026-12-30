@@ -1,0 +1,101 @@
+package elea.core
+
+/** What a shape of a mask is called. */
+public data class ShapeName(
+    val kind: MaskKind,
+    /** Null for the first one, which there is nothing before. */
+    val joining: Joining?,
+    /** Among those of the same name, from 1 on; null when it is the only one. */
+    val number: Int?,
+    /** Whether what it stands for is all around it. */
+    val isAround: Boolean,
+)
+
+/** What is in the way of a further mask or shape. */
+public enum class Full {
+    /** There are as many masks as can be. */
+    MASKS,
+
+    /** The mask has as many shapes as one can have. */
+    PARTS,
+
+    /** All masks together have as many as they can. */
+    SHAPES,
+}
+
+public val MaskPart.joining: Joining
+    get() =
+        when {
+            !subtracts -> Joining.ADD
+            inverted -> Joining.WITHIN
+            else -> Joining.SUBTRACT
+        }
+
+private fun MaskPart.joinedAs(joining: Joining) =
+    copy(subtracts = joining != Joining.ADD, inverted = joining == Joining.WITHIN)
+
+/** The shape at an [index] as a mask of its own, 0 being that of the mask itself; null where there is none. */
+public fun Mask.shapeAt(index: Int): Mask? =
+    if (index == 0) {
+        Mask(gradient, circle, strokes, inverted)
+    } else {
+        parts.getOrNull(index - 1)?.run { Mask(gradient, circle, strokes, inverted) }
+    }
+
+/** With this [shape], given as a mask of its own, in the place of one it has. It does the same to those before it. */
+public fun Mask.withShape(
+    index: Int,
+    shape: Mask,
+): Mask =
+    if (index == 0) {
+        copy(gradient = shape.gradient, circle = shape.circle, strokes = shape.strokes, inverted = shape.inverted)
+    } else {
+        withPart(index) { shape.run { MaskPart(it.subtracts, inverted, gradient, circle, strokes) } }
+    }
+
+private fun Mask.withPart(
+    index: Int,
+    change: (MaskPart) -> MaskPart,
+) = copy(parts = parts.mapIndexed { at, part -> if (at == index - 1) change(part) else part })
+
+/** With a further [shape], given as a mask of its own. */
+public fun Mask.withFurther(
+    shape: Mask,
+    joining: Joining,
+): Mask =
+    shape.run { MaskPart(false, false, gradient, circle, strokes) }.let { copy(parts = parts + it.joinedAs(joining)) }
+
+/** With one of its further shapes doing something else to those before it. */
+public fun Mask.joinedAs(
+    index: Int,
+    joining: Joining,
+): Mask = withPart(index) { it.joinedAs(joining) }
+
+public fun Mask.withoutPart(index: Int): Mask = copy(parts = parts.filterIndexed { at, _ -> at != index - 1 })
+
+/**
+ * Whether what the shape at an [index] stands for is all around it: one that is added and inverted. What lies around one
+ * that takes away or that the mask is only within is still what is not painted.
+ */
+public fun Mask.isAround(index: Int): Boolean =
+    if (index == 0) inverted else parts.getOrNull(index - 1)?.run { inverted && !subtracts } == true
+
+/** What its shapes are called, with a number where the rest does not tell them apart. */
+public val Mask.shapeNames: List<ShapeName>
+    get() {
+        val joinings = listOf(null) + parts.map { it.joining }
+        val names = joinings.mapIndexed { index, joining -> checkNotNull(shapeAt(index)).kind to joining }
+        return names.mapIndexed { index, name ->
+            val number =
+                names.take(index + 1).count { it == name }.takeIf { names.count { other -> other == name } > 1 }
+            ShapeName(name.first, name.second, number, isAround(index))
+        }
+    }
+
+/** What is in the way of a further mask of so many [shapes]. */
+public fun List<Mask>.fullForMask(shapes: Int = 1): Full? = if (size >= MOST_MASKS) Full.MASKS else fullFor(shapes)
+
+/** What is in the way of a further shape of one of these, the [mask]. */
+public fun List<Mask>.fullForShape(mask: Mask): Full? = if (mask.parts.size >= MOST_PARTS) Full.PARTS else fullFor(1)
+
+private fun List<Mask>.fullFor(shapes: Int) = Full.SHAPES.takeIf { sumOf { 1 + it.parts.size } + shapes > MOST_SHAPES }

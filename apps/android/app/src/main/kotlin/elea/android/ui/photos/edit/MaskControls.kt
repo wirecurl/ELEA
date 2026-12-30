@@ -34,6 +34,7 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,19 +82,6 @@ private val PERCENT = 0.0..100.0
 /** How softly a circle fades and a brush paints at first. */
 private const val SOFT = 50.0
 
-private val MaskKind.icon: Int
-    @DrawableRes
-    get() =
-        when (this) {
-            MaskKind.GRADIENT -> R.drawable.lucide_square_axis_horizontal
-            MaskKind.CIRCLE -> R.drawable.lucide_circle_dashed
-            MaskKind.BRUSH -> R.drawable.lucide_brush
-        }
-
-@Composable
-private fun MaskName.told(labels: Labels) =
-    stringResource(R.string.edit_mask_name, stringResource(kind.label), labels.number(number))
-
 private val MaskPart.label: Int
     @StringRes
     get() =
@@ -104,12 +92,13 @@ private val MaskPart.label: Int
             else -> checkNotNull(setting).label
         }
 
-/** What a [mask] has of this; empty for what changes nothing. */
+/** What the chosen mask has of this; empty for what changes nothing. */
 @Composable
 private fun MaskPart.toldOf(
-    mask: Mask,
+    tool: MaskTool,
     labels: Labels,
 ): String {
+    val mask = tool.mask ?: return ""
     val setting = setting
     return when {
         this == MaskPart.BRIGHTNESS -> {
@@ -121,7 +110,8 @@ private fun MaskPart.toldOf(
         }
 
         setting == null -> {
-            mask.circle
+            tool.alone
+                ?.circle
                 ?.feather
                 ?.takeIf { it != SOFT }
                 ?.let { labels.number(it.roundToInt()) }
@@ -140,7 +130,11 @@ private fun MaskPart.toldOf(
 
 @Composable
 private fun BrightnessRange.told(labels: Labels) =
-    stringResource(R.string.edit_mask_range, labels.number(low.roundToInt()), labels.number(high.roundToInt()))
+    stringResource(
+        if (inverted) R.string.edit_mask_range_but else R.string.edit_mask_range,
+        labels.number(low.roundToInt()),
+        labels.number(high.roundToInt()),
+    )
 
 /** What a swipe over the photo changes of the chosen mask; null for nothing, and while a finger paints. */
 @Composable
@@ -157,7 +151,8 @@ private fun dialOf(
     part: MaskPart,
     labels: Labels,
 ): Dial? {
-    val (setting, circle, colour) = Triple(part.setting, mask.circle, mask.color)
+    val (setting, alone, colour) = Triple(part.setting, tool.alone, mask.color)
+    val circle = alone?.circle
     val name = stringResource(part.label)
     return when {
         setting != null -> {
@@ -174,7 +169,7 @@ private fun dialOf(
 
         part == MaskPart.FEATHER && circle != null -> {
             val amount = Amount(circle.feather, labels.number(circle.feather.roundToInt()), PERCENT, 1.0, SOFT)
-            Dial(name, amount) { tool.with(mask.copy(circle = circle.copy(feather = it))) }
+            Dial(name, amount) { tool.withShape(alone.copy(circle = circle.copy(feather = it))) }
         }
 
         else -> {
@@ -185,31 +180,33 @@ private fun dialOf(
 
 /**
  * The masks of a photo, and what the chosen one of them changes. By [tint] the user picks what colour it is left in, which
- * is null where the server does not draw that.
+ * is null where the server does not draw that, nor further shapes and all but a range unless it [does][joins].
  */
 @Composable
 internal fun MaskControls(
     state: EditorState,
     tool: MaskTool,
     tint: PhotoPicker<TintRange>?,
+    joins: Boolean,
     labels: Labels,
     space: ToolSpace,
     modifier: Modifier = Modifier,
 ) {
     val mask = tool.mask
+    val ranges = Ranges(tint, joins)
     if (space == ToolSpace.BESIDE || space == ToolSpace.NARROW) {
         Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
             if (space == ToolSpace.NARROW) {
-                MaskChips(tool, labels)
-                Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp)) { MaskActions(tool, labels) }
+                MaskChoice(tool, labels)
+                Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp)) { MaskActions(tool, joins, labels) }
             } else {
-                MaskRow(tool, labels)
+                MaskRow(tool, joins, labels) { MaskChoice(tool, labels, it) }
             }
             when {
                 tool.paints -> BrushControls(tool, labels, isInLine = space == ToolSpace.BESIDE && fitsInLine())
                 mask == null -> About()
-                space == ToolSpace.NARROW -> PartList(state, tool, tint, mask, labels)
-                else -> PartSliders(state, tool, tint, mask, labels)
+                space == ToolSpace.NARROW -> PartList(state, tool, ranges, mask, labels)
+                else -> PartSliders(state, tool, ranges, mask, labels)
             }
         }
         return
@@ -222,11 +219,16 @@ internal fun MaskControls(
             when {
                 tool.paints -> BrushControls(tool, labels, fitsInLine())
                 mask == null -> About()
-                else -> PartSlider(state, tool, tint, mask, tool.part, labels, apart, isInLine)
+                else -> PartSlider(state, tool, ranges, mask, tool.part, labels, apart, isInLine)
             }
         }
-        if (mask != null && !tool.paints) PartChips(tool, mask, labels)
-        MaskRow(tool, labels)
+        if (mask != null && !tool.paints) PartChips(tool, labels)
+        if (space == ToolSpace.LOW) {
+            MaskRow(tool, joins, labels) { MaskChoice(tool, labels, it) }
+        } else {
+            if (tool.shapeNames.size > 1) ShapeChips(tool, labels)
+            MaskRow(tool, joins, labels) { MaskChips(tool, labels, it) }
+        }
     }
 }
 
@@ -239,144 +241,10 @@ private fun About() =
         style = MaterialTheme.typography.bodyMedium,
     )
 
-@Composable
-private fun MaskRow(
-    tool: MaskTool,
-    labels: Labels,
-) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    MaskChips(tool, labels, Modifier.weight(1f))
-    MaskActions(tool, labels)
-}
-
-/** Among them the chosen one stays in sight, whatever room the icons beside them leave. */
-@Composable
-private fun MaskChips(
-    tool: MaskTool,
-    labels: Labels,
-    modifier: Modifier = Modifier,
-) {
-    var room by remember { mutableIntStateOf(0) }
-    Row(
-        modifier
-            .onSizeChanged { room = it.width }
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
-            .selectableGroup(),
-    ) {
-        tool.names.forEachIndexed { index, name ->
-            val isChosen = index == tool.index
-            val place = remember { BringIntoViewRequester() }
-            LaunchedEffect(isChosen, room) { if (isChosen) place.bringIntoView() }
-            val apart = Modifier.bringIntoViewRequester(place).padding(horizontal = 4.dp)
-            IconChip(name.told(labels), name.kind.icon, isChosen, apart) { tool.choose(index) }
-        }
-    }
-}
-
-@Composable
-internal fun IconChip(
-    text: String,
-    @DrawableRes icon: Int,
-    isChosen: Boolean,
-    modifier: Modifier = Modifier,
-    onChoose: () -> Unit,
-) = FilterChip(
-    isChosen,
-    onChoose,
-    { Text(text, maxLines = 1) },
-    modifier,
-    leadingIcon = { EleaIcon(icon, null, size = FilterChipDefaults.IconSize) },
-    // As its text, for blue would look chosen.
-    colors = FilterChipDefaults.filterChipColors(iconColor = MaterialTheme.colorScheme.onSurfaceVariant),
-)
-
-@Composable
-private fun RowScope.MaskActions(
-    tool: MaskTool,
-    labels: Labels,
-) {
-    val mask = tool.mask
-    if (mask != null) {
-        IconSwitch(R.drawable.lucide_eye, stringResource(R.string.edit_mask_area), tool.showsArea) { tool.showArea(it) }
-        IconSwitch(R.drawable.lucide_brush, stringResource(R.string.edit_brush), tool.paints) { tool.paint(it) }
-        MoreOfMask(tool, mask)
-    }
-    AddMask(tool, labels)
-}
-
-@Composable
-private fun AddMask(
-    tool: MaskTool,
-    labels: Labels,
-) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box {
-        val name =
-            if (tool.canAdd) {
-                stringResource(R.string.edit_mask_add)
-            } else {
-                stringResource(R.string.edit_masks_most, labels.number(MOST_MASKS))
-            }
-        IconAction(R.drawable.lucide_plus, name, enabled = tool.canAdd) { isOpen = true }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
-            MaskKind.entries.forEach { kind ->
-                Entry(stringResource(kind.label), kind.icon) {
-                    isOpen = false
-                    if (kind == MaskKind.BRUSH) tool.beginBrush() else tool.add(kind)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MoreOfMask(
-    tool: MaskTool,
-    mask: Mask,
-) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box {
-        IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { isOpen = true }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
-            val invert = R.string.edit_mask_invert
-            Entry(stringResource(invert), R.drawable.lucide_contrast, isOn = mask.inverted) {
-                isOpen = false
-                tool.invert()
-            }
-            Entry(stringResource(R.string.edit_mask_duplicate), R.drawable.lucide_copy, enabled = tool.canAdd) {
-                isOpen = false
-                tool.duplicate()
-            }
-            Entry(stringResource(R.string.edit_mask_delete), R.drawable.lucide_trash) {
-                isOpen = false
-                tool.delete()
-            }
-        }
-    }
-}
-
-/** An entry of a menu, with a tick where it [is on][isOn]. */
-@Composable
-private fun Entry(
-    text: String,
-    @DrawableRes icon: Int,
-    enabled: Boolean = true,
-    isOn: Boolean? = null,
-    onClick: () -> Unit,
-) = DropdownMenuItem(
-    text = { Text(text) },
-    onClick = onClick,
-    if (isOn == null) Modifier else Modifier.semantics { selected = isOn },
-    leadingIcon = { EleaIcon(icon, null, size = 20.dp) },
-    trailingIcon = { if (isOn == true) EleaIcon(R.drawable.lucide_check, null, size = 20.dp) },
-    enabled = enabled,
-)
-
-/** Which part of the [mask] the slider changes. */
+/** Which part of the chosen mask the slider changes. */
 @Composable
 private fun PartChips(
     tool: MaskTool,
-    mask: Mask,
     labels: Labels,
 ) = Row(
     Modifier
@@ -389,7 +257,7 @@ private fun PartChips(
     tool.parts.forEach { part ->
         val isChosen = part == tool.part
         // That of the chosen one stands above the slider, and here would move the others while it changes.
-        val told = if (isChosen) "" else part.toldOf(mask, labels)
+        val told = if (isChosen) "" else part.toldOf(tool, labels)
         FilterChip(
             selected = isChosen,
             onClick = { tool.choose(part) },
@@ -403,7 +271,7 @@ private fun PartChips(
 private fun PartSliders(
     state: EditorState,
     tool: MaskTool,
-    tint: PhotoPicker<TintRange>?,
+    ranges: Ranges,
     mask: Mask,
     labels: Labels,
 ) = Column(Modifier.padding(horizontal = 16.dp)) {
@@ -416,7 +284,7 @@ private fun PartSliders(
                     tool.choose(part)
                 }
             }
-        PartSlider(state, tool, tint, mask, part, labels, touched, isInLine, isChosen = part == tool.part)
+        PartSlider(state, tool, ranges, mask, part, labels, touched, isInLine, isChosen = part == tool.part)
     }
 }
 
@@ -425,7 +293,7 @@ private fun PartSliders(
 private fun PartList(
     state: EditorState,
     tool: MaskTool,
-    tint: PhotoPicker<TintRange>?,
+    ranges: Ranges,
     mask: Mask,
     labels: Labels,
 ) = Column(Modifier.padding(4.dp).selectableGroup()) {
@@ -436,11 +304,11 @@ private fun PartList(
                     .clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .padding(horizontal = 12.dp)
-            PartSlider(state, tool, tint, mask, part, labels, shown)
+            PartSlider(state, tool, ranges, mask, part, labels, shown)
         } else {
             Item(
                 stringResource(part.label),
-                part.toldOf(mask, labels),
+                part.toldOf(tool, labels),
                 Modifier.selectable(false, role = Role.RadioButton) { tool.choose(part) },
             )
         }
@@ -451,7 +319,7 @@ private fun PartList(
 private fun PartSlider(
     state: EditorState,
     tool: MaskTool,
-    tint: PhotoPicker<TintRange>?,
+    ranges: Ranges,
     mask: Mask,
     part: MaskPart,
     labels: Labels,
@@ -461,18 +329,61 @@ private fun PartSlider(
 ) {
     val dial = dialOf(tool, mask, part, labels)
     if (dial == null) {
-        BrightnessSlider(state, tool, mask, labels, modifier, isInLine, isChosen) {
-            if (tint != null) {
-                val name = stringResource(R.string.edit_mask_tint_pick)
-                IconSwitch(R.drawable.lucide_pipette, name, tint.isOn, onChange = tint::turn)
-            }
+        // Beside two icons a line leaves its two ends too little of the way.
+        BrightnessSlider(state, tool, mask, labels, modifier, isInLine && !ranges.canInvert, isChosen) {
+            RangeSwitches(mask.brightness, ranges, tool::leaveRange)
         }
+        return
+    }
+    val range = mask.color?.takeIf { part == MaskPart.TOLERANCE }
+    if (range == null) {
+        AmountSlider(state, dial, modifier, isInLine, track = part.setting?.track(), isChosen = isChosen)
     } else {
-        AmountSlider(state, dial, modifier, isInLine, track = part.setting?.track(), isChosen = isChosen) {
-            mask.color?.takeIf { part == MaskPart.TOLERANCE }?.let { TintMark(it, onRemove = tool::untint) }
+        Column(modifier) {
+            AmountSlider(state, dial, isInLine = isInLine, isChosen = isChosen) { TintMark(range, tool::untint) }
+            if (ranges.canInvert) TintSides(range, tool::leaveColour)
         }
     }
 }
+
+/** Whether a mask is left in the colour of a [range] or in all others. */
+@Composable
+private fun TintSides(
+    range: TintRange,
+    onChoose: (Boolean) -> Unit,
+) = Row(
+    Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+    Arrangement.spacedBy(8.dp),
+) {
+    listOf(R.string.edit_mask_tint_only to false, R.string.edit_mask_tint_but to true).forEach { (text, but) ->
+        FilterChip(range.inverted == but, { onChoose(but) }, { Text(stringResource(text), maxLines = 1) })
+    }
+}
+
+/** Whether a mask is left everywhere but in its brightness [range], and whether a tap on the photo picks a colour for it. */
+@Composable
+private fun RangeSwitches(
+    range: BrightnessRange?,
+    ranges: Ranges,
+    onInvert: (Boolean) -> Unit,
+) = Row {
+    if (ranges.canInvert) {
+        val name = stringResource(R.string.edit_mask_range_invert)
+        val isOn = range?.inverted == true
+        IconSwitch(R.drawable.lucide_contrast, name, isOn, enabled = range != null, onChange = onInvert)
+    }
+    if (ranges.tint != null) {
+        val name = stringResource(R.string.edit_mask_tint_pick)
+        IconSwitch(R.drawable.lucide_pipette, name, ranges.tint.isOn, onChange = ranges.tint::turn)
+    }
+}
+
+/** What a mask can be narrowed by besides its shapes: a colour that [tint] picks, and all but what a range leaves. */
+@Immutable
+private class Ranges(
+    val tint: PhotoPicker<TintRange>?,
+    val canInvert: Boolean,
+)
 
 /** What the colour of a [range] looks like, and what does without it. */
 @Composable
@@ -549,9 +460,9 @@ private fun BrushControls(
     val brush = tool.brush
     // As high before the first stroke as after it, so that the photo stays where it is.
     Box(Modifier.heightIn(min = 48.dp), Alignment.CenterStart) {
-        if (tool.mask == null) {
+        if (tool.alone == null) {
             Text(
-                stringResource(R.string.edit_brush_about),
+                stringResource(if (tool.mask == null) R.string.edit_brush_about else R.string.edit_shape_brush_about),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
