@@ -12,13 +12,14 @@ mod areas;
 mod fill;
 mod fit;
 
-use elea_protocol::{Adjustments, MAX_AMOUNT, Mask};
+use elea_protocol::{Adjustments, Mask};
 use serde::{Deserialize, Serialize};
 
 pub use areas::Areas;
 pub use fill::{FullMap, FullSurvey};
 pub use fit::{Miss, Sample};
 
+use crate::base::Base;
 use crate::color::smooth;
 use crate::cube::cell;
 use crate::develop::gain;
@@ -45,11 +46,6 @@ const NEAR_WHITE: f64 = 0.85;
 const LEAST: f32 = 0.002;
 /// More than any setting asks of light that is more than noise.
 const MOST_CHANGE: f64 = 16.0;
-
-/// Up to which temperature the light of the sensor changes as a picture does.
-const FINE: f64 = 25.0;
-/// What the highest temperature is on the scale of a picture.
-const FURTHEST: f64 = 180.0;
 
 /// Light as a number from 0 to 1.
 #[must_use]
@@ -236,45 +232,6 @@ pub fn beside_light(adjustments: &Adjustments) -> Adjustments {
 /// Linear light of the camera's picture after a change by the light of the sensor.
 pub(crate) fn changed(light: f32, change: f32) -> f32 {
     ((light + LEAST) * change - LEAST).clamp(0.0, 1.0)
-}
-
-/// What the white balance of an edit works on.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Base {
-    #[default]
-    Picture,
-    /// The light of the sensor. Up to [`FINE`] the temperature is the one of a picture, and its ends reach beyond the step
-    /// from daylight to a light bulb.
-    Light,
-}
-
-impl Base {
-    /// The settings with the temperature that they have on a picture.
-    #[must_use]
-    pub fn acting(self, settings: &Adjustments) -> Adjustments {
-        let temperature = settings.temperature;
-        let temperature = match self {
-            Self::Picture => temperature,
-            Self::Light => {
-                let beyond = (temperature.abs() - FINE).max(0.0) / (MAX_AMOUNT - FINE);
-                temperature + (FURTHEST - MAX_AMOUNT) * beyond * beyond * temperature.signum()
-            }
-        };
-        Adjustments { temperature, ..settings.clone() }
-    }
-
-    /// Where the slider has to be for a `temperature` as it is on a picture: the way back from [`Self::acting`].
-    #[must_use]
-    pub fn slider(self, temperature: f64) -> f64 {
-        let over = temperature.abs() - FINE;
-        if self == Self::Picture || over <= 0.0 {
-            return temperature;
-        }
-        // `over` is `far` steps and a part of their square.
-        let (far, more) = (MAX_AMOUNT - FINE, FURTHEST - MAX_AMOUNT);
-        let beyond = 2.0 * over / (far + (far * far + 4.0 * more * over).sqrt());
-        (FINE + far * beyond) * temperature.signum()
-    }
 }
 
 /// The curve between its knots.

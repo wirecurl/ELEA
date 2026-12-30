@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use elea_protocol::Adjustments;
 
+use crate::base::Base;
 use crate::color::oklab;
 use crate::cube::Cube;
 use crate::develop::{Develop, UnknownLook};
-use crate::raw::Base;
 use crate::space::{Rgb, Space, apply, decode, encode};
 
 /// The most samples along the longer side.

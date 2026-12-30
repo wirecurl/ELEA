@@ -425,6 +425,22 @@ fn from_sensor_data_the_same_white_balance_takes_a_shorter_way_of_the_slider() {
 }
 
 #[test]
+fn a_preset_warms_a_photo_as_much_from_its_sensor_data() {
+    let photo = people(|light| light);
+    let photo = [picture(&photo), picture(&photo).with_light()];
+    for (own, preset) in [(0.0, 70.0), (40.0, 30.0), (-60.0, -20.0)] {
+        let warm = |temperature| Adjustments { temperature, ..Adjustments::default() };
+        // The same white balance on each scale.
+        let own = [warm(own), Base::Light.laid(&warm(own))];
+        let [plain, from_data] =
+            [0, 1].map(|at| fitted(&photo[at], &own[at], &warm(preset), None).expect("no look").temperature);
+        let acting = Base::Light.acting(&warm(from_data)).temperature;
+        assert!((acting - plain).abs() <= 2.0, "{preset}: {plain} on the picture, {from_data} acts as {acting}");
+        assert!(from_data.abs() < plain.abs(), "{plain} {from_data}");
+    }
+}
+
+#[test]
 fn a_teal_sky_is_no_cast_but_lamp_light_is() {
     let sky =
         photo(&[[110, 226, 222], [130, 220, 210], [90, 200, 206], [20, 34, 36], [12, 20, 22], [40, 60, 62]], |light| {

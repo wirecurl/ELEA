@@ -1,7 +1,7 @@
 //! A well exposed photo, the kind styles are made on: people outdoors in daylight.
 
 use super::picture::{Picture, Sample};
-use crate::raw::Base;
+use crate::base::Base;
 use crate::space::Rgb;
 
 /// Encoded colours in 255ths and how much of the photo each covers.

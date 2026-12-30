@@ -37,6 +37,7 @@
 //! [`fitted`] and [`corrected`] choose settings for one photo by what this function would make of it, and a [`Patch`] of it
 //! tells what somebody tapped.
 
+mod base;
 mod brighten;
 mod brightness;
 mod camera;
@@ -63,6 +64,7 @@ mod space;
 mod tint;
 mod vignette;
 
+pub use base::{Base, asks_for_light, leave_light};
 pub use brighten::WhiteSurvey;
 pub use brightness::{BrightnessMap, BrightnessSurvey};
 pub use camera::{CameraCurve, ToneSurvey, Tones};
@@ -79,9 +81,7 @@ pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
 pub use mask::{Coverage, MaskLayer};
 pub use pick::{NEW_TOLERANCE, Patch, Unpicked};
-pub use raw::{
-    Areas, Base, FullMap, FullSurvey, MOST_LIGHT, Miss, Relight, Rendering, Sample, beside_light, coded, uncoded,
-};
+pub use raw::{Areas, FullMap, FullSurvey, MOST_LIGHT, Miss, Relight, Rendering, Sample, beside_light, coded, uncoded};
 pub use sensor::SensorColors;
 pub use share::shared;
 pub use space::Space;

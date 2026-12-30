@@ -13,10 +13,10 @@ use std::sync::Arc;
 
 use elea_protocol::{Adjustments, ColorRange, ColorRanges, Exposing, MAX_AMOUNT, MAX_EXPOSURE, settle};
 
+use crate::base::Base;
 use crate::color::{from_oklab, smooth};
 use crate::cube::Cube;
 use crate::develop::{Develop, UnknownLook};
-use crate::raw::Base;
 use crate::space::{Rgb, Space, apply, encode, inverse};
 
 mod correct;
@@ -132,13 +132,13 @@ pub fn fitted(
         Adjustments { sharpness, noise, color_noise, ..light }
     };
     // Refuses an unknown look before anything counts on it.
-    let effect = Effect::new(picture.base, style, imported)?;
+    let effect = Effect::new(style, imported)?;
     let mut base = corrected(picture, &kept, None)?;
     if effect.is_monochrome() {
         // Skin has no hue there.
         base.ranges = kept.ranges.clone();
     }
-    let laid = Laid { kept: &kept, base: &base, style, only_a_look };
+    let laid = Laid { kept: &kept, base: &base, style, of: picture.base, only_a_look };
     let before = picture.tones(picture.develop(&base, None)?.in_space(Space::Srgb));
     let Some(scene) = Scene::new(&before) else { return Ok(laid.with(&[], &[])) };
     let whole = picture.develop(&laid.with(&[], &[]), imported.cloned())?;
@@ -236,8 +236,8 @@ impl Finish {
 }
 
 impl Effect {
-    fn new(base: Base, style: &Adjustments, imported: Option<&Arc<Cube>>) -> Result<Self, UnknownLook> {
-        let develop = Develop::new(&base.acting(style), imported.cloned())?;
+    fn new(style: &Adjustments, imported: Option<&Arc<Cube>>) -> Result<Self, UnknownLook> {
+        let develop = Develop::new(style, imported.cloned())?;
         let model = model::picture();
         let (plain, styled) = (model.tones(|color| color), model.tones(develop.in_space(Space::Srgb)));
         let (before, after) = (Finish::new(&plain), Finish::new(&styled));
@@ -479,6 +479,8 @@ struct Laid<'a> {
     /// `kept` with the correction of the photo.
     base: &'a Adjustments,
     style: &'a Adjustments,
+    /// What the photo starts from.
+    of: Base,
     only_a_look: bool,
 }
 
@@ -538,7 +540,7 @@ impl Laid<'_> {
                 sharpness: base.sharpness,
                 noise: base.noise,
                 color_noise: base.color_noise,
-                temperature: style.temperature + base.temperature,
+                temperature: self.of.slider(style.temperature + self.of.acting(base).temperature),
                 tint: style.tint + base.tint,
                 vibrance: style.vibrance + base.vibrance,
                 ranges: ColorRanges {
