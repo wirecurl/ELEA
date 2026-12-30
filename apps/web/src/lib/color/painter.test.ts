@@ -41,7 +41,7 @@ function drawing(canvas: HTMLCanvasElement) {
     getUniformLocation: (_: unknown, name: string) => name,
     TEXTURE_2D: 'flat',
   }
-  for (const name of ['texImage2D', 'uniform1i', 'uniform3fv']) {
+  for (const name of ['texImage2D', 'uniform1i', 'uniform2fv', 'uniform3fv']) {
     known[name] = (...values: unknown[]) => given.push({ name, values })
   }
   return new Proxy(known, { get: (all, name) => (typeof name === 'string' && name in all ? all[name] : () => ({})) })
@@ -153,6 +153,31 @@ test('a mask leaves out what its colour range does', () => {
   }
   expect(drawnIn(0)).toBe(203)
   expect(drawnIn(20)).toBe(150)
+})
+
+test('ranges that are inverted leave the mask everywhere else', () => {
+  const painter = painterFor(image(), true)
+  const drawn = (...ranges: Parameters<typeof masked>) => {
+    painter?.draw(masked(...ranges))
+    return painter && greys.get(painter.canvas)
+  }
+  expect(drawn({ low: 90, high: 100, inverted: true })).toBe(203)
+  expect(drawn({ low: 0, high: 100, inverted: true })).toBe(150)
+  expect(drawn(undefined, { red: 0, yellow: 0, tolerance: 30, inverted: true })).toBe(150)
+  expect(drawn(undefined, { red: 20, yellow: 0, tolerance: 30, inverted: true })).toBe(203)
+})
+
+test('the graphics card is told which ranges are inverted once it has their maps', async () => {
+  const photograph = image()
+  const painter = painterFor(photograph, false)
+  const color = { red: 0, yellow: 0, tolerance: 30 }
+  painter?.draw(masked({ low: 0, high: 50, inverted: true }, color))
+  expect(uniform('inverted')).toEqual([0, 0])
+  await Promise.all([findMap(photograph, 'brightness'), findMap(photograph, 'tints')])
+  painter?.draw(masked({ low: 0, high: 50, inverted: true }, color))
+  expect(uniform('inverted')).toEqual([1, 0])
+  painter?.draw(masked(undefined, { ...color, inverted: true }))
+  expect(uniform('inverted')).toEqual([0, 1])
 })
 
 test('a piece of the photo has the masks that are there', () => {

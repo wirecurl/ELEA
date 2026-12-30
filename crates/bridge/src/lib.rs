@@ -2346,6 +2346,10 @@ mod ffi {
         fn new_tolerance() -> f64;
         fn set_mask_tolerance(self: &mut Editor, index: u32, tolerance: f64);
         fn clear_mask_colour(self: &mut Editor, index: u32);
+        /// Leaves the mask everywhere but in its range of brightness, or only there again.
+        fn invert_mask_range(self: &mut Editor, index: u32);
+        /// The same for its range of colours.
+        fn invert_mask_colour(self: &mut Editor, index: u32);
         /// The lines of a gradient are `reach` pixels of the photo long to either side.
         fn mask_outline(self: &Editor, index: u32, reach: f64) -> MaskOutline;
         /// The point on the edge of its circle on the way from the middle to a point of the frame.
@@ -2470,6 +2474,9 @@ mod ffi {
         fn mask_amounts(self: &Development) -> Vec<f32>;
         /// The brightness each of them begins and ends at, 0 to 1.
         fn mask_ranges(self: &Development) -> Vec<f32>;
+        /// For each of them 1 where its range of brightness leaves everything but what is within its ends, else 0, and then the
+        /// same for its range of colours.
+        fn mask_inversions(self: &Development) -> Vec<f32>;
         /// Whether one of them has such ends.
         fn needs_brightness(self: &Development) -> bool;
         /// For each of them two rows of three numbers, which take the tint of the photo and 1 to where the colours it is left in

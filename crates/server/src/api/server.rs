@@ -60,7 +60,7 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 9, "searching": 1, "copying": 1, "linking": 1 })
+            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 10, "searching": 1, "copying": 1, "linking": 1 })
         );
 
         app.store()
@@ -77,7 +77,7 @@ mod tests {
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 9, "searching": 1, "copying": 1, "linking": 1 })
+            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 10, "searching": 1, "copying": 1, "linking": 1 })
         );
     }
 }

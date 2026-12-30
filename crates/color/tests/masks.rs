@@ -83,7 +83,7 @@ fn settings() -> Vec<(Value, Value)> {
         ),
         (
             json!({}),
-            json!([{"strokes": [stroke, rubber], "adjustments": {"exposure": 1, "whites": 50, "blacks": -40}}]),
+            json!([{"strokes": [&stroke, &rubber], "adjustments": {"exposure": 1, "whites": 50, "blacks": -40}}]),
         ),
         (
             json!({"clarity": 20}),
@@ -107,6 +107,29 @@ fn settings() -> Vec<(Value, Value)> {
                 {"circle": circle(), "brightness": {"low": 30, "high": 100}, "color": {"red": 1.5, "yellow": 1.5, "tolerance": 60},
                     "adjustments": {"exposure": -1, "temperature": -30}},
             ]),
+        ),
+        (
+            json!({}),
+            json!([{"gradient": gradient(), "inverted": true, "parts": [
+                {"circle": circle(), "inverted": true, "subtracts": true},
+                {"circle": {"centre": [0.7, 0.12], "radii": [0.1, 0.1], "feather": 80}},
+                {"strokes": [stroke, rubber], "subtracts": true},
+            ], "adjustments": {"exposure": -1.5, "temperature": 30}}]),
+        ),
+        (
+            json!({}),
+            json!([
+                {"circle": circle(), "inverted": true, "parts": [{"gradient": gradient()}, {"circle": circle(), "inverted": true}],
+                    "brightness": {"low": 20, "high": 60, "inverted": true}, "adjustments": {"exposure": -1}},
+                {"circle": circle(), "color": {"red": 1.6, "yellow": 10.4, "tolerance": 30, "inverted": true}, "adjustments": {"saturation": 60}},
+            ]),
+        ),
+        (
+            json!({"clarity": 20, "evenLight": 30}),
+            json!([{"gradient": gradient(), "parts": [{"strokes": [stroke], "subtracts": true}],
+                "brightness": {"low": 0, "high": 35, "inverted": true},
+                "color": {"red": 1.5, "yellow": 1.5, "tolerance": 20, "inverted": true},
+                "adjustments": {"texture": 60, "exposure": 0.8, "dehaze": 30}}]),
         ),
     ]
 }

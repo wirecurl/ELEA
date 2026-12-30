@@ -230,6 +230,8 @@ void Darkroom::develop(bool fine)
             }
             const rust::Vec<float> ranges = development->mask_ranges();
             photo->maskRanges.assign(ranges.begin(), ranges.end());
+            const rust::Vec<float> inversions = development->mask_inversions();
+            photo->maskInversions.assign(inversions.begin(), inversions.end());
             const rust::Vec<float> tints = development->mask_tints();
             photo->maskTints.assign(tints.begin(), tints.end());
             const rust::Vec<float> amounts = development->mask_amounts();

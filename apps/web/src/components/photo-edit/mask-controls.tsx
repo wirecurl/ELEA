@@ -19,7 +19,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { Mask } from '@/lib/api/schema.gen'
 import { MASK_NAMES, maskAmountName, maskName, rangeWords } from '@/lib/mask-names'
 import { newMask } from '@/lib/mask-shape'
-import { hasShape, MASK_AMOUNTS, MAX_MASKS } from '@/lib/masks'
+import { hasShape, invertedMask, MASK_AMOUNTS, MAX_MASKS } from '@/lib/masks'
 import type { Draft, Size } from '@/lib/photo-edit'
 import { type Brush, BRUSH_SIZES, NEW_BRUSH, roomIn } from '@/lib/stroke'
 import { m } from '@/paraglide/messages'
@@ -178,7 +178,7 @@ export function MaskControls({
               label={m.edit_mask_invert()}
               aria-pressed={mask.inverted ?? false}
               className="aria-pressed:bg-muted"
-              onClick={() => change({ inverted: !mask.inverted })}
+              onClick={() => change(invertedMask(mask))}
             >
               <ContrastIcon />
             </IconButton>

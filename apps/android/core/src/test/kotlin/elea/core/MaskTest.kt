@@ -24,6 +24,16 @@ class MaskTest {
                     """"brightness":{"low":20.0,"high":100.0},"color":{"red":0.1,"yellow":-0.05,"tolerance":30.0}}""",
             )
         val read = checkNotNull(known(*masks.toTypedArray()))
+        val combined =
+            """$gradient,"parts":[{"subtracts":true,"inverted":true,"circle":""" +
+                """{"centre":[0.5,0.3],"radii":[0.2,0.1],"feather":50.0}},""" +
+                """{"strokes":[{"radius":0.1,"softness":50.0,"points":[[0.1,0.2]]}]}],""" +
+                """"brightness":{"low":20.0,"high":60.0,"inverted":true},""" +
+                """"color":{"red":0.1,"yellow":-0.05,"tolerance":30.0,"inverted":true}}"""
+        assertEquals(
+            Json.parseToJsonElement(combined),
+            Json.encodeToJsonElement(checkNotNull(known(combined)).single()),
+        )
         assertEquals(MaskKind.entries, read.map { it.kind })
         assertEquals(listOf(false, true, true), read.map { it.isNeutral })
         assertEquals(
@@ -44,11 +54,29 @@ class MaskTest {
         assertNull("an amount", known("""$gradient,"adjustments":{"grain":10.0}}"""))
         assertNull("in a part of one", known("""{"circle":{"centre":[0,0],"radii":[1,1],"feather":1,"corners":2}}"""))
         assertNull("of a colour", known("""$gradient,"color":{"red":0,"yellow":0,"tolerance":1,"hue":1}}"""))
+        assertNull("of a part", known("""$gradient,"parts":[{"circle":null,"grows":true}]}"""))
         assertNull("no place in a photo", known("""{"gradient":{"from":[0.5,0.1,0.2],"to":[0.5,0.4]}}"""))
         assertNull("something else", known("\"sky\""))
         assertNull(Mask.allKnown(Json.parseToJsonElement("{}")))
         assertNull("more than there can be", known(*Array(MOST_MASKS + 1) { "$gradient}" }))
         assertEquals(MOST_MASKS, known(*Array(MOST_MASKS) { "$gradient}" })?.size)
+
+        fun parts(count: Int) = """$gradient,"parts":[${Array(count) { "$gradient}" }.joinToString(",")}]}"""
+        assertEquals(1, known(parts(MOST_PARTS))?.size)
+        assertNull("more parts than there can be", known(parts(MOST_PARTS + 1)))
+        assertEquals(3, known(*Array(3) { parts(MOST_PARTS) })?.size)
+        assertNull("more shapes than there can be", known(*Array(3) { parts(MOST_PARTS) }, "$gradient}"))
+    }
+
+    @Test
+    fun `the opposite of a mask takes away what was added and the other way round`() {
+        val gradient = Gradient(Place(0.5, 0.1), Place(0.5, 0.4))
+        val within = MaskPart(subtracts = true, inverted = true, gradient = gradient)
+        val mask = Mask(gradient, parts = listOf(within, MaskPart(gradient = gradient)))
+        val opposite = mask.opposite()
+        assertTrue(opposite.inverted)
+        assertEquals(listOf(false to true, true to false), opposite.parts.map { it.subtracts to it.inverted })
+        assertEquals(mask, opposite.opposite())
     }
 
     @Test

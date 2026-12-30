@@ -28,9 +28,12 @@ uniform float evenLight;
 uniform float4 amounts;
 // How many times three masks there are.
 uniform int planes;
-// The ends of their brightness ranges, and what each adds to the amounts.
+// The ends of their brightness ranges, 1 for each of those and of their colour ranges that leaves everything but what it
+// tells, and what each adds to the amounts.
 uniform float3 low[3];
 uniform float3 high[3];
+uniform float3 invertedRanges[3];
+uniform float3 invertedTints[3];
 uniform float4x4 more[3];
 // What takes a tint to where the colours of their ranges are within 1 of the middle: for every three masks the first
 // number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
@@ -217,11 +220,13 @@ half4 main(float2 at)
         for (int plane = 0; plane < 3; plane++) {
             if (plane >= planes)
                 break;
-            parts[plane] = covered(plane, place) * smoothstep(0.0, 1.0, 1.0 + (bright - low[plane]) / FADING)
+            vec3 left = smoothstep(0.0, 1.0, 1.0 + (bright - low[plane]) / FADING)
                 * (1.0 - smoothstep(0.0, 1.0, (bright - high[plane]) / FADING));
+            parts[plane] = covered(plane, place) * abs(invertedRanges[plane] - left);
             vec3 along = tinted[6 * plane] * tint.x + tinted[6 * plane + 1] * tint.y + tinted[6 * plane + 2];
             vec3 beside = tinted[6 * plane + 3] * tint.x + tinted[6 * plane + 4] * tint.y + tinted[6 * plane + 5];
-            parts[plane] *= 1.0 - smoothstep(0.0, 1.0, sqrt(along * along + beside * beside) - 1.0);
+            left = 1.0 - smoothstep(0.0, 1.0, sqrt(along * along + beside * beside) - 1.0);
+            parts[plane] *= abs(invertedTints[plane] - left);
             here += more[plane] * vec4(parts[plane], 0.0);
         }
         here = clamp(here, vec4(-1.0, -1.0, -1.0, -MAX_EXPOSURE), vec4(1.0, 1.0, 1.0, MAX_EXPOSURE));

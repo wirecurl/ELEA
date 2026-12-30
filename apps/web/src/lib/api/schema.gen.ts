@@ -3936,6 +3936,8 @@ export interface components {
              * @description At 100 nothing is too bright.
              */
             high: number;
+            /** @description Leaves the mask everywhere but there. */
+            inverted?: boolean;
             /**
              * Format: double
              * @description 0 to 100, and not above `high`. At 0 nothing is too dark.
@@ -5867,8 +5869,10 @@ export interface components {
          *
          *     1. The gradient or the circle, else 0.
          *     2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.
-         *     3. `1 - c` if the mask is inverted.
-         *     4. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its
+         *     3. `1 - c` if it is inverted.
+         *     4. Each further part in turn: with `q` what the first three steps make of that alone, `c + q (1 - c)` where it adds
+         *        and `c (1 - q)` where it subtracts. So one that subtracts and is inverted leaves the mask only within its shape.
+         *     5. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its
          *        shape around and not its ranges.
          *
          *     What a mask does to a pixel is defined in the crate `elea-color`.
@@ -5887,8 +5891,16 @@ export interface components {
              * @default null
              */
             gradient?: components["schemas"]["MaskGradient"];
-            /** @default false */
+            /**
+             * @description Of its own shape, before the parts.
+             * @default false
+             */
             inverted?: boolean;
+            /**
+             * @description At most 7, and at most 24 shapes in all masks of a photo, each of which has one of its own.
+             * @default []
+             */
+            parts?: components["schemas"]["MaskPart"][];
             /**
              * @description At most 100, and at most 3000 points in all strokes of a photo.
              * @default []
@@ -5987,6 +5999,28 @@ export interface components {
             from: number[];
             /** @description From here on there is nothing of it. At least 0.001 away from the other. */
             to: number[];
+        };
+        /** @description A further shape of a mask, which adds to what is before it or takes away from it. Its own is as that of a [`Mask`]. */
+        MaskPart: {
+            /** @default null */
+            circle?: components["schemas"]["MaskCircle"];
+            /**
+             * @description Not both a gradient and a circle, and strokes where there is neither.
+             * @default null
+             */
+            gradient?: components["schemas"]["MaskGradient"];
+            /** @default false */
+            inverted?: boolean;
+            /**
+             * @description At most 100.
+             * @default []
+             */
+            strokes?: components["schemas"]["BrushStroke"][];
+            /**
+             * @description Whether it takes away from the mask instead of adding to it.
+             * @default false
+             */
+            subtracts?: boolean;
         };
         /** @description The signed-in user. */
         Me: {
@@ -7107,7 +7141,8 @@ export interface components {
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
              *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
-             *     from 8 on it draws the colour ranges of masks.
+             *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
+             *     inverted.
              */
             editing?: number;
             /**
@@ -7682,6 +7717,8 @@ export interface components {
          *     pixel keeps its noise from doing so.
          */
         TintRange: {
+            /** @description Leaves the mask everywhere but where the photo has it. */
+            inverted?: boolean;
             /**
              * Format: double
              * @description -100 to 100, green below 0.
@@ -8240,6 +8277,7 @@ export type Mask = components['schemas']['Mask'];
 export type MaskAdjustments = components['schemas']['MaskAdjustments'];
 export type MaskCircle = components['schemas']['MaskCircle'];
 export type MaskGradient = components['schemas']['MaskGradient'];
+export type MaskPart = components['schemas']['MaskPart'];
 export type Me = components['schemas']['Me'];
 export type Memory = components['schemas']['Memory'];
 export type MemoryAssets = components['schemas']['MemoryAssets'];

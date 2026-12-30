@@ -56,6 +56,11 @@ database stays as it was and the older Elea still starts with it. Every start tr
 the attempt before, so a server that restarts for ever keeps one and all the nightly ones. An update needs the size of
 the database and 1 GiB free.
 
+An older Elea can start with the database of a newer one as long as no update in between changed the database. The
+pictures stay as they are at first. But a photo whose edit has something the older one does not know, such as the further
+shapes of a mask, is drawn without that and loses it once somebody edits or turns it there. So make a snapshot before
+starting an older one.
+
 Run the file backup after the snapshot and within a day of it, for example an hour later. A snapshot only refers to
 originals that existed when it was written, and an original that is deleted for good stays on disk for a day after
 that, so such a file backup holds every original the snapshot needs. Changes made after the snapshot are not in it.

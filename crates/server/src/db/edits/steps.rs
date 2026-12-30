@@ -237,6 +237,8 @@ mod tests {
         let shape = |exposure: f64| json!({"gradient": {"from": [0.0, 0.5], "to": [0.0, 1.0]}, "adjustments": {"exposure": exposure}});
         let stroke = |x: f64| json!({"radius": 0.1, "softness": 50.0, "points": [[x, 0.2], [x, 0.4]]});
         let painted = |strokes: Vec<Value>| json!({"strokes": strokes, "adjustments": {"tint": 5.0}});
+        let part = |inverted: bool, x: f64| json!({"subtracts": true, "inverted": inverted, "strokes": [stroke(x)]});
+        let combined = |parts: Vec<Value>| json!({"strokes": [stroke(0.1)], "parts": parts});
         let steps = vec![
             step(json!({}), None),
             masked(json!([shape(1.0)])),
@@ -249,6 +251,10 @@ mod tests {
             masked(json!([painted(vec![stroke(0.1)]), shape(2.0), shape(3.0), shape(4.0)])),
             masked(json!([shape(2.0)])),
             step(json!({}), None),
+            masked(json!([combined(vec![part(false, 0.1)])])),
+            masked(json!([combined(vec![part(false, 0.1), part(true, 0.2)])])),
+            masked(json!([combined(vec![part(false, 0.1), part(true, 0.3)])])),
+            masked(json!([combined(vec![part(false, 0.1)])])),
         ];
 
         let packed = pack(&steps).expect("packed");
@@ -259,6 +265,11 @@ mod tests {
         assert_eq!(stored[4], json!({"edit": {"masks": {"1": {"strokes": {"1": stroke(0.2)}}}}}));
         assert_eq!(stored[6], json!({"edit": {"masks": {"1": {"strokes": {"1": null}}}}}));
         assert_eq!(stored[10], json!({"edit": {"masks": null}}));
+        assert_eq!(
+            stored[13],
+            json!({"edit": {"masks": {"0": {"parts": {"1": {"strokes": {"0": {"points": [[0.3, 0.2], [0.3, 0.4]]}}}}}}}})
+        );
+        assert_eq!(stored[14], json!({"edit": {"masks": {"0": {"parts": {"1": null}}}}}));
     }
 
     #[test]

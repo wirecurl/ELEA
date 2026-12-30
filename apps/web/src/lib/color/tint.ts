@@ -125,11 +125,12 @@ export function rowsOf({ red, yellow, tolerance }: TintRange): TintRows {
   ]
 }
 
-/** How much a range leaves of a mask where the photo has this tint, 0 to 1. */
-export function leavesTint([one, other]: TintRows, red: number, yellow: number): number {
+/** How much the range of these rows, `inverted` or not, leaves of a mask where the photo has this tint, 0 to 1. */
+export function leavesTint([one, other]: TintRows, inverted: boolean, red: number, yellow: number): number {
   const along = one[0] * red + one[1] * yellow + one[2]
   const across = other[0] * red + other[1] * yellow + other[2]
-  return 1 - smooth(Math.sqrt(along * along + across * across) - 1)
+  const beyond = smooth(Math.sqrt(along * along + across * across) - 1)
+  return inverted ? beyond : 1 - beyond
 }
 
 /** What to show for the colour of a range, in sRGB from 0 to 255: as vivid as it is, and as bright as any. */

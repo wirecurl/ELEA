@@ -118,6 +118,10 @@ internal class ShaderDeveloper(
         val low = FloatArray(MOST_PLANES * CHANNELS)
         val high = FloatArray(MOST_PLANES * CHANNELS) { 1f }
 
+        /** 1 for a range that leaves everything but what it tells. */
+        val invertedRanges = FloatArray(MOST_PLANES * CHANNELS)
+        val invertedTints = FloatArray(MOST_PLANES * CHANNELS)
+
         /** What each adds to the amounts of the photo, those of a plane in the columns of a matrix. */
         val more = FloatArray(MOST_PLANES * COLUMNS * COLUMNS)
 
@@ -129,9 +133,12 @@ internal class ShaderDeveloper(
                 val range = mask.brightness ?: BrightnessRange.ALL
                 low[index] = (range.low / 100).toFloat()
                 high[index] = (range.high / 100).toFloat()
+                if (range.inverted) invertedRanges[index] = 1f
                 val column = (index / CHANNELS * COLUMNS + index % CHANNELS) * COLUMNS
                 amountsOf(mask::get).copyInto(more, column)
                 val rows = mask.color?.let { if (tints == null) NOWHERE else it.rows } ?: continue
+                // Without a map there is nothing of either.
+                if (tints != null && mask.color?.inverted == true) invertedTints[index] = 1f
                 val first = index / CHANNELS * CHANNELS * rows.size + index % CHANNELS
                 rows.forEachIndexed { place, number -> tinted[first + place * CHANNELS] = number }
             }
@@ -177,6 +184,8 @@ internal class ShaderDeveloper(
             masks?.run {
                 shader.setFloatUniform("low", low)
                 shader.setFloatUniform("high", high)
+                shader.setFloatUniform("invertedRanges", invertedRanges)
+                shader.setFloatUniform("invertedTints", invertedTints)
                 shader.setFloatUniform("more", more)
                 shader.setFloatUniform("tinted", tinted)
             }

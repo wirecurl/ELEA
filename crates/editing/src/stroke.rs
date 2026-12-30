@@ -82,7 +82,8 @@ pub fn room_in(masks: &[Mask], index: usize) -> usize {
     if masks.get(index).is_some_and(|mask| mask.strokes.len() >= MAX_STROKES) {
         return 0;
     }
-    let points: usize = masks.iter().flat_map(|mask| &mask.strokes).map(|stroke| stroke.points.len()).sum();
+    let strokes = masks.iter().flat_map(Mask::shapes).flat_map(|shape| shape.strokes);
+    let points: usize = strokes.map(|stroke| stroke.points.len()).sum();
     MAX_STROKE_POINTS.saturating_sub(points)
 }
 
@@ -90,7 +91,7 @@ pub fn room_in(masks: &[Mask], index: usize) -> usize {
 mod tests {
     use std::iter::repeat_n;
 
-    use elea_protocol::MASK_REACH;
+    use elea_protocol::{MASK_REACH, MaskPart};
 
     use super::*;
 
@@ -182,6 +183,8 @@ mod tests {
     fn the_room_for_strokes_is_what_all_masks_leave() {
         assert_eq!(room_in(&[], 0), MAX_STROKE_POINTS);
         assert_eq!(room_in(&[dabs(3), dabs(2)], 0), MAX_STROKE_POINTS - 5);
+        let part = MaskPart { strokes: dabs(4).strokes, ..MaskPart::default() };
+        assert_eq!(room_in(&[Mask { parts: vec![part], ..dabs(3) }, dabs(2)], 1), MAX_STROKE_POINTS - 9);
         let full = [dabs(MAX_STROKES), dabs(1)];
         assert!(Mask::are_valid(&full));
         assert_eq!((room_in(&full, 0), room_in(&full, 2)), (0, MAX_STROKE_POINTS - MAX_STROKES - 1));

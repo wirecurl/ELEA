@@ -215,11 +215,11 @@ function masked({ layers, coverage }: MaskLayers, photo: Local, { brightness, ti
         red = tinted.at(0) * r + tinted.at(1) * g + tinted.at(2) * b + tinted.at(3)
         yellow = tinted.at(4) * r + tinted.at(5) * g + tinted.at(6) * b + tinted.at(7)
       }
-      for (const [index, { range }] of layers.entries()) {
+      for (const [index, { range, color: colors }] of layers.entries()) {
         let part = planes[Math.floor(index / PER_PLANE)].at(index % PER_PLANE) / 255
         if (range && bright && part > 0) part *= leaves(range, bright.at(0) * Math.sqrt(luminance) + bright.at(1))
         const own = rows[index]
-        if (own && tinted && part > 0) part *= leavesTint(own, red, yellow)
+        if (own && tinted && part > 0) part *= leavesTint(own, colors?.inverted ?? false, red, yellow)
         parts[index] = part
         covers ||= part > 0
       }

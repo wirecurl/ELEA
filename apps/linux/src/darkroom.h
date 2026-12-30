@@ -43,9 +43,10 @@ struct DevelopedPhoto
     QImage brightness;
     // As Darkroom::tint_map has it; null until a mask had a range of colours.
     QImage tints;
-    // As Development::coverage, mask_ranges, mask_tints and mask_amounts have the masks; empty without any.
+    // As Development::coverage, mask_ranges, mask_inversions, mask_tints and mask_amounts have the masks; empty without any.
     QImage coverage;
     std::vector<float> maskRanges;
+    std::vector<float> maskInversions;
     std::vector<float> maskTints;
     std::vector<float> maskAmounts;
     // The photo in its light and colour in place of all that, when it is drawn without the graphics card.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
 
-import { activeMasks, areMasks, MAX_MASKS, sameMasks, tidyMask, withMask } from './masks'
+import { activeMasks, areMasks, MAX_MASKS, MAX_PARTS, sameMasks, tidyMask, withMask } from './masks'
 
 const circle = { centre: [0.5, 0.3], radii: [0.2, 0.1], feather: 50 }
 const gradient = { from: [0, 0], to: [0, 0.5] }
@@ -36,6 +36,18 @@ describe('a mask', () => {
     const color = { red: 8.6, yellow: 12.1, tolerance: 30 }
     expect(sameMasks([{ gradient }], [{ gradient, color }])).toBe(false)
     expect(sameMasks([{ gradient, color }], [{ color: { ...color, tolerance: 31 }, gradient }])).toBe(false)
+    expect(sameMasks([{ gradient, color }], [{ gradient, color: { ...color, inverted: false } }])).toBe(true)
+    expect(sameMasks([{ gradient, color }], [{ gradient, color: { ...color, inverted: true } }])).toBe(false)
+  })
+
+  it('is the same with the same parts in the same order', () => {
+    const [one, other] = [{ circle }, { strokes: [stroke], subtracts: true }]
+    const parts = (...parts: NonNullable<Mask['parts']>): Mask[] => [{ gradient, parts }]
+    expect(sameMasks([{ gradient }], parts())).toBe(true)
+    expect(sameMasks(parts(one, other), parts({ ...one, subtracts: false, inverted: false }, other))).toBe(true)
+    expect(sameMasks(parts(one, other), parts(other, one))).toBe(false)
+    expect(sameMasks(parts(one), parts({ ...one, subtracts: true }))).toBe(false)
+    expect(sameMasks([{ gradient }], parts(one))).toBe(false)
   })
 
   it('does something only with an amount', () => {
@@ -60,8 +72,12 @@ describe('masks this version knows', () => {
     circle: { ...circle, angle: -30 },
     strokes: [{ ...stroke, erases: true }],
     inverted: true,
-    brightness: { low: 20, high: 80 },
-    color: { red: -100, yellow: 100, tolerance: 0 },
+    parts: [
+      { gradient, subtracts: true, inverted: true },
+      { circle, strokes: [stroke] },
+    ],
+    brightness: { low: 20, high: 80, inverted: true },
+    color: { red: -100, yellow: 100, tolerance: 0, inverted: true },
     adjustments: { exposure: -5, dehaze: 100 },
   }
 
@@ -88,6 +104,20 @@ describe('masks this version knows', () => {
     ['too many points', [{ strokes: [{ ...stroke, points: Array.from({ length: 3001 }, () => [0, 0]) }] }]],
     ['a range that is none', [{ gradient, brightness: { low: 'dark', high: 80 } }]],
     ['a colour that is none', [{ gradient, color: { red: 101, yellow: 0, tolerance: 30 } }]],
+    ['too many parts', [{ circle, parts: Array.from({ length: MAX_PARTS + 1 }, () => ({ circle })) }]],
+    [
+      'too many shapes',
+      Array.from({ length: 4 }, () => ({ circle, parts: Array.from({ length: 6 }, () => ({ circle })) })),
+    ],
+    ['a part without a shape', [{ circle, parts: [{ inverted: true }] }]],
+    ['a part of two shapes', [{ circle, parts: [{ circle, gradient }] }]],
+    ['a field more in a part', [{ circle, parts: [{ circle, grows: true }] }]],
+    ['parts but no shape of its own', [{ parts: [{ circle }] }]],
+    [
+      'too many points in a part',
+      [{ circle, parts: [{ strokes: [{ ...stroke, points: Array.from({ length: 3001 }, () => [0, 0]) }] }] }],
+    ],
+    ['a range that is inverted by a number', [{ gradient, brightness: { low: 0, high: 80, inverted: 1 } }]],
     ['a colour without a tolerance', [{ gradient, color: { red: 0, yellow: 0 } }]],
   ])('are not those with %s', (_, masks) => {
     expect(areMasks(masks)).toBe(false)

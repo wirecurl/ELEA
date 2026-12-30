@@ -45,5 +45,5 @@ export function tintsIn(map: TintMap, picture: Pixels): Float32Array {
 
 export function leftByTint(range: TintRange, tints: Float32Array): Left {
   const rows = rowsOf(range)
-  return (cell) => leavesTint(rows, tints[2 * cell], tints[2 * cell + 1])
+  return (cell) => leavesTint(rows, range.inverted ?? false, tints[2 * cell], tints[2 * cell + 1])
 }

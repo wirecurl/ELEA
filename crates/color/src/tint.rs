@@ -184,19 +184,24 @@ impl TintMap {
     }
 }
 
-/// The colours of a range: a tint and 1, times these two rows, are within 1 of the middle where it is whole, and beyond 2
-/// where there is nothing of it.
+/// The colours of a range.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Tints([[f32; 3]; 2]);
+pub struct Tints {
+    /// A tint and 1, times these, are within 1 of the middle where there is all of the range, and beyond 2 where there is
+    /// nothing of it.
+    rows: [[f32; 3]; 2],
+    /// Whether it leaves everything but them.
+    pub(crate) inverted: bool,
+}
 
 impl From<TintRange> for Tints {
-    fn from(TintRange { red, yellow, tolerance }: TintRange) -> Self {
+    fn from(TintRange { red, yellow, tolerance, inverted }: TintRange) -> Self {
         let [red, yellow, tolerance] = [red, yellow, tolerance].map(|amount| (amount / MAX_AMOUNT) as f32);
         let strength = red.hypot(yellow);
         let (cos, sin) = if strength > 0.0 { (red / strength, yellow / strength) } else { (1.0, 0.0) };
         let near = NEAR + TOLERATED * tolerance;
         let along = near * (1.0 + (STRETCHED - 1.0) * (strength / VIVID).min(1.0).powi(2));
-        Self([[cos / along, sin / along, -strength / along], [-sin / near, cos / near, 0.0]])
+        Self { rows: [[cos / along, sin / along, -strength / along], [-sin / near, cos / near, 0.0]], inverted }
     }
 }
 
@@ -204,13 +209,14 @@ impl Tints {
     /// The two rows, for a shader.
     #[must_use]
     pub fn rows(self) -> [[f32; 3]; 2] {
-        self.0
+        self.rows
     }
 
     /// How much is left of a mask where the photo has this tint.
     #[must_use]
     pub fn leaves(self, [red, yellow]: [f32; 2]) -> f32 {
-        let [along, across] = self.0.map(|row| dot(row, [red, yellow, 1.0]));
-        1.0 - smooth(along.hypot(across) - 1.0)
+        let [along, across] = self.rows.map(|row| dot(row, [red, yellow, 1.0]));
+        let beyond = smooth(along.hypot(across) - 1.0);
+        if self.inverted { beyond } else { 1.0 - beyond }
     }
 }

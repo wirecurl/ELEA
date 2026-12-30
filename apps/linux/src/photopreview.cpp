@@ -24,7 +24,7 @@ enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
-constexpr int kUniformSize = 512;
+constexpr int kUniformSize = 576;
 // As many masks as the shader has room for: a channel of a texel for each.
 constexpr size_t kChannels = 4;
 constexpr size_t kMostMasks = 8;
@@ -67,6 +67,9 @@ public:
     float planes = 0;
     std::array<float, kMostMasks> low{};
     std::array<float, kMostMasks> high{};
+    // 1 for a range that leaves everything but what it tells.
+    std::array<float, kMostMasks> invertedRanges{};
+    std::array<float, kMostMasks> invertedTints{};
     // Four for each.
     std::array<float, kMostMasks * 4> more{};
     // For every four masks the first number of each, then the second.
@@ -95,6 +98,7 @@ public:
                                  texture, clarity, dehaze, material->planes, red, green, blue, lost,
                                  redLight, greenLight, blueLight, material->isWide ? 1.0f : 0.0f};
         static_assert(kMatrixSize + sizeof(numbers) + sizeof(material->low) + sizeof(material->high)
+                          + sizeof(material->invertedRanges) + sizeof(material->invertedTints)
                           + sizeof(material->more) + sizeof(material->tinted)
                       == kUniformSize);
         buffer += kMatrixSize;
@@ -105,6 +109,8 @@ public:
         write(numbers);
         write(material->low);
         write(material->high);
+        write(material->invertedRanges);
+        write(material->invertedTints);
         write(material->more);
         write(material->tinted);
         return true;
@@ -207,6 +213,8 @@ private:
             for (size_t mask = 0; mask < masks; ++mask) {
                 material->low[mask] = photo.maskRanges[2 * mask];
                 material->high[mask] = photo.maskRanges[2 * mask + 1];
+                material->invertedRanges[mask] = photo.maskInversions[2 * mask];
+                material->invertedTints[mask] = photo.maskInversions[2 * mask + 1];
                 const size_t first = mask / kChannels * kChannels * kTintNumbers + mask % kChannels;
                 for (size_t number = 0; number < kTintNumbers; ++number)
                     material->tinted[first + kChannels * number] = photo.maskTints[kTintNumbers * mask + number];

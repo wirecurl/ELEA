@@ -26,12 +26,12 @@ export function MaskArea({
   ref?: Ref<ShowCells>
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const { gradient, circle, strokes, inverted, brightness, color } = mask
+  const { gradient, circle, strokes, inverted, parts, brightness, color } = mask
   const size = useMemo(() => sizeOf(image), [image])
   // Many strokes take a while, which the range must not wait for.
   const cells = useMemo(
-    () => cellsOfMask({ gradient, circle, strokes, inverted }, size),
-    [gradient, circle, strokes, inverted, size],
+    () => cellsOfMask({ gradient, circle, strokes, inverted, parts }, size),
+    [gradient, circle, strokes, inverted, parts, size],
   )
   const brightnessMap = useMap(image, 'brightness', brightness !== undefined)
   const tintMap = useMap(image, 'tints', color !== undefined)

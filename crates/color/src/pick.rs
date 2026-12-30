@@ -92,7 +92,7 @@ impl Patch {
         }
         // Not -0, which would be kept as such.
         let [red, yellow] = tint::tint(color).map(|part| (part * MAX_AMOUNT * 10.0).round() / 10.0 + 0.0);
-        Ok(TintRange { red, yellow, tolerance: NEW_TOLERANCE })
+        Ok(TintRange { red, yellow, tolerance: NEW_TOLERANCE, inverted: false })
     }
 }
 

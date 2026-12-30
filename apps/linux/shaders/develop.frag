@@ -24,9 +24,12 @@ layout(std140, binding = 0) uniform buf {
     // The light that each channel of the photo adds, and 1 when that and the tables are in Display P3 instead of sRGB.
     vec3 luminance;
     float isWide;
-    // The ends of their brightness ranges, and in a column for each what it adds to detail and exposure.
+    // The ends of their brightness ranges, 1 for each of those and of their colour ranges that leaves everything but what it
+    // tells, and in a column for each what it adds to detail and exposure.
     vec4 low[2];
     vec4 high[2];
+    vec4 invertedRanges[2];
+    vec4 invertedTints[2];
     mat4 more[2];
     // What takes a tint to where the colours of their ranges are within 1 of the middle: for every four masks the first
     // number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
@@ -175,8 +178,9 @@ vec3 lit(vec3 light, float stops, float exposure)
 // How much of four masks there is where the photo is so bright.
 vec4 left(int plane, float bright)
 {
-    return smoothstep(0.0, 1.0, 1.0 + (bright - low[plane]) / FADING)
+    vec4 within = smoothstep(0.0, 1.0, 1.0 + (bright - low[plane]) / FADING)
         * (1.0 - smoothstep(0.0, 1.0, (bright - high[plane]) / FADING));
+    return abs(invertedRanges[plane] - within);
 }
 
 // How much of four masks there is where the photo has such a tint.
@@ -185,7 +189,8 @@ vec4 leftIn(int plane, vec2 tint)
     int first = 6 * plane;
     vec4 along = tinted[first] * tint.x + tinted[first + 1] * tint.y + tinted[first + 2];
     vec4 across = tinted[first + 3] * tint.x + tinted[first + 4] * tint.y + tinted[first + 5];
-    return 1.0 - smoothstep(0.0, 1.0, sqrt(along * along + across * across) - 1.0);
+    vec4 within = 1.0 - smoothstep(0.0, 1.0, sqrt(along * along + across * across) - 1.0);
+    return abs(invertedTints[plane] - within);
 }
 
 // Between the four corners of the tetrahedron of a cell that a colour lies in.

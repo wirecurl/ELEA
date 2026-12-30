@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use elea_library::masks::{self, GradientEnd, MaskGrip, MaskKind, MaskMap, MaskName, Radius};
 use elea_library::stroke::{Brush, room_in};
-use elea_library::{BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, Mask, MaskPart, NEW_TOLERANCE, Setting};
+use elea_library::{
+    BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, Mask, MaskHold, NEW_TOLERANCE, Setting, TintRange,
+};
 
 use crate::{Darkroom, Development, Editor, at, empty_image, ffi, of_index, picked, place};
 
@@ -109,7 +111,7 @@ impl Editor {
     }
 
     pub(crate) fn invert_mask(&mut self, index: u32) {
-        self.0.change_mask(at(index), None, |mask| Mask { inverted: !mask.inverted, ..mask });
+        self.0.change_mask(at(index), None, masks::inverted);
     }
 
     pub(crate) fn mask_amount(&self, index: u32, setting: ffi::LightSetting) -> f64 {
@@ -122,17 +124,31 @@ impl Editor {
 
     pub(crate) fn set_mask_amount(&mut self, index: u32, setting: ffi::LightSetting, value: f64) {
         if setting == ffi::LightSetting::MaskFeather {
-            self.0.change_mask(at(index), Some(MaskPart::Feather), |mask| masks::with_feather(mask, value));
+            self.0.change_mask(at(index), Some(MaskHold::Feather), |mask| masks::with_feather(mask, value));
             return;
         }
         let setting: Setting = of_index(setting, 0);
-        self.0.change_mask(at(index), Some(MaskPart::Amount(setting)), |mask| {
+        self.0.change_mask(at(index), Some(MaskHold::Amount(setting)), |mask| {
             masks::with_mask_amount(mask, setting, value)
         });
     }
 
     pub(crate) fn set_mask_range(&mut self, index: u32, low: f64, high: f64) {
-        self.0.change_mask(at(index), Some(MaskPart::Brightness), |mask| masks::with_brightness(mask, low, high));
+        self.0.change_mask(at(index), Some(MaskHold::Brightness), |mask| masks::with_brightness(mask, low, high));
+    }
+
+    pub(crate) fn invert_mask_range(&mut self, index: u32) {
+        self.0.change_mask(at(index), None, |mask| {
+            let brightness = mask.brightness.map(|range| BrightnessRange { inverted: !range.inverted, ..range });
+            Mask { brightness, ..mask }
+        });
+    }
+
+    pub(crate) fn invert_mask_colour(&mut self, index: u32) {
+        self.0.change_mask(at(index), None, |mask| {
+            let color = mask.color.map(|range| TintRange { inverted: !range.inverted, ..range });
+            Mask { color, ..mask }
+        });
     }
 
     pub(crate) fn pick_mask_colour(&mut self, room: &Darkroom, index: u32, x: f64, y: f64) -> ffi::Pick {
@@ -140,7 +156,7 @@ impl Editor {
     }
 
     pub(crate) fn set_mask_tolerance(&mut self, index: u32, tolerance: f64) {
-        self.0.change_mask(at(index), Some(MaskPart::Tolerance), |mask| masks::with_tolerance(mask, tolerance));
+        self.0.change_mask(at(index), Some(MaskHold::Tolerance), |mask| masks::with_tolerance(mask, tolerance));
     }
 
     pub(crate) fn clear_mask_colour(&mut self, index: u32) {
@@ -170,11 +186,11 @@ impl Editor {
             _ => MaskGrip::Whole,
         };
         let point = self.0.mask_map().to_photo([x, y]);
-        self.0.change_mask(at(index), Some(MaskPart::Shape), |mask| masks::dragged(mask, grip, point));
+        self.0.change_mask(at(index), Some(MaskHold::Shape), |mask| masks::dragged(mask, grip, point));
     }
 
     pub(crate) fn turn_mask(&mut self, index: u32, degrees: f64) {
-        self.0.change_mask(at(index), Some(MaskPart::Shape), |mask| masks::turned_by(mask, degrees));
+        self.0.change_mask(at(index), Some(MaskHold::Shape), |mask| masks::turned_by(mask, degrees));
     }
 
     pub(crate) fn takes_stroke(&self, index: u32) -> bool {
@@ -258,6 +274,15 @@ impl Development {
 
     pub(crate) fn mask_ranges(&self) -> Vec<f32> {
         self.0.masks().iter().flat_map(elea_library::MaskLayer::range).collect()
+    }
+
+    pub(crate) fn mask_inversions(&self) -> Vec<f32> {
+        self.0
+            .masks()
+            .iter()
+            .flat_map(elea_library::MaskLayer::inverted_ranges)
+            .map(|is| f32::from(u8::from(is)))
+            .collect()
     }
 
     pub(crate) fn mask_tints(&self) -> Vec<f32> {

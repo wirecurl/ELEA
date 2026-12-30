@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use elea_protocol::{Adjustments, BrightnessRange, BrushStroke, Mask, MaskCircle, MaskGradient, TintRange};
+use elea_protocol::{Adjustments, BrightnessRange, BrushStroke, Mask, MaskCircle, MaskGradient, MaskShape, TintRange};
 
 use crate::brightness::{BrightnessMap, Range, SIDE};
 use crate::cube::Cube;
@@ -77,7 +77,7 @@ impl MaskLayer {
     /// The ends of the range of brightness it is left in, 0 to 1; both ends of all for one without a range.
     #[must_use]
     pub fn range(&self) -> [f32; 2] {
-        self.range.map_or([0.0, 1.0], |Range { low, high }| [low, high])
+        self.range.map_or([0.0, 1.0], |Range { low, high, .. }| [low, high])
     }
 
     /// What takes the tint of a place and 1 to where the colours it is left in are within 1 of the middle, and fade up to
@@ -85,6 +85,12 @@ impl MaskLayer {
     #[must_use]
     pub fn tints(&self) -> [[f32; 3]; 2] {
         self.tints.map_or([[0.0; 3]; 2], Tints::rows)
+    }
+
+    /// Whether its range of brightness and that of colour leave everything but what they tell.
+    #[must_use]
+    pub fn inverted_ranges(&self) -> [bool; 2] {
+        [self.range.is_some_and(|range| range.inverted), self.tints.is_some_and(|tints| tints.inverted)]
     }
 
     /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
@@ -109,23 +115,44 @@ impl Coverage {
     /// For a photo of `full` pixels across and down as its file is displayed.
     #[must_use]
     pub fn new(mask: &Mask, full: (u32, u32)) -> Self {
+        let own = Self::of(mask.shape(), full);
+        mask.parts.iter().fold(own, |all, part| all.with(&Self::of(part.shape(), full), part.subtracts))
+    }
+
+    /// With a further part of its mask, whose coverage alone is `part`.
+    ///
+    /// Worked out in the 255 steps a coverage is kept in, so that the parts of a mask that stay as they are can be kept while
+    /// one is moved, and it looks the same afterwards. No product of two lies halfway between two steps, so inverting all
+    /// of it is the same as inverting the first and turning adding into subtracting.
+    #[must_use]
+    pub fn with(&self, part: &Self, subtracts: bool) -> Self {
+        let times = |one: u8, other: u8| ((u32::from(one) * u32::from(other) + 127) / 255) as u8;
+        let joined = |(cell, part): (&u8, &u8)| {
+            if subtracts { times(*cell, !part) } else { !times(!cell, !part) }
+        };
+        Self { size: self.size, cells: self.cells.iter().zip(&part.cells).map(joined).collect() }
+    }
+
+    /// One shape alone.
+    #[must_use]
+    pub fn of(shape: MaskShape<'_>, full: (u32, u32)) -> Self {
         let size = cells_of(sides(full), SIDE);
         let cell = cell_of(size, full);
         let place =
             |index: usize| [((index % size.0) as f64 + 0.5) * cell[0], ((index / size.0) as f64 + 0.5) * cell[1]];
         let count = size.0 * size.1;
-        let mut parts: Vec<f64> = match (&mask.gradient, &mask.circle) {
+        let mut parts: Vec<f64> = match (shape.gradient, shape.circle) {
             (Some(gradient), _) => (0..count).map(place).map(along(gradient)).collect(),
             (_, Some(circle)) => (0..count).map(place).map(inside(circle)).collect(),
             (None, None) => vec![0.0; count],
         };
-        for stroke in &mask.strokes {
+        for stroke in shape.strokes {
             paint(&mut parts, size, cell, stroke);
         }
-        Self { size, cells: stored(parts, mask.inverted) }
+        Self { size, cells: stored(parts, shape.inverted) }
     }
 
-    /// With one more stroke of its mask, which is inverted or not, on the same photo: for showing a stroke while it is
+    /// With one more stroke of its shape, which is inverted or not, on the same photo: for showing a stroke while it is
     /// drawn. Rounded once more, so not for what comes of it.
     #[must_use]
     pub fn with_stroke(&self, stroke: &BrushStroke, inverted: bool, full: (u32, u32)) -> Self {
@@ -368,6 +395,33 @@ mod tests {
     }
 
     #[test]
+    fn parts_add_and_take_away_in_turn() {
+        let round = |x: f64| json!({ "centre": [x, 0.4], "radii": [0.2, 0.2], "feather": 0 });
+        let of = |parts: Value| json!({ "circle": round(0.4), "parts": parts });
+        let places = [0.25, 0.5, 0.75, 0.95].map(|x| [x, 0.4]);
+        let found = |parts: Value| places.map(|place| at(of(parts.clone()), (1000, 800), place));
+        assert_eq!(found(json!([{ "circle": round(0.6) }])), [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(found(json!([{ "circle": round(0.6), "subtracts": true }])), [1.0, 0.0, 0.0, 0.0]);
+        let within = json!({ "circle": round(0.6), "subtracts": true, "inverted": true });
+        assert_eq!(found(json!([within])), [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(found(json!([{ "circle": round(0.6), "inverted": true }])), [1.0, 1.0, 0.0, 1.0]);
+        let last = json!({ "circle": round(0.8) });
+        assert_eq!(found(json!([within, last])), [0.0, 1.0, 1.0, 1.0]);
+        assert_eq!(found(json!([last, within])), [0.0, 1.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn parts_that_fade_do_so_together() {
+        let line = json!({ "from": [0.2, 0], "to": [0.6, 0] });
+        let of = |part: Value| at(json!({ "gradient": line, "parts": [part] }), (1000, 800), [0.3, 0.4]);
+        assert_near(of(json!({ "gradient": line })), 0.976);
+        assert_near(of(json!({ "gradient": line, "subtracts": true })), 0.132);
+        let dot = json!([{ "radius": 0.1, "softness": 100, "points": [[0.35, 0.4]] }]);
+        assert_near(of(json!({ "strokes": dot, "subtracts": true })), 0.422);
+        assert_near(of(json!({ "strokes": dot, "subtracts": true, "inverted": true })), 0.422);
+    }
+
+    #[test]
     fn a_brush_changes_a_shape_and_may_lie_outside_the_photo() {
         let erased = json!({
             "gradient": { "from": [0.0, 0.1], "to": [0.0, 0.15] },
@@ -410,7 +464,7 @@ mod tests {
         let whole: Mask =
             serde_json::from_value(json!({ "gradient": { "from": [2, 0], "to": [3, 0] } })).expect("a mask");
         let coverage = Coverage::new(&whole, full);
-        let bright = coverage.within(BrightnessRange { low: 60.0, high: 100.0 }, &survey.map());
+        let bright = coverage.within(BrightnessRange { low: 60.0, high: 100.0, inverted: false }, &survey.map());
         let row = &bright.cells()[150 * 400..151 * 400];
         assert_eq!((row[20], row[380], coverage.cells()[20]), (0, 255, 255));
     }

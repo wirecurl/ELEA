@@ -124,6 +124,8 @@ uniform sampler2D tints;
 uniform bool isTinted;
 // The ends of their brightness ranges, and what they add to the amounts.
 uniform vec2 ranges[${MAX_MASKS}];
+// 1 for a range of brightness and one of colour that leave everything but what they tell, else 0.
+uniform vec2 inverted[${MAX_MASKS}];
 uniform vec4 added[${MAX_MASKS}];
 // The two rows of each colour range, all 0 where there is none.
 uniform vec3 tinted[${2 * MAX_MASKS}];
@@ -278,11 +280,12 @@ void main() {
     for (int index = 0; index < masks; index++) {
       if (index % ${PER_PLANE} == 0) plane = coveredAt(index / ${PER_PLANE}, at);
       vec2 ends = ranges[index];
+      float left = smoothstep(0.0, 1.0, 1.0 + (bright - ends.x) / float(${RANGE_FADE}))
+        * (1.0 - smoothstep(0.0, 1.0, (bright - ends.y) / float(${RANGE_FADE})));
+      float leftIn = 1.0 - smoothstep(0.0, 1.0,
+        length(vec2(dot(tinted[2 * index], tint), dot(tinted[2 * index + 1], tint))) - 1.0);
       parts[index] = plane[index % ${PER_PLANE}]
-        * smoothstep(0.0, 1.0, 1.0 + (bright - ends.x) / float(${RANGE_FADE}))
-        * (1.0 - smoothstep(0.0, 1.0, (bright - ends.y) / float(${RANGE_FADE})))
-        * (1.0 - smoothstep(0.0, 1.0,
-          length(vec2(dot(tinted[2 * index], tint), dot(tinted[2 * index + 1], tint))) - 1.0));
+        * abs(inverted[index].x - left) * abs(inverted[index].y - leftIn);
       here += parts[index] * added[index];
     }
     here = clamp(here, vec4(-1, -1, -1, -${MAX_EXPOSURE}), vec4(1, 1, 1, ${MAX_EXPOSURE}));
@@ -363,10 +366,11 @@ function hardPainter(image: Source): Painter | undefined {
     hazePlace,
     masksPlace,
     rangesPlace,
+    invertedPlace,
     addedPlace,
     isTintedPlace,
     tintedPlace,
-  ] = ['whole', 'even', 'amounts', 'haze', 'masks', 'ranges', 'added', 'isTinted', 'tinted'].map((name) =>
+  ] = ['whole', 'even', 'amounts', 'haze', 'masks', 'ranges', 'inverted', 'added', 'isTinted', 'tinted'].map((name) =>
     gl.getUniformLocation(program, name),
   )
   const space = spaceOf(image)
@@ -453,6 +457,15 @@ function hardPainter(image: Source): Painter | undefined {
       return hasBrightness ? [range.low / 100, range.high / 100] : NOWHERE
     })
     gl.uniform2fv(rangesPlace, ends)
+    // One whose map is not there leaves nothing, inverted or not.
+    const inverts = layers.flatMap(({ range, color }) => [
+      hasBrightness && range?.inverted,
+      hasTints && color?.inverted,
+    ])
+    gl.uniform2fv(
+      invertedPlace,
+      inverts.map((is) => (is ? 1 : 0)),
+    )
     const isTinted = layers.some(({ color }) => color)
     gl.uniform1i(isTintedPlace, isTinted ? 1 : 0)
     if (isTinted) {

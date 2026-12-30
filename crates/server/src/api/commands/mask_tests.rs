@@ -23,8 +23,13 @@ fn painted() -> Value {
             { "radius": 0.05, "softness": 50.0, "points": [[0.6, 0.1], [0.9, 0.12]] },
             { "radius": 0.02, "softness": 0.0, "erases": true, "points": [[0.7, 0.1]] },
         ],
-        "brightness": { "low": 20.0, "high": 100.0 },
-        "color": { "red": 8.6, "yellow": -12.1, "tolerance": 30.0 },
+        "parts": [
+            { "subtracts": true, "inverted": true, "circle": { "centre": [0.8, 0.2], "radii": [0.3, 0.2], "feather": 40.0 } },
+            { "gradient": { "from": [0.9, 0.0], "to": [0.6, 0.0] },
+                "strokes": [{ "radius": 0.1, "softness": 0.0, "erases": true, "points": [[0.9, 0.5]] }] },
+        ],
+        "brightness": { "low": 20.0, "high": 100.0, "inverted": true },
+        "color": { "red": 8.6, "yellow": -12.1, "tolerance": 30.0, "inverted": true },
         "adjustments": { "temperature": 30.0 },
     })
 }
@@ -75,6 +80,41 @@ async fn masks_are_drawn_where_they_are_in_the_photo() {
     draw(&app, asset).await;
     let [top_left, top_right, bottom_left, bottom_right] = light(&app, &anna, asset).await;
     assert!(top_left < 80 && top_right < 80 && bottom_left > 200 && bottom_right > 200, "it is the upper one now");
+}
+
+#[tokio::test]
+async fn parts_of_a_mask_and_inverted_ranges_are_drawn() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let half = |from: [f64; 2], to: [f64; 2]| json!({ "from": from, "to": to });
+    let mut mask = left_half(&json!({ "exposure": -5.0 }));
+    let drawn = async |mask: &Value| {
+        let mut edit = turned(0);
+        edit["masks"] = json!([mask]);
+        applied(&app, &anna, &set(asset, &edit)).await;
+        assert_eq!(settings(&app, &anna, asset).await, edit);
+        draw(&app, asset).await;
+        light(&app, &anna, asset).await.map(|light| light < 80)
+    };
+
+    let upper = half([0.0, 0.374], [0.0, 0.376]);
+    for (part, dark) in [
+        (json!({ "gradient": upper }), [true, true, true, false]),
+        (json!({ "gradient": upper, "subtracts": true }), [false, false, true, false]),
+        (json!({ "gradient": upper, "subtracts": true, "inverted": true }), [true, false, false, false]),
+        (json!({ "gradient": upper, "inverted": true }), [true, false, true, true]),
+    ] {
+        mask["parts"] = json!([part]);
+        assert_eq!(drawn(&mask).await, dark, "{part}");
+    }
+
+    // Of these three the photo is as dark as that only at the lower left, which is blue.
+    mask["parts"] = json!([{ "gradient": upper }]);
+    mask["brightness"] = json!({ "low": 0.0, "high": 25.0 });
+    assert_eq!(drawn(&mask).await, [false, false, true, false]);
+    mask["brightness"]["inverted"] = json!(true);
+    assert_eq!(drawn(&mask).await, [true, true, false, false]);
 }
 
 #[tokio::test]
@@ -210,6 +250,12 @@ async fn masks_out_of_range_or_of_no_shape_are_refused() {
         json!([{ "circle": circle, "adjustments": { "exposure": 5.5 } }]),
         json!([{ "circle": circle, "adjustments": { "tint": -101 } }]),
         json!(vec![json!({ "circle": circle }); 9]),
+        json!([{ "parts": [{ "circle": circle }] }]),
+        json!([{ "circle": circle, "parts": [{ "subtracts": true }] }]),
+        json!([{ "circle": circle, "parts": [{ "circle": bent(&circle, "angle", json!(181)) }] }]),
+        json!([{ "circle": circle, "parts": vec![json!({ "circle": circle }); 8] }]),
+        json!(vec![json!({ "circle": circle, "parts": vec![json!({ "circle": circle }); 6] }); 4]),
+        json!([{ "strokes": [long], "parts": [{ "strokes": [long] }] }]),
     ];
     let malformed = [
         json!(null),
@@ -220,6 +266,10 @@ async fn masks_out_of_range_or_of_no_shape_are_refused() {
         gradient(json!([null, 0]), json!([1, 0])),
         json!([{ "circle": null }]),
         json!([{ "circle": circle, "opacity": 1 }]),
+        json!([{ "circle": circle, "parts": null }]),
+        json!([{ "circle": circle, "parts": [{ "circle": circle, "brightness": { "low": 0, "high": 50 } }] }]),
+        json!([{ "circle": circle, "parts": [{ "circle": circle, "parts": [] }] }]),
+        json!([{ "circle": circle, "brightness": { "low": 0, "high": 50, "inverted": 1 } }]),
         json!([{ "circle": bent(&circle, "colour", json!(1)) }]),
         json!([{ "circle": circle, "color": null }]),
         json!([{ "circle": circle, "color": { "red": 0, "yellow": 0 } }]),

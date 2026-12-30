@@ -58,7 +58,7 @@ exported! { "elea.engine.Native"
     ) -> JDoubleArray<'local> {
         let pixels = Rows::new(0..height, width, height)?.read(env, &pixels)?;
         let found = Patch::range(&pixels, space(is_display_p3))
-            .map(|TintRange { red, yellow, tolerance }| [red, yellow, tolerance])
+            .map(|TintRange { red, yellow, tolerance, .. }| [red, yellow, tolerance])
             .map_err(|reason| [number(reason)]);
         let numbers = found.as_ref().map_or_else(|reason| &reason[..], |range| range);
         let array = env.new_double_array(numbers.len())?;
@@ -68,14 +68,14 @@ exported! { "elea.engine.Native"
 
     /// Red, green and blue of what the colour of a range looks like, each from 0 to 255.
     fn swatch<'local>(_env, red: jdouble, yellow: jdouble) -> jint {
-        let [red, green, blue] = elea_color::swatch(TintRange { red, yellow, tolerance: 0.0 });
+        let [red, green, blue] = elea_color::swatch(TintRange { red, yellow, tolerance: 0.0, inverted: false });
         Ok(i32::from_be_bytes([0, red, green, blue]))
     }
 
     /// Two rows of three numbers, which take the tint of a photo and 1 to where the colours of a range are within 1 of the
     /// middle; it fades up to 2.
     fn tint_rows<'local>(env, red: jdouble, yellow: jdouble, tolerance: jdouble) -> JFloatArray<'local> {
-        let rows = Tints::from(TintRange { red, yellow, tolerance }).rows();
+        let rows = Tints::from(TintRange { red, yellow, tolerance, inverted: false }).rows();
         let array = env.new_float_array(rows.as_flattened().len())?;
         array.set_region(env, 0, rows.as_flattened())?;
         Ok(array)

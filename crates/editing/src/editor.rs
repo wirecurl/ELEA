@@ -37,14 +37,14 @@ enum Subject {
     Curve(Channel),
     Strength,
     /// Of the mask at that place.
-    Mask(usize, MaskPart),
+    Mask(usize, MaskHold),
     /// Of the spot at that place.
     Spot(usize, SpotPart),
 }
 
 /// What of a mask changes while a slider or its shape is dragged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MaskPart {
+pub enum MaskHold {
     Shape,
     Feather,
     Brightness,
@@ -373,13 +373,13 @@ impl Editor {
     }
 
     /// Leaves the mask at `index` only where the photo has the colour it has at a point of the frame, in this `room`, with
-    /// the tolerance there was; `None` beside it.
+    /// the tolerance there was, or everywhere but there if it was so; `None` beside it.
     pub fn pick_tint(&mut self, room: &Darkroom, index: usize, at: [f64; 2]) -> Option<Result<(), Unpicked>> {
         let found = room.tint_at(self.mask_map().to_photo(at))?;
         Some(found.map(|found| {
             self.change_mask(index, None, |mask| {
-                let tolerance = mask.color.map_or(found.tolerance, |before| before.tolerance);
-                Mask { color: Some(TintRange { tolerance, ..found }), ..mask }
+                let TintRange { tolerance, inverted, .. } = mask.color.unwrap_or(found);
+                Mask { color: Some(TintRange { tolerance, inverted, ..found }), ..mask }
             });
         }))
     }
@@ -560,7 +560,7 @@ impl Editor {
     }
 
     /// Changes a mask; not to one that no photo can have. Without a `part` it is a step of its own.
-    pub fn change_mask(&mut self, index: usize, part: Option<MaskPart>, change: impl FnOnce(Mask) -> Mask) {
+    pub fn change_mask(&mut self, index: usize, part: Option<MaskHold>, change: impl FnOnce(Mask) -> Mask) {
         let mut masks = self.masks().to_vec();
         if let Some(mask) = masks.get_mut(index) {
             *mask = change(std::mem::take(mask));
@@ -1270,10 +1270,10 @@ mod tests {
         assert_eq!(editor.add_mask(new_circle(&PhotoEdit::none(), SIZE)), Some(0));
         assert!(editor.state().unsaved && !editor.state().plain, "though it changes nothing yet");
         for by in [0.5, 1.0, 2.0] {
-            editor.change_mask(0, Some(MaskPart::Amount(Setting::Exposure)), |mask| exposed(mask, by));
+            editor.change_mask(0, Some(MaskHold::Amount(Setting::Exposure)), |mask| exposed(mask, by));
         }
-        editor.change_mask(0, Some(MaskPart::Shape), |mask| moved_to(mask, [0.2, 0.2]));
-        editor.change_mask(0, Some(MaskPart::Shape), |mask| moved_to(mask, [0.3, 0.2]));
+        editor.change_mask(0, Some(MaskHold::Shape), |mask| moved_to(mask, [0.2, 0.2]));
+        editor.change_mask(0, Some(MaskHold::Shape), |mask| moved_to(mask, [0.3, 0.2]));
         editor.settle();
         editor.change_mask(0, None, |mask| Mask { inverted: true, ..mask });
         editor.change_mask(0, None, |mask| mask);
@@ -1287,8 +1287,8 @@ mod tests {
             (Some([0.5, 0.375]), 2.0)
         );
         editor.add_mask(new_gradient(&PhotoEdit::none(), SIZE));
-        editor.change_mask(1, Some(MaskPart::Amount(Setting::Exposure)), |mask| exposed(mask, 1.0));
-        editor.change_mask(0, Some(MaskPart::Amount(Setting::Exposure)), |mask| exposed(mask, 1.0));
+        editor.change_mask(1, Some(MaskHold::Amount(Setting::Exposure)), |mask| exposed(mask, 1.0));
+        editor.change_mask(0, Some(MaskHold::Amount(Setting::Exposure)), |mask| exposed(mask, 1.0));
         editor.undo();
         assert_eq!(mask_amount(&editor.masks()[1], Setting::Exposure), 1.0, "each mask has steps of its own");
         editor.remove_mask(0);

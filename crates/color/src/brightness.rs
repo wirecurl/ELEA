@@ -106,17 +106,18 @@ impl BrightnessMap {
     }
 }
 
-/// The ends of a range, 0 to 1.
+/// The ends of a range, 0 to 1, and whether it leaves everything but what is between them.
 #[derive(Debug, Clone, Copy)]
 pub struct Range {
     pub(crate) low: f32,
     pub(crate) high: f32,
+    pub(crate) inverted: bool,
 }
 
 impl From<BrightnessRange> for Range {
-    fn from(BrightnessRange { low, high }: BrightnessRange) -> Self {
+    fn from(BrightnessRange { low, high, inverted }: BrightnessRange) -> Self {
         let part = |amount: f64| (amount / MAX_AMOUNT) as f32;
-        Self { low: part(low), high: part(high) }
+        Self { low: part(low), high: part(high), inverted }
     }
 }
 
@@ -125,7 +126,8 @@ impl Range {
     /// over nothing.
     pub fn leaves(self, brightness: f32) -> f32 {
         let brightness = brightness.clamp(0.0, 1.0);
-        smooth(1.0 + (brightness - self.low) / FADING) * (1.0 - smooth((brightness - self.high) / FADING))
+        let left = smooth(1.0 + (brightness - self.low) / FADING) * (1.0 - smooth((brightness - self.high) / FADING));
+        if self.inverted { 1.0 - left } else { left }
     }
 }
 
@@ -135,13 +137,15 @@ mod tests {
 
     #[test]
     fn a_range_is_whole_within_its_ends_and_fades_beyond_them() {
-        let range = |low, high| Range::from(BrightnessRange { low, high });
+        let range = |low, high| Range::from(BrightnessRange { low, high, inverted: false });
         for brightness in [-0.1, 0.0, 0.3, 1.0, 1.2] {
             assert_eq!(range(0.0, 100.0).leaves(brightness), 1.0);
         }
         let middle = range(50.0, 70.0);
         for (brightness, left) in [(0.0, 0.0), (0.3, 0.0), (0.4, 0.5), (0.5, 1.0), (0.7, 1.0), (0.8, 0.5), (0.9, 0.0)] {
             assert!((middle.leaves(brightness) - left).abs() < 1e-5, "{brightness}");
+            let others = Range { inverted: true, ..middle };
+            assert!((others.leaves(brightness) + left - 1.0).abs() < 1e-5, "all but {brightness}");
         }
     }
 }

@@ -5,7 +5,7 @@ use std::f64::consts::TAU;
 
 use elea_protocol::{
     BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle,
-    MaskGradient, PhotoEdit, Projection,
+    MaskGradient, MaskPart, PhotoEdit, Projection,
 };
 
 use crate::colour::Setting;
@@ -332,12 +332,22 @@ fn with_circle(mut mask: Mask, change: impl FnOnce(&mut MaskCircle)) -> Mask {
     mask
 }
 
-/// The mask only where the photo is this bright, from 0 to 100. All of that is no range.
+/// The mask where it was not, within the same ranges: what was added to it is taken away from the rest, and the other way
+/// round.
+#[must_use]
+pub fn inverted(mask: Mask) -> Mask {
+    let parts = mask.parts.into_iter().map(|part| MaskPart { subtracts: !part.subtracts, ..part }).collect();
+    Mask { inverted: !mask.inverted, parts, ..mask }
+}
+
+/// The mask only where the photo is this bright, from 0 to 100, or everywhere but there if it was so before. All of that is
+/// no range, unless it is to leave nothing.
 #[must_use]
 pub fn with_brightness(mask: Mask, low: f64, high: f64) -> Mask {
     let [low, high] = [low, high].map(|end| limited(end, [0.0, MAX_AMOUNT]).round());
-    let range = BrightnessRange { low, high: high.max(low) };
-    let is_all = range == BrightnessRange { low: 0.0, high: MAX_AMOUNT };
+    let inverted = mask.brightness.is_some_and(|range| range.inverted);
+    let range = BrightnessRange { low, high: high.max(low), inverted };
+    let is_all = range == BrightnessRange { low: 0.0, high: MAX_AMOUNT, inverted: false };
     Mask { brightness: (!is_all).then_some(range), ..mask }
 }
 
@@ -395,7 +405,8 @@ pub(crate) fn within_reach(place: [f64; 2]) -> [f64; 2] {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{BrushStroke, Perspective, TintRange};
+    use elea_color::Coverage;
+    use elea_protocol::{BrushStroke, MAX_PARTS, Perspective, TintRange};
 
     use super::*;
 
@@ -601,7 +612,8 @@ mod tests {
         assert_eq!(range(20.4, 60.0), Some((20.0, 60.0)));
         assert_eq!(range(60.0, 20.0), Some((60.0, 60.0)));
         assert_eq!((range(-5.0, 105.0), range(0.0, 99.0)), (None, Some((0.0, 99.0))));
-        let tinted = Mask { color: Some(TintRange { red: 1.0, yellow: 2.0, tolerance: 30.0 }), ..gradient() };
+        let tinted =
+            Mask { color: Some(TintRange { red: 1.0, yellow: 2.0, tolerance: 30.0, inverted: false }), ..gradient() };
         let tolerance = |mask, amount| with_tolerance(mask, amount).color.map(|range| range.tolerance);
         assert_eq!(
             [120.0, 44.6, -1.0].map(|amount| tolerance(tinted.clone(), amount)),
@@ -617,6 +629,71 @@ mod tests {
         assert_eq!(mask_amount(&with_mask_amount(mask.clone(), Setting::Tint, f64::NAN), Setting::Tint), 0.0);
         assert_eq!(with_mask_amount(mask.clone(), Setting::Vibrance, 5.0), mask, "no mask has it");
         assert_eq!(mask_amount(&mask, Setting::Vibrance), 0.0);
+    }
+
+    #[test]
+    fn a_range_that_is_inverted_stays_so_whatever_its_ends_are() {
+        let others = |low, high| {
+            let brightness = Some(BrightnessRange { low: 40.0, high: 60.0, inverted: true });
+            with_brightness(Mask { brightness, ..gradient() }, low, high).brightness
+        };
+        assert_eq!(others(30.0, 70.0), Some(BrightnessRange { low: 30.0, high: 70.0, inverted: true }));
+        assert_eq!(others(0.0, 100.0), Some(BrightnessRange { low: 0.0, high: 100.0, inverted: true }), "nothing");
+    }
+
+    /// Numbers that are the same every time, 0 to 1.
+    fn numbers() -> impl FnMut() -> f64 {
+        let mut state = 11u32;
+        move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(state >> 16) / 65_536.0
+        }
+    }
+
+    #[test]
+    fn inverting_a_mask_of_any_parts_leaves_exactly_the_rest() {
+        let mut number = numbers();
+        let mut part = || {
+            let mut place = || [number() * 1.2 - 0.1, number() * 0.9 - 0.1];
+            let (from, to, line) = (place(), place(), vec![place(), place(), place()]);
+            let kind = number();
+            let circle = MaskCircle {
+                centre: from,
+                radii: [0.05 + number() * 0.4, 0.05 + number() * 0.4],
+                angle: number() * 90.0,
+                feather: number() * 100.0,
+            };
+            let erases = number() < 0.5;
+            let stroke =
+                BrushStroke { radius: 0.02 + number() * 0.2, softness: number() * 100.0, erases, points: line };
+            MaskPart {
+                subtracts: number() < 0.5,
+                inverted: number() < 0.5,
+                gradient: (kind < 0.35).then_some(MaskGradient { from, to }),
+                circle: (0.35..0.7).contains(&kind).then_some(circle),
+                strokes: if kind < 0.7 && number() < 0.5 { Vec::new() } else { vec![stroke] },
+            }
+        };
+        for count in (0..=MAX_PARTS).cycle().take(40) {
+            let MaskPart { inverted: turned, gradient, circle, strokes, .. } = part();
+            let parts = (0..count).map(|_| part()).collect();
+            let mask = Mask { gradient, circle, strokes, inverted: turned, parts, ..Mask::default() };
+            assert!(mask.is_valid(), "{mask:?}");
+            let rest = inverted(mask.clone());
+            let [all, left] = [&mask, &rest].map(|mask| Coverage::new(mask, (300, 200)));
+            // A half is rounded up on both sides.
+            let is_rest = |(one, other): (&u8, &u8)| (255..=256).contains(&(u16::from(*one) + u16::from(*other)));
+            assert!(all.cells().iter().zip(left.cells()).all(is_rest), "{mask:?}");
+            assert_eq!(inverted(rest), mask);
+        }
+    }
+
+    #[test]
+    fn inverting_a_mask_leaves_its_ranges() {
+        let brightness = Some(BrightnessRange { low: 40.0, high: 100.0, inverted: false });
+        let color = Some(TintRange { red: 1.0, yellow: 2.0, tolerance: 30.0, inverted: true });
+        let mask = inverted(Mask { brightness, color, ..gradient() });
+        assert_eq!((mask.inverted, mask.brightness, mask.color), (true, brightness, color));
     }
 
     #[test]

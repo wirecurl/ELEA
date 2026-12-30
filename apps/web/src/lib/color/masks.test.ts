@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
+import { invertedMask, tidyMask } from '@/lib/masks'
 import { apart, colorAt, lutOf, pictureOf } from '@/test/scene'
 
 import { masks as cases, scene } from '../../../../../crates/color/mask-cases.json'
@@ -181,6 +182,37 @@ describe('the coverage of a mask', () => {
     }
   })
 
+  const round = (x: number): Mask['circle'] => ({ centre: [x, 0.4], radii: [0.2, 0.2], feather: 0 })
+
+  it('has its parts add to it and take away from it in turn', () => {
+    const found = (...parts: NonNullable<Mask['parts']>) =>
+      [0.25, 0.5, 0.75, 0.95].map((x) => at({ circle: round(0.4), parts }, [1000, 800], [x, 0.4]))
+    expect(found({ circle: round(0.6) })).toEqual([1, 1, 1, 0])
+    expect(found({ circle: round(0.6), subtracts: true })).toEqual([1, 0, 0, 0])
+    expect(found({ circle: round(0.6), inverted: true })).toEqual([1, 1, 0, 1])
+    const [within, last] = [{ circle: round(0.6), subtracts: true, inverted: true }, { circle: round(0.8) }]
+    expect(found(within)).toEqual([0, 1, 0, 0])
+    expect(found(within, last)).toEqual([0, 1, 1, 1])
+    expect(found(last, within)).toEqual([0, 1, 1, 0])
+  })
+
+  it('is exactly the rest once it is inverted, whatever its parts are', () => {
+    const photo = { width: 300, height: 200 }
+    const strokes = [{ radius: 0.1, softness: 70, points: [[0.2, 0.2], [0.7, 0.4]] }] // prettier-ignore
+    const mask: Mask = {
+      gradient: { from: [0.13, 0.1], to: [0.82, 0.57] },
+      parts: [
+        { circle: { centre: [0.41, 0.3], radii: [0.33, 0.21], angle: 20, feather: 83 }, subtracts: true },
+        { strokes },
+        { gradient: { from: [0.91, 0.2], to: [0.24, 0.3] }, subtracts: true, inverted: true },
+      ],
+    }
+    const [all, rest] = [mask, invertedMask(mask)].map((each) => cellsOfMask(each, photo))
+    expect(all.some((cell) => cell > 50 && cell < 200)).toBe(true)
+    expect([...all].every((cell, index) => cell + rest[index] === 255)).toBe(true)
+    expect(tidyMask(invertedMask(invertedMask(mask)))).toEqual(tidyMask(mask))
+  })
+
   it('is kept four to a plane', () => {
     const size = { width: 3, height: 1 }
     const { planes } = coverageOf(
@@ -204,8 +236,10 @@ describe('a brightness range', () => {
       [0.7, 1],
       [0.8, 0.5],
       [0.9, 0],
-    ])
+    ]) {
       expect(leaves({ low: 50, high: 70 }, brightness)).toBeCloseTo(left)
+      expect(leaves({ low: 50, high: 70, inverted: true }, brightness)).toBeCloseTo(1 - left)
+    }
   })
 })
 
@@ -222,8 +256,10 @@ describe('a colour range', () => {
       [0.289, 0, 1],
       [0.065, 0, 0.5],
       [0.019, 0, 0],
-    ])
-      expect(leavesTint(rows, red, yellow), `${red}, ${yellow}`).toBeCloseTo(left, 2)
+    ]) {
+      expect(leavesTint(rows, false, red, yellow), `${red}, ${yellow}`).toBeCloseTo(left, 2)
+      expect(leavesTint(rows, true, red, yellow), `all but ${red}, ${yellow}`).toBeCloseTo(1 - left, 2)
+    }
   })
 
   it('of grey is as wide everywhere, and nothing is too narrow to be there', () => {
@@ -232,8 +268,8 @@ describe('a colour range', () => {
       [0.015, 0],
       [0, -0.015],
     ])
-      expect(leavesTint(rows, red, yellow)).toBeCloseTo(0.5)
-    expect(leavesTint(rows, 0, 0)).toBe(1)
+      expect(leavesTint(rows, false, red, yellow)).toBeCloseTo(0.5)
+    expect(leavesTint(rows, false, 0, 0)).toBe(1)
   })
 })
 
@@ -253,6 +289,17 @@ describe('a stroke while it is drawn', () => {
     ['nothing', { strokes: [] }],
     ['a gradient', { gradient }],
     ['strokes, inverted', { strokes: [stroke], inverted: true }],
+    [
+      'what has parts',
+      {
+        gradient,
+        inverted: true,
+        parts: [
+          { strokes: [stroke] },
+          { circle: { centre: [0.5, 0.3], radii: [0.3, 0.2], feather: 60 }, subtracts: true },
+        ],
+      },
+    ],
   ])('makes of %s what the mask will have there', (_, mask) => {
     for (const erases of [false, true]) {
       const brush = { radius: 0.05, softness: 40, erases }

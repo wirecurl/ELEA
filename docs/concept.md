@@ -851,6 +851,14 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   blacks, temperature, tint, saturation, texture, clarity and dehazing, on top of those of the photo. It is a gradient, a
   circle or strokes of a brush, may be inverted, and a brightness range and a colour can narrow it. Inverting turns only
   the shape, never what narrows it. A photo has at most eight.
+- **Further shapes** add to a mask or take away from it, one after the other. One that takes away and is inverted leaves
+  the mask only within it, so there is no third kind. Each may be inverted and has strokes of its own. Together they are
+  one map as that of a single shape, so drawing a photo costs no more. The steps are those of that map: they are joined as
+  whole numbers from 0 to 255, everywhere alike, so a shape that moves is joined with what is kept of the others, and
+  nothing changes when it stops. Inverting the whole mask inverts the first shape and turns adding into taking away,
+  which gives exactly the rest.
+- **Ranges narrow all of a mask,** and each may be inverted: everything but this colour, or but what is so bright. There is
+  none that adds to a mask; two masks do that.
 - **It lies in the photo as its file is displayed,** in parts of the longer side, so it stays on what it was made for
   whatever is cropped, turned or straightened later.
 - **Its sliders are those of the photo.** A mask over all of a photo does the same as moving the sliders of the photo as
@@ -872,8 +880,12 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **Copying light and colour**, a look, a correction and a preset leave the masks of a photo alone, and what is copied
   has none. Only setting everything back takes them away. As with the perspective the server refuses an edit that does
   not mention the masks a photo has.
-- **Limits:** 100 strokes in a mask and 3000 points in all strokes of a photo, which is about 35 KB. The history keeps of
-  each step only the masks and strokes that changed.
+- **Limits:** 7 further shapes in a mask and 24 shapes in all masks of a photo, 100 strokes in a shape and 3000 points in
+  all strokes of a photo, which is about 35 KB. The history keeps of each step only the masks, shapes and strokes that
+  changed.
+- **What an app does not know of a mask** it never draws or changes: it shows the picture of the server and turns or
+  resets the photo at most. A server knows further shapes and inverted ranges from `editing` 10 on; an older one refuses
+  them.
 - **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
   photo in red, which also shows while the shape or what narrows it changes and goes as soon as a slider changes

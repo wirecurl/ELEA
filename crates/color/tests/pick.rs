@@ -207,7 +207,7 @@ fn cases() -> Cases {
         })
     });
     let swatches = [[0.0, 0.0], [8.6, 12.1], [2.5, -18.7], [-13.3, 15.8], [40.0, 23.0], [-7.0, -69.0], [100.0, 100.0]]
-        .map(|[red, yellow]| ([red, yellow], swatch(TintRange { red, yellow, tolerance: 30.0 })));
+        .map(|[red, yellow]| ([red, yellow], swatch(TintRange { red, yellow, tolerance: 30.0, inverted: false })));
     let patches = [
         patch((2048, 1536), [0.5, 0.375]),
         patch((2048, 1536), [0.0, 0.0]),

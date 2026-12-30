@@ -175,13 +175,13 @@ internal class MaskTool(
     }
 
     fun invert() {
-        mask?.let { state.change(with(it.copy(inverted = !it.inverted))) }
+        mask?.let { state.change(with(it.opposite())) }
     }
 
-    /** Leaves the mask only where the photo has colours in this [range], and shows where that is. */
+    /** Leaves the mask only where the photo has colours in this [range], or everywhere but there, and shows where that is. */
     fun tint(range: TintRange) {
         val mask = mask ?: return
-        state.change(with(mask.copy(color = range)))
+        state.change(with(mask.copy(color = range.copy(inverted = mask.color?.inverted == true))))
         view = view.copy(part = MaskPart.TOLERANCE, showsArea = true)
     }
 

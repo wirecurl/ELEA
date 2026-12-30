@@ -1,4 +1,12 @@
-import type { Adjustments, BrightnessRange, Mask, MaskAdjustments, MaskCircle } from '@/lib/api/schema.gen'
+import type {
+  Adjustments,
+  BrightnessRange,
+  Mask,
+  MaskAdjustments,
+  MaskCircle,
+  MaskPart,
+  TintRange,
+} from '@/lib/api/schema.gen'
 
 import { MAX_AMOUNT, MAX_EXPOSURE, orNothing, withoutGaps } from './adjustments'
 import { all, between, type Check, fields } from './checks'
@@ -26,6 +34,9 @@ export const MASK_AMOUNTS = [
 export type MaskAmount = (typeof MASK_AMOUNTS)[number]
 
 export const MAX_MASKS = 8
+/** The most parts of a mask beside its own shape, and the most shapes of all masks together. */
+export const MAX_PARTS = 7
+export const MAX_SHAPES = 24
 export const MAX_STROKES = 100
 export const MAX_POINTS = 3000
 export const MIN_GRADIENT = 0.001
@@ -47,29 +58,68 @@ const tidyCircle = ({ centre, radii, angle, feather }: MaskCircle): MaskCircle =
   feather,
 })
 
+/** What a mask and each of its parts has: a gradient, a circle or neither, with strokes on it. */
+export type MaskShape = Omit<MaskPart, 'subtracts'>
+
+const tidyShape = ({ gradient, circle, strokes, inverted }: MaskShape): MaskShape => ({
+  ...(gradient && { gradient: { from: gradient.from, to: gradient.to } }),
+  ...(circle && { circle: tidyCircle(circle) }),
+  ...(strokes?.length && {
+    strokes: strokes.map(({ radius, softness, erases, points }) => ({
+      radius,
+      softness,
+      ...(erases && { erases }),
+      points,
+    })),
+  }),
+  ...(inverted && { inverted }),
+})
+
+const tidyPart = ({ subtracts, ...shape }: MaskPart): MaskPart => ({
+  ...(subtracts && { subtracts }),
+  ...tidyShape(shape),
+})
+
+const tidyRange = ({ low, high, inverted }: BrightnessRange): BrightnessRange => ({
+  low,
+  high,
+  ...(inverted && { inverted }),
+})
+
+const tidyTint = ({ red, yellow, tolerance, inverted }: TintRange): TintRange => ({
+  red,
+  yellow,
+  tolerance,
+  ...(inverted && { inverted }),
+})
+
 /** A mask without anything that is neutral, its fields always in the same order. */
-export function tidyMask({ gradient, circle, strokes, inverted, brightness, color, adjustments = {} }: Mask): Mask {
+export function tidyMask({ parts, brightness, color, adjustments = {}, ...shape }: Mask): Mask {
   const amounts = tidyAmounts(adjustments)
   return {
-    ...(gradient && { gradient: { from: gradient.from, to: gradient.to } }),
-    ...(circle && { circle: tidyCircle(circle) }),
-    ...(strokes?.length && {
-      strokes: strokes.map(({ radius, softness, erases, points }) => ({
-        radius,
-        softness,
-        ...(erases && { erases }),
-        points,
-      })),
-    }),
-    ...(inverted && { inverted }),
-    ...(brightness && { brightness: { low: brightness.low, high: brightness.high } }),
-    ...(color && { color: { red: color.red, yellow: color.yellow, tolerance: color.tolerance } }),
+    ...tidyShape(shape),
+    ...(parts?.length && { parts: parts.map(tidyPart) }),
+    ...(brightness && { brightness: tidyRange(brightness) }),
+    ...(color && { color: tidyTint(color) }),
     ...(amounts && { adjustments: amounts }),
   }
 }
 
 export const sameMasks = (a: readonly Mask[] = [], b: readonly Mask[] = []): boolean =>
   a === b || JSON.stringify(a.map(tidyMask)) === JSON.stringify(b.map(tidyMask))
+
+/**
+ * A mask where it was not, within the same ranges: what was added to it is taken away from the rest, and the other way
+ * round.
+ */
+export const invertedMask = (mask: Mask): Mask => ({
+  ...mask,
+  inverted: !mask.inverted,
+  parts: mask.parts?.map((part) => ({ ...part, subtracts: !part.subtracts })),
+})
+
+/** The own shapes of masks and those of their parts. */
+export const shapesOf = (masks: readonly Mask[]): MaskShape[] => masks.flatMap((mask) => [mask, ...(mask.parts ?? [])])
 
 /** Whether a mask is more than strokes of a brush. */
 export const hasShape = ({ gradient, circle }: Mask): boolean => Boolean(gradient ?? circle)
@@ -95,7 +145,8 @@ const isPair =
 const part = between(0, MAX_AMOUNT)
 const amount = between(-MAX_AMOUNT, MAX_AMOUNT)
 const place = isPair(between(-REACH, REACH))
-const maskFields = fields({
+const isSwitch: Check = (value) => typeof value === 'boolean'
+const shapeFields: Record<string, Check> = {
   gradient: fields({ from: place, to: place }, ['from', 'to']),
   circle: fields({ centre: place, radii: isPair(between(...CIRCLE_RADII)), angle: between(-180, 180), feather: part }, [
     'centre',
@@ -110,15 +161,20 @@ const maskFields = fields({
         {
           radius: between(...BRUSH_RADII),
           softness: part,
-          erases: (erases) => typeof erases === 'boolean',
+          erases: isSwitch,
           points: (points) => Array.isArray(points) && points.length > 0 && points.every(place),
         },
         ['radius', 'softness', 'points'],
       ),
     ),
-  inverted: (value) => typeof value === 'boolean',
-  brightness: fields({ low: part, high: part }, ['low', 'high']),
-  color: fields({ red: amount, yellow: amount, tolerance: part }, ['red', 'yellow', 'tolerance']),
+  inverted: isSwitch,
+}
+const partFields = fields({ ...shapeFields, subtracts: isSwitch })
+const maskFields = fields({
+  ...shapeFields,
+  parts: (value) => Array.isArray(value) && value.length <= MAX_PARTS && value.every(partFields),
+  brightness: fields({ low: part, high: part, inverted: isSwitch }, ['low', 'high']),
+  color: fields({ red: amount, yellow: amount, tolerance: part, inverted: isSwitch }, ['red', 'yellow', 'tolerance']),
   adjustments: fields({
     ...all(MASK_AMOUNTS, amount),
     exposure: between(-MAX_EXPOSURE, MAX_EXPOSURE),
@@ -129,8 +185,11 @@ const maskFields = fields({
 export const areMasks = (masks: readonly Mask[]): boolean =>
   masks.length <= MAX_MASKS &&
   masks.every(maskFields) &&
-  masks.every(
+  shapesOf(masks).length <= MAX_SHAPES &&
+  shapesOf(masks).every(
     ({ gradient, circle, strokes }) =>
       [gradient, circle].filter(Boolean).length <= 1 && Boolean(gradient ?? circle ?? strokes?.length),
   ) &&
-  masks.flatMap(({ strokes = [] }) => strokes).reduce((count, { points }) => count + points.length, 0) <= MAX_POINTS
+  shapesOf(masks)
+    .flatMap(({ strokes = [] }) => strokes)
+    .reduce((count, { points }) => count + points.length, 0) <= MAX_POINTS

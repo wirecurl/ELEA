@@ -20459,6 +20459,10 @@
             "format": "double",
             "description": "At 100 nothing is too bright."
           },
+          "inverted": {
+            "type": "boolean",
+            "description": "Leaves the mask everywhere but there."
+          },
           "low": {
             "type": "number",
             "format": "double",
@@ -25980,7 +25984,7 @@
       },
       "Mask": {
         "type": "object",
-        "description": "A part of a photo that gets light and colour beside those of the whole photo.\n\nIt lies in the photo as its file is displayed, before the perspective, turn and crop of the edit, so it stays on\nwhat it was made for. All lengths are parts of the longer side of that picture, and points are `[x, y]` from its\nupper left corner, `x` to the right and `y` down. They may lie outside.\n\nHow much of the mask a place has, from 0 to 1, is worked out in this order:\n\n1. The gradient or the circle, else 0.\n2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.\n3. `1 - c` if the mask is inverted.\n4. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its\n   shape around and not its ranges.\n\nWhat a mask does to a pixel is defined in the crate `elea-color`.",
+        "description": "A part of a photo that gets light and colour beside those of the whole photo.\n\nIt lies in the photo as its file is displayed, before the perspective, turn and crop of the edit, so it stays on\nwhat it was made for. All lengths are parts of the longer side of that picture, and points are `[x, y]` from its\nupper left corner, `x` to the right and `y` down. They may lie outside.\n\nHow much of the mask a place has, from 0 to 1, is worked out in this order:\n\n1. The gradient or the circle, else 0.\n2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.\n3. `1 - c` if it is inverted.\n4. Each further part in turn: with `q` what the first three steps make of that alone, `c + q (1 - c)` where it adds\n   and `c (1 - q)` where it subtracts. So one that subtracts and is inverted leaves the mask only within its shape.\n5. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its\n   shape around and not its ranges.\n\nWhat a mask does to a pixel is defined in the crate `elea-color`.",
         "properties": {
           "adjustments": {
             "$ref": "#/components/schemas/MaskAdjustments",
@@ -26005,7 +26009,17 @@
           },
           "inverted": {
             "type": "boolean",
+            "description": "Of its own shape, before the parts.",
             "default": false
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaskPart"
+            },
+            "description": "At most 7, and at most 24 shapes in all masks of a photo, each of which has one of its own.",
+            "default": [],
+            "maxItems": 7
           },
           "strokes": {
             "type": "array",
@@ -26144,6 +26158,39 @@
               "format": "double"
             },
             "description": "From here on there is nothing of it. At least 0.001 away from the other."
+          }
+        }
+      },
+      "MaskPart": {
+        "type": "object",
+        "description": "A further shape of a mask, which adds to what is before it or takes away from it. Its own is as that of a [`Mask`].",
+        "properties": {
+          "circle": {
+            "$ref": "#/components/schemas/MaskCircle",
+            "default": null
+          },
+          "gradient": {
+            "$ref": "#/components/schemas/MaskGradient",
+            "description": "Not both a gradient and a circle, and strokes where there is neither.",
+            "default": null
+          },
+          "inverted": {
+            "type": "boolean",
+            "default": false
+          },
+          "strokes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrushStroke"
+            },
+            "description": "At most 100.",
+            "default": [],
+            "maxItems": 100
+          },
+          "subtracts": {
+            "type": "boolean",
+            "description": "Whether it takes away from the mask instead of adding to it.",
+            "default": false
           }
         }
       },
@@ -29149,7 +29196,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted.",
             "minimum": 0
           },
           "linking": {
@@ -30412,6 +30459,10 @@
           "tolerance"
         ],
         "properties": {
+          "inverted": {
+            "type": "boolean",
+            "description": "Leaves the mask everywhere but where the photo has it."
+          },
           "red": {
             "type": "number",
             "format": "double",

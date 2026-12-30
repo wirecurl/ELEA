@@ -59,7 +59,8 @@ function spread(values: Values, width: number, radius: number): Values {
 }
 
 /** How much a range leaves of a mask where the photo is this bright, 0 to 1. */
-export function leaves({ low, high }: BrightnessRange, brightness: number): number {
+export function leaves({ low, high, inverted }: BrightnessRange, brightness: number): number {
   const at = Math.min(Math.max(brightness, 0), 1)
-  return smooth(1 + (at - low / 100) / RANGE_FADE) * (1 - smooth((at - high / 100) / RANGE_FADE))
+  const left = smooth(1 + (at - low / 100) / RANGE_FADE) * (1 - smooth((at - high / 100) / RANGE_FADE))
+  return inverted ? 1 - left : left
 }

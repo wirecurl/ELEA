@@ -8,7 +8,8 @@ use elea_color::{
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{
-    Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit, RetouchSpot, TintRange,
+    Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, MaskPart, MaskShape, PhotoEdit,
+    RetouchSpot, TintRange,
 };
 use elea_retouch::{Area, Finder, Picture};
 use image::imageops;
@@ -25,8 +26,9 @@ const PLAIN_SIDE: u32 = 1_152;
 const COUNTED: u32 = 20_000;
 /// How many bars a histogram has.
 const BINS: usize = 64;
-/// How many masks it is kept of where they are: those of the photo and as many from before the last changes.
-const COVERAGES: usize = 2 * MAX_MASKS;
+/// How many shapes it is kept of where they are: enough for one of each mask, the parts of the one that is changed, and
+/// some from before the last changes.
+const SHAPES: usize = 2 * MAX_MASKS;
 /// How many samples along each side the tables of a photo with masks have while something moves.
 const QUICK: usize = 17;
 /// The table of a photo and those of its masks.
@@ -36,28 +38,48 @@ const TABLES: usize = MAX_MASKS + 1;
 #[derive(Debug)]
 pub struct Coverages {
     full: (u32, u32),
-    known: Recent<Mask, Coverage>,
+    /// Without what each does to the ones before it.
+    shapes: Recent<MaskPart, Coverage>,
+    /// Those of several parts together.
+    combined: Recent<Mask, Coverage>,
 }
 
 impl Coverages {
     /// For a photo of `full` pixels across and down as its file is displayed.
     #[must_use]
     pub fn new(full: (u32, u32)) -> Self {
-        Self { full, known: Recent::new(COVERAGES) }
+        Self { full, shapes: Recent::new(SHAPES), combined: Recent::new(MAX_MASKS) }
     }
 
     /// How much of a mask is where, without its ranges.
     #[must_use]
     pub fn of(&self, mask: &Mask) -> Arc<Coverage> {
+        if mask.parts.is_empty() {
+            return self.shape(mask.shape());
+        }
         let place = Mask { brightness: None, color: None, adjustments: MaskAdjustments::default(), ..mask.clone() };
-        let Ok(coverage) = self.known.get(place, |place| Ok::<_, Infallible>(Coverage::new(place, self.full)));
+        let combine = |mask: &Mask| Ok::<_, Infallible>(self.with_parts(&self.shape(mask.shape()), &mask.parts));
+        let Ok(coverage) = self.combined.get(place, combine);
         coverage
     }
 
-    /// The same with a stroke that is still being drawn.
+    fn shape(&self, shape: MaskShape<'_>) -> Arc<Coverage> {
+        let MaskShape { gradient, circle, strokes, inverted } = shape;
+        let (gradient, circle, strokes) = (gradient.copied(), circle.copied(), strokes.to_vec());
+        let alone = MaskPart { subtracts: false, inverted, gradient, circle, strokes };
+        let Ok(coverage) = self.shapes.get(alone, |_| Ok::<_, Infallible>(Coverage::of(shape, self.full)));
+        coverage
+    }
+
+    fn with_parts(&self, shape: &Coverage, parts: &[MaskPart]) -> Coverage {
+        parts.iter().fold(shape.clone(), |all, part| all.with(&self.shape(part.shape()), part.subtracts))
+    }
+
+    /// The same with a stroke of its own shape that is still being drawn.
     #[must_use]
     pub fn with_stroke(&self, mask: &Mask, stroke: &BrushStroke) -> Coverage {
-        self.of(mask).with_stroke(stroke, mask.inverted, self.full)
+        let shape = self.shape(mask.shape()).with_stroke(stroke, mask.inverted, self.full);
+        self.with_parts(&shape, &mask.parts)
     }
 }
 
@@ -523,7 +545,7 @@ fn detail_of(&Adjustments { texture, clarity, dehaze, .. }: &Adjustments) -> [f6
 mod tests {
     use std::cell::RefCell;
 
-    use elea_protocol::{BrightnessRange, CropArea, Look, MaskGradient, Vignette};
+    use elea_protocol::{BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, Vignette};
 
     use super::*;
     use crate::spots::tests::{spot, wall};
@@ -710,7 +732,8 @@ mod tests {
         assert!(at(&after, 600) < at(&before, 600) - 40 && at(&after, 1100) == at(&before, 1100));
         assert_ne!(room.histogram(&masked(&left(0.8))), room.histogram(&developed(&plain)));
 
-        let bright = Mask { brightness: Some(BrightnessRange { low: 60.0, high: 100.0 }), ..left(0.8) };
+        let bright =
+            Mask { brightness: Some(BrightnessRange { low: 60.0, high: 100.0, inverted: false }), ..left(0.8) };
         let sky = room.drawn(&masked(&bright));
         assert_eq!((at(&sky, 700), at(&sky, 100)), (at(&after, 700), at(&before, 100)));
 
@@ -722,7 +745,7 @@ mod tests {
     fn where_a_mask_is_is_worked_out_again_only_when_that_changes() {
         let coverages = Coverages::new((120, 80));
         let first = coverages.of(&left(0.5));
-        let brightness = Some(BrightnessRange { low: 60.0, high: 100.0 });
+        let brightness = Some(BrightnessRange { low: 60.0, high: 100.0, inverted: false });
         let changed = Mask { brightness, adjustments: MaskAdjustments::default(), ..left(0.5) };
         assert!(Arc::ptr_eq(&first, &coverages.of(&changed)));
         let inverted = coverages.of(&Mask { inverted: true, ..left(0.5) });
@@ -733,6 +756,48 @@ mod tests {
             assert!(Arc::ptr_eq(&first, &coverages.of(&left(0.5))));
         }
         assert!(!Arc::ptr_eq(&inverted, &coverages.of(&Mask { inverted: true, ..left(0.5) })));
+    }
+
+    #[test]
+    fn moving_a_part_leaves_what_is_known_of_the_others() {
+        let coverages = Coverages::new((1200, 800));
+        let drawn = |from: f64| MaskPart {
+            strokes: vec![BrushStroke { radius: 0.05, softness: 50.0, erases: false, points: vec![[from, 0.3]] }],
+            ..MaskPart::default()
+        };
+        let mask = |moved: f64| {
+            let circle = Some(MaskCircle { centre: [moved, 0.3], radii: [0.2, 0.1], angle: 0.0, feather: 50.0 });
+            let within = MaskPart { subtracts: true, inverted: true, circle, ..MaskPart::default() };
+            Mask { parts: [vec![within], (0..6).map(|n| drawn(f64::from(n) / 10.0)).collect()].concat(), ..left(0.5) }
+        };
+        let _first = coverages.of(&mask(0.0));
+        let known = || {
+            [left(0.5).shape(), drawn(0.0).shape(), drawn(0.5).shape()].map(|shape| {
+                let MaskShape { gradient, strokes, inverted, .. } = shape;
+                let (gradient, strokes) = (gradient.copied(), strokes.to_vec());
+                coverages.shapes.has(&MaskPart { gradient, strokes, inverted, ..MaskPart::default() })
+            })
+        };
+        assert_eq!(known(), [true; 3]);
+        for step in 0..40 {
+            let mask = mask(f64::from(step) / 50.0);
+            assert_eq!(*coverages.of(&mask), Coverage::new(&mask, (1200, 800)));
+            assert_eq!(known(), [true; 3]);
+        }
+    }
+
+    #[test]
+    fn a_stroke_that_is_drawn_shows_beneath_the_parts() {
+        let coverages = Coverages::new((1000, 500));
+        let circle = Some(MaskCircle { centre: [0.8, 0.2], radii: [0.1, 0.1], angle: 0.0, feather: 0.0 });
+        let taken = MaskPart { subtracts: true, circle, ..MaskPart::default() };
+        let mut mask = Mask { parts: vec![taken], ..left(0.5) };
+        let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.6, 0.2], [0.8, 0.2]] };
+        let shown = coverages.with_stroke(&mask, &stroke);
+        let at = |x: usize| shown.cells()[200 * 1000 + x];
+        assert_eq!([at(100), at(600), at(800)], [255, 255, 0]);
+        mask.strokes = vec![stroke];
+        assert_eq!(shown, *coverages.of(&mask));
     }
 
     #[test]
@@ -801,7 +866,8 @@ mod tests {
         let at = |area: &Coverage, x: usize| area.cells()[area.size().0 * 100 + x];
         let all = room.area(&left(0.9), None);
         assert_eq!((at(&all, 100), at(&all, 700), at(&all, 1000)), (255, 255, 0));
-        let bright = Mask { brightness: Some(BrightnessRange { low: 60.0, high: 100.0 }), ..left(0.9) };
+        let bright =
+            Mask { brightness: Some(BrightnessRange { low: 60.0, high: 100.0, inverted: false }), ..left(0.9) };
         let area = room.area(&bright, None);
         assert_eq!((at(&area, 100), at(&area, 700), at(&area, 1000)), (0, 255, 0));
         let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.976, 0.098]] };

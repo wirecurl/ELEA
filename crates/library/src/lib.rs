@@ -63,18 +63,19 @@ pub use elea_color::{Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE, Spac
 pub use elea_detail::Amounts;
 pub use elea_editing::{
     Area, Channel, ColorPart, Darkroom, Development, Editor, EditorState, Excerpt, Finish, Fitting, FittingProblem,
-    Grip, Ground, Image, Levelling, MaskPart, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting,
+    Grip, Ground, Image, Levelling, MaskHold, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting,
     SpotAnswer, SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Tilt, Under, Unpicked, Version, Words,
     history_of, masks, spot_shape, stroke,
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
-    Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrushStroke, Change as FieldChange,
-    Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow,
-    GuestDuplicate, GuestFileFilter, GuestFileState, Keyword, KeywordsMatch, LinkAccess, MAX_AMOUNT, MAX_MASKS,
-    MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch, PlaceNames, PresetNote, PresetNoteKind,
-    Projection, ReadSoFar, Recognition, RecognitionState, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime,
-    RuleYear, SpanUnit, TimelineScope, TrimAction, TrimHistoryEntry, VideoTrim,
+    Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrightnessRange, BrushStroke,
+    Change as FieldChange, Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace,
+    FoundIn, FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, Keyword, KeywordsMatch, LinkAccess,
+    MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch, PlaceNames,
+    PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState, RetouchSpot, RuleCamera,
+    RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope, TintRange, TrimAction, TrimHistoryEntry,
+    VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use guests::GuestDecision;

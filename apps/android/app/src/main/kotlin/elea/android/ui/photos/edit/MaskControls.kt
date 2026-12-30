@@ -517,7 +517,7 @@ private fun BrightnessSlider(
                 value = range.low.toFloat()..range.high.toFloat(),
                 onValueChange = { ends ->
                     val (low, high) = ends.start.roundToInt().toDouble() to ends.endInclusive.roundToInt().toDouble()
-                    val next = BrightnessRange(low, maxOf(low, high))
+                    val next = range.copy(low = low, high = maxOf(low, high))
                     if (next == range) return@RangeSlider
                     (marks.tick(range.low, next.low) ?: marks.tick(range.high, next.high))
                         ?.let(haptics::performHapticFeedback)

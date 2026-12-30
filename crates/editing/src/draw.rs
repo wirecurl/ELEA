@@ -504,7 +504,7 @@ mod tests {
         let circle = MaskCircle { centre: [0.4, 0.3], radii: [0.3, 0.2], angle: 0.0, feather: 60.0 };
         let mask = Mask {
             circle: Some(circle),
-            brightness: Some(BrightnessRange { low: 30.0, high: 100.0 }),
+            brightness: Some(BrightnessRange { low: 30.0, high: 100.0, inverted: false }),
             adjustments: MaskAdjustments { exposure: -1.0, clarity: 40.0, ..MaskAdjustments::default() },
             ..Mask::default()
         };

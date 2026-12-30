@@ -14,6 +14,10 @@ import kotlinx.serialization.json.decodeFromJsonElement
 /** The most masks of a photo. */
 public const val MOST_MASKS: Int = 8
 
+/** The most parts of a mask beside its own shape, and the most shapes of all masks of a photo together. */
+public const val MOST_PARTS: Int = 7
+public const val MOST_SHAPES: Int = 24
+
 /** A place in the photo as its file is displayed, in parts of its longer side from its upper left corner. */
 @Serializable(PlaceText::class)
 public data class Place(
@@ -52,6 +56,8 @@ public data class Mask(
     val circle: Circle? = null,
     val strokes: List<BrushStroke> = emptyList(),
     val inverted: Boolean = false,
+    /** Further shapes, which add to it or take away from it in turn. */
+    val parts: List<MaskPart> = emptyList(),
     /** Only where the photo is so bright; null for everywhere. */
     val brightness: BrightnessRange? = null,
     /** Only where the photo has such a colour; null for any. */
@@ -66,6 +72,12 @@ public data class Mask(
                 circle != null -> MaskKind.CIRCLE
                 else -> MaskKind.BRUSH
             }
+
+    /**
+     * This one where it is not, within the same ranges: what was added to it is taken away from the rest, and the other way
+     * round.
+     */
+    public fun opposite(): Mask = copy(inverted = !inverted, parts = parts.map { it.copy(subtracts = !it.subtracts) })
 
     /** Whether it changes nothing yet. */
     val isNeutral: Boolean get() = adjustments.values.all { it == 0.0 }
@@ -92,13 +104,25 @@ public data class Mask(
         public fun allKnown(masks: JsonElement): List<Mask>? =
             try {
                 Json.decodeFromJsonElement<List<Mask>>(masks).takeIf { all ->
-                    all.size <= MOST_MASKS && all.all { it.adjustments.keys.all(AMOUNTS::contains) }
+                    all.size <= MOST_MASKS &&
+                        all.sumOf { 1 + it.parts.size } <= MOST_SHAPES &&
+                        all.all { it.parts.size <= MOST_PARTS && it.adjustments.keys.all(AMOUNTS::contains) }
                 }
             } catch (_: SerializationException) {
                 null
             }
     }
 }
+
+/** A further shape of a mask. One that is taken away and inverted leaves the mask only within it. */
+@Serializable
+public data class MaskPart(
+    val subtracts: Boolean = false,
+    val inverted: Boolean = false,
+    val gradient: Gradient? = null,
+    val circle: Circle? = null,
+    val strokes: List<BrushStroke> = emptyList(),
+)
 
 /** Whole up to a line and fading to nothing at another one. */
 @Serializable
@@ -131,6 +155,8 @@ public data class BrushStroke(
 public data class BrightnessRange(
     val low: Double,
     val high: Double,
+    /** Everywhere but there. */
+    val inverted: Boolean = false,
 ) {
     public companion object {
         public val ALL: BrightnessRange = BrightnessRange(0.0, 100.0)
@@ -144,6 +170,8 @@ public data class TintRange(
     val yellow: Double,
     /** How different others may be, from 0 to 100. */
     val tolerance: Double,
+    /** Everywhere but where the photo has it. */
+    val inverted: Boolean = false,
 ) {
     public companion object {
         /** The tolerance a range begins with. */

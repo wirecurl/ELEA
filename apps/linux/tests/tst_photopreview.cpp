@@ -53,6 +53,9 @@ struct Masked
     // Where the colour lies that it is left in, and how different others may be.
     std::optional<QPointF> tint = std::nullopt;
     qreal tolerance = 0;
+    // Whether it is left everywhere but in its ranges.
+    bool butRange = false;
+    bool butTint = false;
 };
 
 // Every hue from dark to bright, beside a dark area with something in it and one without.
@@ -98,6 +101,10 @@ void add(elea::bridge::Editor &settings, const Masked &masked)
         QCOMPARE(pick, elea::bridge::Pick::Done);
         settings.set_mask_tolerance(index, masked.tolerance);
     }
+    if (masked.butRange)
+        settings.invert_mask_range(index);
+    if (masked.butTint)
+        settings.invert_mask_colour(index);
 }
 
 // Something else in every pixel.
@@ -220,6 +227,14 @@ private slots:
                              {MaskKind::Circle, {{LightSetting::Contrast, 0, -40}}, false, 30, 60},
                              {MaskKind::Circle, {{LightSetting::Whites, 0, -50}}, true},
                              {MaskKind::Brush, {{LightSetting::Temperature, 0, 90}}, true, 0, 100, QPointF(280, 100), 80}};
+        QTest::newRow("everything but colours and brightness")
+            << QList<Amount>{{LightSetting::Clarity, 0, 40}}
+            << QList<Masked>{{MaskKind::Circle, {{LightSetting::Exposure, 0, 1}}, true, 0, 100, QPointF(40, 90), 30, false, true},
+                             {MaskKind::Gradient, {{LightSetting::Tint, 0, 40}}},
+                             {MaskKind::Gradient, {{LightSetting::Exposure, 0, -1}}, false, 30, 80, QPointF(160, 60), 100, true, true},
+                             {MaskKind::Circle, {{LightSetting::Contrast, 0, -40}}, false, 30, 60},
+                             {MaskKind::Brush, {{LightSetting::Temperature, 0, 90}}, true, 20, 70, QPointF(280, 100), 80, true},
+                             {MaskKind::Gradient, {{LightSetting::Whites, 0, -50}}, false, 40, 100, std::nullopt, 0, true}};
         QTest::newRow("as many as there may be")
             << QList<Amount>{{LightSetting::Exposure, 0, 0.4}}
             << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, -2}}},

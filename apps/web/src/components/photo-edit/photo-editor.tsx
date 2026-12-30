@@ -333,7 +333,7 @@ function Editor({
     find: rangeOf,
     onFound: (color) => {
       if (!chosenMask) return
-      setMasks(masks.with(chosen, { ...chosenMask, color }))
+      setMasks(masks.with(chosen, { ...chosenMask, color: { ...color, inverted: chosenMask.color?.inverted } }))
       setShowsArea(true)
     },
   })

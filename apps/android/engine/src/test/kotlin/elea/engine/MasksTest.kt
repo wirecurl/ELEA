@@ -6,6 +6,7 @@ import elea.core.Circle
 import elea.core.Gradient
 import elea.core.Mask
 import elea.core.MaskKind
+import elea.core.MaskPart
 import elea.core.Place
 import elea.core.TintRange
 import org.junit.Assert.assertArrayEquals
@@ -96,6 +97,40 @@ class MasksTest {
                 assertEquals(0 to 255, area.at(20, 250) to area.at(380, 250))
             }
             assertEquals(WIDTH to HEIGHT, map.texture().run { width to height })
+        }
+    }
+
+    @Test
+    fun `a mask is left everywhere but in what is so bright`() {
+        val dark =
+            Mask(strokes = listOf(stroke), inverted = true)
+                .with(Setting.EXPOSURE, -1.0)
+                .copy(brightness = BrightnessRange(0.0, 40.0, inverted = true))
+        brightnessMap().use { map ->
+            val darker = drawn(listOf(dark), map)
+            assertEquals(40, darker.at(20, 250))
+            assertTrue(darker.at(380, 250) < 200)
+        }
+    }
+
+    @Test
+    fun `a further shape adds to a mask or takes away from it`() {
+        MaskPlaces(WIDTH, HEIGHT).use { places ->
+            val area = { mask: Mask -> places.area(mask, null, null, null) }
+            val within = MaskPart(subtracts = true, inverted = true, circle = round.circle)
+            val kept = area(upper.copy(parts = listOf(within)))
+            val alone =
+                area(upper).bytes.zip(area(round).bytes) { one, other ->
+                    minOf(one.toInt() and 0xff, other.toInt() and 0xff)
+                }
+            assertTrue(kept.bytes.indices.all { (kept.bytes[it].toInt() and 0xff) <= alone[it] })
+            assertTrue(kept.bytes.any { it.toInt() != 0 })
+            val rest = area(upper.copy(parts = listOf(within)).opposite())
+            assertTrue(
+                kept.bytes.indices.all {
+                    (kept.bytes[it].toInt() and 0xff) + (rest.bytes[it].toInt() and 0xff) in 255..256
+                },
+            )
         }
     }
 

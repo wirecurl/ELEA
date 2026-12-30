@@ -82,6 +82,7 @@ describe('the room for strokes', () => {
     expect(roomIn([], undefined)).toBe(MAX_POINTS)
     const masks = [dab(3), dab(2)]
     expect(roomIn(masks, masks[0])).toBe(MAX_POINTS - 5)
+    expect(roomIn([{ ...dab(3), parts: [dab(4)] }, dab(2)], masks[0])).toBe(MAX_POINTS - 9)
   })
 
   it('is none in a mask that has all strokes it may have', () => {

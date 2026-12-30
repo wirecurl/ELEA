@@ -6,7 +6,10 @@ import { MAX_AMOUNT } from '@/lib/adjustments'
 import { ALL_BRIGHTNESS } from '@/lib/masks'
 import { m } from '@/paraglide/messages'
 
-/** A slider with two thumbs for how bright the photo has to be where a mask is. All of it is no range. */
+/**
+ * A slider with two thumbs for how bright the photo has to be where a mask is, or must not be. All of it is no range,
+ * unless it is to leave nothing.
+ */
 export function BrightnessSlider({
   range = ALL_BRIGHTNESS,
   labelEnd,
@@ -20,7 +23,7 @@ export function BrightnessSlider({
   onSettle: () => void
 }) {
   const id = useId()
-  const { low, high } = range
+  const { low, high, inverted } = range
   const reset = () => {
     onChange(undefined)
     onSettle()
@@ -48,7 +51,7 @@ export function BrightnessSlider({
         }
         onValueChange={(next) => {
           const [from, to] = [next].flat()
-          onChange(from === 0 && to === MAX_AMOUNT ? undefined : { low: from, high: to })
+          onChange(from === 0 && to === MAX_AMOUNT && !inverted ? undefined : { ...range, low: from, high: to })
         }}
         onValueCommitted={onSettle}
         onKeyDown={(event) => {

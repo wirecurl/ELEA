@@ -20,7 +20,7 @@ export const me = {
 /** What the server is able to do, which the menus of photos ask. */
 export const serverApi = {
   'GET /api/server': () =>
-    json(200, { version: '0.1.0', needsSetup: false, passkeys: false, editing: 9, copying: 1, linking: 1 }),
+    json(200, { version: '0.1.0', needsSetup: false, passkeys: false, editing: 10, copying: 1, linking: 1 }),
 }
 
 /**

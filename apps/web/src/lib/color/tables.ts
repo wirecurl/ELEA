@@ -40,7 +40,7 @@ function keeper<T>() {
  */
 export function tableMaker() {
   const tables = keeper<Table | undefined>()
-  const shapes = keeper<Uint8Array>()
+  const places = keeper<Uint8Array>()
   return (
     { adjustments = {}, masks }: Colours,
     size: number,
@@ -49,16 +49,16 @@ export function tableMaker() {
     imported?: Cube,
   ): Lut | undefined => {
     tables.next()
-    shapes.next()
+    places.next()
     const tableOf = (settings: Adjustments, steps: number) =>
       // A vignette and grain come later.
       tables.of([{ ...settings, vignette: undefined, grain: undefined }, steps, space, imported !== undefined], () => {
         const pixel = develop(settings, space, imported)
         return pixel && sample(pixel, steps)
       })
-    const cellsFor = ({ gradient, circle, strokes, inverted }: Mask) => {
-      const shape = { gradient, circle, strokes, inverted }
-      return shapes.of([shape, photo], () => cellsOfMask(shape, photo))
+    const cellsFor = ({ gradient, circle, strokes, inverted, parts }: Mask) => {
+      const place = { gradient, circle, strokes, inverted, parts }
+      return places.of([place, photo], () => cellsOfMask(place, photo))
     }
 
     const table = tableOf(adjustments, size)
