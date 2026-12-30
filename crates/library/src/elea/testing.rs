@@ -389,8 +389,15 @@ impl TestServer {
     }
 
     fn database(&self) -> rusqlite::Connection {
-        let connection = rusqlite::Connection::open(self.directory.path().join("data/elea.sqlite")).expect("database");
-        connection.busy_timeout(Duration::from_secs(10)).expect("timeout");
+        let mut connection =
+            rusqlite::Connection::open(self.directory.path().join("data/elea.sqlite")).expect("database");
+        // SQLite's own wait grows to 100 ms between two tries and misses the gaps of a server that goes on writing.
+        connection
+            .busy_handler(Some(|tries| {
+                std::thread::sleep(Duration::from_millis(1));
+                tries < 30_000
+            }))
+            .expect("a wait");
         connection
     }
 
