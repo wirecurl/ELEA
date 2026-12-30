@@ -59,11 +59,15 @@ function after(command: Command, { edit, versions = [] }: Photo): Photo {
 
 async function open(photoNow: Photo, overrides: Parameters<typeof api>[1] = {}) {
   let now = photoNow
+  let before = now
   const calls = api(null, {
     'GET /api/assets/a': () => json(200, detail(photo, now)),
     'GET /api/assets/a/preview': () => empty(),
     'POST /api/commands': (call) => {
-      now = after(commandOf(call).command, now)
+      const { command } = commandOf(call)
+      const next = command.type === 'undoPhotoEdit' ? { ...now, edit: before.edit } : after(command, now)
+      before = now
+      now = next
       return applied(call)
     },
     ...overrides,
@@ -216,6 +220,27 @@ describe('the versions in the viewer', () => {
     await user.click(tile(part, 'Wall'))
     await waitFor(() => expect(pictures(dialog)).toContain('blob:drawn-1'))
     expect(within(dialog).queryByText(m.versions_unshowable())).toBeNull()
+  })
+
+  it('go back to what the photo shows once that is something else', async () => {
+    const { user, dialog, calls } = await open({ edit: shown(print.edit), versions: [print, wall] })
+    await user.keyboard('{Shift>}V{/Shift}')
+    const part = await strip()
+    await user.click(tile(part, 'Wall'))
+    // A new name for what it shows changes nothing of that.
+    await inMenuOf(user, tile(part, everywhere('Print')), m.version_rename())
+    const ask = await screen.findByRole('dialog', { name: m.version_rename_title() })
+    await user.type(within(ask).getByRole('textbox', { name: m.name() }), 'er{Enter}')
+    await waitFor(() => expect(tiles(part)).toContain(everywhere('Printer')))
+    expect(tile(part, 'Wall').getAttribute('aria-pressed')).toBe('true')
+
+    await user.click(within(part).getByRole('button', { name: m.versions_show() }))
+    await waitFor(() => expect(tile(part, everywhere('Wall')).getAttribute('aria-pressed')).toBe('true'))
+    await user.click(await screen.findByRole('button', { name: m.action_undo() }))
+    await waitFor(() => expect(tile(part, everywhere('Printer')).getAttribute('aria-pressed')).toBe('true'))
+    expect(button(part)).toBeNull()
+    expect(pictures(dialog)).not.toContain('blob:drawn-1')
+    expect(commandsIn(calls)).toHaveLength(3)
   })
 
   it('stay with what is looked at when choosing fails', async () => {

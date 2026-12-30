@@ -13,7 +13,7 @@ import type { Asset } from '@/lib/api/schema.gen'
 import type { DrawnEdit } from '@/lib/drawn-edits'
 import type { ActionEntry } from '@/lib/entries'
 import { photoSize } from '@/lib/photo-edit'
-import { type ShownState, stateName, statesOf, VERSIONS_SINCE } from '@/lib/versions'
+import { isSameVersion, type ShownState, stateName, statesOf, VERSIONS_SINCE } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
 
 import { PictureNote } from './picture-note'
@@ -30,7 +30,7 @@ export function useVersions(assetId: string, asset: Asset | undefined) {
   const server = useQuery(serverInfoQuery)
   const libraries = useQuery(librariesQuery)
   // With the photo it is open for, as the viewer goes on to others.
-  const [open, setOpen] = useState<{ assetId: string; picked?: string }>()
+  const [open, setOpen] = useState<{ assetId: string; picked?: { key: string; current: ShownState } }>()
   const [keeps, setKeeps] = useState<ShownState>()
   const [renames, setRenames] = useState<string>()
   const [choosing, setChoosing] = useState(false)
@@ -41,8 +41,10 @@ export function useVersions(assetId: string, asset: Asset | undefined) {
   const isOpen = photo !== undefined && open?.assetId === assetId
   const states = photo ? statesOf(photo) : []
   const current = states.find(({ isCurrent }) => isCurrent)
+  // After an edit it is the outcome that is looked at.
+  if (isOpen && open.picked && current && !isSameVersion(open.picked.current, current)) setOpen({ assetId })
   // One that is no version any more goes with its tile.
-  const picked = states.find(({ key }) => key === open?.picked) ?? current
+  const picked = states.find(({ key }) => key === open?.picked?.key) ?? current
   const tried = isOpen && picked && (!picked.isCurrent || choosing) ? picked : undefined
   const pictures = usePictures(isOpen ? photo : undefined, tried)
   const picture = tried && pictures.get(tried.key)
@@ -101,7 +103,7 @@ export function useVersions(assetId: string, asset: Asset | undefined) {
           source={source}
           shared={libraries.data?.find(({ id }) => id === photo.libraryId)?.kind === 'shared'}
           pending={choosing}
-          onPick={({ key }) => setOpen({ assetId, picked: key })}
+          onPick={({ key }) => setOpen({ assetId, picked: current && { key, current } })}
           onChoose={() => void choose()}
           onKeep={setKeeps}
           onRename={setRenames}
