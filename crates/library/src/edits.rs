@@ -311,6 +311,9 @@ impl Library {
         if self.hidden_asset(key).is_some() {
             return Err(Error::NotKept);
         }
+        if let Some(file) = self.guest_file(key) {
+            return self.kept_guest_picture(&file, size);
+        }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
             let Rendition { image, version, .. } = self.seen_picture(Source::Cache, &seen, other)?;
             return Ok(Rendition { image: bounded(image, longest_side(size))?, version, stands_in: true });
@@ -333,6 +336,12 @@ impl Library {
         if let Some(hidden) = self.hidden_asset(key) {
             return match source {
                 Source::Anywhere => self.hidden_picture(&hidden, size),
+                Source::Cache => Err(Error::NotKept),
+            };
+        }
+        if let Some(file) = self.guest_file(key) {
+            return match source {
+                Source::Anywhere => self.guest_picture(&file, size),
                 Source::Cache => Err(Error::NotKept),
             };
         }
@@ -407,6 +416,9 @@ impl Library {
     pub(crate) fn placeholder_of(&self, key: i64) -> Result<Option<Image>> {
         if let Some(hidden) = self.hidden_asset(key) {
             return Ok(hidden.asset.thumbhash.as_deref().and_then(media::placeholder));
+        }
+        if let Some(file) = self.guest_file(key) {
+            return Ok(file.thumbhash.as_deref().and_then(media::placeholder));
         }
         if let Some(seen) = self.inner.store.seen_asset(key)? {
             return Ok(Self::seen_placeholder(&seen));

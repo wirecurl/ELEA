@@ -7,10 +7,11 @@
 use std::collections::HashSet;
 
 use elea_protocol::{AlbumMemberRole, AlbumNotice, NoticePage, SpaceLevel, TrashNotice};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{Client, Result};
-use crate::model::{AlbumRole, Alert, AlertSubject, Disk, SharedAlbum, Shortage};
+use crate::model::{AlbumRole, Alert, AlertSubject, Disk, GuestNotice, SharedAlbum, Shortage};
 
 /// Notices per request; most users have a handful.
 const PAGE: u32 = 100;
@@ -107,11 +108,26 @@ impl From<AlbumNotice> for SharedAlbum {
     }
 }
 
+impl From<elea_protocol::GuestNotice> for GuestNotice {
+    fn from(notice: elea_protocol::GuestNotice) -> Self {
+        Self {
+            id: notice.id.to_string(),
+            count: notice.count,
+            guest: notice.guest_name,
+            others: notice.others,
+            expires_at: notice.expires_at.map(OffsetDateTime::unix_timestamp),
+            updated_at: notice.updated_at.unix_timestamp(),
+            seen: notice.seen_at.is_some(),
+        }
+    }
+}
+
 /// Every notice and alert of the user, newest first, and whether they are told about trashed assets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Notices {
     pub alerts: Vec<Alert>,
     pub albums: Vec<SharedAlbum>,
+    pub guests: Vec<GuestNotice>,
     pub entries: Vec<Notice>,
     pub trashed: bool,
 }
@@ -121,6 +137,7 @@ pub(crate) async fn fetch(client: &Client) -> Result<Notices> {
     Ok(Notices {
         alerts: page.alerts.into_iter().map(Alert::from).collect(),
         albums: page.albums.into_iter().map(SharedAlbum::from).collect(),
+        guests: page.guests.into_iter().map(GuestNotice::from).collect(),
         entries,
         trashed: settings.trashed,
     })

@@ -2,9 +2,9 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Change as FieldChange, Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, LinkAccess,
-    MASK_COLORS_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE,
-    TimelineScope,
+    Change as FieldChange, Collection as PhotoCollection, Destination, FacePlace, FoundPart, FoundRow, GuestDuplicate,
+    GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch,
+    PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,8 @@ pub enum Scope {
     Notice(String),
     /// What the user hides, while the area that shows it is open.
     Hidden,
+    /// What guests sent, as [`crate::Library::load_guest_files`] got it.
+    Guests(GuestFileFilter),
 }
 
 /// What hiding assets comes to, besides that they are gone for the user.
@@ -807,6 +809,74 @@ pub struct SharedAlbum {
     pub seen: bool,
 }
 
+/// Files of guests wait for the user, or will soon be deleted because nobody decided about them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestNotice {
+    pub id: String,
+    /// How many files it is about.
+    pub count: u32,
+    /// Who sent the last of them, as they call themselves.
+    pub guest: String,
+    /// Whether other guests sent some of them too.
+    pub others: bool,
+    /// Set when they are about to be deleted: when the first of them is, as seconds since 1970, like the next.
+    pub expires_at: Option<i64>,
+    pub updated_at: i64,
+    pub seen: bool,
+}
+
+/// How much of what guests sent through links to the user's albums there is to decide about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuestSummary {
+    /// Whether an admin lets links take files of guests.
+    pub enabled: bool,
+    pub waiting: u32,
+    /// Those that can still be taken back.
+    pub refused: u32,
+}
+
+/// What one guest sent in one go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestBatch {
+    pub id: String,
+    /// What the guest calls themselves, which can be anything.
+    pub guest: String,
+    /// Seconds since 1970.
+    pub sent_at: i64,
+    /// The name of the album the files go to; `None` when it is gone, and they only go to the library.
+    pub album: Option<String>,
+    /// The user's note on the link it came through.
+    pub link: Option<String>,
+}
+
+/// A photo or video of a guest, of which this computer only ever gets the pictures the server makes: it is a stranger's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestFile {
+    pub key: i64,
+    pub id: String,
+    /// The index of its batch in the list.
+    pub batch: usize,
+    pub state: GuestFileState,
+    pub is_video: bool,
+    pub duration_ms: Option<u64>,
+    /// When the server deletes it unless the user decides otherwise, as seconds since 1970.
+    pub deleted_at: i64,
+    /// What the user has already.
+    pub duplicate: Option<GuestDuplicate>,
+}
+
+/// The files of guests as the server told them last.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GuestList {
+    /// The latest batch first.
+    pub files: Vec<GuestFile>,
+    pub batches: Vec<GuestBatch>,
+    /// Whether the server told at all.
+    pub is_known: bool,
+    /// Whether nothing says that the server has others by now. Only then there is something to decide about.
+    pub is_current: bool,
+}
+
 /// The notices of an Elea account, as the server last sent them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notices {
@@ -814,6 +884,8 @@ pub struct Notices {
     pub alerts: Vec<Alert>,
     /// The newest first.
     pub albums: Vec<SharedAlbum>,
+    /// The newest first.
+    pub guests: Vec<GuestNotice>,
     /// The newest first.
     pub entries: Vec<Notice>,
     /// How many of them all are not seen.

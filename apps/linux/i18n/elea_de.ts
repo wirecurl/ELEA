@@ -5014,6 +5014,14 @@
         <translation>Diesen Ordner gibt es nicht mehr.</translation>
     </message>
     <message>
+        <source>Some of these were decided on already. The list is up to date now.</source>
+        <translation>Über einige davon war schon entschieden. Die Liste ist jetzt aktuell.</translation>
+    </message>
+    <message>
+        <source>Some of these are still being checked. Try again in a moment.</source>
+        <translation>Einige davon werden noch geprüft. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
         <source>Something went wrong.</source>
         <translation>Etwas ist schiefgelaufen.</translation>
     </message>

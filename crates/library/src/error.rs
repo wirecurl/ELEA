@@ -44,6 +44,8 @@ pub enum Error {
     UnknownUser,
     #[error("the link is not there any more")]
     UnknownLink,
+    #[error("the file of a guest is not there any more")]
+    UnknownGuestFile,
     #[error("the invitation is not open any more")]
     UnknownInvitation,
     #[error("the day is out of range")]
@@ -178,6 +180,10 @@ pub enum ErrorKind {
     AlbumNotShareable,
     /// The link to an album was revoked.
     LinkGone,
+    /// Some of what guests sent was decided about already.
+    GuestFilesGone,
+    /// The server has yet to look into some of what guests sent.
+    GuestFilesNotReady,
     /// The last day of a link is over.
     LinkExpiryPast,
     /// Others see the album and would see whatever its new criteria match, which the user has to accept.
@@ -248,6 +254,7 @@ impl Error {
             Self::NotMember => ErrorKind::NotMember,
             Self::UnknownUser => ErrorKind::UnknownUser,
             Self::UnknownLink => ErrorKind::LinkGone,
+            Self::UnknownGuestFile => ErrorKind::GuestFilesGone,
             Self::UnknownInvitation => ErrorKind::InvitationGone,
             Self::InvalidMoment => ErrorKind::ImplausibleTime,
             Self::UnknownCorrection => ErrorKind::UndoGone,
@@ -313,6 +320,8 @@ fn refused(error: &crate::elea::Error) -> ErrorKind {
         Some(code::ALBUM_MEMBER_NOT_FOUND) => ErrorKind::NotAlbumMember,
         Some(code::ALBUM_NOT_SHAREABLE) => ErrorKind::AlbumNotShareable,
         Some(code::LINK_NOT_FOUND) => ErrorKind::LinkGone,
+        Some(code::GUEST_FILE_NOT_FOUND) => ErrorKind::GuestFilesGone,
+        Some(code::GUEST_FILES_NOT_READY) => ErrorKind::GuestFilesNotReady,
         Some(code::INVALID_LINK_EXPIRY) => ErrorKind::LinkExpiryPast,
         Some(code::FUTURE_PHOTOS_NOT_ACCEPTED) => ErrorKind::FuturePhotosNotAccepted,
         Some(code::CRITERIA_GONE) => ErrorKind::CriteriaGone,
@@ -388,6 +397,7 @@ mod tests {
         assert_eq!(Error::NotMember.kind(), ErrorKind::NotMember);
         assert_eq!(Error::UnknownUser.kind(), ErrorKind::UnknownUser);
         assert_eq!(Error::UnknownLink.kind(), ErrorKind::LinkGone);
+        assert_eq!(Error::UnknownGuestFile.kind(), ErrorKind::GuestFilesGone);
         assert_eq!(Error::UnknownInvitation.kind(), ErrorKind::InvitationGone);
         assert_eq!(Error::UnknownFace.kind(), ErrorKind::FacesGone);
         assert_eq!(Error::PictureChanged.kind(), ErrorKind::PictureChanged);
@@ -453,6 +463,8 @@ mod tests {
         assert_eq!(api(404, code::ALBUM_MEMBER_NOT_FOUND).kind(), ErrorKind::NotAlbumMember);
         assert_eq!(api(409, code::ALBUM_NOT_SHAREABLE).kind(), ErrorKind::AlbumNotShareable);
         assert_eq!(api(404, code::LINK_NOT_FOUND).kind(), ErrorKind::LinkGone);
+        assert_eq!(api(404, code::GUEST_FILE_NOT_FOUND).kind(), ErrorKind::GuestFilesGone);
+        assert_eq!(api(409, code::GUEST_FILES_NOT_READY).kind(), ErrorKind::GuestFilesNotReady);
         assert_eq!(api(400, code::INVALID_LINK_EXPIRY).kind(), ErrorKind::LinkExpiryPast);
         assert_eq!(api(409, code::FUTURE_PHOTOS_NOT_ACCEPTED).kind(), ErrorKind::FuturePhotosNotAccepted);
         assert_eq!(api(409, code::CRITERIA_GONE).kind(), ErrorKind::CriteriaGone);

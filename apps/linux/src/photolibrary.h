@@ -229,6 +229,8 @@ public:
         DiskFull,
         FolderForbidden,
         FolderGone,
+        GuestFilesGone,
+        GuestFilesNotReady,
         Other
     };
     Q_ENUM(Problem)
@@ -528,6 +530,8 @@ signals:
     void hidden(const QString &undo);
     // The area of what the user hides was opened, closed or read again.
     void hiddenChanged();
+    // What guests sent, or how much of it there is.
+    void guestsChanged();
     void noticesChanged();
     void deviceRetired(const QString &name);
     void savingNoticesChanged();

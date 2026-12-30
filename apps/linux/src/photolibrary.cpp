@@ -288,6 +288,10 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::FolderForbidden;
     case ErrorKind::FolderGone:
         return PhotoLibrary::Problem::FolderGone;
+    case ErrorKind::GuestFilesGone:
+        return PhotoLibrary::Problem::GuestFilesGone;
+    case ErrorKind::GuestFilesNotReady:
+        return PhotoLibrary::Problem::GuestFilesNotReady;
     case ErrorKind::Other:
         break;
     }
@@ -1800,6 +1804,10 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("You may not save files in this folder.");
     case Problem::FolderGone:
         return tr("This folder is not there any more.");
+    case Problem::GuestFilesGone:
+        return tr("Some of these were decided on already. The list is up to date now.");
+    case Problem::GuestFilesNotReady:
+        return tr("Some of these are still being checked. Try again in a moment.");
     case Problem::Other:
         break;
     }
@@ -1856,6 +1864,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::HiddenChanged:
         emit hiddenChanged();
+        break;
+    case EventKind::GuestsChanged:
+        emit guestsChanged();
         break;
     case EventKind::PresetsChanged:
         emit presetsChanged();

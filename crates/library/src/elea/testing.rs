@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use elea_protocol::{
     AlbumAssets, AlbumMemberRole, AlbumMemberUpdate, AlbumName, AssetSummary, Command, CommandRequest,
-    ContributionRule, ContributionRules, FittedStyles, LibraryKind, LinkAccess, Me, NoticePage, NoticeSettings,
-    PresetImport, SharedLibraryInvitation, SmartAlbum, StylesToFit, SyncPage,
+    ContributionRule, ContributionRules, FittedStyles, GuestFilePage, GuestFileState, LibraryKind, LinkAccess, Me,
+    NoticePage, NoticeSettings, PresetImport, SharedLibraryInvitation, SmartAlbum, StylesToFit, SyncPage,
 };
 use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
 use image::{ImageDecoder, ImageEncoder};
@@ -480,10 +480,53 @@ impl TestServer {
         self.call(owner, reqwest::Method::DELETE, &format!("albums/{album}/members/{}", user.id), None);
     }
 
-    /// Creates a link to an album of `owner` through which guests add photos, and lets them do so.
-    pub fn guest_link(&self, owner: &User, album: Uuid, access: LinkAccess) {
-        self.call(self.admin(), reqwest::Method::PATCH, "admin/guest-uploads", Some(json!({ "enabled": true })));
-        self.call(owner, reqwest::Method::POST, &format!("albums/{album}/links"), Some(json!({ "access": access })));
+    /// Creates a link to an album of `owner` through which guests add photos, and lets them do so. Returns its token.
+    pub fn guest_link(&self, owner: &User, album: Uuid, access: LinkAccess) -> String {
+        self.let_guests_add(true);
+        let body = json!({ "access": access, "label": "Party" });
+        let link = self.call(owner, reqwest::Method::POST, &format!("albums/{album}/links"), Some(body));
+        link["token"].as_str().expect("a token").to_owned()
+    }
+
+    pub fn let_guests_add(&self, enabled: bool) {
+        self.call(self.admin(), reqwest::Method::PATCH, "admin/guest-uploads", Some(json!({ "enabled": enabled })));
+    }
+
+    /// Has a guest called `name` send files through the link with this token, in one go.
+    pub fn send_as_guest(&self, token: &str, name: &str, files: &[Vec<u8>]) {
+        let base = format!("{}/api/public/links/{token}/batches", self.url);
+        self.runtime.block_on(async {
+            let begun = self.http.post(&base).json(&json!({ "name": name })).send().await.expect("request");
+            assert_eq!(begun.status(), 201);
+            let batch: Value = begun.json().await.expect("a batch");
+            let batch = batch["id"].as_str().expect("an id");
+            for (number, file) in files.iter().enumerate() {
+                let sent = self
+                    .http
+                    .post(format!("{base}/{batch}/files"))
+                    .header("Elea-Filename", format!("IMG_{number}"))
+                    .header("Upload-Complete", "?1")
+                    .body(file.clone())
+                    .send()
+                    .await
+                    .expect("request");
+                assert_eq!(sent.status(), 201, "{}", sent.text().await.unwrap_or_default());
+            }
+        });
+    }
+
+    /// What guests sent `user`, once the server has looked into all of it.
+    pub fn guest_files(&self, user: &User) -> GuestFilePage {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let page = self.call(user, reqwest::Method::GET, "guest-files", None);
+            let page: GuestFilePage = serde_json::from_value(page).expect("a page");
+            if page.files.iter().all(|file| file.state != GuestFileState::Checking) {
+                return page;
+            }
+            assert!(Instant::now() < deadline, "the server looks into the files");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// The status with which a link answers a guest without a password.
@@ -677,7 +720,7 @@ fn tagged(seed: u8, tags: &[&str]) -> Vec<u8> {
 }
 
 /// So many seconds of video from ffmpeg, which the server needs as well.
-fn video(seconds: u8) -> Vec<u8> {
+pub(crate) fn video(seconds: u8) -> Vec<u8> {
     let directory = tempfile::tempdir().expect("temp dir");
     let path = directory.path().join("clip.mp4");
     let status = std::process::Command::new("ffmpeg")

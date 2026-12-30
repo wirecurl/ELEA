@@ -419,6 +419,82 @@ mod ffi {
         Search,
         Notice,
         Hidden,
+        /// `id` is `waiting` or `refused`.
+        Guests,
+    }
+
+    /// What the user decides about files of guests.
+    enum GuestDecision {
+        Accept,
+        Refuse,
+        Restore,
+        Delete,
+    }
+
+    enum GuestFileState {
+        /// The server still looks at it.
+        Checking,
+        Ready,
+        /// It cannot be taken.
+        Unreadable,
+    }
+
+    /// What the user has already.
+    enum GuestDuplicate {
+        None,
+        Same,
+        Similar,
+        SameInTrash,
+        SimilarInTrash,
+    }
+
+    /// How much of what guests sent there is to decide about; the rest is meaningful only when the server `is_known` to
+    /// say so.
+    struct GuestSummary {
+        is_known: bool,
+        /// Whether an admin lets links take files of guests.
+        enabled: bool,
+        waiting: u32,
+        /// Those that can still be taken back.
+        refused: u32,
+    }
+
+    /// What one guest sent in one go.
+    struct GuestBatch {
+        id: String,
+        /// What the guest calls themselves, which can be anything.
+        guest: String,
+        /// Seconds since 1970.
+        sent_at: i64,
+        /// The album is gone when it is not set, and the files only go to the library.
+        has_album: bool,
+        album: String,
+        /// The user's note on the link, or empty.
+        link: String,
+    }
+
+    struct GuestFile {
+        key: i64,
+        id: String,
+        /// The index of its batch in the list.
+        batch: usize,
+        state: GuestFileState,
+        is_video: bool,
+        /// 0 when it is not known.
+        duration_ms: u64,
+        /// When the server deletes it unless the user decides otherwise, in seconds since 1970.
+        deleted_at: i64,
+        duplicate: GuestDuplicate,
+    }
+
+    struct GuestList {
+        /// The latest batch first.
+        files: Vec<GuestFile>,
+        batches: Vec<GuestBatch>,
+        /// Whether the server told at all.
+        is_known: bool,
+        /// Whether nothing says that the server has others by now.
+        is_current: bool,
     }
 
     enum HiddenAction {
@@ -1583,10 +1659,25 @@ mod ffi {
         seen: bool,
     }
 
+    /// Files of guests wait for the user, or will soon be deleted because nobody decided about them.
+    struct GuestNotice {
+        id: String,
+        count: u32,
+        /// Who sent the last of them, as they call themselves.
+        guest: String,
+        /// Whether other guests sent some of them too.
+        others: bool,
+        /// When the first of them is deleted, in seconds since 1970, or 0 when that is not what it is about.
+        expires_at: i64,
+        updated_at: i64,
+        seen: bool,
+    }
+
     /// `trashed` is meaningful only when `settings_known`.
     struct Notices {
         alerts: Vec<Alert>,
         albums: Vec<SharedAlbum>,
+        guests: Vec<GuestNotice>,
         entries: Vec<Notice>,
         unseen: u32,
         settings_known: bool,
@@ -1674,6 +1765,8 @@ mod ffi {
         DiskFull,
         FolderForbidden,
         FolderGone,
+        GuestFilesGone,
+        GuestFilesNotReady,
         Other,
     }
 
@@ -1931,6 +2024,8 @@ mod ffi {
         PresetsChanged,
         /// The area of what the user hides was opened, closed or read again.
         HiddenChanged,
+        /// What guests sent, or how much of it there is.
+        GuestsChanged,
         /// How reading an album went that `open_album` opened.
         AlbumRead,
     }
@@ -2640,6 +2735,13 @@ mod ffi {
         fn close_hidden(self: &Library);
         fn keep_hidden_open(self: &Library) -> Outcome;
         fn change_hidden(self: &Library, keys: &[i64], action: HiddenAction) -> Outcome;
+        fn guest_summary(self: &Library) -> GuestSummary;
+        /// What `load_guest_files` got: those that wait, or those the user refused.
+        fn guest_files(self: &Library, refused: bool) -> GuestList;
+        /// Blocks on the network, as the next.
+        fn load_guest_files(self: &Library, refused: bool) -> Outcome;
+        fn decide_guest_files(self: &Library, ids: &[String], decision: GuestDecision) -> Outcome;
+        fn forget_guest_files(self: &Library);
         /// Has an album of the user's shown by the asset with this key, or by the one the server picks when it is
         /// negative. Elea only.
         fn set_album_cover(self: &Library, album_id: &str, key: i64) -> Outcome;
@@ -2811,6 +2913,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::HiddenChanged => (ffi::EventKind::HiddenChanged, ffi::ErrorKind::None, ""),
+            elea_library::Event::GuestsChanged => (ffi::EventKind::GuestsChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::PresetsChanged => (ffi::EventKind::PresetsChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::AlbumRead(album, problem) => {
                 read = album;
@@ -3592,6 +3695,19 @@ impl Library {
                     seen: shared.seen,
                 })
                 .collect(),
+            guests: notices
+                .guests
+                .into_iter()
+                .map(|notice| ffi::GuestNotice {
+                    id: notice.id,
+                    count: notice.count,
+                    guest: notice.guest,
+                    others: notice.others,
+                    expires_at: notice.expires_at.unwrap_or_default(),
+                    updated_at: notice.updated_at,
+                    seen: notice.seen,
+                })
+                .collect(),
             entries: notices
                 .entries
                 .into_iter()
@@ -3869,6 +3985,46 @@ impl Library {
             _ => return outcome(Err(elea_library::Error::Unsupported)),
         };
         outcome(self.0.change_hidden(keys, action))
+    }
+
+    fn guest_summary(&self) -> ffi::GuestSummary {
+        let summary = self.0.guest_summary();
+        ffi::GuestSummary {
+            is_known: summary.is_some(),
+            enabled: summary.is_some_and(|summary| summary.enabled),
+            waiting: summary.map_or(0, |summary| summary.waiting),
+            refused: summary.map_or(0, |summary| summary.refused),
+        }
+    }
+
+    fn guest_files(&self, refused: bool) -> ffi::GuestList {
+        let list = self.0.guest_files(guest_filter(refused));
+        ffi::GuestList {
+            files: list.files.into_iter().map(guest_file).collect(),
+            batches: list.batches.into_iter().map(guest_batch).collect(),
+            is_known: list.is_known,
+            is_current: list.is_current,
+        }
+    }
+
+    fn load_guest_files(&self, refused: bool) -> ffi::Outcome {
+        outcome(self.0.load_guest_files(guest_filter(refused)))
+    }
+
+    fn decide_guest_files(&self, ids: &[String], decision: ffi::GuestDecision) -> ffi::Outcome {
+        let decision = match decision {
+            ffi::GuestDecision::Accept => elea_library::GuestDecision::Accept,
+            ffi::GuestDecision::Refuse => elea_library::GuestDecision::Refuse,
+            ffi::GuestDecision::Restore => elea_library::GuestDecision::Restore,
+            ffi::GuestDecision::Delete => elea_library::GuestDecision::Delete,
+            // cxx lets the other side make up a value.
+            _ => return outcome(Err(elea_library::Error::Unsupported)),
+        };
+        outcome(self.0.decide_guest_files(ids, decision))
+    }
+
+    fn forget_guest_files(&self) {
+        self.0.forget_guest_files();
     }
 
     fn set_album_cover(&self, album_id: &str, key: i64) -> ffi::Outcome {
@@ -5003,8 +5159,49 @@ impl TryFrom<&ffi::Scope> for elea_library::Scope {
             ffi::ScopeKind::Search => Self::Search(scope.id.clone()),
             ffi::ScopeKind::Notice => Self::Notice(scope.id.clone()),
             ffi::ScopeKind::Hidden => Self::Hidden,
+            ffi::ScopeKind::Guests => Self::Guests(guest_filter(scope.id == "refused")),
             _ => Self::Library,
         })
+    }
+}
+
+fn guest_filter(refused: bool) -> elea_library::GuestFileFilter {
+    if refused { elea_library::GuestFileFilter::Refused } else { elea_library::GuestFileFilter::Waiting }
+}
+
+fn guest_batch(batch: elea_library::GuestBatch) -> ffi::GuestBatch {
+    ffi::GuestBatch {
+        id: batch.id,
+        guest: batch.guest,
+        sent_at: batch.sent_at,
+        has_album: batch.album.is_some(),
+        album: batch.album.unwrap_or_default(),
+        link: batch.link.unwrap_or_default(),
+    }
+}
+
+fn guest_file(file: elea_library::GuestFile) -> ffi::GuestFile {
+    ffi::GuestFile {
+        key: file.key,
+        id: file.id,
+        batch: file.batch,
+        state: match file.state {
+            elea_library::GuestFileState::Checking => ffi::GuestFileState::Checking,
+            elea_library::GuestFileState::Ready => ffi::GuestFileState::Ready,
+            elea_library::GuestFileState::Unreadable => ffi::GuestFileState::Unreadable,
+        },
+        is_video: file.is_video,
+        duration_ms: file.duration_ms.unwrap_or_default(),
+        deleted_at: file.deleted_at,
+        duplicate: match file.duplicate {
+            None => ffi::GuestDuplicate::None,
+            Some(elea_library::GuestDuplicate { exact: true, trashed: false, .. }) => ffi::GuestDuplicate::Same,
+            Some(elea_library::GuestDuplicate { exact: false, trashed: false, .. }) => ffi::GuestDuplicate::Similar,
+            Some(elea_library::GuestDuplicate { exact: true, trashed: true, .. }) => ffi::GuestDuplicate::SameInTrash,
+            Some(elea_library::GuestDuplicate { exact: false, trashed: true, .. }) => {
+                ffi::GuestDuplicate::SimilarInTrash
+            }
+        },
     }
 }
 
@@ -5455,6 +5652,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::DiskFull => ffi::ErrorKind::DiskFull,
         elea_library::ErrorKind::FolderForbidden => ffi::ErrorKind::FolderForbidden,
         elea_library::ErrorKind::FolderGone => ffi::ErrorKind::FolderGone,
+        elea_library::ErrorKind::GuestFilesGone => ffi::ErrorKind::GuestFilesGone,
+        elea_library::ErrorKind::GuestFilesNotReady => ffi::ErrorKind::GuestFilesNotReady,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }

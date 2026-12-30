@@ -9,10 +9,10 @@ use elea_protocol::{
     AlbumSharing, AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection,
     AssetText, CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules, Copies,
     CopyProgress, CopyRequest, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
-    HiddenPage, HidingPreview, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen,
-    PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults,
-    ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
-    TimelineAsset, TimelineScope, TrimHistory, TrimHistoryEntry,
+    GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library, LibraryMember, Me,
+    NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary,
+    PresetCreate, SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate,
+    SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope, TrimHistory, TrimHistoryEntry,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -36,6 +36,8 @@ mod collection_tests;
 #[cfg(test)]
 mod content_tests;
 pub(crate) mod events;
+#[cfg(test)]
+mod guest_tests;
 #[cfg(test)]
 mod hidden_tests;
 #[cfg(test)]
@@ -120,6 +122,8 @@ pub(crate) mod code {
     pub const SMART_ALBUM: &str = "smart_album";
     pub const ALBUM_MEMBER_NOT_FOUND: &str = "album_member_not_found";
     pub const ALBUM_NOT_SHAREABLE: &str = "album_not_shareable";
+    pub const GUEST_FILE_NOT_FOUND: &str = "guest_file_not_found";
+    pub const GUEST_FILES_NOT_READY: &str = "guest_files_not_ready";
     pub const LINK_NOT_FOUND: &str = "link_not_found";
     pub const INVALID_LINK_EXPIRY: &str = "invalid_link_expiry";
     pub const FUTURE_PHOTOS_NOT_ACCEPTED: &str = "future_photos_not_accepted";
@@ -683,6 +687,25 @@ impl Client {
         }
         let request = self.request(Method::GET, "guest-files").query(&[("limit", 1)]);
         json::<Guests>(self.send(request).await?).await.map(|guests| guests.enabled)
+    }
+
+    /// A page of what guests sent, by batch, the latest batch first.
+    pub async fn guest_files(&self, show: GuestFileFilter, offset: u32, limit: u32) -> Result<GuestFilePage> {
+        let request = self.request(Method::GET, "guest-files").query(&[("show", show)]);
+        json(self.send(request.query(&[("offset", offset), ("limit", limit)])).await?).await
+    }
+
+    /// Does what the API calls `action` to at most 500 files of guests, to all of them or none.
+    pub async fn decide_guest_files(&self, action: &str, ids: &[Uuid]) -> Result<()> {
+        let body = GuestFileIds { file_ids: ids.to_vec() };
+        self.send(self.request(Method::POST, &format!("guest-files/{action}")).json(&body)).await.map(drop)
+    }
+
+    /// The JPEG the server made of a file of a guest.
+    pub async fn guest_picture(&self, id: Uuid, preview: bool) -> Result<Vec<u8>> {
+        let name = if preview { "preview" } else { "thumbnail" };
+        let response = self.send(self.request(Method::GET, &format!("guest-files/{id}/{name}"))).await?;
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
     /// Where a link opens, for a server that does not know the address people reach it at.

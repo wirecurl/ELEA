@@ -336,9 +336,13 @@ fn shown(scope: &Scope, x: &str, now: i64) -> Option<String> {
                 SELECT asset_id FROM members WHERE collection = 'person:' || :person
                 UNION ALL SELECT asset_id FROM faces WHERE person_id = :person)"
         ),
-        Scope::Trash | Scope::Album(_) | Scope::Memory(_) | Scope::Search(_) | Scope::Notice(_) | Scope::Hidden => {
-            return None;
-        }
+        Scope::Trash
+        | Scope::Album(_)
+        | Scope::Memory(_)
+        | Scope::Search(_)
+        | Scope::Notice(_)
+        | Scope::Hidden
+        | Scope::Guests(_) => return None,
     })
 }
 

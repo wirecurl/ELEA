@@ -16,6 +16,7 @@ mod edits;
 mod elea;
 mod error;
 mod export;
+mod guests;
 mod hidden;
 mod household;
 mod labels;
@@ -70,23 +71,25 @@ pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
     Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrushStroke, Change as FieldChange,
     Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow,
-    Keyword, KeywordsMatch, LinkAccess, MAX_AMOUNT, MAX_MASKS, MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint,
-    PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
-    RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope, TrimAction,
-    TrimHistoryEntry, VideoTrim,
+    GuestDuplicate, GuestFileFilter, GuestFileState, Keyword, KeywordsMatch, LinkAccess, MAX_AMOUNT, MAX_MASKS,
+    MAX_TILT, Mask, PeopleMatch, PhotoContent, PhotoPoint, PictureSearch, PlaceNames, PresetNote, PresetNoteKind,
+    Projection, ReadSoFar, Recognition, RecognitionState, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime,
+    RuleYear, SpanUnit, TimelineScope, TrimAction, TrimHistoryEntry, VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
+pub use guests::GuestDecision;
 pub use hidden::HiddenAction;
 pub use labels::{LabelChange, LabelsChanged, LabelsRestored};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinkChange, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole,
     AlbumSharing, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames,
     CollectionSummary, Collections, Corrected, Correction, Details, Disk, Face, FaceChoice, FacePerson, FaceSuggestion,
-    FavoritesSummary, Found, FoundNote, FoundPlace, HidingFacts, Household, ImageSize, Invitation, LabelShares, Labels,
-    LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus,
-    PeopleSuggestions, Person, PersonSummary, PhotoFaces, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope,
-    ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts,
-    Whose, collection_key, collection_with, flags,
+    FavoritesSummary, Found, FoundNote, FoundPlace, GuestBatch, GuestFile, GuestList, GuestNotice, GuestSummary,
+    HidingFacts, Household, ImageSize, Invitation, LabelShares, Labels, LibraryFilter, Member, MemoryKind,
+    MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person,
+    PersonSummary, PhotoFaces, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum,
+    SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose, collection_key,
+    collection_with, flags,
 };
 
 pub use copies::{CopyControl, CopyOrder, CopyTarget, CopyWish, CopyingProgress, LastCopies, SavedCopies};
@@ -162,6 +165,8 @@ pub enum Event {
     PresetsChanged,
     /// The area of what the user hides was opened, closed or read again; see [`Library::load_hidden`].
     HiddenChanged,
+    /// What guests sent, or how much there is of it; see [`Library::guest_files`].
+    GuestsChanged,
 }
 
 /// Receives [`Event`]s on one of the library's threads.
@@ -266,6 +271,7 @@ struct Inner {
     held_up: Mutex<Option<(ErrorKind, String)>>,
     notices: Mutex<HeldNotices>,
     hidden: hidden::Held,
+    guests: guests::Held,
 }
 
 /// What the Elea server keeps for the user outside the sync, once fetched.
@@ -329,6 +335,7 @@ impl Library {
             held_up: Mutex::new(None),
             notices: Mutex::new(HeldNotices::default()),
             hidden: hidden::Held::default(),
+            guests: guests::Held::default(),
         };
         let inner = Arc::new(inner);
         inner.start_dropping_gone_pictures();
@@ -445,6 +452,7 @@ impl Library {
         *self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
         forget_notices(&self.inner);
         hidden::forget(&self.inner);
+        guests::forget(&self.inner);
         self.inner.forget_colours();
         self.inner.events.send(Event::AccountChanged);
         self.inner.events.send(Event::QueueChanged);
@@ -489,6 +497,7 @@ impl Library {
         *lock(&self.inner.filter) = LibraryFilter::All;
         forget_notices(&self.inner);
         hidden::forget(&self.inner);
+        guests::forget(&self.inner);
         self.inner.forget_colours();
         self.inner.events.send(Event::AccountChanged);
         self.inner.events.send(Event::Changed);
@@ -532,6 +541,9 @@ impl Library {
     pub fn timeline(&self, scope: &Scope) -> Result<Vec<AssetRow>> {
         if *scope == Scope::Hidden {
             return self.hidden_rows();
+        }
+        if let Scope::Guests(filter) = scope {
+            return Ok(self.guest_rows(*filter));
         }
         if let Scope::Notice(id) = scope {
             let ids = lock(&self.inner.notices)
@@ -594,8 +606,16 @@ impl Library {
             .collect::<Result<Vec<_>>>()?;
         let seen = entries.iter().map(|notice| notice.seen).chain(held.alerts.iter().map(|alert| alert.seen));
         let seen = seen.chain(held.albums.iter().map(|album| album.seen));
+        let seen = seen.chain(held.guests.iter().map(|guests| guests.seen));
         let unseen = u32::try_from(seen.filter(|seen| !seen).count()).unwrap_or(u32::MAX);
-        Ok(Notices { alerts: held.alerts, albums: held.albums, unseen, entries, trashed: Some(held.trashed) })
+        Ok(Notices {
+            alerts: held.alerts,
+            albums: held.albums,
+            guests: held.guests,
+            unseen,
+            entries,
+            trashed: Some(held.trashed),
+        })
     }
 
     /// Marks a notice, an alert or that an album was shared as seen on the server. Blocks; call it from a worker thread.
@@ -622,6 +642,8 @@ impl Library {
                 alert.seen = true;
             } else if let Some(album) = current.albums.iter_mut().find(|album| album.id == shown) {
                 album.seen = true;
+            } else if let Some(guests) = current.guests.iter_mut().find(|guests| guests.id == shown) {
+                guests.seen = true;
             } else if let Some(notice) = current.entries.iter_mut().find(|notice| notice.id == id) {
                 notice.seen = true;
             }
@@ -1123,6 +1145,9 @@ impl Library {
         if let Some(hidden) = self.hidden_asset(key) {
             return Ok(store::rendition_version(hidden.asset.thumbhash.as_deref()));
         }
+        if let Some(file) = self.guest_file(key) {
+            return Ok(store::rendition_version(file.thumbhash.as_deref()));
+        }
         Ok(self.inner.store.version(key)?.unwrap_or(0))
     }
 
@@ -1250,8 +1275,13 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
                     let epoch = lock(&inner.notices).epoch;
                     let asked = inner.ask_presets();
-                    let (notices, sharing, presets) =
-                        tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client), client.presets())?;
+                    let decisions = guests::decisions(&inner);
+                    let (notices, sharing, presets, guests) = tokio::try_join!(
+                        elea::notices::fetch(client),
+                        elea::sharing::fetch(client),
+                        client.presets(),
+                        guests::count(client),
+                    )?;
                     inner.fetch_albums(&session, begun).await?;
                     inner.fetch_pins(client, &session, begun).await?;
                     inner.fetch_trips(client, &session, begun).await?;
@@ -1259,6 +1289,9 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     stay.keep(|| inner.keep_presets(asked, &presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
                     keep_notices(&inner, stay, epoch, notices);
+                    if let Some(summary) = guests {
+                        guests::keep_count(&inner, stay, decisions, summary);
+                    }
                     if elea::sync::begins_anew(client, &inner.store, stay).await? {
                         inner.events.send(Event::Changed);
                         elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
