@@ -402,6 +402,39 @@ private slots:
         QVERIFY(message->property("text").toString().startsWith(u"The change was not saved. "_s));
     }
 
+    void whatBecameOfAVersionIsTold()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        const auto *message = shell->findChild<QQuickItem *>(u"message"_s);
+        auto *page = shell->property("page").value<QQuickItem *>();
+        QVERIFY(message && page);
+        const auto text = [&] { return message->property("text").toString(); };
+
+        QVERIFY(QMetaObject::invokeMethod(page, "versionDropped", Q_ARG(QString, u"Dropped."_s), Q_ARG(QString, u"{}"_s)));
+        QCOMPARE(text(), u"Dropped."_s);
+        QCOMPARE(message->property("action").toString(), u"Undo"_s);
+
+        // The edit is there without its name, which nobody at the window has seen yet.
+        emit library.savedUnnamed(PhotoLibrary::Problem::TooManyVersions);
+        QCOMPARE(text(), PhotoLibrary::describeUnnamed(PhotoLibrary::Problem::TooManyVersions));
+        QVERIFY(message->property("action").toString().isEmpty());
+        QVERIFY(message->property("waiting").toBool() && message->property("shown").toBool());
+
+        emit library.changeFailed(PhotoLibrary::Problem::VersionsUnsupported, u"409"_s);
+        QCOMPARE(text(), PhotoLibrary::describe(PhotoLibrary::Problem::VersionsUnsupported));
+        QVERIFY(message->property("details").toString().isEmpty());
+        emit library.changeFailed(PhotoLibrary::Problem::VersionGone, {});
+        QCOMPARE(text(), u"The change was not saved. "_s + PhotoLibrary::describe(PhotoLibrary::Problem::VersionGone));
+    }
+
     void lightAndColourAreForThePhotosAmongWhatIsPicked()
     {
         const QTemporaryDir directory;

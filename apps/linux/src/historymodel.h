@@ -35,7 +35,11 @@ public:
         // How many steps led to it.
         StepsRole,
         // Whether these are listed.
-        OpenRole
+        OpenRole,
+        // What it is kept as; empty for nothing.
+        KeptAsRole,
+        // Whether it can be kept, or no longer.
+        KeepableRole
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -49,6 +53,10 @@ public:
     Q_INVOKABLE virtual void choose(int row) = 0;
     // Lists the steps of a version, or no longer.
     Q_INVOKABLE virtual void setOpen(int row, bool open);
+    // A name to begin with for a row that is to be kept.
+    Q_INVOKABLE virtual QString suggestedName(int row) const;
+    // Whether it was kept under a name.
+    Q_INVOKABLE virtual bool keep(int row, const QString &name);
     // Asks once more for what was saved.
     Q_INVOKABLE virtual void load() = 0;
 

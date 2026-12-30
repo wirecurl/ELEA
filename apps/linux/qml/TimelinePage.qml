@@ -120,6 +120,8 @@ LibraryPage {
     readonly property string viewedDate: viewedInfo.undated ? qsTr("No capture time")
                                          : viewer.shown.count > 0 ? viewer.shown.longDateText(viewer.shownIndex) : ""
     readonly property string viewedTime: viewer.shown.count > 0 && !viewedInfo.undated ? viewer.shown.timeText(viewer.shownIndex) : ""
+    // What the strip at the bottom of the viewer takes, if there is one.
+    readonly property real stripRoom: versionStrip.visible ? versionStrip.height + 12 : viewer.member >= 0 ? 76 : 0
     readonly property string viewedPlace: viewer.shown.count > 0 ? viewer.shown.place(viewer.shownIndex) : ""
 
     signal back()
@@ -127,6 +129,8 @@ LibraryPage {
     signal toldOfTrip(string text, var undo)
     // These were taken out of a comparison and are in the trash now.
     signal trashed(var keys)
+    // A state of a photo is no version any more; undo is what Library.restoreVersion() takes.
+    signal versionDropped(string text, string undo)
 
     function stepBack(): bool {
         if (root.showingSlides) {
@@ -143,6 +147,10 @@ LibraryPage {
         }
         if (faceLayer.drawing) {
             faceLayer.finish()
+            return true
+        }
+        if (viewedVersions.open) {
+            viewedVersions.open = false
             return true
         }
         if (viewer.active) {
@@ -301,6 +309,22 @@ LibraryPage {
 
     function askLook(target = root.target()) {
         lookActions.ask(target.keys, () => root.finish(target))
+    }
+
+    function toggleVersions() {
+        viewer.original.peek.end()
+        viewedVersions.open = !viewedVersions.open
+        if (viewedVersions.open)
+            versionStrip.takeFocus()
+        else
+            timelineView.forceActiveFocus()
+    }
+
+    // `name` is that of the version that is looked at.
+    function showVersion(name: string) {
+        const done = viewer.chooseVersion()
+        if (done !== undefined && done.count > 0)
+            root.edited(qsTr("“%1” now shows everywhere.").arg(name), done.undo)
     }
 
     function edit(target = root.target(), history = false) {
@@ -772,6 +796,7 @@ LibraryPage {
             objectName: "viewer"
             anchors.fill: parent
             timeline: timelineView
+            versions: viewedVersions
             enabled: !root.showingSlides && !root.comparing
             covered: Qt.point(editBadge.needed ? editBadge.x + editBadge.width + 8 : 0, editBadge.y + 3)
             rightInset: root.infoShown && viewer.active ? infoPanel.width + 2 * infoPanel.anchors.rightMargin : 0
@@ -804,6 +829,13 @@ LibraryPage {
         }
     }
 
+    PhotoVersions {
+        id: viewedVersions
+        objectName: "viewedVersions"
+        library: Library
+        key: root.canEditViewed && viewer.key !== "" ? Number(viewer.key) : -1
+    }
+
     TextLayer {
         id: textLayer
         objectName: "textLayer"
@@ -829,7 +861,7 @@ LibraryPage {
         controlsVisible: root.chromeVisible
         topInset: Theme.headerHeight
         // Clear of the photos of a stack.
-        bottomInset: viewer.member >= 0 ? 104 : 16
+        bottomInset: root.stripRoom > 0 ? 28 + root.stripRoom : 16
         marked: infoPanel.visible ? infoPanel.markedFace : ""
         held: faceMenu.visible ? faceMenu.face.id : ""
         onDrawingChanged: {
@@ -1454,6 +1486,14 @@ LibraryPage {
                         rightKey: turnRightKey.nativeText
                         onChosen: quarters => root.turn(quarters)
                     }
+                    AppMenuItem {
+                        objectName: "viewerVersionsItem"
+                        visible: versionsKey.enabled
+                        iconName: "bookmark"
+                        text: qsTr("Versions")
+                        hint: versionsKey.nativeText
+                        onTriggered: root.toggleVersions()
+                    }
                     ColourMenu {
                         objectName: "viewerColourMenu"
                         offered: root.canEditViewed
@@ -1752,10 +1792,45 @@ LibraryPage {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -viewer.rightInset / 2
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 28 + (stackStrip.visible ? 76 : 0) + (exportNotice.visible ? 60 : 0)
+        anchors.bottomMargin: 28 + (stackStrip.visible || versionStrip.visible ? root.stripRoom : 0) + (exportNotice.visible ? 60 : 0)
         maximumWidth: parent.width - viewer.rightInset - 160
-        text: !viewer.active ? "" : viewer.original.note !== "" ? viewer.original.note : viewer.detailNote
-        busy: viewer.original.loading || (viewer.original.note === "" && viewer.loadsDetail)
+        readonly property string versionNote: {
+            switch (viewedVersions.note) {
+            case PhotoVersions.Note.Loading:
+                return qsTr("Loading the version")
+            case PhotoVersions.Note.Failed:
+                return qsTr("This version can’t be shown right now.")
+            case PhotoVersions.Note.Unknown:
+                return qsTr("Only a newer app can show this version.")
+            }
+            return ""
+        }
+        text: !viewer.active ? "" : [viewer.original.note, versionNote, viewer.detailNote].find(note => note !== "") ?? ""
+        busy: viewer.original.loading || (viewer.original.note === ""
+                                          && (viewedVersions.note === PhotoVersions.Note.Loading || viewer.loadsDetail))
+    }
+
+    // Stays while the rest steps aside, as what is seen is its.
+    VersionStrip {
+        id: versionStrip
+        objectName: "versionStrip"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: -viewer.rightInset / 2
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 28
+        maximumWidth: Math.min(720, parent.width - viewer.rightInset - 120)
+        source: root.blurSource
+        backdrop: root.backdrop
+        tint: root.frostTint
+        versions: viewedVersions
+        shared: visible && Library.whereabouts([viewedVersions.key]).shared
+        opacity: viewedVersions.open && viewer.active ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+        onChosen: name => root.showVersion(name)
+        onTold: text => root.told(text, "")
+        onDropped: (text, undo) => root.versionDropped(text, undo)
+        onClosed: root.toggleVersions()
     }
 
     StackStrip {
@@ -1773,7 +1848,7 @@ LibraryPage {
         current: viewer.member
         canChange: root.canChange
         keyHint: keyPhotoKey.nativeText
-        opacity: viewer.active && viewer.member >= 0 && root.controlsShown ? 1 : 0
+        opacity: viewer.active && viewer.member >= 0 && root.controlsShown && !versionStrip.visible ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
         onChosen: index => viewer.showMember(index)
@@ -1807,7 +1882,7 @@ LibraryPage {
         anchors.bottom: parent.bottom
         // Above the dock, the bar for picked photos, the video controls or the photos of a stack; only below a still
         // outside a stack is the space free.
-        anchors.bottomMargin: !viewer.active ? 92 : 28 + (viewer.video ? 64 : 0) + (viewer.member >= 0 ? 76 : 0)
+        anchors.bottomMargin: !viewer.active ? 92 : 28 + (viewer.video ? 64 : 0) + root.stripRoom
         width: noticeRow.implicitWidth + 24
         height: 48
         source: root.blurSource
@@ -2381,6 +2456,7 @@ LibraryPage {
                     timelineView.forceActiveFocus()
             }
             onSaved: (text, undo) => root.edited(text, undo)
+            onVersionDropped: (text, undo) => root.versionDropped(text, undo)
         }
     }
 
@@ -2486,7 +2562,7 @@ LibraryPage {
         }
     }
 
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: textLayer.hasSelection ? textLayer.clearSelection() : viewer.close() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: textLayer.hasSelection ? textLayer.clearSelection() : root.stepBack() }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && picked.active; onActivated: picked.active = false }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
     Shortcut { id: selectAllKey; sequences: [StandardKey.SelectAll]; enabled: root.takesKeys && !viewer.active && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0; onActivated: picked.selectAll() }
@@ -2504,6 +2580,8 @@ LibraryPage {
     // The first of their sequences is what the menus show. Text fields keep those with Ctrl for themselves.
     Shortcut { id: copyColourKey; sequences: textLayer.selectable ? ["C"] : ["C", StandardKey.Copy]; enabled: root.takesKeys && root.canEdit && (viewer.active ? !viewer.albumOnly : picked.count > 0 && !picked.allAlbumOnly); onActivated: root.copyColour() }
     Shortcut { id: pasteColourKey; sequences: ["V", StandardKey.Paste]; enabled: copyColourKey.enabled; onActivated: root.pasteColour() }
+    Shortcut { id: versionsKey; sequence: "Shift+V"; autoRepeat: false; enabled: root.takesKeys && root.canEditViewed && viewedVersions.offered; onActivated: root.toggleVersions() }
+    Shortcut { sequences: ["Menu", "Shift+F10"]; enabled: root.takesKeys && viewedVersions.open; onActivated: versionStrip.openMenu() }
     Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.knowsOriginal && !root.inHidden; onActivated: viewer.original.peek.press() }
     Shortcut { sequence: "Z"; autoRepeat: false; enabled: root.takesKeys && viewer.active && !viewer.video; onActivated: viewer.toggleZoom() }
     Shortcut { id: textKey; sequence: "W"; enabled: root.takesKeys && textLayer.offered; onActivated: textLayer.toggle() }
@@ -2516,8 +2594,8 @@ LibraryPage {
     Shortcut { sequence: "Space"; enabled: root.takesKeys && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
     Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.takesKeys && viewer.active && !root.inHidden; onActivated: root.infoShown = !root.infoShown }
     Shortcut { id: exportKey; sequence: "Ctrl+Shift+E"; enabled: root.takesKeys && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
-    Shortcut { sequence: "Left"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(-1) }
-    Shortcut { sequence: "Right"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(1) }
+    Shortcut { sequence: "Left"; enabled: root.takesKeys && viewer.active; onActivated: viewedVersions.open ? versionStrip.step(-1) : viewer.step(-1) }
+    Shortcut { sequence: "Right"; enabled: root.takesKeys && viewer.active; onActivated: viewedVersions.open ? versionStrip.step(1) : viewer.step(1) }
     // Through the photos of a stack, the earliest at the top.
     Shortcut { sequence: "Up"; enabled: root.takesKeys && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member - 1) }
     Shortcut { sequence: "Down"; enabled: root.takesKeys && viewer.active && viewer.member >= 0; onActivated: viewer.showMember(viewer.member + 1) }

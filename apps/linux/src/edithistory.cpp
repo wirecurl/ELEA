@@ -265,6 +265,10 @@ QVariant EditHistory::data(const QModelIndex &index, int role) const
         return row.steps;
     case OpenRole:
         return row.open;
+    case KeptAsRole:
+        return row.keptAs;
+    case KeepableRole:
+        return row.state != nullptr || !row.keptAs.isEmpty();
     default:
         return {};
     }
@@ -306,6 +310,24 @@ void EditHistory::setActive(bool active)
     if (m_active && !m_history)
         load();
     // The photo may have changed since.
+    list();
+}
+
+PhotoVersions *EditHistory::versions() const
+{
+    return m_versions;
+}
+
+void EditHistory::setVersions(PhotoVersions *versions)
+{
+    if (m_versions == versions)
+        return;
+    if (m_versions)
+        m_versions->disconnect(this);
+    m_versions = versions;
+    if (m_versions)
+        connect(m_versions, &PhotoVersions::listed, this, &EditHistory::list);
+    emit versionsChanged();
     list();
 }
 
@@ -420,6 +442,7 @@ std::vector<EditHistory::Row> EditHistory::build() const
                         .current = at == 0 && isLast && isNewest, .steps = int(version.steps.size()), .open = open,
                         .step = isLast ? first : std::nullopt, .version = version.id,
                         .stage = keep((*m_history)->stage_of(index, -1))});
+        name(rows.back(), index, toQString(version.name));
         for (std::size_t step = open ? version.steps.size() : 0; step-- > 0;) {
             rows.push_back({.id = u"%1/%2"_s.arg(id).arg(step), .title = toText(version.steps[step]), .saved = true,
                             .isStep = true, .version = version.id,
@@ -430,6 +453,26 @@ std::vector<EditHistory::Row> EditHistory::build() const
                     .current = at == 0 && versions.empty() && isNewest,
                     .step = versions.empty() ? first : std::nullopt, .stage = original});
     return rows;
+}
+
+// Says what a saved version is kept as, or that it can be. `named` is what the server called it.
+void EditHistory::name(Row &row, std::uint32_t version, const QString &named) const
+{
+    if (!m_versions || m_versions->rowCount() == 0)
+        return;
+    const auto state = std::make_shared<const PhotoVersions::State>((*m_history)->state_of(version));
+    if ((*row.stage)->is_known()) {
+        row.keptAs = m_versions->nameOf(**state);
+        if (!(*state)->is_original())
+            row.state = state;
+    } else if (m_versions->names().contains(named)) {
+        // What is known of it here is not all there is to compare.
+        row.keptAs = named;
+    }
+    if (!row.keptAs.isEmpty()) {
+        row.detail = row.title + u" · "_s + row.detail;
+        row.title = row.keptAs;
+    }
 }
 
 // Brings the rows up to date. Those that stay keep their place, and with it the focus.
@@ -525,6 +568,19 @@ void EditHistory::choose(int row)
         else
             editor.go_back_to(**stage);
     });
+}
+
+QString EditHistory::suggestedName(int row) const
+{
+    if (!m_versions || row < 0 || row >= rowCount() || !m_rows[size_t(row)].state)
+        return {};
+    return m_versions->suggestedName(**m_rows[size_t(row)].state, m_versions->names());
+}
+
+bool EditHistory::keep(int row, const QString &name)
+{
+    return m_versions && row >= 0 && row < rowCount() && m_rows[size_t(row)].state
+        && m_versions->keep(name, **m_rows[size_t(row)].state);
 }
 
 void EditHistory::setOpen(int row, bool open)

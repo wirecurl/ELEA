@@ -13,6 +13,9 @@ FocusScope {
     property bool pictured: true
 
     signal closed()
+    // A state is to be kept under a name, or not any more.
+    signal keepRequested(int row)
+    signal dropRequested(string name)
 
     ColumnLayout {
         anchors.fill: parent
@@ -108,6 +111,9 @@ FocusScope {
                 required property bool isStep
                 required property int steps
                 required property bool open
+                // As what it is kept; empty for nothing.
+                required property string keptAs
+                required property bool keepable
 
                 objectName: "state" + index
                 width: ListView.view.width
@@ -201,6 +207,22 @@ FocusScope {
                         visible: entry.current
                         source: Theme.icon("check")
                         sourceSize: Qt.size(18, 18)
+                    }
+                    IconButton {
+                        objectName: "keep"
+                        Layout.rightMargin: -8
+                        visible: entry.keepable
+                        implicitHeight: 36
+                        focusPolicy: list.stop === entry ? Qt.TabFocus : Qt.NoFocus
+                        iconName: entry.keptAs !== "" ? "bookmark-check" : "bookmark"
+                        color: entry.keptAs !== "" ? Theme.text : Theme.secondaryText
+                        tip: entry.keptAs !== "" ? qsTr("Don’t keep") : qsTr("Keep as version")
+                        onClicked: {
+                            if (entry.keptAs !== "")
+                                root.dropRequested(entry.keptAs)
+                            else
+                                root.keepRequested(entry.index)
+                        }
                     }
                 }
             }

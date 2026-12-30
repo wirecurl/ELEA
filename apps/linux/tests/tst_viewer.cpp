@@ -1,6 +1,7 @@
 #include "assetinfo.h"
 #include "fullpicture.h"
 #include "photolibrary.h"
+#include "photoversions.h"
 #include "stackassets.h"
 
 #include <QElapsedTimer>
@@ -549,6 +550,62 @@ private slots:
         press();
         const QRectF back = m_viewer->property("photoRect").toRectF();
         QVERIFY(qAbs(back.width() - edited.width()) < 2 && qAbs(back.x() - edited.x()) < 2);
+    }
+
+    void anotherVersionIsSeenInPlaceOfThePhoto()
+    {
+        m_view->show({single(1), single(2)});
+        PhotoVersions versions;
+        versions.setKey(1);
+        m_viewer->setProperty("versions", QVariant::fromValue(&versions));
+        open(0);
+        QTRY_VERIFY(m_viewer->property("settled").toBool());
+        auto *full = m_viewer->findChild<QQuickItem *>(u"full"_s);
+        auto *layer = m_viewer->findChild<QQuickItem *>(u"version"_s);
+        QVERIFY(full && layer && !layer->isVisible());
+        QTRY_COMPARE(full->opacity(), 1.0);
+        const auto shape = [this] {
+            const QRectF rect = m_viewer->property("photoRect").toRectF();
+            return rect.width() / rect.height();
+        };
+        const auto picture = [](int width, int height) {
+            QImage image(width, height, QImage::Format_RGBX8888);
+            image.fill(Qt::red);
+            return image;
+        };
+        const QByteArray edit = R"({"mirrored":false,"quarterTurns":1,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1}})";
+        const QByteArray kept = R"([{"name":"Turned","edit":)" + edit + R"(,"style":null}])";
+        const QByteArray turned = R"({"edit":)" + edit + "}";
+        const rust::Str list(kept.constData(), size_t(kept.size()));
+        versions.setStates(elea::bridge::photo_states_of("", list));
+        versions.setOpen(true);
+        versions.pick(0);
+        QVERIFY(m_viewer->property("settled").toBool());
+        versions.setPicture(picture(200, 300));
+        QVERIFY(layer->isVisible() && !m_viewer->property("settled").toBool());
+        QVERIFY(qAbs(shape() - 2.0 / 3) < 0.01);
+
+        // Close up it stays there while another one of its shape is looked at.
+        QVERIFY(QMetaObject::invokeMethod(m_viewer, "toggleZoom", Q_ARG(QVariant, 100), Q_ARG(QVariant, 100)));
+        QVERIFY(m_viewer->property("zoomed").toBool());
+        versions.setStates(elea::bridge::photo_states_of("", list));
+        QVERIFY(m_viewer->property("zoomed").toBool());
+
+        // Once it was chosen it stays until the photo has another picture itself.
+        versions.setStates(elea::bridge::photo_states_of({turned.constData(), size_t(turned.size())}, list));
+        QVERIFY(layer->isVisible());
+        m_viewer->setProperty("outdated", QUrl(u"image://asset/1/full/before"_s));
+        versions.setStates(elea::bridge::photo_states_of({turned.constData(), size_t(turned.size())}, list));
+        QVERIFY(!layer->isVisible() && !versions.picture());
+        QVERIFY(m_viewer->property("settled").toBool() && !m_viewer->property("zoomed").toBool());
+        QVERIFY(qAbs(shape() - 1.5) < 0.01);
+
+        versions.pick(1);
+        versions.setPicture(picture(300, 200));
+        QVERIFY(layer->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(m_viewer, "close"));
+        QVERIFY(!layer->isVisible() && !versions.isOpen());
+        m_viewer->setProperty("versions", QVariant::fromValue<PhotoVersions *>(nullptr));
     }
 
     void saysThatAnUneditedPhotoIsTheOriginal()

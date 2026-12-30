@@ -24,6 +24,7 @@ FocusScope {
     property bool maskColours: Library.drawsMaskColours
     property bool maskShapes: Library.drawsMaskShapes
     property bool retouching: Library.drawsSpots
+    property bool naming: Library.keepsVersions
     // In the place of the controls.
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
@@ -49,6 +50,8 @@ FocusScope {
     signal closed()
     // Undo is what Library.undoEdits() takes; empty when there is nothing to undo.
     signal saved(string text, string undo)
+    // Undo is what Library.restoreVersion() takes.
+    signal versionDropped(string text, string undo)
 
     // Closes unless something would be lost, which is asked about then.
     function leave() {
@@ -70,6 +73,30 @@ FocusScope {
             return
         if (done.count > 0)
             root.saved(done.plain ? qsTr("Back to the original.") : qsTr("Edit saved. The original stays as it is."), done.undo)
+        root.closed()
+    }
+
+    // Asks for a name to save under, unless that would change nothing.
+    function askVersion() {
+        const names = kept.saving(draft)
+        if (draft.plain) {
+            note.say(qsTr("The photo already is as it was."))
+        } else if (names.own !== "" && !draft.unsaved) {
+            note.say(qsTr("Already kept as “%1”.").arg(names.own))
+        } else {
+            note.say("")
+            saveVersionDialog.own = names.own
+            saveVersionDialog.keepsEarlier = names.isEarlierUnnamed
+            saveVersionDialog.name = names.suggested
+            saveVersionDialog.open()
+        }
+    }
+
+    function saveVersion(name: string, earlier: string) {
+        const done = draft.save(name, earlier)
+        if (done === undefined)
+            return
+        root.saved(qsTr("Saved as “%1”.").arg(name), done.undo)
         root.closed()
     }
 
@@ -300,6 +327,13 @@ FocusScope {
         onChanged: comparing.end()
     }
 
+    PhotoVersions {
+        id: kept
+        objectName: "versions"
+        library: Library
+        key: draft.key
+    }
+
     MaskTool {
         id: maskTool
         objectName: "maskTool"
@@ -420,6 +454,15 @@ FocusScope {
                 x: moreButton.width - width
                 y: moreButton.height + 6
 
+                AppMenuItem {
+                    objectName: "saveVersion"
+                    visible: root.naming
+                    // What is still being looked for is not in it yet.
+                    enabled: root.ready && !spotTool.searching
+                    iconName: "bookmark-plus"
+                    text: qsTr("Save as new version…")
+                    onTriggered: root.askVersion()
+                }
                 AppMenuItem {
                     objectName: "showHistory"
                     iconName: "history"
@@ -882,8 +925,54 @@ FocusScope {
             objectName: "history"
             editor: draft
             active: root.historyShown
+            versions: kept
         }
         onClosed: root.historyShown = false
+        onKeepRequested: row => {
+            keepVersionDialog.row = row
+            keepVersionDialog.name = history.past.suggestedName(row)
+            keepVersionDialog.open()
+        }
+        onDropRequested: name => {
+            const undo = kept.drop(name)
+            if (undo !== undefined)
+                root.versionDropped(qsTr("“%1” is no longer a version. It stays in the history.").arg(name), undo)
+        }
+    }
+
+    VersionDialog {
+        id: keepVersionDialog
+        objectName: "keepVersionDialog"
+        // Of the history.
+        property int row: -1
+        versions: kept
+        title: qsTr("Keep as version")
+        acceptText: qsTr("Keep")
+        onChosen: name => {
+            if (history.past.keep(keepVersionDialog.row, name))
+                note.say(qsTr("Kept as “%1”.").arg(name))
+        }
+    }
+
+    VersionDialog {
+        id: saveVersionDialog
+        objectName: "saveVersionDialog"
+
+        // What it is kept as already; empty for nothing.
+        property string own
+        // Whether what the photo has shown so far gets a name, too.
+        property bool keepsEarlier: false
+        readonly property string earlier: keepsEarlier && entered !== "" ? kept.earlierBeside(entered) : ""
+
+        versions: kept
+        title: qsTr("Save as new version")
+        acceptText: qsTr("Save")
+        outcome: !visible ? "" : [entered === own ? "" : kept.moved(entered),
+                                  earlier !== "" ? qsTr("What the photo has shown so far is kept as “%1”.").arg(earlier) : ""]
+                                 .filter(part => part !== "").join(" ")
+        onAccepted: root.forceActiveFocus()
+        // The view goes away by it.
+        onChosen: name => Qt.callLater(root.saveVersion, name, saveVersionDialog.earlier)
     }
 
     ConfirmDialog {

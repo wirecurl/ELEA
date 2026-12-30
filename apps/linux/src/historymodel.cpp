@@ -10,11 +10,22 @@ using namespace Qt::StringLiterals;
 QHash<int, QByteArray> HistoryModel::roleNames() const
 {
     return {{TitleRole, "title"}, {DetailRole, "detail"}, {SavedRole, "saved"}, {PictureRole, "picture"},
-            {CurrentRole, "current"}, {UsableRole, "usable"}, {StepRole, "isStep"}, {StepsRole, "steps"}, {OpenRole, "open"}};
+            {CurrentRole, "current"}, {UsableRole, "usable"}, {StepRole, "isStep"}, {StepsRole, "steps"}, {OpenRole, "open"},
+            {KeptAsRole, "keptAs"}, {KeepableRole, "keepable"}};
 }
 
 void HistoryModel::setOpen(int, bool)
 {
+}
+
+QString HistoryModel::suggestedName(int) const
+{
+    return {};
+}
+
+bool HistoryModel::keep(int, const QString &)
+{
+    return false;
 }
 
 QString HistoryModel::detailOf(const QString &author, qint64 savedAt, bool isUndone)

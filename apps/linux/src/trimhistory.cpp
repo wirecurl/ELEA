@@ -60,7 +60,10 @@ QVariant TrimHistory::data(const QModelIndex &index, int role) const
         return index.row() == m_current;
     case StepRole:
     case OpenRole:
+    case KeepableRole:
         return false;
+    case KeptAsRole:
+        return QString();
     case StepsRole:
         return 0;
     default:

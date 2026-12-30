@@ -2,6 +2,7 @@
 
 #include "historymodel.h"
 #include "photoeditor.h"
+#include "photoversions.h"
 
 #include <QHash>
 #include <QImage>
@@ -23,6 +24,8 @@ class EditHistory : public HistoryModel
     Q_PROPERTY(PhotoEditor *editor READ editor WRITE setEditor NOTIFY editorChanged)
     // Whether someone looks at it. Only then it is asked for and drawn.
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY activeChanged)
+    // Those of the same photo; without any, or without a server that keeps some, nothing can be kept.
+    Q_PROPERTY(PhotoVersions *versions READ versions WRITE setVersions NOTIFY versionsChanged)
 
 public:
     explicit EditHistory(QObject *parent = nullptr);
@@ -35,12 +38,16 @@ public:
     void setEditor(PhotoEditor *editor);
     bool isActive() const;
     void setActive(bool active);
+    PhotoVersions *versions() const;
+    void setVersions(PhotoVersions *versions);
     bool isLoading() const override;
     PhotoLibrary::Problem problem() const override;
 
     void choose(int row) override;
     void setOpen(int row, bool open) override;
     void load() override;
+    QString suggestedName(int row) const override;
+    bool keep(int row, const QString &name) override;
 
     // Lists what the library loaded.
     void setResult(elea::bridge::OpenedHistory opened);
@@ -48,6 +55,7 @@ public:
 signals:
     void editorChanged();
     void activeChanged();
+    void versionsChanged();
 
 private:
     using Stage = rust::Box<elea::bridge::Stage>;
@@ -67,17 +75,22 @@ private:
         std::optional<std::uint32_t> step = {};
         qint64 version = 0;
         std::shared_ptr<const Stage> stage;
+        QString keptAs = {};
+        // What to keep; null for what cannot be.
+        std::shared_ptr<const PhotoVersions::State> state = {};
         QImage picture = {};
     };
 
     void reopen();
     void retry();
     std::vector<Row> build() const;
+    void name(Row &row, std::uint32_t version, const QString &named) const;
     void list();
     void draw();
 
     QPointer<PhotoEditor> m_editor;
     QPointer<PhotoLibrary> m_library;
+    QPointer<PhotoVersions> m_versions;
     bool m_active = false;
     bool m_loading = false;
     PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;

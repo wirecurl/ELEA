@@ -3178,6 +3178,14 @@
         </translation>
     </message>
     <message>
+        <source>Don’t keep</source>
+        <translation>Nicht mehr behalten</translation>
+    </message>
+    <message>
+        <source>Keep as version</source>
+        <translation>Als Version behalten</translation>
+    </message>
+    <message>
         <source>What was saved before cannot be listed.</source>
         <translation>Früher Gespeichertes lässt sich gerade nicht auflisten.</translation>
     </message>
@@ -4875,6 +4883,18 @@
         <translation>Bearbeitung gespeichert. Das Original bleibt, wie es ist.</translation>
     </message>
     <message>
+        <source>The photo already is as it was.</source>
+        <translation>Das Foto ist schon wie am Anfang.</translation>
+    </message>
+    <message>
+        <source>Already kept as “%1”.</source>
+        <translation>Schon als „%1“ behalten.</translation>
+    </message>
+    <message>
+        <source>Saved as “%1”.</source>
+        <translation>Als „%1“ gesichert.</translation>
+    </message>
+    <message>
         <source>Light and colour copied. Paste them into another photo with %1.</source>
         <translation>Licht und Farbe kopiert. Mit %1 setzt du sie in ein anderes Foto ein.</translation>
     </message>
@@ -4933,6 +4953,10 @@
     <message>
         <source>More</source>
         <translation>Mehr</translation>
+    </message>
+    <message>
+        <source>Save as new version…</source>
+        <translation>Als neue Version sichern …</translation>
     </message>
     <message>
         <source>Hide the history</source>
@@ -5021,6 +5045,30 @@
     <message>
         <source>Retouch</source>
         <translation>Retusche</translation>
+    </message>
+    <message>
+        <source>“%1” is no longer a version. It stays in the history.</source>
+        <translation>„%1“ ist keine Version mehr. Im Verlauf bleibt sie.</translation>
+    </message>
+    <message>
+        <source>Keep as version</source>
+        <translation>Als Version behalten</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>Behalten</translation>
+    </message>
+    <message>
+        <source>Kept as “%1”.</source>
+        <translation>Als „%1“ behalten.</translation>
+    </message>
+    <message>
+        <source>Save as new version</source>
+        <translation>Als neue Version sichern</translation>
+    </message>
+    <message>
+        <source>What the photo has shown so far is kept as “%1”.</source>
+        <translation>Was das Foto bisher gezeigt hat, bleibt als „%1“.</translation>
     </message>
     <message>
         <source>Discard your changes?</source>
@@ -5417,6 +5465,29 @@
     <message>
         <source>“%1”</source>
         <translation>„%1“</translation>
+    </message>
+</context>
+<context>
+    <name>PhotoVersions</name>
+    <message>
+        <source>Version %L1</source>
+        <translation>Version %L1</translation>
+    </message>
+    <message>
+        <source>Use at most 80 characters.</source>
+        <translation>Höchstens 80 Zeichen.</translation>
+    </message>
+    <message>
+        <source>“%1” then stands for this. What has the name now stays in the history.</source>
+        <translation>„%1“ steht dann hierfür. Was jetzt so heißt, bleibt im Verlauf.</translation>
+    </message>
+    <message>
+        <source>Shown now</source>
+        <translation>Jetzt gezeigt</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
     </message>
 </context>
 <context>
@@ -6657,6 +6728,10 @@
         <source>All of the video shows again.</source>
         <translation>Das ganze Video ist wieder zu sehen.</translation>
     </message>
+    <message>
+        <source>“%1” now shows everywhere.</source>
+        <translation>„%1“ wird jetzt überall gezeigt.</translation>
+    </message>
     <message numerus="yes">
         <source>Changed the stars and keywords of %Ln item(s).</source>
         <translation>
@@ -7096,6 +7171,10 @@
         <translation>Mit ähnlichen vergleichen</translation>
     </message>
     <message>
+        <source>Versions</source>
+        <translation>Versionen</translation>
+    </message>
+    <message>
         <source>Recognised as…</source>
         <translation>Erkannt als …</translation>
     </message>
@@ -7114,6 +7193,18 @@
     <message>
         <source>Lock</source>
         <translation>Sperren</translation>
+    </message>
+    <message>
+        <source>Loading the version</source>
+        <translation>Version wird geladen</translation>
+    </message>
+    <message>
+        <source>This version can’t be shown right now.</source>
+        <translation>Diese Version lässt sich gerade nicht zeigen.</translation>
+    </message>
+    <message>
+        <source>Only a newer app can show this version.</source>
+        <translation>Diese Version kann nur eine neuere App zeigen.</translation>
     </message>
     <message>
         <source>The server is still making the trimmed video…</source>
@@ -7508,6 +7599,57 @@
     <message>
         <source>Turn right</source>
         <translation>Nach rechts drehen</translation>
+    </message>
+</context>
+<context>
+    <name>VersionStrip</name>
+    <message>
+        <source>“%1” is no longer a version. It stays in the history.</source>
+        <translation>„%1“ ist keine Version mehr. Im Verlauf bleibt sie.</translation>
+    </message>
+    <message>
+        <source>%1, shown everywhere</source>
+        <translation>%1, überall gezeigt</translation>
+    </message>
+    <message>
+        <source>Versions</source>
+        <translation>Versionen</translation>
+    </message>
+    <message>
+        <source>Show this one</source>
+        <translation>Diese zeigen</translation>
+    </message>
+    <message>
+        <source>Keep as version</source>
+        <translation>Als Version behalten</translation>
+    </message>
+    <message>
+        <source>Close the versions</source>
+        <translation>Versionen schließen</translation>
+    </message>
+    <message>
+        <source>The choice is for everyone in the shared library.</source>
+        <translation>Die Wahl gilt für alle in der geteilten Mediathek.</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Umbenennen</translation>
+    </message>
+    <message>
+        <source>Don’t keep</source>
+        <translation>Nicht mehr behalten</translation>
+    </message>
+    <message>
+        <source>Keep</source>
+        <translation>Behalten</translation>
+    </message>
+    <message>
+        <source>Kept as “%1”.</source>
+        <translation>Als „%1“ behalten.</translation>
+    </message>
+    <message>
+        <source>Rename version</source>
+        <translation>Version umbenennen</translation>
     </message>
 </context>
 <context>

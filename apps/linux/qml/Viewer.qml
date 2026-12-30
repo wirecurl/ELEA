@@ -32,14 +32,14 @@ Item {
     // Whether the photo has been enlarged beyond the pixels of its picture, until it fits the window again. Immich gives
     // no more than that.
     property bool magnified: false
-    readonly property bool lacking: onElea && !video && !albumOnly && zoomed && !originalShown && full.status === Image.Ready
+    readonly property bool lacking: onElea && !video && !albumOnly && zoomed && !originalShown && looked === null && full.status === Image.Ready
                                     && photo.width * root.Screen.devicePixelRatio > full.implicitWidth * 1.05
     readonly property bool loadsDetail: detail.loads
     readonly property string detailNote: detail.note
     // A reload is when the count changes, so reading it ties the shape and the pictures to one: the photo may have been
     // turned or cropped elsewhere.
     readonly property real photoAspect: shown.count > 0 && shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
-    readonly property real aspect: originalShown ? before.aspect : shape
+    readonly property real aspect: originalShown ? before.aspect : looked !== null ? looked.pixels.width / looked.pixels.height : shape
     // The aspect of the picture that is seen: after a reload the one before stays until the new one is there.
     property real shape: 1.5
     property bool reshaping: false
@@ -70,10 +70,15 @@ Item {
     readonly property alias original: before
     // It takes the place of the photo.
     property bool originalShown: false
+    // What else the photo can show, and what is seen of that in its place.
+    property PhotoVersions versions: null
+    property FullPicture looked: null
+    // The picture of the photo that is not yet of what it was told to show.
+    property url outdated
     // Where the photo is, reaching beyond the viewer while it is zoomed in.
     readonly property rect photoRect: Qt.rect(frame.x + photo.x, frame.y + photo.y, photo.width, photo.height)
     // Whether the photo itself is seen, in its place: not on its way there or back, nor its motion or its original.
-    readonly property bool settled: visible && !openAnimation.running && !closeAnimation.running && !originalShown
+    readonly property bool settled: visible && !openAnimation.running && !closeAnimation.running && !originalShown && looked === null
                                     && motionPlayer.playbackState !== MediaPlayer.PlayingState
     // Room kept free on the right, for the info panel.
     property real rightInset: 0
@@ -119,7 +124,7 @@ Item {
         if (shape === photoAspect)
             return
         shape = photoAspect
-        if (originalShown)
+        if (originalShown || looked !== null)
             return
         resetZoom()
         snap()
@@ -162,6 +167,8 @@ Item {
         if (!visible || closeAnimation.running)
             return
         before.peek.end()
+        if (versions !== null)
+            versions.open = false
         mediaPlayer.stop()
         motionPlayer.stop()
         resetZoom()
@@ -213,6 +220,35 @@ Item {
         motionPlayer.play()
     }
 
+    // Has the photo show the version that is looked at; returns the same as Library.turn().
+    function chooseVersion(): var {
+        outdated = full.source
+        return versions.choose()
+    }
+
+    // What was chosen stays in the place of the photo until that shows it itself.
+    function letGo() {
+        if (looked !== null && full.status === Image.Ready && full.opacity === 1 && full.source !== outdated)
+            versions.letGo()
+    }
+
+    function lookAt(picture: FullPicture) {
+        if (picture === looked)
+            return
+        looked = picture
+        if (looked !== null)
+            outdated = full.source
+        if (originalShown || !visible || closeAnimation.running)
+            return
+        // The same place of another version of the same shape can be compared close up.
+        if (Math.abs(frame.width / frame.height / aspect - 1) > 0.005) {
+            resetZoom()
+            if (openAnimation.running)
+                openAnimation.complete()
+        }
+        follow()
+    }
+    onVersionsChanged: lookAt(versions?.picture ?? null)
     onLackingChanged: if (lacking) magnified = true
     onZoomedChanged: if (!zoomed) magnified = false
     onKeyChanged: {
@@ -295,7 +331,8 @@ Item {
         const there = toOriginal ? before.inOriginal(spot) : before.inEdited(spot)
         const share = before.shareAt(toOriginal ? spot : there)
         const wide = photoRect.width * (toOriginal ? 1 / share : share)
-        const wasZoomed = zoomed
+        // Of another version it is not known where in the original it is.
+        const wasZoomed = zoomed && looked === null
         originalShown = toOriginal
         if (openAnimation.running)
             openAnimation.complete()
@@ -507,6 +544,7 @@ Item {
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
                 opacity: status === Image.Ready ? 1 : 0
+                onOpacityChanged: root.letGo()
                 Behavior on opacity { NumberAnimation { duration: 160 } }
             }
 
@@ -516,6 +554,20 @@ Item {
                 visible: root.magnified
                 picture: detail
                 seen: Qt.rect(-photo.x, -photo.y, frame.width, frame.height)
+            }
+
+            PictureLayer {
+                objectName: "version"
+                anchors.fill: parent
+                visible: root.looked !== null
+                picture: root.looked
+                seen: Qt.rect(-photo.x, -photo.y, frame.width, frame.height)
+            }
+
+            Connections {
+                target: root.versions
+                function onListed() { root.letGo() }
+                function onLooked() { root.lookAt(root.versions.picture) }
             }
 
             Connections {
@@ -572,7 +624,7 @@ Item {
             id: liveBadge
             x: Math.max(14, root.covered.x - frame.x)
             y: Math.max(14, root.covered.y - frame.y)
-            visible: root.live && !root.zoomed && !openAnimation.running && !root.originalShown
+            visible: root.live && !root.zoomed && !openAnimation.running && !root.originalShown && root.looked === null
             hoverEnabled: true
             padding: 5
             leftPadding: 7

@@ -94,6 +94,10 @@ FocusScope {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoEdits(undo))
     }
 
+    function tellVersionDropped(text, undo) {
+        message.show(text, "", qsTr("Undo"), () => Library.restoreVersion(undo))
+    }
+
     function tellTrimmed(text, undo) {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoTrim(undo))
     }
@@ -555,10 +559,14 @@ FocusScope {
                 message.show(qsTr("You won’t be told when %1 stops backing up.").arg(name), "")
             }
             function onChangeFailed(problem, details) {
-                if (problem === Library.Problem.EditOutdated)
+                if (problem === Library.Problem.EditOutdated || problem === Library.Problem.VersionsUnsupported)
                     message.show(Library.describe(problem), "")
                 else
                     message.fail(qsTr("The change was not saved."), problem, details)
+                message.waiting = !root.Window.active
+            }
+            function onSavedUnnamed(problem) {
+                message.show(Library.describeUnnamed(problem), "")
                 message.waiting = !root.Window.active
             }
             function onPhotosLeftOut(count) {
@@ -585,6 +593,7 @@ FocusScope {
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
             onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
             onTrashed: keys => root.tellTrashed(keys)
+            onVersionDropped: (text, undo) => root.tellVersionDropped(text, undo)
         }
     }
 
@@ -604,6 +613,7 @@ FocusScope {
             onRecognised: (text, undo) => root.tellRecognised(text, undo)
             onRelabelled: (text, details, undo) => root.tellRelabelled(text, details, undo)
             onTrashed: keys => root.tellTrashed(keys)
+            onVersionDropped: (text, undo) => root.tellVersionDropped(text, undo)
         }
     }
 

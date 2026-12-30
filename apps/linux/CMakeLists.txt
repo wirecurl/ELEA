@@ -94,6 +94,7 @@ qt_add_qml_module(eleaui
         src/photolibrary.cpp src/photolibrary.h
         src/photopreview.cpp src/photopreview.h
         src/photoquery.cpp src/photoquery.h
+        src/photoversions.cpp src/photoversions.h
         src/videoextent.cpp src/videoextent.h
         src/vignettelayer.cpp src/vignettelayer.h
         src/phototext.cpp src/phototext.h
@@ -148,6 +149,8 @@ qt_add_qml_module(eleaui
         qml/Slide.qml
         qml/SlideshowView.qml
         qml/StackStrip.qml
+        qml/VersionStrip.qml
+        qml/VersionDialog.qml
         qml/Viewer.qml
         qml/InfoPanel.qml
         qml/Face.qml
@@ -313,7 +316,7 @@ qt_add_qml_module(eleaui
         icons/filter.svg icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
         icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/palette.svg icons/redo.svg
         icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/grid.svg icons/pencil.svg
-        icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
+        icons/bookmark.svg icons/bookmark-check.svg icons/bookmark-minus.svg icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/scissors.svg icons/start-here.svg icons/end-here.svg icons/upright.svg icons/warning.svg
         icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/move-vertical.svg icons/pipette.svg icons/square-axis-horizontal.svg icons/stamp.svg
         icons/squares-intersect.svg icons/squares-subtract.svg icons/squares-unite.svg

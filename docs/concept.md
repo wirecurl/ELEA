@@ -1062,6 +1062,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   server like an edit; undoing a save takes its names back on the phone at once, as the server does. A name the server
   refuses is told, and the edit stays. The phone compares states with the server's own code (`crates/protocol`). A
   version with settings only a newer app knows is there by its name, to be renamed or let go of, but not to be chosen.
+- **On the desktop** the strip opens from the menu of the viewer or with Shift+V, and everything works as in the web app,
+  without a network as well, as on Android. See [Editing](desktop.md#editing) on the desktop.
 - **An app that does not know them** goes on as before: it skips the field, and its edits leave the versions as they are.
   A server keeps them from `editing` 9 on.
 

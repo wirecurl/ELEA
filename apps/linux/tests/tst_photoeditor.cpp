@@ -6,6 +6,7 @@
 #include "heldworkers.h"
 #include "masktool.h"
 #include "photoeditor.h"
+#include "photoversions.h"
 #include "spottool.h"
 
 #include <QElapsedTimer>
@@ -1518,6 +1519,82 @@ private slots:
         QCOMPARE(turned(*editor()), 90.0);
     }
 
+    void statesOfTheHistoryAreNamed()
+    {
+        show(photo(300, 200));
+        choose("showHistory");
+        auto *history = m_view->findChild<EditHistory *>(u"history"_s);
+        QTRY_VERIFY(!history->isLoading());
+        history->setResult(twoEdits());
+        const auto of = [&](int row, int role) { return history->data(history->index(row), role); };
+        // Its server keeps no versions.
+        settleLayout();
+        QVERIFY(!find(part("state1"), u"keep"_s)->isVisible());
+
+        const QByteArray both = editOf(R"("exposure":1,"contrast":-10)");
+        const QByteArray kept = R"([{"name":"Flat","edit":)" + both + R"(,"style":null}])";
+        versions()->setStates(statesOf("", kept));
+        QCOMPARE(titles(), (QStringList{u"Undone"_s, u"Flat"_s, u"Original"_s}));
+        QCOMPARE(of(1, EditHistory::KeptAsRole).toString(), u"Flat"_s);
+        QVERIFY(of(1, EditHistory::DetailRole).toString().startsWith(u"Exposure +1, Contrast -10 · Anna"_s));
+        QVERIFY(of(1, EditHistory::KeepableRole).toBool());
+        // The original needs no name.
+        QVERIFY(!of(0, EditHistory::KeepableRole).toBool() && !of(2, EditHistory::KeepableRole).toBool());
+        settleLayout();
+        QVERIFY(find(part("state1"), u"keep"_s)->isVisible() && !find(part("state0"), u"keep"_s)->isVisible());
+
+        versions()->setStates(statesOf("", "[]"));
+        QCOMPARE(titles().at(1), u"Exposure +1, Contrast -10"_s);
+        QCOMPARE(history->suggestedName(1), u"Version 1"_s);
+        QVERIFY(history->suggestedName(0).isEmpty() && history->suggestedName(9).isEmpty());
+        settleLayout();
+        click("keep", part("state1"));
+        const auto *dialog = m_view->findChild<QObject *>(u"keepVersionDialog"_s);
+        QTRY_VERIFY(dialog && dialog->property("opened").toBool());
+        QCOMPARE(dialog->property("entered").toString(), u"Version 1"_s);
+        // Here the photo is known to no server.
+        QSignalSpy failed(m_library.get(), &PhotoLibrary::changeFailed);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(failed.count(), 1);
+    }
+
+    void savesUnderANameAndKeepsWhatWasThere()
+    {
+        show(photo(300, 200));
+        QVERIFY(!m_view->findChild<QQuickItem *>(u"saveVersion"_s)->isVisible());
+        QVERIFY(m_view->setProperty("naming", true));
+        QCOMPARE(saveAs(), u"The photo already is as it was."_s);
+
+        const QByteArray bright = editOf(R"("exposure":1)");
+        versions()->setStates(statesOf(bright, R"([{"name":"Dark","edit":)" + editOf(R"("exposure":-1)") + R"(,"style":null}])"));
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Contrast, 0, 30); });
+        editor()->settle();
+        QCOMPARE(saveAs(), QString());
+        const auto *dialog = m_view->findChild<QObject *>(u"saveVersionDialog"_s);
+        QTRY_VERIFY(dialog && dialog->property("opened").toBool());
+        // The first number is for what the photo has shown so far.
+        QCOMPARE(dialog->property("entered").toString(), u"Version 2"_s);
+        QCOMPARE(dialog->property("outcome").toString(), u"What the photo has shown so far is kept as “Version 1”."_s);
+        dialog->findChild<QObject *>(u"name"_s)->setProperty("text", u"Dark"_s);
+        QVERIFY(dialog->property("outcome").toString().startsWith(u"“Dark” then stands for this."_s));
+        QVERIFY(dialog->property("outcome").toString().endsWith(u"kept as “Version 1”."_s));
+
+        // Nothing is lost when that fails.
+        QSignalSpy closed(m_view, SIGNAL(closed()));
+        QSignalSpy failed(m_library.get(), &PhotoLibrary::changeFailed);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(closed.isEmpty() && editor()->canUndo());
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+
+        // What it would become has a name already.
+        versions()->setStates(statesOf("", R"([{"name":"Flat","edit":)" + editOf(R"("contrast":30)") + R"(,"style":null}])"));
+        QCOMPARE(saveAs(), QString());
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(dialog->property("entered").toString(), u"Flat"_s);
+        QCOMPARE(dialog->property("outcome").toString(), QString());
+    }
+
     void aPresetThatCannotBeSavedStaysInTheDialog()
     {
         show(photo(300, 200));
@@ -2309,6 +2386,31 @@ private:
     PhotoEditor *editor() const
     {
         return m_view->property("editor").value<PhotoEditor *>();
+    }
+
+    PhotoVersions *versions() const
+    {
+        return m_view->findChild<PhotoVersions *>(u"versions"_s);
+    }
+
+    static QByteArray editOf(const QByteArray &adjustments)
+    {
+        return R"({"mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1},"adjustments":{)"
+            + adjustments + "}}";
+    }
+
+    static rust::Box<elea::bridge::PhotoStates> statesOf(const QByteArray &shown, const QByteArray &versions)
+    {
+        const QByteArray state = shown.isEmpty() ? QByteArray() : R"({"edit":)" + shown + "}";
+        return elea::bridge::photo_states_of({state.constData(), size_t(state.size())},
+                                             {versions.constData(), size_t(versions.size())});
+    }
+
+    // What it says instead of asking for a name.
+    QString saveAs()
+    {
+        choose("saveVersion");
+        return m_view->property("told").toString();
     }
 
     QQuickItem *part(const char *name) const

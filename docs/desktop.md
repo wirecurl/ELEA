@@ -495,7 +495,15 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   with the steps that led to it, and the original, each with a picture and in words. The library finds out what changed
   and the app puts it into words. Going back to one is a step of its own, so nothing is lost. What was saved is asked for
   each time, so offline there are only the steps. A state only a newer version knows is listed, but cannot be gone back
-  to.
+  to. A bookmark keeps any other as a version, or no longer.
+- **Versions** ([concept](concept.md#versions)) of the photo in the viewer lie in a strip below it, opened from its menu
+  or with `Shift+V`. Left and Right go through them, a right click or the menu key names, renames or lets go of one. The
+  app draws them itself as the editor does, without the server: small ones for the strip, and the one that is picked in
+  full in the place of the photo, of which there is never more than one in memory. "Show this one" shows it everywhere,
+  and it stays in the place of the photo until that has its own picture. The menu of the editor saves as a new version.
+  Choosing and naming wait for the server as edits do; undoing a save takes its names back here at once. The server's
+  code compares states (`crates/protocol`), and one with settings only a newer version knows can be named, but not
+  chosen. The store update that added versions syncs once from the start.
 - **What it does not know stays.** Turning or cropping keeps light, colour and the style that made them, down to
   settings of a newer version. What a newer version set beyond them can be turned and taken back, but not opened in the
   editor. When the table of a look cannot be loaded, the editor shows everything else and says so.
