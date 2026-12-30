@@ -1270,6 +1270,313 @@
         ]
       }
     },
+    "/api/admin/jobs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list_job_queues",
+        "responses": {
+          "200": {
+            "description": "The background work of the server by what it is for, always every queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobQueue"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/{queue}": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_job_queue",
+        "parameters": [
+          {
+            "name": "queue",
+            "in": "path",
+            "description": "The queue",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobQueueName"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobQueueUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Every queue after the change. While one is paused, what runs finishes and only what somebody waits for starts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobQueue"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`jobs_not_pausable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/{queue}/retry": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "retry_job_queue",
+        "parameters": [
+          {
+            "name": "queue",
+            "in": "path",
+            "description": "The queue",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobQueueName"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The jobs that ran out of attempts are queued as if they were new",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobQueue"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`jobs_not_startable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/{queue}/run": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "run_job_queue",
+        "parameters": [
+          {
+            "name": "queue",
+            "in": "path",
+            "description": "The queue",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/JobQueueName"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "It looks for what there is to do now, unless it is about to already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobQueue"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`jobs_not_startable`, `jobs_disabled` or `jobs_paused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/oidc-providers": {
       "get": {
         "tags": [
@@ -25739,6 +26046,145 @@
             "description": "Nobody has an account yet, so an admin's invitation also lets a backup be restored."
           }
         }
+      },
+      "JobAction": {
+        "type": "string",
+        "description": "What an admin can have a queue of jobs do.",
+        "enum": [
+          "run",
+          "pause",
+          "resume",
+          "retry"
+        ]
+      },
+      "JobFailure": {
+        "type": "object",
+        "description": "The latest job that ran out of attempts.",
+        "required": [
+          "message",
+          "failedAt"
+        ],
+        "properties": {
+          "failedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string",
+            "description": "As the server or a tool it runs worded it; may be empty."
+          }
+        }
+      },
+      "JobObstacle": {
+        "type": "string",
+        "description": "What keeps the jobs of a queue from starting.",
+        "enum": [
+          "space",
+          "originals"
+        ]
+      },
+      "JobQueue": {
+        "type": "object",
+        "description": "A queue of background work and how it stands. One job may stand for many photos.",
+        "required": [
+          "name",
+          "enabled",
+          "paused",
+          "running",
+          "waiting",
+          "failed",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobAction"
+            },
+            "description": "What an admin can have it do as it stands."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether what it works for is turned on; without that its jobs do nothing."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Jobs that ran out of attempts. They run again only when asked to.",
+            "minimum": 0
+          },
+          "lastFailure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/JobQueueName"
+          },
+          "obstacle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobObstacle",
+                "description": "Why jobs that wait cannot start, unless they only wait for their turn."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Whether only jobs that somebody waits for start."
+          },
+          "running": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "JobQueueName": {
+        "type": "string",
+        "description": "Background work of the server that belongs together, as administration shows it.",
+        "enum": [
+          "pictures",
+          "videos",
+          "imports",
+          "search",
+          "faces",
+          "text",
+          "duplicates",
+          "places",
+          "metadata",
+          "copies",
+          "guests",
+          "snapshots",
+          "integrity",
+          "maintenance"
+        ]
+      },
+      "JobQueueUpdate": {
+        "type": "object",
+        "description": "Pauses a queue or lets it go on.",
+        "required": [
+          "paused"
+        ],
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "KeepReason": {
         "type": "string",

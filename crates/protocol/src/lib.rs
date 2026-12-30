@@ -1010,6 +1010,98 @@ pub struct Integrity {
     pub problems: Vec<IntegrityProblem>,
 }
 
+/// Background work of the server that belongs together, as administration shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum JobQueueName {
+    /// Thumbnails, previews and edits.
+    Pictures,
+    /// Light versions and the parts that trimmed videos show.
+    Videos,
+    /// Imports from Immich, archives and folders.
+    Imports,
+    /// Smart search and what photos show.
+    Search,
+    Faces,
+    /// The text and the codes in photos.
+    Text,
+    Duplicates,
+    /// Places and trips.
+    Places,
+    /// What the files of photos stored by an older server tell.
+    Metadata,
+    /// Copies that users pass on.
+    Copies,
+    /// What guests sent.
+    Guests,
+    Snapshots,
+    /// The scrub of the originals.
+    Integrity,
+    /// Tidying up, the trash among it.
+    Maintenance,
+}
+
+/// What keeps the jobs of a queue from starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum JobObstacle {
+    /// Too little space is left on a disk.
+    Space,
+    /// The originals are out of reach.
+    Originals,
+}
+
+/// What an admin can have a queue of jobs do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum JobAction {
+    /// Look for what there is to do now.
+    Run,
+    /// Start only what somebody waits for.
+    Pause,
+    /// Go on after a pause.
+    Resume,
+    /// Queue the jobs that ran out of attempts again.
+    Retry,
+}
+
+/// The latest job that ran out of attempts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobFailure {
+    /// As the server or a tool it runs worded it; may be empty.
+    pub message: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub failed_at: OffsetDateTime,
+}
+
+/// A queue of background work and how it stands. One job may stand for many photos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobQueue {
+    pub name: JobQueueName,
+    /// Whether what it works for is turned on; without that its jobs do nothing.
+    pub enabled: bool,
+    /// Whether only jobs that somebody waits for start.
+    pub paused: bool,
+    pub running: u64,
+    pub waiting: u64,
+    /// Jobs that ran out of attempts. They run again only when asked to.
+    pub failed: u64,
+    pub last_failure: Option<JobFailure>,
+    /// Why jobs that wait cannot start, unless they only wait for their turn.
+    pub obstacle: Option<JobObstacle>,
+    /// What an admin can have it do as it stands.
+    pub actions: Vec<JobAction>,
+}
+
+/// Pauses a queue or lets it go on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JobQueueUpdate {
+    pub paused: bool,
+}
+
 /// How far the space on a disk has run out. Work stops in this order, before the disk is full.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

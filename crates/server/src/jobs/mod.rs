@@ -37,6 +37,7 @@ mod labels;
 mod places;
 mod preview;
 mod prune;
+pub mod queues;
 mod reading;
 pub mod search;
 pub mod texts;
@@ -823,6 +824,7 @@ async fn eligible(state: &AppState, room: Room) -> Eligible {
         waiting: waiting(state).await,
         least: room.any.value(),
         least_of_kinds: (&LONG_KINDS, room.transcode.map(Priority::value)),
+        least_of_paused: Priority::Upload.value(),
     }
 }
 
@@ -837,6 +839,12 @@ fn without_copies(eligible: &Eligible) -> Eligible {
 
 /// The kinds of job that wait until there is more space, or the originals are back.
 async fn waiting(state: &AppState) -> Vec<&'static str> {
+    let mut kinds = without_space(state).await;
+    kinds.extend(without_originals(state));
+    kinds
+}
+
+async fn without_space(state: &AppState) -> Vec<&'static str> {
     let (data, derived) = state.space().levels().await;
     let mut kinds = Vec::new();
     if derived >= SpaceLevel::DerivedWaits {
@@ -845,10 +853,11 @@ async fn waiting(state: &AppState) -> Vec<&'static str> {
     if data >= SpaceLevel::Full {
         kinds.extend(ORIGINAL_KINDS);
     }
-    if !state.storage().reach().is_here() {
-        kinds.extend(NEEDING_ORIGINALS);
-    }
     kinds
+}
+
+fn without_originals(state: &AppState) -> &'static [&'static str] {
+    if state.storage().reach().is_here() { &[] } else { &NEEDING_ORIGINALS }
 }
 
 /// How long until the next of the `eligible` jobs is due; `None` when there is none and no kind of job has to wait.
@@ -1233,6 +1242,42 @@ mod tests {
         assert_eq!(claim().await, (None, Some(Duration::from_secs(60))), "the runner looks again");
         free.store(1 << 40, Ordering::SeqCst);
         assert_eq!(claim().await.0.as_deref(), Some("derive"));
+    }
+
+    #[tokio::test]
+    async fn a_paused_kind_starts_only_what_somebody_waits_for() {
+        let app = TestApp::new();
+        let (idle, asked) = (Uuid::now_v7(), Uuid::now_v7());
+        app.store()
+            .write(move |tx| {
+                enqueue(tx, &Job::Transcode(Transcode { asset: idle }), Priority::Arrived)?;
+                enqueue(tx, &Job::Transcode(Transcode { asset: asked }), Priority::Upload)?;
+                enqueue(tx, &Job::Prune, Priority::Backlog)?;
+                super::queues::set_paused(tx, elea_protocol::JobQueueName::Videos, true)
+            })
+            .await
+            .expect("queued");
+        let claim = async || {
+            let room = Room { any: Priority::Idle, transcode: Some(Priority::Idle) };
+            let eligible = super::eligible(app.state(), room).await;
+            let next = super::next_due(app.state(), eligible.clone()).await;
+            let claimed = app
+                .store()
+                .write(move |tx| Ok::<_, Error>(crate::db::jobs::claim(tx, &eligible, crate::db::now())?))
+                .await
+                .expect("claim");
+            (claimed.map(|job| (job.kind, job.payload.contains(&asked.to_string()))), next.is_some())
+        };
+
+        assert_eq!(claim().await, (Some((TRANSCODE.to_owned(), true)), true));
+        assert_eq!(claim().await, (Some(("prune".to_owned(), false)), true));
+        assert_eq!(claim().await, (None, false), "nothing wakes the runner for what is paused");
+
+        app.store()
+            .write(|tx| super::queues::set_paused(tx, elea_protocol::JobQueueName::Videos, false))
+            .await
+            .expect("resumed");
+        assert_eq!(claim().await, (Some((TRANSCODE.to_owned(), false)), true));
     }
 
     #[tokio::test]

@@ -1822,6 +1822,7 @@ async fn every_table_is_decided_about() {
         "oidc_identities",
         "oidc_providers",
         "passkeys",
+        "paused_jobs",
         "place_dataset",
         "places",
         "sequence",

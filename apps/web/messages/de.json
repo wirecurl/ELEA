@@ -3986,5 +3986,9 @@
       }
     }
   ],
-  "copies_smaller": "Oder nimm eine kleinere Größe. Sie braucht viel weniger Platz."
+  "copies_smaller": "Oder nimm eine kleinere Größe. Sie braucht viel weniger Platz.",
+  "error_jobs_not_startable": "Diese Jobs lassen sich hier nicht starten.",
+  "error_jobs_disabled": "Wofür diese Jobs arbeiten, ist ausgeschaltet. Schalte es zuerst ein.",
+  "error_jobs_paused": "Diese Jobs sind pausiert. Setze sie zuerst fort.",
+  "error_jobs_not_pausable": "Diese Jobs lassen sich nicht pausieren."
 }

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
@@ -47,23 +49,26 @@ pub struct Eligible {
     pub least: i64,
     /// Kinds with a bound of their own on top, of which none may without one.
     pub least_of_kinds: (&'static [&'static str], Option<i64>),
+    /// The priority of the least urgent ones that may although their kind is paused.
+    pub least_of_paused: i64,
 }
 
-/// Whether the queued job `q` is one of [`Eligible`], whose parameters are `?1` to `?4`.
+/// Whether the queued job `q` is one of [`Eligible`], whose parameters are `?1` to `?5`, and not paused.
 const ELIGIBLE: &str = "q.kind NOT IN (SELECT value FROM json_each(?1)) AND q.priority <= ?2 \
-     AND (q.kind NOT IN (SELECT value FROM json_each(?3)) OR q.priority <= ?4)";
+     AND (q.kind NOT IN (SELECT value FROM json_each(?3)) OR q.priority <= ?4) \
+     AND (q.priority <= ?5 OR q.kind NOT IN (SELECT kind FROM paused_jobs))";
 
 /// Marks the most urgent of the `eligible` jobs that may run now as running and returns it.
 pub fn claim(conn: &Connection, eligible: &Eligible, now: i64) -> rusqlite::Result<Option<Claimed>> {
     let (kinds, least_of_kinds) = eligible.least_of_kinds;
     conn.query_row(
         &format!(
-            "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?5 WHERE id = ( \
-             SELECT id FROM jobs q WHERE state = 'queued' AND run_after <= ?5 AND {ELIGIBLE} AND NOT {RUNS_ALREADY} \
+            "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?6 WHERE id = ( \
+             SELECT id FROM jobs q WHERE state = 'queued' AND run_after <= ?6 AND {ELIGIBLE} AND NOT {RUNS_ALREADY} \
              ORDER BY priority, run_after, id LIMIT 1) \
              RETURNING id, kind, payload, attempts"
         ),
-        (json(&eligible.waiting)?, eligible.least, json(kinds)?, least_of_kinds, now),
+        (json(&eligible.waiting)?, eligible.least, json(kinds)?, least_of_kinds, eligible.least_of_paused, now),
         |row| Ok(Claimed { id: uuid(row, 0)?, kind: row.get(1)?, payload: row.get(2)?, attempts: row.get(3)? }),
     )
     .optional()
@@ -74,7 +79,7 @@ pub fn next_run_after(conn: &Connection, eligible: &Eligible) -> rusqlite::Resul
     let (kinds, least_of_kinds) = eligible.least_of_kinds;
     conn.query_row(
         &format!("SELECT min(run_after) FROM jobs q WHERE state = 'queued' AND {ELIGIBLE} AND NOT {RUNS_ALREADY}"),
-        (json(&eligible.waiting)?, eligible.least, json(kinds)?, least_of_kinds),
+        (json(&eligible.waiting)?, eligible.least, json(kinds)?, least_of_kinds, eligible.least_of_paused),
         |row| row.get(0),
     )
 }
@@ -172,6 +177,68 @@ pub fn fail(conn: &Connection, id: Uuid, error: &str, retry_at: Option<i64>, now
         conn.execute("DELETE FROM jobs WHERE id = ?1 AND state = 'running'", [&id])?;
     }
     Ok(())
+}
+
+/// How the jobs of one kind stand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    pub kind: String,
+    pub running: u64,
+    pub queued: u64,
+    pub failed: u64,
+    /// The latest error a job ran out of attempts with, and when.
+    pub last_failure: Option<(String, i64)>,
+}
+
+/// How the jobs of each kind stand of which there are any. Those that `timed` kinds queued for later do not count yet.
+pub fn standings(conn: &Connection, timed: &[&str], now: i64) -> rusqlite::Result<Vec<Standing>> {
+    // With a single max() SQLite takes the other columns from the row that has it.
+    let mut failures = conn.prepare(
+        "SELECT kind, max(updated_at), coalesce(last_error, '') FROM jobs WHERE state = 'failed' GROUP BY kind",
+    )?;
+    let mut last: HashMap<String, (String, i64)> =
+        failures.query_map([], |row| Ok((row.get(0)?, (row.get(2)?, row.get(1)?))))?.collect::<Result<_, _>>()?;
+    let mut counts = conn.prepare(
+        "SELECT kind, count(*) FILTER (WHERE state = 'running'), count(*) FILTER (WHERE state = 'queued'), \
+           count(*) FILTER (WHERE state = 'failed') \
+         FROM jobs WHERE state != 'queued' OR kind NOT IN (SELECT value FROM json_each(?1)) OR run_after <= ?2 \
+         GROUP BY kind",
+    )?;
+    counts
+        .query_map((json(timed)?, now), |row| {
+            let kind: String = row.get(0)?;
+            let last_failure = last.remove(&kind);
+            let count = |column| Ok::<_, rusqlite::Error>(row.get::<_, i64>(column)?.cast_unsigned());
+            Ok(Standing { kind, running: count(1)?, queued: count(2)?, failed: count(3)?, last_failure })
+        })?
+        .collect()
+}
+
+/// Queues the jobs of `kinds` that ran out of attempts as if they were new. Of the same work only one is queued.
+pub fn retry_failed(conn: &Connection, kinds: &[&str], now: i64) -> rusqlite::Result<()> {
+    let kinds = json(kinds)?;
+    conn.execute(
+        "UPDATE OR IGNORE jobs SET state = 'queued', attempts = 0, last_error = NULL, run_after = ?2, updated_at = ?2 \
+         WHERE state = 'failed' AND kind IN (SELECT value FROM json_each(?1))",
+        (&kinds, now),
+    )?;
+    conn.execute("DELETE FROM jobs WHERE state = 'failed' AND kind IN (SELECT value FROM json_each(?1))", [&kinds])?;
+    Ok(())
+}
+
+/// Lets no more jobs of `kinds` start but those somebody waits for.
+pub fn pause(conn: &Connection, kinds: &[&str]) -> rusqlite::Result<()> {
+    conn.execute("INSERT OR IGNORE INTO paused_jobs (kind) SELECT value FROM json_each(?1)", [json(kinds)?])?;
+    Ok(())
+}
+
+pub fn resume(conn: &Connection, kinds: &[&str]) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM paused_jobs WHERE kind IN (SELECT value FROM json_each(?1))", [json(kinds)?])?;
+    Ok(())
+}
+
+pub fn paused(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
+    conn.prepare("SELECT kind FROM paused_jobs")?.query_map([], |row| row.get(0))?.collect()
 }
 
 /// Puts a run that was stopped from outside back in the queue from `run_after`, without counting it as an attempt.

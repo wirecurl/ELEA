@@ -180,6 +180,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_job_queues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/jobs/{queue}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_job_queue"];
+        trace?: never;
+    };
+    "/api/admin/jobs/{queue}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["retry_job_queue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/jobs/{queue}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["run_job_queue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/oidc-providers": {
         parameters: {
             query?: never;
@@ -5757,6 +5821,53 @@ export interface components {
             first: boolean;
         };
         /**
+         * @description What an admin can have a queue of jobs do.
+         * @enum {string}
+         */
+        JobAction: "run" | "pause" | "resume" | "retry";
+        /** @description The latest job that ran out of attempts. */
+        JobFailure: {
+            /** Format: date-time */
+            failedAt: string;
+            /** @description As the server or a tool it runs worded it; may be empty. */
+            message: string;
+        };
+        /**
+         * @description What keeps the jobs of a queue from starting.
+         * @enum {string}
+         */
+        JobObstacle: "space" | "originals";
+        /** @description A queue of background work and how it stands. One job may stand for many photos. */
+        JobQueue: {
+            /** @description What an admin can have it do as it stands. */
+            actions: components["schemas"]["JobAction"][];
+            /** @description Whether what it works for is turned on; without that its jobs do nothing. */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Jobs that ran out of attempts. They run again only when asked to.
+             */
+            failed: number;
+            lastFailure?: components["schemas"]["JobFailure"] | null;
+            name: components["schemas"]["JobQueueName"];
+            obstacle?: components["schemas"]["JobObstacle"] | null;
+            /** @description Whether only jobs that somebody waits for start. */
+            paused: boolean;
+            /** Format: int64 */
+            running: number;
+            /** Format: int64 */
+            waiting: number;
+        };
+        /**
+         * @description Background work of the server that belongs together, as administration shows it.
+         * @enum {string}
+         */
+        JobQueueName: "pictures" | "videos" | "imports" | "search" | "faces" | "text" | "duplicates" | "places" | "metadata" | "copies" | "guests" | "snapshots" | "integrity" | "maintenance";
+        /** @description Pauses a queue or lets it go on. */
+        JobQueueUpdate: {
+            paused: boolean;
+        };
+        /**
          * @description Why a group suggests keeping the asset it does, by the first rule that tells it from the next best.
          * @enum {string}
          */
@@ -8282,6 +8393,12 @@ export type InvitationAccept = components['schemas']['InvitationAccept'];
 export type InvitationCreate = components['schemas']['InvitationCreate'];
 export type InvitationCreated = components['schemas']['InvitationCreated'];
 export type InvitationInfo = components['schemas']['InvitationInfo'];
+export type JobAction = components['schemas']['JobAction'];
+export type JobFailure = components['schemas']['JobFailure'];
+export type JobObstacle = components['schemas']['JobObstacle'];
+export type JobQueue = components['schemas']['JobQueue'];
+export type JobQueueName = components['schemas']['JobQueueName'];
+export type JobQueueUpdate = components['schemas']['JobQueueUpdate'];
 export type KeepReason = components['schemas']['KeepReason'];
 export type KeywordChange = components['schemas']['KeywordChange'];
 export type KeywordSummary = components['schemas']['KeywordSummary'];
@@ -9457,6 +9574,225 @@ export interface operations {
             };
             /** @description `invitation_not_found`: unknown or already used */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_job_queues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The background work of the server by what it is for, always every queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueue"][];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_job_queue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The queue */
+                queue: components["schemas"]["JobQueueName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobQueueUpdate"];
+            };
+        };
+        responses: {
+            /** @description Every queue after the change. While one is paused, what runs finishes and only what somebody waits for starts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueue"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jobs_not_pausable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    retry_job_queue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The queue */
+                queue: components["schemas"]["JobQueueName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The jobs that ran out of attempts are queued as if they were new */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueue"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jobs_not_startable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_job_queue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The queue */
+                queue: components["schemas"]["JobQueueName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It looks for what there is to do now, unless it is about to already */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueue"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jobs_not_startable`, `jobs_disabled` or `jobs_paused` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

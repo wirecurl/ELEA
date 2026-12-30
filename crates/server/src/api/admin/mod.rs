@@ -11,6 +11,7 @@ pub(super) mod immich_sources;
 pub(super) mod import_folder;
 pub(super) mod integrity;
 pub(super) mod invitations;
+pub(super) mod jobs;
 pub(super) mod oidc_providers;
 pub(super) mod settings;
 pub(super) mod smart_search;

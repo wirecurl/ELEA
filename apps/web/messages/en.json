@@ -3971,5 +3971,9 @@
       }
     }
   ],
-  "copies_smaller": "Or choose a smaller size. It takes far less space."
+  "copies_smaller": "Or choose a smaller size. It takes far less space.",
+  "error_jobs_not_startable": "These jobs cannot be started here.",
+  "error_jobs_disabled": "What these jobs work for is turned off. Turn it on first.",
+  "error_jobs_paused": "These jobs are paused. Resume them first.",
+  "error_jobs_not_pausable": "These jobs cannot be paused."
 }

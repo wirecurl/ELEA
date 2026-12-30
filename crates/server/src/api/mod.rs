@@ -185,6 +185,10 @@ fn admin_routes() -> OpenApiRouter<AppState> {
         .merge(admin::snapshots::routes())
         .routes(routes!(admin::integrity::show))
         .routes(routes!(admin::storage::show))
+        .routes(routes!(admin::jobs::list))
+        .routes(routes!(admin::jobs::update))
+        .routes(routes!(admin::jobs::run))
+        .routes(routes!(admin::jobs::retry))
 }
 
 fn routes() -> OpenApiRouter<AppState> {

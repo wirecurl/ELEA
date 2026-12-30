@@ -81,6 +81,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0050_trims"),
     migration!("0051_link_originals"),
     migration!("0052_versions"),
+    migration!("0053_paused_jobs"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
