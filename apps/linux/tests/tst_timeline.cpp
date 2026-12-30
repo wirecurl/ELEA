@@ -219,6 +219,23 @@ private slots:
             QVERIFY(mark.toMap().value(u"width"_s).toReal() >= 140);
     }
 
+    void aTileIsNowhereBeforeItIsLaidOut()
+    {
+        Assets assets;
+        TimelineItem timeline;
+        timeline.setSize({1200, 800});
+        // Hears of the assets first.
+        QList<QRectF> early;
+        connect(&assets, &Assets::reset, this, [&] { early = {timeline.tileRect(0), timeline.tileRect(9)}; });
+        timeline.setAssets(&assets);
+        QVERIFY(timeline.tileRect(0).isNull());
+        assets.setRows(library(10));
+        QCOMPARE(early, QList<QRectF>({{}, {}}));
+        QVERIFY(!timeline.tileRect(0).isEmpty() && !timeline.tileRect(9).isEmpty());
+        assets.setRows(library(3));
+        QVERIFY(timeline.tileRect(9).isNull());
+    }
+
     void emptyLibrary()
     {
         m_assets->setRows({});

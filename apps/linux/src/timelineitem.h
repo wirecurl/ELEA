@@ -97,7 +97,8 @@ class TimelineItem : public QQuickItem
     // Start of every year: [{year, index, fraction}], fraction of the scrollable range.
     Q_PROPERTY(QVariantList yearMarks READ yearMarks NOTIFY yearMarksChanged)
     Q_PROPERTY(qreal scrollFraction READ scrollFraction NOTIFY scrolled)
-    // Where the last row ends, in item coordinates.
+    // Where the first tile begins and the last row ends, in item coordinates.
+    Q_PROPERTY(qreal tilesTop READ tilesTop NOTIFY scrolled)
     Q_PROPERTY(qreal contentBottom READ contentBottom NOTIFY scrolled)
     Q_PROPERTY(bool moving READ moving NOTIFY movingChanged)
     // Average colour of what is on screen, eased so it drifts rather than flickers.
@@ -157,6 +158,7 @@ public:
     QVariantList dayMarks() const;
     QVariantList yearMarks();
     qreal scrollFraction() const;
+    qreal tilesTop() const;
     qreal contentBottom() const;
     bool moving() const;
     QColor ambientColor() const;

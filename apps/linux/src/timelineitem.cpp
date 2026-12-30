@@ -892,6 +892,11 @@ qreal TimelineItem::scrollFraction() const
     return range > 0 ? m_scroll / range : 0;
 }
 
+qreal TimelineItem::tilesTop() const
+{
+    return tileRect(0).top();
+}
+
 qreal TimelineItem::contentBottom() const
 {
     return gridFor(m_level)->contentHeight - m_bottomInset - m_scroll;
@@ -1352,7 +1357,11 @@ QRectF TimelineItem::tileRect(int index) const
 {
     if (!m_assets || index < 0 || index >= m_assets->count())
         return {};
-    return rectIn(layout(), index);
+    const Layout current = layout();
+    // Who hears of new assets before the timeline does still finds the tiles of the ones before.
+    if (size_t(index) >= current.grid->rowOf.size())
+        return {};
+    return rectIn(current, index);
 }
 
 void TimelineItem::reveal(int index)

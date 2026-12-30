@@ -1,6 +1,7 @@
 #include "assets.h"
 #include "photolibrary.h"
 #include "recognition.h"
+#include "timelineitem.h"
 #include "selection.h"
 
 #include <QLocale>
@@ -131,6 +132,18 @@ private slots:
         };
         QTRY_VERIFY2(note->mapToScene({0, note->height()}).y() <= monthTop(), "the month has its place below");
         QVERIFY(note->mapToScene({}).y() > 0);
+
+        rust::Vec<elea::bridge::AssetRow> many;
+        for (int i = 0; i < 200; ++i)
+            many.push_back({100 + i, 1'714'572'300 - i, 1'714'572'300 - i, 1.5F, 0x808080, 0, 0, 0, 0});
+        page()->findChild<Assets *>()->setRows(many);
+        auto *timeline = page()->findChild<TimelineItem *>();
+        QTRY_VERIFY(note->isVisible() && note->mapToScene({}).y() > 0);
+        const qreal gap = timeline->tileRect(0).y() - note->y();
+        timeline->scrollToFraction(1);
+        QVERIFY(timeline->tileRect(0).y() < 0);
+        QVERIFY2(note->y() < 0, "it scrolls with the photos");
+        QCOMPARE(timeline->tileRect(0).y() - note->y(), gap);
     }
 
     void theDialogSaysWhatIsChosen()

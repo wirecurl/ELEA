@@ -187,6 +187,21 @@ private slots:
         QCOMPARE(with, QStringList{u"AppDialog.qml"_s});
     }
 
+    // Compiled QML leaves out what is read and not used, and then the binding does not follow it.
+    void noBindingReadsAValueInVain()
+    {
+        static const QRegularExpression vain(uR"(^ *void [\w.]+;?$)"_s, QRegularExpression::MultilineOption);
+        QStringList with;
+        QDirIterator files(QStringLiteral(ELEA_QML_DIR), {u"*.qml"_s});
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            if (vain.match(QString::fromUtf8(file.readAll())).hasMatch())
+                with.append(files.fileName());
+        }
+        QCOMPARE(with, QStringList());
+    }
+
     void aComboBoxIsUsedWithTheKeys()
     {
         QObject *box = load(R"(

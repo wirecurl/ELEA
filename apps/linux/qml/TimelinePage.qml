@@ -857,11 +857,7 @@ LibraryPage {
         id: pageNote
         objectName: "pageNote"
         x: Theme.margin
-        y: {
-            // Where a tile is changes without notice, along with this.
-            void timelineView.contentBottom
-            return timelineView.tileRect(0).y - (root.headed ? timelineView.headerHeight : 0) - pageNote.height - 12
-        }
+        y: timelineView.tilesTop - (root.headed ? timelineView.headerHeight : 0) - pageNote.height - 12
         width: parent.width - 2 * Theme.margin
         visible: text !== "" && libraryAssets.count > 0 && !viewer.active
         wrapMode: Text.Wrap
