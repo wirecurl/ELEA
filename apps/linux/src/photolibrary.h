@@ -82,6 +82,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool choosesLinkFiles READ choosesLinkFiles NOTIFY accountChanged)
     // Whether the server makes copies to pass on.
     Q_PROPERTY(bool makesCopies READ makesCopies NOTIFY accountChanged)
+    // The same of several versions of a photo.
+    Q_PROPERTY(bool copiesVersions READ copiesVersions NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -299,6 +301,7 @@ public:
     using CopyControl = std::shared_ptr<const rust::Box<elea::bridge::CopyControl>>;
     using CopyOrder = std::shared_ptr<const rust::Box<elea::bridge::CopyOrder>>;
     CopyControl orderCopies(const QList<qint64> &keys, const elea::bridge::CopyWish &wish,
+                            rust::Box<elea::bridge::CopiedVersions> versions,
                             std::function<void(const CopyOrder &)> done);
     CopyControl saveCopies(const CopyOrder &order, const QString &path, bool isFolder,
                            std::function<void(const elea::bridge::SavedCopies &)> done);
@@ -341,6 +344,7 @@ public:
     bool filtersLabels() const;
     bool choosesLinkFiles() const;
     bool makesCopies() const;
+    bool copiesVersions() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;

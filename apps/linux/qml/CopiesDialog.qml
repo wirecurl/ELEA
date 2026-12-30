@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import Elea
 
@@ -11,7 +12,12 @@ AppDialog {
     property int videos: 0
     property int livePhotos: 0
 
-    readonly property bool single: root.keys.length === 1
+    // Whether several versions of a photo can be copied.
+    property bool versioned: Library.copiesVersions
+    readonly property alias versions: offered
+    readonly property bool choosesVersions: offered.key >= 0 && offered.kept
+    readonly property int copies: root.choosesVersions ? offered.ticked : root.keys.length
+    readonly property bool single: root.copies === 1
     readonly property bool onlyVideos: root.videos === root.keys.length
     readonly property bool ordering: root.copying.status === Copying.Status.Ordering
     // As a segment tells it, 0 for full size.
@@ -29,6 +35,9 @@ AppDialog {
         root.keys = keys
         root.videos = videos
         root.livePhotos = livePhotos
+        offered.tickShown()
+        // Among many it would be out of sight.
+        tiles.currentIndex = offered.picked
         const last = root.copying.last()
         // A video has a single smaller size.
         root.longestSide = root.onlyVideos && last.longestSide > 0 ? 2048 : last.longestSide
@@ -40,10 +49,18 @@ AppDialog {
 
     title: root.single ? qsTr("Copy to pass on") : qsTr("Copies to pass on")
     acceptText: root.single ? qsTr("Make copy") : qsTr("Make copies")
-    acceptable: !root.ordering && (!writes.checked || words.text.trim() !== "")
+    acceptable: !root.ordering && root.copies > 0 && (!writes.checked || words.text.trim() !== "")
     waits: true
-    onApplied: root.copying.order(root.keys, root.longestSide, keepsPlace.checked, writes.checked ? words.text.trim() : "")
+    onApplied: root.copying.order(root.keys, root.longestSide, keepsPlace.checked, writes.checked ? words.text.trim() : "",
+                                   root.choosesVersions ? offered : null)
     onRejected: root.copying.cancel()
+
+    PhotoVersions {
+        id: offered
+        library: Library
+        key: root.versioned && root.keys.length === 1 && root.videos === 0 ? Number(root.keys[0]) : -1
+        open: root.visible
+    }
 
     component Hint: Paragraph {
         font.pixelSize: 13
@@ -62,6 +79,64 @@ AppDialog {
 
             Paragraph {
                 text: qsTr("Without camera, caption and other details of the file. Only the time taken, artist and copyright stay.")
+            }
+            Column {
+                width: parent.width
+                spacing: 8
+                visible: root.choosesVersions
+
+                AppLabel {
+                    text: qsTr("Versions")
+                    color: Theme.text
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                }
+                ListView {
+                    id: tiles
+                    objectName: "versionsToCopy"
+                    width: parent.width
+                    height: 104
+                    orientation: ListView.Horizontal
+                    spacing: 6
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    highlightMoveDuration: 0
+                    highlight: Rectangle {
+                        objectName: "reached"
+                        z: 1
+                        visible: (tiles.currentItem as VersionTile)?.visualFocus ?? false
+                        radius: 12
+                        color: "transparent"
+                        border.width: 2
+                        border.color: Theme.accent
+                    }
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("Versions")
+                    model: offered
+                    delegate: VersionTile {
+                        id: tile
+
+                        required property int index
+                        required name
+                        required picture
+                        required property bool ticked
+                        required property bool copiable
+
+                        objectName: "copy" + tile.index
+                        enabled: tile.copiable
+                        chosen: tile.ticked
+                        marked: tile.ticked
+                        // The one before gives the focus up only once the next has it.
+                        focusPolicy: ListView.isCurrentItem || tile.activeFocus ? Qt.StrongFocus : Qt.NoFocus
+                        // The list hands the focus on without the reason that shows it.
+                        onActiveFocusChanged: if (tile.focusReason === Qt.OtherFocusReason) tile.focusReason = Qt.TabFocusReason
+                        onClicked: {
+                            tile.forceActiveFocus(Qt.MouseFocusReason)
+                            tiles.currentIndex = tile.index
+                            offered.tick(tile.index)
+                        }
+                    }
+                }
             }
             Column {
                 width: parent.width

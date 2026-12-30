@@ -3,6 +3,7 @@
 #include <QFileInfo>
 
 #include <chrono>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -86,7 +87,8 @@ QVariantMap Copying::last() const
     return {{u"longestSide"_s, last.longest_side}, {u"text"_s, toQString(last.text)}};
 }
 
-void Copying::order(const QList<qint64> &keys, int longestSide, bool keepPlace, const QString &text)
+void Copying::order(const QList<qint64> &keys, int longestSide, bool keepPlace, const QString &text,
+                    const PhotoVersions *versions)
 {
     if (m_status == Status::Ordering || m_status == Status::Saving || !m_library || longestSide < 0)
         return;
@@ -96,8 +98,13 @@ void Copying::order(const QList<qint64> &keys, int longestSide, bool keepPlace, 
     setProgress({});
     setStatus(Status::Ordering);
     const elea::bridge::CopyWish wish{std::uint32_t(longestSide), keepPlace, rust::String(text.toStdString())};
+    auto states = elea::bridge::new_copied_versions();
+    if (versions) {
+        for (const auto &state : versions->toCopy())
+            states->add(**state);
+    }
     m_control = m_library->orderCopies(
-        keys, wish,
+        keys, wish, std::move(states),
         // The library outlives its workers; this object may not.
         [self = QPointer<Copying>(this), library = m_library.get(),
          generation = ++m_generation](const PhotoLibrary::CopyOrder &order) {

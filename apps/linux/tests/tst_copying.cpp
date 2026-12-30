@@ -29,6 +29,25 @@ elea::bridge::SavedCopies saved(ErrorKind error, std::initializer_list<const cha
     return result;
 }
 
+// The settings of a photo that was only made brighter.
+QByteArray bright(int by)
+{
+    return R"("edit":{"mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1},"adjustments":{"exposure":)"
+        + QByteArray::number(by) + "}}";
+}
+
+QByteArray version(const QByteArray &name, int brighter)
+{
+    return R"({"name":")" + name + R"(",)" + bright(brighter) + "}";
+}
+
+rust::Box<elea::bridge::PhotoStates> states(int brighter, const QByteArrayList &versions)
+{
+    const QByteArray shown = "{" + bright(brighter) + "}";
+    const QByteArray list = "[" + versions.join(",") + "]";
+    return elea::bridge::photo_states_of({shown.constData(), size_t(shown.size())}, {list.constData(), size_t(list.size())});
+}
+
 } // namespace
 
 // Copies to pass on and the dialogs on them. Nobody is signed in, so no order is ever taken.
@@ -196,6 +215,65 @@ private slots:
         QTRY_VERIFY(button(u"Make copy"_s)->isEnabled());
     }
 
+    void aPhotoWithVersionsIsCopiedInThoseThatAreTicked()
+    {
+        QObject *choices = dialog("choices");
+        ask(1, 0, 0);
+        QVERIFY(!named(u"versionsToCopy"_s)->isVisible());
+        close();
+
+        choices->setProperty("versioned", true);
+        ask(1, 0, 0);
+        auto *versions = choices->property("versions").value<PhotoVersions *>();
+        QVERIFY(versions);
+        QVERIFY(!named(u"versionsToCopy"_s)->isVisible());
+        versions->setStates(states(1, {version("Dark & <b>", -1)}));
+        QTRY_VERIFY(named(u"versionsToCopy"_s)->isVisible());
+        QVERIFY(shows(u"Dark & <b>"_s) && shows(u"Copy to pass on"_s));
+        QVERIFY(isTicked(0) && !isTicked(1) && !isTicked(2));
+
+        click(named(u"copy2"_s));
+        QTRY_VERIFY(isTicked(2));
+        QVERIFY(shows(u"Copies to pass on"_s) && button(u"Make copies"_s)->isEnabled());
+        QCOMPARE(choices->property("copies").toInt(), 2);
+        QVERIFY(!named(u"reached"_s)->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QTRY_VERIFY(named(u"copy1"_s)->hasActiveFocus());
+        QTRY_VERIFY(named(u"reached"_s)->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QTRY_VERIFY(isTicked(1));
+        click(named(u"copy0"_s));
+        QTRY_VERIFY(named(u"copy0"_s)->hasActiveFocus() && !named(u"reached"_s)->isVisible());
+        click(named(u"copy1"_s));
+        QTRY_VERIFY(button(u"Make copy"_s));
+        click(named(u"copy2"_s));
+        QTRY_VERIFY(!isTicked(2));
+        QVERIFY(!button(u"Make copies"_s)->isEnabled());
+
+        // Among many that is brought into sight.
+        close();
+        QByteArrayList many;
+        for (int number = 0; number < 20; ++number)
+            many.append(version(QByteArray::number(number), number - 25));
+        versions->setStates(states(-6, many));
+        ask(1, 0, 0);
+        QTRY_VERIFY(named(u"copy19"_s));
+        const QQuickItem *strip = named(u"versionsToCopy"_s);
+        const QRectF tile = named(u"copy19"_s)->mapRectToItem(strip, named(u"copy19"_s)->boundingRect());
+        QVERIFY2(tile.left() >= 0 && tile.right() <= strip->width(), qPrintable(QString::number(tile.left())));
+        QVERIFY(isTicked(19));
+        versions->setStates(states(1, {version("Dark & <b>", -1)}));
+
+        // The next time it begins with what the photo shows, and of several photos each comes as it shows.
+        close();
+        ask(1, 0, 0);
+        QVERIFY(isTicked(0) && button(u"Make copy"_s)->isEnabled());
+        close();
+        ask(2, 0, 0);
+        QVERIFY(!named(u"versionsToCopy"_s)->isVisible());
+        QVERIFY(button(u"Make copies"_s)->isEnabled());
+    }
+
     void anOrderThatIsRefusedKeepsTheChoices()
     {
         ask(2, 0, 0);
@@ -277,6 +355,14 @@ private:
                                   Q_ARG(QVariant, livePhotos));
         QTRY_VERIFY(dialog("choices")->property("opened").toBool());
     }
+
+    void close()
+    {
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!dialog("choices")->property("visible").toBool());
+    }
+
+    bool isTicked(int row) const { return named(u"copy%1"_s.arg(row))->property("chosen").toBool(); }
 
     void tell(const elea::bridge::SavedCopies &result)
     {

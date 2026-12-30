@@ -32,6 +32,10 @@ class PhotoVersions : public QAbstractListModel
     Q_PROPERTY(bool open READ isOpen WRITE setOpen NOTIFY openChanged)
     // Whether there is anything to choose from.
     Q_PROPERTY(bool offered READ isOffered NOTIFY listed)
+    // Whether any is kept under a name.
+    Q_PROPERTY(bool kept READ isKept NOTIFY listed)
+    // How many are ticked to be copied: what the photo shows until another choice is made.
+    Q_PROPERTY(int ticked READ ticked NOTIFY listed)
     // Of the version that the photo shows; empty when it shows none.
     Q_PROPERTY(QString shownName READ shownName NOTIFY listed)
     // The row of what the photo shows while that is neither a version nor the original; else -1.
@@ -57,7 +61,10 @@ public:
         PictureRole,
         // Whether the photo shows as this.
         ShownRole,
-        PickedRole
+        PickedRole,
+        TickedRole,
+        // One that only a later version knows goes along where the photo shows it, as everyone sees what that is.
+        CopiableRole
     };
 
     using State = rust::Box<elea::bridge::PhotoState>;
@@ -76,6 +83,8 @@ public:
     bool isOpen() const;
     void setOpen(bool open);
     bool isOffered() const;
+    bool isKept() const;
+    int ticked() const;
     QString shownName() const;
     int unnamed() const;
     int picked() const;
@@ -87,6 +96,12 @@ public:
     QString nameOf(const elea::bridge::PhotoState &state) const;
 
     Q_INVOKABLE void pick(int row);
+    // Or takes the tick away.
+    Q_INVOKABLE void tick(int row);
+    // Begins anew with what the photo shows.
+    Q_INVOKABLE void tickShown();
+    // What is ticked, in the order of the rows; nothing for only what the photo shows, which needs no versions.
+    std::vector<std::shared_ptr<const State>> toCopy() const;
     // Has the photo show what is picked. {count, undo} as Library.turn() returns them; undefined when it failed.
     Q_INVOKABLE QVariant choose();
     // The photo itself shows what was chosen by now.
@@ -150,6 +165,8 @@ private:
     void drawTiles();
     void retry();
     QString titleOf(const Row &row) const;
+    bool isTicked(const Row &row) const;
+    static bool isCopiable(const Row &row);
 
     QPointer<PhotoLibrary> m_library;
     qint64 m_key = -1;
@@ -158,6 +175,8 @@ private:
     std::vector<Row> m_rows;
     // The one that was picked, by its place.
     std::optional<std::pair<Place, QString>> m_place;
+    // Those that were ticked, by what they are: that is what was looked at.
+    std::optional<std::vector<std::shared_ptr<const State>>> m_ticked;
 
     std::unique_ptr<FullPicture> m_picture;
     // What the picture is of.

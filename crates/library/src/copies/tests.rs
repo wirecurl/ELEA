@@ -7,14 +7,15 @@ use wiremock::matchers::{method, path_regex};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::*;
-use crate::Scope;
 use crate::elea::server_tests::{key_of, settle, signed_in, walk};
 use crate::elea::testing::{MemorySecrets, PASSWORD, TestServer, eventually, open, paths, queue, wait_until};
+use crate::elea::version_tests::keep_there;
+use crate::{Editor, Scope, Setting};
 
 const ORDER: Uuid = Uuid::from_u128(7);
 
 fn wish(longest_side: Option<u32>) -> CopyWish {
-    CopyWish { longest_side, keep_place: false, text: None }
+    CopyWish { longest_side, keep_place: false, text: None, versions: Vec::new() }
 }
 
 fn assets<const N: usize>() -> [Uuid; N] {
@@ -23,13 +24,18 @@ fn assets<const N: usize>() -> [Uuid; N] {
 
 /// An order the server took, asked for without long waits.
 fn order(server: &MockServer, assets: &[Uuid]) -> CopyOrder {
+    let items = assets.iter().map(|&asset| Item { asset, version: None }).collect();
+    order_of(server, items, wish(Some(2048)))
+}
+
+fn order_of(server: &MockServer, items: Vec<Item>, wish: CopyWish) -> CopyOrder {
     let base = elea_immich::parse_server_address(&server.uri()).expect("address");
     CopyOrder {
         client: elea::Client::new(base, "token").expect("client"),
-        assets: assets.to_vec(),
-        wish: wish(Some(2048)),
+        wish,
         file_name: None,
-        run: Mutex::new(Run { id: Some(ORDER), saved: HashMap::new() }),
+        items: items.clone(),
+        run: Mutex::new(Run { id: Some(ORDER), ordered: items, saved: HashMap::new() }),
         pace: Pace {
             first: Duration::from_millis(5),
             longest: Duration::from_millis(20),
@@ -100,7 +106,8 @@ fn saves_copies_and_never_replaces_a_file() {
     let target = tempfile::tempdir().expect("temp dir");
     let control = CopyControl::default();
 
-    let one = CopyWish { longest_side: Some(4096), keep_place: true, text: Some("Anna".to_owned()) };
+    let one =
+        CopyWish { longest_side: Some(4096), keep_place: true, text: Some("Anna".to_owned()), versions: Vec::new() };
     let order = library.order_copies(&keys[..1], &one, &control).expect("an order");
     let suggested = order.file_name().expect("a name").to_owned();
     assert!(suggested.ends_with("-4096.jpg"), "{suggested}");
@@ -343,6 +350,122 @@ async fn what_the_server_refuses_is_told_apart() {
     let refused = order(&server, &assets::<1>()).save(&folder, &CopyControl::default()).await.expect_err("no file");
     assert_eq!(refused.kind(), ErrorKind::Other);
     assert_eq!(names(target.path()), Vec::<String>::new());
+}
+
+/// The first pixel of a copy, by which the states of the test photo are told apart.
+fn corner(file: &Path) -> [u8; 3] {
+    image::open(file).expect("a picture").to_rgb8().get_pixel(4, 4).0
+}
+
+#[test]
+fn copies_a_photo_in_several_states_whatever_it_shows() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let photo = server.upload_quarters(&anna);
+    keep_there(&server, &anna, photo, "Harder", 60.0);
+    server.wait_for_picture(&anna, photo);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    wait_until(&events, || library.copies_versions());
+    let key = key_of(&library, &Scope::Library, photo);
+    let harder = library.versions(key).expect("versions").remove(0).edit;
+    let mut editor: Editor = library.editor(key).expect("the editor");
+    editor.set_amount(Setting::Exposure, -1.5);
+    library.save_edit(key, &editor, None).expect("save");
+    let shown = library.shown_state(key).expect("state");
+    let target = tempfile::tempdir().expect("temp dir");
+    let folder = CopyTarget::Folder(target.path().to_owned());
+    let control = CopyControl::default();
+
+    let all = CopyWish { versions: vec![shown, Some(harder.clone()), None], ..wish(Some(2048)) };
+    for round in 0..2 {
+        let order = library.order_copies(&[key], &all, &control).expect("an order");
+        assert_eq!(order.file_name(), None, "they go into a folder");
+        let saved = library.save_copies(&order, &folder, &control);
+        assert!(saved.error.is_none(), "{:?}", saved.error);
+        let numbered = |n: usize| match n + 3 * round {
+            0 => "QUARTERS-2048.jpg".to_owned(),
+            n => format!("QUARTERS-2048 ({}).jpg", n + 1),
+        };
+        assert_eq!(saved.files, [0, 1, 2].map(|n| target.path().join(numbered(n))), "a number each, never two");
+        let [dark, hard, plain] = [0, 1, 2].map(|n| corner(&saved.files[n]));
+        assert!(dark[0] + 20 < plain[0], "{dark:?} {plain:?}");
+        assert!(hard[1] + 5 < plain[1] && hard != dark, "{hard:?} {plain:?}");
+    }
+    assert_eq!(control.progress(), CopyingProgress { total: 3, made: 3, fetched: 3, part: 0.0 });
+
+    let one = CopyWish { versions: vec![Some(harder)], ..wish(Some(2048)) };
+    let order = library.order_copies(&[key], &one, &control).expect("an order");
+    assert_eq!(order.file_name(), Some("QUARTERS-2048.jpg"), "a single one is called as ever");
+    let chosen = target.path().join("Lake.jpg");
+    assert_eq!(library.save_copies(&order, &CopyTarget::File(chosen.clone()), &control).files, [chosen]);
+
+    let never = Settings::of(json!({
+        "mirrored": true, "quarterTurns": 1, "straighten": 0.0,
+        "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+    }));
+    let gone = library.order_copies(&[key], &CopyWish { versions: vec![never], ..wish(None) }, &control);
+    assert_eq!(gone.expect_err("it never had it").kind(), ErrorKind::VersionGone);
+    let two = library.order_copies(&[key, key], &one, &control);
+    assert!(matches!(two, Err(Error::Unsupported)), "versions are of one photo");
+}
+
+#[tokio::test]
+async fn versions_that_got_lost_are_ordered_again_by_what_they_are() {
+    let server = MockServer::start().await;
+    let [asset] = assets();
+    let again = Uuid::from_u128(8);
+    let made = |total: u32, made: u32, failed: &[u32]| {
+        let body = json!({ "total": total, "made": made, "failed": [], "failedVersions": failed });
+        ResponseTemplate::new(200).set_body_json(body)
+    };
+    let picture = |name: &str, content: &str| {
+        let name = format!("inline; filename=\"x\"; filename*=UTF-8''{name}");
+        ResponseTemplate::new(200)
+            .insert_header("content-disposition", name.as_str())
+            .set_body_raw(content.to_owned(), "image/jpeg")
+    };
+    let place = |n: &str| wiremock::matchers::query_param("version", n.to_owned());
+    let of = |id: Uuid| path_regex(format!("^/api/copies/{id}/files/{asset}$"));
+    answers(&server, "GET", &format!("copies/{ORDER}"), made(4, 3, &[1])).await;
+    Mock::given(of(ORDER)).and(place("0")).respond_with(picture("a.jpg", "first")).mount(&server).await;
+    Mock::given(of(ORDER)).respond_with(refusal(404, "copy_not_found")).mount(&server).await;
+    answers(&server, "POST", "copies", ResponseTemplate::new(201).set_body_json(json!({ "id": again }))).await;
+    answers(&server, "GET", &format!("copies/{again}"), made(3, 2, &[0])).await;
+    Mock::given(of(again)).and(place("1")).respond_with(picture("a%20%282%29.jpg", "third")).mount(&server).await;
+    Mock::given(of(again)).and(place("2")).respond_with(picture("a%20%283%29.jpg", "last")).mount(&server).await;
+
+    let target = tempfile::tempdir().expect("temp dir");
+    let crop = json!({ "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 });
+    let turned = |quarters: u8| {
+        Settings::of(json!({
+            "mirrored": false, "quarterTurns": quarters, "straighten": 0.0, "crop": crop, "of_later": true,
+        }))
+    };
+    let versions = vec![turned(1), turned(2), turned(3), None];
+    let items = (0..versions.len()).map(|n| Item { asset, version: Some(n) }).collect();
+    let order = order_of(&server, items, CopyWish { versions, ..wish(None) });
+    let control = CopyControl::default();
+    order.save(&CopyTarget::Folder(target.path().to_owned()), &control).await.expect("saved");
+    let content = |name: &str| std::fs::read_to_string(target.path().join(name)).expect("a file");
+    assert_eq!(["a.jpg", "a (2).jpg", "a (3).jpg"].map(content), ["first", "third", "last"]);
+    assert_eq!(control.progress(), CopyingProgress { total: 4, made: 4, fetched: 4, part: 0.0 });
+    let ordered: Value = asked(&server, "POST").await[0].body_json().expect("an order");
+    let state = |quarters: u8| json!({ "edit": turned(quarters) });
+    let plain = json!({ "edit": { "mirrored": false, "quarterTurns": 0, "straighten": 0.0, "crop": crop } });
+    assert_eq!(ordered["versions"], json!([state(2), state(3), plain]), "with what only a later app knows");
+    assert_eq!(ordered["assetIds"], json!([asset]));
+}
+
+#[test]
+fn a_version_never_gets_two_numbers() {
+    let target = tempfile::tempdir().expect("temp dir");
+    std::fs::write(target.path().join("a (2).jpg"), "there").expect("a file");
+    let name = |name: &str, version| free_name(target.path(), name.to_owned(), version);
+    assert_eq!(name("a (2).jpg", Some(1)), "a.jpg", "which the folder numbers then");
+    assert_eq!(name("a (2).jpg", Some(2)), "a.jpg", "also where one before it failed");
+    assert_eq!(name("a (3).jpg", Some(2)), "a (3).jpg");
+    assert_eq!(name("a (2).jpg", Some(0)), "a (2).jpg", "that one is of the photo");
+    assert_eq!(name("a (2).jpg", None), "a (2).jpg");
 }
 
 #[tokio::test]

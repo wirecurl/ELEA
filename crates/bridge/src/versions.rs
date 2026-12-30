@@ -10,6 +10,19 @@ pub fn photo_states_of(edit: &str, versions: &str) -> Box<PhotoStates> {
     Box::new(PhotoStates(elea_library::PhotoStates::sent(edit, versions)))
 }
 
+/// As `elea_library::CopyWish::versions`.
+pub struct CopiedVersions(pub(crate) Vec<Option<Settings>>);
+
+pub fn new_copied_versions() -> Box<CopiedVersions> {
+    Box::new(CopiedVersions(Vec::new()))
+}
+
+impl CopiedVersions {
+    pub(crate) fn add(&mut self, state: &PhotoState) {
+        self.0.push(state.0.clone());
+    }
+}
+
 pub fn original_state() -> Box<PhotoState> {
     Box::new(PhotoState(None))
 }

@@ -61,6 +61,7 @@ Item {
         switch (run.problem) {
         case Library.Problem.ServerFull:
         case Library.Problem.CopiesTooLarge:
+        case Library.Problem.VersionGone:
             (choices.item as CopiesDialog).open()
             break
         case Library.Problem.DiskFull:
@@ -127,7 +128,7 @@ Item {
         sourceComponent: CopiesProgressDialog {
             objectName: "copiesProgressDialog"
             copying: run
-            single: root.keys.length === 1
+            single: (choices.item as CopiesDialog)?.single ?? false
             onRetried: root.goOn()
         }
     }

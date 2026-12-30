@@ -1433,6 +1433,10 @@
         <translation>Ohne Kamera, Beschreibung und andere Angaben aus der Datei. Nur Aufnahmezeit, Urheber und Copyright bleiben.</translation>
     </message>
     <message>
+        <source>Versions</source>
+        <translation>Versionen</translation>
+    </message>
+    <message>
         <source>Size</source>
         <translation>Größe</translation>
     </message>

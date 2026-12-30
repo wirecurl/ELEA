@@ -614,12 +614,15 @@ PhotoLibrary::CopyControl PhotoLibrary::newCopyControl()
 }
 
 PhotoLibrary::CopyControl PhotoLibrary::orderCopies(const QList<qint64> &keys, const elea::bridge::CopyWish &wish,
+                                                    rust::Box<elea::bridge::CopiedVersions> versions,
                                                     std::function<void(const CopyOrder &)> done)
 {
     const CopyControl control = newCopyControl();
-    m_exporters.start([this, keys = toKeys(keys), wish, control, done = std::move(done)] {
+    // A task can be copied, a box can not.
+    const auto states = std::make_shared<const rust::Box<elea::bridge::CopiedVersions>>(std::move(versions));
+    m_exporters.start([this, keys = toKeys(keys), wish, states, control, done = std::move(done)] {
         const auto order = std::make_shared<const rust::Box<elea::bridge::CopyOrder>>(
-            m_bridge->order_copies(toRust(keys), wish, **control));
+            m_bridge->order_copies(toRust(keys), wish, **states, **control));
         QMetaObject::invokeMethod(this, [order, done] { done(order); }, Qt::QueuedConnection);
     });
     return control;
@@ -750,6 +753,11 @@ bool PhotoLibrary::choosesLinkFiles() const
 bool PhotoLibrary::makesCopies() const
 {
     return m_account.makes_copies;
+}
+
+bool PhotoLibrary::copiesVersions() const
+{
+    return m_account.copies_versions;
 }
 
 QString PhotoLibrary::avatarColor() const
@@ -1949,7 +1957,7 @@ void PhotoLibrary::setAccount(const elea::bridge::Account &account)
         && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash
         && account.editing == m_account.editing && account.filters_labels == m_account.filters_labels
         && account.chooses_link_files == m_account.chooses_link_files
-        && account.makes_copies == m_account.makes_copies;
+        && account.makes_copies == m_account.makes_copies && account.copies_versions == m_account.copies_versions;
     m_account = account;
     if (!same)
         emit accountChanged();

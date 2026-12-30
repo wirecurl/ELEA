@@ -50,14 +50,14 @@ Frost {
             root.dropped(qsTr("“%1” is no longer a version. It stays in the history.").arg(name), undo)
     }
 
-    component Tile: AbstractButton {
+    component Tile: VersionTile {
         id: tile
 
         required property int index
-        required property string name
+        required name
         // By the user.
         required property bool named
-        required property var picture
+        required picture
         // Whether the photo shows as this.
         required property bool shown
         // Whether it is looked at.
@@ -72,82 +72,15 @@ Frost {
         }
 
         objectName: "version" + tile.index
-        implicitWidth: 88
-        implicitHeight: 104
-        padding: 4
-        hoverEnabled: true
+        chosen: tile.picked
+        marked: tile.shown
         // The one before gives the focus up only once the next has it.
         focusPolicy: tile.picked || tile.activeFocus ? Qt.StrongFocus : Qt.NoFocus
         Accessible.name: tile.shown && !tile.unnamed ? qsTr("%1, shown everywhere").arg(tile.name) : tile.name
-        Accessible.checkable: true
-        Accessible.checked: tile.picked
-        ToolTip.text: tile.name
-        ToolTip.visible: tile.hovered && label.truncated
-        ToolTip.delay: 700
         onClicked: root.versions.pick(tile.index)
         ContextMenu.onRequested: position => {
             root.versions.pick(tile.index)
             tile.openMenu(position)
-        }
-
-        background: Rectangle {
-            radius: 12
-            color: tile.hovered ? Theme.controlHover : "transparent"
-        }
-        contentItem: Item {
-            Rectangle {
-                id: ground
-                width: parent.width
-                height: 56
-                radius: 10
-                color: Theme.control
-                opacity: tile.picked || tile.hovered ? 1 : 0.7
-                Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-
-                StylePicture {
-                    anchors.fill: parent
-                    radius: parent.radius
-                    image: tile.picture
-                }
-            }
-            Rectangle {
-                anchors.fill: ground
-                visible: tile.picked
-                radius: ground.radius
-                color: "transparent"
-                border.width: tile.visualFocus ? 3 : 2
-                border.color: Theme.accent
-            }
-            Rectangle {
-                anchors.right: ground.right
-                anchors.bottom: ground.bottom
-                anchors.margins: 5
-                visible: tile.shown
-                width: 18
-                height: 18
-                radius: 9
-                color: Theme.accent
-
-                Image {
-                    anchors.centerIn: parent
-                    source: Theme.icon("check")
-                    sourceSize: Qt.size(12, 12)
-                }
-            }
-            AppLabel {
-                id: label
-                anchors.top: ground.bottom
-                anchors.topMargin: 5
-                width: parent.width
-                text: tile.name
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                color: tile.picked ? Theme.text : Theme.secondaryText
-                font.pixelSize: 12
-                font.weight: tile.picked ? Font.Medium : Font.Normal
-            }
         }
     }
 

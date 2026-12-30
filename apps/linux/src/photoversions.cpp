@@ -96,6 +96,10 @@ QVariant PhotoVersions::data(const QModelIndex &index, int role) const
         return row.isShown;
     case PickedRole:
         return index.row() == picked();
+    case TickedRole:
+        return isTicked(row);
+    case CopiableRole:
+        return isCopiable(row);
     default:
         return {};
     }
@@ -103,7 +107,8 @@ QVariant PhotoVersions::data(const QModelIndex &index, int role) const
 
 QHash<int, QByteArray> PhotoVersions::roleNames() const
 {
-    return {{NameRole, "name"}, {NamedRole, "named"}, {PictureRole, "picture"}, {ShownRole, "shown"}, {PickedRole, "picked"}};
+    return {{NameRole, "name"}, {NamedRole, "named"}, {PictureRole, "picture"}, {ShownRole, "shown"},
+            {PickedRole, "picked"}, {TickedRole, "ticked"}, {CopiableRole, "copiable"}};
 }
 
 PhotoLibrary *PhotoVersions::library() const
@@ -140,6 +145,7 @@ void PhotoVersions::setKey(qint64 key)
     setOpen(false);
     clearLook(Note::None);
     m_key = key;
+    m_ticked.reset();
     beginResetModel();
     m_rows.clear();
     endResetModel();
@@ -170,6 +176,16 @@ bool PhotoVersions::isOffered() const
 {
     // The original is always there.
     return m_rows.size() > 1;
+}
+
+bool PhotoVersions::isKept() const
+{
+    return std::ranges::any_of(m_rows, [](const Row &row) { return row.place == Place::Named; });
+}
+
+int PhotoVersions::ticked() const
+{
+    return int(std::ranges::count_if(m_rows, [this](const Row &row) { return isTicked(row); }));
 }
 
 QString PhotoVersions::shownName() const
@@ -229,6 +245,43 @@ void PhotoVersions::pick(int row)
         return;
     m_place = {m_rows[size_t(row)].place, m_rows[size_t(row)].name};
     follow();
+}
+
+void PhotoVersions::tick(int row)
+{
+    if (row < 0 || row >= rowCount() || !isCopiable(m_rows[size_t(row)]))
+        return;
+    std::vector<std::shared_ptr<const State>> ticked;
+    for (int other = 0; other < rowCount(); ++other) {
+        if (isTicked(m_rows[size_t(other)]) != (other == row))
+            ticked.push_back(m_rows[size_t(other)].state);
+    }
+    m_ticked = std::move(ticked);
+    emit dataChanged(index(row), index(row), {TickedRole});
+    emit listed();
+}
+
+void PhotoVersions::tickShown()
+{
+    m_ticked.reset();
+    if (!m_rows.empty())
+        emit dataChanged(index(0), index(rowCount() - 1), {TickedRole});
+    emit listed();
+}
+
+std::vector<std::shared_ptr<const PhotoVersions::State>> PhotoVersions::toCopy() const
+{
+    std::vector<std::shared_ptr<const State>> states;
+    bool isOnlyShown = true;
+    for (const Row &row : m_rows) {
+        if (!isTicked(row))
+            continue;
+        states.push_back(row.state);
+        isOnlyShown = isOnlyShown && row.isShown;
+    }
+    if (isOnlyShown)
+        states.clear();
+    return states;
 }
 
 QVariant PhotoVersions::choose()
@@ -355,6 +408,18 @@ QString PhotoVersions::titleOf(const Row &row) const
         break;
     }
     return tr("Original");
+}
+
+bool PhotoVersions::isTicked(const Row &row) const
+{
+    if (!m_ticked)
+        return row.isShown;
+    return isCopiable(row) && std::ranges::any_of(*m_ticked, [&](const auto &state) { return (*state)->is_same(**row.state); });
+}
+
+bool PhotoVersions::isCopiable(const Row &row)
+{
+    return row.isShown || (*row.state)->is_known();
 }
 
 void PhotoVersions::read()

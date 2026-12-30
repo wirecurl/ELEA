@@ -7,9 +7,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
+use elea_editing::Settings;
 use elea_protocol::{COPY_SIDES, CopyRequest};
 use reqwest::header::{CONTENT_DISPOSITION, HeaderValue};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -36,7 +38,7 @@ const PACE: Pace =
     Pace { first: Duration::from_millis(500), longest: Duration::from_secs(5), bridge: Duration::from_secs(120) };
 
 /// How copies are to be.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CopyWish {
     /// The pixels of the longer side of a photo at most, one of [`COPY_SIDES`], and for a video its light version;
     /// `None` for full size.
@@ -44,6 +46,31 @@ pub struct CopyWish {
     pub keep_place: bool,
     /// What is written on photos.
     pub text: Option<String>,
+    /// The states to copy the one photo in, `None` for its file as it is; empty for assets as they show.
+    pub versions: Vec<Option<Settings>>,
+}
+
+/// An asset to copy, and as which of the [`CopyWish::versions`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Item {
+    asset: Uuid,
+    version: Option<usize>,
+}
+
+/// An order as it is sent. Its versions go as they came, with what a later version of this library may know.
+#[derive(Debug, Serialize)]
+pub(crate) struct Sent {
+    #[serde(flatten)]
+    copies: CopyRequest,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    versions: Vec<SentVersion>,
+}
+
+#[derive(Debug, Serialize)]
+struct SentVersion {
+    edit: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<Value>,
 }
 
 /// What is suggested for the next copies. That a place was kept is not remembered.
@@ -74,7 +101,7 @@ pub enum CopyTarget {
 #[derive(Debug)]
 pub struct CopyOrder {
     client: elea::Client,
-    assets: Vec<Uuid>,
+    items: Vec<Item>,
     wish: CopyWish,
     file_name: Option<String>,
     run: Mutex<Run>,
@@ -85,7 +112,9 @@ pub struct CopyOrder {
 struct Run {
     /// `None` once the server gave the order up.
     id: Option<Uuid>,
-    saved: HashMap<Uuid, PathBuf>,
+    /// What that order was for. The server counts versions by their places in it.
+    ordered: Vec<Item>,
+    saved: HashMap<Item, PathBuf>,
 }
 
 impl CopyOrder {
@@ -95,31 +124,36 @@ impl CopyOrder {
         self.file_name.as_deref()
     }
 
-    /// The assets no copy was saved of yet.
-    fn left(&self) -> Vec<Uuid> {
+    /// Those no copy was saved of yet.
+    fn left(&self) -> Vec<Item> {
         let run = lock(&self.run);
-        self.assets.iter().copied().filter(|asset| !run.saved.contains_key(asset)).collect()
-    }
-
-    fn request(&self) -> CopyRequest {
-        request(self.left(), &self.wish)
+        self.items.iter().copied().filter(|item| !run.saved.contains_key(item)).collect()
     }
 }
 
-fn request(asset_ids: Vec<Uuid>, wish: &CopyWish) -> CopyRequest {
-    CopyRequest {
-        asset_ids,
-        longest_side: wish.longest_side,
-        keep_place: wish.keep_place,
-        text: wish.text.clone(),
-        versions: Vec::new(),
+fn request(items: &[Item], wish: &CopyWish) -> Sent {
+    let mut asset_ids: Vec<_> = items.iter().map(|item| item.asset).collect();
+    asset_ids.dedup();
+    let versions = items.iter().filter_map(|item| wish.versions.get(item.version?)).map(|state| {
+        let (edit, style) = Settings::to_send(state.as_ref());
+        SentVersion { edit, style }
+    });
+    Sent {
+        versions: versions.collect(),
+        copies: CopyRequest {
+            asset_ids,
+            longest_side: wish.longest_side,
+            keep_place: wish.keep_place,
+            text: wish.text.clone(),
+            versions: Vec::new(),
+        },
     }
 }
 
 /// What came of [`Library::save_copies`].
 #[derive(Debug)]
 pub struct SavedCopies {
-    /// Those that are there, in the order of the assets.
+    /// Those that are there, in the order they were asked for.
     pub files: Vec<PathBuf>,
     /// How many are not.
     pub missing: usize,
@@ -183,17 +217,24 @@ impl Library {
         self.account().is_some_and(|account| account.makes_copies())
     }
 
+    /// Whether it makes them of several versions of a photo, too.
+    #[must_use]
+    pub fn copies_versions(&self) -> bool {
+        self.account().is_some_and(|account| account.copies_versions())
+    }
+
     /// What is suggested for the next copies.
     #[must_use]
     pub fn last_copies(&self) -> LastCopies {
         self.session().map(|session| session.file.copies).unwrap_or_default()
     }
 
-    /// Orders copies of assets in the user's libraries and remembers how they are to be. The server first hears of
-    /// every change that waits for it, or a copy could show what an edit took away. Blocks; call it from a worker
-    /// thread.
+    /// Orders copies of assets in the user's libraries, or of versions of a single photo, and remembers how they are to
+    /// be. The server first hears of every change that waits for it, or a copy could show what an edit took away.
+    /// Blocks; call it from a worker thread.
     pub fn order_copies(&self, keys: &[i64], wish: &CopyWish, control: &CopyControl) -> Result<CopyOrder> {
-        if !self.makes_copies() {
+        let of_versions = !wish.versions.is_empty();
+        if !self.makes_copies() || of_versions && (!self.copies_versions() || keys.len() != 1) {
             return Err(Error::Unsupported);
         }
         let session = self.live_session()?;
@@ -218,18 +259,22 @@ impl Library {
             }
             file.copies != before
         })?;
+        let items: Vec<_> = match assets[..] {
+            [asset] if of_versions => (0..wish.versions.len()).map(|n| Item { asset, version: Some(n) }).collect(),
+            _ => assets.into_iter().map(|asset| Item { asset, version: None }).collect(),
+        };
         let ordered = self.exporting(&control.export, async {
             self.inner.changes_sent().await?;
-            let file_name = match assets[..] {
-                [asset] => Some(name_of(&client.asset(asset).await?, wish, has_photos)),
+            let file_name = match items[..] {
+                [Item { asset, .. }] => Some(name_of(&client.asset(asset).await?, wish, has_photos)),
                 _ => None,
             };
-            let id = client.order_copies(&request(assets.clone(), wish)).await?;
+            let id = client.order_copies(&request(&items, wish)).await?;
             Ok((id, file_name))
         });
         let (id, file_name) = self.inner.noting(&client, ordered)?;
-        let run = Mutex::new(Run { id: Some(id), saved: HashMap::new() });
-        Ok(CopyOrder { client, assets, wish: wish.clone(), file_name, run, pace: PACE })
+        let run = Mutex::new(Run { id: Some(id), ordered: items.clone(), saved: HashMap::new() });
+        Ok(CopyOrder { client, items, wish: wish.clone(), file_name, run, pace: PACE })
     }
 
     /// Waits until the copies are made and saves them, but for those that are saved by now. A connection that is gone
@@ -243,14 +288,9 @@ impl Library {
         }
         let run = lock(&order.run);
         // Whoever takes the folder away takes what was saved in it.
-        let files: Vec<_> = order
-            .assets
-            .iter()
-            .filter_map(|asset| run.saved.get(asset))
-            .filter(|file| file.exists())
-            .cloned()
-            .collect();
-        SavedCopies { missing: order.assets.len() - files.len(), files, error }
+        let files: Vec<_> =
+            order.items.iter().filter_map(|item| run.saved.get(item)).filter(|file| file.exists()).cloned().collect();
+        SavedCopies { missing: order.items.len() - files.len(), files, error }
     }
 
     /// Tells the server in the background that nobody wants the copies any more.
@@ -277,15 +317,19 @@ impl Inner {
 
 impl CopyOrder {
     async fn save(&self, target: &CopyTarget, control: &CopyControl) -> Result<()> {
-        control.total.store(count(self.assets.len()), Ordering::Relaxed);
+        control.total.store(count(self.items.len()), Ordering::Relaxed);
         let mut lost = 0;
         loop {
             let known = lock(&self.run).id;
             let id = if let Some(id) = known {
                 id
             } else {
-                let id = self.bridged(|| async { Ok(self.client.order_copies(&self.request()).await?) }).await?;
-                lock(&self.run).id = Some(id);
+                let left = self.left();
+                let request = request(&left, &self.wish);
+                let id = self.bridged(|| async { Ok(self.client.order_copies(&request).await?) }).await?;
+                let mut run = lock(&self.run);
+                run.id = Some(id);
+                run.ordered = left;
                 id
             };
             match self.fetch(id, target, control).await {
@@ -300,27 +344,35 @@ impl CopyOrder {
     }
 
     async fn fetch(&self, id: Uuid, target: &CopyTarget, control: &CopyControl) -> Result<()> {
-        let left = self.left();
+        let ordered = lock(&self.run).ordered.clone();
+        let left: HashSet<_> = self.left().into_iter().collect();
         // An order that was placed anew is only for what is left.
-        let before = count(self.assets.len() - left.len());
+        let before = count(self.items.len() - left.len());
         control.fetched.store(before, Ordering::Relaxed);
         control.made.store(before, Ordering::Relaxed);
         let mut wait = self.pace.first;
-        let failed: HashSet<Uuid> = loop {
+        let failed = loop {
             let progress = self.bridged(|| async { Ok(self.client.copies(id).await?) }).await?;
-            let done = progress.made.saturating_add(count(progress.failed.len()));
-            control.made.store(count(self.assets.len()).min(before.saturating_add(done)), Ordering::Relaxed);
+            let failed = progress.failed.len() + progress.failed_versions.len();
+            let done = progress.made.saturating_add(count(failed));
+            control.made.store(count(self.items.len()).min(before.saturating_add(done)), Ordering::Relaxed);
             if done >= progress.total {
-                break progress.failed.into_iter().collect();
+                break progress;
             }
             tokio::time::sleep(wait).await;
             wait = self.pace.longest.min(wait * 3 / 2);
         };
-        for asset in left {
-            if !failed.contains(&asset)
-                && let Some(file) = self.bridged(|| self.save_one(id, asset, target, control)).await?
+        for (place, item) in (0..).zip(ordered) {
+            if !left.contains(&item) {
+                continue;
+            }
+            let version = item.version.map(|_| place);
+            let is_there = version
+                .map_or(!failed.failed.contains(&item.asset), |version| !failed.failed_versions.contains(&version));
+            if is_there
+                && let Some(file) = self.bridged(|| self.save_one(id, item.asset, version, target, control)).await?
             {
-                lock(&self.run).saved.insert(asset, file);
+                lock(&self.run).saved.insert(item, file);
             }
             control.comes(None);
             control.fetched.fetch_add(1, Ordering::Relaxed);
@@ -328,15 +380,16 @@ impl CopyOrder {
         Ok(())
     }
 
-    /// `None` when the user does not see the asset any more.
+    /// `None` when the user does not see the asset any more. A `version` is told by its place in the order.
     async fn save_one(
         &self,
         id: Uuid,
         asset: Uuid,
+        version: Option<u32>,
         target: &CopyTarget,
         control: &CopyControl,
     ) -> Result<Option<PathBuf>> {
-        let response = match self.client.copy(id, asset).await {
+        let response = match self.client.copy(id, asset, version).await {
             Ok(response) => response,
             Err(error) if error.code() == Some(code::ASSET_NOT_FOUND) => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -348,7 +401,7 @@ impl CopyOrder {
         let name = export::file_name(&name, &asset.to_string());
         control.comes(response.content_length());
         let (directory, name) = match target {
-            CopyTarget::Folder(directory) => (directory.as_path(), name),
+            CopyTarget::Folder(directory) => (directory.as_path(), free_name(directory, name, version)),
             CopyTarget::File(path) => self.chosen(path, &name).ok_or(Error::Unsupported)?,
         };
         let arrived = |bytes| {
@@ -422,6 +475,20 @@ fn name_of(asset: &elea_protocol::Asset, wish: &CopyWish, is_photo: bool) -> Str
         None if is_photo => format!("{stem}.jpg"),
         Some(_) => format!("{stem}-light.mp4"),
         None => format!("{stem}.{extension}"),
+    }
+}
+
+/// What to call a version in a folder: as the server does, or without its number where that is taken, or it would get
+/// a second one.
+fn free_name(directory: &Path, name: String, version: Option<u32>) -> String {
+    let plain = version.zip(name.rsplit_once('.')).and_then(|(version, (stem, extension))| {
+        let (stem, number) = stem.strip_suffix(')')?.rsplit_once(" (")?;
+        // One that is higher is from the name of the photo.
+        (2..=version + 1).contains(&number.parse().ok()?).then(|| format!("{stem}.{extension}"))
+    });
+    match plain {
+        Some(plain) if directory.join(&name).exists() => plain,
+        _ => name,
     }
 }
 

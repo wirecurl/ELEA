@@ -8,7 +8,7 @@ use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate, AlbumMemberUpdate, AlbumOrder,
     AlbumSharing, AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection,
     AssetText, CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules, Copies,
-    CopyProgress, CopyRequest, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
+    CopyProgress, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
     GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library, LibraryMember, Me,
     NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary,
     PresetCreate, SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate,
@@ -62,7 +62,7 @@ mod trim_tests;
 #[cfg(test)]
 mod trip_tests;
 #[cfg(test)]
-mod version_tests;
+pub(crate) mod version_tests;
 
 /// The codes of errors that come from the server's answer, as the API names them.
 pub(crate) mod code {
@@ -563,7 +563,7 @@ impl Client {
     }
 
     /// Has copies to pass on made; the answer names them.
-    pub async fn order_copies(&self, order: &CopyRequest) -> Result<Uuid> {
+    pub(crate) async fn order_copies(&self, order: &crate::copies::Sent) -> Result<Uuid> {
         let copies: Copies = json(self.send(self.request(Method::POST, "copies").json(order)).await?).await?;
         Ok(copies.id)
     }
@@ -573,9 +573,10 @@ impl Client {
         json(self.send(self.request(Method::GET, &format!("copies/{id}"))).await?).await
     }
 
-    /// The copy of one asset.
-    pub async fn copy(&self, id: Uuid, asset: Uuid) -> Result<Response> {
-        self.send(self.request(Method::GET, &format!("copies/{id}/files/{asset}"))).await
+    /// The copy of one asset, or of the version of it at this place of the order.
+    pub async fn copy(&self, id: Uuid, asset: Uuid, version: Option<u32>) -> Result<Response> {
+        let version = version.map(|version| ("version", version));
+        self.send(self.request(Method::GET, &format!("copies/{id}/files/{asset}")).query(version.as_slice())).await
     }
 
     pub async fn forget_copies(&self, id: Uuid) -> Result<()> {

@@ -2,9 +2,10 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Change as FieldChange, Collection as PhotoCollection, Destination, EYES_SINCE, FacePlace, FoundPart, FoundRow,
-    GuestDuplicate, GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE, MASK_SHAPES_SINCE, MASKS_SINCE,
-    PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
+    COPY_VERSIONS_SINCE, Change as FieldChange, Collection as PhotoCollection, Destination, EYES_SINCE, FacePlace,
+    FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE,
+    MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE,
+    TimelineScope, VERSIONS_SINCE,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -1107,5 +1108,11 @@ impl Account {
     #[must_use]
     pub fn makes_copies(&self) -> bool {
         self.copying > 0
+    }
+
+    /// Whether it makes them of several versions of a photo, too.
+    #[must_use]
+    pub fn copies_versions(&self) -> bool {
+        self.copying >= COPY_VERSIONS_SINCE
     }
 }

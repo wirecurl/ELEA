@@ -22,7 +22,7 @@ fn names(name: &str, earlier: Option<&str>) -> VersionNames {
 }
 
 /// Each version, and whether it shows.
-fn versions(library: &Library, key: i64) -> Vec<(String, bool)> {
+pub(crate) fn versions(library: &Library, key: i64) -> Vec<(String, bool)> {
     let versions = library.versions(key).expect("versions");
     versions.into_iter().map(|version| (version.name, version.is_shown)).collect()
 }
@@ -38,7 +38,7 @@ fn darker(library: &Library, key: i64, exposure: f64) -> Editor {
 }
 
 /// Saves the photo with this contrast on the server, under a name.
-fn keep_there(server: &TestServer, user: &User, asset_id: Uuid, name: &str, contrast: f64) {
+pub(crate) fn keep_there(server: &TestServer, user: &User, asset_id: Uuid, name: &str, contrast: f64) {
     let edit = PhotoEdit { adjustments: Adjustments { contrast, ..Adjustments::default() }, ..PhotoEdit::none() };
     let keep = Some(Kept { name: name.to_owned(), earlier: None });
     let change = PhotoEditChange { asset_id, edit, style: None, steps: Vec::new(), keep };

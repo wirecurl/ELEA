@@ -1,6 +1,7 @@
 #pragma once
 
 #include "photolibrary.h"
+#include "photoversions.h"
 
 #include <QObject>
 #include <QPointer>
@@ -21,7 +22,7 @@ class Copying : public QObject
     Q_PROPERTY(Status status READ status NOTIFY statusChanged)
     // Why the order was not taken, while the status is None, or what kept the copies from being saved once it is Done.
     Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY statusChanged)
-    // What to call the copy of a single photo or video; empty for several.
+    // What to call a single copy; empty for several.
     Q_PROPERTY(QString suggestedName READ suggestedName NOTIFY statusChanged)
     // Once it is Done: how many are there and how many are not, the name of the first and the folder.
     Q_PROPERTY(int saved READ saved NOTIFY statusChanged)
@@ -56,8 +57,9 @@ public:
 
     // {longestSide, text} as the user wanted copies last.
     Q_INVOKABLE QVariantMap last() const;
-    // A `longestSide` of 0 is full size, an empty `text` none.
-    Q_INVOKABLE void order(const QList<qint64> &keys, int longestSide, bool keepPlace, const QString &text);
+    // A `longestSide` of 0 is full size, an empty `text` none. A single photo is copied in what is ticked of `versions`.
+    Q_INVOKABLE void order(const QList<qint64> &keys, int longestSide, bool keepPlace, const QString &text,
+                           const PhotoVersions *versions = nullptr);
     // Saves the only copy as the local file `target`, or several into the local folder. Nothing is replaced there. Once
     // it is Done it can be asked again for what is missing, there or elsewhere.
     Q_INVOKABLE void save(const QUrl &target);

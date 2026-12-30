@@ -151,6 +151,7 @@ qt_add_qml_module(eleaui
         qml/SlideshowView.qml
         qml/StackStrip.qml
         qml/VersionStrip.qml
+        qml/VersionTile.qml
         qml/VersionDialog.qml
         qml/Viewer.qml
         qml/InfoPanel.qml

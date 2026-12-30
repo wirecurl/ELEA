@@ -131,6 +131,69 @@ private slots:
         QVERIFY(versions.isChoosable() && versions.note() != Note::Unknown);
     }
 
+    void copiesWhatIsTickedInTheOrderOfTheRows()
+    {
+        const auto ticks = [](const PhotoVersions &versions) {
+            QString found;
+            for (int row = 0; row < versions.rowCount(); ++row)
+                found += versions.data(versions.index(row), PhotoVersions::TickedRole).toBool() ? u'x' : u'-';
+            return found;
+        };
+        PhotoVersions versions;
+        versions.setKey(1);
+        QVERIFY(!versions.isKept() && versions.ticked() == 0 && versions.toCopy().empty());
+        versions.setStates(states(bright(1), {}));
+        QVERIFY(!versions.isKept());
+
+        const QByteArrayList kept{version("Dark", bright(-1)), version("Light", bright(1))};
+        versions.setStates(states(bright(1), kept));
+        QVERIFY(versions.isKept() && versions.ticked() == 1);
+        QCOMPARE(ticks(versions), u"-x-"_s);
+        QVERIFY2(versions.toCopy().empty(), "every server copies what the photo shows");
+
+        versions.tick(2);
+        versions.tick(0);
+        QCOMPARE(ticks(versions), u"xxx"_s);
+        const auto all = versions.toCopy();
+        QCOMPARE(all.size(), size_t(3));
+        QVERIFY((*all[2])->is_original() && !(*all[0])->is_original() && !(*all[0])->is_same(**all[1]));
+        versions.tick(1);
+        QCOMPARE(ticks(versions), u"x-x"_s);
+        QCOMPARE(versions.toCopy().size(), size_t(2));
+        // It is what was looked at that is copied, whatever happens to its name or to the photo.
+        versions.setStates(states(bright(2), {version("Night", bright(-1)), version("Dark", bright(1))}));
+        QCOMPARE(ticks(versions), u"-x-x"_s);
+        versions.tick(1);
+        versions.tick(3);
+        QVERIFY2(versions.ticked() == 0 && versions.toCopy().empty(), "nor does a tick come back by itself");
+        versions.tickShown();
+        QCOMPARE(ticks(versions), u"x---"_s);
+
+        versions.tick(3);
+        versions.setKey(2);
+        versions.setStates(states("", kept));
+        QCOMPARE(ticks(versions), u"--x"_s);
+        versions.tick(0);
+        versions.tick(-1);
+        versions.tick(3);
+        QCOMPARE(ticks(versions), u"x-x"_s);
+        QVERIFY(!(*versions.toCopy().front())->is_original());
+    }
+
+    void whatOnlyALaterVersionKnowsIsCopiedOnlyWhereItShows()
+    {
+        const QByteArray later = bright(1, R"(,"sparkle":1)");
+        PhotoVersions versions;
+        versions.setStates(states("", {version("Later", later)}));
+        versions.tick(0);
+        QVERIFY(!versions.data(versions.index(0), PhotoVersions::CopiableRole).toBool());
+        QCOMPARE(versions.ticked(), 1);
+        versions.setStates(states(later, {version("Later", later)}));
+        QVERIFY(versions.data(versions.index(0), PhotoVersions::CopiableRole).toBool());
+        versions.tick(1);
+        QCOMPARE(versions.toCopy().size(), size_t(2));
+    }
+
     void looksAtWhatIsPickedUntilThePhotoShowsIt()
     {
         PhotoVersions versions;

@@ -15,7 +15,7 @@ use eyes::{EyeAnswer, EyeTask, EyeTool, most_eyes, new_eye_tool};
 use masks::{MaskArea, Stroke, brush_radius, most_mask_shapes, most_masks, most_shapes, new_tolerance, number};
 use spots::{SpotAnswer, SpotSearch, SpotTool, most_spots, new_spot_tool};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
-use versions::{PhotoState, PhotoStates, original_state, photo_states_of};
+use versions::{CopiedVersions, PhotoState, PhotoStates, new_copied_versions, original_state, photo_states_of};
 
 mod contents;
 mod criteria;
@@ -105,6 +105,8 @@ mod ffi {
         chooses_link_files: bool,
         /// Whether it makes copies to pass on.
         makes_copies: bool,
+        /// The same of several versions of a photo.
+        copies_versions: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -2184,6 +2186,10 @@ mod ffi {
         fn progress(self: &CopyControl) -> CopyingProgress;
         /// Copies the server took the order for, or why it did not.
         type CopyOrder;
+        /// The versions to copy a photo in, in the order they were added; without any it is copied as it shows.
+        type CopiedVersions;
+        fn new_copied_versions() -> Box<CopiedVersions>;
+        fn add(self: &mut CopiedVersions, state: &PhotoState);
         fn error(self: &CopyOrder) -> ErrorKind;
         /// What to call a single copy; empty for several.
         fn file_name(self: &CopyOrder) -> String;
@@ -2881,7 +2887,13 @@ mod ffi {
         /// How the user wanted copies last.
         fn last_copies(self: &Library) -> CopyWish;
         /// Blocks on the network, and until the server has heard of every change made here.
-        fn order_copies(self: &Library, keys: &[i64], wish: CopyWish, control: &CopyControl) -> Box<CopyOrder>;
+        fn order_copies(
+            self: &Library,
+            keys: &[i64],
+            wish: CopyWish,
+            versions: &CopiedVersions,
+            control: &CopyControl,
+        ) -> Box<CopyOrder>;
         /// Saves into the folder at `path`, or the only copy as the file `path`. Blocks on the network and the disk
         /// until all copies are made and saved.
         fn save_copies(
@@ -4379,11 +4391,18 @@ impl Library {
         ffi::CopyWish { longest_side: longest_side.unwrap_or_default(), keep_place: false, text }
     }
 
-    fn order_copies(&self, keys: &[i64], wish: ffi::CopyWish, control: &CopyControl) -> Box<CopyOrder> {
+    fn order_copies(
+        &self,
+        keys: &[i64],
+        wish: ffi::CopyWish,
+        versions: &CopiedVersions,
+        control: &CopyControl,
+    ) -> Box<CopyOrder> {
         let wish = elea_library::CopyWish {
             longest_side: Some(wish.longest_side).filter(|&side| side > 0),
             keep_place: wish.keep_place,
             text: Some(wish.text).filter(|text| !text.is_empty()),
+            versions: versions.0.clone(),
         };
         Box::new(CopyOrder(self.0.order_copies(keys, &wish, &control.0)))
     }
@@ -5526,6 +5545,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             filters_labels: account.filters_labels(),
             chooses_link_files: account.chooses_link_files(),
             makes_copies: account.makes_copies(),
+            copies_versions: account.copies_versions(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -5562,6 +5582,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             filters_labels: false,
             chooses_link_files: false,
             makes_copies: false,
+            copies_versions: false,
             expired: false,
         },
     }
