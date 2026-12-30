@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::db;
 use crate::error::Error;
-use crate::jobs::{self, Derive, DrawCopy, Job, run_now};
+use crate::jobs::{self, Derive, DrawCopy, Job, Transcode, run_now};
 use crate::originals::reach::is_away;
 use crate::snapshots;
 use crate::storage::Sha256;
@@ -406,6 +406,32 @@ async fn an_export_ends_with_the_reason_or_does_not_begin() {
     assert_eq!(exports.as_array().map(Vec::len), Some(2));
     let refused = house.post("/api/exports", &order).await;
     assert!(is_unavailable(&refused), "{} {:?}", refused.status, refused.body);
+}
+
+#[tokio::test]
+async fn a_video_whose_original_went_away_meanwhile_is_made_again() {
+    let house = House::new().await;
+    let video = house.app.upload(&house.anna, "video", &fixtures::heavy_video(house.dir.path(), "a.mp4")).await;
+    let sha256 = house.app.query_text("SELECT blob_sha256 FROM resources WHERE kind = 'video'").await;
+    let sha256 = sha256.parse::<Sha256>().expect("a hash");
+    let derived = house.app.state().derived().clone();
+    let transcode = || run_now(house.app.state(), Job::Transcode(Transcode { asset: video }));
+    let unfinished = || std::fs::read_dir(derived.tmp_dir()).expect("a directory").flatten();
+
+    let (waits, ()) = tokio::join!(transcode(), async {
+        // ffmpeg has the original open by then, and reads it to its end.
+        until(|| unfinished().any(|dir| dir.path().join("transcode.mp4").exists())).await;
+        house.nas.unmount();
+    });
+
+    assert!(is_away(&*waits.expect_err("it may be only a part")));
+    assert!(!derived.is_light_settled(video, sha256).await.expect("a look"));
+    assert_eq!(unfinished().count(), 0);
+
+    house.nas.mount().await;
+    transcode().await.expect("transcode");
+    assert!(derived.is_light_settled(video, sha256).await.expect("a look"));
+    assert_eq!(unfinished().count(), 0);
 }
 
 #[tokio::test]

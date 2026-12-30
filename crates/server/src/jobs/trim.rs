@@ -1,11 +1,13 @@
 //! The parts that trimmed videos show: a video of the part alone to play, always from the whole one, and a copy of it as
 //! it was recorded for a download.
 
+use std::path::Path;
+
 use elea_media::{Error as MediaError, Renditions};
 use uuid::Uuid;
 
 use super::transcode::space_runs_short;
-use super::{CutVideo, Job, JobError, Postponed, Priority, edit, trash};
+use super::{CutVideo, Job, JobError, Postponed, Priority, edit, make_of_original, trash};
 use crate::db;
 use crate::db::trims::{Download, Order, PartCopy, Rendering, cut};
 use crate::derived::Rendition;
@@ -35,9 +37,10 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     let visit = state.storage().reach().visit().await?;
     match make(state, asset, id, &order).await {
         Ok(rendering) => {
-            if rendering.copy.is_none() {
-                // Whether the part can be copied was asked of a file that may have gone away.
-                state.storage().reach().still(visit).await?;
+            // Of a file that went away the video may be only a part, and whether it can be copied is not known.
+            if let Err(away) = state.storage().reach().still(visit).await {
+                state.derived().remove_trimmed(asset, |made| made == id).await?;
+                return Err(away.into());
             }
             record(state, asset, order, rendering).await
         }
@@ -122,7 +125,8 @@ pub(super) async fn copy(state: &AppState, asset: Uuid) -> Result<(), JobError> 
         }
         tokio::fs::create_dir_all(derived.trimmed_dir()).await?;
         let id = download.rendering.id;
-        if !state.storage().reach().judging(copy_original(state, asset, &download)).await? {
+        let path = download.path(derived, asset);
+        if !make_of_original(state, &path, async |file| copy_original(state, asset, &download, file).await).await? {
             if download.rendering.copy.is_some() {
                 state.change(move |tx| Ok::<_, Error>(db::trims::give_up_copy(tx, asset, id)?)).await?;
             }
@@ -145,12 +149,11 @@ pub(super) async fn copy(state: &AppState, asset: Uuid) -> Result<(), JobError> 
     Ok(())
 }
 
-async fn copy_original(state: &AppState, asset: Uuid, download: &Download) -> Result<bool, JobError> {
+async fn copy_original(state: &AppState, asset: Uuid, download: &Download, to: &Path) -> Result<bool, JobError> {
     let Rendering { trim, source, copy: Some(_), .. } = download.rendering else { return Ok(false) };
     let original = state.storage().original_path(source);
     let probe = state.probes().get(state.media(), source, &original, None).await?;
-    let path = download.path(state.derived(), asset);
-    let copied = state.media().copy_video(&original, &probe, Some(cut(trim)), download.facts(), &path).await;
+    let copied = state.media().copy_video(&original, &probe, Some(cut(trim)), download.facts(), to).await;
     Ok(match copied {
         Ok(copied) => copied.is_some(),
         Err(error) => {

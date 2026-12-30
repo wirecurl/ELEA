@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{Job, JobError, Postponed, Priority, Transcode, trash};
+use super::{Job, JobError, Postponed, Priority, Transcode, make_of_original, trash};
 use crate::db;
 use crate::db::jobs::Status;
 use crate::error::Error;
@@ -43,11 +43,14 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
         }
         let destination = state.derived().transcode_path(asset, source.sha256);
         tokio::fs::create_dir_all(state.derived().asset_dir(asset)).await?;
-        tokio::select! {
-            done = state.media().transcode(&original, source.clip, &probe, &destination) => done?,
-            // Dropping the transcode ends ffmpeg and removes what it wrote.
-            () = space_runs_short(state) => return Err(Postponed.into()),
-        }
+        make_of_original(state, &destination, async |file| {
+            tokio::select! {
+                done = state.media().transcode(&original, source.clip, &probe, file) => Ok(done.map(|()| true)?),
+                // Dropping the transcode ends ffmpeg and removes what it wrote.
+                () = space_runs_short(state) => Err(Postponed.into()),
+            }
+        })
+        .await?;
         destination
     };
     state.derived().remove_other_transcodes(asset, &settled).await?;

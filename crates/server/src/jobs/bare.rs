@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use elea_media::{Clip, Error as MediaError, Facts, Metadata, PhotoCopy, PhotoSource, VideoFacts};
 use uuid::Uuid;
 
-use super::{JobError, Postponed, edit, trash};
+use super::{JobError, Postponed, edit, make_of_original, trash};
 use crate::copies::subject::{self, Picture, Subject};
 use crate::db;
 use crate::db::assets::VideoSource;
@@ -76,7 +76,10 @@ async fn make(state: &AppState, origin: Origin, source: &VideoSource, bare: &Pat
         Origin::Kept { path, .. } => media.copy_light_video(&path, VideoFacts::default(), bare).await?,
         Origin::Original { path, clip, .. } => {
             let probe = state.probes().get(media, source.sha256, &path, clip).await?;
-            media.copy_bare_video(&path, clip, &probe, bare).await?;
+            make_of_original(state, bare, async |file| {
+                Ok(media.copy_bare_video(&path, clip, &probe, file).await.map(|()| true)?)
+            })
+            .await?;
         }
         Origin::Light(_) | Origin::Unmade(_) => {}
     }

@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::num::NonZeroUsize;
+use std::path::Path;
 use std::time::Duration;
 
 use elea_protocol::SpaceLevel;
@@ -607,6 +608,22 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         return storage.reach().using(Box::pin(perform(state, job))).await;
     }
     perform(state, job).await
+}
+
+/// Lets `work` make a file of an original, and puts it at `path` once it is known that the original was within reach all
+/// along: ffmpeg takes a file it can read no further for one that ends there. Returns whether `work` made one.
+async fn make_of_original(
+    state: &AppState,
+    path: &Path,
+    work: impl AsyncFnOnce(&Path) -> Result<bool, JobError>,
+) -> Result<bool, JobError> {
+    let dir = tempfile::tempdir_in(state.derived().tmp_dir())?;
+    let file = dir.path().join("made");
+    let is_made = state.storage().reach().judging(work(&file)).await?;
+    if is_made {
+        tokio::fs::rename(&file, path).await?;
+    }
+    Ok(is_made)
 }
 
 async fn perform(state: AppState, job: Job) -> Result<(), JobError> {

@@ -212,13 +212,15 @@ impl Work<'_> {
             return Ok(Some(Copied::No(Outcome::Stopped(stop))));
         }
         let out = self.out(probe.copy_format().extension());
-        match media.copy_video(&original, &probe, cut, self.video_facts(), &out).await {
-            Ok(format) => Ok(format.map(|format| Copied::Streams(out, format))),
-            Err(error) => {
-                uncopied(self.next.asset, error)?;
-                Ok(None)
+        let copy = async {
+            match media.copy_video(&original, &probe, cut, self.video_facts(), &out).await {
+                Ok(format) => Ok(format),
+                Err(error) => uncopied(self.next.asset, error).map(|()| None).map_err(JobError::from),
             }
-        }
+        };
+        // ffmpeg takes a file it can read no further for one that ends there.
+        let format = state.storage().reach().judging(copy).await?;
+        Ok(format.map(|format| Copied::Streams(out, format)))
     }
 
     /// When and where the asset was taken as far as the copy may tell. The offset from UTC goes with the place, for it
