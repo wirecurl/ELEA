@@ -798,8 +798,8 @@ impl Store {
             })?)
     }
 
-    /// The id a queued change is sent to an Elea server under. Made and kept before it is first sent, so every retry,
-    /// also after a crash, carries the same.
+    /// The id a queued change is sent to an Elea server under, so every retry, also after a crash, carries the same. It was
+    /// made with the change; one that an earlier version queued gets it before it is first sent.
     pub fn command_id(&self, id: i64) -> Result<Uuid> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
@@ -1446,12 +1446,13 @@ fn insert_changes(transaction: &Transaction<'_>, changes: &[Change]) -> Result<(
     changes.iter().try_for_each(|change| insert_change(transaction, change, None))
 }
 
-/// Applies a change and queues it, to be sent under the id `command` or one made then.
+/// Applies a change and queues it, to be sent under the id `command` or one made now: the time in it tells the server on
+/// which picture an edit was made.
 fn insert_change(transaction: &Transaction<'_>, change: &Change, command: Option<Uuid>) -> Result<()> {
     let undo = change.apply(transaction)?;
     transaction.execute(
         "INSERT INTO changes (change, undo, command_id) VALUES (?1, ?2, ?3)",
-        params![change, undo, command.map(|command| command.to_string())],
+        params![change, undo, command.unwrap_or_else(Uuid::now_v7).to_string()],
     )?;
     Ok(())
 }
@@ -2651,6 +2652,15 @@ mod tests {
         store.apply(&snapshot, store.begin_refresh()).expect("apply");
         store.set_members(Collection::Album("album"), &ids[1..2], 1).expect("members");
         (directory, store, ids, snapshot)
+    }
+
+    #[test]
+    fn a_change_is_sent_under_an_id_from_when_it_was_made() {
+        let (_directory, store, all, _) = numbered();
+        store.enqueue(&[Change::Favorite { ids: vec![all[0].clone()], favorite: true }]).expect("enqueue");
+        let later = Uuid::now_v7();
+        let (id, _) = store.next_change().expect("next").expect("queued");
+        assert!(store.command_id(id).expect("command") < later, "the ids of a process grow");
     }
 
     #[test]
