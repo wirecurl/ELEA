@@ -320,8 +320,7 @@ pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Resul
     tokio::spawn(async move {
         let written = {
             let _turn = running.exports().turn.lock().await;
-            // What it lacks counts only if the originals were within reach all along.
-            running.storage().reach().judging(write(&running, id, user, order)).await
+            running.storage().reach().using(write(&running, id, user, order)).await
         };
         let mut preparing = running.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
         match written {
@@ -350,6 +349,7 @@ fn left_out(user: Uuid, includes_hidden: bool) -> Option<Uuid> {
 
 async fn write(state: &AppState, id: Uuid, user: Uuid, order: ExportCreate) -> Result<(), Error> {
     let ExportCreate { library_id: library, part_bytes, include_hidden: includes_hidden } = order;
+    let visit = state.storage().reach().visit().await?;
     let (assets, name) = state
         .store()
         .read(move |conn| {
@@ -403,6 +403,8 @@ async fn write(state: &AppState, id: Uuid, user: Uuid, order: ExportCreate) -> R
         })
         .await?;
     }
+    // Originals nobody could look for are not missing, and an earlier export stays until one takes its place.
+    state.storage().reach().still(visit).await?;
     blocking(move || planner.finish(&root)).await
 }
 

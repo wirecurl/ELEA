@@ -385,18 +385,25 @@ async fn an_export_ends_with_the_reason_or_does_not_begin() {
     let house = House::new().await;
     let library = house.app.query_text("SELECT library_id FROM assets").await;
     let order = json!({ "libraryId": library, "partBytes": 100_000_000 });
+    let finished = async || {
+        assert_eq!(house.post("/api/exports", &order).await.status, StatusCode::ACCEPTED);
+        loop {
+            let exports = house.get("/api/exports").await.json();
+            if exports[0]["state"] != "preparing" {
+                break exports;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let earlier = finished().await[0].take();
+    assert_eq!((&earlier["state"], &earlier["missing"]), (&json!("ready"), &json!(0)));
     house.nas.unmount();
 
     // Nobody noticed yet.
-    assert_eq!(house.post("/api/exports", &order).await.status, StatusCode::ACCEPTED);
-    let export = loop {
-        let export = house.get("/api/exports").await.json()[0].take();
-        if export["state"] != "preparing" {
-            break export;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    };
-    assert_eq!((&export["state"], &export["error"]), (&json!("failed"), &json!("originals_unavailable")));
+    let exports = finished().await;
+    assert_eq!((&exports[0]["state"], &exports[0]["error"]), (&json!("failed"), &json!("originals_unavailable")));
+    assert_eq!(exports[1], earlier);
+    assert_eq!(exports.as_array().map(Vec::len), Some(2));
     let refused = house.post("/api/exports", &order).await;
     assert!(is_unavailable(&refused), "{} {:?}", refused.status, refused.body);
 }
