@@ -68,6 +68,7 @@ pub use jobs::{Priority, run as run_jobs};
 pub use lock::{DataLock, LockError, lock as lock_data_dir};
 pub use ml::{FilesFailure as ModelFailure, Worker};
 pub use nightly::run as run_nightly;
+pub use originals::check::check as check_storage;
 pub use originals::{open as open_originals, read as read_originals};
 pub use restore::{
     Damaged, Progress, RestoreError, Restored, SealedKey, check_secret_key,

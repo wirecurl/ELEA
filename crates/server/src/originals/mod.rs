@@ -11,6 +11,7 @@ use crate::config::Config;
 use crate::snapshots;
 use crate::storage::{self, Storage};
 
+pub mod check;
 pub mod files;
 pub mod identity;
 pub mod reach;

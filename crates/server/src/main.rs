@@ -22,6 +22,7 @@ const USAGE: &str = "usage: elea-server [--addr <host:port>]
        elea-server invite-admin
        elea-server restore <snapshot>
        elea-server verify
+       elea-server check-storage
        elea-server export --library <personal:username|shared> [--link] <target-dir>
        elea-server import-models <dir>";
 
@@ -47,6 +48,8 @@ enum Command {
     /// Check that every original the database refers to is there with the right hash, and that the secret key opens
     /// the stored Immich API keys.
     Verify,
+    /// Try out on the directory of the originals what the server does with files.
+    CheckStorage,
     /// Write a readable copy of a library, with hard links to the originals when `link` is set.
     Export { library: Library, target: PathBuf, link: bool },
     /// Put the files of the search model, the face models or both in place from a directory, for a server without internet.
@@ -109,6 +112,7 @@ async fn run() -> ExitCode {
         }
         Command::Restore { snapshot } => restore(snapshot, config).await,
         Command::Verify => verify(&config).await,
+        Command::CheckStorage => check_storage(&config).await,
         Command::Export { library, target, link } => export(&config, library, &target, link).await,
         Command::ImportModels { source } => import_models(&config, source).await,
     }
@@ -258,6 +262,27 @@ async fn verify(config: &Config) -> ExitCode {
         }
     };
     if secret_key_opens_all(&store, config).await && originals_complete { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// Works beside a running server, in a directory of its own that is gone afterwards.
+async fn check_storage(config: &Config) -> ExitCode {
+    let own = config.clone();
+    let checked = patiently(move || {
+        let dir = own.own_originals()?.unwrap_or(own.data_dir);
+        println!("checking {}", dir.display());
+        elea_server::check_storage(&dir, &mut |line| println!("{line}"))?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+    });
+    match checked.await.map_err(Into::into).flatten() {
+        Ok(()) => {
+            println!("the server can keep originals here");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("the server cannot keep originals here: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Prints the stored secrets the secret key cannot open; true when there are none.
@@ -433,6 +458,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let command = match args.peek().map(String::as_str) {
         Some("invite-admin") => Some(Command::InviteAdmin),
         Some("verify") => Some(Command::Verify),
+        Some("check-storage") => Some(Command::CheckStorage),
         Some("export") => {
             args.next();
             return parse_export(args);
@@ -450,7 +476,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
         _ => None,
     };
     if let Some(command) = command {
-        if matches!(command, Command::InviteAdmin | Command::Verify) {
+        if matches!(command, Command::InviteAdmin | Command::Verify | Command::CheckStorage) {
             args.next();
         }
         return match args.next() {
@@ -534,6 +560,8 @@ mod tests {
         assert_eq!(parse(&["restore", "a", "b"]), Err("unknown argument: b".to_owned()));
         assert_eq!(parse(&["verify"]), Ok(Command::Verify));
         assert_eq!(parse(&["verify", "now"]), Err("unknown argument: now".to_owned()));
+        assert_eq!(parse(&["check-storage"]), Ok(Command::CheckStorage));
+        assert_eq!(parse(&["check-storage", "/mnt"]), Err("unknown argument: /mnt".to_owned()));
     }
 
     #[test]
