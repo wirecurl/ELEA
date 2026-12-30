@@ -44,8 +44,7 @@ pub async fn invite_admin(
     store: &Store,
     patience: Duration,
 ) -> Result<String, Box<dyn std::error::Error>> {
-    store.wait_for_others(patience)?;
-    match issue_invitation(store, true, None, DEFAULT_INVITATION_HOURS).await {
+    match issue_invitation(&store.with_patience(patience), true, None, DEFAULT_INVITATION_HOURS).await {
         Ok(invitation) => Ok(public_url.invitation_url(&invitation.token)),
         Err(Error::Internal(cause)) if cause.downcast_ref().is_some_and(store::Error::is_busy) => {
             Err("the server is busy writing to the database; try again in a moment".into())
@@ -56,6 +55,9 @@ pub async fn invite_admin(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use axum::http::{Method, StatusCode};
@@ -101,5 +103,32 @@ mod tests {
         });
         invited.expect("an invitation once the server is done");
         assert_eq!(app.query_i64("SELECT count(*) FROM invitations", []).await, 1);
+    }
+
+    #[tokio::test]
+    async fn invite_admin_gets_its_turn_between_the_transactions_of_a_server_that_goes_on_writing() {
+        let app = TestApp::new();
+        let public_url = PublicUrl::parse("https://photos.example.org/").expect("URL");
+        let mut server = Connection::open(app.store().path()).expect("open");
+        server.busy_timeout(Duration::from_secs(30)).expect("the timeout");
+        let is_over = Arc::new(AtomicBool::new(false));
+        let writes = thread::spawn({
+            let is_over = Arc::clone(&is_over);
+            move || {
+                while !is_over.load(Ordering::Relaxed) {
+                    let writing = server.transaction_with_behavior(TransactionBehavior::Immediate).expect("the lock");
+                    thread::sleep(Duration::from_millis(100));
+                    drop(writing);
+                    // As long as a server takes between two of its transactions.
+                    thread::sleep(Duration::from_micros(200));
+                }
+            }
+        });
+
+        let invited = invite_admin(&public_url, app.store(), Duration::from_secs(5)).await;
+
+        is_over.store(true, Ordering::Relaxed);
+        writes.join().expect("the writes");
+        invited.expect("an invitation while the server goes on");
     }
 }

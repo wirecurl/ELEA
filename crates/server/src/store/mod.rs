@@ -25,6 +25,9 @@ mod update_tests;
 
 const READERS: usize = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+/// A server with much to write lets go of the lock for less than a millisecond between two transactions. SQLite, which
+/// asks ten times a second in the end, may not meet such a moment for as long as that goes on.
+const LOCK_PAUSE: Duration = Duration::from_micros(100);
 const WAL_PAUSE: Duration = Duration::from_millis(10);
 /// A backup copies this many pages (4 MiB at the default page size) and then pauses, so it shares the disk.
 const BACKUP_PAGES: i32 = 1024;
@@ -34,6 +37,8 @@ const BACKUP_PAUSE: Duration = Duration::from_millis(10);
 #[derive(Clone)]
 pub struct Store {
     inner: Arc<Inner>,
+    /// How long a write waits for another process that writes.
+    patience: Duration,
 }
 
 struct Inner {
@@ -82,6 +87,7 @@ impl Store {
                 writer: Mutex::new(writer),
                 readers: Readers { idle: Mutex::new(readers), returned: Condvar::new() },
             }),
+            patience: BUSY_TIMEOUT,
         })
     }
 
@@ -103,11 +109,11 @@ impl Store {
         T: Send + 'static,
         E: From<Error> + Send + 'static,
     {
-        let inner = Arc::clone(&self.inner);
+        let (inner, patience) = (Arc::clone(&self.inner), self.patience);
         tokio::task::spawn_blocking(move || {
             // A panic inside `f` drops its transaction, which rolls back, so the connection stays usable.
-            let mut writer = inner.writer.lock().unwrap_or_else(PoisonError::into_inner);
-            let tx = writer.transaction_with_behavior(TransactionBehavior::Immediate).map_err(Error::from)?;
+            let writer = inner.writer.lock().unwrap_or_else(PoisonError::into_inner);
+            let tx = begin(&writer, patience)?;
             let value = f(&tx)?;
             tx.commit().map_err(Error::from)?;
             Ok(value)
@@ -116,10 +122,11 @@ impl Store {
         .map_err(|_| Error::Panicked)?
     }
 
-    /// Has writes wait as long as `patience` for another process that writes, longer than a server may keep a request
-    /// waiting. Blocks.
-    pub fn wait_for_others(&self, patience: Duration) -> Result<(), Error> {
-        Ok(self.exclusively(|conn| conn.busy_timeout(patience))?)
+    /// The same store, whose writes wait as long as `patience` for another process that writes, longer than a server may
+    /// keep a request waiting.
+    #[must_use]
+    pub fn with_patience(&self, patience: Duration) -> Self {
+        Self { inner: Arc::clone(&self.inner), patience }
     }
 
     /// Runs `f` on the writing connection outside a transaction, which nobody else writes on meanwhile. Blocks.
@@ -215,6 +222,23 @@ fn enter_wal(conn: &Connection) -> rusqlite::Result<String> {
             result => return result,
         }
     }
+}
+
+/// Begins to write as soon as no other process does, or fails after `patience`.
+fn begin(conn: &Connection, patience: Duration) -> Result<Transaction<'_>, Error> {
+    let start = Instant::now();
+    conn.busy_timeout(Duration::ZERO)?;
+    let begun = loop {
+        // Nobody else has the connection, so no transaction is open on it.
+        match Transaction::new_unchecked(conn, TransactionBehavior::Immediate) {
+            Err(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) && start.elapsed() < patience => {
+                thread::sleep(LOCK_PAUSE);
+            }
+            result => break result,
+        }
+    };
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(begun?)
 }
 
 fn open_reader(path: &Path) -> Result<Connection, Error> {

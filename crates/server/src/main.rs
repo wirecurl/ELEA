@@ -25,8 +25,8 @@ const USAGE: &str = "usage: elea-server [--addr <host:port>]
        elea-server export --library <personal:username|shared> [--link] <target-dir>
        elea-server import-models <dir>";
 
-/// How long `invite-admin` waits for a server that writes. One that starts makes some 50 commits in a row, each of which
-/// a slow disk may take half a second for.
+/// How long `invite-admin` waits for a server that writes. It gets its turn between two transactions, so that is for a
+/// single one on a very slow disk.
 const INVITATION_PATIENCE: Duration = Duration::from_secs(30);
 
 /// How long the directory of the originals may take at the start before the log says what the server waits for.
