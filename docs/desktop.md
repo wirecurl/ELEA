@@ -582,6 +582,9 @@ Direction "Canvas", structured the way Apple Photos structures a library, withou
 - Tiles from 56 px on carry small marks: the number of photos in a stack and, unless only the shared library is
   shown, the people icon on photos of it at the top right, the Live Photo icon at the bottom right. One texture
   holds all marks, so they cost one draw call.
+- To a screen reader the timeline is a list, called after the tile the arrow keys are on: what it is, when and where it
+  was taken or which guest sent it, whether it is a favourite or selected, and how far along it is. Each step of the
+  keys says so, scrolling does not, and nothing of it is worked out unless a reader runs.
 
 ## Performance targets
 

@@ -2,6 +2,7 @@
 
 #include "assets.h"
 
+#include <QAccessible>
 #include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -717,6 +718,11 @@ void TimelineItem::setSelectedIndex(int index)
     m_selectedIndex = index;
     update();
     emit selectedIndexChanged();
+}
+
+int TimelineItem::heardIndex() const
+{
+    return QAccessible::isActive() ? m_selectedIndex : -1;
 }
 
 QColor TimelineItem::selectionColor() const
@@ -1680,6 +1686,8 @@ void TimelineItem::keyPressEvent(QKeyEvent *event)
         stopMotion();
         setSelectedIndex(to);
         reveal(to);
+        if (to != from && QAccessible::isActive())
+            emit stepped();
         break;
     }
     default:

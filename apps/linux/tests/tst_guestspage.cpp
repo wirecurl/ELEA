@@ -4,6 +4,7 @@
 #include "guestlists.h"
 #include "heldworkers.h"
 #include "photolibrary.h"
+#include "screenreader.h"
 #include "selection.h"
 
 #include <QQmlComponent>
@@ -236,6 +237,21 @@ private slots:
         QSignalSpy failed(m_desk, &GuestDesk::failed);
         QMetaObject::invokeMethod(dialog, "accept");
         QTRY_COMPARE(failed.size(), 1);
+    }
+
+    void aScreenReaderHearsWhoSentWhat()
+    {
+        open();
+        fill({{"<b>Mia</b>", "Lake", "Party", {{}, kChecking}}});
+        const ScreenReader reader;
+        item(u"timeline"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        const QStringList heard = ScreenReader::takeHeard();
+        QCOMPARE(heard.size(), 2);
+        QVERIFY2(heard[0].startsWith(u"Photo, <b>Mia</b> (guest), "_s) && heard[0].endsWith(u", 1 of 2"_s), qPrintable(heard[0]));
+        QVERIFY(heard[0].contains(page()->findChild<Assets *>()->longDateText(0)));
+        QVERIFY2(heard[1].contains(files()->fileOf(kFirstGuestKey + 1)[u"note"_s].toString()), qPrintable(heard[1]));
     }
 
     void looksAtOneAfterTheOther()

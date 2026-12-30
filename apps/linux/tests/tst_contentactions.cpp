@@ -1,6 +1,7 @@
 #include "assets.h"
 #include "photolibrary.h"
 #include "recognition.h"
+#include "screenreader.h"
 #include "timelineitem.h"
 #include "selection.h"
 
@@ -144,6 +145,52 @@ private slots:
         QVERIFY(timeline->tileRect(0).y() < 0);
         QVERIFY2(note->y() < 0, "it scrolls with the photos");
         QCOMPARE(timeline->tileRect(0).y() - note->y(), gap);
+    }
+
+    void aScreenReaderHearsWhatTheArrowKeysGoTo()
+    {
+        openShell();
+        constexpr quint32 favorite = 1;
+        constexpr quint32 video = 1 << 1;
+        const qint64 taken = 1'714'572'300;
+        rust::Vec<elea::bridge::AssetRow> all;
+        all.push_back({7, taken, taken, 1.5F, 0x808080, favorite, 0, 0, 0});
+        all.push_back({8, taken - 60, taken - 60, 1.5F, 0x808080, video, 62'000, 0, 0});
+        auto *assets = page()->findChild<Assets *>();
+        assets->setRows(all);
+        const QString day = assets->longDateText(0);
+        auto *timeline = page()->findChild<TimelineItem *>();
+        timeline->forceActiveFocus();
+        const auto name = [timeline] {
+            QAccessibleInterface *list = QAccessible::queryAccessibleInterface(timeline);
+            return list->role() == QAccessible::List ? list->text(QAccessible::Name) : QString();
+        };
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QCOMPARE(timeline->selectedIndex(), 0);
+        QCOMPARE(name(), u"Photos"_s);
+
+        const ScreenReader reader;
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        const QString clip = u"Video, 1:02, %1, 14:04, 2 of 2"_s.arg(day);
+        QCOMPARE(ScreenReader::takeHeard(), QStringList{clip});
+        QCOMPARE(name(), clip);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        timeline->scrollToFraction(0.5);
+        QCOMPARE(ScreenReader::takeHeard(), QStringList());
+
+        page()->findChild<Selection *>()->toggle(0);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QCOMPARE(ScreenReader::takeHeard(),
+                 QStringList{u"Photo, %1, 14:05, Favorite, Selected, 1 of 2"_s.arg(day)});
+        page()->findChild<Selection *>()->clear();
+        QCOMPARE(ScreenReader::takeHeard(), QStringList());
+        QCOMPARE(name(), u"Photo, %1, 14:05, Favorite, 1 of 2"_s.arg(day));
+
+        // What it stood on is gone.
+        assets->setRows({});
+        QCOMPARE(name(), u"Photos"_s);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QCOMPARE(ScreenReader::takeHeard(), QStringList());
     }
 
     void theHeadingsStayWhileItScrolls()

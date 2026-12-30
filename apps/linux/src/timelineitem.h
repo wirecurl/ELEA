@@ -81,6 +81,8 @@ class TimelineItem : public QQuickItem
     Q_PROPERTY(int bottomIndex READ bottomIndex NOTIFY bottomIndexChanged)
     Q_PROPERTY(int hiddenIndex READ hiddenIndex WRITE setHiddenIndex NOTIFY hiddenIndexChanged)
     Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY selectedIndexChanged)
+    // The same while something reads the screen, else -1: names are only worked out for whom they are read.
+    Q_PROPERTY(int heardIndex READ heardIndex NOTIFY selectedIndexChanged)
     Q_PROPERTY(QColor selectionColor READ selectionColor WRITE setSelectionColor NOTIFY selectionColorChanged)
     // What is picked for an action. A click with Ctrl or Shift picks, a click while the selection is
     // active too, and so does sweeping across photos.
@@ -146,6 +148,7 @@ public:
     void setHiddenIndex(int index);
     int selectedIndex() const;
     void setSelectedIndex(int index);
+    int heardIndex() const;
     QColor selectionColor() const;
     void setSelectionColor(const QColor &color);
     Selection *selection() const;
@@ -185,6 +188,8 @@ signals:
     void bottomIndexChanged();
     void hiddenIndexChanged();
     void selectedIndexChanged();
+    // The arrow keys took the cursor to another photo while something reads the screen.
+    void stepped();
     void selectionColorChanged();
     void selectionChanged();
     void marksSharedChanged();

@@ -6229,6 +6229,17 @@
     </message>
 </context>
 <context>
+    <name>SpokenTimeline</name>
+    <message>
+        <source>Selected</source>
+        <translation>Ausgewählt</translation>
+    </message>
+    <message>
+        <source>%L1 of %L2</source>
+        <translation>%L1 von %L2</translation>
+    </message>
+</context>
+<context>
     <name>SpotControls</name>
     <message>
         <source>May not quite fit. Drag the source somewhere else.</source>
@@ -6596,6 +6607,14 @@
     <message>
         <source>No similar photos were taken around this one.</source>
         <translation>Rund um dieses Foto gibt es keine ähnlichen.</translation>
+    </message>
+    <message>
+        <source>Video</source>
+        <translation>Video</translation>
+    </message>
+    <message>
+        <source>Photo</source>
+        <translation>Foto</translation>
     </message>
     <message>
         <source>This is missing for you everywhere else: in the library, in albums and in search. The page locks when you leave it or do nothing for five minutes.</source>

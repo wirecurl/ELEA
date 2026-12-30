@@ -125,10 +125,13 @@ LibraryPage {
         color: root.ground
     }
 
-    Timeline {
+    SpokenTimeline {
         id: timelineView
         objectName: "timeline"
         anchors.fill: parent
+        title: root.title
+        describe: index => files.count > 0 ? [files.fileOf(guestAssets.assetKey(index)).called ?? "",
+                                              guestAssets.longDateText(index), guestAssets.timeText(index)] : []
         assets: guestAssets
         spacing: 2
         zoomLevel: 3

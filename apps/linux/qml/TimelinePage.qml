@@ -731,10 +731,15 @@ LibraryPage {
             color: root.ground
         }
 
-        Timeline {
+        SpokenTimeline {
             id: timelineView
             objectName: "timeline"
             anchors.fill: parent
+            title: root.title
+            describe: index => [libraryAssets.isVideo(index) ? qsTr("Video") : qsTr("Photo"),
+                                libraryAssets.durationText(index), libraryAssets.longDateText(index),
+                                libraryAssets.timeText(index), libraryAssets.place(index),
+                                libraryAssets.isFavorite(index) ? qsTr("Favorite") : ""]
             assets: libraryAssets
             spacing: 2
             zoomLevel: 3

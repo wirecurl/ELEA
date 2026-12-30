@@ -274,6 +274,7 @@ qt_add_qml_module(eleaui
         qml/Theme.qml
         qml/MenuNote.qml
         qml/MonthHeading.qml
+        qml/SpokenTimeline.qml
         qml/MoveMenu.qml
         qml/ColourActions.qml
         qml/ColourMenu.qml

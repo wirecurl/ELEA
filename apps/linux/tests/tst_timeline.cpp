@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "screenreader.h"
 #include "selection.h"
 #include "timelineitem.h"
 
@@ -367,6 +368,31 @@ private slots:
         }
         press(m_timeline.get(), Qt::Key_Up);
         QVERIFY(m_timeline->tileRect(m_timeline->selectedIndex()).bottom() <= there.top());
+    }
+
+    void onlyStepsOfTheArrowKeysAreHeard()
+    {
+        m_timeline->setZoomLevel(4);
+        QSignalSpy stepped(m_timeline.get(), &TimelineItem::stepped);
+        press(m_timeline.get(), Qt::Key_Right);
+        QCOMPARE(stepped.count(), 0);
+        QCOMPARE(m_timeline->heardIndex(), -1);
+
+        const ScreenReader reader;
+        press(m_timeline.get(), Qt::Key_Right);
+        QCOMPARE(stepped.count(), 1);
+        QCOMPARE(m_timeline->heardIndex(), 1);
+        press(m_timeline.get(), Qt::Key_Left);
+        QCOMPARE(stepped.count(), 2);
+        press(m_timeline.get(), Qt::Key_Left);
+        QCOMPARE(stepped.count(), 2);
+
+        for (const auto key : {Qt::Key_PageDown, Qt::Key_End, Qt::Key_Home, Qt::Key_Plus, Qt::Key_Minus})
+            press(m_timeline.get(), key);
+        m_timeline->scrollToFraction(0.5);
+        m_timeline->setSelectedIndex(3);
+        QCOMPARE(stepped.count(), 2);
+        QCOMPARE(m_timeline->heardIndex(), 3);
     }
 
     void theCursorStaysInView()
