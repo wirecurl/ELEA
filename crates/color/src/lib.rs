@@ -22,8 +22,9 @@
 //! tells how much of it is where, [`BrightnessMap`] and [`TintMap`] where its ranges of brightness and colour leave it, and
 //! [`LocalLight`] lays it on the photo.
 //!
-//! A RAW may first get the light its camera gave the small picture in the file, by a [`CameraCurve`]. That belongs to
-//! drawing the photo, not to its settings, and only what develops RAWs does it.
+//! What a sensor saw is taken to the colours of a screen by [`SensorColors`] first and may then get the light its camera
+//! gave the small picture in the file, by a [`CameraCurve`]. That belongs to drawing the photo, not to its settings, and
+//! only what develops RAWs does it.
 //!
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
@@ -50,6 +51,7 @@ mod lut;
 mod mask;
 mod pick;
 mod roots;
+mod sensor;
 mod share;
 mod space;
 mod tint;
@@ -70,6 +72,7 @@ pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
 pub use mask::{Coverage, MaskLayer};
 pub use pick::{NEW_TOLERANCE, Patch, Unpicked};
+pub use sensor::SensorColors;
 pub use share::shared;
 pub use space::Space;
 pub use tint::{TintMap, TintSurvey, Tints, swatch};
