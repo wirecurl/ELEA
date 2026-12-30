@@ -30,7 +30,9 @@
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
 //! another implementation against.
 //!
-//! Of a camera file whose sensor data was developed, a [`FullMap`] guesses the light where the sensor was full.
+//! For a camera file whose sensor data was developed, [`RawDevelop`] is that function on the light itself. A
+//! [`Rendering`] learns from the photo what the camera made of its light, so that it looks as before until somebody
+//! changes it, and a [`FullMap`] guesses the light where the sensor was full.
 //!
 //! [`fitted`] and [`corrected`] choose settings for one photo by what this function would make of it, and a [`Patch`] of it
 //! tells what somebody tapped.
@@ -77,7 +79,7 @@ pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
 pub use mask::{Coverage, MaskLayer};
 pub use pick::{NEW_TOLERANCE, Patch, Unpicked};
-pub use raw::{FullMap, FullSurvey, MOST_LIGHT, coded, uncoded};
+pub use raw::{FullMap, FullSurvey, MOST_LIGHT, Miss, RawDevelop, Rendering, Sample, coded, uncoded};
 pub use sensor::SensorColors;
 pub use share::shared;
 pub use space::Space;

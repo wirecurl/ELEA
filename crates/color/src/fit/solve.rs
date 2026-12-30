@@ -82,7 +82,7 @@ pub fn solve(unknowns: &[Unknown], measure: impl Fn(&[f64]) -> Vec<f64>) -> Vec<
 }
 
 /// Solves a symmetric system whose diagonal is above 0, as `solve` makes them.
-fn linear(mut matrix: Vec<Vec<f64>>, mut target: Vec<f64>) -> Vec<f64> {
+pub fn linear(mut matrix: Vec<Vec<f64>>, mut target: Vec<f64>) -> Vec<f64> {
     let size = target.len();
     for pivot in 0..size {
         let line = matrix[pivot].clone();

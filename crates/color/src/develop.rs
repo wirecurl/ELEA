@@ -168,7 +168,7 @@ impl Table {
 }
 
 /// What so many stops and white balance multiply light by, or `None` when they are neutral.
-fn gain(adjustments: &Adjustments, exposure: f64) -> Option<Matrix> {
+pub fn gain(adjustments: &Adjustments, exposure: f64) -> Option<Matrix> {
     let Adjustments { temperature, tint, .. } = adjustments;
     if exposure == 0.0 && *temperature == 0.0 && *tint == 0.0 {
         return None;

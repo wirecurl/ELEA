@@ -22,7 +22,7 @@ mod correct;
 mod model;
 mod picture;
 mod scene;
-mod solve;
+pub mod solve;
 
 pub use picture::Picture;
 use scene::{Scene, Skin, Tone, cut, sunk};

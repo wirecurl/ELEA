@@ -26,7 +26,12 @@ impl Lut {
     /// Samples the settings `size` times along each side, on a few cores, for mostly somebody waits for it.
     #[must_use]
     pub fn new(develop: &Develop, space: Space, size: usize) -> Self {
-        let function = develop.in_space(space);
+        Self::of(develop.in_space(space), size)
+    }
+
+    /// Samples any function from colours to colours, all of them from 0 to 1.
+    #[must_use]
+    pub fn of(function: impl Fn(Rgb) -> Rgb + Sync, size: usize) -> Self {
         let shaper = shaper(&function);
         let steps: Vec<f64> = (0..size).map(|step| place_of(&shaper, part(step, size - 1))).collect();
         let mut values = vec![[0.0; 3]; size * size * size];

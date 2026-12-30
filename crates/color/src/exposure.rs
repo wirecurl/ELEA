@@ -25,6 +25,19 @@ pub struct Exposure {
     curve: Vec<f64>,
 }
 
+/// What a usual camera shows of light, encoded, at every binary logarithm of it: `shown` is one of the photo at light of
+/// 1.
+pub fn usual(shown: f64, logarithms: impl Iterator<Item = f64>) -> Vec<f64> {
+    let camera = Camera { toe: 0.0, white: 1.0 };
+    let middle = camera.light(decode(shown));
+    let mut last = 0.0;
+    let curve = logarithms.map(|logarithm| {
+        last = camera.shown((logarithm.exp2() * middle).min(1.0), last);
+        encode(last)
+    });
+    curve.collect()
+}
+
 /// The curve of a camera that shows light of `white` as white.
 struct Camera {
     toe: f64,

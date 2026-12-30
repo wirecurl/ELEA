@@ -136,7 +136,7 @@ pub fn luminance(working: Rgb) -> f64 {
     dot(WORKING_LUMINANCE, working)
 }
 
-fn dot(a: Rgb, b: Rgb) -> f64 {
+pub fn dot(a: Rgb, b: Rgb) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 

@@ -772,6 +772,12 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   its masks add up, until the last of them is back at 0. So nobody who crops an older edit, or moves another slider of it,
   finds its light changed. A preset keeps the way it was made with, unless the photo has an exposure that adds to its own
   or lies on a mask. The built-in looks multiply. `process-cases.json` in `crates/protocol` holds examples.
+- **From the sensor data of a camera file**, which no client offers yet, white balance and a darker exposure change the
+  light itself. `raw.rs` in `crates/color` fits a matrix, one curve and a small table to the camera's own picture, so
+  that the photo looks as before until somebody changes it. Where the sensor was full, the colour of the bright light
+  around it says what is missing. A brighter exposure stays as it is without the data, and a darker one keeps the colours
+  of the picture up to where the camera made them paler, both for the sake of skin. Cameras that brighten areas on their
+  own, as phones do, cannot be followed; how far the areas of the result are from the picture tells.
 - **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
   sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
   the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.
