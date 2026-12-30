@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Tool versions follow mise.toml.
 
-FROM --platform=$BUILDPLATFORM rust:1.99.1-slim-trixie AS web-module
+FROM --platform=$BUILDPLATFORM rust:1.100.0-slim-trixie AS web-module
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -26,7 +26,7 @@ COPY --from=web-module /modules/ src/lib/
 RUN pnpm build
 
 # Rust cross-compiles on the build platform; emulating the target under QEMU is many times slower.
-FROM --platform=$BUILDPLATFORM rust:1.99.1-slim-trixie AS server
+FROM --platform=$BUILDPLATFORM rust:1.100.0-slim-trixie AS server
 ARG TARGETARCH
 ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc
