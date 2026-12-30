@@ -82,14 +82,26 @@ internal fun wantedOfFile(
     return WantedFile("api/assets/$id/${rendition.path}", rendition, name, version, UNEDITED)
 }
 
-/** Where the server has the photo with this [key] without its edit in full size, and the id of the file that is of. */
+/** Where the server has a photo without its edit in full size, the id of the [file] that is of, and its [version]. */
+internal class WantedInFull(
+    val path: String,
+    val file: String,
+    val version: Int,
+) {
+    /** The server ignores it, but what is kept on the way must not pass for another file or version. */
+    val query: Map<String, String> get() = mapOf("v" to "$file.${version.toHexString()}")
+}
+
+/** What to ask for to see all of the photo with this [key] without its edit. */
 internal fun wantedInFull(
     connection: SQLiteConnection,
     key: Long,
-): Pair<String, String>? {
+): WantedInFull? {
     val asset = readAsset(connection, key)?.takeUnless { it.isVideo } ?: return null
     val id = connection.query("SELECT id FROM assets WHERE key = ?", key) { it.getText(0) }.firstOrNull() ?: return null
-    return "api/assets/$id/unedited" to asset.file.id
+    // The server may develop a RAW anew, which its small pictures tell.
+    val version = wantedOfFile(connection, key, Rendition.PREVIEW)?.version ?: return null
+    return WantedInFull("api/assets/$id/unedited", asset.file.id, version)
 }
 
 /** The [file] of a photo and the [thumbhash] of its picture. */

@@ -506,11 +506,12 @@ public class Library private constructor(
         fetch: Boolean = true,
     ): File? =
         withContext(Dispatchers.IO) {
-            val (path, file) = database.look { wantedInFull(it, key) } ?: return@withContext null
-            media.findFull(file) ?: if (fetch) {
-                // The server ignores which file it is, but what is kept on the way must not pass for another one.
-                val request = Request.Builder().url(api.url(path, mapOf("v" to file))).build()
-                fetchOnceMade(file) { download(request) { media.writeFull(file, it) } }
+            val wanted = database.look { wantedInFull(it, key) } ?: return@withContext null
+            media.findFull(wanted.file, wanted.version) ?: if (fetch) {
+                val request = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
+                fetchOnceMade(wanted.file) {
+                    download(request) { media.writeFull(wanted.file, wanted.version, it) }
+                }
             } else {
                 null
             }
@@ -525,20 +526,20 @@ public class Library private constructor(
         fetch: Boolean = true,
     ): File? =
         withContext(Dispatchers.IO) {
-            val (path, file) = database.look { wantedInFull(it, key) } ?: return@withContext null
-            val found = media.findWide(file) ?: if (fetch) fetchOnceMade(file) { fetchWide(path, file) } else null
+            val wanted = database.look { wantedInFull(it, key) } ?: return@withContext null
+            val found =
+                media.findWide(wanted.file, wanted.version)
+                    ?: if (fetch) fetchOnceMade(wanted.file) { fetchWide(wanted) } else null
             found?.takeIf { it.length() > 0 }
         }
 
-    private suspend fun fetchWide(
-        path: String,
-        file: String,
-    ): File {
-        val request = Request.Builder().url(api.url("$path/preview", mapOf("v" to file))).build()
+    private suspend fun fetchWide(wanted: WantedInFull): File {
+        val request = Request.Builder().url(api.url("${wanted.path}/preview", wanted.query)).build()
         return api.exchange(request) { response ->
             media
                 .writeWide(
-                    file,
+                    wanted.file,
+                    wanted.version,
                     if (response.code == HttpURLConnection.HTTP_NO_CONTENT) Buffer() else response.picture(),
                 )
         }

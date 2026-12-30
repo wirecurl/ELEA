@@ -75,24 +75,32 @@ internal class MediaCache(
         content: BufferedSource,
     ): File = write(file(FACES, id, version), content)
 
-    /** What the server made of the file with this [id] in full size, if it is there. It never changes. */
-    fun findFull(id: String): File? = touched(file(FULL, id, version = 0))
+    /** What the server made of the file with this [id] in full size in one version, if it is there. */
+    fun findFull(
+        id: String,
+        version: Int,
+    ): File? = touched(file(FULL, id, version))
 
     fun writeFull(
         id: String,
+        version: Int,
         content: BufferedSource,
-    ): File = write(file(FULL, id, version = 0), content)
+    ): File = write(file(FULL, id, version), content)
 
     /**
-     * The preview of the file with this [id] in the colours that edits are drawn from, if it is there. It never changes,
-     * and is empty when the other preview has all of them.
+     * The preview of the file with this [id] in one version in the colours that edits are drawn from, if it is there. It is
+     * empty when the other preview has all of them.
      */
-    fun findWide(id: String): File? = touched(file(WIDE, id, version = 0))
+    fun findWide(
+        id: String,
+        version: Int,
+    ): File? = touched(file(WIDE, id, version))
 
     fun writeWide(
         id: String,
+        version: Int,
         content: BufferedSource,
-    ): File = write(file(WIDE, id, version = 0), content)
+    ): File = write(file(WIDE, id, version), content)
 
     /** Deletes the pictures [of] all but what [stays], and what an earlier process began to write. */
     fun keep(

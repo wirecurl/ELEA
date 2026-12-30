@@ -219,6 +219,12 @@ class PicturesTest {
             assertEquals("preview?unedited=true by 1 within 1.0 at 2048", library.image(key, Rendition.PREVIEW).text())
         }
 
+    /** How all of a photo is asked for whose picture has this thumbhash. */
+    private suspend fun Library.asksFor(
+        key: Long,
+        vararg thumbhash: Byte = byteArrayOf(1, 2, 3),
+    ) = "v=${checkNotNull(asset(key).first()).file.id}.${versionOf(thumbhash).toHexString()}"
+
     private suspend fun Library.original(key: Long) = original(key, Rendition.PREVIEW).text()
 
     @Test
@@ -264,17 +270,45 @@ class PicturesTest {
     }
 
     @Test
-    fun `a photo is had in full size once the server has made it, and stays`() {
-        assets = listOf(photo(edit(rendering = 0x900)))
+    fun `a photo is had in full size once the server has made it, and stays, also once it is edited`() {
         making = 2
         test { library, key ->
-            val file = checkNotNull(library.asset(key).first()).file.id
+            val full = "unedited?${library.asksFor(key)}"
             assertNull("only what is there", library.fullSize(key, fetch = false))
-            assertEquals("unedited?v=$file", library.fullSize(key).text())
+            assertEquals(full, library.fullSize(key).text())
+            library.edit(EditChange.Turn(1), longArrayOf(key))
+            assertEquals(full, library.fullSize(key).text())
+            assets = listOf(photo(edit(rendering = 0x900)))
+            library.refresh()
             online = false
-            assertEquals("unedited?v=$file", library.fullSize(key).text())
+            assertEquals(full, library.fullSize(key).text())
             assertEquals("once it was made", 3, asked.size)
             assertNull("no such photo", library.fullSize(4711))
+        }
+    }
+
+    @Test
+    fun `a photo that the server develops anew is had anew in full size and in all colours`() =
+        test { library, key ->
+            library.fullSize(key)
+            library.wide(key)
+            assets = listOf(photo(thumbhash = "BwgJ"))
+            library.refresh()
+            assertNull(library.fullSize(key, fetch = false))
+            assertNull(library.wide(key, fetch = false))
+            val anew = library.asksFor(key, 7, 8, 9)
+            assertEquals("unedited?$anew", library.fullSize(key).text())
+            assertEquals("preview?$anew", library.wide(key).text())
+        }
+
+    @Test
+    fun `an edited photo that was never seen without its edit is had in full size`() {
+        assets = listOf(photo(edit(rendering = 0x900)))
+        test { library, key ->
+            val file = checkNotNull(library.asset(key).first()).file.id
+            assertEquals("unedited?v=$file.00000000", library.fullSize(key).text())
+            online = false
+            assertEquals("unedited?v=$file.00000000", library.fullSize(key).text())
         }
     }
 
@@ -293,11 +327,11 @@ class PicturesTest {
     fun `an editor gets the preview in all colours once the server has made it, and it stays`() {
         making = 2
         test { library, key ->
-            val file = checkNotNull(library.asset(key).first()).file.id
+            val wide = "preview?${library.asksFor(key)}"
             assertNull("only what is there", library.wide(key, fetch = false))
-            assertEquals("preview?v=$file", library.wide(key).text())
+            assertEquals(wide, library.wide(key).text())
             online = false
-            assertEquals("preview?v=$file", library.wide(key).text())
+            assertEquals(wide, library.wide(key).text())
             assertEquals("once it was made", 3, asked.size)
             assertNull("no such photo", library.wide(4711))
             assertNull("the other one is another", library.unedited(key, Rendition.PREVIEW, fetch = false))
@@ -334,14 +368,14 @@ class PicturesTest {
     @Test
     fun `light is drawn from all colours that are there, and all else from the other preview`() =
         test { library, key ->
-            val file = checkNotNull(library.asset(key).first()).file.id
+            val wide = "preview?${library.asksFor(key)}"
             library.wide(key)
             library.unedited(key, Rendition.PREVIEW)
             online = false
             library.edit(EditChange.Set(PhotoEdit(), LIT), longArrayOf(key))
             for ((rendition, side) in listOf(Rendition.THUMBNAIL to 512, Rendition.PREVIEW to 2048)) {
                 assertEquals(
-                    "preview?v=$file by 0 within 1.0 at $side in {\"exposure\":0.5} for 400 pixels",
+                    "$wide by 0 within 1.0 at $side in {\"exposure\":0.5} for 400 pixels",
                     library.image(key, rendition).text(),
                 )
             }
