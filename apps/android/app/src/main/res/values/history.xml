@@ -45,6 +45,15 @@
         <item quantity="other">%1$s retouched spots removed</item>
     </plurals>
     <string name="history_spot_changed">Retouched spot changed</string>
+    <plurals name="history_eyes_added">
+        <item quantity="one">Red eye corrected</item>
+        <item quantity="other">%1$s red eyes corrected</item>
+    </plurals>
+    <plurals name="history_eyes_removed">
+        <item quantity="one">Correction of a red eye removed</item>
+        <item quantity="other">Correction of %1$s red eyes removed</item>
+    </plurals>
+    <string name="history_eye_changed">Correction of a red eye changed</string>
     <string name="history_copied">Light and colour of another photo</string>
     <string name="history_copied_style">%1$s, from another photo</string>
     <string name="history_reset">Reset</string>

@@ -18,10 +18,13 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import elea.android.ui.photos.decoding
 import elea.core.PhotoSize
 import elea.core.Place
+import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
+import elea.engine.EyeSearch
 import elea.engine.Part
 import elea.store.Asset
 import elea.store.Library
@@ -29,8 +32,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /** By how much the pixels of a photo may be enlarged before that shows. */
@@ -175,12 +180,12 @@ internal data class Posture(
         )
     }
 
-    /** Where the [spot] of a photo that shows [wide] and [high] in parts of its longer side is in its file. */
+    /** Where the [retouch] of a photo that shows [wide] and [high] in parts of its longer side is in its file. */
     fun inFile(
-        spot: RetouchSpot,
+        retouch: Retouch,
         wide: Double,
         high: Double,
-    ): RetouchSpot {
+    ): Retouch {
         fun turned(
             x: Double,
             y: Double,
@@ -189,7 +194,12 @@ internal data class Posture(
         fun place(at: Place) = turned(if (across) wide - at.x else at.x, if (down) high - at.y else at.y)
 
         fun way(to: Place) = turned(if (across) -to.x else to.x, if (down) -to.y else to.y)
-        return spot.copy(pieces = spot.pieces.map { RetouchPiece(it.points.map(::place), way(it.from)) })
+
+        fun pieces(spot: RetouchSpot) = spot.pieces.map { RetouchPiece(it.points.map(::place), way(it.from)) }
+        return Retouch(
+            retouch.spots.map { it.copy(pieces = pieces(it)) },
+            retouch.eyes.map { it.copy(at = place(it.at)) },
+        )
     }
 
     companion object {
@@ -249,9 +259,9 @@ internal class CloseUp(
 }
 
 /**
- * Draws the spots of the edit on the [photo] and makes that sharper and quieter, and reads what the stage shows of it in
- * more pixels than its preview has, which it lets go of afterwards. The [magnifier] gets what it shows. While a control
- * [isHeld], the preview stays the same.
+ * Draws the spots and eyes of the edit on the [photo] and makes that sharper and quieter, and reads what the stage
+ * shows of it in more pixels than its preview has, which it lets go of afterwards. The [magnifier] gets what it shows,
+ * and red [eyes] are looked for in it. While a control [isHeld], the preview stays the same.
  */
 @Composable
 internal fun FollowPhoto(
@@ -261,6 +271,7 @@ internal fun FollowPhoto(
     state: EditorState,
     zoom: StageZoom,
     magnifier: Magnifier? = null,
+    eyes: EyeTool? = null,
     isHeld: () -> Boolean = { state.isMoving },
 ) {
     val context = LocalContext.current.applicationContext
@@ -276,7 +287,7 @@ internal fun FollowPhoto(
         onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
     LaunchedEffect(context, library, asset.key, photo, state) { photo.widen(context, library, asset, isHeld) }
-    LaunchedEffect(asset.key, photo, negative, state, zoom, magnifier, lifecycle) {
+    LaunchedEffect(asset.key, photo, negative, state, zoom, magnifier, eyes, lifecycle) {
         // Back from other apps, it is read again if the system wanted the memory meanwhile.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             CloseUpFile(context, library, asset, negative.preview).use { file ->
@@ -284,17 +295,35 @@ internal fun FollowPhoto(
                     launch {
                         photo
                             .retouch(
-                                snapshotFlow { if (state.isSpotless) emptyList() else state.now.spots },
+                                snapshotFlow { state.shownRetouch },
                                 file::retouched,
                             )
                     }
                     launch { photo.refine({ state.colour.refinement }, { magnifier?.isShown == true }) }
                     if (magnifier != null) launch { magnifier.follow(photo, file) }
+                    if (eyes != null) launch { eyes.search(PhotoEyes(negative, file)) }
                     photo.enlarge(state, zoom, file)
                 }
             }
         }
     }
+}
+
+/** Those of a photo without its edit. */
+private class PhotoEyes(
+    private val negative: Negative,
+    private val file: CloseUpFile,
+) : EyePictures {
+    override val side = negative.preview.run { max(width, height) }
+
+    override suspend fun inPreview(search: EyeSearch) =
+        withContext(decoding) {
+            val picture = negative.own
+            val part = search.area(picture.width, picture.height)
+            search.run(picture.pixels(part), part, picture.width, picture.height)
+        }
+
+    override suspend fun inFile(search: EyeSearch) = file.eyeAt(search)
 }
 
 private suspend fun Source.Ready.enlarge(

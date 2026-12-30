@@ -18,7 +18,7 @@ import elea.android.ui.photos.decode
 import elea.android.ui.photos.decoding
 import elea.core.ApiException
 import elea.core.PhotoEdit
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import elea.engine.Fitting
 import elea.engine.LookTable
 import elea.engine.Offer
@@ -108,11 +108,13 @@ internal fun Bitmap.toPixels(longest: Int = SMALL_SIDE): Pixels {
     return Pixels(across, down, ByteArray(small.byteCount).also { small.copyPixelsToBuffer(ByteBuffer.wrap(it)) })
 }
 
-/** What looks are laid on: light and colour of a photo without one, its spots, and how it is turned and cropped. */
+/**
+ * What looks are laid on: light and colour of a photo without one, its retouching, and how it is turned and cropped.
+ */
 private data class Ground(
     val own: String,
     val edit: PhotoEdit,
-    val spots: List<RetouchSpot>,
+    val retouch: Retouch,
 )
 
 /** What a look becomes on the photo, and the photo in it; neither when it cannot be had. */
@@ -170,7 +172,7 @@ internal class Looks(
         offers.find { it.id == id }
     }
 
-    private val wanted get() = Ground(state.colour.own, state.draft.edit, state.now.spots)
+    private val wanted get() = Ground(state.colour.own, state.draft.edit, state.now.retouch)
 
     /** The last there is of an [offer], also while it is fitted anew. */
     fun fittedOf(offer: Offer): Fitted? = fitted[offer.id]
@@ -209,7 +211,7 @@ internal class Looks(
         sitting?.close()
         val seated =
             state.draft.size.run {
-                Sitting(about, next.own, EDITS.encodeToString(next.edit), width, height, side, next.spots)
+                Sitting(about, next.own, EDITS.encodeToString(next.edit), width, height, side, next.retouch)
             }
         sitting = seated
         plain = seated.tile(null, null)

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_color::{Lut, Space};
 use elea_editing::{Darkroom, Development, Ground, Image, Offer, Presets, Retouching, Sitting, draw};
-use elea_protocol::{Adjustments, EditStyle, PhotoEdit, RetouchSpot};
+use elea_protocol::{Adjustments, EditStyle, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jdouble, jint, jlong};
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::colour::{read, text, written};
 use crate::export::exported;
 use crate::held::Held;
+use crate::retouch::Retouch;
 use crate::{Error, Rows, table_for, table_named};
 
 /// Samples along each side of a table for something as small as a tile.
@@ -231,14 +232,14 @@ exported! { "elea.engine.Native"
         Ok(())
     }
 
-    /// The photo with light and colour of its own and with `spots`, turned and cropped as `geometry` says, for tiles of
-    /// `side` pixels. `width` and `height` are those of its file.
+    /// The photo with light and colour of its own and a [`Retouch`], turned and cropped as `geometry` says, for tiles
+    /// of `side` pixels. `width` and `height` are those of its file.
     fn sitting<'local>(
         env,
         subject: jlong,
         own: JString<'local>,
         geometry: JString<'local>,
-        spots: JString<'local>,
+        retouch: JString<'local>,
         width: jint,
         height: jint,
         side: jint,
@@ -246,11 +247,12 @@ exported! { "elea.engine.Native"
         let subject = SUBJECTS.get(subject)?;
         let own = serde_json::from_str(&text(env, &own)?).map_err(|_| Error::Edit)?;
         let geometry: PhotoEdit = serde_json::from_str(&text(env, &geometry)?).map_err(|_| Error::Edit)?;
-        let spots: Vec<RetouchSpot> = serde_json::from_str(&text(env, &spots)?).map_err(|_| Error::Edit)?;
+        let retouch: Retouch = serde_json::from_str(&text(env, &retouch)?).map_err(|_| Error::Edit)?;
+        let retouching = Retouching::from(retouch);
         let full = Rows::new(0..height, width, height)?.full;
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
         let ground = Ground::new(own, geometry, full);
-        let retouched = if spots.is_empty() { None } else { Some(subject.room.retouched(&Retouching { spots, eyes: Vec::new() })) };
+        let retouched = if retouching.is_empty() { None } else { Some(subject.room.retouched(&retouching)) };
         let room = retouched.as_ref().unwrap_or(&subject.room);
         let sitting = Sitting::new(&ground, Ok(&subject.thumbnail), room, side);
         Ok(SITTINGS.keep(Seated { subject, retouched, sitting }))

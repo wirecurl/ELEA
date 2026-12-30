@@ -31,7 +31,7 @@ class ShownStatesTest {
     private fun edit(
         state: PhotoState,
         isKnown: Boolean = true,
-    ) = AssetEdit(state.edit, isKnown, state != turned, state.colour, state.masks, state.spots, EditState.READY)
+    ) = AssetEdit(state.edit, isKnown, state != turned, state.colour, state.masks, state.retouch, EditState.READY)
 
     private fun versions(vararg names: Pair<String, PhotoState>) =
         names.map { (name, state) -> PhotoVersion(name, state, isShown = false) }

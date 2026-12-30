@@ -1,6 +1,7 @@
 package elea.engine
 
 import elea.core.Place
+import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import org.junit.Assert.assertEquals
@@ -44,7 +45,7 @@ class RetouchingTest {
     @Test
     fun `a spot is drawn from no more of the photo than it needs`() {
         val picture = wall.copyOf()
-        checkNotNull(Retouching.of(listOf(spot()), WIDTH, HEIGHT)).use { retouching ->
+        checkNotNull(Retouching.of(Retouch(listOf(spot())), WIDTH, HEIGHT)).use { retouching ->
             val told = retouching.needs.sumOf { it.width * it.height }
             assertTrue("$told", told in 1 until WIDTH * HEIGHT / 2)
             // One array for all of them.
@@ -68,13 +69,13 @@ class RetouchingTest {
     @Test
     fun `only what differs from before is drawn anew`() {
         val other = RetouchSpot(radius = 0.02, pieces = listOf(RetouchPiece(listOf(Place(0.1, 0.1)), Place(0.1, 0.0))))
-        val both = listOf(spot(), other)
+        val both = Retouch(listOf(spot(), other))
         val all = checkNotNull(Retouching.of(both, WIDTH, HEIGHT)).use { it.needs }
-        checkNotNull(Retouching.of(both, WIDTH, HEIGHT, before = listOf(other))).use { retouching ->
+        checkNotNull(Retouching.of(both, WIDTH, HEIGHT, before = Retouch(listOf(other)))).use { retouching ->
             assertTrue(retouching.needs.size < all.size)
             assertTrue(retouching.areas.all { it.left > WIDTH / 4 })
         }
-        checkNotNull(Retouching.of(listOf(other), WIDTH, HEIGHT, before = both)).use { retouching ->
+        checkNotNull(Retouching.of(Retouch(listOf(other)), WIDTH, HEIGHT, before = both)).use { retouching ->
             assertEquals("nothing is there now", emptyList<Part>(), retouching.needs)
             val (left, top, right, bottom) = retouching.areas.single()
             assertTrue(200 in left until right && 150 in top until bottom)
@@ -86,7 +87,7 @@ class RetouchingTest {
 
     @Test
     fun `where no spot is, nothing is needed or drawn`() {
-        checkNotNull(Retouching.of(listOf(spot()), WIDTH, HEIGHT, Part(0, 0, 50, 50))).use { retouching ->
+        checkNotNull(Retouching.of(Retouch(listOf(spot())), WIDTH, HEIGHT, Part(0, 0, 50, 50))).use { retouching ->
             assertEquals(emptyList<Part>(), retouching.needs)
             retouching.draw { part, _ -> error("$part") }
         }
@@ -94,9 +95,14 @@ class RetouchingTest {
 
     @Test
     fun `what does not fit is refused`() {
-        assertNull("its patch is beyond the photo", Retouching.of(listOf(spot(Place(0.6, 0.0))), WIDTH, HEIGHT))
-        assertThrows(RuntimeException::class.java) { Retouching.of(listOf(spot()), WIDTH, HEIGHT, Part(9, 9, 9, 9)) }
-        val retouching = checkNotNull(Retouching.of(listOf(spot()), WIDTH, HEIGHT))
+        assertNull(
+            "its patch is beyond the photo",
+            Retouching.of(Retouch(listOf(spot(Place(0.6, 0.0)))), WIDTH, HEIGHT),
+        )
+        assertThrows(RuntimeException::class.java) {
+            Retouching.of(Retouch(listOf(spot())), WIDTH, HEIGHT, Part(9, 9, 9, 9))
+        }
+        val retouching = checkNotNull(Retouching.of(Retouch(listOf(spot())), WIDTH, HEIGHT))
         val part = retouching.needs.first()
         assertThrows("too few pixels", RuntimeException::class.java) { retouching.tell(part, ByteArray(8)) }
         assertThrows("not told", RuntimeException::class.java) { retouching.draw { _, _ -> } }

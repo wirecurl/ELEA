@@ -60,6 +60,9 @@ private fun Phrase.told(
         is Phrase.SpotsAdded -> counted(R.plurals.history_spots_added, count, resources, labels)
         is Phrase.SpotsRemoved -> counted(R.plurals.history_spots_removed, count, resources, labels)
         Phrase.SpotChanged -> resources.getString(R.string.history_spot_changed)
+        is Phrase.EyesAdded -> counted(R.plurals.history_eyes_added, count, resources, labels)
+        is Phrase.EyesRemoved -> counted(R.plurals.history_eyes_removed, count, resources, labels)
+        Phrase.EyeChanged -> resources.getString(R.string.history_eye_changed)
     }
 
 internal val MaskKind.label: Int

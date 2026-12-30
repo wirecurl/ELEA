@@ -84,21 +84,33 @@ internal fun SpotStage(
             val placement = zoom.placementOf(state)
             drawSpots(state, tool, placement, pen, pulse.value)
             tool.finger?.let { finger ->
-                val middle = loupeAt(finger, size, Loupe.toPx(), LoupeGap.toPx())
-                val near = Placement(placement.scale * ENLARGES, middle - (finger - placement.origin) * ENLARGES)
-                clipPath(Path().apply { addOval(Rect(middle, Loupe.toPx())) }) {
-                    drawRect(colours.markEdge)
-                    val crop = near.rectOf(state.draft.crop)
-                    clipRect(crop.left, crop.top, crop.right, crop.bottom) {
-                        darkroom.shown?.let { drawEdit(state.draft, state.colour, near, state.swing, it, null) }
-                    }
-                    drawAims(tool, StageMap(state.draft, near), middle, pen)
-                }
-                drawRing(middle, Loupe.toPx(), pen)
+                drawLoupe(state, darkroom, finger, placement, pen) { map, middle -> drawAims(tool, map, middle, pen) }
             }
         }
         if (tool.hasMarks && !tool.isSizing && !state.compares) SpotsForReaders(state, tool, zoom, labels)
     }
+}
+
+/** Shows what is under a [finger] larger, and what [draw] puts over that around its middle. */
+internal fun DrawScope.drawLoupe(
+    state: EditorState,
+    darkroom: Darkroom,
+    finger: Offset,
+    placement: Placement,
+    pen: Pen,
+    draw: DrawScope.(StageMap, Offset) -> Unit,
+) {
+    val middle = loupeAt(finger, size, Loupe.toPx(), LoupeGap.toPx())
+    val near = Placement(placement.scale * ENLARGES, middle - (finger - placement.origin) * ENLARGES)
+    clipPath(Path().apply { addOval(Rect(middle, Loupe.toPx())) }) {
+        drawRect(pen.edge)
+        val crop = near.rectOf(state.draft.crop)
+        clipRect(crop.left, crop.top, crop.right, crop.bottom) {
+            darkroom.shown?.let { drawEdit(state.draft, state.colour, near, state.swing, it, null) }
+        }
+        draw(StageMap(state.draft, near), middle)
+    }
+    drawRing(middle, Loupe.toPx(), pen)
 }
 
 /** Where the middle of a loupe of this [radius] is, [gap] above the [finger], or beside it where that has no room. */
@@ -116,7 +128,7 @@ internal fun loupeAt(
 
 /** How well marks are to be seen, which comes and goes while something [is on its way][isOn]. */
 @Composable
-private fun pulseWhile(isOn: Boolean): State<Float> {
+internal fun pulseWhile(isOn: Boolean): State<Float> {
     if (!isOn) return remember { mutableFloatStateOf(1f) }
     val turns = infiniteRepeatable<Float>(tween(PULSE), RepeatMode.Reverse)
     return rememberInfiniteTransition(label = "searches").animateFloat(1f, FADED, turns, label = "marks")
@@ -195,8 +207,7 @@ private fun DrawScope.drawOutline(
     isDashed: Boolean = false,
     alpha: Float = 1f,
 ) = around.lines.forEach { line ->
-    val faded = Pen(pen.colour.copy(alpha = pen.colour.alpha * alpha), pen.edge.copy(alpha = pen.edge.alpha * alpha))
-    drawLine(lineThrough(line.map(map::pointOf), isClosed = true), isDashed, faded)
+    drawLine(lineThrough(line.map(map::pointOf), isClosed = true), isDashed, pen.faded(alpha))
 }
 
 /** What the chosen spot is dragged by to show something else, and from there an arrow to the spot. */
@@ -278,7 +289,7 @@ private fun SpotsForReaders(
 }
 
 /** Around where a [place] of the photo shows. */
-private fun Modifier.at(
+internal fun Modifier.at(
     map: State<StageMap>,
     place: Place,
 ) = offset {

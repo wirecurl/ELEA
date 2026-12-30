@@ -8,6 +8,8 @@ import elea.core.CropGrip
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
+import elea.core.RedEye
+import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import elea.engine.Part
@@ -170,7 +172,7 @@ class CloseUpTest {
     }
 
     @Test
-    fun `whichever way the camera was held, a spot stays on what it was made for`() {
+    fun `whichever way the camera was held, spots and eyes stay on what they were made for`() {
         val spot =
             RetouchSpot(
                 0.01,
@@ -179,7 +181,9 @@ class CloseUpTest {
         for (orientation in 1..8) {
             val posture = Posture.of(orientation)
             val (wide, high) = if (posture.swaps) 0.75 to 1.0 else 1.0 to 0.75
-            val piece = posture.inFile(spot, wide, high).pieces.single()
+            val eye = RedEye(Place(0.3, 0.6), radius = 0.01, least = 1.5)
+            val (spots, eyes) = posture.inFile(Retouch(listOf(spot), listOf(eye)), wide, high)
+            val piece = spots.single().pieces.single()
 
             fun placeOf(
                 at: Place,
@@ -199,6 +203,7 @@ class CloseUpTest {
             val made = spot.pieces.single()
             made.points.zip(piece.points).forEach { (shows, own) -> assertNear(placeOf(shows), shown(own)) }
             assertNear(placeOf(made.points[0], made.from), shown(piece.points[0], piece.from))
+            assertEquals(eye.copy(at = piece.points[1]), eyes.single())
         }
     }
 

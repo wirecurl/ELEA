@@ -224,8 +224,8 @@ internal class PhotoEdits(
                 shown.isOriginal -> Edited.RESET
                 else -> Edited.SAVED
             }
-        val (draft, colour, masks, spots) = shown
-        val change = EditChange.Set(draft.edit, colour.text, masks, spots, steps, keep)
+        val (draft, colour, masks, retouch) = shown
+        val change = EditChange.Set(draft.edit, colour.text, masks, retouch, steps, keep)
         change(what, change, longArrayOf(key), keep?.name.orEmpty()).also { store.draw(key) }
     }
 
@@ -239,7 +239,7 @@ internal class PhotoEdits(
             if (state.isOriginal) {
                 EditChange.Reset
             } else {
-                EditChange.Set(state.edit, state.colour, state.masks, state.spots)
+                EditChange.Set(state.edit, state.colour, state.masks, state.retouch)
             }
         change(Edited.SHOWN, change, longArrayOf(key), name).also { store.draw(key) }
     }

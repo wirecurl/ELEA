@@ -1,8 +1,8 @@
 //! What a photo went through: the steps in the editor, which Kotlin keeps, and the edits the server has saved.
 
 use elea_editing::masks::{Joining, MaskKind, MaskName};
-use elea_editing::{EditorStep, Phrase, Retouching, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
-use elea_protocol::{CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
+use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
+use elea_protocol::{CropArea, EditStyle, Mask, Perspective, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jboolean, jint, jlong};
@@ -13,6 +13,7 @@ use crate::colour::{SETTINGS, read, text, written};
 use crate::export::exported;
 use crate::held::Held;
 use crate::looks::{SUBJECTS, tile_lut};
+use crate::retouch::Retouch;
 use crate::{Error, Rows};
 
 static HISTORIES: Held<Vec<Version>> = Held::new();
@@ -27,7 +28,7 @@ struct Sent {
     #[serde(default)]
     masks: Vec<Mask>,
     #[serde(default)]
-    spots: Vec<RetouchSpot>,
+    retouch: Retouch,
     is_known: bool,
 }
 
@@ -47,17 +48,15 @@ impl Sent {
             geometry: geometry.to_string(),
             colour: written(stage.colour()),
             masks: stage.masks().to_vec(),
-            spots: stage.retouching().spots.clone(),
-            is_known: is_known(stage),
+            retouch: Retouch { spots: stage.retouching().spots.clone(), eyes: stage.retouching().eyes.clone() },
+            is_known: stage.is_known,
         }
     }
 
     fn stage(&self) -> Result<Stage, Error> {
         let geometry = serde_json::from_str(&self.geometry).map_err(|_| Error::Edit)?;
         let stage = Stage::new(geometry, read(&self.colour));
-        let mut stage = stage
-            .with_masks(self.masks.clone())
-            .with_retouching(Retouching { spots: self.spots.clone(), eyes: Vec::new() });
+        let mut stage = stage.with_masks(self.masks.clone()).with_retouching(self.retouch.clone().into());
         stage.is_known = self.is_known;
         Ok(stage)
     }
@@ -69,11 +68,6 @@ struct State {
     #[serde(flatten)]
     edit: PhotoEdit,
     style: Option<EditStyle>,
-}
-
-/// Whether the app can go back to a stage: it does not know of red eyes yet.
-fn is_known(stage: &Stage) -> bool {
-    stage.is_known && stage.retouching().eyes.is_empty()
 }
 
 fn read_state(env: &Env, sent: &JString) -> Result<State, Error> {
@@ -125,7 +119,7 @@ fn phrase(phrase: &Phrase) -> Value {
     let plain = |name: &str| json!({ "type": name });
     match phrase {
         Phrase::Nothing => plain("nothing"),
-        Phrase::Unknown | Phrase::EyesAdded(_) | Phrase::EyesRemoved(_) | Phrase::EyeChanged => plain("unknown"),
+        Phrase::Unknown => plain("unknown"),
         Phrase::Reset => plain("reset"),
         Phrase::Undone => plain("undone"),
         Phrase::TakenOver => plain("takenOver"),
@@ -170,6 +164,9 @@ fn phrase(phrase: &Phrase) -> Value {
         Phrase::SpotsAdded(count) => json!({ "type": "spotsAdded", "count": count }),
         Phrase::SpotsRemoved(count) => json!({ "type": "spotsRemoved", "count": count }),
         Phrase::SpotChanged => plain("spotChanged"),
+        Phrase::EyesAdded(count) => json!({ "type": "eyesAdded", "count": count }),
+        Phrase::EyesRemoved(count) => json!({ "type": "eyesRemoved", "count": count }),
+        Phrase::EyeChanged => plain("eyeChanged"),
     }
 }
 
@@ -180,7 +177,8 @@ fn told(Words { phrases, more }: &Words) -> Value {
 /// As the server takes it.
 fn step(EditorStep { edit, preset }: &EditorStep) -> Value {
     let (edit, style) = Settings::to_send(edit.as_ref());
-    let edit = Settings::telling_spots(Settings::telling_masks(Settings::with_perspective(edit)));
+    let edit =
+        Settings::telling_eyes(Settings::telling_spots(Settings::telling_masks(Settings::with_perspective(edit))));
     json!({ "edit": edit, "style": style, "name": preset })
 }
 
@@ -215,11 +213,11 @@ exported! { "elea.engine.Native"
     /// The saved edits, the oldest first, without the states they led to.
     fn versions<'local>(env, history: jlong) -> JString<'local> {
         let version = |version: &Version| {
-            let step = |(words, stage): &(Words, Stage)| json!({ "words": told(words), "isKnown": is_known(stage) });
+            let step = |(words, stage): &(Words, Stage)| json!({ "words": told(words), "isKnown": stage.is_known });
             json!({
                 "id": version.id,
                 "words": told(&version.words),
-                "isKnown": is_known(&version.stage),
+                "isKnown": version.stage.is_known,
                 "author": version.author,
                 "createdAt": version.created_at,
                 "isUndone": version.undone,

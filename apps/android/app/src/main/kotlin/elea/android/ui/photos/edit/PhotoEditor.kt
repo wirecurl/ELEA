@@ -94,6 +94,7 @@ import elea.core.ApiException
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.Retouch
 import elea.core.TintRange
 import elea.core.photoSizeOf
 import elea.engine.Balance
@@ -102,6 +103,7 @@ import elea.engine.RangePart
 import elea.engine.Setting
 import elea.engine.Unpicked
 import elea.store.Asset
+import elea.store.EYES_SINCE
 import elea.store.EditState
 import elea.store.Library
 import elea.store.MASKS_SINCE
@@ -156,6 +158,7 @@ internal fun PhotoEditor(
                 val masks = rememberSaveable(asset.key, saver = MaskTool.saver(state)) { MaskTool(state) }
                 val spots = rememberSaveable(asset.key, saver = SpotTool.saver(state)) { SpotTool(state) }
                 LaunchedEffect(photo, spots) { spots.search { photo.image.toFinder(photo.size) } }
+                val eyes = rememberSaveable(asset.key, saver = EyeTool.saver(state)) { EyeTool(state) }
                 val white = remember(state) { PhotoPicker(state::balance) }
                 LaunchedEffect(photo, white) { white.follow { photo.retouched.whiteAt(it) } }
                 val ranges = rememberRangeTool(state)
@@ -188,6 +191,7 @@ internal fun PhotoEditor(
                         state,
                         masks,
                         spots,
+                        eyes.takeIf { editing >= EYES_SINCE },
                         magnifier,
                         white,
                         ranges,
@@ -199,7 +203,7 @@ internal fun PhotoEditor(
                         KeptVersions(asset, edits).takeIf { editing >= VERSIONS_SINCE },
                         labels,
                     )
-                FollowPhoto(asset, library, photo, state, zoom, magnifier) {
+                FollowPhoto(asset, library, photo, state, zoom, magnifier, eyes) {
                     state.isMoving || masks.isSizing || spots.isSizing
                 }
                 Editor(
@@ -290,7 +294,7 @@ internal sealed interface Source {
         /** As its file is, at first as [image] has it. */
         var negative by mutableStateOf(Negative(image))
 
-        /** With the spots of the edit, as soon as they are drawn. */
+        /** With the retouching of the edit, as soon as that is drawn. */
         var retouched: Negative by mutableStateOf(negative)
 
         /** That with its noise and sharpness, as soon as they are drawn; null while the edit has none. */
@@ -329,7 +333,7 @@ internal fun rememberEditorState(
     rememberSaveable(asset.key, saver = EditorState.Saver) {
         val draft = PhotoDraft.of(asset.edit?.settings ?: PhotoEdit.NONE, photo.size)
         val colour = asset.edit?.colour?.let(Colour::of) ?: Colour.PLAIN
-        EditorState(Step(draft, colour, asset.edit?.masks.orEmpty(), asset.edit?.spots.orEmpty()))
+        EditorState(Step(draft, colour, asset.edit?.masks.orEmpty(), asset.edit?.retouch ?: Retouch.NONE))
     }
 
 /** What can be changed, each with its own controls, on servers that draw it. */
@@ -360,6 +364,8 @@ internal class Desk(
     val state: EditorState,
     val masks: MaskTool,
     val spots: SpotTool,
+    /** Null where the server does not darken any. */
+    val eyes: EyeTool?,
     val magnifier: Magnifier,
     val white: PhotoPicker<Balance>,
     val ranges: RangeTool,
@@ -373,6 +379,12 @@ internal class Desk(
     val versions: KeptVersions?,
     val labels: Labels,
 ) {
+    /** What retouches the photo now, where that is red eyes. */
+    val openEyes: EyeTool? get() = eyes?.takeIf { it.isOn }
+
+    /** Whether something is being looked for that is to be part of the edit. */
+    val isSearching: Boolean get() = spots.isSearching || eyes?.isSearching == true
+
     /** The settings and sections on a [tab], of which the user [chose] one; null when it has other controls. */
     fun offered(
         tab: EditorTab,
@@ -396,7 +408,7 @@ private fun Editor(
     onClose: () -> Unit,
     onSave: (VersionNames?) -> Unit,
 ) {
-    val (state, spots, darkroom) = Triple(desk.state, desk.spots, desk.darkroom)
+    val (state, darkroom) = desk.state to desk.darkroom
     var asks by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf(EditorTab.CROP) }
     val tab = if (opened in desk.tabs) opened else EditorTab.CROP
@@ -404,20 +416,20 @@ private fun Editor(
         tab == EditorTab.DETAIL || (tab == EditorTab.MASKS && desk.masks.part.setting in Recipe.DETAILS)
     LaunchedEffect(needsDetail, darkroom) { if (needsDetail) darkroom.expectDetail() }
     // Saved again, an edit the server could not draw is tried once more.
-    val isChanged = state.isChanged || spots.isSearching
+    val isChanged = state.isChanged || desk.isSearching
     var waits by rememberSaveable { mutableStateOf(false) }
     // Those to save it as a version with: its own, and that of the one before.
     var names by rememberSaveable { mutableStateOf<Pair<String, String?>?>(null) }
     var asksName by rememberSaveable { mutableStateOf(false) }
     val saves = isSaving || waits
     val save by rememberUpdatedState(onSave)
-    LaunchedEffect(waits, spots) {
+    LaunchedEffect(waits, desk) {
         if (!waits) return@LaunchedEffect
-        val waited = spots.isSearching
-        snapshotFlow { spots.isSearching }.first { !it }
+        val waited = desk.isSearching
+        snapshotFlow { desk.isSearching }.first { !it }
         waits = false
-        // The user has to see that a spot is not there.
-        val isMissing = waited && spots.notice?.isMissing == true
+        // The user has to see that a spot or an eye is not there.
+        val isMissing = waited && (desk.spots.notice?.isMissing == true || desk.eyes?.notice != null)
         if (!isMissing) save(names?.let { (own, earlier) -> VersionNames(own, earlier) })
     }
     val canSave = !saves && (isChanged || saved == EditState.FAILED)
@@ -432,7 +444,8 @@ private fun Editor(
     val isCrop = tab == EditorTab.CROP && !showsHistory
     SideEffect {
         state.isRetouching = tab == EditorTab.RETOUCH && !showsHistory
-        spots.isFull = isFull
+        desk.spots.isFull = isFull
+        desk.eyes?.isFull = isFull
     }
     if (isFull) FullScreen(state, isCrop, onLeave = { isFull = false })
     val messages = remember { SnackbarHostState() }
@@ -693,7 +706,8 @@ private fun Tools(
             }
 
             tab == EditorTab.RETOUCH -> {
-                SpotControls(desk.spots, labels, space, if (isBeside) Modifier.fillMaxSize().then(low) else low)
+                val whole = if (isBeside) Modifier.fillMaxSize().then(low) else low
+                SpotControls(desk.spots, desk.eyes, labels, space, whole)
             }
 
             else -> {
@@ -735,17 +749,31 @@ private fun Stage(
         val tool =
             when (tab) {
                 EditorTab.MASKS -> if (picks) desk.tint else desk.masks
-                EditorTab.RETOUCH -> desk.spots
+                EditorTab.RETOUCH -> desk.openEyes ?: desk.spots
                 EditorTab.DETAIL -> desk.magnifier
                 EditorTab.COLOUR -> if (desk.ranges.isOn) desk.ranges else desk.white
                 else -> null
             }
         PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, tool, onTurn)
         when (tab) {
-            EditorTab.MASKS -> if (!picks) MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)
-            EditorTab.RETOUCH -> SpotStage(desk.state, desk.spots, desk.darkroom, zoom, desk.labels, whole)
-            EditorTab.DETAIL -> MagnifierLayer(desk.state, desk.magnifier, desk.darkroom, whole)
-            else -> Unit
+            EditorTab.MASKS -> {
+                if (!picks) MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)
+            }
+
+            EditorTab.RETOUCH -> {
+                val eyes = desk.openEyes
+                if (eyes == null) {
+                    SpotStage(desk.state, desk.spots, desk.darkroom, zoom, desk.labels, whole)
+                } else {
+                    EyeStage(desk.state, eyes, desk.darkroom, zoom, desk.labels, whole)
+                }
+            }
+
+            EditorTab.DETAIL -> {
+                MagnifierLayer(desk.state, desk.magnifier, desk.darkroom, whole)
+            }
+
+            else -> {}
         }
     }
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
@@ -798,17 +826,17 @@ private fun Bar(
     onLeave: () -> Unit,
     onSave: () -> Unit,
 ) {
-    val (state, spots) = desk.state to desk.spots
+    val state = desk.state
     BarLayout(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         IconAction(R.drawable.lucide_x, stringResource(R.string.edit_close), enabled = !isSaving, onClick = onLeave)
         Row {
             IconAction(
                 R.drawable.lucide_undo_2,
                 stringResource(R.string.undo),
-                enabled = state.canUndo || spots.isSearching,
+                enabled = state.canUndo || desk.isSearching,
             ) {
                 // What was set last is no step before it shows something.
-                if (!spots.dropLast()) state.undo()
+                if (desk.eyes?.dropLast() != true && !desk.spots.dropLast()) state.undo()
             }
             IconAction(
                 R.drawable.lucide_redo_2,
@@ -895,7 +923,7 @@ internal fun LackingNote() =
     )
 
 /**
- * Shows the original, or with light and colour or with spots the photo without those, for as long as it is held; a
+ * Shows the original, or with light and colour or with retouching the photo without that, for as long as it is held; a
  * screen reader, which holds nothing, switches it.
  */
 @Composable
@@ -927,7 +955,7 @@ private fun CompareButton(
         enabled =
             when {
                 isCrop -> !state.isOriginal
-                state.isRetouching -> state.spots.isNotEmpty()
+                state.isRetouching -> !state.now.retouch.isEmpty
                 else -> !state.isPlain
             },
         interactionSource = touches,

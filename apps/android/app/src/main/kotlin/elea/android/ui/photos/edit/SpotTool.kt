@@ -210,6 +210,12 @@ internal class SpotTool(
         view = view.copy(index = index, isByHand = true, size = spot.size, copies = spot.copies)
     }
 
+    /** Has none chosen, as something else is done to the photo. */
+    fun leave() {
+        say(null)
+        view = view.copy(index = NOBODY, isByHand = false)
+    }
+
     fun showMarks(isShown: Boolean) {
         view = view.copy(showsMarks = isShown)
     }
@@ -274,7 +280,7 @@ internal class SpotTool(
                 it.copy(number = count, copies = by.copies, replaces = by, patches = it.patches?.let { by.pieces })
             }
         view = view.copy(awaited = awaited, count = count)
-        return state.now.copy(spots = spots.mapIndexed { index, other -> if (index == chosen) by else other })
+        return state.now.with(spots.mapIndexed { index, other -> if (index == chosen) by else other })
     }
 
     /** Has patches looked for, no longer for what the same spot was to become before. */

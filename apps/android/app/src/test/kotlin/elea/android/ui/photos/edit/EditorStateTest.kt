@@ -186,11 +186,11 @@ class EditorStateTest {
     fun `spots come back with the steps that made them`() {
         val spots =
             List(3) { RetouchSpot(0.01, pieces = listOf(RetouchPiece(listOf(Place(it / 9.0, 0.3)), Place(0.05, 0.0)))) }
-        (1..3).forEach { state.change(state.now.copy(spots = spots.take(it))) }
-        state.change(state.now.copy(spots = spots.drop(1)))
+        (1..3).forEach { state.change(state.now.with(spots.take(it))) }
+        state.change(state.now.with(spots.drop(1)))
         state.undo()
         assertEquals(state.trail, kept(state).trail)
-        assertEquals(spots, kept(state).now.spots)
+        assertEquals(spots, kept(state).now.retouch.spots)
         assertTrue("they are no light", state.isPlain && !state.isOriginal)
         state.reset()
         assertTrue(state.isOriginal)

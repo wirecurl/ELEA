@@ -571,7 +571,7 @@ internal object Native {
         subject: Long,
         own: String,
         geometry: String,
-        spots: String,
+        retouch: String,
         width: Int,
         height: Int,
         side: Int,
@@ -848,7 +848,7 @@ internal object Native {
 
     @JvmStatic
     external fun retouching(
-        spots: String,
+        retouch: String,
         before: String?,
         width: Int,
         height: Int,
@@ -938,6 +938,38 @@ internal object Native {
         width: Int,
         height: Int,
     ): Boolean
+
+    @JvmStatic
+    external fun areEyes(
+        eyes: String,
+        width: Int,
+        height: Int,
+    ): Boolean
+
+    @JvmStatic
+    external fun eyeArea(
+        across: Double,
+        down: Double,
+        reach: Double,
+        unsure: Int,
+        width: Int,
+        height: Int,
+    ): IntArray
+
+    @JvmStatic
+    external fun findEye(
+        across: Double,
+        down: Double,
+        reach: Double,
+        unsure: Int,
+        pixels: ByteArray,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        width: Int,
+        height: Int,
+    ): DoubleArray
 
     @JvmStatic
     external fun strokeOutline(

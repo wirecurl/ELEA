@@ -3,7 +3,7 @@ package elea.engine
 import elea.core.Joining
 import elea.core.Mask
 import elea.core.MaskKind
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -15,7 +15,7 @@ public data class Stage(
     /** As [Colour.text]. */
     val colour: String,
     val masks: List<Mask> = emptyList(),
-    val spots: List<RetouchSpot> = emptyList(),
+    val retouch: Retouch = Retouch.NONE,
     /** Whether this app knows all that shows. Otherwise nobody can go back to it here. */
     val isKnown: Boolean,
 ) {
@@ -245,6 +245,23 @@ public sealed interface Phrase {
     @Serializable
     @SerialName("spotChanged")
     public data object SpotChanged : Phrase
+
+    /** So many red eyes were corrected. */
+    @Serializable
+    @SerialName("eyesAdded")
+    public data class EyesAdded(
+        val count: Int,
+    ) : Phrase
+
+    @Serializable
+    @SerialName("eyesRemoved")
+    public data class EyesRemoved(
+        val count: Int,
+    ) : Phrase
+
+    @Serializable
+    @SerialName("eyeChanged")
+    public data object EyeChanged : Phrase
 }
 
 /** Which style it is and how strong. */

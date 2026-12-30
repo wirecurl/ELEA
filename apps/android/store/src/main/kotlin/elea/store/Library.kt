@@ -596,7 +596,7 @@ public class Library private constructor(
             // Drawing goes on without a table, which the picture would lack.
             val hasTable = settings.table?.let { presets.table(it, fetch) != null } ?: true
             if (!hasTable) return@withContext null
-            val redrawn = settings.run { Redrawn(edit, isOfFile = true, light, masks, spots, table) }
+            val redrawn = settings.run { Redrawn(edit, isOfFile = true, light, masks, retouch, table) }
             painted(key, redrawn, Rendition.PREVIEW, fetch)
         }
 
@@ -637,9 +637,9 @@ public class Library private constructor(
         val longest = database.look { readAsset(it, key) }?.file?.run { maxOf(width ?: 0, height ?: 0) } ?: 0
         val light = redrawn.light?.let { EditLight(it, table, redrawn.masks, longest) }
 
-        suspend fun paint(file: File?) = file?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
+        suspend fun paint(file: File?) = file?.let { painter.draw(it, redrawn.retouch, redrawn.edit, light, side) }
 
-        suspend fun paintOwn() = own?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
+        suspend fun paintOwn() = own?.let { painter.draw(it, redrawn.retouch, redrawn.edit, light, side) }
 
         // The server draws light and colour from all colours there are, and so does the editor that was just open.
         val takesWide = light != null && redrawn.isOfFile
@@ -1578,15 +1578,15 @@ public class Library private constructor(
     }
 
     /**
-     * The change as a command this server reads: one that knows no perspective, masks, spots or versions refuses an edit
-     * that mentions any. Null when nothing is left to say to it.
+     * The change as a command this server reads: one that knows no perspective, masks, spots, eyes or versions refuses
+     * an edit that mentions any. Null when nothing is left to say to it.
      */
     private suspend fun commandOf(next: QueuedChange): JsonObject? {
         val needed =
             if (next.tellsNames) {
                 VERSIONS_SINCE
             } else if (next.field == Field.PHOTO_EDIT) {
-                RETOUCH_SINCE
+                EYES_SINCE
             } else {
                 0
             }

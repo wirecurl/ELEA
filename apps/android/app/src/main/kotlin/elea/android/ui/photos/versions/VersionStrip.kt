@@ -321,7 +321,7 @@ private fun StateTile(
 }
 
 private val ShownState.stage: Stage
-    get() = state.run { Stage(EDITS.encodeToString(edit), colour, masks, spots, isKnown) }
+    get() = state.run { Stage(EDITS.encodeToString(edit), colour, masks, retouch, isKnown) }
 
 /** Draws the states of the [asset] from its photo without an edit, which is loaded once the first of them shows. */
 @Composable

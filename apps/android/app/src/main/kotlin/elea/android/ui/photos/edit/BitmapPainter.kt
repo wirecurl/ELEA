@@ -18,7 +18,7 @@ import elea.android.ui.photos.versions.isAlike
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Projection
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.LookTable
@@ -58,31 +58,31 @@ internal class BitmapPainter(
 
     override suspend fun draw(
         file: File,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = draw(ImageDecoder.createSource(file), spots, edit, light, side)
+    ) = draw(ImageDecoder.createSource(file), retouch, edit, light, side)
 
     override suspend fun draw(
         file: PhoneFile,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = draw(PhoneImages.sourceOf(resolver, file), spots, edit, light, side)
+    ) = draw(PhoneImages.sourceOf(resolver, file), retouch, edit, light, side)
 
     private suspend fun draw(
         source: ImageDecoder.Source,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
     ): ByteArray? =
         withContext(decoding) {
-            val isChanged = light != null || spots.isNotEmpty()
+            val isChanged = light != null || !retouch.isEmpty
             unlessUnreadable { decode(source, edit, side, isChanged) }?.let { decoded ->
-                if (spots.isNotEmpty()) decoded.retouch(spots)
+                if (!retouch.isEmpty) decoded.retouch(retouch)
                 light?.let { decoded.refine(it.adjustments, scale = decoded.scaleTo(it.longest)) }
                 (if (light == null) decoded else lit(decoded, light))?.let { photo ->
                     val jpeg = ByteArrayOutputStream()

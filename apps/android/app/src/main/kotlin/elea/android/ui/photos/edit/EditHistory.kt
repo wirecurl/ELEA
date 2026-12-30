@@ -244,4 +244,4 @@ internal class EditHistory(
 }
 
 /** As the store has it. */
-private val Stage.state: PhotoState get() = PhotoState(EDITS.decodeFromString(geometry), colour, masks, spots)
+private val Stage.state: PhotoState get() = PhotoState(EDITS.decodeFromString(geometry), colour, masks, retouch)

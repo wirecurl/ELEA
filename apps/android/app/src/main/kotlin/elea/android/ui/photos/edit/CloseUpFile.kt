@@ -13,7 +13,9 @@ import elea.android.ui.photos.memoryOf
 import elea.android.ui.photos.opened
 import elea.core.ApiException
 import elea.core.PhotoSize
-import elea.core.RetouchSpot
+import elea.core.Retouch
+import elea.engine.EyeFound
+import elea.engine.EyeSearch
 import elea.store.Asset
 import elea.store.Library
 import elea.store.Rendition
@@ -70,28 +72,36 @@ internal class CloseUpFile(
         whole()?.let { onRead(CloseUp(Cut(Whole, every = 1), it, Lie.whole(it.width, it.height))) }
     }
 
-    /** What this has read with [spots] on it, going on from the [last] one; null when it cannot be read what they show. */
+    /**
+     * What this has read with [retouch] on it, going on from the [last] one; null when not all it takes can be read.
+     */
     suspend fun retouched(
         closeUp: CloseUp,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         last: RetouchedCloseUp?,
     ): RetouchedCloseUp? {
-        if (closeUp.start == null) return withContext(decoding) { closeUp.retouched(spots, last) }
+        if (closeUp.start == null) return withContext(decoding) { closeUp.retouched(retouch, last) }
         val parts = unlessRefused { parts() }
-        return withContext(decoding) { parts?.retouched(closeUp, closeUp.start, spots, last, space) }
+        return withContext(decoding) { parts?.retouched(closeUp, closeUp.start, retouch, last, space) }
     }
 
     /**
      * Each pixel of an [area] of the photo as it shows, which goes from 0 to 1 across and down, and of what is around it,
-     * with [spots] on them; null when Android cannot read them. Fails with an [ApiException] when only the server has
+     * with [retouch] on them; null when Android cannot read them. Fails with an [ApiException] when only the server has
      * the file and cannot be asked.
      */
     suspend fun pixels(
         area: Rect,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
     ): Excerpt? {
         val parts = parts()
-        return withContext(decoding) { parts?.pixels(area, spots, space) }
+        return withContext(decoding) { parts?.pixels(area, retouch, space) }
+    }
+
+    /** What a [search] finds in the photo; null when its pixels cannot be had. */
+    suspend fun eyeAt(search: EyeSearch): EyeFound? {
+        val parts = unlessRefused { parts() }
+        return withContext(decoding) { parts?.eyeAt(search, space) }
     }
 
     /** Null when Android reads the file only as a whole, if at all. */

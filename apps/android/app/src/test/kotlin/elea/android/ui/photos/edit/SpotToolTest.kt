@@ -122,6 +122,16 @@ class SpotToolTest {
         }
 
     @Test
+    fun `a spot that is left stays as it is, whatever the next one is to do`() =
+        onWall {
+            set(100f, 60f)
+            tool.leave()
+            assertEquals(SpotTool.NOBODY, tool.index)
+            tool.copy(true)
+            assertEquals(listOf(false), state.spots.map { it.copies })
+        }
+
+    @Test
     fun `a stroke is one spot, chosen as the last one set`() =
         onWall {
             set(300f, 100f)

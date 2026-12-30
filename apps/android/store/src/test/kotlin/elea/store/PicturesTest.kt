@@ -196,12 +196,13 @@ class PicturesTest {
     }
 
     @Test
-    fun `spots are drawn on the untouched photo`() {
+    fun `spots and eyes are drawn on the untouched photo`() {
         val spot = """{"radius":0.01,"pieces":[{"points":[[0.4,0.3]],"from":[0.05,0.0]}]}"""
-        assets = listOf(photo(edit("pending", settings = settings(more = ""","retouch":[$spot]"""))))
+        val eye = """{"at":[0.4,0.3],"radius":0.01,"least":1.5}"""
+        assets = listOf(photo(edit("pending", settings = settings(more = ""","retouch":[$spot],"eyes":[$eye]"""))))
         test { library, key ->
             assertEquals(
-                "preview?unedited=true by 0 within 1.0 at 2048 without 1 spots",
+                "preview?unedited=true by 0 within 1.0 at 2048 without 1 spots and 1 red eyes",
                 library.image(key, Rendition.PREVIEW).text(),
             )
         }

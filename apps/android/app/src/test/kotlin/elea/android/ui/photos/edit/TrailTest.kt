@@ -7,6 +7,8 @@ import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Place
+import elea.core.RedEye
+import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import elea.engine.Colour
@@ -104,9 +106,10 @@ class TrailTest {
     @Test
     fun `a step is told to the server and read back as it was`() {
         val size = PhotoSize(4000, 3000)
+        val eye = RedEye(Place(0.4, 0.3), radius = 0.01, least = 1.5)
         val spot = RetouchSpot(0.01, copies = true, listOf(RetouchPiece(listOf(Place(0.5, 0.4)), Place(0.05, 0.0))))
         val tint = Colour.PLAIN.with(Setting.TINT, 7.0)
-        val step = Step(start.turned(1).straightenedTo(-2.5), tint, listOf(sky), listOf(spot))
+        val step = Step(start.turned(1).straightenedTo(-2.5), tint, listOf(sky), Retouch(listOf(spot), listOf(eye)))
         assertTrue(Step.of(step.stage, size).isLike(step))
         val sent = Json.parseToJsonElement(Trail(Step(start)).with(at(1)).with(step).toSend()).jsonArray
         assertEquals(2, sent.size)

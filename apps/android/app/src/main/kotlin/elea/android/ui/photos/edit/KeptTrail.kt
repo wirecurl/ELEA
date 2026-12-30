@@ -7,6 +7,8 @@ import elea.core.Mask
 import elea.core.Perspective
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
+import elea.core.RedEye
+import elea.core.Retouch
 import elea.core.RetouchSpot
 import elea.engine.Colour
 import kotlinx.serialization.Serializable
@@ -20,8 +22,8 @@ import java.util.zip.InflaterInputStream
 private const val NUMBERS = 13
 
 /**
- * The most bytes of light, colour, masks and spots to give Android with everything else it is asked to keep: it ends an app
- * that wants a megabyte of it.
+ * The most bytes of light, colour, masks and retouching to give Android with everything else it is asked to keep: it
+ * ends an app that wants a megabyte of it.
  */
 private const val MOST_BYTES = 300_000
 
@@ -36,6 +38,7 @@ internal object KeptTrail {
         val spots: List<RetouchSpot>,
         /** Which of the spots each step has. */
         val retouched: List<List<Int>>,
+        val eyes: List<List<RedEye>>,
     )
 
     /** A mask and which of the strokes are its own. */
@@ -72,7 +75,8 @@ internal object KeptTrail {
         val steps =
             drafts.mapIndexed { step, draft ->
                 val masks = drawn.masks[step].map { it.shape.copy(strokes = it.strokes.map(drawn.strokes::get)) }
-                Step(draft, Colour.of(drawn.colours[step]), masks, drawn.retouched[step].map(drawn.spots::get))
+                val retouch = Retouch(drawn.retouched[step].map(drawn.spots::get), drawn.eyes[step])
+                Step(draft, Colour.of(drawn.colours[step]), masks, retouch)
             }
         return Trail(steps, (before as IntArray).toList(), at as Int, (ahead as IntArray).toList())
     }
@@ -84,9 +88,10 @@ internal object KeptTrail {
         fun of(mask: Mask) =
             Painted(mask.copy(strokes = emptyList()), mask.strokes.map { strokes.getOrPut(it) { strokes.size } })
         val masks = steps.map { it.masks.map(::of) }
-        val retouched = steps.map { step -> step.spots.map { spots.getOrPut(it) { spots.size } } }
+        val retouched = steps.map { step -> step.retouch.spots.map { spots.getOrPut(it) { spots.size } } }
         val colours = steps.map { it.colour.text }
-        val drawn = Drawn(colours, strokes.keys.toList(), masks, spots.keys.toList(), retouched)
+        val eyes = steps.map { it.retouch.eyes }
+        val drawn = Drawn(colours, strokes.keys.toList(), masks, spots.keys.toList(), retouched, eyes)
         return ByteArrayOutputStream()
             .also { bytes ->
                 DeflaterOutputStream(bytes).bufferedWriter().use { it.write(Json.encodeToString(drawn)) }

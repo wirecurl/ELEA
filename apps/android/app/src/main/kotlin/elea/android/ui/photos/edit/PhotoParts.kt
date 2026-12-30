@@ -15,7 +15,9 @@ import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
 import elea.android.ui.photos.unlessUnreadable
 import elea.core.PhotoSize
-import elea.core.RetouchSpot
+import elea.core.Retouch
+import elea.engine.EyeFound
+import elea.engine.EyeSearch
 import elea.engine.Part
 import elea.engine.Retouching
 import kotlin.math.abs
@@ -68,11 +70,11 @@ internal class PhotoParts(
         return CloseUp(cut, bitmap, lie, IntOffset(pixels.left / every, pixels.top / every), every)
     }
 
-    /** A [closeUp] that begins at [start] of this file with [spots] on it, which lie on the photo as it shows. */
+    /** A [closeUp] that begins at [start] of this file with [retouch] on it, which lies on the photo as it shows. */
     fun retouched(
         closeUp: CloseUp,
         start: IntOffset,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         last: RetouchedCloseUp?,
         space: ColorSpace,
     ): RetouchedCloseUp? {
@@ -84,21 +86,31 @@ internal class PhotoParts(
         val long = max(decoder.width, decoder.height).toDouble()
         val at = Part(start.x, start.y, right, bottom)
 
-        fun own(spots: List<RetouchSpot>) =
-            spots.map { posture.inFile(it, wide = size.width / long, high = size.height / long) }
-        val begin = { before: List<RetouchSpot>? -> Retouching.of(own(spots), width, height, at, before?.let(::own)) }
-        return closeUp.retouched(spots, last, at, begin) { read(it, every, space) }
+        fun own(retouch: Retouch) = posture.inFile(retouch, wide = size.width / long, high = size.height / long)
+        val begin = { before: Retouch? -> Retouching.of(own(retouch), width, height, at, before?.let(::own)) }
+        return closeUp.retouched(retouch, last, at, begin) { read(it, every, space) }
     }
 
     fun pixels(
         area: Rect,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         space: ColorSpace,
     ): Excerpt? {
         val part = pixelsOf(area, IntSize(size.width, size.height)).run { Part(left, top, right, bottom) }
         val at = part.grown(MARGIN, size)
         val pixels = upright(at, space) ?: return null
-        return Excerpt(pixels, at, size).with(spots) { upright(it, space) }
+        return Excerpt(pixels, at, size).with(retouch) { upright(it, space) }
+    }
+
+    fun eyeAt(
+        search: EyeSearch,
+        space: ColorSpace,
+    ): EyeFound? {
+        val part = search.area(size.width, size.height)
+        val picture = upright(part, space) ?: return null
+        val pixels = picture.pixels(Part(0, 0, part.width, part.height))
+        picture.recycle()
+        return search.run(pixels, part, size.width, size.height)
     }
 
     /** The pixels at a [part] of the photo as it shows, in the memory of the app. */

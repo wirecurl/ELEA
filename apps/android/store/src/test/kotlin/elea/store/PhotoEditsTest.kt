@@ -7,6 +7,8 @@ import elea.core.Mask
 import elea.core.Perspective
 import elea.core.PhotoEdit
 import elea.core.Place
+import elea.core.RedEye
+import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import kotlinx.serialization.json.Json
@@ -29,8 +31,9 @@ import org.junit.rules.TemporaryFolder
 private const val PLAIN = "{}"
 
 /** Beside other settings, that there are none. */
-private const val NO_SPOTS = ""","retouch":[]"""
-private const val NO_LISTS = ""","masks":[]$NO_SPOTS"""
+private const val NO_EYES = ""","eyes":[]"""
+private const val NO_RETOUCHING = ""","retouch":[]$NO_EYES"""
+private const val NO_LISTS = ""","masks":[]$NO_RETOUCHING"""
 
 /** The edits of photos, as the queue shows them and against what the server says meanwhile. */
 class PhotoEditsTest {
@@ -101,7 +104,9 @@ class PhotoEditsTest {
     private fun set(
         edit: PhotoEdit,
         number: Int = 1,
-    ) = asset(number).edit.let { EditChange.Set(edit, it?.colour ?: PLAIN, it?.masks.orEmpty(), it?.spots.orEmpty()) }
+    ) = asset(number).edit.let {
+        EditChange.Set(edit, it?.colour ?: PLAIN, it?.masks.orEmpty(), it?.retouch ?: Retouch.NONE)
+    }
 
     private fun sizeOf(number: Int) = asset(number).let { it.width to it.height }
 
@@ -135,7 +140,7 @@ class PhotoEditsTest {
         val undo = changes.enqueue(set(half), keys(1))
         assertEquals(1, undo?.count)
         assertEquals(
-            AssetEdit(half, isKnown = true, isAdjusted = false, PLAIN, emptyList(), emptyList(), EditState.PENDING),
+            AssetEdit(half, isKnown = true, isAdjusted = false, PLAIN, emptyList(), Retouch.NONE, EditState.PENDING),
             asset(1).edit,
         )
         assertTrue(asset(1).isRedrawn)
@@ -153,7 +158,7 @@ class PhotoEditsTest {
 
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
         assertEquals(
-            AssetEdit(half, isKnown = true, isAdjusted = false, PLAIN, emptyList(), emptyList(), EditState.READY),
+            AssetEdit(half, isKnown = true, isAdjusted = false, PLAIN, emptyList(), Retouch.NONE, EditState.READY),
             asset(1).edit,
         )
         assertFalse(asset(1).isRedrawn)
@@ -230,7 +235,7 @@ class PhotoEditsTest {
     fun `settings the app does not know stay when a photo is turned and are never overwritten`() {
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = unknown)))))
         assertEquals(
-            AssetEdit(half, isKnown = false, isAdjusted = false, PLAIN, emptyList(), emptyList(), EditState.READY),
+            AssetEdit(half, isKnown = false, isAdjusted = false, PLAIN, emptyList(), Retouch.NONE, EditState.READY),
             asset(1).edit,
         )
         val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(1)) }
@@ -259,7 +264,7 @@ class PhotoEditsTest {
                 isAdjusted = true,
                 "{${light.drop(1)}}",
                 emptyList(),
-                emptyList(),
+                Retouch.NONE,
                 EditState.READY,
             ),
             before.edit,
@@ -430,7 +435,7 @@ class PhotoEditsTest {
     fun `an edit nobody here can draw waits for the server`() {
         sync(page(assets = listOf(photo(1, edit = edit("pending", settings = unknown)))))
         assertEquals(
-            AssetEdit(half, isKnown = false, isAdjusted = false, PLAIN, emptyList(), emptyList(), EditState.PENDING),
+            AssetEdit(half, isKnown = false, isAdjusted = false, PLAIN, emptyList(), Retouch.NONE, EditState.PENDING),
             asset(1).edit,
         )
         assertFalse(asset(1).isRedrawn)
@@ -633,7 +638,7 @@ class PhotoEditsTest {
         assertTrue(asset(1).isRedrawn)
         assertEquals(Triple(PhotoEdit.NONE, true, "{}"), redrawn(1))
         assertEquals(masks, database.look { readRedrawn(it, id(1)) }?.masks)
-        assertEquals(json(setting(tilted("{}", more = masked(darkSky, stroke) + NO_SPOTS))), json(command()))
+        assertEquals(json(setting(tilted("{}", more = masked(darkSky, stroke) + NO_RETOUCHING))), json(command()))
 
         changes.enqueue(checkNotNull(undo))
         assertNull(asset(1).edit)
@@ -719,7 +724,8 @@ class PhotoEditsTest {
         val some = json("""{"type":"setPhotoEdit","edit":${settings(more = masked(darkSky))},"steps":[]}""")
         assertEquals(some, some.jsonObject.knownTo(0))
         val none = json("""{"type":"setPhotoEdit","edit":${sentSettings()}}""").jsonObject
-        assertEquals(none, none.knownTo(5))
+        assertEquals(none, none.knownTo(11))
+        assertEquals(json(tilted("{}", more = ""","masks":[],"retouch":[]""")), none.knownTo(10)["edit"])
         assertEquals(json(tilted("{}", more = ""","masks":[]""")), none.knownTo(4)["edit"])
         assertEquals(json(tilted("{}")), none.knownTo(3)["edit"])
         assertEquals(json(settings()), none.knownTo(2)["edit"])
@@ -731,20 +737,20 @@ class PhotoEditsTest {
 
     private fun retouched(vararg spots: String) = ""","retouch":[${spots.joinToString(",")}]"""
 
-    private fun spotsOf(number: Int) = asset(number).edit?.spots
+    private fun spotsOf(number: Int) = asset(number).edit?.retouch?.spots
 
     @Test
     fun `spots show at once and are sent whole, also when there are none any more`() {
-        val undo = changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN, spots = spots), keys(1))
+        val undo = changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN, retouch = Retouch(spots)), keys(1))
         val edit = checkNotNull(asset(1).edit)
-        assertEquals(Triple(spots, true, false), Triple(edit.spots, edit.isKnown, edit.isAdjusted))
+        assertEquals(Triple(spots, true, false), Triple(edit.retouch.spots, edit.isKnown, edit.isAdjusted))
         assertEquals("they take no light", Triple(PhotoEdit.NONE, true, null), redrawn(1))
-        assertEquals(spots, database.look { readRedrawn(it, id(1)) }?.spots)
-        assertEquals(json(setting(tilted("{}", more = ""","masks":[]""" + retouched(dust)))), json(command()))
+        assertEquals(spots, database.look { readRedrawn(it, id(1)) }?.retouch?.spots)
+        assertEquals(json(setting(tilted("{}", more = ""","masks":[]""" + retouched(dust) + NO_EYES))), json(command()))
 
         changes.enqueue(checkNotNull(undo))
         assertNull(asset(1).edit)
-        changes.enqueue(EditChange.Set(half, PLAIN, spots = spots), keys(1))
+        changes.enqueue(EditChange.Set(half, PLAIN, retouch = Retouch(spots)), keys(1))
         changes.enqueue(EditChange.Set(half, PLAIN), keys(1))
         assertEquals(emptyList<RetouchSpot>(), spotsOf(1))
     }
@@ -757,7 +763,7 @@ class PhotoEditsTest {
         assertFalse(asset(1).isRedrawn)
         assertNull(
             "it shows already",
-            changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN, spots = spots), keys(1)),
+            changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN, retouch = Retouch(spots)), keys(1)),
         )
         changes.enqueue(EditChange.Turn(1), keys(1))
         assertEquals(Triple(PhotoEdit(quarterTurns = 1), false, null), redrawn(1))
@@ -765,7 +771,7 @@ class PhotoEditsTest {
         assertEquals("cut from the picture that has them", Triple(half, false, null), redrawn(1))
         changes.enqueue(set(half).copy(colour = copied), keys(1))
         assertEquals("another light starts from the file", true, redrawn(1)?.second)
-        assertEquals(spots, database.look { readRedrawn(it, id(1)) }?.spots)
+        assertEquals(spots, database.look { readRedrawn(it, id(1)) }?.retouch?.spots)
         changes.enqueue(EditChange.Set(half, PLAIN), keys(1))
         assertEquals("as does one without them", Triple(half, true, null), redrawn(1))
     }
@@ -777,9 +783,9 @@ class PhotoEditsTest {
         assertEquals("they are not copied", "{${light.drop(1)}}", database.look { readColour(it, keys(1)) })
         sync(page(assets = listOf(1, 2).map { photo(it, edit = edit(rendering = 0x900 + it, settings = clean)) }))
         assertEquals(1, undoOf(restyle(1))?.count)
-        assertEquals(spots to laid(1, 1), asset(1).edit?.let { it.spots to it.colour })
+        assertEquals(spots to laid(1, 1), asset(1).edit?.let { it.retouch.spots to it.colour })
         assertEquals(1, paste(2)?.count)
-        assertEquals(spots to copied, asset(2).edit?.let { it.spots to it.colour })
+        assertEquals(spots to copied, asset(2).edit?.let { it.retouch.spots to it.colour })
     }
 
     @Test
@@ -790,7 +796,52 @@ class PhotoEditsTest {
         assertEquals("unknown_edit", refusal.code)
         assertNull("it is for the server to draw", redrawn(1))
         changes.enqueue(EditChange.Turn(1), keys(1))
-        assertEquals(false to emptyList<RetouchSpot>(), asset(1).edit?.let { it.isKnown to it.spots })
+        assertEquals(false to emptyList<RetouchSpot>(), asset(1).edit?.let { it.isKnown to it.retouch.spots })
+    }
+
+    private val eyeText = """{"at":[0.4,0.3],"radius":0.01,"least":1.5}"""
+    private val dark = Retouch(eyes = listOf(RedEye(Place(0.4, 0.3), radius = 0.01, least = 1.5)))
+
+    private fun eyed(vararg eyes: String) = ""","eyes":[${eyes.joinToString(",")}]"""
+
+    @Test
+    fun `eyes show at once and are sent whole, also when there are none any more`() {
+        val undo = changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN, retouch = dark), keys(1))
+        val edit = checkNotNull(asset(1).edit)
+        assertEquals(Triple(dark, true, false), Triple(edit.retouch, edit.isKnown, edit.isAdjusted))
+        assertEquals("they take no light", Triple(PhotoEdit.NONE, true, null), redrawn(1))
+        assertEquals(dark, database.look { readRedrawn(it, id(1)) }?.retouch)
+        assertEquals(
+            json(setting(tilted("{}", more = ""","masks":[],"retouch":[]""" + eyed(eyeText)))),
+            json(command()),
+        )
+
+        changes.enqueue(checkNotNull(undo))
+        assertNull(asset(1).edit)
+        changes.enqueue(EditChange.Set(half, PLAIN, retouch = dark), keys(1))
+        changes.enqueue(EditChange.Set(half, PLAIN), keys(1))
+        assertEquals(Retouch.NONE, asset(1).edit?.retouch)
+    }
+
+    @Test
+    fun `eyes the server has drawn show as its picture does, and stay with another look`() {
+        val drawn = edit(rendering = 0x900, settings = settings(more = light + eyed(eyeText)))
+        sync(page(assets = listOf(photo(1, edit = drawn))))
+        assertFalse(asset(1).isRedrawn)
+        changes.enqueue(EditChange.Turn(1), keys(1))
+        assertEquals(Triple(PhotoEdit(quarterTurns = 1), false, null), redrawn(1))
+        assertEquals("they are not copied", "{${light.drop(1)}}", database.look { readColour(it, keys(1)) })
+        assertEquals(1, undoOf(restyle(1))?.count)
+        assertEquals(dark, asset(1).edit?.retouch)
+    }
+
+    @Test
+    fun `what a later app made of eyes is not known here, and stays`() {
+        sync(1, settings(more = eyed(eyeText, """{"at":[0.4,0.3],"radius":0.01,"least":1.5,"animal":true}""")))
+        val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(1)) }
+        assertEquals("unknown_edit", refusal.code)
+        assertNull("it is for the server to draw", redrawn(1))
+        assertEquals(false to Retouch.NONE, asset(1).edit?.let { it.isKnown to it.retouch })
     }
 
     /** A look as it was chosen on another photo. */

@@ -57,7 +57,7 @@ import elea.android.ui.theme.Motion
 import elea.core.ApiException
 import elea.core.PhotoDraft
 import elea.core.Place
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import elea.engine.Colour
 import elea.engine.Part
 import elea.engine.Refining
@@ -225,7 +225,8 @@ internal class Magnifier(
         launch { findStart(photo) }
         launch { appear() }
         var ground: Ground? = null
-        snapshotFlow { if (isOpen) view?.area?.let { Wanted(it, state.spots) } else null }.collectLatest { wanted ->
+        val wants = snapshotFlow { if (isOpen) view?.area?.let { Wanted(it, state.now.retouch) } else null }
+        wants.collectLatest { wanted ->
             if (wanted == null) {
                 delay(KEEPS)
                 ground = null
@@ -233,10 +234,10 @@ internal class Magnifier(
                 untouched = null
                 return@collectLatest
             }
-            val known = ground?.takeIf { it.spots == wanted.spots && it.serves(wanted.area) }
+            val known = ground?.takeIf { it.retouch == wanted.retouch && it.serves(wanted.area) }
             if (known == null) sight = Sight.LOADING
             val excerpt = known?.excerpt ?: read(file, wanted) ?: return@collectLatest
-            ground = Ground(excerpt, wanted.spots)
+            ground = Ground(excerpt, wanted.retouch)
             draw(excerpt, excerpt.partOf(wanted.area))
         }
     }
@@ -246,7 +247,7 @@ internal class Magnifier(
         wanted: Wanted,
     ): Excerpt? =
         try {
-            file.pixels(wanted.area, wanted.spots).also { if (it == null) sight = Sight.FAILED }
+            file.pixels(wanted.area, wanted.retouch).also { if (it == null) sight = Sight.FAILED }
         } catch (e: ApiException) {
             sight = if (e is ApiException.Unreachable) Sight.OFFLINE else Sight.FAILED
             null
@@ -302,13 +303,13 @@ internal class Magnifier(
 
     private data class Wanted(
         val area: Rect,
-        val spots: List<RetouchSpot>,
+        val retouch: Retouch,
     )
 
     /** What was read last. */
     private class Ground(
         val excerpt: Excerpt,
-        val spots: List<RetouchSpot>,
+        val retouch: Retouch,
     ) {
         /** Whether it has all of an [area] with enough around it for noise and sharpness. */
         fun serves(area: Rect): Boolean {

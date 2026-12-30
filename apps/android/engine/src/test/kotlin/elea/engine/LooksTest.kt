@@ -1,6 +1,7 @@
 package elea.engine
 
 import elea.core.Place
+import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import org.junit.After
@@ -227,7 +228,8 @@ class LooksTest {
         val spot = RetouchSpot(0.05, pieces = listOf(RetouchPiece(listOf(Place(0.5, 0.375)), Place(0.2, 0.0))))
         Subject(Pixels(400, 300, dust), grey(16, 12, 40)).use { photo ->
             fun middle(spots: List<RetouchSpot>): Int {
-                val tile = Sitting(photo, "{}", edit(), 4000, 3000, side = 30, spots).use { it.tile(null, null) }
+                val tile =
+                    Sitting(photo, "{}", edit(), 4000, 3000, side = 30, Retouch(spots)).use { it.tile(null, null) }
                 return tile.bytes[(15 * 30 + 15) * 4].toInt()
             }
             assertTrue(middle(emptyList()) < 50)

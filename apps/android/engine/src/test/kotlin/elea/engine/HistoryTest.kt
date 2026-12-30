@@ -1,6 +1,8 @@
 package elea.engine
 
 import elea.core.Place
+import elea.core.RedEye
+import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import org.junit.Assert.assertEquals
@@ -248,11 +250,11 @@ class HistoryTest {
     fun `spots stay with the state they belong to, and are sent with it`() {
         history(entry(1, "edited", edit(more = ""","retouch":[$spotText]"""))).use {
             val stage = it.stage(0)
-            assertEquals(true to listOf(spot), stage.isKnown to stage.spots)
+            assertEquals(true to listOf(spot), stage.isKnown to stage.retouch.spots)
             assertFalse(stage.isSame(stage()))
-            assertTrue(stage.isSame(stage().copy(spots = listOf(spot))))
+            assertTrue(stage.isSame(stage().copy(retouch = Retouch(listOf(spot)))))
         }
-        val steps = Stage.steps(listOf(stage(), stage().copy(spots = listOf(spot)), stage()), at = 2)
+        val steps = Stage.steps(listOf(stage(), stage().copy(retouch = Retouch(listOf(spot))), stage()), at = 2)
         assertTrue(steps, """"retouch":[$spotText]""" in steps)
         assertTrue("that there are none is said, too: $steps", """"retouch":[]""" in steps)
     }
@@ -261,9 +263,30 @@ class HistoryTest {
     fun `each step says what it did to the spots`() {
         val copied = spot.copy(copies = true)
         val stages = listOf(emptyList(), listOf(spot), List(3) { spot }, listOf(spot), listOf(copied))
-        val said = phrases(*stages.map { stage().copy(spots = it) }.toTypedArray())
+        val said = phrases(*stages.map { stage().copy(retouch = Retouch(it)) }.toTypedArray())
         val expected = listOf(Phrase.SpotsAdded(1), Phrase.SpotsAdded(2), Phrase.SpotsRemoved(2), Phrase.SpotChanged)
         assertEquals(expected.map(::listOf), said.drop(1))
+    }
+
+    @Test
+    fun `eyes stay with the state they belong to, are sent with it and told`() {
+        val eye = RedEye(Place(0.4, 0.3), radius = 0.01, least = 1.5)
+        val eyeText = """{"at":[0.4,0.3],"least":1.5,"radius":0.01}"""
+        history(entry(1, "edited", edit(more = ""","eyes":[$eyeText]"""))).use {
+            val stage = it.stage(0)
+            assertEquals(true to listOf(eye), stage.isKnown to stage.retouch.eyes)
+            assertFalse(stage.isSame(stage()))
+            assertTrue(stage.isSame(stage().copy(retouch = Retouch(eyes = listOf(eye)))))
+        }
+        val moved = eye.copy(at = Place(0.6, 0.3))
+        val stages =
+            listOf(emptyList(), listOf(eye), List(3) { eye }, listOf(eye), listOf(moved))
+                .map { stage().copy(retouch = Retouch(eyes = it)) }
+        val steps = Stage.steps(stages + stage(), at = stages.size)
+        assertTrue(steps, """"eyes":[$eyeText]""" in steps)
+        assertTrue("that there are none is said, too: $steps", """"eyes":[]""" in steps)
+        val expected = listOf(Phrase.EyesAdded(1), Phrase.EyesAdded(2), Phrase.EyesRemoved(2), Phrase.EyeChanged)
+        assertEquals(expected.map(::listOf), phrases(*stages.toTypedArray()).drop(1))
     }
 
     @Test
@@ -283,7 +306,7 @@ class HistoryTest {
         Subject(photo, photo).use { subject ->
             fun middle(stage: Stage) = subject.tile(stage, 30, null).bytes[(15 * 30 + 15) * 4].toInt()
             assertTrue(middle(stage()) < 50)
-            assertEquals(100, middle(stage().copy(spots = listOf(spot))))
+            assertEquals(100, middle(stage().copy(retouch = Retouch(listOf(spot)))))
         }
     }
 }

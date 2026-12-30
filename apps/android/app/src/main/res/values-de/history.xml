@@ -46,6 +46,15 @@
         <item quantity="other">Retusche von %1$s Flecken entfernt</item>
     </plurals>
     <string name="history_spot_changed">Retusche eines Flecks geändert</string>
+    <plurals name="history_eyes_added">
+        <item quantity="one">Rotes Auge korrigiert</item>
+        <item quantity="other">%1$s rote Augen korrigiert</item>
+    </plurals>
+    <plurals name="history_eyes_removed">
+        <item quantity="one">Korrektur eines roten Auges entfernt</item>
+        <item quantity="other">Korrektur von %1$s roten Augen entfernt</item>
+    </plurals>
+    <string name="history_eye_changed">Korrektur eines roten Auges geändert</string>
     <string name="history_copied">Licht und Farbe eines anderen Fotos</string>
     <string name="history_copied_style">%1$s, von einem anderen Foto</string>
     <string name="history_reset">Zurückgesetzt</string>

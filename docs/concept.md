@@ -951,8 +951,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 
 ### Red eyes
 
-The server, the web app and the desktop draw them. The Android app does not have the tool yet and shows the server's
-picture of such a photo.
+The server and all apps draw them, with the same rules and to the same picture.
 
 - **One tap on an eye** is all it takes. `find_eye` in `crates/retouch` looks around it for a round thing clearly
   redder than what is beside it. How red it is says little, as skin in candlelight is redder than a pale pupil in
@@ -1781,7 +1780,8 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
   top of the photo beside it, with no other mark than a line around the brush, the spot or the source it drags. A screen
   reader finds each spot, chooses and deletes it, and moves the source of the chosen one with actions. A drag draws only
-  what changed, on the preview and on what was read of the file.
+  what changed, on the preview and on what was read of the file. The ring around a corrected [eye](#red-eyes) is
+  dragged, found by a screen reader and deleted the same way.
 - **The tabs** stand close together on a narrow phone, and without the name of the open one where it has no room; none is
   smaller than 48 dp. Below 360 dp they scroll, with the open one always in sight.
 - **Enlarged, the photo is sharp:** the editor works on the preview with 2048 pixels, about 11 MB. Once the screen would

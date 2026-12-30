@@ -1,7 +1,7 @@
 package elea.store
 
 import elea.core.PhotoEdit
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -179,23 +179,24 @@ internal object WritingPainter : EditPainter {
 
     override suspend fun draw(
         file: File,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}${healed(spots)}"
+    ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}${healed(retouch)}"
         .encodeToByteArray()
 
     override suspend fun draw(
         file: PhoneFile,
-        spots: List<RetouchSpot>,
+        retouch: Retouch,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}${healed(spots)}"
+    ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}${healed(retouch)}"
         .encodeToByteArray()
 
-    private fun healed(spots: List<RetouchSpot>) = if (spots.isEmpty()) "" else " without ${spots.size} spots"
+    private fun healed(retouch: Retouch) =
+        retouch.run { if (isEmpty) "" else " without ${spots.size} spots and ${eyes.size} red eyes" }
 
     private fun lit(light: EditLight?) =
         light

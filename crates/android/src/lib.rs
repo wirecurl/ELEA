@@ -6,6 +6,7 @@
 mod codes;
 mod colour;
 mod export;
+mod eyes;
 mod held;
 mod history;
 mod level;

@@ -4,6 +4,7 @@ import elea.core.Mask
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.Retouch
 import elea.core.RetouchSpot
 import elea.engine.Colour
 import elea.engine.Stage
@@ -20,34 +21,40 @@ internal val EDITS =
         ignoreUnknownKeys = true
     }
 
-/** An edit on its way: how the photo is turned and cropped, its light and colour, those that parts of it have, and its spots. */
+/**
+ * An edit on its way: how the photo is turned and cropped, its light and colour, those of parts of it, and its
+ * retouching.
+ */
 internal data class Step(
     val draft: PhotoDraft,
     val colour: Colour = Colour.PLAIN,
     val masks: List<Mask> = emptyList(),
-    val spots: List<RetouchSpot> = emptyList(),
+    val retouch: Retouch = Retouch.NONE,
 ) {
     val isOriginal: Boolean
-        get() = draft.edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN && masks.isEmpty() && spots.isEmpty()
+        get() = draft.edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN && masks.isEmpty() && retouch.isEmpty
 
-    val stage: Stage get() = Stage(EDITS.encodeToString(draft.edit), colour.text, masks, spots, isKnown = true)
+    val stage: Stage get() = Stage(EDITS.encodeToString(draft.edit), colour.text, masks, retouch, isKnown = true)
 
     /** As the store has it. */
-    val state: PhotoState get() = PhotoState(draft.edit, colour.text, masks, spots)
+    val state: PhotoState get() = PhotoState(draft.edit, colour.text, masks, retouch)
 
     /** What its light and colour are drawn by, without what comes before and last. */
     val recipe: Recipe get() = Recipe(colour.developing(), masks.filterNot { it.isNeutral })
 
+    fun with(spots: List<RetouchSpot>) = copy(retouch = retouch.copy(spots = spots))
+
     /** Whether the photo shows the same in both. The ratio and the like are no part of it yet. */
     fun isLike(other: Step): Boolean =
-        draft.edit.isLike(other.draft.edit) && colour == other.colour && masks == other.masks && spots == other.spots
+        draft.edit.isLike(other.draft.edit) && colour == other.colour && masks == other.masks &&
+            retouch == other.retouch
 
     companion object {
         /** That has a photo of [size] show as at that [stage]. */
         fun of(
             stage: Stage,
             size: PhotoSize,
-        ) = stage.run { Step(PhotoDraft.of(EDITS.decodeFromString(geometry), size), Colour.of(colour), masks, spots) }
+        ) = stage.run { Step(PhotoDraft.of(EDITS.decodeFromString(geometry), size), Colour.of(colour), masks, retouch) }
     }
 }
 

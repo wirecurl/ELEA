@@ -40,7 +40,7 @@ internal val Colour.refinement: Colour?
         }
 
 /**
- * Keeps [Source.Ready.refined] at the photo with its spots and what [wanted] says, until it is cancelled. While something
+ * Keeps [Source.Ready.refined] at the retouched photo with what [wanted] says, until it is cancelled. While something
  * else [shows][showsElsewhere] what that does, it follows once that stays.
  */
 internal suspend fun Source.Ready.refine(
@@ -66,7 +66,7 @@ internal suspend fun Source.Ready.refine(
         val whole =
             known?.whole ?: withContext(decoding) {
                 negative.own.refined(colour, negative.own.width.toDouble() / size.width)?.let {
-                    Negative(it.forScreen(), negative.spots, it, unrefined = negative)
+                    Negative(it.forScreen(), negative.retouch, it, unrefined = negative)
                 }
             }
         // As on the server, only smaller: a close-up may leave out every other pixel, too.

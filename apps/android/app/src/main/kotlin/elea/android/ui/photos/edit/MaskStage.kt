@@ -134,7 +134,9 @@ internal val PenWidth = 3.dp
 internal class Pen(
     val colour: Color,
     val edge: Color,
-)
+) {
+    fun faded(alpha: Float) = Pen(colour.copy(alpha = colour.alpha * alpha), edge.copy(alpha = edge.alpha * alpha))
+}
 
 internal fun DrawScope.drawLine(
     path: Path,

@@ -177,6 +177,13 @@
     <string name="edit_spot_delete">Fleck löschen</string>
     <string name="edit_spot_name">Fleck %1$s</string>
     <string name="edit_spot_source">Quelle</string>
+    <string name="edit_eyes">Augen</string>
+    <string name="edit_eye_about">Tippe auf eine rote Pupille.</string>
+    <string name="edit_eye_file">Sieht im Foto in voller Größe nach …</string>
+    <string name="edit_eye_none">Dort ist keine rote Pupille zu finden. Geh näher heran und tippe genau auf die Pupille.</string>
+    <string name="edit_eye_full">Kein weiteres Auge passt: Ein Foto hat höchstens 100.</string>
+    <string name="edit_eye_delete">Korrektur dieses Auges zurücknehmen</string>
+    <string name="edit_eye_name">Rotes Auge %1$s</string>
     <string name="edit_neutral">%1$s zurücksetzen</string>
     <string name="edit_crop">Zuschnitt</string>
     <string name="edit_percent">%1$s %%</string>

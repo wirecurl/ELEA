@@ -177,6 +177,13 @@
     <string name="edit_spot_delete">Delete the spot</string>
     <string name="edit_spot_name">Spot %1$s</string>
     <string name="edit_spot_source">Source</string>
+    <string name="edit_eyes">Eyes</string>
+    <string name="edit_eye_about">Tap a red pupil.</string>
+    <string name="edit_eye_file">Looking at the photo in full size …</string>
+    <string name="edit_eye_none">No red pupil found there. Zoom in and tap right on the pupil.</string>
+    <string name="edit_eye_full">No further eye fits: a photo has at most 100.</string>
+    <string name="edit_eye_delete">Undo the correction of this eye</string>
+    <string name="edit_eye_name">Red eye %1$s</string>
     <string name="edit_neutral">Set %1$s back</string>
     <string name="edit_crop">Crop</string>
     <string name="edit_percent">%1$s %%</string>

@@ -53,7 +53,7 @@ internal fun statesOf(
     return listOfNotNull(now?.takeUnless { isOriginal || kept.any { it.isShown } }) + kept + original
 }
 
-internal val AssetEdit.photoState: PhotoState get() = PhotoState(settings, colour, masks, spots)
+internal val AssetEdit.photoState: PhotoState get() = PhotoState(settings, colour, masks, retouch)
 
 /** The version a [state] is kept as, if it is. */
 internal fun List<PhotoVersion>.of(state: PhotoState): PhotoVersion? =

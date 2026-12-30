@@ -3,7 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import elea.core.Mask
 import elea.core.PhotoEdit
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -26,15 +26,15 @@ public class PhotoState internal constructor(
         edit: PhotoEdit,
         colour: String,
         masks: List<Mask> = emptyList(),
-        spots: List<RetouchSpot> = emptyList(),
-    ) : this(EditSettings.of(edit, masks = masks, spots = spots).with(colour))
+        retouch: Retouch = Retouch.NONE,
+    ) : this(EditSettings.of(edit, masks = masks, retouch = retouch).with(colour))
 
     public val edit: PhotoEdit get() = settings.edit
 
     /** As [AssetEdit.colour]. */
     public val colour: String get() = settings.colour
     public val masks: List<Mask> get() = settings.masks
-    public val spots: List<RetouchSpot> get() = settings.spots
+    public val retouch: Retouch get() = settings.retouch
 
     /** As [AssetEdit.isKnown]. */
     public val isKnown: Boolean get() = settings.isKnown

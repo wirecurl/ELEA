@@ -17,7 +17,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import elea.core.Mask
 import elea.core.PhotoSize
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.Fineness
@@ -117,17 +117,17 @@ internal class Excerpt(
 }
 
 /**
- * The photo in the light and colour of its file, with the [spots] that are drawn on it: a [preview] of it and, once
+ * The photo in the light and colour of its file, with the [retouch] that is drawn on it: a [preview] of it and, once
  * that is enlarged, a [closeUp] of what the screen shows.
  */
 @Stable
 internal class Negative(
     val preview: Bitmap,
-    val spots: List<RetouchSpot> = emptyList(),
+    val retouch: Retouch = Retouch.NONE,
     own: Bitmap? = null,
     /** What this is with its noise and sharpness; null for itself. */
     val unrefined: Negative? = null,
-    /** What this is with its spots; null for itself. */
+    /** What this is with its [retouch]; null for itself. */
     val unretouched: Negative? = null,
 ) : Shown {
     /** The preview in the memory of the app, where a canvas there needs it. */

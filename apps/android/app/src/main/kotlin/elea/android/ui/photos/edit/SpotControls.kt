@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -45,19 +46,31 @@ private val SpotNotice?.text: Int
             SpotNotice.FULL -> R.string.edit_spot_full
         }
 
-/** How the chosen spot covers what is under it, and the next ones. */
+private val EyeTool.text: Int
+    @StringRes
+    get() =
+        when {
+            needsFile -> R.string.edit_eye_file
+            notice == EyeNotice.NONE -> R.string.edit_eye_none
+            notice == EyeNotice.FULL -> R.string.edit_eye_full
+            else -> R.string.edit_eye_about
+        }
+
+/** How the chosen spot covers what is under it, and the next ones, or what becomes of red [eyes]. */
 @Composable
 internal fun SpotControls(
     tool: SpotTool,
+    eyes: EyeTool?,
     labels: Labels,
     space: ToolSpace,
     modifier: Modifier = Modifier,
 ) {
     val isLow = space == ToolSpace.LOW
+    val open = eyes?.takeIf { it.isOn }
     val isInLine = (isLow || space == ToolSpace.BESIDE) && fitsInLine()
     Column(modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(if (isLow) 0.dp else 8.dp)) {
         Text(
-            stringResource(tool.notice.text),
+            stringResource(open?.text ?: tool.notice.text),
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
@@ -68,45 +81,83 @@ internal fun SpotControls(
             style = MaterialTheme.typography.bodyMedium,
         )
         if (space == ToolSpace.NARROW) {
-            Ways(tool)
-            Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp).heightIn(min = 48.dp)) { SpotActions(tool) }
+            Ways(tool, eyes)
+            Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp).heightIn(min = 48.dp)) {
+                if (open == null) SpotActions(tool) else EyeActions(open)
+            }
         } else {
             // As high without a spot as with one.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Ways(tool, Modifier.weight(1f))
-                SpotActions(tool)
+                Ways(tool, eyes, Modifier.weight(1f))
+                if (open == null) SpotActions(tool) else EyeActions(open)
             }
         }
-        SizeSlider(tool, labels, isInLine, Modifier.padding(horizontal = 24.dp))
+        if (open == null) SizeSlider(tool, labels, isInLine, Modifier.padding(horizontal = 24.dp))
     }
 }
 
 @Composable
 private fun Ways(
     tool: SpotTool,
+    eyes: EyeTool?,
     modifier: Modifier = Modifier,
 ) = Row(
     modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).selectableGroup(),
     Arrangement.spacedBy(8.dp),
 ) {
-    IconChip(stringResource(R.string.edit_spot_heal), R.drawable.lucide_bandage, !tool.copies) { tool.copy(false) }
-    IconChip(stringResource(R.string.edit_spot_copy), R.drawable.lucide_stamp, tool.copies) { tool.copy(true) }
+    val isEyes = eyes?.isOn == true
+    val coverBy = { copies: Boolean ->
+        eyes?.turn(false)
+        tool.copy(copies)
+    }
+    Way(R.string.edit_spot_heal, !isEyes && !tool.copies) { coverBy(false) }
+    Way(R.string.edit_spot_copy, !isEyes && tool.copies) { coverBy(true) }
+    if (eyes != null) {
+        Way(R.string.edit_eyes, isEyes) {
+            tool.leave()
+            eyes.turn(true)
+        }
+    }
 }
+
+@Composable
+private fun Way(
+    @StringRes name: Int,
+    isChosen: Boolean,
+    onChoose: () -> Unit,
+) = FilterChip(isChosen, onChoose, { Text(stringResource(name), maxLines = 1) })
 
 @Composable
 private fun SpotActions(tool: SpotTool) {
     if (tool.spot != null) {
         IconAction(R.drawable.lucide_trash, stringResource(R.string.edit_spot_delete)) { tool.delete() }
     }
-    // Last, so that it stays where it is as spots are chosen and deleted.
-    if (tool.marks.isNotEmpty()) {
-        // There are none over all of the screen.
-        val isOn = tool.hasMarks
-        IconSwitch(R.drawable.lucide_eye, stringResource(R.string.edit_spot_show), isOn, enabled = !tool.isFull) {
-            tool.showMarks(it)
-        }
-    }
+    if (tool.marks.isNotEmpty()) MarksSwitch(tool.hasMarks, tool.isFull, tool::showMarks)
 }
+
+@Composable
+private fun EyeActions(tool: EyeTool) {
+    if (tool.index != EyeTool.NOBODY) {
+        IconAction(R.drawable.lucide_trash, stringResource(R.string.edit_eye_delete)) { tool.delete() }
+    }
+    if (tool.hasEyes) MarksSwitch(tool.hasMarks, tool.isFull, tool::showMarks)
+}
+
+/**
+ * Comes last, so that it stays where it is as marks are chosen and deleted. There are none where the photo [isFull].
+ */
+@Composable
+private fun MarksSwitch(
+    isOn: Boolean,
+    isFull: Boolean,
+    onShow: (Boolean) -> Unit,
+) = IconSwitch(
+    R.drawable.lucide_eye,
+    stringResource(R.string.edit_spot_show),
+    isOn,
+    enabled = !isFull,
+    onChange = onShow,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

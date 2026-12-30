@@ -1,6 +1,6 @@
 package elea.engine
 
-import elea.core.RetouchSpot
+import elea.core.Retouch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -146,8 +146,9 @@ public class Subject(
 }
 
 /**
- * The [subject] in light and colour of its [own], without any style, with [spots], and turned and cropped as [geometry]
- * says, an edit in the JSON of the server. [width] and [height] are those of the file. Styles are fitted to this.
+ * The [subject] in light and colour of its [own], without any style, with [retouch], and turned and cropped as
+ * [geometry] says, an edit in the JSON of the server. [width] and [height] are those of the file. Styles are fitted to
+ * this.
  */
 public class Sitting(
     subject: Subject,
@@ -156,10 +157,10 @@ public class Sitting(
     width: Int,
     height: Int,
     private val side: Int,
-    spots: List<RetouchSpot> = emptyList(),
+    retouch: Retouch = Retouch.NONE,
 ) : AutoCloseable {
     private val number =
-        Native.sitting(subject.number, own, geometry, FORMAT.encodeToString(spots), width, height, side)
+        Native.sitting(subject.number, own, geometry, FORMAT.encodeToString(retouch), width, height, side)
 
     /** Null when there is no offer with this [id] any more, or without the [table] it needs. Takes a while. */
     public fun fitting(
