@@ -63,6 +63,7 @@
   "error_role_mismatch": "Die Datei passt nicht zu ihrer Art: Ein Foto wurde als Video geschickt oder umgekehrt.",
   "error_payload_too_large": "Die Datei ist größer, als dieser Server annimmt.",
   "error_insufficient_storage": "Auf dem Server wird der Speicherplatz knapp. Versuche es wieder, wenn ein Admin Platz geschaffen hat.",
+  "error_originals_unavailable": "Der Server kommt gerade nicht an die Originale. Versuche es in ein paar Minuten wieder.",
   "error_snapshot_not_found": "Diesen Snapshot gibt es nicht mehr.",
   "error_snapshot_unreadable": "Dieser Snapshot ist beschädigt und kann nicht gelesen werden. Wähle einen anderen.",
   "error_snapshot_too_new": "Dieser Snapshot stammt von einer neueren Version des Servers. Aktualisiere zuerst den Server.",

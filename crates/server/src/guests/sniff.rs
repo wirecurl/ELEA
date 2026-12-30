@@ -1,11 +1,11 @@
 //! Which files of guests the server opens, told from their first bytes alone: what phones and cameras write and
 //! browsers show. Everything else, RAW and other formats with rarely used decoders above all, is turned away unopened.
 
-use std::io;
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::Path;
 
 use elea_media::MediaKind;
-use tokio::io::AsyncReadExt;
 
 /// How much of a file tells what it is.
 const HEAD: u64 = 12;
@@ -17,9 +17,13 @@ const FILMS: [&[u8; 4]; 11] =
 const FILM_FAMILIES: [&[u8; 3]; 4] = [b"iso", b"mp4", b"3gp", b"3g2"];
 
 pub async fn file(path: &Path) -> io::Result<Option<MediaKind>> {
-    let mut head = Vec::new();
-    tokio::fs::File::open(path).await?.take(HEAD).read_to_end(&mut head).await?;
-    Ok(kind_of(&head))
+    let path = path.to_owned();
+    let head = tokio::task::spawn_blocking(move || {
+        let mut head = Vec::new();
+        File::open(path)?.take(HEAD).read_to_end(&mut head)?;
+        Ok::<_, io::Error>(head)
+    });
+    Ok(kind_of(&head.await.map_err(io::Error::other)??))
 }
 
 fn kind_of(head: &[u8]) -> Option<MediaKind> {

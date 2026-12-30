@@ -27,6 +27,7 @@ const ACTIVE_FOR: i64 = 15 * 60;
         (status = BAD_REQUEST, description = "`invalid_request`, or `invalid_asset_key` for a malformed local id", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn check(
@@ -50,16 +51,18 @@ pub(in crate::api) async fn check(
     }
     let (user, device, storage) = (auth.user, auth.device(), state.storage().clone());
     let now = db::now();
-    let (items, noted) = state
+    let (mut items, held, noted) = state
         .store()
         .read(move |conn| {
             let noted = match device {
                 Some(device) => db::device_backups::last_active(conn, device)?.is_some_and(|at| now - at < ACTIVE_FOR),
                 None => true,
             };
+            let mut held = Vec::new();
             let items = items
                 .into_iter()
-                .map(|(item, sha256)| {
+                .enumerate()
+                .map(|(index, (item, sha256))| {
                     let by_key = match device {
                         Some(device) => {
                             let key = Key {
@@ -74,27 +77,25 @@ pub(in crate::api) async fn check(
                         }
                         None => false,
                     };
-                    let found = if by_key {
-                        Some(UploadFound::Key)
-                    } else if let Some(sha256) = sha256
-                        && let Some(size) = db::resources::known_size(conn, user, sha256)?
-                        // A file the disk lost, as when a backup was restored without it, is asked for again.
-                        && storage.holds(sha256, size).map_err(Error::internal)?
-                    {
-                        Some(UploadFound::Sha256)
-                    } else {
-                        None
-                    };
-                    let deleted = match sha256 {
-                        Some(sha256) if found.is_none() => db::deleted_files::contains(conn, user, sha256)?,
-                        _ => false,
-                    };
+                    let mut deleted = false;
+                    if !by_key && let Some(sha256) = sha256 {
+                        deleted = db::deleted_files::contains(conn, user, sha256)?;
+                        if let Some(size) = db::resources::known_size(conn, user, sha256)? {
+                            held.push((index, sha256, size));
+                        }
+                    }
+                    let found = by_key.then_some(UploadFound::Key);
                     Ok(UploadCheckResult { local_id: item.local_id, role: item.role, found, deleted })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
-            Ok::<_, Error>((items, noted))
+            Ok::<_, Error>((items, held, noted))
         })
         .await?;
+    // A file the disk lost, as when a backup was restored without it, is asked for again.
+    for index in storage.held(held).await.map_err(Error::internal)? {
+        items[index].found = Some(UploadFound::Sha256);
+        items[index].deleted = false;
+    }
     if let Some(device) = device.filter(|_| !noted) {
         state.store().write(move |tx| Ok::<_, Error>(db::device_backups::active(tx, device, now)?)).await?;
     }

@@ -1,4 +1,4 @@
-//! Free space on the volumes of the data and the derived directory, and what stops when it runs short.
+//! Free space on the volumes of the server's directories, and what stops when it runs short.
 //!
 //! Work stops in an order, so that the database never meets a full disk: first admins are told, then derived files
 //! wait, then uploads and imports are refused. What is left below [`Volume::reserve`] belongs to the database: its
@@ -12,10 +12,13 @@ use std::sync::Arc;
 
 use elea_protocol::SpaceLevel;
 
+use crate::config::Config;
 use crate::error::Error;
+use crate::originals::reach::Reach;
+use crate::storage::Storage;
 
 const GIB: u64 = 1 << 30;
-/// What stays free beside the room for a snapshot of the database.
+/// What stays free, on the volume of the database beside the room for a snapshot of it.
 const RESERVE: u64 = 2 * GIB;
 /// Derived files, which can wait, stop this far above the reserve.
 const DERIVED_MARGIN: u64 = 3 * GIB;
@@ -39,10 +42,26 @@ pub struct Room {
     pub free: u64,
 }
 
-/// A file system that holds one of the server's directories or both.
+/// A file system, by its device number, and its room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Disk {
+    pub device: u64,
+    pub room: Room,
+}
+
+impl Disk {
+    /// The file system of `dir`. Blocks.
+    pub fn of(dir: &Path) -> io::Result<Self> {
+        Ok(Self { device: std::fs::metadata(dir)?.dev(), room: statvfs(dir)? })
+    }
+}
+
+/// A file system that holds one or several of the server's directories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Volume {
-    pub data: bool,
+    /// It holds the database and its snapshots.
+    pub database: bool,
+    pub originals: bool,
     pub derived: bool,
     pub room: Room,
     /// Uploads would go below this many free bytes, so they are refused.
@@ -65,7 +84,7 @@ impl Volume {
     #[must_use]
     pub fn level(&self) -> SpaceLevel {
         let free = self.room.free;
-        if self.data && free < self.reserve {
+        if (self.database || self.originals) && free < self.reserve {
             SpaceLevel::Full
         } else if free < self.reserve.saturating_add(DERIVED_MARGIN) {
             SpaceLevel::DerivedWaits
@@ -83,21 +102,19 @@ type Probe = dyn Fn(&Path) -> io::Result<Room> + Send + Sync;
 /// without that answer must not stop the server.
 #[derive(Clone)]
 pub struct Space {
-    inner: Arc<Inner>,
-}
-
-struct Inner {
     data_dir: PathBuf,
     derived_dir: PathBuf,
     database: PathBuf,
-    probe: Box<Probe>,
+    /// Knows the volume of the originals when they are in a directory of their own.
+    originals: Option<Reach>,
+    probe: Arc<Probe>,
 }
 
 impl fmt::Debug for Space {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Space")
-            .field("data_dir", &self.inner.data_dir)
-            .field("derived_dir", &self.inner.derived_dir)
+            .field("data_dir", &self.data_dir)
+            .field("derived_dir", &self.derived_dir)
             .finish_non_exhaustive()
     }
 }
@@ -115,43 +132,67 @@ impl Space {
         database: PathBuf,
         probe: impl Fn(&Path) -> io::Result<Room> + Send + Sync + 'static,
     ) -> Self {
-        Self { inner: Arc::new(Inner { data_dir, derived_dir, database, probe: Box::new(probe) }) }
+        Self { data_dir, derived_dir, database, originals: None, probe: Arc::new(probe) }
     }
 
-    /// The volumes of both directories, the one with the data first; one when they share it. Leaves out what cannot
-    /// be asked.
+    /// The free space where `config` puts the files of the server, whose originals are in `storage`.
+    #[must_use]
+    pub fn of(config: &Config, storage: &Storage) -> Self {
+        Self::of_probed(config, storage, statvfs)
+    }
+
+    /// Like [`Space::of`], asking `probe` for the room at a path.
+    pub(crate) fn of_probed(
+        config: &Config,
+        storage: &Storage,
+        probe: impl Fn(&Path) -> io::Result<Room> + Send + Sync + 'static,
+    ) -> Self {
+        let space =
+            Self::with_probe(config.data_dir.clone(), config.derived_dir.clone(), config.database_path(), probe);
+        Self { originals: config.originals_dir.is_some().then(|| storage.reach().clone()), ..space }
+    }
+
+    /// The volumes of all directories, the one with the originals first. Leaves out what cannot be asked.
     pub async fn volumes(&self) -> Vec<Volume> {
-        self.blocking(Inner::volumes).await.unwrap_or_default()
+        self.blocking(Self::all).await.unwrap_or_default()
     }
 
-    /// Refuses `bytes` more in the data directory when they would go into the reserve.
+    /// Refuses `bytes` more of originals when they would go into the reserve, and any while the database has too little
+    /// space.
     pub async fn check_upload(&self, bytes: u64) -> Result<(), Error> {
-        let fits = self.blocking(move |inner| inner.fits(bytes)).await;
+        let fits = self.blocking(move |space| space.fits(bytes)).await;
         if fits.unwrap_or(true) { Ok(()) } else { Err(Error::InsufficientStorage) }
     }
 
     /// Refuses `bytes` more from a guest when that would make the space low, long before the household has to stop.
     pub async fn check_guest_upload(&self, bytes: u64) -> Result<(), Error> {
-        let fits = self.blocking(move |inner| inner.data().is_none_or(|volume| volume.stays_enough(bytes))).await;
+        let fits = self
+            .blocking(move |space| {
+                let volume = space.originals();
+                let beside = volume.is_none_or(|volume| volume.database);
+                volume.is_none_or(|volume| volume.stays_enough(bytes))
+                    && (beside || space.database().is_none_or(|volume| volume.stays_enough(0)))
+            })
+            .await;
         if fits.unwrap_or(true) { Ok(()) } else { Err(Error::InsufficientStorage) }
     }
 
     /// The same for `bytes` of derived files that a guest has made to download them.
     pub async fn check_guest_copy(&self, bytes: u64) -> Result<(), Error> {
-        let fits = self.blocking(move |inner| inner.derived().is_none_or(|volume| volume.stays_enough(bytes))).await;
+        let fits = self.blocking(move |space| space.derived().is_none_or(|volume| volume.stays_enough(bytes))).await;
         if fits.unwrap_or(true) { Ok(()) } else { Err(Error::InsufficientStorage) }
     }
 
     /// How many bytes the files made for those who see an album alone may take.
     pub async fn most_bare(&self) -> u64 {
-        let total = self.blocking(|inner| inner.derived().map(|volume| volume.room.total)).await.flatten();
+        let total = self.blocking(|space| space.derived().map(|volume| volume.room.total)).await.flatten();
         total.map_or(MOST_BARE, |total| (total / BARE_SHARE).min(MOST_BARE))
     }
 
     /// Whether `bytes` of derived files fit without making it tight for the originals.
     pub async fn fits_derived(&self, bytes: u64) -> bool {
-        self.blocking(move |inner| {
-            inner.derived().is_none_or(|volume| {
+        self.blocking(move |space| {
+            space.derived().is_none_or(|volume| {
                 volume.room.free >= volume.reserve.saturating_add(DERIVED_MARGIN).saturating_add(bytes)
             })
         })
@@ -162,46 +203,49 @@ impl Space {
     /// Whether a snapshot of the database fits. Blocks.
     #[must_use]
     pub fn fits_snapshot(&self) -> bool {
-        self.inner.data().is_none_or(|volume| volume.room.free >= self.snapshot_needs())
+        self.database().is_none_or(|volume| volume.room.free >= self.snapshot_needs())
     }
 
     /// How many bytes must be free for a snapshot of the database. Blocks.
     #[must_use]
     pub fn snapshot_needs(&self) -> u64 {
-        self.inner.database_size().saturating_add(AFTER_SNAPSHOT)
+        self.database_size().saturating_add(AFTER_SNAPSHOT)
     }
 
     /// Whether going back to a snapshot of `bytes` fits: a copy of it, a snapshot of the present, and the journal while
     /// one takes the place of the other. Blocks.
     #[must_use]
     pub fn fits_restore(&self, bytes: u64) -> bool {
-        let needed = self.inner.database_size().saturating_add(bytes).saturating_mul(2).saturating_add(AFTER_SNAPSHOT);
-        self.inner.data().is_none_or(|volume| volume.room.free >= needed)
+        let needed = self.database_size().saturating_add(bytes).saturating_mul(2).saturating_add(AFTER_SNAPSHOT);
+        self.database().is_none_or(|volume| volume.room.free >= needed)
     }
 
-    /// Whether `bytes` more fit in `dir` without going into the reserve, should it share the volume of the data; how
-    /// full any other disk gets is up to its user. Blocks.
+    /// Whether `bytes` more fit in `dir` without going into the reserve, should it share the volume of the database or
+    /// the originals; how full any other disk gets is up to its user. Blocks.
     #[must_use]
     pub fn fits_beside(&self, dir: &Path, bytes: u64) -> bool {
-        !same_volume(dir, &self.inner.data_dir) || self.inner.fits(bytes)
+        let device = device(dir);
+        let own = [
+            self.database().filter(|_| is_same(device, self::device(&self.data_dir))),
+            self.originals().filter(|_| is_same(device, self.originals_disk().map(|disk| disk.device))),
+        ];
+        own.into_iter().flatten().all(|volume| volume.room.free >= volume.reserve.saturating_add(bytes))
     }
 
-    /// How far the space for work of each kind has run out: for originals, and for derived files.
+    /// How far the space for work of each kind has run out: for originals, and for derived files. Every original also
+    /// takes space in the database.
     pub async fn levels(&self) -> (SpaceLevel, SpaceLevel) {
         let level = |volume: Option<Volume>| volume.map_or(SpaceLevel::Enough, |volume| volume.level());
-        self.blocking(move |inner| (level(inner.data()), level(inner.derived())))
+        self.blocking(move |space| (level(space.originals()).max(level(space.database())), level(space.derived())))
             .await
             .unwrap_or((SpaceLevel::Enough, SpaceLevel::Enough))
     }
 
-    /// A file system on a network may take its time to answer.
-    async fn blocking<T: Send + 'static>(&self, f: impl FnOnce(&Inner) -> T + Send + 'static) -> Option<T> {
-        let inner = Arc::clone(&self.inner);
-        tokio::task::spawn_blocking(move || f(&inner)).await.ok()
+    async fn blocking<T: Send + 'static>(&self, f: impl FnOnce(&Self) -> T + Send + 'static) -> Option<T> {
+        let space = self.clone();
+        tokio::task::spawn_blocking(move || f(&space)).await.ok()
     }
-}
 
-impl Inner {
     fn database_size(&self) -> u64 {
         std::fs::metadata(&self.database).map_or(0, |metadata| metadata.len())
     }
@@ -212,36 +256,69 @@ impl Inner {
             .ok()
     }
 
-    fn shared(&self) -> bool {
-        same_volume(&self.data_dir, &self.derived_dir)
-    }
-
-    /// Whether `bytes` more in the data directory leave its reserve alone.
+    /// Whether `bytes` more of originals leave the reserves alone.
     fn fits(&self, bytes: u64) -> bool {
-        self.data().is_none_or(|volume| volume.room.free >= volume.reserve.saturating_add(bytes))
+        let fits = |volume: Option<Volume>, bytes: u64| {
+            volume.is_none_or(|volume| volume.room.free >= volume.reserve.saturating_add(bytes))
+        };
+        fits(self.originals(), bytes) && fits(self.database(), 0)
     }
 
-    fn data(&self) -> Option<Volume> {
-        let reserve = RESERVE.saturating_add(self.database_size());
-        Some(Volume { data: true, derived: self.shared(), room: self.room(&self.data_dir)?, reserve })
+    /// The volume with the database.
+    fn database(&self) -> Option<Volume> {
+        let device = device(&self.data_dir);
+        Some(Volume {
+            database: true,
+            originals: self.originals.is_none() || is_same(device, self.originals_disk().map(|disk| disk.device)),
+            derived: is_same(device, self::device(&self.derived_dir)),
+            room: self.room(&self.data_dir)?,
+            reserve: RESERVE.saturating_add(self.database_size()),
+        })
+    }
+
+    fn originals_disk(&self) -> Option<Disk> {
+        self.originals.as_ref().and_then(Reach::disk)
+    }
+
+    /// The volume with the originals; none while they are out of reach.
+    fn originals(&self) -> Option<Volume> {
+        if self.originals.is_none() {
+            return self.database();
+        }
+        let disk = self.originals_disk()?;
+        if is_same(Some(disk.device), device(&self.data_dir)) {
+            return self.database();
+        }
+        let derived = is_same(Some(disk.device), device(&self.derived_dir));
+        Some(Volume { database: false, originals: true, derived, room: disk.room, reserve: RESERVE })
     }
 
     fn derived(&self) -> Option<Volume> {
-        if self.shared() {
-            return self.data();
+        let device = device(&self.derived_dir);
+        if is_same(device, self::device(&self.data_dir)) {
+            return self.database();
         }
-        Some(Volume { data: false, derived: true, room: self.room(&self.derived_dir)?, reserve: RESERVE })
+        if is_same(device, self.originals_disk().map(|disk| disk.device)) {
+            return self.originals();
+        }
+        let room = self.room(&self.derived_dir)?;
+        Some(Volume { database: false, originals: false, derived: true, room, reserve: RESERVE })
     }
 
-    fn volumes(&self) -> Vec<Volume> {
-        let other = if self.shared() { None } else { self.derived() };
-        self.data().into_iter().chain(other).collect()
+    fn all(&self) -> Vec<Volume> {
+        let mut volumes: Vec<Volume> = self.originals().into_iter().collect();
+        volumes.extend(self.database().filter(|volume| !volume.originals));
+        volumes.extend(self.derived().filter(|volume| !volume.originals && !volume.database));
+        volumes
     }
 }
 
-fn same_volume(a: &Path, b: &Path) -> bool {
-    let device = |dir: &Path| std::fs::metadata(dir).map(|metadata| metadata.dev()).ok();
-    device(a).is_some_and(|a| Some(a) == device(b))
+fn device(dir: &Path) -> Option<u64> {
+    std::fs::metadata(dir).map(|metadata| metadata.dev()).ok()
+}
+
+fn is_same(a: Option<u64>, b: Option<u64>) -> bool {
+    a.is_some() && a == b
 }
 
 fn statvfs(dir: &Path) -> io::Result<Room> {
@@ -284,7 +361,7 @@ mod tests {
     use crate::store;
 
     fn volume(total: u64, free: u64) -> Volume {
-        Volume { data: true, derived: true, room: Room { total, free }, reserve: 3 * GIB }
+        Volume { database: true, originals: true, derived: true, room: Room { total, free }, reserve: 3 * GIB }
     }
 
     #[test]
@@ -309,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_volume_of_derived_files_alone_never_refuses_uploads() {
-        let derived = Volume { data: false, ..volume(1000 * GIB, 0) };
+        let derived = Volume { database: false, originals: false, ..volume(1000 * GIB, 0) };
         assert_eq!(derived.level(), SpaceLevel::DerivedWaits);
     }
 
@@ -375,7 +452,7 @@ mod tests {
         let volumes = Space::new(path(), path(), path().join("elea.sqlite")).volumes().await;
 
         let [volume] = volumes[..] else { panic!("both directories are on one volume: {volumes:?}") };
-        assert!(volume.data && volume.derived);
+        assert!(volume.database && volume.originals && volume.derived);
         assert!(volume.room.total > 0 && volume.room.free <= volume.room.total);
     }
 

@@ -23,6 +23,8 @@ use crate::config::DATABASE_FILE;
 use crate::db;
 use crate::immich::{self, KeyError};
 use crate::lock::{self, LockError};
+use crate::originals::identity::{self, LibraryId, Refused};
+use crate::originals::reach::{self, Away};
 use crate::secrets::{self, Secrets};
 use crate::storage::{Problem, Sha256, Storage};
 use crate::store::{self, Store};
@@ -104,16 +106,16 @@ fn check_originals(
 /// Checks every original the database of `store` refers to. Works beside a running server.
 pub async fn verify(
     store: &Store,
-    data_dir: &Path,
+    storage: Storage,
     mut progress: impl FnMut(Progress) + Send + 'static,
 ) -> Result<Vec<Damaged>, RestoreError> {
     let blobs = store.read(|conn| Ok::<_, store::Error>(blobs(conn)?)).await?;
-    let storage = Storage::at(data_dir);
+    let reach = storage.reach().clone();
     let mut progress = move |at| {
         progress(at);
         ControlFlow::Continue(())
     };
-    blocking(move || check_originals(&storage, &blobs, &mut progress)).await
+    reach.judging(blocking(move || check_originals(&storage, &blobs, &mut progress))).await
 }
 
 async fn blocking<T: Send + 'static>(
@@ -190,6 +192,10 @@ pub enum RestoreError {
     OtherLibrary,
     /// Originals the snapshot refers to are missing or damaged.
     Incomplete(Vec<Damaged>),
+    /// The directory of the originals belongs to another library, or cannot be read.
+    Refused(Refused),
+    /// The share with the originals is out of reach.
+    Away,
     /// Too little space is left on the disk for the copies this takes.
     Full,
     /// The server is shutting down.
@@ -215,6 +221,8 @@ impl fmt::Display for RestoreError {
             ),
             Self::OtherLibrary => f.write_str("the snapshot holds another library, with other accounts"),
             Self::Incomplete(damaged) => write!(f, "missing or damaged originals: {}", damaged.len()),
+            Self::Refused(refused) => refused.fmt(f),
+            Self::Away => Away.fmt(f),
             Self::Full => f.write_str("too little space is left on the disk"),
             Self::Stopped => f.write_str("the server is shutting down"),
             Self::Io(error) => write!(f, "file error: {error}"),
@@ -246,7 +254,9 @@ impl RestoreError {
             Self::NotEmpty => "server_in_use",
             Self::Stopped => "server_stopping",
             Self::Full => "insufficient_storage",
+            Self::Away => "originals_unavailable",
             error if space::ran_out(error) => "insufficient_storage",
+            error if reach::is_away(error) => "originals_unavailable",
             _ => "internal",
         }
     }
@@ -255,6 +265,12 @@ impl RestoreError {
 impl From<io::Error> for RestoreError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<Away> for RestoreError {
+    fn from(_: Away) -> Self {
+        Self::Away
     }
 }
 
@@ -273,10 +289,12 @@ impl From<rusqlite::Error> for RestoreError {
 /// Restores `snapshot` as the database of `data_dir` once every original it refers to is complete. Blocks.
 ///
 /// The data directory may hold the originals (from a file backup) and a database without accounts or originals, as a
-/// fresh server leaves it, but no server may run on it.
+/// fresh server leaves it, but no server may run on it. With a directory of their own, `originals`, that holds them, and
+/// afterwards the server takes it for the one of this library.
 pub fn restore(
     snapshot: &Path,
     data_dir: &Path,
+    originals: Option<&Path>,
     progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
 ) -> Result<Restored, RestoreError> {
     let _lock = lock::lock(data_dir).map_err(RestoreError::Locked)?;
@@ -286,8 +304,21 @@ pub fn restore(
     }
     remove_leftovers(data_dir)?;
     let copy = Copy::of(snapshot, data_dir)?;
-    let restored = copy.check(&Storage::at(data_dir), false, progress)?;
+    let root = originals.unwrap_or(data_dir);
+    let marked = LibraryId::in_dir(root)?;
+    if originals.is_some()
+        && let (Some(expected), Some(found)) = (copy.library()?, marked)
+        && expected != found
+    {
+        return Err(RestoreError::Refused(Refused::Another { dir: root.to_owned() }));
+    }
+    let restored = copy.check(&Storage::at(root), false, progress)?;
     copy.start_over(&restored.damaged)?;
+    let id = match originals {
+        Some(_) => Some(identity::mark(root, marked.or(copy.library()?))?),
+        None => marked,
+    };
+    copy.belong_to(id)?;
     let mut database = Connection::open(database)?;
     store::replace(&mut database, &open_read_only(&copy.path)?)?;
     database.close().map_err(|(_, error)| error)?;
@@ -319,6 +350,17 @@ impl Copy {
         })?;
         prepare(&path)?;
         Ok(Self { path })
+    }
+
+    /// The number of the library the snapshot is of, if its originals were in a directory of their own.
+    fn library(&self) -> rusqlite::Result<Option<LibraryId>> {
+        LibraryId::of(&open_read_only(&self.path)?)
+    }
+
+    /// Has the database restored from the copy belong to the directory of originals with the number `id`.
+    fn belong_to(&self, id: Option<LibraryId>) -> Result<(), RestoreError> {
+        LibraryId::set(id, &Connection::open(&self.path)?)?;
+        Ok(File::open(&self.path)?.sync_all()?)
     }
 
     /// Reads every original the copy refers to. Fails with [`RestoreError::Incomplete`] when some are missing or

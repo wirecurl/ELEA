@@ -24,6 +24,7 @@ use crate::derived::Derived;
 use crate::error::Error;
 use crate::export::names::{self, Name};
 use crate::jobs::{CopyPart, CutVideo, Job};
+use crate::originals::reach::{Aside, Away, Reach};
 use crate::state::AppState;
 use crate::storage::{Sha256, Storage};
 use zip::{Archive, DosTime, Entry};
@@ -288,8 +289,19 @@ pub fn check_size(files: &[File]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Whether some of `files` lie with the originals.
+pub fn needs_originals(storage: &Storage, files: &[File]) -> bool {
+    files
+        .iter()
+        .any(|file| matches!(&file.source, Source::Stored { path, .. } if path.starts_with(storage.originals_dir())))
+}
+
 /// The bytes of an archive that `contents` asks for, streamed for as long as `credential` stays signed in.
-pub fn archive(state: &AppState, user: Uuid, credential: Credential, contents: Contents) -> Result<Body, Error> {
+pub async fn archive(state: &AppState, user: Uuid, credential: Credential, contents: Contents) -> Result<Body, Error> {
+    let needs_originals = needs_originals(state.storage(), &contents.files);
+    if needs_originals {
+        state.storage().reach().visit().await?;
+    }
     let streaming = state.downloads().stream(user).ok_or_else(|| {
         Error::client(StatusCode::TOO_MANY_REQUESTS, "too_many_downloads", "too many downloads are running")
     })?;
@@ -298,7 +310,8 @@ pub fn archive(state: &AppState, user: Uuid, credential: Credential, contents: C
     tokio::spawn(async move {
         let _streaming = streaming;
         let ended = tokio::select! {
-            written = write(contents, &sender) => written,
+            written = write(contents, state.storage().reach(), &sender) => written,
+            () = state.storage().reach().gone(), if needs_originals => Err(Stop::Failed(Away.into())),
             () = state.stopped() => Err(Stop::Failed(io::Error::other("the server stops"))),
             () = signed_out(&state, credential) => Err(Stop::Failed(io::Error::other("signed out"))),
         };
@@ -320,7 +333,7 @@ enum Stop {
 
 type Sender = mpsc::Sender<io::Result<Bytes>>;
 
-async fn write(contents: Contents, sender: &Sender) -> Result<(), Stop> {
+async fn write(contents: Contents, reach: &Reach, sender: &Sender) -> Result<(), Stop> {
     let length = contents.length();
     let Contents { files, range, mut checksums, mark, held: _held } = contents;
     let (first, last) = range.unwrap_or((0, u64::MAX));
@@ -342,7 +355,7 @@ async fn write(contents: Contents, sender: &Sender) -> Result<(), Stop> {
                     out.at += file.entry.size;
                     0
                 } else {
-                    match (known, copy(file, path, known.is_some(), &mut out).await?) {
+                    match (known, copy(file, reach.aside(open(path).await?), known.is_some(), &mut out).await?) {
                         (Some(crc), _) => crc,
                         (None, Some(crc)) => {
                             checksums.add(*sha256, crc).await;
@@ -358,7 +371,7 @@ async fn write(contents: Contents, sender: &Sender) -> Result<(), Stop> {
             return Ok(());
         }
     }
-    let end = if unread { end(&files, &mut checksums).await? } else { archive.end() };
+    let end = if unread { end(&files, reach, &mut checksums).await? } else { archive.end() };
     out.put(end).await?;
     if last >= length - 1
         && let Some(mark) = mark
@@ -369,10 +382,18 @@ async fn write(contents: Contents, sender: &Sender) -> Result<(), Stop> {
     Ok(())
 }
 
-/// Sends what the output wants of the file at `path` and returns its CRC-32, `None` when it stopped before the end. With
+async fn open(path: &Path) -> Result<tokio::fs::File, Stop> {
+    tokio::fs::File::open(path).await.map_err(Stop::Failed)
+}
+
+/// Sends what the output wants of the file `stored` and returns its CRC-32, `None` when it stopped before the end. With
 /// `skip`, what comes before the wanted bytes is not read, and the checksum means nothing.
-async fn copy(file: &File, path: &Path, skip: bool, out: &mut Output<'_>) -> Result<Option<u32>, Stop> {
-    let mut stored = tokio::fs::File::open(path).await.map_err(Stop::Failed)?;
+async fn copy(
+    file: &File,
+    mut stored: Aside<tokio::fs::File>,
+    skip: bool,
+    out: &mut Output<'_>,
+) -> Result<Option<u32>, Stop> {
     let mut left = file.entry.size;
     if skip {
         let before = out.first.saturating_sub(out.at).min(left);
@@ -402,7 +423,7 @@ async fn copy(file: &File, path: &Path, skip: bool, out: &mut Output<'_>) -> Res
 }
 
 /// The end of the archive of `files`, for which those whose checksum is not known yet are read.
-async fn end(files: &[File], checksums: &mut Checksums) -> Result<Vec<u8>, Stop> {
+async fn end(files: &[File], reach: &Reach, checksums: &mut Checksums) -> Result<Vec<u8>, Stop> {
     let mut archive = Archive::default();
     for file in files {
         archive.begin(&file.entry);
@@ -412,7 +433,7 @@ async fn end(files: &[File], checksums: &mut Checksums) -> Result<Vec<u8>, Stop>
                 if let Some(crc) = checksums.known.get(sha256) {
                     *crc
                 } else {
-                    let crc = checksum(file, path).await?;
+                    let crc = checksum(file, reach.aside(open(path).await?)).await?;
                     checksums.add(*sha256, crc).await;
                     crc
                 }
@@ -423,11 +444,11 @@ async fn end(files: &[File], checksums: &mut Checksums) -> Result<Vec<u8>, Stop>
     Ok(archive.end())
 }
 
-/// The CRC-32 of the file at `path`.
-async fn checksum(file: &File, path: &Path) -> Result<u32, Stop> {
+/// The CRC-32 of the file `stored`.
+async fn checksum(file: &File, stored: Aside<tokio::fs::File>) -> Result<u32, Stop> {
     let (sender, _) = mpsc::channel(1);
     let mut nowhere = Output { sender: &sender, at: 0, first: u64::MAX, last: u64::MAX };
-    copy(file, path, false, &mut nowhere).await?.ok_or_else(|| changed(file))
+    copy(file, stored, false, &mut nowhere).await?.ok_or_else(|| changed(file))
 }
 
 /// Sends the bytes of an archive from `first` to `last` and drops the others.

@@ -185,6 +185,7 @@ pub(super) async fn assets(
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`link_not_found` or `asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn thumbnail(
@@ -211,6 +212,7 @@ pub(super) async fn thumbnail(
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`link_not_found` or `asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn preview(
@@ -246,7 +248,7 @@ pub(super) async fn preview(
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`link_not_found`, `asset_not_found`, `video_not_found` or `rendition_unavailable`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the video, which is made once there is", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the video, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
         (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again", body = ErrorBody),
@@ -280,7 +282,7 @@ pub(super) async fn video(
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = FORBIDDEN, description = "`downloads_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`link_not_found` or `asset_not_found`; `not_ready` while the file is made, for the first download and for one after a week; `rendition_unavailable` when it cannot be", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the file", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the file; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
         (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `too_many_files` when 8 files are being made for guests of the link or 64 for those of all links, `Retry-After` says when to ask again", body = ErrorBody),

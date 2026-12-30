@@ -11,10 +11,13 @@ use axum::response::{IntoResponse, Response};
 use elea_protocol::ErrorBody;
 use uuid::Uuid;
 
+use crate::originals::reach::{self, Away};
 use crate::{space, store};
 
 /// Somebody has to make room first, which takes a while.
 const FULL_RETRY_AFTER: &str = "600";
+/// A NAS that restarts is back within minutes.
+const AWAY_RETRY_AFTER: &str = "60";
 /// The next of the files that wait is made before long.
 const FILES_RETRY_AFTER: &str = "5";
 
@@ -31,6 +34,8 @@ pub enum Error {
     TooManyFiles,
     /// Too little space is left on the server's disk; the client waits and tries again.
     InsufficientStorage,
+    /// The share with the originals is out of reach. Clients wait as when there is too little space, and lose nothing.
+    OriginalsAway,
     /// Something failed on the server. The cause is logged, never sent.
     Internal(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -78,10 +83,16 @@ impl Error {
         Self::client(StatusCode::GONE, code, message)
     }
 
-    /// A disk that ran full is no fault of the server's and told apart.
+    /// A disk that ran full or a share that is away is no fault of the server's and told apart.
     pub fn internal(cause: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
         let cause = cause.into();
-        if space::ran_out(&*cause) { Self::InsufficientStorage } else { Self::Internal(cause) }
+        if space::ran_out(&*cause) {
+            Self::InsufficientStorage
+        } else if reach::is_away(&*cause) {
+            Self::OriginalsAway
+        } else {
+            Self::Internal(cause)
+        }
     }
 }
 
@@ -95,6 +106,7 @@ impl fmt::Display for Error {
             Self::TooManyAttempts { retry_after } => write!(f, "too many attempts, retry after {retry_after:?}"),
             Self::TooManyFiles => f.write_str("too many files are being made"),
             Self::InsufficientStorage => f.write_str("too little space is left on the server's disk"),
+            Self::OriginalsAway => Away.fmt(f),
             Self::Internal(cause) => write!(f, "internal error: {cause}"),
         }
     }
@@ -137,12 +149,27 @@ impl IntoResponse for Error {
                 return (StatusCode::INSUFFICIENT_STORAGE, [(header::RETRY_AFTER, FULL_RETRY_AFTER)], Json(body))
                     .into_response();
             }
+            Self::OriginalsAway => {
+                let body = ErrorBody {
+                    error: "originals_unavailable".to_owned(),
+                    message: self.to_string(),
+                    asset_ids: Vec::new(),
+                };
+                return (StatusCode::INSUFFICIENT_STORAGE, [(header::RETRY_AFTER, AWAY_RETRY_AFTER)], Json(body))
+                    .into_response();
+            }
             Self::Internal(cause) => {
                 tracing::error!(error = %cause, "internal error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error".to_owned())
             }
         };
         (status, Json(ErrorBody { error: code.to_owned(), message, asset_ids: Vec::new() })).into_response()
+    }
+}
+
+impl From<Away> for Error {
+    fn from(_: Away) -> Self {
+        Self::OriginalsAway
     }
 }
 
@@ -168,6 +195,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::Error;
+    use crate::originals::reach::Away;
 
     async fn body(error: Error) -> (StatusCode, Value) {
         let response = error.into_response();
@@ -211,6 +239,19 @@ mod tests {
         let bytes = response.into_body().collect().await.expect("body").to_bytes();
         let body: Value = serde_json::from_slice(&bytes).expect("JSON");
         assert_eq!(body["error"], "too_many_attempts");
+    }
+
+    #[tokio::test]
+    async fn originals_out_of_reach_are_no_loss_and_no_fault() {
+        let away = Error::internal(std::io::Error::other(std::io::Error::from(Away)));
+
+        let response = away.into_response();
+
+        assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "60");
+        let bytes = response.into_body().collect().await.expect("body").to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).expect("JSON");
+        assert_eq!(body["error"], "originals_unavailable");
     }
 
     #[tokio::test]

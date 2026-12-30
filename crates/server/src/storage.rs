@@ -1,23 +1,27 @@
-//! Content-addressed storage of originals: `<data>/originals/<2 hex>/<2 hex>/<sha256>`.
+//! Content-addressed storage of originals: `<root>/originals/<2 hex>/<2 hex>/<sha256>`. The root is the data directory
+//! or the one of `ELEA_ORIGINALS_DIR`, and all below lies in one file system, so that a file only changes its name.
 //!
-//! Bytes are staged in `<data>/tmp/`, hashed while they stream in, `fsync`ed and then renamed into place. The rename
+//! Bytes are staged in `<root>/tmp/`, hashed while they stream in, `fsync`ed and then renamed into place. The rename
 //! never replaces an existing file, so an original, once stored, is never overwritten or modified. Resumable uploads
-//! collect their bytes in `<data>/uploads/<id>`, which survives a restart, and are staged from there once complete.
-//! The files of an import wait in `<data>/imports/<import>/<file>` until the import is through with them, and what
-//! guests send in `<data>/guests/<file>` until the owner of the album decided about it.
+//! collect their bytes in `<root>/uploads/<id>`, which survives a restart, and are staged from there once complete.
+//! The files of an import wait in `<root>/imports/<import>/<file>` until the import is through with them, and what
+//! guests send in `<root>/guests/<file>` until the owner of the album decided about it.
 
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use sha2::{Digest, Sha256 as Hasher};
 use tempfile::{NamedTempFile, TempPath};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 use uuid::Uuid;
 
 use crate::originals::files;
+use crate::originals::reach::{Aside, Away, Reach};
 use crate::space::{self, Space};
 
 const ORIGINALS: &str = "originals";
@@ -99,6 +103,9 @@ pub struct Storage {
     uploads: PathBuf,
     imports: PathBuf,
     guests: PathBuf,
+    reach: Reach,
+    /// Held to write by whoever deletes originals, to read by whoever adds some, until the database knows them.
+    removal: Arc<RwLock<()>>,
     /// Asked while files are staged; missing for commands that only read.
     space: Option<Space>,
 }
@@ -130,7 +137,7 @@ impl fmt::Display for Problem {
 /// Bytes written to a temporary file and hashed, not yet stored. Dropping it removes the file.
 #[derive(Debug)]
 pub struct StagedFile {
-    path: TempPath,
+    path: Aside<TempPath>,
     sha256: Sha256,
     size: u64,
 }
@@ -198,31 +205,60 @@ impl From<io::Error> for StageError {
     }
 }
 
+impl From<Away> for StageError {
+    fn from(away: Away) -> Self {
+        Self::Io(away.into())
+    }
+}
+
 impl Storage {
-    /// Opens the storage below `data_dir`, creating its directories, and removes temporary files a crash left
+    /// Opens the storage below `root`, which exists, creating its directories, and removes temporary files a crash left
     /// behind. Blocks; call it at start-up, before anything is staged.
-    pub fn open(data_dir: &Path) -> io::Result<Self> {
-        std::fs::create_dir_all(data_dir.join(ORIGINALS))?;
-        std::fs::create_dir_all(data_dir.join(UPLOADS))?;
-        std::fs::create_dir_all(data_dir.join(IMPORTS))?;
-        std::fs::create_dir_all(data_dir.join(GUESTS))?;
+    pub fn open(root: &Path) -> io::Result<Self> {
         // The media tools need absolute paths.
-        let data_dir = data_dir.canonicalize()?;
-        files::empty(&data_dir.join(TMP))?;
-        Ok(Self::at(&data_dir))
+        let root = root.canonicalize()?;
+        for name in [ORIGINALS, UPLOADS, IMPORTS, GUESTS] {
+            create_dir(&root.join(name))?;
+        }
+        files::empty(&root.join(TMP))?;
+        Ok(Self::at(&root))
     }
 
-    /// The storage below `data_dir`, without creating or cleaning anything, for reading it beside a running server.
+    /// The storage below `root`, without creating or cleaning anything, for reading it beside a running server.
     #[must_use]
-    pub fn at(data_dir: &Path) -> Self {
+    pub fn at(root: &Path) -> Self {
         Self {
-            originals: data_dir.join(ORIGINALS),
-            tmp: data_dir.join(TMP),
-            uploads: data_dir.join(UPLOADS),
-            imports: data_dir.join(IMPORTS),
-            guests: data_dir.join(GUESTS),
+            originals: root.join(ORIGINALS),
+            tmp: root.join(TMP),
+            uploads: root.join(UPLOADS),
+            imports: root.join(IMPORTS),
+            guests: root.join(GUESTS),
+            reach: Reach::default(),
+            removal: Arc::default(),
             space: None,
         }
+    }
+
+    /// The same storage in a directory of its own, which `reach` watches.
+    #[must_use]
+    pub(crate) fn within(self, reach: Reach) -> Self {
+        Self { reach, ..self }
+    }
+
+    /// Tells whether anything here can be read and written now.
+    #[must_use]
+    pub(crate) fn reach(&self) -> &Reach {
+        &self.reach
+    }
+
+    /// Keeps every original where it is until this is dropped.
+    pub(crate) async fn keep_all(&self) -> OwnedRwLockReadGuard<()> {
+        Arc::clone(&self.removal).read_owned().await
+    }
+
+    /// Waits until nobody adds an original, and keeps everybody from it.
+    pub(crate) async fn remove_some(&self) -> OwnedRwLockWriteGuard<()> {
+        Arc::clone(&self.removal).write_owned().await
     }
 
     /// The same storage, which stops staging when `space` runs short.
@@ -254,6 +290,24 @@ impl Storage {
         }
     }
 
+    /// What of `wanted` comes with an original that is there in its full size.
+    pub async fn held<T: Send + 'static>(&self, wanted: Vec<(T, Sha256, u64)>) -> io::Result<Vec<T>> {
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let storage = self.clone();
+        let look = tokio::task::spawn_blocking(move || {
+            let mut held = Vec::with_capacity(wanted.len());
+            for (what, sha256, size) in wanted {
+                if storage.holds(sha256, size)? {
+                    held.push(what);
+                }
+            }
+            Ok(held)
+        });
+        self.reach.judging(async { look.await.map_err(io::Error::other)? }).await
+    }
+
     /// The SHA-256 of the file at `path`. Blocks.
     pub fn hash_file(path: &Path) -> io::Result<Sha256> {
         hash(&mut File::open(path)?)
@@ -263,6 +317,18 @@ impl Storage {
     #[must_use]
     pub fn unfinished_dirs(&self) -> [&Path; 4] {
         [&self.uploads, &self.imports, &self.guests, &self.tmp]
+    }
+
+    /// The directory of the originals.
+    #[must_use]
+    pub fn originals_dir(&self) -> &Path {
+        &self.originals
+    }
+
+    /// The directories of files that are not in the library yet and must not get lost.
+    #[must_use]
+    pub fn kept_dirs(&self) -> [&Path; 3] {
+        [&self.uploads, &self.imports, &self.guests]
     }
 
     /// Emptied when the storage is opened.
@@ -280,7 +346,13 @@ impl Storage {
     /// Where the bytes of a file of an import collect.
     #[must_use]
     pub fn import_path(&self, import: Uuid, file: Uuid) -> PathBuf {
-        self.imports.join(import.to_string()).join(file.to_string())
+        self.import_dir(import).join(file.to_string())
+    }
+
+    /// The directory of the files `import` collected, named by their ids.
+    #[must_use]
+    pub fn import_dir(&self, import: Uuid) -> PathBuf {
+        self.imports.join(import.to_string())
     }
 
     /// The directory of the files guests sent.
@@ -310,13 +382,18 @@ impl Storage {
 
     /// Writes `input` to a temporary file, hashing it on the way, and `fsync`s it. Input longer than `limit` bytes
     /// is rejected as soon as the limit is passed, and any once the space runs short.
-    pub async fn stage(&self, mut input: impl AsyncRead + Unpin, limit: u64) -> Result<StagedFile, StageError> {
+    pub async fn stage(&self, input: impl AsyncRead + Unpin, limit: u64) -> Result<StagedFile, StageError> {
+        self.reach.using(self.write(input, limit)).await
+    }
+
+    async fn write(&self, mut input: impl AsyncRead + Unpin, limit: u64) -> Result<StagedFile, StageError> {
         let tmp = self.tmp.clone();
         let (file, path) = tokio::task::spawn_blocking(move || NamedTempFile::new_in(tmp))
             .await
             .map_err(io::Error::other)??
             .into_parts();
-        let mut file = tokio::fs::File::from_std(file);
+        let path = self.reach.aside(path);
+        let mut file = self.reach.aside(tokio::fs::File::from_std(file));
         let mut hasher = Hasher::new();
         let mut size: u64 = 0;
         let mut buffer = vec![0; CHUNK];
@@ -353,8 +430,8 @@ impl Storage {
     /// Stages a complete file from elsewhere in the data directory, such as a finished resumable upload, by moving it
     /// and hashing it from the disk. The file is gone from `path` afterwards unless moving it failed.
     pub async fn adopt(&self, path: &Path) -> io::Result<StagedFile> {
-        let (source, tmp) = (path.to_owned(), self.tmp.clone());
-        tokio::task::spawn_blocking(move || {
+        let (source, tmp, reach) = (path.to_owned(), self.tmp.clone(), self.reach.clone());
+        self.blocking(move || {
             let staged = NamedTempFile::new_in(tmp)?.into_temp_path();
             std::fs::rename(&source, &staged)?;
             let mut file = File::open(&staged)?;
@@ -367,40 +444,95 @@ impl Storage {
                 hasher.update(&buffer[..read]);
                 size += u64::try_from(read).map_err(io::Error::other)?;
             }
-            Ok(StagedFile { path: staged, sha256: Sha256::finish(hasher), size })
+            Ok(StagedFile { path: reach.aside(staged), sha256: Sha256::finish(hasher), size })
         })
         .await
-        .map_err(io::Error::other)?
+    }
+
+    /// Creates the empty file at `path`, in which the bytes of an upload collect.
+    pub async fn begin(&self, path: &Path) -> io::Result<()> {
+        let path = path.to_owned();
+        self.blocking(move || File::create_new(path).map(drop)).await
+    }
+
+    /// Removes a file that is not in the library yet, unless it is gone already.
+    pub async fn discard(&self, path: &Path) -> io::Result<()> {
+        let path = path.to_owned();
+        self.removing(move || std::fs::remove_file(path)).await
+    }
+
+    /// Creates the directory for the files of an import.
+    pub async fn begin_import(&self, import: Uuid) -> io::Result<()> {
+        let dir = self.import_dir(import);
+        self.blocking(move || create_dir(&dir)).await
+    }
+
+    /// Removes every file of an import.
+    pub async fn discard_import(&self, import: Uuid) -> io::Result<()> {
+        let dir = self.import_dir(import);
+        self.removing(move || files::remove_dir(&dir)).await
+    }
+
+    /// A file that is not there is gone only if its directory is.
+    async fn removing(&self, remove: impl FnOnce() -> io::Result<()> + Send + 'static) -> io::Result<()> {
+        let removal = async {
+            match tokio::task::spawn_blocking(remove).await.map_err(io::Error::other)? {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            }
+        };
+        self.reach.judging(removal).await
+    }
+
+    async fn blocking<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> io::Result<T> + Send + 'static,
+    ) -> io::Result<T> {
+        self.reach.using(async { tokio::task::spawn_blocking(work).await.map_err(io::Error::other)? }).await
     }
 
     /// Stages a complete file from elsewhere in the data directory whose hash and size are known, and leaves it where
     /// it is until the caller removes it. That takes no space, unless the file system has no links.
     pub async fn stage_known(&self, path: &Path, sha256: Sha256, size: u64) -> io::Result<StagedFile> {
-        let (source, tmp) = (path.to_owned(), self.tmp.clone());
-        tokio::task::spawn_blocking(move || {
+        let (source, tmp, reach) = (path.to_owned(), self.tmp.clone(), self.reach.clone());
+        self.blocking(move || {
             let linked = tempfile::Builder::new().make_in(&tmp, |path| std::fs::hard_link(&source, path));
             let path = match linked {
                 Ok(linked) => linked.into_temp_path(),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(error),
                 Err(_) => {
-                    let copy = NamedTempFile::new_in(&tmp)?;
-                    std::fs::copy(&source, copy.path())?;
+                    let mut copy = NamedTempFile::new_in(&tmp)?;
+                    // `fs::copy` also sets permissions, which a share may refuse.
+                    io::copy(&mut File::open(&source)?, copy.as_file_mut())?;
                     copy.as_file().sync_all()?;
                     copy.into_temp_path()
                 }
             };
-            Ok(StagedFile { path, sha256, size })
+            Ok(StagedFile { path: reach.aside(path), sha256, size })
         })
         .await
-        .map_err(io::Error::other)?
     }
 
     /// Moves a staged file into place, unless the same bytes are stored already; then the staged file is removed. An
-    /// original that was damaged on the disk becomes whole this way.
+    /// original that was damaged on the disk becomes whole this way. It counts as stored only if the directory of the
+    /// originals was there all along, as clients delete their copy then.
     pub async fn place(&self, staged: StagedFile) -> io::Result<Placed> {
         let destination = self.original_path(staged.sha256);
         let originals = self.originals.clone();
-        tokio::task::spawn_blocking(move || place(&originals, staged, &destination)).await.map_err(io::Error::other)?
+        let place = async move {
+            tokio::task::spawn_blocking(move || place(&originals, staged, &destination))
+                .await
+                .map_err(io::Error::other)?
+        };
+        self.reach.judging(place).await
+    }
+}
+
+/// Creates a directory, but none above it: where that is missing, a share is not mounted. Blocks.
+pub(crate) fn create_dir(dir: &Path) -> io::Result<()> {
+    match std::fs::create_dir(dir) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && dir.is_dir() => Ok(()),
+        done => done,
     }
 }
 
@@ -419,13 +551,17 @@ fn hash(file: &mut File) -> io::Result<Sha256> {
 
 fn place(originals: &Path, staged: StagedFile, destination: &Path) -> io::Result<Placed> {
     let StagedFile { path, sha256, size } = staged;
+    let path = path.into_inner();
     let placed = |created| Placed { sha256, size, created };
     // Both parents are derived from the hash, so they exist exactly when a sibling was stored before.
-    let Some(parent) = destination.parent() else {
+    let Some((parent, grandparent)) = destination.parent().and_then(|parent| Some((parent, parent.parent()?))) else {
         return Err(io::Error::other("an original's path has no parent"));
     };
     let new_dirs = !parent.is_dir();
-    std::fs::create_dir_all(parent)?;
+    if new_dirs {
+        create_dir(grandparent)?;
+        create_dir(parent)?;
+    }
     if destination.exists() {
         if Storage::hash_file(destination)? == sha256 {
             return Ok(placed(false));
@@ -442,9 +578,7 @@ fn place(originals: &Path, staged: StagedFile, destination: &Path) -> io::Result
     }
     files::sync_dir(parent)?;
     if new_dirs {
-        if let Some(grandparent) = parent.parent() {
-            files::sync_dir(grandparent)?;
-        }
+        files::sync_dir(grandparent)?;
         files::sync_dir(originals)?;
     }
     Ok(placed(true))

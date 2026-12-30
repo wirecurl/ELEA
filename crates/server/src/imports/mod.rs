@@ -5,7 +5,6 @@
 //! through them and [`matching`] brings together what it found, which the user sees as a preview. Once they start it,
 //! [`run`] brings the photos and videos in; [`undo`] takes them back.
 
-use std::io;
 use std::sync::{Mutex, PoisonError};
 
 use elea_protocol::ImportState;
@@ -15,6 +14,7 @@ use crate::db;
 use crate::db::imports::Over;
 use crate::error::Error;
 use crate::jobs::{self, Job, JobError, Priority};
+use crate::originals::reach::Away;
 use crate::state::AppState;
 
 mod archive;
@@ -83,6 +83,12 @@ enum Stop {
     Failed(Error),
 }
 
+impl From<Away> for Stop {
+    fn from(away: Away) -> Self {
+        Self::Failed(away.into())
+    }
+}
+
 impl From<Error> for Stop {
     fn from(error: Error) -> Self {
         Self::Failed(error)
@@ -101,19 +107,23 @@ pub async fn work(state: &AppState, import: Uuid) -> Result<(), JobError> {
         return Ok(());
     };
     let current = state.store().read(move |conn| Ok::<_, Error>(db::imports::current(conn, import)?)).await?;
-    let worked = match current {
-        Some((user, ImportState::Scanning)) => look_through(state, import, user).await,
-        Some((user, ImportState::Running)) => bring_in(state, import, user).await,
-        Some((user, ImportState::Undoing)) => undo::run(state, import, user).await,
-        _ => return Ok(()),
+    let work = async {
+        match current {
+            Some((user, ImportState::Scanning)) => look_through(state, import, user).await,
+            Some((user, ImportState::Running)) => bring_in(state, import, user).await,
+            Some((user, ImportState::Undoing)) => undo::run(state, import, user).await,
+            _ => Ok(()),
+        }
     };
-    let error = match worked {
+    let error = match state.storage().reach().using(work).await {
         Ok(()) | Err(Stop::Asked) => return Ok(()),
         Err(Stop::Failed(error)) => error,
     };
     let problem = match &error {
         Error::Client { code, .. } | Error::Assets { code, .. } => code,
         Error::InsufficientStorage => "insufficient_storage",
+        // It goes on by itself once they are back.
+        Error::OriginalsAway => return Err(error.into()),
         Error::TooManyAttempts { .. } | Error::TooManyFiles | Error::Internal(_) => "internal",
     };
     tracing::error!(%import, %error, "an import could not go on");
@@ -166,21 +176,14 @@ async fn look_through(state: &AppState, import: Uuid, user: Uuid) -> Result<(), 
 /// Removes an uploaded file and its bytes; the caller holds it.
 pub async fn discard_file(state: &AppState, import: Uuid, file: Uuid) -> Result<(), Error> {
     // The bytes go first: a row without its file is noticed and removed, a file without its row only by `tidy`.
-    gone(tokio::fs::remove_file(state.storage().import_path(import, file)).await)?;
+    state.storage().discard(&state.storage().import_path(import, file)).await.map_err(Error::internal)?;
     let now = db::now();
     state.store().write(move |tx| Ok::<_, Error>(db::imports::delete_file(tx, import, file, now)?)).await
 }
 
 /// Removes every uploaded file of an import.
 pub async fn remove_files(state: &AppState, import: Uuid) -> Result<(), Error> {
-    gone(tokio::fs::remove_dir_all(state.storage().imports_dir().join(import.to_string())).await)
-}
-
-fn gone(removed: io::Result<()>) -> Result<(), Error> {
-    match removed {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::internal(error)),
-        _ => Ok(()),
-    }
+    state.storage().discard_import(import).await.map_err(Error::internal)
 }
 
 /// Forgets imports that expired and removes files no import needs any more. An import whose job was given up, as when
@@ -199,7 +202,8 @@ pub async fn tidy(state: &AppState) -> Result<(), Error> {
             Ok::<_, Error>(db::imports::expire(tx, now)?)
         })
         .await?;
-    let mut entries = tokio::fs::read_dir(state.storage().imports_dir()).await.map_err(Error::internal)?;
+    let read = async { tokio::fs::read_dir(state.storage().imports_dir()).await.map_err(Error::internal) };
+    let mut entries = state.storage().reach().using(read).await?;
     while let Some(entry) = entries.next_entry().await.map_err(Error::internal)? {
         let Some(import) = entry.file_name().to_str().and_then(|name| name.parse().ok()) else {
             continue;

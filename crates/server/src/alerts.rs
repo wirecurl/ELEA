@@ -9,7 +9,7 @@ use elea_protocol::SpaceLevel;
 use rusqlite::Connection;
 
 use crate::db;
-use crate::db::alerts::{DATA, DERIVED, FAILED, Finding, Kind, OVERDUE, space_level};
+use crate::db::alerts::{AWAY, DATA, DATABASE, DERIVED, FAILED, Finding, Kind, OVERDUE, space_level};
 use crate::error::Error;
 use crate::jobs::Job;
 use crate::snapshots;
@@ -21,11 +21,15 @@ const INTERVAL: Duration = Duration::from_secs(60);
 const OVERDUE_AFTER: i64 = 48 * 60 * 60;
 /// A server that was off for days makes up for the missed night first.
 const CATCH_UP: Duration = Duration::from_secs(60 * 60);
+/// A NAS that restarts or whose disks slept is back before that, and nobody has to do anything.
+const AWAY_AFTER: Duration = Duration::from_secs(5 * 60);
 
 /// What only the disks know.
 #[derive(Debug, Clone)]
 struct Disks {
     volumes: Vec<Volume>,
+    /// The originals have been out of reach for some time.
+    is_away: bool,
     /// When the newest snapshot was made.
     snapshot: Option<i64>,
 }
@@ -54,7 +58,9 @@ pub(crate) async fn refresh(state: &AppState, caught_up: bool, now: i64) -> Resu
     let snapshot = tokio::task::spawn_blocking(move || snapshots::list(&dir)).await.map_err(Error::internal)?;
     // Snapshots nobody can read are as good as none.
     let snapshot = snapshot.ok().and_then(|snapshots| snapshots.first().map(|newest| newest.created_at));
-    let disks = Disks { volumes, snapshot };
+    let reach = state.storage().reach();
+    let is_away = reach.away_for().is_some_and(|away_for| away_for >= AWAY_AFTER);
+    let disks = Disks { volumes, is_away, snapshot };
     let undecided = undecided(&disks.volumes);
     let look = disks.clone();
     let keep = undecided.clone();
@@ -77,8 +83,11 @@ pub(crate) async fn refresh(state: &AppState, caught_up: bool, now: i64) -> Resu
 /// A volume that does not answer may still be as full as it was.
 fn undecided(volumes: &[Volume]) -> Vec<(Kind, &'static str)> {
     let mut undecided = Vec::new();
-    if !volumes.iter().any(|volume| volume.data) {
+    if !volumes.iter().any(|volume| volume.originals) {
         undecided.push((Kind::Space, DATA));
+    }
+    if !volumes.iter().any(|volume| volume.database) {
+        undecided.push((Kind::Space, DATABASE));
     }
     if !volumes.iter().any(|volume| volume.derived) {
         undecided.push((Kind::Space, DERIVED));
@@ -89,7 +98,11 @@ fn undecided(volumes: &[Volume]) -> Vec<(Kind, &'static str)> {
 fn findings(conn: &Connection, disks: &Disks, caught_up: bool, now: i64) -> Result<Vec<Finding>, Error> {
     let mut findings = Vec::new();
     for volume in &disks.volumes {
-        let subject = if volume.data { DATA } else { DERIVED };
+        let subject = match volume {
+            Volume { originals: true, .. } => DATA,
+            Volume { database: true, .. } => DATABASE,
+            _ => DERIVED,
+        };
         let mut level = volume.level();
         // Goes only with some room to spare, so an alert does not come and go with every photo.
         let spare = volume.low_below().saturating_add(volume.low_below() / 10);
@@ -100,7 +113,10 @@ fn findings(conn: &Connection, disks: &Disks, caught_up: bool, now: i64) -> Resu
             findings.push(finding(Kind::Space, subject, space_level(level)));
         }
     }
-    if let Some(level) = snapshots_level(conn, disks.snapshot, caught_up, now)? {
+    if disks.is_away {
+        findings.push(finding(Kind::Space, DATA, AWAY));
+    }
+    if let Some(level) = snapshots_level(conn, disks, caught_up, now)? {
         findings.push(finding(Kind::Snapshot, "", level));
     }
     let damaged = db::blob_checks::problem_count(conn)?;
@@ -117,11 +133,11 @@ fn finding(kind: Kind, subject: &str, level: u32) -> Finding {
     Finding { kind, subject: subject.to_owned(), user: None, level }
 }
 
-fn snapshots_level(conn: &Connection, newest: Option<i64>, caught_up: bool, now: i64) -> Result<Option<u32>, Error> {
+fn snapshots_level(conn: &Connection, disks: &Disks, caught_up: bool, now: i64) -> Result<Option<u32>, Error> {
     let Some(since) = db::settings::snapshots_since(conn)? else {
         return Ok(None);
     };
-    let last = newest.map_or(since, |newest| newest.max(since));
+    let last = disks.snapshot.map_or(since, |newest| newest.max(since));
     let failed = db::jobs::failed_at(conn, Job::Snapshot.kind())?;
     if failed.is_some_and(|failed| failed > last) {
         return Ok(Some(FAILED));
@@ -222,9 +238,17 @@ mod tests {
     #[tokio::test]
     async fn a_volume_that_does_not_answer_keeps_its_alert() {
         let app = TestApp::new();
-        let volume = |data, derived| Volume { data, derived, room: Room { total: 1, free: 0 }, reserve: 0 };
+        let volume = |data, derived| Volume {
+            database: data,
+            originals: data,
+            derived,
+            room: Room { total: 1, free: 0 },
+            reserve: 0,
+        };
         assert_eq!(undecided(&[volume(true, true)]), []);
-        assert_eq!(undecided(&[volume(false, true)]), [(Kind::Space, "data")]);
+        assert_eq!(undecided(&[volume(false, true)]), [(Kind::Space, "data"), (Kind::Space, "database")]);
+        let database = Volume { originals: false, ..volume(true, true) };
+        assert_eq!(undecided(&[database]), [(Kind::Space, "data")]);
         assert_eq!(undecided(&[volume(true, false)]), [(Kind::Space, "derived")]);
         let count = || app.query_i64("SELECT count(*) FROM alerts", []);
         let settle = |findings: Vec<Finding>, volumes: Vec<Volume>| {

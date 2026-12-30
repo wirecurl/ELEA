@@ -72,7 +72,7 @@ async fn create(State(state): State<AppState>, _: Admin) -> Result<(StatusCode, 
         (status = CONFLICT, description = "`snapshot_unreadable`; `snapshot_too_new`: a newer version of the server \
           made it; or `snapshot_of_other_library`: it holds other accounts", body = ErrorBody),
         (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left for a copy of \
-          the snapshot", body = ErrorBody),
+          the snapshot; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 async fn changes(

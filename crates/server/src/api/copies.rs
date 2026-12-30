@@ -44,7 +44,7 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found` lists in `assetIds` the assets the user does not see", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_copies`: the user has 4 orders already", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(super) async fn create(
@@ -122,7 +122,7 @@ fn line(text: &str) -> Result<TextLine, Error> {
         (status = BAD_REQUEST, description = "`invalid_request`, or `copy_too_large` when the user's copies grew past 4 GiB; those made are gone", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`copy_not_found`: unknown, of another user, or run out", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: the server's space ran short; those made are gone", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: the server's space ran short; those made are gone; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(super) async fn progress(
@@ -146,7 +146,7 @@ pub(super) async fn progress(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`not_ready` while some are being made; `copy_not_found`: unknown, of another user, run out, or none of them can be fetched", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_downloads`: the user is fetching 4 archives already", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(super) async fn archive(
@@ -172,7 +172,7 @@ pub(super) async fn archive(
         return Err(Error::not_found("copy_not_found"));
     }
     let files = visible.into_iter().map(Made::file).collect();
-    zip_response(&state, &auth, Contents { files, held: Some(held), ..Contents::default() })
+    zip_response(&state, &auth, Contents { files, held: Some(held), ..Contents::default() }).await
 }
 
 #[utoipa::path(
@@ -192,7 +192,7 @@ pub(super) async fn archive(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`not_ready` while it is being made; `asset_not_found` when no copy of it could be made or the user no longer sees it; `copy_not_found`: unknown, of another user, or run out", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(super) async fn file(

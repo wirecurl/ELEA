@@ -31,6 +31,7 @@ use crate::db::keys::{Key, KeyKind};
 use crate::error::Error;
 use crate::ingest::{ClientFacts, ImmichKey, Uploader, ingest};
 use crate::jobs::{JobError, Priority};
+use crate::originals::reach::{self, Away};
 use crate::state::AppState;
 use crate::storage::{Sha256, StageError, StagedFile};
 use crate::validate;
@@ -53,6 +54,8 @@ pub async fn run(state: &AppState, source: Uuid) -> Result<(), JobError> {
     let result = run.all().await;
     let (end, last_error) = match result {
         Err(RunError::Gone) => return Ok(()),
+        // The run is not over: the job starts it again once they are back.
+        Err(RunError::Away) => return Err(Away.into()),
         Err(RunError::Stopped) => (End::Stopped, run.last_error.take()),
         Ok(()) => (End::Through, run.last_error.take()),
         Err(error) => {
@@ -173,6 +176,8 @@ impl Run<'_> {
             Err(AssetError::Stage(StageError::Full) | AssetError::Ingest(Error::InsufficientStorage)) => {
                 return Err(RunError::Full);
             }
+            Err(AssetError::Stage(error)) if reach::is_away(&error) => return Err(RunError::Away),
+            Err(AssetError::Ingest(error)) if reach::is_away(&error) => return Err(RunError::Away),
             Ok(true) => {
                 self.counts.imported += 1;
                 None
@@ -442,6 +447,8 @@ enum RunError {
     Stopped,
     /// Too little space is left for more originals.
     Full,
+    /// The originals are out of reach.
+    Away,
     Key(super::KeyError),
     Address,
     Refused(crate::outgoing::Refused),
@@ -456,6 +463,7 @@ impl fmt::Display for RunError {
             Self::Gone => f.write_str("the source was deleted"),
             Self::Stopped => f.write_str("an admin stopped the run"),
             Self::Full => f.write_str("too little space is left on the server's disk"),
+            Self::Away => Away.fmt(f),
             Self::Key(error) => error.fmt(f),
             Self::Address => f.write_str("the stored address is malformed"),
             Self::Refused(error) => error.fmt(f),

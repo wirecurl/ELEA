@@ -1,9 +1,9 @@
 //! Restoring on a running server, one at a time, with how far it is for the web app to show.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use elea_protocol::{Restore, RestoreState, SnapshotChanges, SnapshotContents};
 use rusqlite::{Connection, TransactionBehavior};
@@ -14,6 +14,7 @@ use super::{Copy, RestoreError, blocking, check_originals, check_secret_key, is_
 use crate::auth::token::TokenHash;
 use crate::db;
 use crate::error::Error;
+use crate::originals::identity::LibraryId;
 use crate::snapshots::{self, Snapshot};
 use crate::state::AppState;
 use crate::store;
@@ -162,6 +163,7 @@ fn refused(error: RestoreError) -> Error {
     match error.code() {
         "internal" => Error::internal(error),
         "insufficient_storage" => Error::InsufficientStorage,
+        "originals_unavailable" => Error::OriginalsAway,
         code => Error::client(axum::http::StatusCode::CONFLICT, code, error.to_string()),
     }
 }
@@ -171,18 +173,25 @@ pub(crate) async fn compare(state: &AppState, name: &str) -> Result<SnapshotChan
     let (snapshot, path) = find(state, name).await?;
     let (store, storage, space) = (state.store().clone(), state.storage().clone(), state.space().clone());
     let data_dir = state.config().data_dir.clone();
-    blocking(move || {
+    let compared = blocking(move || {
         if !space.fits_restore(snapshot.size) {
             return Err(RestoreError::Full);
         }
         let copy = Copy::of(&path, &data_dir)?;
-        let input = Input { made_at: snapshot.created_at, damaged: Vec::new(), now: db::now() };
         let mut conn = store.reader()?;
-        // One read transaction, so every count is about the same moment.
-        back::beside(&mut conn, &copy.path, |conn| back::plan(&*conn.transaction()?, &storage, &input))
-    })
-    .await
-    .map_err(refused)
+        back::beside(&mut conn, &copy.path, |conn| {
+            // One read transaction, so every count is about the same moment.
+            let tx = conn.transaction()?;
+            let mut damaged = HashSet::new();
+            for (sha256, size) in back::dropped_since(&tx)? {
+                if !storage.holds(sha256, size)? {
+                    damaged.insert(sha256);
+                }
+            }
+            back::plan(&tx, &Input { made_at: snapshot.created_at, damaged, now: db::now() })
+        })
+    });
+    state.storage().reach().judging(compared).await.map_err(refused)
 }
 
 /// Starts going back to the snapshot called `name`, and gives everybody's photos that arrived since an album called
@@ -212,28 +221,30 @@ async fn run_back(state: &AppState, snapshot: Snapshot, path: PathBuf, album_nam
     .await?;
 
     restores.enter(RestoreState::Checking);
-    let (reading, checking) = (state.clone(), state.clone());
-    let (copy, damaged) = blocking(move || {
+    // What is found whole stays until the snapshot is back.
+    let _kept = state.storage().keep_all().await;
+    let asking = Arc::new(());
+    let (reading, checking) = (state.clone(), Checking::of(state, &asking));
+    let check = blocking(move || {
         // Nobody reads what no asset refers to any more, so only these may have been damaged without a trace.
         let dropped = back::beside(&mut reading.store().reader()?, &copy.path, |conn| Ok(back::dropped_since(conn)?))?;
         let blobs: Vec<_> = dropped.into_iter().map(|(sha256, size)| super::Blob { sha256, size }).collect();
-        let damaged = check_originals(&storage, &blobs, &mut |at| report(&checking, at))?;
-        Ok((copy, damaged.into_iter().map(|damaged| damaged.sha256).collect::<Vec<_>>()))
-    })
-    .await?;
+        let damaged = check_originals(&storage, &blobs, &mut |at| checking.report(at))?;
+        Ok((copy, damaged.into_iter().map(|damaged| damaged.sha256).collect::<HashSet<_>>()))
+    });
+    let (copy, damaged) = state.storage().reach().judging(check).await?;
 
     restores.enter(RestoreState::Saving);
     let saved = snapshots::make_before_restore(state, snapshot.name.clone()).await.map_err(back_internal)?;
     restores.update(|restore| restore.saved_as = Some(saved.name));
 
     restores.enter(RestoreState::Switching);
-    let storage = state.storage().clone();
     let changes = blocking(move || {
         store.exclusively(|conn| {
             let changes = back::beside(conn, &copy.path, |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 let input = Input { made_at: snapshot.created_at, damaged, now: db::now() };
-                let changes = back::go(&tx, &storage, &input, &album_name)?;
+                let changes = back::go(&tx, &input, &album_name)?;
                 tx.commit()?;
                 Ok(changes)
             })?;
@@ -257,6 +268,7 @@ async fn run_back(state: &AppState, snapshot: Snapshot, path: PathBuf, album_nam
 fn back_internal(error: Error) -> RestoreError {
     match error {
         Error::InsufficientStorage => RestoreError::Full,
+        Error::OriginalsAway => RestoreError::Away,
         error => RestoreError::Other(error.into()),
     }
 }
@@ -295,13 +307,16 @@ async fn run_backup(
     .await?;
 
     restores.enter(RestoreState::Checking);
-    let (checking, storage) = (state.clone(), state.storage().clone());
-    let (copy, checked) = blocking(move || {
-        let checked = copy.check(&storage, without_missing, &mut |at| report(&checking, at))?;
+    let asking = Arc::new(());
+    let (checking, storage) = (Checking::of(state, &asking), state.storage().clone());
+    let check = blocking(move || {
+        let checked = copy.check(&storage, without_missing, &mut |at| checking.report(at))?;
         copy.start_over(&checked.damaged)?;
+        // The originals stay where they are, wherever they were when the snapshot was made.
+        copy.belong_to(LibraryId::of(&checking.state.store().reader()?)?)?;
         Ok((copy, checked))
-    })
-    .await?;
+    });
+    let (copy, checked) = state.storage().reach().judging(check).await?;
     restores.update(|restore| restore.missing = count(checked.damaged.len()));
 
     restores.enter(RestoreState::Switching);
@@ -326,12 +341,28 @@ async fn run_backup(
     Ok(())
 }
 
-fn report(state: &AppState, at: super::Progress) -> ControlFlow<()> {
-    state.restores().update(|restore| {
-        restore.checked = count(at.checked);
-        restore.to_check = count(at.total);
-    });
-    if state.is_stopping() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+/// Reading the originals for a restore, which may have been given up while a share did not answer.
+struct Checking {
+    state: AppState,
+    /// Gone once nobody waits for it.
+    asking: Weak<()>,
+}
+
+impl Checking {
+    fn of(state: &AppState, asking: &Arc<()>) -> Self {
+        Self { state: state.clone(), asking: Arc::downgrade(asking) }
+    }
+
+    fn report(&self, at: super::Progress) -> ControlFlow<()> {
+        if self.asking.upgrade().is_none() || self.state.is_stopping() {
+            return ControlFlow::Break(());
+        }
+        self.state.restores().update(|restore| {
+            restore.checked = count(at.checked);
+            restore.to_check = count(at.total);
+        });
+        ControlFlow::Continue(())
+    }
 }
 
 /// The journal grew to the size of the database; it would keep that until the server stops.

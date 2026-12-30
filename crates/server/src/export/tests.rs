@@ -17,6 +17,7 @@ use super::{ExportError, Library, Summary, Target, export};
 use crate::api::{colours, command};
 use crate::db;
 use crate::db::resources::ResourceFacts;
+use crate::derived::Derived;
 use crate::error::Error;
 use crate::jobs::{CutVideo, DrawEdit, Job, run_now};
 use crate::space::{Room, Space};
@@ -55,11 +56,10 @@ impl Household {
     }
 
     async fn export_with(&self, library: &str, link: bool) -> Result<Summary, ExportError> {
-        let config = self.app.state().config();
         export(
             self.app.store(),
-            &config.data_dir,
-            &config.derived_dir,
+            self.app.state().storage().clone(),
+            self.app.state().derived().clone(),
             media(),
             library.parse().expect("a library"),
             Target { dir: self.target.path(), link },
@@ -567,9 +567,8 @@ async fn links_to_the_originals_and_makes_them_read_only() {
 
     let library = "personal:anna".parse().expect("library");
     let to = Target { dir: &target, link: true };
-    let summary = export(house.app.store(), &config.data_dir, &config.derived_dir, media(), library, to, space)
-        .await
-        .expect("export");
+    let (storage, derived) = (house.app.state().storage().clone(), Derived::at(&config.derived_dir));
+    let summary = export(house.app.store(), storage, derived, media(), library, to, space).await.expect("export");
 
     assert_eq!((summary.linked, summary.copied, summary.copied_instead_of_linked), (1, 1, false));
     let picture = std::fs::metadata(target.join("2024/06/IMG_0001.edited.jpg")).expect("picture");
@@ -763,7 +762,8 @@ async fn copies_beside_the_library_leave_the_space_the_server_needs() {
         let store = house.app.store();
         async move {
             let target = Target { dir: &dir, link };
-            export(store, &config.data_dir, &config.derived_dir, media(), library, target, space).await
+            let (storage, derived) = (Storage::at(&config.data_dir), Derived::at(&config.derived_dir));
+            export(store, storage, derived, media(), library, target, space).await
         }
     };
 

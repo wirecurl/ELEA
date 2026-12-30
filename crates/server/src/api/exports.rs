@@ -53,7 +53,7 @@ async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Ve
         (status = FORBIDDEN, description = "`origin_not_allowed`, or `confirmation_required`: hidden photos are to be taken along and their area is closed", body = ErrorBody),
         (status = NOT_FOUND, description = "`library_not_found`: the user is not a member", body = ErrorBody),
         (status = CONFLICT, description = "`export_running`: another export of the user is being prepared", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left for the server's notes", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left for the server's notes; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 async fn create(
@@ -109,6 +109,7 @@ async fn delete(State(state): State<AppState>, auth: Auth, Path(id): Path<Uuid>)
         (status = NOT_FOUND, description = "`export_not_found`: unknown, of another user, run out, or none of its photos is still visible", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the archive"),
         (status = TOO_MANY_REQUESTS, description = "`too_many_downloads`: the user is fetching 4 archives already", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 async fn fetch(
@@ -127,10 +128,10 @@ async fn fetch(
         StatusCode::NOT_MODIFIED.into_response()
     } else {
         match range(&request, length, &archive.etag) {
-            Ok(None) => sized(StatusCode::OK, stream(contents)?, length),
+            Ok(None) => sized(StatusCode::OK, stream(contents).await?, length),
             Ok(Some((first, last))) => {
                 contents.range = Some((first, last));
-                let part = sized(StatusCode::PARTIAL_CONTENT, stream(contents)?, last - first + 1);
+                let part = sized(StatusCode::PARTIAL_CONTENT, stream(contents).await?, last - first + 1);
                 content_range(part, &format!("bytes {first}-{last}/{length}")).ok_or_else(impossible)?
             }
             Err(Unsatisfiable) => {

@@ -32,11 +32,20 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     {
         return Ok(());
     }
+    let visit = state.storage().reach().visit().await?;
     match make(state, asset, id, &order).await {
-        Ok(rendering) => record(state, asset, order, rendering).await,
+        Ok(rendering) => {
+            if rendering.copy.is_none() {
+                // Whether the part can be copied was asked of a file that may have gone away.
+                state.storage().reach().still(visit).await?;
+            }
+            record(state, asset, order, rendering).await
+        }
         Err(error) => {
             state.derived().remove_trimmed(asset, |made| made == id).await?;
             if !error.is::<Postponed>() {
+                // A file that went away with its share is no reason to give the trim up.
+                state.storage().reach().still(visit).await?;
                 state.change(move |tx| Ok(db::trims::fail(tx, asset, order.trim)?)).await?;
             }
             Err(error)
@@ -113,7 +122,7 @@ pub(super) async fn copy(state: &AppState, asset: Uuid) -> Result<(), JobError> 
         }
         tokio::fs::create_dir_all(derived.trimmed_dir()).await?;
         let id = download.rendering.id;
-        if !copy_original(state, asset, &download).await? {
+        if !state.storage().reach().judging(copy_original(state, asset, &download)).await? {
             if download.rendering.copy.is_some() {
                 state.change(move |tx| Ok::<_, Error>(db::trims::give_up_copy(tx, asset, id)?)).await?;
             }

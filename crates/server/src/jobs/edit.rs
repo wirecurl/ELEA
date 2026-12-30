@@ -34,10 +34,13 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     {
         return Ok(());
     }
+    let visit = state.storage().reach().visit().await?;
     match draw(state, asset, id, &order).await {
         Ok(rendering) => record(state, asset, order, rendering).await,
         Err(error) => {
             state.derived().remove_edited(asset, |drawn| drawn == id).await?;
+            // A file that went away with its share is no reason to give the edit up.
+            state.storage().reach().still(visit).await?;
             state.change(move |tx| Ok(db::edits::fail(tx, asset, &order.settings)?)).await?;
             Err(error)
         }

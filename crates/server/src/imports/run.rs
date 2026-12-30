@@ -30,6 +30,7 @@ use crate::db::import_entries::{Entry, Known, Outcome};
 use crate::error::Error;
 use crate::ingest::{self, ClientFacts, Ingested, MAX_SIDECAR, Uploader, ingest_into};
 use crate::jobs::Priority;
+use crate::originals::reach::Visit;
 use crate::state::AppState;
 use crate::storage::{Sha256, StageError, StagedFile, Storage};
 
@@ -249,6 +250,7 @@ impl Run<'_> {
         R: FnOnce(Storage, mpsc::Sender<Reading>) -> io::Result<()> + Send + 'static,
     {
         let storage = self.state.storage().clone();
+        let visit = storage.reach().visit().await?;
         let (sender, mut staged) = mpsc::channel(1);
         let reading = tokio::task::spawn_blocking(move || read(storage, sender));
         let at_once = self.state.media().limits().jobs.get().min(MAX_PLACING);
@@ -263,7 +265,7 @@ impl Run<'_> {
                 result = self.go_on().await;
             }
             if result.is_ok() {
-                placing.spawn(place(self.state.clone(), self.bringing(), self.options, entry, file));
+                placing.spawn(place(self.state.clone(), self.bringing(), self.options, entry, file, visit));
             }
         }
         // What is being placed is finished, whatever else happened; the reading ends without a receiver.
@@ -309,7 +311,8 @@ impl Run<'_> {
                 return Ok(());
             }
             for file in &files {
-                super::gone(tokio::fs::remove_file(self.state.storage().import_path(import, *file)).await)?;
+                let path = self.state.storage().import_path(import, *file);
+                self.state.storage().discard(&path).await.map_err(Error::internal)?;
             }
             self.write(move |tx| Ok(db::imports::record_removed(tx, import, &files)?)).await?;
         }
@@ -362,14 +365,19 @@ enum Plan {
     Fail,
 }
 
-/// Places one file and writes what became of it. Only what keeps every other file from coming in as well is an error.
+/// Places one file, read since `visit`, and writes what became of it. Only what keeps every other file from coming in as well is an error.
 async fn place(
     state: AppState,
     bringing: Bringing,
     options: ImportOptions,
     entry: i64,
     staged: Result<StagedFile, Unread>,
+    visit: Visit,
 ) -> Result<(), Error> {
+    if matches!(staged, Err(Unread::Broken | Unread::Gone)) {
+        // Of a share that went away nothing can be read either.
+        state.storage().reach().still(visit).await?;
+    }
     let staged = match staged {
         Ok(staged) => staged,
         Err(Unread::Broken) => return fail(&state, entry, ImportReason::Broken).await,

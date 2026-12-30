@@ -5,6 +5,8 @@ export const NETWORK_ERROR = 'network_error'
 export const INVALID_RESPONSE = 'invalid_response'
 /** The server refuses files while its disk is nearly full; nothing is wrong with them. */
 export const INSUFFICIENT_STORAGE = 'insufficient_storage'
+/** The share with the originals is out of reach; the server takes files again once it is back. */
+export const ORIGINALS_UNAVAILABLE = 'originals_unavailable'
 /** The browser no longer gets at a file the user picked. */
 export const FILE_UNREADABLE = 'file_unreadable'
 

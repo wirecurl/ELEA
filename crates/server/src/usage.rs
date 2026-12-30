@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 use crate::db;
 use crate::derived::is_transcode;
 use crate::error::Error;
+use crate::originals::files::is_foreign;
 use crate::snapshots;
 use crate::state::AppState;
 
@@ -59,6 +60,7 @@ impl Usage {
 
 async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
     let originals = state.store().read(|conn| Ok::<_, Error>(db::blob_checks::total_size(conn)?)).await?;
+    let uploads = uploads(state).await;
     let state = state.clone();
     tokio::task::spawn_blocking(move || {
         let (config, derived) = (state.config(), state.derived());
@@ -69,7 +71,7 @@ async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
         StorageUsage {
             measured_at: OffsetDateTime::now_utc(),
             originals,
-            uploads: state.storage().unfinished_dirs().iter().map(|dir| size(dir)).sum(),
+            uploads,
             database: database(&config.database_path()),
             snapshots: size(&snapshots::dir(&config.data_dir)),
             thumbnails: thumbnails
@@ -84,6 +86,14 @@ async fn measure(state: &AppState) -> Result<StorageUsage, Error> {
     })
     .await
     .map_err(Error::internal)
+}
+
+/// What is not in the library yet, or what it was before it went out of reach.
+async fn uploads(state: &AppState) -> u64 {
+    let storage = state.storage().clone();
+    let size = tokio::task::spawn_blocking(move || storage.unfinished_dirs().iter().map(|dir| size(dir)).sum());
+    let size = state.storage().reach().using(async { size.await.map_err(Error::internal) }).await;
+    size.unwrap_or_else(|_| state.usage().last().measured.as_ref().map_or(0, |(_, usage)| usage.uploads))
 }
 
 /// The database with its journal.
@@ -110,6 +120,9 @@ fn size(dir: &Path) -> u64 {
 fn walk(dir: &Path, each: &mut impl FnMut(&Path, u64)) {
     let read = |dir: &Path| -> io::Result<Vec<std::fs::DirEntry>> { std::fs::read_dir(dir)?.collect() };
     for entry in read(dir).unwrap_or_default() {
+        if is_foreign(&entry.file_name()) {
+            continue;
+        }
         let path = entry.path();
         match entry.metadata() {
             Ok(metadata) if metadata.is_dir() => walk(&path, each),

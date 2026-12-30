@@ -3482,6 +3482,10 @@ export interface components {
         };
         /** @description What an [`Alert`] is about. All but `silentDevice` go to every admin. */
         AlertSubject: {
+            /** @description The disk with the originals is out of reach; `level` is `full`, as uploads are refused as well. */
+            away?: boolean;
+            /** @description The disk holds the database, but not the originals. */
+            database?: boolean;
             level: components["schemas"]["SpaceLevel"];
             /** @description The disk holds the originals, not only derived files. */
             originals: boolean;
@@ -7374,8 +7378,16 @@ export interface components {
         StackKind: "burst" | "bracket";
         /** @description The server's disks and what its files take up on them. */
         StorageReport: {
+            /**
+             * @description The directory of the originals is on a network share and out of reach. Until it is back, uploads are refused and
+             *     work on originals waits.
+             */
+            originalsAway: boolean;
             usage?: components["schemas"]["StorageUsage"] | null;
-            /** @description The one with the originals first; one when they hold both directories. A disk that does not tell is missing. */
+            /**
+             * @description The one with the originals first; a disk that holds several directories is there once. One that does not tell is
+             *     missing.
+             */
             volumes: components["schemas"]["StorageVolume"][];
         };
         /** @description What the server's files take up, in bytes. */
@@ -7419,9 +7431,9 @@ export interface components {
              */
             uploads: number;
         };
-        /** @description A disk that holds the server's data directory, its derived directory or both. Sizes are in bytes. */
+        /** @description A disk that holds one or several of the server's directories. Sizes are in bytes. */
         StorageVolume: {
-            /** @description It holds the originals, the database and its snapshots. */
+            /** @description It holds the database and its snapshots. */
             data: boolean;
             /** @description It holds the files made from the originals. */
             derived: boolean;
@@ -7431,9 +7443,11 @@ export interface components {
              */
             free: number;
             level: components["schemas"]["SpaceLevel"];
+            /** @description It holds the originals. */
+            originals: boolean;
             /**
              * Format: int64
-             * @description What the server keeps free for the database; below it, `level` is `full` on a disk with data.
+             * @description What the server keeps free for the database; below it, `level` is `full` on a disk with data or originals.
              */
             reserve: number;
             /** Format: int64 */
@@ -10043,7 +10057,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left for a copy of the snapshot */
+            /** @description `insufficient_storage`: too little space is left for a copy of the snapshot; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -10652,6 +10666,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     album_asset_preview: {
@@ -10695,6 +10718,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     album_asset_thumbnail: {
@@ -10731,6 +10763,15 @@ export interface operations {
             };
             /** @description `asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10832,7 +10873,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the video, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the video, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -11874,6 +11915,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     asset_original: {
@@ -11940,6 +11990,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     asset_resource_preview: {
@@ -11985,6 +12044,15 @@ export interface operations {
             };
             /** @description `asset_not_found`; `resource_not_found`, also when it is no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12093,6 +12161,15 @@ export interface operations {
             };
             /** @description `asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12264,6 +12341,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     asset_unedited_preview: {
@@ -12314,6 +12400,15 @@ export interface operations {
             };
             /** @description `asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12419,7 +12514,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the light version, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the light version, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -13298,7 +13393,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server */
+            /** @description `insufficient_storage`: too little space is left on the server; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -13357,7 +13452,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: the server's space ran short; those made are gone */
+            /** @description `insufficient_storage`: the server's space ran short; those made are gone; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -13482,7 +13577,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage` */
+            /** @description `insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -13557,7 +13652,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `insufficient_storage` */
+            /** @description `insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -13831,6 +13926,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     fetch_download: {
@@ -13883,6 +13987,15 @@ export interface operations {
             };
             /** @description `too_many_downloads`: the user is fetching 4 downloads already */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14126,7 +14239,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left for the server's notes */
+            /** @description `insufficient_storage`: too little space is left for the server's notes; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -14260,6 +14373,15 @@ export interface operations {
             };
             /** @description `too_many_downloads`: the user is fetching 4 archives already */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14415,6 +14537,15 @@ export interface operations {
             };
             /** @description `guest_files_not_ready` when one is not checked yet or cannot be read; nothing changed */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14759,6 +14890,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };
@@ -15146,6 +15286,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     hidden_preview: {
@@ -15205,6 +15354,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     hidden_thumbnail: {
@@ -15257,6 +15415,15 @@ export interface operations {
             };
             /** @description `asset_not_found`, `not_ready` or `rendition_unavailable` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15351,7 +15518,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `insufficient_storage` */
+            /** @description `insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -16093,7 +16260,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds */
+            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -16237,6 +16404,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     append_import_file: {
@@ -16335,7 +16511,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds */
+            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -19768,7 +19944,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the file */
+            /** @description `insufficient_storage`: too little space is left on the server for the file; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -19829,6 +20005,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     link_asset_thumbnail: {
@@ -19874,6 +20059,15 @@ export interface operations {
             };
             /** @description `too_many_attempts` */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19984,7 +20178,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the video, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the video, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -20185,7 +20379,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds */
+            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -20469,7 +20663,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds */
+            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -21175,7 +21369,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds */
+            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -21255,6 +21449,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     confirm_uploads: {
@@ -21299,6 +21502,15 @@ export interface operations {
             };
             /** @description `origin_not_allowed` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21437,6 +21649,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     append_upload: {
@@ -21551,7 +21772,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds */
+            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach */
             507: {
                 headers: {
                     [name: string]: unknown;

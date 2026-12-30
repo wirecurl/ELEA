@@ -92,12 +92,15 @@ impl Made {
 pub enum Stop {
     NoSpace,
     TooLarge,
+    /// The originals are out of reach.
+    Away,
 }
 
 impl From<Stop> for Error {
     fn from(stop: Stop) -> Self {
         match stop {
             Stop::NoSpace => Self::InsufficientStorage,
+            Stop::Away => Self::OriginalsAway,
             Stop::TooLarge => Self::bad_request("copy_too_large", "the copies of the user hold more than 4 GiB"),
         }
     }

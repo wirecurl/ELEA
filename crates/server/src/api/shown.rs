@@ -11,6 +11,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::assets::{Picture, edited, media_type, not_ready, render, rendition, serve};
+use super::originals::lend;
 use super::video::{self, Asker, Gets, play};
 use super::{clip, trims};
 use crate::copies::subject;
@@ -87,9 +88,9 @@ pub(super) async fn original(
         (served, Some(db::edits::MIME_TYPE.to_owned()), Some(db::edits::filename(None)))
     } else {
         let (path, etag) = (state.storage().original_path(source.sha256), format!("\"{}\"", source.sha256));
-        let Some(served) = clip::serve(&path, None, &etag, request.headers()).await else {
-            return Err(Error::internal(format!("the original {} is missing", source.sha256)));
-        };
+        let missing = Error::internal(format!("the original {} is missing", source.sha256));
+        let answer = async move { clip::serve(&path, None, &etag, request.headers()).await };
+        let served = lend(state, missing, answer).await?;
         (served, source.mime_type, source.filename)
     };
     Ok(download(response, &media_type(mime_type.as_deref()), attachment(&name, filename.as_deref())))

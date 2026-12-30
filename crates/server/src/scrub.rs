@@ -21,34 +21,41 @@ const BATCH: usize = 64;
 
 /// Reads the next slice of originals and records what it finds.
 pub async fn run(state: &AppState) -> Result<(), Error> {
-    let due = state
+    let (missing, bytes) = state
         .store()
         .read(|conn| {
             let bytes = (db::blob_checks::total_size(conn)? / RUNS_PER_CYCLE).max(MIN_BYTES);
-            Ok::<_, Error>(db::blob_checks::due(conn, bytes)?)
+            Ok::<_, Error>((db::blob_checks::missing(conn)?, bytes))
         })
         .await?;
-    let mut found = Vec::with_capacity(BATCH);
-    for blob in due {
-        let storage = state.storage().clone();
-        let Due { sha256, size } = blob;
-        let problem =
-            tokio::task::spawn_blocking(move || storage.check(sha256, size).err()).await.map_err(Error::internal)?;
-        if let Some(problem) = &problem {
-            tracing::warn!(%sha256, %problem, "an original is missing or damaged");
+    // Those that are back come first, or they would be told as missing for a month.
+    let missing = missing.into_iter().map(|blob| (blob, blob.sha256, blob.size)).collect();
+    let mut due = state.storage().held(missing).await.map_err(Error::internal)?;
+    due.extend(state.store().read(move |conn| Ok::<_, Error>(db::blob_checks::due(conn, bytes)?)).await?);
+    for blobs in due.chunks(BATCH) {
+        // They count only if the originals were within reach all along.
+        let found = state.storage().reach().judging(read(state, blobs)).await?;
+        for (sha256, problem) in &found {
+            if let Some(problem) = problem {
+                tracing::warn!(%sha256, %problem, "an original is missing or damaged");
+            }
         }
-        found.push((sha256, problem.as_ref().map(kind)));
-        if found.len() == BATCH {
-            save(state, std::mem::take(&mut found)).await?;
-        }
+        save(state, found.into_iter().map(|(sha256, problem)| (sha256, problem.as_ref().map(kind))).collect()).await?;
     }
-    save(state, found).await
+    Ok(())
+}
+
+async fn read(state: &AppState, blobs: &[Due]) -> Result<Vec<(Sha256, Option<Problem>)>, Error> {
+    let mut found = Vec::with_capacity(blobs.len());
+    for &Due { sha256, size } in blobs {
+        let storage = state.storage().clone();
+        let check = tokio::task::spawn_blocking(move || storage.check(sha256, size).err());
+        found.push((sha256, check.await.map_err(Error::internal)?));
+    }
+    Ok(found)
 }
 
 async fn save(state: &AppState, found: Vec<(Sha256, Option<OriginalProblem>)>) -> Result<(), Error> {
-    if found.is_empty() {
-        return Ok(());
-    }
     let now = db::now();
     state
         .store()

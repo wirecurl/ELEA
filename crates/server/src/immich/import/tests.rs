@@ -12,7 +12,9 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::{Fields, merge, run};
 use crate::api::command;
-use crate::testing::{PASSWORD, Session, TestApp, fixtures, request};
+use crate::jobs::run_now;
+use crate::originals::reach::is_away;
+use crate::testing::{PASSWORD, Session, TestApp, UNNOTICED, fixtures, request};
 
 const OWNER: &str = "11111111-1111-4111-8111-111111111111";
 const KEY: &str = "immich-api-key-of-anna";
@@ -1009,4 +1011,32 @@ async fn a_photo_the_user_deleted_for_good_does_not_come_back_from_immich() {
 
     assert_eq!(setup.counts().await, (0, 1, 0, None), "and is not fetched again");
     assert_eq!(setup.app.query_i64("SELECT count(*) FROM assets", []).await, 0);
+}
+
+#[tokio::test]
+async fn a_run_that_loses_the_originals_begins_again_unless_an_admin_stops_it() {
+    let (app, nas) = TestApp::with_nas(UNNOTICED);
+    let setup = setup_on(app).await;
+    let assets = [
+        remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 1)),
+        remote(2, &fixtures::picture(setup.dir.path(), "b.jpg", 2)),
+    ];
+    serve(&setup.immich, OWNER, &assets, 1000).await;
+    let state = setup.app.state();
+    nas.unmount();
+
+    for _ in 0..2 {
+        let error = run_now(state, crate::immich::job(setup.source)).await.expect_err("it waits");
+        assert!(is_away(&*error), "{error}");
+    }
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM immich_assets", []).await, 0, "none is noted as failed");
+    assert_eq!(setup.app.query_i64("SELECT count(*) FROM immich_sources WHERE run_finished_at IS NULL", []).await, 1);
+
+    setup.app.sql("UPDATE immich_sources SET stop_requested = 1", []).await;
+    nas.mount().await;
+    setup.run().await;
+    assert_eq!((setup.counts().await, setup.total_and_stopped().await.1), ((0, 0, 0, None), true));
+
+    setup.run().await;
+    assert_eq!(setup.counts().await, (2, 0, 0, None));
 }

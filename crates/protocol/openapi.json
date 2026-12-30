@@ -2105,7 +2105,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left for a copy of the snapshot",
+            "description": "`insufficient_storage`: too little space is left for a copy of the snapshot; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -2932,6 +2932,16 @@
           },
           "416": {
             "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2998,6 +3008,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3057,6 +3077,16 @@
           },
           "404": {
             "description": "`asset_not_found`; `not_ready` while it is being made; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -3184,7 +3214,7 @@
             "description": "The range lies outside the file"
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server for the video, which is made once there is",
+            "description": "`insufficient_storage`: too little space is left on the server for the video, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -4632,6 +4662,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4714,6 +4754,16 @@
           },
           "416": {
             "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4783,6 +4833,16 @@
           },
           "404": {
             "description": "`asset_not_found`; `resource_not_found`, also when it is no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -4946,6 +5006,16 @@
           },
           "404": {
             "description": "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -5161,6 +5231,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5223,6 +5303,16 @@
           },
           "404": {
             "description": "`asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -5370,7 +5460,7 @@
             "description": "The range lies outside the file"
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is",
+            "description": "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -6475,7 +6565,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server",
+            "description": "`insufficient_storage`: too little space is left on the server; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -6555,7 +6645,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: the server's space ran short; those made are gone",
+            "description": "`insufficient_storage`: the server's space ran short; those made are gone; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -6712,7 +6802,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`",
+            "description": "`insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -6804,7 +6894,7 @@
             "description": "The range lies outside the file"
           },
           "507": {
-            "description": "`insufficient_storage`",
+            "description": "`insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -7155,6 +7245,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7224,6 +7324,16 @@
           },
           "429": {
             "description": "`too_many_downloads`: the user is fetching 4 downloads already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -7553,7 +7663,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left for the server's notes",
+            "description": "`insufficient_storage`: too little space is left for the server's notes; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -7716,6 +7826,16 @@
           },
           "429": {
             "description": "`too_many_downloads`: the user is fetching 4 archives already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -7941,6 +8061,16 @@
           },
           "409": {
             "description": "`guest_files_not_ready` when one is not checked yet or cannot be read; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -8365,6 +8495,16 @@
           },
           "416": {
             "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8843,6 +8983,16 @@
           },
           "416": {
             "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8919,6 +9069,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8988,6 +9148,16 @@
           },
           "404": {
             "description": "`asset_not_found`, `not_ready` or `rendition_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -9109,7 +9279,7 @@
             "description": "The range lies outside the file"
           },
           "507": {
-            "description": "`insufficient_storage`",
+            "description": "`insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -10097,7 +10267,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds",
+            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -10309,6 +10479,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -10467,7 +10647,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds",
+            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -15088,7 +15268,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server for the file",
+            "description": "`insufficient_storage`: too little space is left on the server for the file; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -15169,6 +15349,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -15235,6 +15425,16 @@
           },
           "429": {
             "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -15369,7 +15569,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server for the video, which is made once there is",
+            "description": "`insufficient_storage`: too little space is left on the server for the video, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -15668,7 +15868,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds",
+            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -16099,7 +16299,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds",
+            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -17354,7 +17554,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds",
+            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -17449,6 +17649,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -17510,6 +17720,16 @@
           },
           "403": {
             "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -17701,6 +17921,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -17869,7 +18099,7 @@
             }
           },
           "507": {
-            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds",
+            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach",
             "content": {
               "application/json": {
                 "schema": {
@@ -18965,6 +19195,14 @@
               "type"
             ],
             "properties": {
+              "away": {
+                "type": "boolean",
+                "description": "The disk with the originals is out of reach; `level` is `full`, as uploads are refused as well."
+              },
+              "database": {
+                "type": "boolean",
+                "description": "The disk holds the database, but not the originals."
+              },
               "level": {
                 "$ref": "#/components/schemas/SpaceLevel"
               },
@@ -29497,9 +29735,14 @@
         "type": "object",
         "description": "The server's disks and what its files take up on them.",
         "required": [
-          "volumes"
+          "volumes",
+          "originalsAway"
         ],
         "properties": {
+          "originalsAway": {
+            "type": "boolean",
+            "description": "The directory of the originals is on a network share and out of reach. Until it is back, uploads are refused and\nwork on originals waits."
+          },
           "usage": {
             "oneOf": [
               {
@@ -29516,7 +29759,7 @@
             "items": {
               "$ref": "#/components/schemas/StorageVolume"
             },
-            "description": "The one with the originals first; one when they hold both directories. A disk that does not tell is missing."
+            "description": "The one with the originals first; a disk that holds several directories is there once. One that does not tell is\nmissing."
           }
         }
       },
@@ -29595,9 +29838,10 @@
       },
       "StorageVolume": {
         "type": "object",
-        "description": "A disk that holds the server's data directory, its derived directory or both. Sizes are in bytes.",
+        "description": "A disk that holds one or several of the server's directories. Sizes are in bytes.",
         "required": [
           "data",
+          "originals",
           "derived",
           "total",
           "free",
@@ -29607,7 +29851,7 @@
         "properties": {
           "data": {
             "type": "boolean",
-            "description": "It holds the originals, the database and its snapshots."
+            "description": "It holds the database and its snapshots."
           },
           "derived": {
             "type": "boolean",
@@ -29622,10 +29866,14 @@
           "level": {
             "$ref": "#/components/schemas/SpaceLevel"
           },
+          "originals": {
+            "type": "boolean",
+            "description": "It holds the originals."
+          },
           "reserve": {
             "type": "integer",
             "format": "int64",
-            "description": "What the server keeps free for the database; below it, `level` is `full` on a disk with data.",
+            "description": "What the server keeps free for the database; below it, `level` is `full` on a disk with data or originals.",
             "minimum": 0
           },
           "total": {

@@ -63,6 +63,7 @@
   "error_role_mismatch": "The file doesn't match its type: a photo was sent as a video or the other way round.",
   "error_payload_too_large": "The file is larger than this server accepts.",
   "error_insufficient_storage": "The server is running out of disk space. Try again once an admin has made room.",
+  "error_originals_unavailable": "The server does not get to the originals right now. Try again in a few minutes.",
   "error_snapshot_not_found": "This snapshot no longer exists.",
   "error_snapshot_unreadable": "This snapshot is damaged and cannot be read. Choose another one.",
   "error_snapshot_too_new": "A newer version of the server made this snapshot. Update the server first.",

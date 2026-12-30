@@ -306,6 +306,7 @@ pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Resul
     if !state.space().fits_derived(needed).await {
         return Err(Error::InsufficientStorage);
     }
+    state.storage().reach().visit().await?;
     let (id, started_at) = (Uuid::now_v7(), OffsetDateTime::now_utc());
     let export = Preparing { id, started_at, photos, includes_hidden, error: None };
     {
@@ -319,7 +320,8 @@ pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Resul
     tokio::spawn(async move {
         let written = {
             let _turn = running.exports().turn.lock().await;
-            write(&running, id, user, order).await
+            // What it lacks counts only if the originals were within reach all along.
+            running.storage().reach().judging(write(&running, id, user, order)).await
         };
         let mut preparing = running.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
         match written {
@@ -329,10 +331,10 @@ pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Resul
             Err(error) => {
                 tracing::error!(%error, "an export could not be prepared");
                 if let Some(export) = preparing.get_mut(&(user, library)) {
-                    export.error = Some(if matches!(error, Error::InsufficientStorage) {
-                        "insufficient_storage"
-                    } else {
-                        "internal"
+                    export.error = Some(match error {
+                        Error::InsufficientStorage => "insufficient_storage",
+                        Error::OriginalsAway => "originals_unavailable",
+                        _ => "internal",
                     });
                 }
             }
@@ -675,7 +677,7 @@ pub async fn part(
         return Err(not_found());
     }
     let storage = state.storage().clone();
-    blocking(move || {
+    let laid_out = blocking(move || {
         let is_whole = |path: &Path, size| Ok(size_of(path).map_err(Error::internal)? == Some(size));
         let (contents, etag) = lay_out(&dir, &ready, number, &plan, |asset| members(&storage, &dir, asset, is_whole))?;
         Ok(Archive {
@@ -687,8 +689,8 @@ pub async fn part(
             name: format!("{}-{}.zip", ready.name, part_name(&ready, number)),
             etag,
         })
-    })
-    .await
+    });
+    state.storage().reach().judging(laid_out).await
 }
 
 /// `None` when there is no such file.

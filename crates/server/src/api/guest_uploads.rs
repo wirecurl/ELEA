@@ -98,7 +98,7 @@ pub(super) async fn begin(
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: larger than `adding.maxFileBytes` of the link", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media` when the file is not a photo or video guests can send, told from its bytes; `unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(super) async fn add(
@@ -124,7 +124,7 @@ pub(super) async fn add(
     let _door = state.guests().doors.open(client)?;
     state.guests().pace.count(client, Begun::File, Instant::now())?;
     let (file, now) = (Uuid::now_v7(), db::now());
-    tokio::fs::File::create_new(state.storage().guest_path(file)).await?;
+    state.storage().begin(&state.storage().guest_path(file)).await?;
     let to = Destination::Guest(file);
     let held = to.take(&state).await?;
     let added = state
@@ -225,7 +225,7 @@ pub(super) async fn offset(
         (status = CONFLICT, description = "`upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the file came in", body = UploadProblem),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media` when the file is not a photo or video guests can send, told from its bytes; `unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`; `Retry-After` says when to try again", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(super) async fn append_to(

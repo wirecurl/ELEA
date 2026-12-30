@@ -98,6 +98,7 @@ async fn list(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`confirmation_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`, `not_ready` or `rendition_unavailable`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 async fn thumbnail(
@@ -123,6 +124,7 @@ async fn thumbnail(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`confirmation_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`, `not_ready` or `rendition_unavailable`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 async fn preview(
@@ -156,7 +158,7 @@ async fn preview(
         (status = FORBIDDEN, description = "`confirmation_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`, `video_not_found` or `rendition_unavailable`", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 async fn play(
@@ -184,6 +186,7 @@ async fn play(
         (status = FORBIDDEN, description = "`confirmation_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`, `not_ready` or `rendition_unavailable`", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 async fn original(

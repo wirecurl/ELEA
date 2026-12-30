@@ -24,6 +24,8 @@ pub struct Config {
     pub addr: SocketAddr,
     /// Originals, the database and snapshots: everything a backup must contain.
     pub data_dir: PathBuf,
+    /// Where the originals are instead, such as on a network share; the database stays in the data directory.
+    pub originals_dir: Option<PathBuf>,
     /// Thumbnails, previews and transcodes, which can be deleted and rebuilt.
     pub derived_dir: PathBuf,
     /// The built web app, served for every path outside `/api` when set.
@@ -63,6 +65,7 @@ impl Config {
         let addr = get("ELEA_ADDR")?.unwrap_or_else(|| DEFAULT_ADDR.to_owned());
         let addr = addr.parse().map_err(|_| Error::Invalid { name: "ELEA_ADDR", reason: "not a host:port address" })?;
         let data_dir: PathBuf = get("ELEA_DATA_DIR")?.ok_or(Error::Missing("ELEA_DATA_DIR"))?.into();
+        let originals_dir = get("ELEA_ORIGINALS_DIR")?.map(PathBuf::from);
         let derived_dir = get("ELEA_DERIVED_DIR")?.ok_or(Error::Missing("ELEA_DERIVED_DIR"))?.into();
         let web_dir = get("ELEA_WEB_DIR")?.map(PathBuf::from);
         let import_dir = get("ELEA_IMPORT_DIR")?.map(PathBuf::from);
@@ -97,6 +100,7 @@ impl Config {
         Ok(Self {
             addr,
             data_dir,
+            originals_dir,
             derived_dir,
             web_dir,
             import_dir,
@@ -135,6 +139,24 @@ impl Config {
             });
         }
         Ok(())
+    }
+
+    /// The directory of the originals, when they have one of their own, checked against the others. It is not created: one
+    /// that is missing is a share that is not mounted. Blocks.
+    pub fn own_originals(&self) -> Result<Option<PathBuf>, Error> {
+        let Some(dir) = &self.originals_dir else { return Ok(None) };
+        let originals = dir.canonicalize().map_err(|error| Error::Originals { path: dir.clone(), error })?;
+        let others = [Some(&self.data_dir), Some(&self.derived_dir), self.import_dir.as_ref()];
+        for other in others.into_iter().flatten().filter_map(|other| other.canonicalize().ok()) {
+            if other.starts_with(&originals) || originals.starts_with(&other) {
+                return Err(Error::Invalid {
+                    name: "ELEA_ORIGINALS_DIR",
+                    reason: "must be outside ELEA_DATA_DIR, ELEA_DERIVED_DIR and ELEA_IMPORT_DIR and must not contain \
+                             them",
+                });
+            }
+        }
+        Ok(Some(originals))
     }
 
     /// The path of the database file.
@@ -286,6 +308,11 @@ pub enum Error {
         path: PathBuf,
         error: std::io::Error,
     },
+    /// The directory of the originals cannot be opened.
+    Originals {
+        path: PathBuf,
+        error: std::io::Error,
+    },
 }
 
 impl fmt::Display for Error {
@@ -298,6 +325,12 @@ impl fmt::Display for Error {
             Self::Directory { name, path, error } => {
                 write!(f, "{name}: cannot create or open {}: {error}", path.display())
             }
+            Self::Originals { path, error } => write!(
+                f,
+                "ELEA_ORIGINALS_DIR: cannot open {}: {error}. It must be there already, as one that is missing may be a \
+                 network share that is not mounted",
+                path.display()
+            ),
         }
     }
 }
@@ -329,6 +362,7 @@ mod tests {
         assert_eq!(config.data_dir, PathBuf::from("/srv/data"));
         assert_eq!(config.derived_dir, PathBuf::from("/srv/derived"));
         assert_eq!(config.database_path(), PathBuf::from("/srv/data/elea.sqlite"));
+        assert_eq!(config.originals_dir, None);
         assert_eq!(config.web_dir, None);
         assert_eq!(config.import_dir, None);
         assert_eq!(config.public_url, None);
@@ -344,6 +378,7 @@ mod tests {
         let config = config(&[
             DIRS[0],
             DIRS[1],
+            ("ELEA_ORIGINALS_DIR", "/mnt/nas/elea"),
             ("ELEA_ADDR", "0.0.0.0:9000"),
             ("ELEA_WEB_DIR", "/app/web"),
             ("ELEA_IMPORT_DIR", "/import"),
@@ -358,6 +393,7 @@ mod tests {
         assert_eq!(config.max_upload_bytes, 1_048_576);
 
         assert_eq!(config.addr.to_string(), "0.0.0.0:9000");
+        assert_eq!(config.originals_dir, Some(PathBuf::from("/mnt/nas/elea")));
         assert_eq!(config.web_dir, Some(PathBuf::from("/app/web")));
         assert_eq!(config.import_dir, Some(PathBuf::from("/import")));
         assert_eq!(config.public_url.as_ref().map(PublicUrl::origin), Some("https://photos.example.org"));

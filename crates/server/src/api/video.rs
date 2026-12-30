@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::assets::media_type;
 use super::clip;
+use super::originals::lend;
 use crate::auth::Auth;
 use crate::db;
 use crate::db::assets::VideoSource;
@@ -56,7 +57,7 @@ const HAS_LIGHT_VERSION: HeaderName = HeaderName::from_static("elea-has-light-ve
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo without motion or another part than asked for; `rendition_unavailable` when the video cannot be read or no light version can be made", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
         (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
@@ -181,7 +182,14 @@ async fn find(
         }
     }
     let path = state.storage().original_path(source.sha256);
-    let probe = state.probes().get(state.media(), source.sha256, &path, source.clip).await.map_err(unreadable)?;
+    let look = async { state.probes().get(state.media(), source.sha256, &path, source.clip).await.map_err(unreadable) };
+    let probe = match state.storage().reach().using(look).await {
+        // The light one is better than nothing.
+        Err(Error::OriginalsAway) => {
+            return transcoded(&made, request).await.map(Some).ok_or(Error::OriginalsAway);
+        }
+        probe => probe?,
+    };
     // A light one is H.264 and AAC in MP4 already, which no transcode would change.
     if probe.is_light() {
         return original(state, &source, request).await.map(Some);
@@ -214,7 +222,8 @@ async fn bare(
     if let Some(response) = kept(&made, VIDEO, request).await {
         return Ok(Some(response));
     }
-    let light = match Origin::of(state, asset, source).await.map_err(unreadable)? {
+    let look = async { Origin::of(state, asset, source).await.map_err(unreadable) };
+    let light = match state.storage().reach().using(look).await? {
         Origin::Kept { size, .. } | Origin::Original { size, .. } => {
             let job = Job::BareVideo(BareVideo { asset });
             return prepare(state, job, asker, Some(made), size).await.map(|()| None);
@@ -259,9 +268,9 @@ async fn original(state: &AppState, source: &VideoSource, request: &HeaderMap) -
         Some(clip) => (format!("\"{sha256}-{}-{}\"", clip.offset, clip.length), Some("video/mp4")),
         None => (format!("\"{sha256}\""), mime_type.as_deref()),
     };
-    let Some(mut response) = clip::serve(&state.storage().original_path(*sha256), *clip, &etag, request).await else {
-        return Err(Error::internal(format!("the original {sha256} is missing")));
-    };
+    let (path, clip, request) = (state.storage().original_path(*sha256), *clip, request.clone());
+    let missing = Error::internal(format!("the original {sha256} is missing"));
+    let mut response = lend(state, missing, async move { clip::serve(&path, clip, &etag, &request).await }).await?;
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, media_type(mime_type));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -311,6 +320,7 @@ pub(super) async fn prepare(
     size: u64,
 ) -> Result<(), Error> {
     let admitted = admits(state, asker, size).await?;
+    let waits = jobs::is_kept_from(state, &job);
     let priority = asker.priority();
     let guest_work = state.clone();
     // Status and queueing share one write transaction: a job that finished in between has left its file, so two
@@ -349,6 +359,9 @@ pub(super) async fn prepare(
         state.jobs_queued();
     }
     // It stays queued, but nobody should wait for it.
+    if waits {
+        return Err(Error::OriginalsAway);
+    }
     if state.space().fits_derived(needs(size)).await { Ok(()) } else { Err(Error::InsufficientStorage) }
 }
 

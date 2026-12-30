@@ -1010,18 +1010,20 @@ pub enum SpaceLevel {
     Full,
 }
 
-/// A disk that holds the server's data directory, its derived directory or both. Sizes are in bytes.
+/// A disk that holds one or several of the server's directories. Sizes are in bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageVolume {
-    /// It holds the originals, the database and its snapshots.
+    /// It holds the database and its snapshots.
     pub data: bool,
+    /// It holds the originals.
+    pub originals: bool,
     /// It holds the files made from the originals.
     pub derived: bool,
     pub total: u64,
     /// What the server may still write.
     pub free: u64,
-    /// What the server keeps free for the database; below it, `level` is `full` on a disk with data.
+    /// What the server keeps free for the database; below it, `level` is `full` on a disk with data or originals.
     pub reserve: u64,
     pub level: SpaceLevel,
 }
@@ -1053,8 +1055,12 @@ pub struct StorageUsage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageReport {
-    /// The one with the originals first; one when they hold both directories. A disk that does not tell is missing.
+    /// The one with the originals first; a disk that holds several directories is there once. One that does not tell is
+    /// missing.
     pub volumes: Vec<StorageVolume>,
+    /// The directory of the originals is on a network share and out of reach. Until it is back, uploads are refused and
+    /// work on originals waits.
+    pub originals_away: bool,
     /// Empty while it is measured for the first time.
     pub usage: Option<StorageUsage>,
 }
@@ -3248,6 +3254,12 @@ pub enum AlertSubject {
         level: SpaceLevel,
         /// The disk holds the originals, not only derived files.
         originals: bool,
+        /// The disk holds the database, but not the originals.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        database: bool,
+        /// The disk with the originals is out of reach; `level` is `full`, as uploads are refused as well.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        away: bool,
     },
     /// The nightly snapshot of the database failed.
     SnapshotFailed,

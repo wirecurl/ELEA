@@ -37,6 +37,7 @@ use crate::db::labels::{label_columns, labels};
 use crate::db::trims::Download;
 use crate::derived::Derived;
 use crate::originals::files;
+use crate::originals::reach::Away;
 use crate::space::Space;
 use crate::storage::{Sha256, Storage};
 use crate::store::{self, Store};
@@ -99,7 +100,7 @@ pub struct Summary {
     pub left: usize,
     /// Originals that could not be read, with their assets; those assets are incomplete in the export.
     pub missing: Vec<(Uuid, Sha256)>,
-    /// Hard links were asked for, but the target is on another file system, so the files were copied.
+    /// Hard links were asked for, but the target is on another file system or that has none, so the files were copied.
     pub copied_instead_of_linked: bool,
 }
 
@@ -115,6 +116,8 @@ pub enum ExportError {
         error: io::Error,
     },
     Database(store::Error),
+    /// The share with the originals is out of reach.
+    Away,
 }
 
 impl fmt::Display for ExportError {
@@ -125,11 +128,18 @@ impl fmt::Display for ExportError {
             Self::Manifest(reason) => write!(f, "the export's {MANIFEST} cannot be read: {reason}"),
             Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
             Self::Database(error) => error.fmt(f),
+            Self::Away => Away.fmt(f),
         }
     }
 }
 
 impl std::error::Error for ExportError {}
+
+impl From<Away> for ExportError {
+    fn from(_: Away) -> Self {
+        Self::Away
+    }
+}
 
 impl From<store::Error> for ExportError {
     fn from(error: store::Error) -> Self {
@@ -158,16 +168,16 @@ impl<T> AtPath<T> for io::Result<T> {
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {
     pub dir: &'a Path,
-    /// Makes hard links to the originals when the directory is on the data directory's file system.
+    /// Makes hard links to the originals when the directory is on their file system.
     pub link: bool,
 }
 
-/// Exports `library` into `target`. On the data directory's file system copies stop before they take the space `space`
+/// Exports `library` into `target`. On a file system of the server's copies stop before they take the space `space`
 /// keeps for the server. Reads the database page by page, so it works beside a running server.
 pub async fn export(
     store: &Store,
-    data_dir: &Path,
-    derived_dir: &Path,
+    storage: Storage,
+    derived: Derived,
     media: Media,
     library: Library,
     target: Target<'_>,
@@ -181,18 +191,19 @@ pub async fn export(
         .await?
         .ok_or(ExportError::UnknownLibrary(library))?;
     let (dir, link) = (target.dir.to_owned(), target.link);
-    let (storage, derived) = (Storage::at(data_dir), Derived::at(derived_dir));
+    let reach = storage.reach().clone();
     let mut writer = blocking(move || Writer::open(&dir, storage, derived, media, library_id, link, space)).await??;
     let assets = store.read(move |conn| Ok::<_, ExportError>(assets(conn, library_id, None)?)).await?;
     for ids in assets.chunks(PAGE) {
         let ids = ids.to_vec();
         let page = store.read(move |conn| Ok::<_, ExportError>(page(conn, library_id, owner, &ids)?)).await?;
         let tables = tables_of(&page);
-        let (returned, mut written) = blocking(move || {
+        // Originals nobody could look for are not missing.
+        let write = blocking(move || {
             let written = page.iter().try_for_each(|asset| writer.write(asset));
             (writer, written)
-        })
-        .await?;
+        });
+        let (returned, mut written) = reach.judging(write).await?;
         writer = returned;
         for sha256 in tables {
             if written.is_err() || writer.has_table(&sha256) {
@@ -774,14 +785,20 @@ impl Writer {
             return Ok(false);
         }
         if self.link && !self.summary.copied_instead_of_linked {
-            std::fs::set_permissions(&original, Permissions::from_mode(0o444)).at(&original)?;
-            match std::fs::hard_link(&original, &path) {
+            let linked = make_read_only(&original).and_then(|()| std::fs::hard_link(&original, &path));
+            match linked {
                 Ok(()) => {
                     self.record(dir_name, name);
                     self.summary.linked += 1;
                     return Ok(true);
                 }
-                Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                // A copy fails for the same reason when it is not one of these.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::CrossesDevices | io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+                    ) =>
+                {
                     self.summary.copied_instead_of_linked = true;
                 }
                 Err(error) => return Err(ExportError::Io { path, error }),
@@ -1035,6 +1052,13 @@ fn file_names(asset: &Asset) -> Vec<Name> {
         names.push(candidate);
     }
     names
+}
+
+/// Keeps an original from being changed through a link to it. Some shares take the call and keep the file as it is.
+fn make_read_only(original: &Path) -> io::Result<()> {
+    std::fs::set_permissions(original, Permissions::from_mode(0o444))?;
+    let is_writable = std::fs::metadata(original)?.permissions().mode() & 0o222 != 0;
+    if is_writable { Err(io::ErrorKind::Unsupported.into()) } else { Ok(()) }
 }
 
 /// Whether `path` is a file with exactly these bytes.

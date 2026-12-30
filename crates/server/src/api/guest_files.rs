@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::Window;
 use super::admin;
 use super::assets::{media_type, serve, serve_derived};
+use super::originals::lend;
 use crate::auth::Auth;
 use crate::derived::Rendition;
 use crate::error::Error;
@@ -155,6 +156,7 @@ async fn rendition(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`guest_file_not_found`, or `video_not_found` for a photo", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn video(
@@ -167,9 +169,8 @@ pub(super) async fn video(
     if kind != MediaKind::Video {
         return Err(Error::not_found("video_not_found"));
     }
-    let Some(mut response) = serve(&state.storage().guest_path(file), request).await else {
-        return Err(not_found());
-    };
+    let path = state.storage().guest_path(file);
+    let mut response = lend(&state, not_found(), async move { serve(&path, request).await }).await?;
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, media_type(Some(&mime_type)));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
@@ -192,6 +193,7 @@ pub(super) async fn video(
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`guest_file_not_found` when one is not the user's to decide about, or is refused; nothing changed", body = ErrorBody),
         (status = CONFLICT, description = "`guest_files_not_ready` when one is not checked yet or cannot be read; nothing changed", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn accept(

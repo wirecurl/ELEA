@@ -18,13 +18,20 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
         return Ok(());
     }
     let full = batch.len() == usize::try_from(BATCH)?;
-    let mut found = Vec::with_capacity(batch.len());
-    for pending in batch {
-        let traits = traits(state, &pending).await;
-        if let Err(error) = &traits {
-            tracing::warn!(%error, asset = %pending.asset, "cannot look at what kind of photo an asset is");
+    let look = async {
+        let mut found = Vec::with_capacity(batch.len());
+        for pending in batch {
+            let traits = traits(state, &pending).await;
+            found.push((pending.asset, traits));
         }
-        found.push((pending.asset, traits.ok()));
+        Ok::<_, JobError>(found)
+    };
+    let mut found = Vec::new();
+    for (asset, traits) in state.storage().reach().judging(look).await? {
+        if let Err(error) = &traits {
+            tracing::warn!(%error, %asset, "cannot look at what kind of photo an asset is");
+        }
+        found.push((asset, traits.ok()));
     }
     // Files that cannot be read wait for the next hour, not for a run that starts at once.
     let more = full && found.iter().any(|(_, traits)| traits.is_some());

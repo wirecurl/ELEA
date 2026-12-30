@@ -19,6 +19,7 @@ use crate::db::jobs::Status;
 use crate::derived::Rendition;
 use crate::downloads;
 use crate::export::names::Name;
+use crate::originals::reach::{Away, Reach, Visit};
 use crate::space;
 use crate::state::AppState;
 
@@ -29,8 +30,12 @@ const LOOK_AGAIN: i64 = 2;
 
 pub(super) async fn run(state: &AppState, copy: Uuid) -> Result<(), JobError> {
     let Some(next) = state.copies().next(copy) else { return Ok(()) };
+    let reach = state.storage().reach();
+    // Without them there are still copies of what the server made of a photo before.
+    let visit = reach.visit().await.ok();
     let made = tokio::select! {
         made = make(state, &next) => made,
+        () = reach.gone(), if visit.is_some() => Err(Away.into()),
         // What works on it ends with it, and what it wrote goes.
         () = next.unwanted() => return Ok(()),
     };
@@ -38,7 +43,10 @@ pub(super) async fn run(state: &AppState, copy: Uuid) -> Result<(), JobError> {
         tracing::warn!(asset = %next.asset, %error, "a copy could not be made");
         if space::ran_out(&*error) { Outcome::Stopped(Stop::NoSpace) } else { Outcome::Failed }
     });
-    // The tools do not say why they could not write.
+    // The tools do not say why they could not read or write.
+    if outcome == Outcome::Failed && is_away(reach, visit).await {
+        outcome = Outcome::Stopped(Stop::Away);
+    }
     if outcome == Outcome::Failed && !state.space().fits_derived(0).await {
         outcome = Outcome::Stopped(Stop::NoSpace);
     }
@@ -54,6 +62,14 @@ pub(super) async fn run(state: &AppState, copy: Uuid) -> Result<(), JobError> {
     state.store().write(move |tx| enqueue_at(tx, &job, Priority::Edit, db::now() + wait)).await?;
     state.jobs_queued();
     Ok(())
+}
+
+/// Whether the originals are out of reach or were since `visit`.
+async fn is_away(reach: &Reach, visit: Option<Visit>) -> bool {
+    match visit {
+        Some(visit) => reach.still(visit).await.is_err(),
+        None => true,
+    }
 }
 
 async fn make(state: &AppState, next: &Next) -> Result<Outcome, JobError> {

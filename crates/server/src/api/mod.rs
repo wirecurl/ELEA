@@ -54,6 +54,7 @@ mod navigation;
 mod nearby;
 mod notices;
 mod oidc;
+mod originals;
 mod passkeys;
 mod people;
 mod pins;

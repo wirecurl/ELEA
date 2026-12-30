@@ -17,7 +17,7 @@
 //! No original is deleted. Assets that arrived after the snapshot stay; those the snapshot lists whose files were
 //! deleted for good since are left out, and their owners' devices sign in again and send them if they still can.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use elea_protocol::SnapshotChanges;
@@ -28,7 +28,7 @@ use super::RestoreError;
 use crate::db;
 use crate::db::removals::Removal;
 use crate::jobs::{self, CutVideo, DrawEdit, Job, Priority};
-use crate::storage::{Sha256, Storage};
+use crate::storage::Sha256;
 
 /// The name the snapshot is attached under, beside the running database, which is `main`.
 pub(super) const ATTACHED: &str = "snapshot";
@@ -38,8 +38,9 @@ pub(super) const ATTACHED: &str = "snapshot";
 pub(super) struct Input {
     /// When the snapshot was made.
     pub made_at: i64,
-    /// Originals the present no longer refers to and that were read and found damaged.
-    pub damaged: Vec<Sha256>,
+    /// Originals the present no longer refers to and that are missing or damaged. The caller looks before, as nothing may
+    /// wait for a share while it holds the database. One that is let go only after that stays another day.
+    pub damaged: HashSet<Sha256>,
     pub now: i64,
 }
 
@@ -60,7 +61,7 @@ pub(super) fn dropped_since(conn: &Connection) -> rusqlite::Result<Vec<(Sha256, 
 /// - `back_shares`: members whose share of an album ends.
 /// - `back_entries`: what members added to albums that would show again to others and is taken out.
 /// - `back_devices`: devices that sent files of `back_gone`.
-pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Result<SnapshotChanges, RestoreError> {
+pub(super) fn plan(conn: &Connection, input: &Input) -> Result<SnapshotChanges, RestoreError> {
     check_related(conn)?;
     conn.execute_batch(
         "CREATE TEMP TABLE back_lost (sha256 TEXT PRIMARY KEY) WITHOUT ROWID; \
@@ -73,8 +74,8 @@ pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Resul
          CREATE TEMP TABLE back_devices (id TEXT PRIMARY KEY) WITHOUT ROWID;",
     )?;
     let mut lost = conn.prepare("INSERT INTO back_lost (sha256) VALUES (?1)")?;
-    for (sha256, size) in dropped_since(conn)? {
-        if input.damaged.contains(&sha256) || !storage.holds(sha256, size)? {
+    for (sha256, _) in dropped_since(conn)? {
+        if input.damaged.contains(&sha256) {
             lost.execute([sha256.to_string()])?;
         }
     }
@@ -253,15 +254,10 @@ fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
 
 /// Goes back, in the caller's transaction on the running database. Each contributor gets an album called
 /// `album_name` with what arrived from them since.
-pub(super) fn go(
-    conn: &Connection,
-    storage: &Storage,
-    input: &Input,
-    album_name: &str,
-) -> Result<SnapshotChanges, RestoreError> {
+pub(super) fn go(conn: &Connection, input: &Input, album_name: &str) -> Result<SnapshotChanges, RestoreError> {
     // Rows go in in any order; the commit checks that every reference holds.
     conn.execute_batch("PRAGMA defer_foreign_keys = ON")?;
-    let changes = plan(conn, storage, input)?;
+    let changes = plan(conn, input)?;
     let now = input.now;
     users(conn)?;
     let to_render = to_render(conn)?;

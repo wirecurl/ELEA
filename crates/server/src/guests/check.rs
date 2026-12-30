@@ -69,7 +69,8 @@ pub async fn run(state: &AppState) -> Result<(), JobError> {
     let look = if given_up {
         None
     } else {
-        match look(state, file, user).await {
+        // What is wrong only because a share went away is not the fault of the file.
+        match state.storage().reach().using(look(state, file, user)).await {
             Ok(look) => Some(look),
             Err(Failure::File(reason)) => {
                 tracing::info!(%file, reason, "a guest's file cannot be read");

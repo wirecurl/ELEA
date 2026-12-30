@@ -117,6 +117,23 @@ pub async fn ingest_into<F>(
 where
     F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
 {
+    let work = add(state, staged, uploader, facts, to, priority, record);
+    // What a tool says about a file that went away with its share is no answer.
+    state.storage().reach().using(work).await
+}
+
+async fn add<F>(
+    state: &AppState,
+    staged: StagedFile,
+    uploader: Uploader,
+    facts: ClientFacts,
+    to: Option<Uuid>,
+    priority: Priority,
+    record: F,
+) -> Result<Ingested, Error>
+where
+    F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
+{
     let keys = keys(uploader, &facts)?;
     if let Some(immich) = &facts.immich {
         let source = immich.source;
@@ -203,7 +220,8 @@ where
     F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
 {
     let original_filename = filename(&sent.filename);
-    let facts = media_facts(state, &staged, sent.metadata, original_filename.as_deref()).await?;
+    let look = media_facts(state, &staged, sent.metadata, original_filename.as_deref());
+    let facts = state.storage().reach().using(look).await?;
     let media = MediaFacts { burst_id: None, ..facts };
     let arriving = Arriving {
         uploader: Uploader { user, device: None },
@@ -225,7 +243,7 @@ where
         guest_name: Some(sent.guest_name),
         priority: Priority::Upload,
     };
-    store(state, staged, arriving, record).await
+    state.storage().reach().using(store(state, staged, arriving, record)).await
 }
 
 /// A file with all that is known about it.
@@ -247,8 +265,9 @@ where
     F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
 {
     let Arriving { uploader, resource, caption_cut, to, keys, library, guest_name, priority } = arriving;
+    // Nothing removes the original again before the database knows it.
+    let kept = state.storage().keep_all().await;
     let placed = state.storage().place(staged).await.map_err(Error::internal)?;
-    let original = state.storage().original_path(placed.sha256);
     let now = db::now();
     let incoming = place::Incoming {
         uploader,
@@ -263,17 +282,13 @@ where
         priority,
         now,
     };
-    let (ingested, derive_queued) = state
+    // The guard comes back once this is written, which goes on without anybody who waits for it.
+    let (ingested, derive_queued, _kept) = state
         .change(move |tx| {
-            // Purged originals are removed in a write transaction once no blob row needs them; if that happened
-            // since the file was placed, the upload fails rather than refer to a missing file.
-            if !original.is_file() {
-                return Err(Error::internal("the original was removed while the upload was stored"));
-            }
             let placement = place::place(tx, &incoming)?;
             let ingested = Ingested { asset: placement.asset, outcome: placement.outcome, told: placement.told };
             record(tx, ingested)?;
-            Ok((ingested, placement.derive_queued))
+            Ok((ingested, placement.derive_queued, kept))
         })
         .await?;
     if derive_queued {

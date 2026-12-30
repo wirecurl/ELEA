@@ -68,14 +68,15 @@ pub async fn closed(state: &AppState, file: Uuid) -> Error {
 /// Removes a file that did not arrive whole, or is nothing the server opens; the caller holds it.
 pub async fn discard(state: &AppState, file: Uuid) -> Result<(), Error> {
     // The bytes go first: a row without its file is noticed and removed, a file without its row only by `tidy`.
-    gone(tokio::fs::remove_file(state.storage().guest_path(file)).await)?;
+    state.storage().discard(&state.storage().guest_path(file)).await.map_err(Error::internal)?;
     state.store().write(move |tx| Ok::<_, Error>(db::guests::forget_arriving(tx, file)?)).await
 }
 
 /// Keeps a file that arrived whole for the owner, unless it is nothing the server opens or the link ended; the caller
 /// holds it.
 pub async fn finish(state: &AppState, file: Uuid) -> Result<(), Error> {
-    let kind = sniff::file(&state.storage().guest_path(file)).await.map_err(Error::internal)?;
+    let path = state.storage().guest_path(file);
+    let kind = state.storage().reach().judging(sniff::file(&path)).await.map_err(Error::internal)?;
     let refusal = if kind.is_none() {
         unsupported()
     } else {
@@ -160,19 +161,15 @@ async fn take(state: &AppState, user: Uuid, taking: Taking) -> Result<Uuid, Erro
 pub async fn remove(state: &AppState, files: &[Uuid]) {
     for &file in files {
         let removed = async {
-            gone(tokio::fs::remove_file(state.storage().guest_path(file)).await)?;
-            gone(tokio::fs::remove_dir_all(state.derived().guest_dir(file)).await)
+            state.storage().discard(&state.storage().guest_path(file)).await?;
+            match tokio::fs::remove_dir_all(state.derived().guest_dir(file)).await {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            }
         };
         if let Err(error) = removed.await {
             tracing::warn!(%file, %error, "cannot remove a guest's file");
         }
-    }
-}
-
-fn gone(removed: io::Result<()>) -> Result<(), Error> {
-    match removed {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::internal(error)),
-        _ => Ok(()),
     }
 }
 
@@ -185,17 +182,22 @@ pub async fn tidy(state: &AppState) -> Result<(), Error> {
     {
         let _taking = state.guests().taking.lock().await;
         let kept = state.store().read(|conn| Ok::<_, Error>(db::guests::kept(conn)?)).await?;
-        let mut lost = Vec::new();
-        for &file in &kept {
-            if !tokio::fs::try_exists(state.storage().guest_path(file)).await.map_err(Error::internal)? {
-                lost.push(file);
+        let missing = async {
+            let mut lost = Vec::new();
+            for &file in &kept {
+                if !tokio::fs::try_exists(state.storage().guest_path(file)).await.map_err(Error::internal)? {
+                    lost.push(file);
+                }
             }
-        }
+            Ok::<_, Error>(lost)
+        };
+        let lost = state.storage().reach().judging(missing).await?;
         remove(state, &lost).await;
         if !lost.is_empty() {
             state.change(move |tx| Ok(db::guests::lost(tx, &lost)?)).await?;
         }
-        remove(state, &unclaimed(state.storage().guests_dir(), &kept).await?).await;
+        let sent = unclaimed(state.storage().guests_dir(), &kept);
+        remove(state, &state.storage().reach().using(sent).await?).await;
         remove(state, &unclaimed(&state.derived().guests_dir(), &kept).await?).await;
     }
     let queued = state

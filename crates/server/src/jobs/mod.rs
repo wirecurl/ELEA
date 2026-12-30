@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::db;
 use crate::db::jobs::{Claimed, Eligible, Status};
 use crate::error::Error;
+use crate::originals::reach;
 use crate::state::AppState;
 use crate::{scrub, snapshots};
 
@@ -71,8 +72,8 @@ const RETRY_DELAY: i64 = 30;
 const GRACE: Duration = Duration::from_secs(5);
 /// How long the runner waits after the database failed before it tries again.
 const STORE_RETRY: Duration = Duration::from_secs(1);
-/// How often the runner looks whether the space came back that some jobs wait for.
-const SPACE_RECHECK: Duration = Duration::from_secs(60);
+/// How often the runner looks whether the space or the originals came back that some jobs wait for.
+const RECHECK: Duration = Duration::from_secs(60);
 /// How long a job waits that found too little space for itself.
 const POSTPONED: i64 = 10 * 60;
 const TRANSCODE: &str = "transcode";
@@ -107,6 +108,31 @@ const DERIVED_KINDS: [&str; 17] = [
 ];
 /// Jobs that bring in originals, which wait once uploads are refused.
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
+/// Jobs that read or change the originals or what is to become some, which wait while they are out of reach. Copies to
+/// pass on are none of them, as with the space.
+const NEEDING_ORIGINALS: [&str; 19] = [
+    "derive",
+    "preview_resource",
+    "draw_unedited",
+    "draw_edit",
+    "immich_import",
+    "import",
+    "expire_upload",
+    TRANSCODE,
+    CUT_VIDEO,
+    "copy_part",
+    BARE_VIDEO,
+    BARE_PHOTO,
+    "tidy_imports",
+    "remove_files",
+    "scrub",
+    "find_clips",
+    "find_traits",
+    "check_guest_files",
+    "tidy_guests",
+];
+/// How long a job waits, in seconds, whose originals went out of reach under it.
+const AWAY: i64 = 10;
 /// How often the maintenance jobs are queued.
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
@@ -512,8 +538,9 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
 }
 
 /// Has the missing files made that `job` makes, at `priority` or a more urgent one that it has already; `false` when
-/// they cannot be.
+/// they cannot be, and an error while that has to wait for originals that are out of reach.
 pub async fn is_coming(state: &AppState, job: Job, priority: Priority) -> Result<bool, Error> {
+    let waits = is_kept_from(state, &job);
     let checked = job.clone();
     let status = state.store().read(move |conn| status(conn, &checked)).await?;
     match status {
@@ -528,7 +555,12 @@ pub async fn is_coming(state: &AppState, job: Job, priority: Priority) -> Result
             state.jobs_queued();
         }
     }
-    Ok(true)
+    if waits { Err(Error::OriginalsAway) } else { Ok(true) }
+}
+
+/// Whether `job` has to wait for originals that are out of reach.
+pub fn is_kept_from(state: &AppState, job: &Job) -> bool {
+    NEEDING_ORIGINALS.contains(&job.kind()) && !state.storage().reach().is_here()
 }
 
 /// Runs jobs until `shutdown` completes, as many at once as the media tools allow, and queues the maintenance jobs at
@@ -560,6 +592,14 @@ pub(crate) async fn run_now(state: &AppState, job: Job) -> Result<(), JobError> 
 }
 
 async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
+    if NEEDING_ORIGINALS.contains(&job.kind()) {
+        let storage = state.storage().clone();
+        return storage.reach().using(Box::pin(perform(state, job))).await;
+    }
+    perform(state, job).await
+}
+
+async fn perform(state: AppState, job: Job) -> Result<(), JobError> {
     match job {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
         Job::PreviewResource(PreviewResource { asset, resource }) => preview::run(&state, asset, resource).await,
@@ -752,7 +792,7 @@ impl Runner {
 /// The jobs that may start while there is `room`.
 async fn eligible(state: &AppState, room: Room) -> Eligible {
     Eligible {
-        waiting: waiting_for_space(state).await,
+        waiting: waiting(state).await,
         least: room.any.value(),
         least_of_kinds: (&LONG_KINDS, room.transcode.map(Priority::value)),
     }
@@ -767,8 +807,8 @@ fn without_copies(eligible: &Eligible) -> Eligible {
     first
 }
 
-/// The kinds of job that wait until there is more space.
-async fn waiting_for_space(state: &AppState) -> Vec<&'static str> {
+/// The kinds of job that wait until there is more space, or the originals are back.
+async fn waiting(state: &AppState) -> Vec<&'static str> {
     let (data, derived) = state.space().levels().await;
     let mut kinds = Vec::new();
     if derived >= SpaceLevel::DerivedWaits {
@@ -777,12 +817,15 @@ async fn waiting_for_space(state: &AppState) -> Vec<&'static str> {
     if data >= SpaceLevel::Full {
         kinds.extend(ORIGINAL_KINDS);
     }
+    if !state.storage().reach().is_here() {
+        kinds.extend(NEEDING_ORIGINALS);
+    }
     kinds
 }
 
-/// How long until the next of the `eligible` jobs is due; `None` when there is none and no kind of job waits for space.
+/// How long until the next of the `eligible` jobs is due; `None` when there is none and no kind of job has to wait.
 async fn next_due(state: &AppState, eligible: Eligible) -> Option<Duration> {
-    let recheck = (!eligible.waiting.is_empty()).then_some(SPACE_RECHECK);
+    let recheck = (!eligible.waiting.is_empty()).then_some(RECHECK);
     match state.store().read(move |conn| Ok::<_, Error>(db::jobs::next_run_after(conn, &eligible)?)).await {
         Ok(next) => {
             let due = next.map(|at| Duration::from_secs(u64::try_from(at - db::now()).unwrap_or(0)));
@@ -825,6 +868,10 @@ async fn finish(state: &AppState, job: &Claimed, result: Result<(), JobError>, r
         Err(error) if error.is::<Postponed>() => {
             tracing::warn!(job = %id, kind = job.kind, "job waits for more space");
             state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now + POSTPONED, now)?)).await
+        }
+        Err(error) if reach::is_away(&*error) => {
+            tracing::warn!(job = %id, kind = job.kind, "job waits for the originals");
+            state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now + AWAY, now)?)).await
         }
         Err(error) => {
             let retry_at = (retry && job.attempts < MAX_ATTEMPTS).then(|| now + retry_delay(job.attempts));

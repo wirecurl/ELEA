@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::clip::matches;
 use super::commands::asset_ids_of;
+use super::originals::lend;
 use crate::auth::Auth;
 use crate::db;
 use crate::derived::{Derived, Rendition};
@@ -117,6 +118,7 @@ pub(super) async fn labels(
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn thumbnail(
@@ -142,6 +144,7 @@ pub(super) async fn thumbnail(
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn preview(
@@ -309,6 +312,7 @@ pub(super) async fn serve(path: &FilePath, request: Request) -> Option<Response>
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found` or `resource_not_found`; `not_ready` or `rendition_unavailable` when the picture of an edit has to be drawn again", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn original(
@@ -333,9 +337,9 @@ pub(super) async fn original(
         .await?;
     let (served, mime_type, filename) = match full {
         Full::Original(original) => {
-            let Some(served) = serve(&state.storage().original_path(original.sha256), request).await else {
-                return Err(Error::internal(format!("the original {} is missing", original.sha256)));
-            };
+            let path = state.storage().original_path(original.sha256);
+            let missing = Error::internal(format!("the original {} is missing", original.sha256));
+            let served = lend(&state, missing, async move { serve(&path, request).await }).await?;
             (served, original.mime_type, original.filename)
         }
         Full::Edited(edited) => {
@@ -372,6 +376,7 @@ pub(super) async fn original(
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `resource_not_found`, also when it is no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn resource_preview(
@@ -408,6 +413,7 @@ pub(super) async fn resource_preview(
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn unedited(
@@ -451,6 +457,7 @@ async fn shown_photo(state: &AppState, auth: Auth, asset: Uuid) -> Result<Uuid, 
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `resource_not_found` when it shows no photo; `not_ready` while it is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn unedited_preview(

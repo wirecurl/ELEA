@@ -43,6 +43,7 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
     let (facts, uploader) = super::prepare(state, auth, headers).await?;
     let sender = Sender::of(facts.role);
     let length = receive::announced(state, headers, false, sender).await?;
+    state.storage().reach().visit().await?;
     let (id, now) = (Uuid::now_v7(), db::now());
     let upload = Upload {
         id,
@@ -69,7 +70,7 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
         })
         .await?;
     state.jobs_queued();
-    if let Err(error) = tokio::fs::File::create_new(state.storage().upload_path(id)).await {
+    if let Err(error) = state.storage().begin(&state.storage().upload_path(id)).await {
         state.store().write(move |tx| Ok::<_, Error>(db::uploads::delete(tx, id)?)).await?;
         return Err(error.into());
     }
@@ -97,6 +98,7 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`upload_not_found`: no such upload of this user and device, or it expired", body = ErrorBody),
         (status = CONFLICT, description = "`upload_superseded`: a newer request for the upload came in", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn offset(
@@ -142,7 +144,7 @@ pub(in crate::api) async fn offset(
         (status = CONFLICT, description = "`upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the upload came in", body = UploadProblem),
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts; the upload is gone", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`; with `Upload-Complete: ?1` also `unsupported_media`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn append_to(
@@ -226,10 +228,11 @@ async fn load(state: &AppState, auth: Auth, id: Uuid) -> Result<Upload, Error> {
 /// Adds the complete file to the library and keeps the answer for a client that asks again.
 async fn finish(state: &AppState, held: Held, upload: Upload) -> Result<Response, Failure> {
     let path = state.storage().upload_path(upload.id);
+    let visit = state.storage().reach().visit().await?;
     let staged = match state.storage().adopt(&path).await {
         Ok(staged) => staged,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(receive::lost(state, Destination::Library(upload.id)).await);
+            return Err(receive::lost(state, Destination::Library(upload.id), visit).await);
         }
         Err(error) => return Err(error.into()),
     };

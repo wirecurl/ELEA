@@ -1,7 +1,5 @@
 //! The files a user uploads for an import: resumable uploads as in `/api/uploads`, into the directory of the import.
 
-use std::io;
-
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -80,7 +78,7 @@ pub(in crate::api) async fn list(
         (status = CONFLICT, description = "`import_file_exists`, `import_too_many_files`, or `import_busy` when the import takes no files now", body = ErrorBody),
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn add(
@@ -101,10 +99,8 @@ pub(in crate::api) async fn add(
         .ok_or_else(|| Error::bad_request("invalid_upload_header", "the size of the file is missing"))?;
     let (file, now) = (Uuid::now_v7(), db::now());
     let path = state.storage().import_path(import, file);
-    if let Some(dir) = path.parent() {
-        tokio::fs::create_dir_all(dir).await?;
-    }
-    tokio::fs::File::create_new(&path).await?;
+    state.storage().begin_import(import).await?;
+    state.storage().begin(&path).await?;
     let to = Destination::Import { import, file };
     let held = to.take(&state).await?;
     let added = {
@@ -122,7 +118,7 @@ pub(in crate::api) async fn add(
             .await
     };
     if let Err(error) = added {
-        remove(tokio::fs::remove_file(&path).await)?;
+        state.storage().discard(&path).await?;
         return Err(error.into());
     }
     let received = receive::append(&state, held, to, 0, Some(length), body).await;
@@ -164,6 +160,7 @@ pub(in crate::api) async fn add(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`import_not_found` or `import_file_not_found`", body = ErrorBody),
         (status = CONFLICT, description = "`upload_superseded`: a newer request for the file came in", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn offset(
@@ -201,7 +198,7 @@ pub(in crate::api) async fn offset(
         (status = NOT_FOUND, description = "`import_not_found` or `import_file_not_found`", body = ErrorBody),
         (status = CONFLICT, description = "`upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the file came in", body = UploadProblem),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn append_to(
@@ -300,13 +297,6 @@ async fn finish(state: &AppState, import: Uuid, file: Uuid) -> Result<ImportFile
                 .ok_or_else(|| Error::not_found("import_file_not_found"))
         })
         .await
-}
-
-fn remove(removed: io::Result<()>) -> Result<(), Error> {
-    match removed {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(Error::internal(error)),
-        _ => Ok(()),
-    }
 }
 
 /// The path with single slashes between its parts; `None` when it is empty, too long or leads elsewhere. It only

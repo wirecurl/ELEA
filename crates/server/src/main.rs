@@ -29,6 +29,12 @@ const USAGE: &str = "usage: elea-server [--addr <host:port>]
 /// a slow disk may take half a second for.
 const INVITATION_PATIENCE: Duration = Duration::from_secs(30);
 
+/// How long the directory of the originals may take at the start before the log says what the server waits for.
+const LONG: Duration = Duration::from_secs(20);
+
+/// How long the end waits for file operations that still run. One on a network share that is gone never ends.
+const LEFT_ALONE: Duration = Duration::from_secs(5);
+
 /// What the binary was asked to do.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
@@ -47,8 +53,20 @@ enum Command {
     ImportModels { source: PathBuf },
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("cannot start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = runtime.block_on(run());
+    runtime.shutdown_timeout(LEFT_ALONE);
+    code
+}
+
+async fn run() -> ExitCode {
     tracing_subscriber::fmt()
         .with_ansi(std::io::stdout().is_terminal())
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
@@ -120,12 +138,11 @@ async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
 async fn export(config: &Config, library: Library, target: &std::path::Path, link: bool) -> ExitCode {
     // The directories of the server are emptied when it starts.
     let workplaces = Workplaces { copies: std::env::temp_dir(), drafts: std::env::temp_dir() };
-    let summary = match tokio::try_join!(open_store(config), media(workplaces)) {
-        Ok((store, media)) => {
-            let space = Space::new(config.data_dir.clone(), config.derived_dir.clone(), config.database_path());
-            let (data_dir, derived_dir) = (&config.data_dir, &config.derived_dir);
+    let summary = match tokio::try_join!(open_both(config), media(workplaces)) {
+        Ok(((storage, store), media)) => {
+            let (space, derived) = (Space::of(config, &storage), Derived::at(&config.derived_dir));
             let target = Target { dir: target, link };
-            elea_server::export(&store, data_dir, derived_dir, media, library, target, space).await.map_err(Into::into)
+            elea_server::export(&store, storage, derived, media, library, target, space).await.map_err(Into::into)
         }
         Err(error) => Err(error),
     };
@@ -137,7 +154,10 @@ async fn export(config: &Config, library: Library, target: &std::path::Path, lin
         }
     };
     if summary.copied_instead_of_linked {
-        eprintln!("the target is on another file system than the originals, so files were copied, not linked");
+        eprintln!(
+            "the target is on another file system than the originals, or that has no links, so files were copied, not \
+             linked"
+        );
     }
     println!(
         "exported {} assets: {} files copied, {} linked, {} moved, {} unchanged",
@@ -166,8 +186,19 @@ async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
         print(progress);
         ControlFlow::Continue(())
     };
-    let restored = tokio::task::spawn_blocking(move || elea_server::restore(&snapshot, &data_dir, &mut progress)).await;
-    match restored {
+    let own = config.clone();
+    let found = patiently(move || own.own_originals().map_err(Box::<dyn std::error::Error + Send + Sync>::from)).await;
+    let originals = match found.map_err(Into::into).flatten() {
+        Ok(originals) => originals,
+        Err(error) => {
+            eprintln!("not restored: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let restored = tokio::task::spawn_blocking(move || {
+        elea_server::restore(&snapshot, &data_dir, originals.as_deref(), &mut progress)
+    });
+    match restored.await {
         Ok(Ok(restored)) => {
             println!("restored; originals checked and complete: {}, {}", restored.originals, size(restored.bytes));
             match open_store(&config).await {
@@ -202,14 +233,14 @@ async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
 
 /// Works beside a running server: it only reads the database, the originals and the secret key.
 async fn verify(config: &Config) -> ExitCode {
-    let store = match open_store(config).await {
-        Ok(store) => store,
+    let (storage, store) = match open_both(config).await {
+        Ok(both) => both,
         Err(error) => {
             eprintln!("cannot check the originals: {error}");
             return ExitCode::FAILURE;
         }
     };
-    let originals_complete = match elea_server::verify(&store, &config.data_dir, progress_printer()).await {
+    let originals_complete = match elea_server::verify(&store, storage, progress_printer()).await {
         Ok(damaged) if damaged.is_empty() => {
             println!("every original is complete");
             true
@@ -294,11 +325,16 @@ async fn media(workplaces: Workplaces) -> Result<Media, Box<dyn std::error::Erro
 async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let _lock = lock_data_dir(&config.data_dir)?;
     elea_server::remove_restore_leftovers(&config.data_dir)?;
+    let own = config.clone();
+    let storage = patiently(move || elea_server::open_originals(&own))
+        .await?
+        .map_err(|error| -> Box<dyn std::error::Error> { error })?;
     let store = open_store(&config).await?;
-    let (data_dir, derived_dir) = (config.data_dir.clone(), config.derived_dir.clone());
-    let storage = tokio::task::spawn_blocking(move || Storage::open(&data_dir)).await??;
+    let derived_dir = config.derived_dir.clone();
     let derived = tokio::task::spawn_blocking(move || Derived::open(&derived_dir)).await??;
-    let media = media(Workplaces { copies: storage.tmp_dir().to_owned(), drafts: derived.tmp_dir() }).await?;
+    // The tools copy files to work on them, which a network share would only slow down.
+    let copies = if config.originals_dir.is_some() { derived.tmp_dir() } else { storage.tmp_dir().to_owned() };
+    let media = media(Workplaces { copies, drafts: derived.tmp_dir() }).await?;
     media.check().await?;
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     // One photo at a time goes to `elea-ml`, so unlike the media tools it can take half of the processors. More than
@@ -347,6 +383,28 @@ async fn invite_admin(config: &Config, public_url: &PublicUrl) -> Result<(), Box
     let store = open_store(config).await?;
     println!("{}", elea_server::invite_admin(public_url, &store, INVITATION_PATIENCE).await?);
     Ok(())
+}
+
+/// The originals and the database, for a command that works beside a running server.
+async fn open_both(config: &Config) -> Result<(Storage, Store), Box<dyn std::error::Error>> {
+    let own = config.clone();
+    let storage = patiently(move || elea_server::read_originals(&own))
+        .await?
+        .map_err(|error| -> Box<dyn std::error::Error> { error })?;
+    Ok((storage, open_store(config).await?))
+}
+
+/// Runs `work` on the directory of the originals, and says so when that takes long: a network share that is gone may not
+/// answer at all.
+async fn patiently<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, tokio::task::JoinError> {
+    let mut work = tokio::task::spawn_blocking(work);
+    tokio::select! {
+        done = &mut work => return done,
+        () = tokio::time::sleep(LONG) => {
+            tracing::warn!("still working on the directory of the originals; is its network share there?");
+        }
+    }
+    work.await
 }
 
 async fn open_store(config: &Config) -> Result<Store, Box<dyn std::error::Error>> {

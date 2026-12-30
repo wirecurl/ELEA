@@ -71,7 +71,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 fn run(snapshot: &Path, data: &Path) -> Result<Restored, RestoreError> {
-    restore(snapshot, data, &mut |_| ControlFlow::Continue(()))
+    restore(snapshot, data, None, &mut |_| ControlFlow::Continue(()))
 }
 
 /// The files in the data directory besides the originals.
@@ -95,7 +95,7 @@ async fn a_restored_snapshot_serves_the_same_assets() {
     let (_root, data) = target(&source);
     let mut reported = Vec::new();
 
-    let restored = restore(&source.snapshot, &data, &mut |progress| {
+    let restored = restore(&source.snapshot, &data, None, &mut |progress| {
         reported.push(progress);
         ControlFlow::Continue(())
     })
@@ -183,7 +183,7 @@ async fn stops_between_two_originals_when_told_to() {
     let (_root, data) = target(&source);
     let mut read = 0;
 
-    let result = restore(&source.snapshot, &data, &mut |_| {
+    let result = restore(&source.snapshot, &data, None, &mut |_| {
         read += 1;
         ControlFlow::Break(())
     });
@@ -318,9 +318,9 @@ async fn verify_lists_what_is_missing_beside_a_running_server() {
     let source = source().await;
     let data = source.app.state().config().data_dir.clone();
 
-    let complete = verify(source.app.store(), &data, |_| {}).await.expect("verify");
+    let complete = verify(source.app.store(), Storage::at(&data), |_| {}).await.expect("verify");
     std::fs::remove_file(original(&data, &source.video_bytes)).expect("remove");
-    let incomplete = verify(source.app.store(), &data, |_| {}).await.expect("verify");
+    let incomplete = verify(source.app.store(), Storage::at(&data), |_| {}).await.expect("verify");
 
     assert!(complete.is_empty());
     assert_eq!(incomplete.len(), 1);

@@ -29,6 +29,17 @@ pub fn due(conn: &Connection, bytes: u64) -> rusqlite::Result<Vec<Due>> {
     Ok(due)
 }
 
+/// The originals that were missing when they were looked for last.
+pub fn missing(conn: &Connection) -> rusqlite::Result<Vec<Due>> {
+    let mut statement = conn.prepare(
+        "SELECT b.sha256, b.size FROM blobs b JOIN blob_checks c ON c.sha256 = b.sha256 \
+         WHERE c.problem = 'missing' ORDER BY b.sha256",
+    )?;
+    let missing = statement
+        .query_map([], |row| Ok(Due { sha256: super::assets::sha256(row, 0)?, size: unsigned(1, row.get(1)?)? }))?;
+    missing.collect()
+}
+
 /// The size of all originals together.
 pub fn total_size(conn: &Connection) -> rusqlite::Result<u64> {
     unsigned(0, conn.query_row("SELECT coalesce(sum(size), 0) FROM blobs", [], |row| row.get(0))?)

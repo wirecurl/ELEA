@@ -32,6 +32,7 @@ const MAX_ASSETS: usize = 1000;
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found` lists in `assetIds` the assets the user does not see", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_downloads`: the user has 16 downloads waiting to be fetched", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn create(
@@ -49,7 +50,7 @@ pub(super) async fn create(
     }
     let user = auth.user;
     let (storage, derived) = (state.storage().clone(), state.derived().clone());
-    let (assets, to_make) = state
+    let (assets, to_make, needs_originals) = state
         .store()
         .read(move |conn| {
             let Listing { files, hidden, to_make } = downloads::files(conn, &storage, &derived, user, &assets)?;
@@ -62,9 +63,12 @@ pub(super) async fn create(
                 });
             }
             downloads::check_size(&files)?;
-            Ok((assets, to_make))
+            Ok((assets, to_make, downloads::needs_originals(&storage, &files)))
         })
         .await?;
+    if needs_originals {
+        state.storage().reach().visit().await?;
+    }
     let mut waits = false;
     for job in to_make {
         waits |= is_coming(&state, job, Priority::Upload).await?;
@@ -91,6 +95,7 @@ pub(super) async fn create(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`download_not_found`: unknown, of another user, run out, or none of its assets is still visible", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_downloads`: the user is fetching 4 downloads already", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn fetch(State(state): State<AppState>, auth: Auth, Path(id): Path<Uuid>) -> Result<Response, Error> {
@@ -109,13 +114,13 @@ pub(super) async fn fetch(State(state): State<AppState>, auth: Auth, Path(id): P
     if files.is_empty() {
         return Err(not_found());
     }
-    zip_response(&state, &auth, Contents { files, ..Contents::default() })
+    zip_response(&state, &auth, Contents { files, ..Contents::default() }).await
 }
 
 /// Streams the archive to the user, who saves it.
-pub(super) fn zip_response(state: &AppState, auth: &Auth, contents: Contents) -> Result<Response, Error> {
+pub(super) async fn zip_response(state: &AppState, auth: &Auth, contents: Contents) -> Result<Response, Error> {
     let length = contents.length();
-    let body = downloads::archive(state, auth.user, auth.credential, contents)?;
+    let body = downloads::archive(state, auth.user, auth.credential, contents).await?;
     let name = format!("{DISPLAY_NAME}-{}.zip", Timestamp::now().strftime("%Y-%m-%d"));
     let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).map_err(Error::internal)?;
     let mut response = Response::new(body);

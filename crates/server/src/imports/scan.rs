@@ -54,6 +54,7 @@ struct Looked {
 pub async fn run(state: &AppState, import: Uuid) -> Result<(), Stop> {
     let files = Files::of(state, import).await?;
     loop {
+        let visit = state.storage().reach().visit().await?;
         let sources =
             state.store().read(move |conn| Ok::<_, Error>(db::imports::unscanned(conn, import, GROUP)?)).await?;
         if sources.is_empty() {
@@ -80,6 +81,8 @@ pub async fn run(state: &AppState, import: Uuid) -> Result<(), Stop> {
         if looked.too_many {
             return Err(too_many().into());
         }
+        // What is broken only because a share went away is looked at again.
+        state.storage().reach().still(visit).await?;
         let now = db::now();
         state
             .store()

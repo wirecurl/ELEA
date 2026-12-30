@@ -62,7 +62,7 @@ impl From<elea_protocol::AlertSubject> for AlertSubject {
     fn from(about: elea_protocol::AlertSubject) -> Self {
         use elea_protocol::AlertSubject as Subject;
         match about {
-            Subject::Space { level, originals } => Self::Space {
+            Subject::Space { level, originals, .. } => Self::Space {
                 shortage: match level {
                     // The server sends none about a disk with enough.
                     SpaceLevel::Enough | SpaceLevel::Low => Shortage::Low,

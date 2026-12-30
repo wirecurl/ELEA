@@ -54,7 +54,7 @@ pub(super) mod resumable;
         (status = NOT_FOUND, description = "`shared_library_not_found`", body = ErrorBody),
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts, which for a sidecar is 8 MiB", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media`: the file is no photo or video the server reads, or as a sidecar no XMP; `unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds; or `originals_unavailable`: the directory of the originals is out of reach", body = ErrorBody),
     )
 )]
 pub(super) async fn upload(State(state): State<AppState>, auth: Auth, headers: HeaderMap, body: Body) -> Response {

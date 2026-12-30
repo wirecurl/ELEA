@@ -22,6 +22,7 @@ const MAX_ITEMS: usize = 200;
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn confirm(
@@ -39,19 +40,18 @@ pub(in crate::api) async fn confirm(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| Error::invalid_request("sha256 is 64 lowercase hex digits"))?;
     let (user, storage) = (auth.user, state.storage().clone());
-    let stored = state
+    let kept = state
         .store()
         .read(move |conn| {
-            let mut stored = Vec::new();
+            let mut kept = Vec::new();
             for sha256 in hashes {
-                if let Some(size) = db::resources::kept_size(conn, user, sha256)?
-                    && storage.holds(sha256, size).map_err(Error::internal)?
-                {
-                    stored.push(sha256.to_string());
+                if let Some(size) = db::resources::kept_size(conn, user, sha256)? {
+                    kept.push((sha256.to_string(), sha256, size));
                 }
             }
-            Ok::<_, Error>(stored)
+            Ok::<_, Error>(kept)
         })
         .await?;
+    let stored = storage.held(kept).await.map_err(Error::internal)?;
     Ok(axum::Json(UploadConfirmed { stored }))
 }

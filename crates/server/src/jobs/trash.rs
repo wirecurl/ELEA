@@ -1,8 +1,8 @@
 //! Purging expired trash, and removing the files of purged assets.
 //!
-//! Purging deletes the rows first and queues the files; removal runs later, may repeat and checks again, inside the
-//! write transaction, that no blob row refers to an original. An upload commits its blob row in a write transaction
-//! only after checking that its original is still in place, so no original that is in use is ever removed.
+//! Purging deletes the rows first and queues the files; removal runs later, may repeat and checks again that no blob row
+//! refers to an original. It waits until nobody adds one and keeps everybody from it meanwhile, so no original that is
+//! in use is ever removed.
 //!
 //! An original stays a day after its last asset went, so a file backup taken within a day of a database snapshot
 //! holds every original the snapshot refers to.
@@ -18,6 +18,7 @@ use crate::db;
 use crate::db::removals::Removal;
 use crate::error::Error;
 use crate::state::AppState;
+use crate::storage::Sha256;
 
 /// Assets purged, or files removed, per transaction, so uploads are not held up for long.
 const BATCH: u32 = 100;
@@ -51,31 +52,72 @@ pub(super) async fn remove_files(state: &AppState) -> Result<(), JobError> {
         if pending.is_empty() {
             return Ok(());
         }
-        let (storage, derived) = (state.storage().clone(), state.derived().clone());
-        state
-            .store()
-            .write(move |tx| {
-                for removal in pending {
-                    match removal {
-                        Removal::Original(sha256) if !db::removals::blob_exists(tx, sha256)? => {
-                            remove(&storage.original_path(sha256), |path| std::fs::remove_file(path))?;
-                        }
-                        Removal::Original(_) => {}
-                        Removal::Derived(asset) => {
-                            for dir in [derived.asset_dir(asset), derived.faces_dir(asset)] {
-                                remove(&dir, |path| std::fs::remove_dir_all(path))?;
-                            }
-                            derived.remove_unedited(|of, _| of == asset).map_err(Error::internal)?;
-                            derived.remove_trimmed_copies(|of, _| of == asset).map_err(Error::internal)?;
-                            derived.remove_bare(|of, _| of == asset).map_err(Error::internal)?;
-                        }
-                    }
-                    db::removals::done(tx, removal)?;
-                }
-                Ok::<_, Error>(())
-            })
-            .await?;
+        let (mut originals, mut assets) = (Vec::new(), Vec::new());
+        for removal in pending {
+            match removal {
+                Removal::Original(sha256) => originals.push(sha256),
+                Removal::Derived(asset) => assets.push(asset),
+            }
+        }
+        remove_derived(state, assets).await?;
+        remove_originals(state, originals).await?;
     }
+}
+
+async fn remove_derived(state: &AppState, assets: Vec<Uuid>) -> Result<(), Error> {
+    let derived = state.derived().clone();
+    state
+        .store()
+        .write(move |tx| {
+            for asset in assets {
+                for dir in [derived.asset_dir(asset), derived.faces_dir(asset)] {
+                    remove(&dir, |path| std::fs::remove_dir_all(path))?;
+                }
+                derived.remove_unedited(|of, _| of == asset).map_err(Error::internal)?;
+                derived.remove_trimmed_copies(|of, _| of == asset).map_err(Error::internal)?;
+                derived.remove_bare(|of, _| of == asset).map_err(Error::internal)?;
+                db::removals::done(tx, Removal::Derived(asset))?;
+            }
+            Ok(())
+        })
+        .await
+}
+
+/// Removes those that no asset needs, outside a transaction: a share takes its time.
+async fn remove_originals(state: &AppState, originals: Vec<Sha256>) -> Result<(), Error> {
+    if originals.is_empty() {
+        return Ok(());
+    }
+    let storage = state.storage().clone();
+    let visit = storage.reach().visit().await?;
+    let alone = storage.remove_some().await;
+    let (originals, unneeded) = state
+        .store()
+        .read(move |conn| {
+            let mut unneeded = Vec::with_capacity(originals.len());
+            for &sha256 in &originals {
+                if !db::removals::blob_exists(conn, sha256)? {
+                    unneeded.push(sha256);
+                }
+            }
+            Ok::<_, Error>((originals, unneeded))
+        })
+        .await?;
+    // Nothing is deleted in a directory that is not known, just now, to be the right one.
+    storage.reach().still(visit).await?;
+    let paths: Vec<_> = unneeded.into_iter().map(|sha256| storage.original_path(sha256)).collect();
+    // The guard goes along, as the removal goes on without anybody who waits for it.
+    let removed = tokio::task::spawn_blocking(move || {
+        paths.iter().try_for_each(|path| remove(path, |path| std::fs::remove_file(path))).map(|()| alone)
+    });
+    let _alone = removed.await.map_err(Error::internal)??;
+    storage.reach().still(visit).await?;
+    state
+        .store()
+        .write(move |tx| {
+            Ok(originals.into_iter().try_for_each(|sha256| db::removals::done(tx, Removal::Original(sha256)))?)
+        })
+        .await
 }
 
 /// Queues the removal of `asset`'s derived files when the asset is gone, and returns whether it is. Jobs that write

@@ -1,6 +1,7 @@
 //! Going back to a snapshot on a running server.
 
 use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,10 +23,11 @@ use crate::jobs::faces::tests::recognised;
 use crate::jobs::search::tests::indexed;
 use crate::jobs::texts::tests::{page, recognised as read, words_of};
 use crate::jobs::{Derive, DrawEdit, Job, run_now};
+use crate::originals::identity::LibraryId;
 use crate::restore::{Copy, RestoreError};
 use crate::storage::Sha256;
 use crate::store::Store;
-use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request};
+use crate::testing::{PASSWORD, Session, TestApp, TestResponse, UNNOTICED, fixtures, request};
 
 const ALBUM: &str = "New since then";
 
@@ -1701,7 +1703,7 @@ async fn a_power_cut_leaves_the_old_state_or_the_new_one() {
     let name = snapshot(&app).await;
     run(&app, &anna, json!({ "type": "setCaption", "assetId": photo, "caption": "now" })).await;
     let data = app.state().config().data_dir.clone();
-    let (database, storage) = (app.state().config().database_path(), app.state().storage().clone());
+    let database = app.state().config().database_path();
     let copy = Copy::of(&data.join("snapshots").join(&name), &data).expect("a copy");
     let caption = |store: &Store| {
         store.exclusively(|conn| {
@@ -1714,8 +1716,8 @@ async fn a_power_cut_leaves_the_old_state_or_the_new_one() {
             // Pages go to the disk before the commit, as in a large library.
             conn.execute_batch("PRAGMA cache_size = 1; PRAGMA cache_spill = 1")?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let input = Input { made_at: db::now(), damaged: Vec::new(), now: db::now() };
-            go(&tx, &storage, &input, ALBUM)?;
+            let input = Input { made_at: db::now(), damaged: HashSet::new(), now: db::now() };
+            go(&tx, &input, ALBUM)?;
             let before = power_cut(&database);
             tx.commit()?;
             Ok::<_, RestoreError>((before, power_cut(&database)))
@@ -1864,4 +1866,28 @@ async fn every_table_is_decided_about() {
     let mut decided = [FROM_THE_SNAPSHOT, FROM_THE_PRESENT, EMPTIED].concat();
     decided.sort_unstable();
     assert_eq!(decided, tables);
+}
+
+#[tokio::test]
+async fn nothing_changes_while_the_originals_are_out_of_reach() {
+    let (app, nas) = TestApp::with_nas(UNNOTICED);
+    let anna = app.sign_up("anna", true).await;
+    let photo = app.upload(&anna, "photo", &Camera::new().shoot()).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [photo] })).await;
+    confirm(&app, &anna).await;
+    nas.unmount();
+
+    let compared = compare(&app, &anna, &before).await;
+    assert_eq!((compared.status, compared.error()), (StatusCode::INSUFFICIENT_STORAGE, "originals_unavailable".into()));
+    start(&app, &anna, &before).await;
+    let failed = finished(&app).await;
+
+    assert_eq!((failed.state, failed.error.as_deref()), (RestoreState::Failed, Some("originals_unavailable")));
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE trashed_at IS NOT NULL", []).await, 1);
+    nas.mount().await;
+    go_back(&app, &anna, &before).await;
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE trashed_at IS NULL", []).await, 1);
+    let id = app.store().read(|conn| Ok::<_, crate::store::Error>(LibraryId::of(conn)?)).await.expect("its number");
+    assert_eq!(LibraryId::in_dir(nas.dir()).expect("the marker"), id);
 }

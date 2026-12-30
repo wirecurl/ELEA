@@ -12,11 +12,11 @@ use super::server_folder::ServerFolder;
 use crate::db;
 use crate::error::Error;
 use crate::state::AppState;
-use crate::storage::Storage;
 
 #[derive(Debug, Clone)]
 pub enum Files {
-    Uploaded { storage: Storage, import: Uuid },
+    /// They lie in this directory, named by their ids.
+    Uploaded(PathBuf),
     OnServer(Picked),
 }
 
@@ -38,7 +38,7 @@ impl Files {
     pub async fn of(state: &AppState, import: Uuid) -> Result<Self, Error> {
         let folder = state.store().read(move |conn| Ok::<_, Error>(db::imports::folder(conn, import)?)).await?;
         Ok(match folder {
-            None => Self::Uploaded { storage: state.storage().clone(), import },
+            None => Self::Uploaded(state.storage().import_dir(import)),
             Some(folder) => Self::OnServer(Picked { root: server_folder(state)?, folder: folder.into() }),
         })
     }
@@ -46,7 +46,7 @@ impl Files {
     /// Opens an uploaded `file`, or what is at `path` in the picked folder.
     pub fn open(&self, file: Uuid, path: Vec<u8>) -> io::Result<File> {
         match self {
-            Self::Uploaded { storage, import } => File::open(storage.import_path(*import, file)),
+            Self::Uploaded(dir) => File::open(dir.join(file.to_string())),
             Self::OnServer(picked) => picked.root.open(&picked.base().join(PathBuf::from(OsString::from_vec(path)))),
         }
     }
@@ -59,7 +59,7 @@ impl Files {
     /// The error for its user when something could not be opened.
     pub fn unavailable(&self, error: io::Error) -> Error {
         match self {
-            Self::Uploaded { .. } => Error::internal(error),
+            Self::Uploaded(_) => Error::internal(error),
             Self::OnServer(_) => folder_error(error),
         }
     }

@@ -6,6 +6,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -31,11 +32,13 @@ use crate::faces::{self, FaceSet, Faces};
 use crate::ingest::{ClientFacts, Ingested, Uploader, ingest, ingest_into};
 use crate::jobs::Priority;
 use crate::ml::{Package, Worker};
+use crate::originals;
+use crate::originals::identity::MARKER;
+use crate::originals::reach::{Pace, Reach};
 use crate::proxies::TrustedProxies;
 use crate::search::{self, ModelSet, Search};
 use crate::space::Room;
 use crate::state::AppState;
-use crate::storage::Storage;
 use crate::store::Store;
 use crate::text::{self, TextReader, TextSet};
 
@@ -90,6 +93,75 @@ pub fn peak_memory(pid: u32) -> u64 {
     kilobytes / 1024
 }
 
+/// How the originals of a [`Nas`] are watched: whoever fails on them is the first to notice that they are gone.
+pub const UNNOTICED: Pace = Pace {
+    check: Duration::from_secs(600),
+    recheck: Duration::from_millis(20),
+    slow: Duration::from_secs(5),
+    patience: Duration::from_secs(20),
+};
+/// Notices at once, and soon gives up on one that does not answer.
+pub const NOTICED: Pace = Pace {
+    check: Duration::from_millis(20),
+    slow: Duration::from_millis(200),
+    patience: Duration::from_secs(1),
+    ..UNNOTICED
+};
+
+/// The directory of originals of their own, as if it was a network share.
+pub struct Nas {
+    mounted: PathBuf,
+    away: PathBuf,
+    reach: Reach,
+}
+
+impl Nas {
+    pub fn dir(&self) -> &Path {
+        &self.mounted
+    }
+
+    /// Leaves the empty directory that a share leaves which is not mounted.
+    pub fn unmount(&self) {
+        std::fs::rename(&self.mounted, &self.away).expect("unmount");
+        std::fs::create_dir(&self.mounted).expect("the mount point");
+    }
+
+    /// Makes the share answer again, and waits until that is known. Nothing may have been written meanwhile.
+    pub async fn mount(&self) {
+        std::fs::remove_dir(&self.mounted).expect("an empty mount point");
+        std::fs::rename(&self.away, &self.mounted).expect("mount");
+        until(|| self.reach.is_here()).await;
+    }
+
+    /// Whoever looks for the marker gets no answer from now on, until [`answer`](Self::answer).
+    pub fn hang(&self) {
+        let marker = self.mounted.join(MARKER);
+        std::fs::rename(&marker, &self.away).expect("the marker");
+        rustix::fs::mkfifoat(rustix::fs::CWD, &marker, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
+            .expect("a pipe");
+    }
+
+    pub async fn answer(&self) {
+        let marker = self.mounted.join(MARKER);
+        let pipe = marker.with_extension("pipe");
+        std::fs::rename(&marker, &pipe).expect("the pipe");
+        std::fs::rename(&self.away, &marker).expect("the marker");
+        // Whoever waits for a writer reads that there is nothing, and looks again.
+        drop(std::fs::OpenOptions::new().read(true).write(true).open(&pipe).expect("the pipe"));
+        until(|| self.reach.is_here()).await;
+        std::fs::remove_file(pipe).expect("the pipe");
+    }
+}
+
+/// Waits until `done`, which takes no longer than a busy machine needs.
+pub async fn until(mut done: impl FnMut() -> bool) {
+    let begun = Instant::now();
+    while !done() {
+        assert!(begun.elapsed() < Duration::from_secs(30), "it never came to that");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 /// A server with an empty database in a temporary directory.
 pub struct TestApp {
     _dir: TempDir,
@@ -100,6 +172,20 @@ pub struct TestApp {
 impl TestApp {
     pub fn new() -> Self {
         Self::with(|_| {})
+    }
+
+    /// A server whose originals are in a directory of their own, watched at `pace`.
+    pub fn with_nas(pace: Pace) -> (Self, Nas) {
+        let to_nas = |config: &mut Config| {
+            let nas = config.data_dir.with_file_name("nas");
+            std::fs::create_dir(&nas).expect("the directory of the originals");
+            config.originals_dir = Some(nas);
+        };
+        let app =
+            Self::build_at(pace, to_nas, &search::TINY, &faces::TINY, &text::TINY, NonZeroUsize::MIN, |state| state);
+        let mounted = app.state.config().originals_dir.clone().expect("a directory of their own");
+        let nas = Nas { away: mounted.with_file_name("away"), mounted, reach: app.state.storage().reach().clone() };
+        (app, nas)
     }
 
     /// A server whose configuration `configure` adjusted.
@@ -185,10 +271,23 @@ impl TestApp {
         threads: NonZeroUsize,
         adjust: impl FnOnce(AppState) -> AppState,
     ) -> Self {
+        Self::build_at(UNNOTICED, configure, model, face_set, text_set, threads, adjust)
+    }
+
+    fn build_at(
+        pace: Pace,
+        configure: impl FnOnce(&mut Config),
+        model: &'static ModelSet,
+        face_set: &'static FaceSet,
+        text_set: &'static TextSet,
+        threads: NonZeroUsize,
+        adjust: impl FnOnce(AppState) -> AppState,
+    ) -> Self {
         let dir = tempfile::tempdir().expect("temporary directory");
         let mut config = Config {
             addr: ([127, 0, 0, 1], 0).into(),
             data_dir: dir.path().join("data"),
+            originals_dir: None,
             derived_dir: dir.path().join("derived"),
             web_dir: None,
             import_dir: None,
@@ -202,8 +301,8 @@ impl TestApp {
         };
         configure(&mut config);
         config.prepare().expect("a valid configuration");
+        let storage = originals::open_at(&config, pace).expect("open the storage");
         let store = Store::open(&config.database_path()).expect("open the store");
-        let storage = Storage::open(&config.data_dir).expect("open the storage");
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
         // Tests count what is left of uploads in the directory of the storage.
         let media = media_in(Workplaces { copies: std::env::temp_dir(), drafts: derived.tmp_dir() });

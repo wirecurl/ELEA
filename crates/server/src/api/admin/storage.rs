@@ -21,14 +21,19 @@ use crate::usage;
 pub(in crate::api) async fn show(State(state): State<AppState>, _: Admin) -> Result<axum::Json<StorageReport>, Error> {
     let volumes = state.space().volumes().await;
     let volumes = volumes.into_iter().map(|volume| StorageVolume {
-        data: volume.data,
+        data: volume.database,
+        originals: volume.originals,
         derived: volume.derived,
         total: volume.room.total,
         free: volume.room.free,
         reserve: volume.reserve,
         level: volume.level(),
     });
-    Ok(axum::Json(StorageReport { volumes: volumes.collect(), usage: usage::latest(&state) }))
+    Ok(axum::Json(StorageReport {
+        volumes: volumes.collect(),
+        originals_away: !state.storage().reach().is_here(),
+        usage: usage::latest(&state),
+    }))
 }
 
 #[cfg(test)]

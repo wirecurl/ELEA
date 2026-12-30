@@ -22,6 +22,7 @@ use crate::error::Error;
 use crate::guests;
 use crate::imports;
 use crate::ingest;
+use crate::originals::reach::{Away, Visit};
 use crate::space::RECHECK;
 use crate::state::AppState;
 use crate::uploads::{self, Held, LIFETIME};
@@ -181,6 +182,12 @@ pub(in crate::api) enum Failure {
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         Self::Request(error)
+    }
+}
+
+impl From<Away> for Failure {
+    fn from(away: Away) -> Self {
+        Self::Request(away.into())
     }
 }
 
@@ -388,26 +395,30 @@ pub(in crate::api) async fn append(
     length: Option<u64>,
     body: Body,
 ) -> Result<(Held, u64), Failure> {
-    tokio::spawn(write(state.clone(), held, to, from, length, body)).await.map_err(Error::internal)?
+    let state = state.clone();
+    let written = async move { state.storage().reach().using(write(&state, held, to, from, length, body)).await };
+    tokio::spawn(written).await.map_err(Error::internal)?
 }
 
 async fn write(
-    state: AppState,
+    state: &AppState,
     mut held: Held,
     to: Destination,
     from: u64,
     length: Option<u64>,
     body: Body,
 ) -> Result<(Held, u64), Failure> {
-    let max = to.sender().max_bytes(&state);
-    let mut file = match tokio::fs::OpenOptions::new().write(true).open(to.path(&state)).await {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(lost(&state, to).await),
+    let max = to.sender().max_bytes(state);
+    let reach = state.storage().reach();
+    let visit = reach.visit().await?;
+    let mut file = match tokio::fs::OpenOptions::new().write(true).open(to.path(state)).await {
+        Ok(file) => reach.aside(file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(lost(state, to, visit).await),
         Err(error) => return Err(error.into()),
     };
     if file.metadata().await?.len() < from {
         drop(file);
-        return Err(lost(&state, to).await);
+        return Err(lost(state, to, visit).await);
     }
     // Bytes beyond the recorded offset come from a request that stopped before it could record them.
     file.set_len(from).await?;
@@ -416,7 +427,7 @@ async fn write(
     let mut buffer = vec![0; CHUNK];
     let (mut received, mut checked_at) = (from, from);
     let begun = Instant::now();
-    let closed = to.closed(&state);
+    let closed = to.closed(state);
     tokio::pin!(closed);
     let stopped = loop {
         let read = tokio::select! {
@@ -424,7 +435,7 @@ async fn write(
             () = held.superseded() => break Some(superseded()),
             failure = &mut closed => {
                 drop(file);
-                to.discard(&state).await?;
+                to.discard(state).await?;
                 return Err(failure);
             }
             () = to.falls_silent() => break Some(too_slow()),
@@ -441,12 +452,12 @@ async fn write(
         let next = received.saturating_add(count);
         if length.is_some_and(|length| next > length) || next > max {
             drop(file);
-            to.discard(&state).await?;
+            to.discard(state).await?;
             return Err(if next > max { super::too_large().into() } else { Failure::InconsistentLength });
         }
         if next - checked_at >= RECHECK {
             checked_at = next;
-            if let Err(full) = to.sender().check_space(&state, 0).await {
+            if let Err(full) = to.sender().check_space(state, 0).await {
                 break Some(full.into());
             }
         }
@@ -458,16 +469,20 @@ async fn write(
     };
     file.flush().await?;
     file.sync_data().await?;
-    to.record(&state, received, length).await?;
+    to.record(state, received, length).await?;
     match stopped {
         None => Ok((held, received)),
         Some(failure) => Err(failure),
     }
 }
 
-/// The upload's file is gone, so its row goes too and the client starts over.
-pub(in crate::api) async fn lost(state: &AppState, to: Destination) -> Failure {
-    match to.discard(state).await {
+/// The upload's file is gone, as it turned out since `visit`, so its row goes too and the client starts over.
+pub(in crate::api) async fn lost(state: &AppState, to: Destination, visit: Visit) -> Failure {
+    let gone = async {
+        state.storage().reach().still(visit).await?;
+        to.discard(state).await
+    };
+    match gone.await {
         Ok(()) => to.not_found().into(),
         Err(error) => error.into(),
     }

@@ -109,7 +109,7 @@ impl AppState {
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
         let passkeys = Passkeys::new(config.public_url.as_ref());
-        let space = Space::new(config.data_dir.clone(), config.derived_dir.clone(), config.database_path());
+        let space = Space::of(&config, &storage);
         let tiles = Tiles::new(derived.map_tiles_dir(), space.clone());
         Self {
             inner: Arc::new(Inner {
@@ -350,9 +350,7 @@ impl AppState {
         room: impl Fn(&std::path::Path) -> std::io::Result<Room> + Send + Sync + 'static,
     ) -> Self {
         let Ok(mut inner) = std::sync::Arc::try_unwrap(self.inner) else { panic!("the state is still shared") };
-        let config = &inner.config;
-        let space =
-            Space::with_probe(config.data_dir.clone(), config.derived_dir.clone(), config.database_path(), room);
+        let space = Space::of_probed(&inner.config, &inner.storage, room);
         inner.storage = inner.storage.watched_by(space.clone());
         inner.tiles = Tiles::new(inner.derived.map_tiles_dir(), space.clone());
         inner.space = space;

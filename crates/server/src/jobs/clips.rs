@@ -15,9 +15,16 @@ const BATCH: u32 = 200;
 pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
     let batch = state.store().read(|conn| Ok::<_, Error>(db::assets::clips_pending(conn, BATCH)?)).await?;
     let full = batch.len() == usize::try_from(BATCH)?;
-    let mut found = Vec::with_capacity(batch.len());
-    for pending in batch {
-        let clip = find(state, &pending).await;
+    let look = async {
+        let mut found = Vec::with_capacity(batch.len());
+        for pending in batch {
+            let clip = find(state, &pending).await;
+            found.push((pending, clip));
+        }
+        Ok::<_, JobError>(found)
+    };
+    let mut found = Vec::new();
+    for (pending, clip) in state.storage().reach().judging(look).await? {
         if let Err(error) = &clip {
             tracing::warn!(%error, sha256 = %pending.sha256, "cannot look for the video inside a photo");
         }

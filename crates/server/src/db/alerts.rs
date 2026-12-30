@@ -30,6 +30,8 @@ impl Kind {
 
 /// The volume with the originals, as the subject of [`Kind::Space`].
 pub const DATA: &str = "data";
+/// The volume with the database when the originals are on another, as the subject of [`Kind::Space`].
+pub const DATABASE: &str = "database";
 /// A volume with derived files only, as the subject of [`Kind::Space`].
 pub const DERIVED: &str = "derived";
 /// The levels of [`Kind::Snapshot`].
@@ -46,6 +48,9 @@ pub struct Finding {
     /// How bad it is; more is worse.
     pub level: u32,
 }
+
+/// The level of [`Kind::Space`] when the volume with the originals is out of reach.
+pub const AWAY: u32 = 4;
 
 /// The level of [`Kind::Space`].
 pub fn space_level(level: SpaceLevel) -> u32 {
@@ -221,6 +226,8 @@ fn subject(row: &Row<'_>) -> rusqlite::Result<AlertSubject> {
                 _ => SpaceLevel::Full,
             },
             originals: row.get::<_, String>(4)? == DATA,
+            database: row.get::<_, String>(4)? == DATABASE,
+            away: level == AWAY,
         },
         "snapshot" if level == OVERDUE => AlertSubject::SnapshotOverdue,
         "snapshot" => AlertSubject::SnapshotFailed,
