@@ -34,7 +34,7 @@ pub(in crate::api) async fn list(State(state): State<AppState>, _: Admin) -> Res
     request_body = JobQueueUpdate,
     responses(
         (status = OK, description = "Every queue after the change. While one is paused, what runs finishes and only what \
-          somebody waits for starts", body = [JobQueue]),
+          a member waits for starts", body = [JobQueue]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),

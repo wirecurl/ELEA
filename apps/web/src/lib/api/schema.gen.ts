@@ -5866,7 +5866,7 @@ export interface components {
             lastFailure?: components["schemas"]["JobFailure"] | null;
             name: components["schemas"]["JobQueueName"];
             obstacle?: components["schemas"]["JobObstacle"] | null;
-            /** @description Whether only jobs that somebody waits for start. */
+            /** @description Whether only jobs that a member waits for start. */
             paused: boolean;
             /** Format: int64 */
             running: number;
@@ -9653,7 +9653,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Every queue after the change. While one is paused, what runs finishes and only what somebody waits for starts */
+            /** @description Every queue after the change. While one is paused, what runs finishes and only what a member waits for starts */
             200: {
                 headers: {
                     [name: string]: unknown;

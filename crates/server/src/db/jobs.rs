@@ -226,7 +226,7 @@ pub fn retry_failed(conn: &Connection, kinds: &[&str], now: i64) -> rusqlite::Re
     Ok(())
 }
 
-/// Lets no more jobs of `kinds` start but those somebody waits for.
+/// Lets no more jobs of `kinds` start but those a member waits for.
 pub fn pause(conn: &Connection, kinds: &[&str]) -> rusqlite::Result<()> {
     conn.execute("INSERT OR IGNORE INTO paused_jobs (kind) SELECT value FROM json_each(?1)", [json(kinds)?])?;
     Ok(())

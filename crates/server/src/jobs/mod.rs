@@ -1245,7 +1245,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_paused_kind_starts_only_what_somebody_waits_for() {
+    async fn a_paused_kind_starts_only_what_a_member_waits_for() {
         let app = TestApp::new();
         let (idle, asked) = (Uuid::now_v7(), Uuid::now_v7());
         app.store()

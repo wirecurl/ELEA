@@ -1060,7 +1060,7 @@ pub enum JobObstacle {
 pub enum JobAction {
     /// Look for what there is to do now.
     Run,
-    /// Start only what somebody waits for.
+    /// Start only what a member waits for.
     Pause,
     /// Go on after a pause.
     Resume,
@@ -1085,7 +1085,7 @@ pub struct JobQueue {
     pub name: JobQueueName,
     /// Whether what it works for is turned on; without that its jobs do nothing.
     pub enabled: bool,
-    /// Whether only jobs that somebody waits for start.
+    /// Whether only jobs that a member waits for start.
     pub paused: bool,
     pub running: u64,
     pub waiting: u64,

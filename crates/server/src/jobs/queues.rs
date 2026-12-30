@@ -182,7 +182,7 @@ pub fn run(conn: &Connection, name: JobQueueName) -> Result<(), Error> {
     queue.starts.iter().try_for_each(|job| enqueue(conn, job, Priority::Backlog))
 }
 
-/// Pauses the queue or lets it go on. What runs already finishes, and what somebody waits for goes on. Call
+/// Pauses the queue or lets it go on. What runs already finishes, and what a member waits for goes on. Call
 /// [`AppState::jobs_queued`] once it is committed.
 pub fn set_paused(conn: &Connection, name: JobQueueName, paused: bool) -> Result<(), Error> {
     let queue = Queue::named(name)?;

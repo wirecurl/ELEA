@@ -2026,8 +2026,9 @@ Choices made when building stage 1, with the reason for each.
 - **The Jobs page of administration** shows the kinds that belong together as one queue: how many run, wait and failed
   for good, the last error, and whether they wait for space or the originals. An admin has a queue look for work now,
   tries again what failed, or pauses it. A pause outlives a restart. It lets what runs finish and holds back only what
-  nobody waits for: a video somebody opens is still made, and models are still downloaded. Previews, copies, guests,
-  snapshots and tidying up cannot be paused, as people or the safety of the library rely on them. Imports are started
+  no member waits for: a video a member opens is still made, and models are still downloaded. Guests of an album link,
+  who come behind the members, wait for theirs until the videos go on. Previews, copies, guests, snapshots and tidying
+  up cannot be paused, as people or the safety of the library rely on them. Imports are started
   and stopped on their own pages only.
 - **Nightly jobs** (snapshot, scrub, an import run of each Immich source unless one is waiting or running) are queued
   at backlog priority at `ELEA_NIGHTLY_AT` (03:00 by default) in the server's time zone. The database keeps the date

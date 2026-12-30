@@ -4016,7 +4016,7 @@
   "jobs_resume": "Resume {name}",
   "jobs_retry": "Try again",
   "jobs_run_done": "{name}: starts as soon as it is its turn.",
-  "jobs_pause_done": "{name}: paused. What is running finishes, and what somebody is waiting for goes on.",
+  "jobs_pause_done": "{name}: paused. What is running finishes, and what a member is waiting for goes on. Guests wait.",
   "jobs_resume_done": "{name}: goes on.",
   "jobs_retry_done": "{name}: will be tried again.",
   "error_jobs_not_startable": "These jobs cannot be started here.",

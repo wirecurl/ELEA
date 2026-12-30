@@ -1350,7 +1350,7 @@
         },
         "responses": {
           "200": {
-            "description": "Every queue after the change. While one is paused, what runs finishes and only what somebody waits for starts",
+            "description": "Every queue after the change. While one is paused, what runs finishes and only what a member waits for starts",
             "content": {
               "application/json": {
                 "schema": {
@@ -26189,7 +26189,7 @@
           },
           "paused": {
             "type": "boolean",
-            "description": "Whether only jobs that somebody waits for start."
+            "description": "Whether only jobs that a member waits for start."
           },
           "running": {
             "type": "integer",
