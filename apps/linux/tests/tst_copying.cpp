@@ -241,10 +241,10 @@ private slots:
 
     void offersToGoOnWhereSomethingKeptItFromBeingDone()
     {
-        for (const auto [error, problem] : {std::pair(ErrorKind::DiskFull, PhotoLibrary::Problem::DiskFull),
-                                            std::pair(ErrorKind::FolderForbidden, PhotoLibrary::Problem::FolderForbidden),
-                                            std::pair(ErrorKind::FolderGone, PhotoLibrary::Problem::FolderGone),
-                                            std::pair(ErrorKind::Offline, PhotoLibrary::Problem::Offline)}) {
+        for (const auto &[error, problem] : {std::pair(ErrorKind::DiskFull, PhotoLibrary::Problem::DiskFull),
+                                             std::pair(ErrorKind::FolderForbidden, PhotoLibrary::Problem::FolderForbidden),
+                                             std::pair(ErrorKind::FolderGone, PhotoLibrary::Problem::FolderGone),
+                                             std::pair(ErrorKind::Offline, PhotoLibrary::Problem::Offline)}) {
             tell(saved(error, {"/tmp/copies/A.jpg"}, 2));
             QTRY_COMPARE(named(u"reason"_s)->property("text").toString(), PhotoLibrary::describeLive(problem));
             QVERIFY(named(u"reason"_s)->isVisible());
