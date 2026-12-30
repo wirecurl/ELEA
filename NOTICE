@@ -42,6 +42,13 @@ ONNX Runtime
 The Docker image holds ONNX Runtime by Microsoft (https://github.com/microsoft/onnxruntime), MIT licence. Its
 licence and third-party notices are beside it in /usr/local/lib/onnxruntime.
 
+LibRaw
+------
+The Docker image holds elea-raw (crates/media/raw), into which LibRaw by LibRaw LLC (https://www.libraw.org) is built
+under the GNU LGPL 2.1. LibRaw holds code of dcraw by Dave Coffin and, under a BSD licence, DCB and FBDD by Jacek Gozdz.
+The licences are in /usr/share/doc/elea/libraw. scripts/raw-decoder.sh names the source, which is unchanged, and builds
+the program from it.
+
 Places
 ------
 crates/server/data/places.bin is made from GeoNames (https://www.geonames.org), licensed under CC BY 4.0

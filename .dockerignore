@@ -7,6 +7,7 @@
 !apps/web/
 !apps/linux/fonts/
 !scripts/onnxruntime.sh
+!scripts/raw-decoder.sh
 !scripts/web-modules.sh
 **/node_modules
 apps/web/dist

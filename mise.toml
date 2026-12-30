@@ -8,12 +8,15 @@ java = "temurin-21"
 ktlint = "2.0.0"
 
 [env]
+# The server and the tests find elea-raw here; `mise run raw:decoder` puts it there.
+_.path = ["{{config_root}}/.cache/raw-decoder"]
 # elea-ml loads ONNX Runtime from here; `mise run ml:runtime` puts it there.
 ORT_DYLIB_PATH = "{{config_root}}/.cache/onnxruntime/libonnxruntime.so.1.31.0"
 ANDROID_HOME = "{{ get_env(name='ANDROID_HOME', default=env.HOME ~ '/Android/Sdk') }}"
 
 [tasks."dev:api"]
 description = "Run the server on :8470"
+depends = ["raw:decoder"]
 run = ["cargo build -p elea-media", "cargo run -p elea-server"]
 env = { ELEA_DATA_DIR = ".dev/data", ELEA_DERIVED_DIR = ".dev/derived", ELEA_PUBLIC_URL = "http://localhost:5470" }
 
@@ -47,7 +50,7 @@ run = [
 
 [tasks."rust:check"]
 description = "Format check, lint and tests of the Rust workspace"
-depends = ["ml:runtime"]
+depends = ["ml:runtime", "raw:decoder"]
 run = [
   "cargo fmt --all --check",
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
@@ -100,6 +103,10 @@ run = "scripts/test-immich.sh test"
 [tasks."ml:runtime"]
 description = "Fetch ONNX Runtime, which elea-ml loads, into .cache/onnxruntime"
 run = "scripts/onnxruntime.sh .cache/onnxruntime"
+
+[tasks."raw:decoder"]
+description = "Build elea-raw, which develops camera files, with LibRaw into .cache/raw-decoder"
+run = "scripts/raw-decoder.sh .cache/raw-decoder"
 
 [tasks."test:ml"]
 description = "Run the real models of search, faces and text end to end on your photos and measure them"

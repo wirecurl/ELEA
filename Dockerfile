@@ -55,6 +55,24 @@ RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,s
     && cd "target/$triple/release" \
     && cp elea-server elea-confine elea-ml /
 
+FROM --platform=$BUILDPLATFORM debian:trixie-slim AS raw-decoder
+ARG TARGETARCH
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) package=g++-x86-64-linux-gnu; compiler=x86_64-linux-gnu-g++ ;; \
+      arm64) package=g++-aarch64-linux-gnu; compiler=aarch64-linux-gnu-g++ ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    dpkg --add-architecture "$TARGETARCH"; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends binutils ca-certificates curl "$package" \
+      "libjpeg62-turbo-dev:$TARGETARCH" "zlib1g-dev:$TARGETARCH"; \
+    rm -rf /var/lib/apt/lists/*; \
+    echo "$compiler" > /compiler
+COPY crates/media/raw /crates/media/raw
+COPY scripts/raw-decoder.sh /scripts/
+RUN CXX=$(cat /compiler) /scripts/raw-decoder.sh /raw-decoder
+
 # The script picks the release by the architecture it runs on, so this stage runs on the target.
 FROM debian:trixie-slim AS onnxruntime
 RUN apt-get update \
@@ -70,13 +88,16 @@ LABEL org.opencontainers.image.title="Elea" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 # The server reads the zone TZ names from tzdata; without it every zone but UTC is unknown.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates ffmpeg libimage-exiftool-perl libvips-tools tzdata \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg libgomp1 libimage-exiftool-perl \
+      libjpeg62-turbo libstdc++6 libvips-tools tzdata zlib1g \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --gid 10001 elea \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin elea \
     && mkdir /data /derived \
     && chown 10001:10001 /data /derived
 COPY --from=server /elea-server /elea-confine /elea-ml /usr/local/bin/
+COPY --from=raw-decoder /raw-decoder/elea-raw /usr/local/bin/
+COPY --from=raw-decoder /raw-decoder/COPYRIGHT /raw-decoder/LICENSE.* /usr/share/doc/elea/libraw/
 COPY --from=onnxruntime /onnxruntime /usr/local/lib/onnxruntime
 COPY --from=web /web/dist /app/web
 COPY LICENSES /usr/share/doc/elea/LICENSES

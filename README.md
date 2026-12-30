@@ -29,10 +29,11 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 
 ## Development
 
-Needs [mise](https://mise.jdx.dev); it brings the toolchains, lefthook and exiftool. The media tests also need vips
-(with HEIC and AVIF support) and ffmpeg from the system's packages, the desktop app Qt 6.12 or later with Qt Quick,
-Qt Multimedia, Qt Shader Tools, Qt Location, Qt Positioning, Qt D-Bus and Qt Linguist, ICU with its headers,
-dbus-daemon, CMake, Ninja and a C++20 compiler.
+Needs [mise](https://mise.jdx.dev); it brings the toolchains, lefthook and exiftool. From the system's packages the
+server also needs vips (with HEIC and AVIF support) and ffmpeg, and to build its decoder of camera files a C++20 compiler
+with OpenMP, zlib and libjpeg with their headers. The desktop app needs Qt 6.12 or later with Qt Quick, Qt Multimedia, Qt
+Shader Tools, Qt Location, Qt Positioning, Qt D-Bus and Qt Linguist, ICU with its headers, dbus-daemon, CMake, Ninja and
+the compiler.
 
 ```sh
 mise install
@@ -49,6 +50,10 @@ mise run test:ml      # the real search, face and text models on your photos, wi
 ```
 
 `scripts/test-immich.sh up` starts a throwaway Immich to try the desktop app against.
+
+`mise run raw:decoder` builds `elea-raw`, which develops the sensor data of camera files with LibRaw, into
+`.cache/raw-decoder`; the check runs it. The version of LibRaw and its SHA-256 are in `scripts/raw-decoder.sh`, for the
+image, CI and here alike. LibRaw reads files of strangers, so take a new one soon when its change log names a flaw.
 
 `mise run ml:runtime` puts ONNX Runtime, which `elea-ml` loads, into `.cache/onnxruntime`; the check runs it, and a
 server started without it cannot search by what photos show, find faces or read text. The tests use tiny models checked into `crates/ml/testdata`,

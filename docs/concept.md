@@ -1932,8 +1932,10 @@ Choices made when building stage 1, with the reason for each.
 - **Image:** Debian trixie with its own vips 8.16, ffmpeg 7.1 and exiftool. vips reads HEIC and AVIF
   through libheif, RAW only through ImageMagick's libraw coder: RAW files it decodes are opened with
   `magickload`, because vips' TIFF loader also takes TIFF-based RAWs (NEF, CR2, DNG, ARW) and
-  returns only their small embedded preview. The server is cross-compiled for arm64 rather than
-  built under emulation.
+  returns only their small embedded preview. The LibRaw of Debian is too old for what develops the sensor data itself:
+  of some cameras it makes wrong pictures without an error. So `elea-raw`, a program of its own around a newer LibRaw,
+  is built from source, by the same script for the image and for development. Both it and the server are cross-compiled
+  for arm64 rather than built under emulation.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
   fastest. Light versions are named by the hash of the video
   they come from, so an edit gets its own, and by how they were made, so all are made again when that changes; the old
