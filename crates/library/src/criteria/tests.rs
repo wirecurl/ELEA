@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::{AlbumCriteria, Criterion, unset};
-use crate::elea::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, wait_until};
+use crate::elea::testing::{MemorySecrets, PASSWORD, TestServer, User, eventually, open, paths, wait_until};
 use crate::{AlbumRule, AlbumSummary, ErrorKind, Event, Library, PhotoCollection, Scope};
 
 const ANNA: &str = "0199c2a4-0000-7000-8000-00000000000a";
@@ -230,7 +230,10 @@ fn others_see_what_new_criteria_match_only_once_the_user_accepts() {
     let (anna, ben) = (server.admin().clone(), server.add_user("ben"));
     server.upload_at(&anna, 1, 47.56, 7.59);
     let (library, _events, _directory) = signed_in(&server, &anna);
-    let place = library.rule_choices(&unset()).expect("choices").places[0].id;
+    let places = || library.rule_choices(&unset()).expect("choices").places;
+    // The server finds them after an upload in its own time.
+    eventually(|| !places().is_empty());
+    let place = places()[0].id;
     let album = library.create_smart_album("The year", &of_year(2024)).expect("create");
     server.share_album(&anna, album.parse().expect("id"), &ben, AlbumMemberRole::Viewer);
 
@@ -258,6 +261,7 @@ fn tells_what_there_is_to_choose() {
     );
     let (library, events, _directory) = signed_in(&server, &anna);
     wait_until(&events, || library.people().expect("people").len() == 3);
+    eventually(|| !library.rule_choices(&unset()).expect("choices").places.is_empty());
 
     let choices = library.rule_choices(&unset()).expect("choices");
     let names = |choices: &super::RuleChoices| -> Vec<String> {
