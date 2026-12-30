@@ -182,6 +182,8 @@ public:
 signals:
     void opened();
     void changed();
+    // The settings, unlike changed() not also what else follows once the photo is developed.
+    void edited();
     // Undone, redone or reset, which whoever holds something of it with the pointer did not count on.
     void leapt();
     void developed();

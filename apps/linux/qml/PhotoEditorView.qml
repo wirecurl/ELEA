@@ -352,7 +352,7 @@ FocusScope {
         library: Library
         unretouched: comparing.on && root.retouchShown
         // What is changed has to be seen.
-        onChanged: comparing.end()
+        onEdited: comparing.end()
     }
 
     PhotoVersions {

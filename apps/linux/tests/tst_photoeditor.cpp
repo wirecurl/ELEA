@@ -1389,11 +1389,14 @@ private slots:
         QVERIFY(mark->isVisible());
         QVERIFY(qAbs(spots()->size() - 80) < 0.1);
 
+        // It lasts beyond the moment in which the photo is there without them.
         compare();
+        QTRY_VERIFY(!hasSpotsInIt());
         QVERIFY(!part("spotLayer")->isVisible());
         QVERIFY(editor()->isUnretouched() && !part("picture")->property("uncoloured").toBool());
         QCOMPARE(part("originalNote")->property("text").toString(), u"Without the retouching"_s);
         compare();
+        QTRY_VERIFY(hasSpotsInIt());
         QVERIFY(part("spotLayer")->isVisible() && !editor()->isUnretouched());
         open(Part::Light);
         QVERIFY(!part("spotLayer")->isVisible());
@@ -2698,6 +2701,12 @@ private:
     {
         const QQuickItem *layer = part("spotLayer");
         return layer->mapToScene(layer->property("corner").toPointF() + QPointF(x, y) * spots()->scaling()).toPoint();
+    }
+
+    // Whether the photo is developed with its spots; it is never both with and without them.
+    bool hasSpotsInIt() const
+    {
+        return (*editor()->darkroom()->room())->has_retouching_of(*editor()->settings().light());
     }
 
     // Has a spot there and waits for what it shows.

@@ -181,6 +181,7 @@ void PhotoEditor::setState()
     m_state = m_editor->state();
     develop();
     emit changed();
+    emit edited();
 }
 
 void PhotoEditor::develop()
