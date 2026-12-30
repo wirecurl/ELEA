@@ -635,6 +635,12 @@ internal object Native {
     ): Boolean
 
     @JvmStatic
+    external fun isSameState(
+        one: String,
+        other: String,
+    ): Boolean
+
+    @JvmStatic
     external fun stageTile(
         subject: Long,
         stage: String,

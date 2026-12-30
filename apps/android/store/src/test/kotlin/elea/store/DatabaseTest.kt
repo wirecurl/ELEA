@@ -665,6 +665,62 @@ class DatabaseTest {
     }
 
     @Test
+    fun `a store learns of versions with all its photos and changes waiting, from whichever version it comes`() {
+        // From the one on whose edits wait with their steps, in the tables they have now.
+        for (had in 17..27) {
+            val old = folder.root.resolve("versions-$had.sqlite")
+            val photos = 300
+            Database(old, MIGRATIONS.take(had)).use { store ->
+                store.write {
+                    repeat(photos) { number -> it.insertAsset(number, PERSONAL) }
+                    listOf("favourite", "photo_edit", "photo_undo").forEachIndexed { index, field ->
+                        val named = if (field == "photo_undo") "'c1'" else "NULL"
+                        it.execSQL(
+                            "INSERT INTO changes (command_id, field, value, name) VALUES ('c$index', '$field', 1, $named)",
+                        )
+                        it.run("INSERT INTO change_assets VALUES (?, ?)", id(index), index + 1)
+                    }
+                    it.run("INSERT INTO change_edits VALUES (?, 2, ?, NULL)", id(1), settings(quarterTurns = 1))
+                    it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
+                }
+            }
+
+            Database(old).use { database ->
+                val mirror = Mirror(database)
+                val changes = Changes(database)
+                assertNull("from $had it reads all again", mirror.cursor())
+                assertTrue("and shows what it has meanwhile", mirror.isComplete())
+                assertEquals(3, changes.waiting())
+                assertEquals(photos, database.look { it.query("SELECT 1 FROM assets") {} }.size)
+
+                val versions =
+                    listOf(version("a", settings(quarterTurns = 1)), version("b", settings(quarterTurns = 2)))
+                val fromServer = (0 until photos).map { asset(it, versions = if (it == 1) versions else emptyList()) }
+                mirror.apply(parsed(page(libraries = listOf(library()), assets = fromServer)), changes.beginSync())
+                val key =
+                    database.look { it.query("SELECT key FROM assets WHERE id = ?", id(1)) { row -> row.getLong(0) } }
+                val told = database.look { readVersions(it, key.single(), WritingPainter::isSame) }
+                assertEquals(listOf("a" to true, "b" to false), told.map { it.name to it.isShown })
+                assertEquals(
+                    listOf("c0", "c1", "c2"),
+                    List(3) { checkNotNull(changes.next()).also { changes.sent(it.id) } }.map { it.commandId },
+                )
+                assertTrue(changes.enqueue(VersionChange.Drop("b"), key.single()))
+                assertEquals(1, changes.waiting())
+            }
+        }
+    }
+
+    @Test
+    fun `a store that was never filled begins with its first sync as before`() {
+        Database(file, MIGRATIONS.take(27)).close()
+        Database(file).use {
+            assertNull(Mirror(it).cursor())
+            assertFalse(Mirror(it).isComplete())
+        }
+    }
+
+    @Test
     fun `runs only the migrations it has not had`() {
         val first = "CREATE TABLE numbers (n INTEGER); INSERT INTO numbers VALUES (1)"
         Database(file, listOf(first)).close()

@@ -535,4 +535,17 @@ internal val MIGRATIONS =
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1
         WHERE cursor IS NOT NULL AND EXISTS (SELECT 1 FROM assets WHERE is_video = 1)
         """,
+        // Versions were skipped so far, so they come with a resync.
+        """
+        ALTER TABLE assets ADD COLUMN versions TEXT;
+
+        CREATE TABLE change_versions (
+            change_id INTEGER PRIMARY KEY REFERENCES changes (id) ON DELETE CASCADE,
+            asset_id TEXT NOT NULL,
+            namings TEXT NOT NULL
+        ) STRICT;
+        CREATE INDEX change_versions_by_asset ON change_versions (asset_id);
+
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
+        """,
     )

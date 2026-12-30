@@ -41,6 +41,15 @@ public data class Stage(
     }
 }
 
+/**
+ * Whether a photo shows alike and with the same style in two states, however they are written, as the server compares its
+ * versions: edits in its JSON, each with its `style` in it.
+ */
+public fun isSameState(
+    one: String,
+    other: String,
+): Boolean = Native.isSameState(one, other)
+
 /** What a change did, in the few [phrases] that say most of it. */
 @Serializable
 public data class Words(

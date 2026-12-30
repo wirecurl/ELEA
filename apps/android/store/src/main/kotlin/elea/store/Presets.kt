@@ -99,7 +99,7 @@ internal fun readPresets(connection: SQLiteConnection): String =
     connection.query("SELECT list FROM presets") { it.getText(0) }.firstOrNull() ?: "[]"
 
 /** Says whether they are others than before. */
-private fun keepPresets(
+internal fun keepPresets(
     connection: SQLiteConnection,
     list: String,
 ): Boolean {
@@ -114,6 +114,8 @@ private fun keepPresets(
                 SELECT json_extract(value, $TABLE_OF_LOOK) AS look FROM presets, json_each(list)
                 UNION SELECT json_extract(settings, $TABLE_OF_LOOK) FROM edits
                 UNION SELECT json_extract(settings, $TABLE_OF_LOOK) FROM change_edits
+                UNION SELECT json_extract(json_extract(value, '$.settings'), $TABLE_OF_LOOK)
+                    FROM assets, json_each(versions) WHERE versions IS NOT NULL
             ) WHERE look IS NOT NULL
         )
         """,

@@ -227,7 +227,7 @@ class VideoTrimsTest {
                     it.run("UPDATE sync_state SET cursor = 'end', complete = 1")
                 }
             }
-            Database(file).use {
+            Database(file, MIGRATIONS.take(27)).use {
                 assertEquals(kind, cursor, Mirror(it).cursor())
                 val lengths = it.look { all -> all.query("SELECT whole_ms FROM assets") { row -> row.getLong(0) } }
                 assertEquals(listOf(5000L), lengths)

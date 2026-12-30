@@ -143,15 +143,15 @@ internal class Drawing(
     val id: String,
     val version: Int,
     val redrawn: Redrawn,
-) {
-    /** What it can be drawn from for a [rendition], the best first: a small picture has too little left once it is cut. */
-    fun sourcesFor(rendition: Rendition): List<Rendition> {
-        val isWhole = redrawn.edit.run { straighten == 0.0 && crop == Area.WHOLE && perspective.isNeutral }
-        return if (rendition == Rendition.THUMBNAIL && isWhole) {
-            listOf(Rendition.THUMBNAIL, Rendition.PREVIEW)
-        } else {
-            listOf(Rendition.PREVIEW)
-        }
+)
+
+/** What it can be drawn from for a [rendition], the best first: a small picture has too little left once it is cut. */
+internal fun Redrawn.sourcesFor(rendition: Rendition): List<Rendition> {
+    val isWhole = edit.run { straighten == 0.0 && crop == Area.WHOLE && perspective.isNeutral }
+    return if (rendition == Rendition.THUMBNAIL && isWhole) {
+        listOf(Rendition.THUMBNAIL, Rendition.PREVIEW)
+    } else {
+        listOf(Rendition.PREVIEW)
     }
 }
 

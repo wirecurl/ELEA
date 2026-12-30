@@ -37,6 +37,8 @@ public sealed class EditChange {
         val spots: List<RetouchSpot> = emptyList(),
         /** What led there since the edit the photo had, as the server takes it, for its history; null for nothing to tell. */
         val steps: String? = null,
+        /** The names to keep it and the edit before under, which counts as a change of its own. */
+        val keep: VersionNames? = null,
     ) : EditChange()
 
     /** Turns photos as they are shown clockwise by so many [quarters], on top of the edits they have. */
@@ -129,6 +131,8 @@ public class EditUndo internal constructor(
         val asset: String,
         val before: EditSettings?,
         val after: EditSettings?,
+        /** What takes back the names that came with it. */
+        val names: List<Naming> = emptyList(),
     )
 
     /** How many photos were edited. */
@@ -150,6 +154,12 @@ public class EditLight(
 public interface EditPainter {
     /** Whether it knows the look in this [AssetEdit.colour]. Otherwise it draws photos without any of their light. */
     public fun knows(colour: String): Boolean
+
+    /** Whether two states, each as [PhotoState.text], are the same to the server, however they are written. */
+    public fun isSame(
+        one: String,
+        other: String,
+    ): Boolean
 
     /** Whether a [file] of the phone has colours that a preview in sRGB lacks. */
     public suspend fun isWide(file: PhoneFile): Boolean
@@ -262,6 +272,12 @@ internal class EditSettings private constructor(
 
     fun isLike(other: EditSettings): Boolean =
         turnsFrom(other) == 0 && hasLightOf(other) && json[STYLE] == other.json[STYLE]
+
+    /** Whether a photo is in the same state with both, which [isSame] knows of all but settings of a later app. */
+    fun isStateOf(
+        other: EditSettings,
+        isSame: StateComparison,
+    ): Boolean = json == other.json || (isKnown && other.isKnown && isSame(text, other.text))
 
     companion object {
         private const val CROP = "crop"
@@ -424,6 +440,12 @@ private fun readEditing(
     id: String,
 ): Editing? = connection.query(EDITING, id, row = ::editingOf).firstOrNull()
 
+/** The settings the photo with this [id] has after the queued changes, those of its file for none. */
+internal fun readSettings(
+    connection: SQLiteConnection,
+    id: String,
+): EditSettings = readEditing(connection, id)?.wanted.orNone()
+
 /** The edit of the asset with this [id], with the queued changes; null when it shows its file. */
 internal fun readEdit(
     connection: SQLiteConnection,
@@ -585,7 +607,10 @@ internal fun enqueue(
     connection: SQLiteConnection,
     change: EditChange,
     keys: LongArray,
+    isSame: StateComparison,
 ): EditUndo? {
+    val keep = (change as? EditChange.Set)?.keep
+    val named = HashMap<String, List<Naming>>()
     val replaced =
         photosAmong(connection, keys).mapNotNull { (_, id) ->
             val editing = readEditing(connection, id) ?: return@mapNotNull null
@@ -593,7 +618,10 @@ internal fun enqueue(
             val after = change.of(before)?.orNull()
             // Saved again, an edit the server could not draw is tried once more.
             val again = change is EditChange.Set && !editing.isQueued && editing.state == EditState.FAILED
-            if (after.orNone().isLike(before.orNone()) && !again) null else EditUndo.Replaced(id, before, after)
+            if (after.orNone().isLike(before.orNone()) && !again && keep == null) return@mapNotNull null
+            val namings = keep?.let { namingsOf(connection, id, it, before.orNone(), after.orNone(), isSame) }.orEmpty()
+            named[id] = namings
+            EditUndo.Replaced(id, before, after, undoing(connection, id, namings, isSame))
         }
     return queue(connection, replaced, MAX_COMMAND_ASSETS) { photos ->
         val field = change.field(photos)
@@ -608,6 +636,7 @@ internal fun enqueue(
             edits = photos.map { it.asset to (it.after ?: none) },
             steps = (change as? EditChange.Set)?.steps,
             style = (change as? EditChange.Paste)?.let { replacing(it.colour) },
+            namings = photos.singleOrNull()?.let { named[it.asset] }.orEmpty(),
         )
     }
 }
@@ -730,6 +759,12 @@ internal fun readColour(
     return readEditing(connection, id)?.wanted?.takeIf { it.isAdjusted }?.colour
 }
 
+/** The id of the photo with this [key]; null for a video and in the trash. */
+internal fun photoOf(
+    connection: SQLiteConnection,
+    key: Long,
+): String? = photosAmong(connection, longArrayOf(key)).singleOrNull()?.let { (_, id) -> id }
+
 /** The keys and ids of those that are no videos and not in the trash. */
 private fun photosAmong(
     connection: SQLiteConnection,
@@ -773,8 +808,8 @@ private fun EditChange.field(photos: List<EditUndo.Replaced>) =
 
         this is EditChange.Paste -> Field.PHOTO_STYLE
 
-        // Only an edit can tell its steps, also one that ends at the file as it is.
-        this is EditChange.Set && steps != null -> Field.PHOTO_EDIT
+        // Only an edit can tell its steps and names, also one that ends at the file as it is.
+        this is EditChange.Set && (steps != null || keep != null) -> Field.PHOTO_EDIT
 
         photos.all { it.after == null } -> Field.PHOTO_RESET
 
@@ -798,6 +833,13 @@ internal fun undo(
         name = done.command,
         assetIds = still.map { it.asset },
         edits = still.map { it.asset to it.before },
+        // They go back whatever became of the edit since.
+        namings =
+            done.photos
+                .singleOrNull()
+                ?.names
+                .orEmpty(),
+        namingsOf = done.photos.first().asset,
     )
     apply(connection, still.map { it.asset })
 }
@@ -853,6 +895,7 @@ internal fun QueuedChange.editCommand(): JsonObject =
                 put("edit", settings)
                 style?.let { put("style", it) }
                 steps?.let { put("steps", endingWith(it, settings, style)) }
+                namesToKeep()?.let { put("keep", it) }
             }
 
             Field.PHOTO_STYLE -> {
@@ -889,6 +932,7 @@ internal fun JsonObject.knownTo(level: Int): JsonObject {
         val gone = unknown.filter { edit[it] == JsonObject(emptyMap()) || edit[it] == JsonArray(emptyList()) }
         return if (gone.isEmpty()) holder else JsonObject(holder + ("edit" to JsonObject(edit - gone.toSet())))
     }
-    val steps = this["steps"]?.jsonArray?.map { plain(it.jsonObject) } ?: return plain(this)
-    return JsonObject(plain(this) + ("steps" to JsonArray(steps)))
+    val told = plain(if (level < VERSIONS_SINCE) JsonObject(this - "keep") else this)
+    val steps = this["steps"]?.jsonArray?.map { plain(it.jsonObject) } ?: return told
+    return JsonObject(told + ("steps" to JsonArray(steps)))
 }

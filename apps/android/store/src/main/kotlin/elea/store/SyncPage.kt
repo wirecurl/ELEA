@@ -101,6 +101,8 @@ internal class SyncPage(
         val resources: List<Resource>,
         /** Missing from a server that does not edit yet. */
         val edit: Edit? = null,
+        /** Left out when there are none. */
+        val versions: List<Version> = emptyList(),
         /** Missing from a server that does not trim yet. */
         val trim: Trim? = null,
         /** Whether the contributor took it with a camera; missing from a server that knows no collections yet. */
@@ -145,6 +147,14 @@ internal class SyncPage(
         val state: String,
         val rendering: Rendering? = null,
         /** The look, preset or correction in the settings, as it is; null for none. */
+        val style: JsonObject? = null,
+    )
+
+    /** A state of a photo that is kept under a name, with the settings and the style as in [Edit]. */
+    @Serializable
+    class Version(
+        val name: String,
+        val edit: JsonObject,
         val style: JsonObject? = null,
     )
 

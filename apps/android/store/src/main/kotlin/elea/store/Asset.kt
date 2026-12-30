@@ -105,6 +105,8 @@ public data class Asset(
     val geometry: String? = null,
     /** With what is on its way to the server; null when it is to show its file. */
     val edit: AssetEdit? = null,
+    /** The states of a photo that are kept under names, in the order the server lists them. Only [Library.asset] has them. */
+    val versions: List<PhotoVersion> = emptyList(),
     /** The part of a video that shows, with what is on its way to the server; null for all of it. */
     val trim: AssetTrim? = null,
     /** How long the whole of a video is; null when nobody knows. */

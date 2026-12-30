@@ -228,9 +228,9 @@ private class Rows(
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
                 server_archived, server_trashed, trashed_at, trashed_by, live, raw, server_traits, server_rating,
-                server_keywords, whole_ms, generation)
+                server_keywords, whole_ms, versions, generation)
             VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?)
+                ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -245,7 +245,7 @@ private class Rows(
                 trashed_by = excluded.trashed_by, live = excluded.live, raw = excluded.raw,
                 server_traits = excluded.server_traits, server_rating = excluded.server_rating,
                 server_keywords = excluded.server_keywords, whole_ms = excluded.whole_ms,
-                generation = excluded.generation
+                versions = excluded.versions, generation = excluded.generation
             RETURNING key
             """,
         )
@@ -426,6 +426,7 @@ private class Rows(
             row.rating,
             textOf(row.keywords.orEmpty()),
             wholeMsOf(row),
+            versionsOf(row),
             generation,
         )
         val key = asset.getLong(0)

@@ -3,6 +3,9 @@ package elea.store
 import elea.core.PhotoEdit
 import elea.core.RetouchSpot
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockWebServer
 import java.io.File
 import java.net.InetAddress
@@ -78,6 +81,7 @@ internal fun asset(
     rating: Int? = null,
     keywords: List<String>? = emptyList(),
     trim: String? = null,
+    versions: List<String> = emptyList(),
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
@@ -98,7 +102,7 @@ internal fun asset(
     }.orEmpty()}},"""
 }.orEmpty()}
      ${keywords?.let { """"rating":$rating,"keywords":${textOf(it)},""" }.orEmpty()}
-     "resources":$resources,"edit":$edit,"trim":$trim}
+     "resources":$resources,"edit":$edit,"trim":$trim${if (versions.isEmpty()) "" else ""","versions":$versions"""}}
     """
 
 private fun contents(traits: Set<String>) =
@@ -115,6 +119,13 @@ internal fun edit(
 ) = """{"settings":$settings,"state":"$state","style":$style,"rendering":${rendering?.let {
     """{"id":"${id(it)}","geometryId":${geometry?.let { name -> "\"${id(name)}\"" }},"width":3,"height":4,"size":10}"""
 }}}"""
+
+/** A state of a photo with these [settings] that is kept under a name. */
+internal fun version(
+    name: String,
+    settings: String = settings(quarterTurns = 1),
+    style: String? = null,
+) = """{"name":"$name","edit":$settings,"style":$style}"""
 
 /** The part of a video, of which the server made the video numbered [rendering]. */
 internal fun trim(
@@ -157,6 +168,15 @@ internal object WritingPainter : EditPainter {
 
     override fun knows(colour: String) = "later" !in colour
 
+    override fun isSame(
+        one: String,
+        other: String,
+    ) = plain(one) == plain(other)
+
+    /** Without the word for what there is none of. */
+    private fun plain(state: String) =
+        Json.parseToJsonElement(state).jsonObject.filterValues { it != JsonArray(emptyList()) && it != NONE }
+
     override suspend fun draw(
         file: File,
         spots: List<RetouchSpot>,
@@ -183,6 +203,11 @@ internal object WritingPainter : EditPainter {
             ?.plus(" for ${light.longest} pixels")
             .orEmpty()
 }
+
+private val NONE = JsonObject(emptyMap())
+
+/** A queue that compares states as the [WritingPainter] does. */
+internal fun Changes(database: Database) = Changes(database, WritingPainter::isSame)
 
 internal fun stack(
     number: Int,

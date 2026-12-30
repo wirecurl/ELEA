@@ -101,7 +101,7 @@ public class Library private constructor(
     public val shared: File,
 ) : AutoCloseable {
     private val mirror = Mirror(database)
-    private val changes = Changes(database)
+    private val changes = Changes(database, painter::isSame)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Counts what changed in the store, for those who read from it. */
@@ -424,8 +424,12 @@ public class Library private constructor(
     /** The asset with this key, and again whenever something about it changed; null while the store has none. */
     public fun asset(key: Long): Flow<Asset?> =
         revision
-            .map { database.look { connection -> readAsset(connection, key) }?.let(::told) }
-            .distinctUntilChanged()
+            .map {
+                database
+                    .look { connection ->
+                        readAsset(connection, key)?.copy(versions = readVersions(connection, key, painter::isSame))
+                    }?.let(::told)
+            }.distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
     /** Only the painter knows the looks there are. */
@@ -576,19 +580,55 @@ public class Library private constructor(
             media.findShared(wanted.rendition, wanted.id, wanted.version)
         }
 
+    /**
+     * The photo with this [key] in a [state] it had or could have, as a JPEG the way [image] has the preview of what it
+     * shows. Null when the phone cannot draw that. Without [fetch] it is drawn only from what the phone has. Fails with
+     * an [ApiException] when what it takes cannot be had from the server.
+     */
+    public suspend fun drawnAs(
+        key: Long,
+        state: PhotoState,
+        fetch: Boolean = true,
+    ): ByteArray? =
+        withContext(Dispatchers.IO) {
+            val settings = state.settings
+            if (!settings.isKnown || (settings.isAdjusted && !painter.knows(settings.colour))) return@withContext null
+            // Drawing goes on without a table, which the picture would lack.
+            val hasTable = settings.table?.let { presets.table(it, fetch) != null } ?: true
+            if (!hasTable) return@withContext null
+            val redrawn = settings.run { Redrawn(edit, isOfFile = true, light, masks, spots, table) }
+            painted(key, redrawn, Rendition.PREVIEW, fetch)
+        }
+
     private suspend fun drawn(
         key: Long,
         drawing: Drawing,
         rendition: Rendition,
         fetch: Boolean,
     ): File? {
+        media.find(rendition, drawing.id, drawing.version)?.let { return it }
+        val picture = painted(key, drawing.redrawn, rendition, fetch) ?: return null
+        return try {
+            val file = media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
+            pictures.whileThere(Pictured.OWN, drawing.id, file)
+        } catch (_: IOException) {
+            // The phone is full, which the sync tells.
+            null
+        }
+    }
+
+    /** The photo with this [key] as [redrawn] says, as a JPEG; null for what it cannot be drawn from. */
+    private suspend fun painted(
+        key: Long,
+        redrawn: Redrawn,
+        rendition: Rendition,
+        fetch: Boolean,
+    ): ByteArray? {
         // The server draws it in full.
         val side = rendition.side ?: return null
-        media.find(rendition, drawing.id, drawing.version)?.let { return it }
-        val redrawn = drawing.redrawn
         val sources =
             database.look { connection ->
-                drawing.sourcesFor(rendition).mapNotNull {
+                redrawn.sourcesFor(rendition).mapNotNull {
                     if (redrawn.isOfFile) wantedOfFile(connection, key, it) else wantedOfShown(connection, key, it)
                 }
             }
@@ -603,20 +643,11 @@ public class Library private constructor(
 
         // The server draws light and colour from all colours there are, and so does the editor that was just open.
         val takesWide = light != null && redrawn.isOfFile
-        val picture =
-            (if (takesWide) paint(wide(key, fetch = false)) else null)
-                ?: (if (takesWide && own != null && painter.isWide(own)) paintOwn() else null)
-                ?: paint(sources.firstNotNullOfOrNull(::kept))
-                ?: paintOwn()
-                ?: paint(obtain(sources.firstOrNull(), fetch))
-                ?: return null
-        return try {
-            val file = media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
-            pictures.whileThere(Pictured.OWN, drawing.id, file)
-        } catch (_: IOException) {
-            // The phone is full, which the sync tells.
-            null
-        }
+        return (if (takesWide) paint(wide(key, fetch = false)) else null)
+            ?: (if (takesWide && own != null && painter.isWide(own)) paintOwn() else null)
+            ?: paint(sources.firstNotNullOfOrNull(::kept))
+            ?: paintOwn()
+            ?: paint(obtain(sources.firstOrNull(), fetch))
     }
 
     /**
@@ -1334,6 +1365,15 @@ public class Library private constructor(
     }
 
     /**
+     * Makes a [change] to the versions of the photo with this [key], as [change] does assets. Says whether that was
+     * possible; otherwise [refused] tells why not.
+     */
+    public suspend fun change(
+        change: VersionChange,
+        key: Long,
+    ): Boolean = enqueue { changes.enqueue(change, key) }
+
+    /**
      * Copies the light and colour of the one photo among the assets with these [keys]. Says whether it has any of its own;
      * otherwise what was copied before stays.
      */
@@ -1537,13 +1577,27 @@ public class Library private constructor(
         put("command", command)
     }
 
-    /** The change as a command this server reads: one that knows no perspective, masks or spots refuses an edit that mentions any. */
-    private suspend fun commandOf(next: QueuedChange): JsonObject {
-        val command = next.command()
-        if (next.field != Field.PHOTO_EDIT) return command
+    /**
+     * The change as a command this server reads: one that knows no perspective, masks, spots or versions refuses an edit
+     * that mentions any. Null when nothing is left to say to it.
+     */
+    private suspend fun commandOf(next: QueuedChange): JsonObject? {
+        val needed =
+            if (next.tellsNames) {
+                VERSIONS_SINCE
+            } else if (next.field == Field.PHOTO_EDIT) {
+                RETOUCH_SINCE
+            } else {
+                0
+            }
         // Asked again as long as it did not know all, since it may have been updated.
-        if (serverEditing.level.value < RETOUCH_SINCE) serverEditing.refresh()
-        return command.knownTo(serverEditing.level.value)
+        if (serverEditing.level.value < needed) serverEditing.refresh()
+        val level = serverEditing.level.value
+        return when {
+            next.field.isOfVersions && level < VERSIONS_SINCE -> null
+            next.field == Field.PHOTO_EDIT -> next.command().knownTo(level)
+            else -> next.command()
+        }
     }
 
     /** Sends a change; throws when it cannot get through now. */
@@ -1551,22 +1605,46 @@ public class Library private constructor(
         // Before the change itself goes out: when the server does not say what it knows, that is no word on the change.
         val command = if (next.field == Field.SHARED) null else commandOf(next)
         try {
-            if (command == null) {
-                api.tell("POST", "api/assets/move", next.move())
-                changes.sent(next.id)
-            } else {
-                val request = requestOf(next.commandId, command)
-                changes.sent(next.id, api.send<JsonObject, CommandResult>("POST", "api/commands", request).seq)
+            when {
+                next.field == Field.SHARED -> {
+                    api.tell("POST", "api/assets/move", next.move())
+                    changes.sent(next.id)
+                }
+
+                command == null -> {
+                    refuse(next, VERSIONS_UNKNOWN)
+                }
+
+                else -> {
+                    val request = requestOf(next.commandId, command)
+                    val result = api.send<JsonObject, CommandResult>("POST", "api/commands", request)
+                    val isUnheard = next.tellsNames && serverEditing.level.value < VERSIONS_SINCE
+                    val unnamed = result.versionRefused ?: if (isUnheard) VERSIONS_UNKNOWN else null
+                    if (unnamed == null) {
+                        changes.sent(next.id, result.seq)
+                    } else {
+                        changes.sentUnnamed(next, unnamed, result.seq)?.let(refusals::add)
+                        changed(ofPeople = false)
+                    }
+                }
             }
             mutableStatus.update { it.copy(waiting = changes.waiting()) }
         } catch (e: ApiException) {
             if (e !is ApiException.Refused || e.passes()) throw e
-            val refused = changes.refused(next, e.code, e.assetIds)
-            changed(next.field.isOfPeople)
-            refused?.let(refusals::add)
+            refuse(next, e.code, e.assetIds)
         }
         // Brings what the server made of it, after which the change is no longer needed.
         if (status.value.waiting == 0) scope.launch { refresh() }
+    }
+
+    private fun refuse(
+        change: QueuedChange,
+        code: String,
+        assetIds: List<String> = emptyList(),
+    ) {
+        val refused = changes.refused(change, code, assetIds)
+        changed(change.field.isOfPeople)
+        refused?.let(refusals::add)
     }
 
     /**
@@ -1965,7 +2043,7 @@ public class Library private constructor(
                 val file = storeIn(directories(files).resolve(directoryOf(userId)))
                 if (!file.exists()) return@withContext 0
                 try {
-                    Database(file).use { Changes(it).waiting() }
+                    Database(file).use { it.look(::countWaiting) }
                 } catch (_: SQLiteException) {
                     0
                 }

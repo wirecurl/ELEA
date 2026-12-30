@@ -5,6 +5,7 @@ import androidx.sqlite.execSQL
 import elea.core.ApiException
 import elea.core.VideoTrim
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -105,6 +106,11 @@ internal enum class Field(
     /** Whether the edit still holds whose command has the change's name as its id. */
     PHOTO_UNDO("photo_undo"),
 
+    /** A name for a state of a photo, another one for such a state, and none any more. */
+    VERSION_KEPT("version_kept"),
+    VERSION_RENAMED("version_renamed"),
+    VERSION_DROPPED("version_dropped"),
+
     /** The part a video shows, and that all of it does again. */
     VIDEO_TRIM("video_trim"),
     VIDEO_UNTRIM("video_untrim"),
@@ -132,6 +138,9 @@ internal enum class Field(
 
     /** Whether it is about how photos are shown. */
     val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_STYLE, PHOTO_UNDO)
+
+    /** Whether it is about the versions of a photo alone. */
+    val isOfVersions: Boolean get() = this in setOf(VERSION_KEPT, VERSION_RENAMED, VERSION_DROPPED)
 
     /** Whether it is about which part of a video shows. */
     val isOfTrims: Boolean get() = this in setOf(VIDEO_TRIM, VIDEO_UNTRIM, VIDEO_TRIM_UNDO)
@@ -259,6 +268,8 @@ internal class Impossible(
 internal class CommandResult(
     /** What is told as of this number has what the command did; missing from an older server. */
     val seq: Long? = null,
+    /** Why an edit was saved without keeping it under the name that came with it. */
+    val versionRefused: String? = null,
 )
 
 /** A change that waits for the server. */
@@ -285,7 +296,12 @@ internal class QueuedChange(
     val style: String? = null,
     /** The part a video is to show. */
     val trim: VideoTrim? = null,
+    /** What it does to the names of states of the photo. */
+    val namings: List<Naming> = emptyList(),
 ) {
+    /** Whether the server hears of names with it. It knows itself which of them an undo takes back. */
+    val tellsNames: Boolean get() = namings.isNotEmpty() && this.field != Field.PHOTO_UNDO
+
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
         buildJsonObject {
@@ -299,6 +315,7 @@ internal class QueuedChange(
             field.isOfPeople -> peopleCommand()
             field.isOfCorrections -> correctionCommand()
             field.isOfEdits -> editCommand()
+            field.isOfVersions -> versionCommand()
             field.isOfTrims -> trimCommand()
             field.isOfPins -> pinCommand()
             field.isOfTrips -> tripCommand()
@@ -379,6 +396,7 @@ private val Field.takesOne: Boolean
 /** The changes on their way to the server, in the order they were made. */
 internal class Changes(
     private val database: Database,
+    private val isSame: StateComparison,
 ) {
     private var syncs = 0L
 
@@ -593,7 +611,13 @@ internal class Changes(
     fun enqueue(
         change: EditChange,
         keys: LongArray,
-    ): EditUndo? = database.write { enqueue(it, change, keys) }
+    ): EditUndo? = database.write { enqueue(it, change, keys, isSame) }
+
+    /** Makes a [change] to the versions of the photo with this [key] and queues it, see [elea.store.enqueue]. */
+    fun enqueue(
+        change: VersionChange,
+        key: Long,
+    ): Boolean = database.write { enqueue(it, change, key, isSame) }
 
     /** Shows [photos] with a [style] and queues that, see [elea.store.restyle]. */
     fun restyle(
@@ -651,17 +675,13 @@ internal class Changes(
                         steps = if (field == Field.PHOTO_EDIT) stepsOf(connection, id) else null,
                         style = row.textOrNull(9),
                         trim = if (field == Field.VIDEO_TRIM) trimOf(connection, id) else null,
+                        namings = namingsOf(connection, id),
                     )
                 }.firstOrNull()
         }
 
     /** How many changes the server does not have yet. */
-    fun waiting(): Int =
-        database.look {
-            it
-                .query("SELECT count(*) FROM changes WHERE sent_before_sync IS NULL") { row -> row.getLong(0).toInt() }
-                .single()
-        }
+    fun waiting(): Int = database.look(::countWaiting)
 
     /**
      * The server took the change. It stays on top of what the server sent until a sync that begins after this brings
@@ -672,10 +692,30 @@ internal class Changes(
         id: Long,
         seq: Long? = null,
     ) = database.write { connection ->
-        countingEntries(connection, id, seq) {
-            connection.run("UPDATE changes SET sent_before_sync = ?, seq = ? WHERE id = ?", syncs + 1, seq, id)
-        }
+        countingEntries(connection, id, seq) { markSent(connection, id, seq) }
     }
+
+    private fun markSent(
+        connection: SQLiteConnection,
+        id: Long,
+        seq: Long?,
+    ) = connection.run("UPDATE changes SET sent_before_sync = ?, seq = ? WHERE id = ?", syncs + 1, seq, id)
+
+    /**
+     * The server saved the edit of a [change] without its names, for the reason with this [code]. Says what to tell the
+     * user, which is nothing once they have taken the edit back.
+     */
+    @Synchronized
+    fun sentUnnamed(
+        change: QueuedChange,
+        code: String,
+        seq: Long?,
+    ): RefusedChange? =
+        database.write { connection ->
+            markSent(connection, change.id, seq)
+            connection.run("DELETE FROM change_versions WHERE change_id = ?", change.id)
+            if (undosOf(connection, listOf(change.id)).isEmpty()) RefusedChange(code) else null
+        }
 
     /**
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after
@@ -821,7 +861,7 @@ private fun QueuedChange.takesPersonWith(code: String) =
     field == Field.PERSON || (code == "person_not_found" && photosOf == null)
 
 /**
- * Whether the server refuses because it is so already: someone else deleted the album too, it made the album, person or face
+ * Whether the server refuses because it is so already: someone else deleted the album or dropped the version too, it made the album, person or face
  * when the command first arrived and has forgotten that since, none of the photos shows the person any more, or somebody
  * else said that the face is none, too.
  */
@@ -831,13 +871,15 @@ private fun QueuedChange.isDoneAccordingTo(code: String) =
         Field.PERSON -> code == "person_exists"
         Field.FACE -> code == if (value) "face_exists" else "faces_not_found"
         Field.PERSON_FACES -> !value && photosOf != null && code == "faces_not_found"
+        Field.VERSION_DROPPED -> code == VERSION_NOT_FOUND
         else -> false
     }
 
 /**
  * Queues a change and answers with the id of its command. The [faces] each come with the person they are after it, and the
  * photos of [edits] with the settings they have then, to which the [steps] led. The videos of [trims] come with the
- * part they show then, null for all.
+ * part they show then, null for all. What becomes of names of states is in [namings], of the one asset or, when it is
+ * about none, that with the id [namingsOf].
  */
 internal fun insert(
     connection: SQLiteConnection,
@@ -856,6 +898,8 @@ internal fun insert(
     steps: String? = null,
     style: String? = null,
     trims: List<Pair<String, VideoTrim?>> = emptyList(),
+    namings: List<Naming> = emptyList(),
+    namingsOf: String? = assetIds.singleOrNull(),
 ): String {
     val command = newId()
     connection.run(
@@ -889,6 +933,14 @@ internal fun insert(
     trims.forEach { (asset, part) ->
         connection.run("INSERT INTO change_trims VALUES (?, ?, ?, ?)", asset, queued, part?.startMs, part?.endMs)
     }
+    if (namings.isNotEmpty()) {
+        connection.run(
+            "INSERT INTO change_versions VALUES (?, ?, ?)",
+            queued,
+            namingsOf,
+            Json.encodeToString(namings),
+        )
+    }
     places.forEach { (face, area, geometry) ->
         connection.run(
             "INSERT INTO change_places VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -903,6 +955,9 @@ internal fun insert(
     }
     return command
 }
+
+internal fun countWaiting(connection: SQLiteConnection): Int =
+    connection.query("SELECT count(*) FROM changes WHERE sent_before_sync IS NULL") { it.getLong(0).toInt() }.single()
 
 private fun assetsOf(
     connection: SQLiteConnection,

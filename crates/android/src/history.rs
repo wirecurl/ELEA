@@ -2,7 +2,7 @@
 
 use elea_editing::masks::{MaskKind, MaskName};
 use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
-use elea_protocol::{CropArea, Mask, Perspective, PhotoEdit, RetouchSpot};
+use elea_protocol::{CropArea, EditStyle, Mask, Perspective, PhotoEdit, RetouchSpot};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jboolean, jint, jlong};
@@ -59,6 +59,18 @@ impl Sent {
         stage.is_known = self.is_known;
         Ok(stage)
     }
+}
+
+/// What a photo shows as the store of the phone has it: an edit in the JSON of the server with its style in it.
+#[derive(Deserialize)]
+struct State {
+    #[serde(flatten)]
+    edit: PhotoEdit,
+    style: Option<EditStyle>,
+}
+
+fn read_state(env: &Env, sent: &JString) -> Result<State, Error> {
+    serde_json::from_str(&text(env, sent)?).map_err(|_| Error::Edit)
 }
 
 fn read_stage(env: &Env, sent: &JString) -> Result<Stage, Error> {
@@ -207,6 +219,12 @@ exported! { "elea.engine.Native"
     /// Whether the photo shows the same in both states, by the same style.
     fn is_same_stage<'local>(env, one: JString<'local>, other: JString<'local>) -> jboolean {
         Ok(read_stage(env, &one)?.is_same(&read_stage(env, &other)?))
+    }
+
+    /// Whether a photo shows alike and with the same style in both, as the server compares its versions.
+    fn is_same_state<'local>(env, one: JString<'local>, other: JString<'local>) -> jboolean {
+        let (one, other) = (read_state(env, &one)?, read_state(env, &other)?);
+        Ok(one.edit.is_same_state(one.style.as_ref(), &other.edit, other.style.as_ref()))
     }
 
     /// The middle of the photo in a state it was in, as a square.

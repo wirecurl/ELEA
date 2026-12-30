@@ -31,6 +31,21 @@ class HistoryTest {
         more: String = "",
     ) = """{"mirrored":false,"quarterTurns":0,"straighten":0.0,"crop":$WHOLE,"adjustments":$adjustments$more}"""
 
+    @Test
+    fun `two states are the same as the server compares them`() {
+        val line = """{"curves":{"master":[{"x":0,"y":0},{"x":255,"y":255}]},"contrast":0.0}"""
+        assertTrue(isSameState(edit(), edit(line, more = ""","masks":[],"perspective":{}""")))
+        assertFalse(isSameState(edit(), edit("""{"curves":{"master":[{"x":30,"y":30},{"x":255,"y":255}]}}""")))
+        assertFalse(isSameState(edit(), edit("""{"contrast":1}""")))
+        val look = """{"look":{"name":"deep","strength":50}}"""
+        val full = """{"look":{"name":"deep","strength":100}}"""
+        val style = """{"adjustments":$full,"exact":true,"strength":50,"fitted":$full}"""
+        assertTrue(isSameState(edit(look), edit(look, more = ""","style":$style""")))
+        val named = style.dropLast(1) + ""","name":"Mine"}"""
+        assertFalse(isSameState(edit(look), edit(look, more = ""","style":$named""")))
+        assertThrows(RuntimeException::class.java) { isSameState(edit(), "{}") }
+    }
+
     private fun entry(
         id: Int,
         action: String,

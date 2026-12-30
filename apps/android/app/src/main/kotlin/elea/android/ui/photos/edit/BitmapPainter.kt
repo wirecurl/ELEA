@@ -14,6 +14,7 @@ import androidx.core.graphics.withTranslation
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
+import elea.android.ui.photos.versions.isAlike
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Projection
@@ -47,6 +48,11 @@ internal class BitmapPainter(
     private val resolver = context.contentResolver
 
     override fun knows(colour: String): Boolean = Development.knows(Colour.of(colour).adjustments)
+
+    override fun isSame(
+        one: String,
+        other: String,
+    ): Boolean = isAlike(one, other)
 
     override suspend fun isWide(file: PhoneFile): Boolean = PhoneImages.isWide(resolver, file) == true
 
