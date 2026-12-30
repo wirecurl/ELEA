@@ -29,12 +29,12 @@ pub(super) async fn run(state: &AppState, DrawLight { asset, resource }: DrawLig
             Ok::<_, Error>(Some((pair, picture.metadata, known)))
         })
         .await?;
-    // Whoever asks just as a run ends queues another, which finds the file.
     if let Some((pair, metadata, known)) = found
         && let Ok(known) = known.transpose()
     {
-        let light = state.derived().light_path(asset, resource, pair.process);
-        if !tokio::fs::try_exists(&light).await? {
+        let light = state.derived().light_path(asset, resource, pair.process, pair.raw);
+        // Whoever asks just as a run ends queues another, which finds both. A run that broke off left the light alone.
+        if known.is_none() || !tokio::fs::try_exists(&light).await? {
             tokio::fs::create_dir_all(state.derived().unedited_dir()).await?;
             if let Err(refusal) = make(state, pair, &metadata, known, &light).await? {
                 tracing::info!(%asset, %refusal, "no edit can start from the sensor data of this RAW");
@@ -58,6 +58,8 @@ pub(super) async fn origin(state: &AppState, source: &DisplaySource, raw: Sha256
     make(state, pair, &source.metadata, None, &unused.path().join("light.jpg")).await
 }
 
+/// Makes the light and keeps how the picture comes from it, unless another run was faster: then that stands, for the
+/// light as well.
 async fn make(
     state: &AppState,
     pair: Pair,
@@ -75,6 +77,12 @@ async fn make(
         Err(error) => return Err(error.into()),
     };
     let kept = found.clone();
-    state.store().write(move |tx| Ok::<_, Error>(db::lights::keep(tx, pair, RAW_PROCESS, &kept)?)).await?;
-    Ok(found)
+    let kept = move |tx: &rusqlite::Transaction<'_>| Ok::<_, Error>(db::lights::keep(tx, pair, RAW_PROCESS, kept)?);
+    let stands = state.store().write(kept).await?;
+    if let Ok(origin) = &stands
+        && stands != found
+    {
+        state.media().render_light(&shown, &metadata, pair.process, &camera, Some(origin.clone()), out).await?;
+    }
+    Ok(stands)
 }

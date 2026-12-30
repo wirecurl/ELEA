@@ -1,5 +1,7 @@
 //! What an editor needs to start from the sensor data of a RAW instead of the picture its camera made.
 
+use std::path::PathBuf;
+
 use axum::extract::{Request, State};
 use axum::response::Response;
 use elea_media::Refusal;
@@ -9,7 +11,6 @@ use uuid::Uuid;
 use super::assets::{render, serve_derived};
 use crate::auth::Auth;
 use crate::db;
-use crate::db::assets::ShownPhoto;
 use crate::db::lights::{Known, Pair};
 use crate::error::Error;
 use crate::extract::Path;
@@ -37,14 +38,10 @@ pub(super) async fn show(
     auth: Auth,
     Path(asset): Path<Uuid>,
 ) -> Result<axum::Json<SensorLight>, Error> {
-    let (ShownPhoto { resource, raw }, known) = find(&state, auth, asset).await?;
+    let Found { resource, light, known } = find(&state, auth, asset).await?;
     Ok(axum::Json(match known {
         Some(Err(refusal)) => SensorLight::Refused { reason: reason(refusal) },
-        Some(Ok(origin))
-            if tokio::fs::try_exists(state.derived().light_path(asset, resource, raw))
-                .await
-                .map_err(Error::internal)? =>
-        {
+        Some(Ok(origin)) if tokio::fs::try_exists(light).await.map_err(Error::internal)? => {
             let rendering = serde_json::to_value(origin.rendering()).map_err(Error::internal)?;
             SensorLight::Ready { process: RAW_PROCESS, rendering }
         }
@@ -74,19 +71,27 @@ pub(super) async fn picture(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    let (ShownPhoto { resource, raw }, known) = find(&state, auth, asset).await?;
+    let Found { resource, light, known } = find(&state, auth, asset).await?;
     if matches!(known, Some(Err(_))) {
         return Err(Error::not_found("rendition_unavailable"));
     }
-    match serve_derived(&state.derived().light_path(asset, resource, raw), request).await {
+    match serve_derived(&light, request).await {
         Some(response) if known.is_some() => Ok(response),
         _ => Err(ask(&state, asset, resource).await?),
     }
 }
 
-/// The file that the photo shows without its edit, and what is known of how that comes from its RAW. Only those who may
-/// edit the photo get to know.
-async fn find(state: &AppState, auth: Auth, asset: Uuid) -> Result<(ShownPhoto, Option<Known>), Error> {
+struct Found {
+    /// The file that the photo shows without its edit.
+    resource: Uuid,
+    /// Where the light of its RAW is once it is made.
+    light: PathBuf,
+    known: Option<Known>,
+}
+
+/// What is known of how the photo comes from its RAW. Only those who may edit it get to know.
+async fn find(state: &AppState, auth: Auth, asset: Uuid) -> Result<Found, Error> {
+    let derived = state.derived().clone();
     state
         .store()
         .read(move |conn| {
@@ -102,7 +107,8 @@ async fn find(state: &AppState, auth: Auth, asset: Uuid) -> Result<(ShownPhoto, 
                 return Err(Error::not_found("raw_not_found"));
             };
             let pair = Pair { raw, picture: source.sha256, process: source.raw };
-            Ok((shown, db::lights::origin(conn, pair, RAW_PROCESS)?))
+            let light = derived.light_path(asset, shown.resource, source.raw, raw);
+            Ok(Found { resource: shown.resource, light, known: db::lights::origin(conn, pair, RAW_PROCESS)? })
         })
         .await
 }

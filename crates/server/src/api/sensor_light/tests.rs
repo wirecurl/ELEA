@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use axum::http::{Method, StatusCode, header};
-use elea_media::RawProcess;
+use elea_media::{RawProcess, Refusal};
 use elea_protocol::ResourceRole;
 use serde_json::json;
 use uuid::Uuid;
@@ -13,7 +13,11 @@ use crate::api::album_links::tests::album;
 use crate::api::album_members::tests::share;
 use crate::api::assets::tests::{asset, move_to};
 use crate::api::{command, shared_with};
+use crate::db;
+use crate::db::lights::Pair;
+use crate::error::Error;
 use crate::jobs::{DrawLight, Job, run_now};
+use crate::storage::Sha256;
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// What makes a RAW and a JPEG one photo, beside their names.
@@ -107,6 +111,73 @@ async fn is_made_once_and_the_same_when_it_is_made_again() {
     assert_eq!(get(&app, &anna, &picture).await.body, first.body);
     let again = serde_json::from_value(get(&app, &anna, &uri).await.json()["rendering"].clone()).expect("a rendering");
     assert!(rendering == again && app.query_i64(ORIGINS, []).await == 1);
+}
+
+/// As when the server stops before it keeps the answer, or goes back to a snapshot from before.
+#[tokio::test]
+async fn light_without_an_answer_is_made_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let photo = scene(&app, &anna, false).await;
+    let draw = job(&app, &anna, photo).await;
+    run_now(app.state(), draw.clone()).await.expect("made");
+    app.sql("DELETE FROM light_origins", []).await;
+
+    let [uri, picture] = uris(photo);
+    for uri in [&uri, &picture] {
+        assert_eq!(outcome(&get(&app, &anna, uri).await), not_found("not_ready"));
+    }
+    run_now(app.state(), draw).await.expect("made again");
+    assert_eq!(get(&app, &anna, &uri).await.json()["state"], json!("ready"));
+}
+
+#[tokio::test]
+async fn the_light_of_another_raw_is_another_one() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let photo = scene(&app, &anna, false).await;
+    let draw = job(&app, &anna, photo).await;
+    run_now(app.state(), draw.clone()).await.expect("made");
+
+    // Another RAW takes the place of the first, and how the picture comes from it is known from elsewhere.
+    let other = Sha256::of(b"another RAW").to_string();
+    app.sql("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 11, 0)", [other.clone()]).await;
+    app.sql(
+        "INSERT INTO light_origins (raw_sha256, picture_sha256, raw_process, process, origin) \
+         SELECT ?1, picture_sha256, raw_process, process, origin FROM light_origins",
+        [other.clone()],
+    )
+    .await;
+    app.sql("UPDATE resources SET blob_sha256 = ?1 WHERE camera_raw = 1", [other]).await;
+    for uri in uris(photo) {
+        assert_eq!(outcome(&get(&app, &anna, &uri).await), not_found("not_ready"));
+    }
+}
+
+/// Two runs find it at the same time.
+#[tokio::test]
+async fn the_first_answer_stands() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    scene(&app, &anna, false).await;
+    app.state()
+        .store()
+        .write(|tx| {
+            let of = |raw: bool| {
+                tx.query_row("SELECT blob_sha256 FROM resources WHERE camera_raw = ?1", [raw], |row| {
+                    row.get::<_, String>(0)
+                })
+            };
+            let [raw, picture] = [of(true)?, of(false)?].map(|sha256| sha256.parse::<Sha256>().expect("a hash"));
+            let pair = Pair { raw, picture, process: RawProcess::Plain };
+            let keep = |found| db::lights::keep(tx, pair, 1, found);
+            assert_eq!(keep(Err(Refusal::Unlike))?, Err(Refusal::Unlike));
+            assert_eq!(keep(Err(Refusal::Damaged))?, Err(Refusal::Unlike));
+            assert_eq!(db::lights::origin(tx, pair, 1)?, Some(Err(Refusal::Unlike)));
+            Ok::<_, Error>(())
+        })
+        .await
+        .expect("kept");
 }
 
 #[tokio::test]
@@ -241,7 +312,8 @@ async fn goes_with_its_photo() {
     // As a run would that began before the purge.
     std::fs::create_dir_all(app.state().derived().unedited_dir()).expect("a directory");
     let Job::DrawLight(DrawLight { resource, .. }) = draw else { panic!("another job") };
-    std::fs::write(app.state().derived().light_path(photo, resource, RawProcess::Plain), b"jpeg").expect("written");
+    let light = app.state().derived().light_path(photo, resource, RawProcess::Plain, Sha256::of(b"raw"));
+    std::fs::write(light, b"jpeg").expect("written");
     run_now(app.state(), draw).await.expect("nothing to make");
     run_now(app.state(), Job::RemoveFiles).await.expect("removed");
     assert_eq!(made(&app), 0);

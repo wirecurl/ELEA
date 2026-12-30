@@ -65,8 +65,8 @@ pub fn origin(conn: &Connection, Pair { raw, picture, process }: Pair, start: u8
     .optional()
 }
 
-/// Keeps what was found, unless something was before.
-pub fn keep(conn: &Connection, pair: Pair, start: u8, found: &Known) -> rusqlite::Result<()> {
+/// Keeps what was found, unless something was before, and returns what stands.
+pub fn keep(conn: &Connection, pair: Pair, start: u8, found: Known) -> rusqlite::Result<Known> {
     let Pair { raw, picture, process } = pair;
     let origin = found.as_ref().ok().map(serde_json::to_string).transpose();
     let origin = origin.map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
@@ -86,7 +86,7 @@ pub fn keep(conn: &Connection, pair: Pair, start: u8, found: &Known) -> rusqlite
             refusal.map(|(_, name)| name),
         ),
     )?;
-    Ok(())
+    Ok(self::origin(conn, pair, start)?.unwrap_or(found))
 }
 
 const REFUSALS: [(Refusal, &str); 4] = [

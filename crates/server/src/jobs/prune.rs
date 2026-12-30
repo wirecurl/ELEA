@@ -70,7 +70,7 @@ mod tests {
         let preview = || derived.wide_preview_path(Uuid::now_v7(), Uuid::now_v7(), RawProcess::Developed);
         let (old, recent, ahead) = (photo(), photo(), photo());
         let (old_preview, recent_preview) = (preview(), preview());
-        let light = || derived.light_path(Uuid::now_v7(), Uuid::now_v7(), RawProcess::Developed);
+        let light = || derived.light_path(Uuid::now_v7(), Uuid::now_v7(), RawProcess::Developed, Sha256::of(b"raw"));
         let (old_light, recent_light) = (light(), light());
         let asset = Uuid::now_v7();
         let others = [
