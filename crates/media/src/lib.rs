@@ -6,6 +6,7 @@
 //! cannot become an option. It starts through [`Confine`] and reaches the file it works on, a directory for what it
 //! makes and nothing else. [`Media`] is the entry point; share one per process.
 
+mod align;
 mod camera_text;
 mod capture_time;
 mod confine;
@@ -46,6 +47,7 @@ pub use capture_time::{CaptureTime, CaptureTimeSource, local_time_at};
 pub use confine::{Confine, Reach, Share};
 pub use copies::{PhotoCopy, PhotoSource, VideoFacts, copies_codec};
 pub use edit::{EditedFiles, EditedPicture};
+pub use elea_align::Warp;
 pub use error::{Error, Tool};
 pub use facts::{Credit, Facts};
 pub use labels::Labels;

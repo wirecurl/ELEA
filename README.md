@@ -20,6 +20,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/android`: what the Android app has Rust compute, as methods of its Kotlin classes
 - `crates/level`: how a photo has to be turned and tilted for what is upright in it to stand upright, by its lines
 - `crates/retouch`: spots of a photo that show another part of it: draws them and finds what they show, and the same for red eyes
+- `crates/align`: how the picture of a camera lies on the sensor data of its file, by comparing the two
 - `crates/detail`: takes noise out of photos and sharpens them
 - `crates/web`: what the web app has Rust compute, as WebAssembly modules
 - `crates/library`: the local library of the desktop and the iOS app: store, sync, media cache, changes and search

@@ -1,0 +1,11 @@
+[package]
+name = "elea-align"
+version = "0.1.0"
+description = "How the picture a photo shows lies on the sensor data of its camera file, found by comparing the two"
+license = "GPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -212,3 +212,61 @@ async fn real_camera_files_are_developed_as_ever() {
     }
     assert_eq!(found, expected, "now it is\n{found}");
 }
+
+/// Brightness from 0 to 1 at a place, in pixels of the sensor: blobs of many sizes, as trees and leaves have.
+fn scene(x: f64, y: f64) -> f64 {
+    let blob = |size: f64| {
+        let (column, row) = ((x / size).floor(), (y / size).floor());
+        let corner = |right: f64, low: f64| {
+            let number = (column + right) * 127.1 + (row + low) * 311.7 + size;
+            (number.sin() * 43_758.545_3).rem_euclid(1.0)
+        };
+        let [along, down] = [x / size - column, y / size - row].map(|part| part * part * (3.0 - 2.0 * part));
+        let row = |low: f64| corner(0.0, low) * (1.0 - along) + corner(1.0, low) * along;
+        row(0.0) * (1.0 - down) + row(1.0) * down
+    };
+    [5.0, 11.0, 23.0, 61.0, 170.0].map(blob).iter().sum::<f64>() / 5.0
+}
+
+/// What a camera shows of the scene: `width` pixels wide, turned by 90 degrees, cut off, straightened by `warp` and with
+/// a curve.
+fn shown(bench: &Bench, (width, height): (u16, u16), warp: impl Fn([f64; 2]) -> [f64; 2]) -> PathBuf {
+    let half = f64::from(width.max(height)) / 2.0;
+    let mut image = format!("P6\n{width} {height}\n255\n").into_bytes();
+    for y in 0..height {
+        for x in 0..width {
+            let from_middle = |at: u16, side: u16| (f64::from(at) - (f64::from(side) - 1.0) / 2.0) / half;
+            let [right, down] = warp([from_middle(x, width), from_middle(y, height)]);
+            // The sensor lies on its side, so what is right on the picture is up on it.
+            let (column, row) = (down * 800.0 + 799.5, 599.5 - right * 800.0);
+            let level = (scene(column, row).powf(0.45) * 255.0).round();
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "from 0 to 255")]
+            image.extend([level as u8; 3]);
+        }
+    }
+    let path = bench.dir.path().join("shown.ppm");
+    std::fs::write(&path, image).expect("written");
+    path
+}
+
+#[tokio::test]
+async fn the_picture_of_a_camera_is_found_on_its_sensor() {
+    let bench = Bench::new();
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "from 0 to 60,000")]
+    let sensor = samples(1600, 1200, |x, y| (scene(f64::from(x), f64::from(y)) * 60_000.0) as u16);
+    let raw = dng(1600, 1200, 6, Some(&sensor), None);
+    let (developed, _) = bench.develop(&raw, Scale::Full).await.expect("developed");
+    let straightened = |[x, y]: [f64; 2]| {
+        let scale = 0.96 + 0.03 * (x * x + y * y);
+        [x * scale + 0.004, y * scale - 0.003]
+    };
+    let picture = shown(&bench, (1160, 1560), straightened);
+    let warp = bench.media.align(&picture, &bench.picture(), &developed).await.expect("compared").expect("found");
+    for place in [[0.0, 0.0], [0.7, -0.9], [-0.7, 0.9], [0.4, 0.4]] {
+        let [found, is] = [warp.at(place), straightened(place)];
+        let off = (found[0] - is[0]).hypot(found[1] - is[1]) * 800.0;
+        assert!(off < 0.6, "{off} pixels at {place:?}: {warp:?}");
+    }
+    let other = shown(&bench, (1160, 1560), |[x, y]| [x + 40.0, y]);
+    assert_eq!(bench.media.align(&other, &bench.picture(), &developed).await.expect("compared"), None);
+}

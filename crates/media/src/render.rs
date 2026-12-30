@@ -236,7 +236,7 @@ impl Media {
     }
 
     /// A small rendering as raw pixels, read from vips' standard output.
-    async fn pixels(&self, input: &Path, options: &[&str]) -> Result<Pixels, Error> {
+    pub(crate) async fn pixels(&self, input: &Path, options: &[&str]) -> Result<Pixels, Error> {
         let mut args = vec![OsString::from("thumbnail"), vips_input(input)?, ".ppm".into()];
         args.extend(strings(options));
         let output = self.vips(&args, Reach { read: &[input], work: None }, VIPS_TIMEOUT).await?;

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/align",
   "crates/android",
   "crates/bridge",
   "crates/code-text",
@@ -36,6 +37,7 @@ chacha20poly1305 = { version = "0.11", default-features = false, features = ["al
 crc32fast = "1.5"
 cxx = "1.0"
 cxx-build = "1.0"
+elea-align = { path = "crates/align" }
 elea-code-text = { path = "crates/code-text" }
 elea-color = { path = "crates/color" }
 elea-detail = { path = "crates/detail" }
@@ -106,6 +108,7 @@ zip = { version = "9.8", default-features = false, features = ["deflate-flate2-z
 
 # Drawing the map takes seconds a tile without, and a photo with its detail many.
 [profile.dev.package]
+elea-align.opt-level = 3
 elea-color.opt-level = 3
 elea-detail.opt-level = 3
 elea-level.opt-level = 3

@@ -1960,7 +1960,9 @@ Choices made when building stage 1, with the reason for each.
   is built from source, by the same script for the image and for development. It works in strips, which come out as the
   whole photo would, and so keeps a photo of 100 megapixels below 768 MiB. It gives linear light in the colours of the
   camera and says what it takes to read them. What it does not know, what is damaged or cut off and what would take more
-  memory it refuses, and files of guests are not given to it. Both it and the server are cross-compiled
+  memory it refuses, and files of guests are not given to it. The camera straightened and cut its own picture without
+  saying how, so `crates/align` finds that out by comparing the two, to half a pixel, and says when they do not belong
+  together. Both `elea-raw` and the server are cross-compiled
   for arm64 rather than built under emulation.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
   fastest. Light versions are named by the hash of the video
