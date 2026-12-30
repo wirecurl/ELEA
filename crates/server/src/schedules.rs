@@ -97,8 +97,11 @@ fn time_zone() -> TimeZone {
 
 /// Queues each job at its time every day until `shutdown` completes.
 pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
+    if let Err(error) = TimeZone::try_system() {
+        tracing::warn!(%error, "the time zone is unknown, so the daily jobs follow UTC");
+    }
     let (tz, default) = (time_zone(), state.config().nightly_at);
-    tracing::info!(at = %default, time_zone = tz.iana_name().unwrap_or("unknown, UTC"), "daily jobs");
+    tracing::info!(at = %default, time_zone = tz.iana_name().unwrap_or("fixed"), "daily jobs");
     tokio::pin!(shutdown);
     loop {
         let now = Timestamp::now().to_zoned_datetime(tz.clone());

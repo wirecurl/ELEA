@@ -180,7 +180,6 @@ fn models_url(text: &str) -> Result<Url, Error> {
 }
 
 /// A 24-hour time written `HH:MM`.
-/// A time as `HH:MM`.
 pub fn parse_time(text: &str) -> Option<Time> {
     let (hour, minute) = text.split_once(':')?;
     let digits = |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit());
