@@ -151,6 +151,21 @@ describe('Jobs', () => {
     ])
   })
 
+  it('says that guests wait only where the videos are paused', async () => {
+    const videos = { ...duplicates, name: 'videos' as const }
+    const { user } = await openJobs({
+      'GET /api/admin/jobs': () => json(200, [duplicates, videos]),
+      'PATCH /api/admin/jobs/videos': () => json(200, [duplicates, { ...videos, paused: true, actions: ['resume'] }]),
+      'PATCH /api/admin/jobs/duplicates': () =>
+        json(200, [{ ...duplicates, paused: true, actions: ['resume'] }, videos]),
+    })
+
+    await user.click(screen.getByRole('button', { name: m.jobs_pause({ name: m.jobs_videos() }) }))
+    expect(await screen.findByText(m.jobs_pause_done_videos({ name: m.jobs_videos() }))).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.jobs_pause({ name: m.nav_duplicates() }) }))
+    expect(await screen.findByText(m.jobs_pause_done({ name: m.nav_duplicates() }))).toBeTruthy()
+  })
+
   it('tries again what failed', async () => {
     const { user } = await openJobs({
       'POST /api/admin/jobs/pictures/retry': () =>

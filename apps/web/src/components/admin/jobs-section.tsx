@@ -70,9 +70,13 @@ const OBSTACLES: Record<JobObstacle, () => string> = {
 type Change = (name: JobQueueName) => Promise<JobQueue[]>
 type Named = (values: { name: string }) => string
 
-const ACTIONS: Record<JobAction, { send: Change; done: Named }> = {
+const ACTIONS: Record<JobAction, { send: Change; done: Named; doneVideos?: Named }> = {
   run: { send: runJobQueue, done: m.jobs_run_done },
-  pause: { send: (name) => updateJobQueue(name, { paused: true }), done: m.jobs_pause_done },
+  pause: {
+    send: (name) => updateJobQueue(name, { paused: true }),
+    done: m.jobs_pause_done,
+    doneVideos: m.jobs_pause_done_videos,
+  },
   resume: { send: (name) => updateJobQueue(name, { paused: false }), done: m.jobs_resume_done },
   retry: { send: retryJobQueue, done: m.jobs_retry_done },
 }
@@ -117,7 +121,8 @@ function QueueItem({ queue }: { queue: JobQueue }) {
     },
     onSuccess: (queues, action) => {
       queryClient.setQueryData(jobQueuesQuery.queryKey, queues)
-      toast.success(ACTIONS[action].done({ name }))
+      const { done, doneVideos = done } = ACTIONS[action]
+      toast.success((queue.name === 'videos' ? doneVideos : done)({ name }))
     },
     onError: async (error) => {
       toastError(error)
