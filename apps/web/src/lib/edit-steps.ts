@@ -41,12 +41,24 @@ export interface Change<D = Draft> {
   subject?: string
 }
 
+const isJoined = <D>(session: Session<D>, subject: string | undefined, now: number) =>
+  subject !== undefined &&
+  session.at === session.steps.length - 1 &&
+  session.at > 0 &&
+  current(session).subject === subject &&
+  now < session.joins
+
+/** The state before the step that a change of `subject` makes, or belongs to. */
+export const baseOf = <D>(session: Session<D>, subject: string | undefined, now: number): D => {
+  const { draft, before } = current(session)
+  return isJoined(session, subject, now) ? session.steps[before].draft : draft
+}
+
 /** The session with a new state at its end. */
 export function changed<D>(session: Session<D>, change: Change<D>, now: number): Session<D> {
-  const { steps, at, joins } = session
+  const { steps, at } = session
   const last = steps.length - 1
-  const joined = change.subject !== undefined && at === last && at > 0 && current(session).subject === change.subject
-  if (joined && now < joins) {
+  if (isJoined(session, change.subject, now)) {
     const step = { ...change, before: current(session).before }
     return { ...session, steps: [...steps.slice(0, last), step], joins: Infinity }
   }

@@ -20,6 +20,7 @@ import type { EditStyle } from '@/lib/api/schema.gen'
 import { ownOf, resultOf } from '@/lib/edit-style'
 import { formatCount, formatWallClock } from '@/lib/format'
 import { photoSize, UNEDITED } from '@/lib/photo-edit'
+import { agreed } from '@/lib/process'
 import { m } from '@/paraglide/messages'
 
 import { EditPreview } from './edit-preview'
@@ -138,7 +139,7 @@ function StyleForm({
   // Another style takes the place of the one the photo has.
   const saved = asset?.edit?.settings ?? UNEDITED
   const own = { ...saved, adjustments: ownOf(saved.adjustments, asset?.edit?.style) }
-  const chosen = { ...saved, adjustments: style && resultOf(style) }
+  const chosen = agreed({ ...saved, adjustments: style && resultOf(style) }, saved.adjustments?.process)
   return (
     <>
       <DialogHeader>

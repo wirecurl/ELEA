@@ -16,6 +16,7 @@ import { presetsQuery } from '@/lib/api/endpoints'
 import type { Adjustments, EditStyle, PhotoEdit, Preset } from '@/lib/api/schema.gen'
 import { laidExactlyOn, laidOn, ownOf, styleIn } from '@/lib/edit-style'
 import { UNEDITED } from '@/lib/photo-edit'
+import { agreed } from '@/lib/process'
 import {
   autoStyle,
   builtInStyles,
@@ -173,7 +174,8 @@ export function LookPicker({
     if (!offered) return own
     if (style && offered.id === chosen?.id) return style.fitted ?? {}
     const found = fitting.of(offered)
-    return found || !problem ? found : styled(offered.settings, own)
+    if (found || !problem) return found
+    return agreed({ ...edit, adjustments: styled(offered.settings, own) }, own.process).adjustments
   }
   const place = tiles.findIndex((offered) => offered !== undefined && offered.id === chosen?.id)
   const strip = useRef<HTMLDivElement>(null)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  baseOf,
   begin,
   canRedo,
   changed,
@@ -46,6 +47,17 @@ describe('steps', () => {
     const session = set(set(set(START, 1, 'exposure', 0), 2, 'contrast', 1), 3, 'exposure', 2)
     expect(told(session)).toEqual([1, 2, 3])
     expect(told(set(undone(session), 4, 'contrast', 3))).toEqual([1, 2, 3, 2, 4])
+  })
+
+  it('know what was before them until the next one begins', () => {
+    const base = (session: Session, subject: string, now: number) => baseOf(session, subject, now).adjustments.exposure
+    const session = set(set(exposed(START, 1), 0, 'exposure', 1), 2, 'exposure', 2)
+    expect(base(session, 'exposure', 90_000)).toBe(1)
+    expect(base(session, 'contrast', 3)).toBe(2)
+    expect(base(settled(session, 3), 'exposure', 4)).toBe(1)
+    expect(base(settled(session, 3), 'exposure', 5_000)).toBe(2)
+    expect(base(undone(session), 'exposure', 4)).toBe(1)
+    expect(base(START, 'exposure', 0)).toBeUndefined()
   })
 
   it('are undone and redone one by one', () => {

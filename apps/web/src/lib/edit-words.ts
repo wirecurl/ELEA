@@ -122,7 +122,10 @@ export function styleWords(style: EditStyle): string {
 function colourWords(before: EditState, after: EditState): string[] {
   const [old, next] = [before, after].map(({ edit, style }) => tidy(ownOf(edit.adjustments, style)))
   const shown = tidy(after.edit.adjustments ?? {})
-  const differs = (field: keyof Adjustments) => JSON.stringify(old[field]) !== JSON.stringify(next[field])
+  // An exposure may also be another one in the way it changes light.
+  const told = (own: Adjustments, field: keyof Adjustments) =>
+    field === 'exposure' && own.exposure ? [own.exposure, own.process] : own[field]
+  const differs = (field: keyof Adjustments) => JSON.stringify(told(old, field)) !== JSON.stringify(told(next, field))
   return [
     ...AMOUNTS.filter(differs).map((name) =>
       m.history_amount({ name: AMOUNT_NAMES[name](), value: signed(shown[name] ?? 0) }),

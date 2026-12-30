@@ -98,6 +98,8 @@ export function AmountSlider({
         <NumberInput
           render={<Input className="h-8 px-2 text-right tabular-nums" />}
           aria-labelledby={id}
+          // The field itself only tells when it is left.
+          onKeyDown={(event) => event.key === 'Enter' && onSettle()}
           onDoubleClick={(event) => event.stopPropagation()}
         />
       </NumberFieldPrimitive.Root>

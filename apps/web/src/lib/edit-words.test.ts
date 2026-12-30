@@ -29,6 +29,7 @@ afterEach(() => overwriteGetLocale(() => 'en'))
 describe('what an edit changed', () => {
   it('names amounts with their new value', () => {
     expect(words(UNEDITED, adjusted({ exposure: 0.4 }))).toBe('Exposure +0.4')
+    expect(words(adjusted({ exposure: 0.4 }), adjusted({ exposure: 0.4, process: 2 }))).toBe('Exposure +0.4')
     expect(words(adjusted({ contrast: -20, tint: 3 }), adjusted({ tint: 3 }))).toBe('Contrast 0')
     const vignette = { amount: -30 }
     expect(words(UNEDITED, adjusted({ clarity: 20, vignette }))).toBe('Clarity +20, Vignette -30')

@@ -319,9 +319,9 @@ describe('the photo editor', () => {
     const blue = { ranges: { blue: { luminance: -10 } } }
     expect(command.steps?.map(({ edit }) => edit.adjustments)).toEqual([
       { contrast: 12 },
-      { contrast: 12, exposure: 0.35 },
-      { contrast: 12, exposure: 0.35, ...blue },
-      { exposure: 0.35, ...blue },
+      { contrast: 12, exposure: 0.35, process: 2 },
+      { contrast: 12, exposure: 0.35, process: 2, ...blue },
+      { exposure: 0.35, process: 2, ...blue },
     ])
     expect(command.edit).toEqual({
       ...UNEDITED,
@@ -329,7 +329,7 @@ describe('the photo editor', () => {
       masks: [],
       retouch: [],
       eyes: [],
-      adjustments: { exposure: 0.35, ...blue },
+      adjustments: { exposure: 0.35, process: 2, ...blue },
     })
   })
 

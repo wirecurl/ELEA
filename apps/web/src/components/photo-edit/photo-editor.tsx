@@ -42,6 +42,7 @@ import { rangeOf, whiteOf } from '@/lib/color/pick'
 import { useCopiedColour } from '@/lib/copied-colour'
 import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
 import {
+  baseOf,
   begin,
   canRedo,
   canUndo,
@@ -73,6 +74,7 @@ import {
   turnedSize,
   UNEDITED,
 } from '@/lib/photo-edit'
+import { agreed, exposedBy, newestProcess, processOf } from '@/lib/process'
 import { EYES_SINCE, NO_EYES } from '@/lib/retouch/eyes'
 import { NO_SPOTS } from '@/lib/retouch/spots'
 import { RANGE_NAMES } from '@/lib/setting-names'
@@ -233,15 +235,19 @@ function Editor({
     setComparing(false)
     onUnsaved(!sameState(stateOf(current(next).draft, size), before))
   }
-  const change = (make: (draft: Draft, size: Size) => Draft, subject?: string) => {
+  /** `make` gets the draft and, last, how an exposure changes light where it had none. */
+  const change = (make: (draft: Draft, size: Size, process: number | undefined) => Draft, subject?: string) => {
     if (!now || !draft || !size) return
-    const next = make(draft, size)
+    const at = Date.now()
+    // On its way a slider passes 0, where nothing tells any more what the exposure was.
+    const process = processOf(baseOf(now, subject, at), newestProcess(server.data?.editing ?? 0))
+    const next = agreed(make(draft, size, process), process)
     if (sameState(stateOf(next, size), stateOf(draft, size))) {
       // The ratio and the like are no part of the photo yet.
       if (next !== draft) setSession({ ...now, steps: now.steps.with(now.at, { ...current(now), draft: next }) })
       return
     }
-    update(changed(now, { draft: next, subject }, Date.now()))
+    update(changed(now, { draft: next, subject }, at))
   }
   const letGo = () => {
     onLeap()
@@ -255,14 +261,10 @@ function Editor({
   }
   const settle = () => setSession((held) => held && settled(held, Date.now()))
   const adjust = (next: Adjustments, subject: string) =>
-    change(
-      ({ style, ...held }) => ({
-        ...held,
-        adjustments: next,
-        style: style && withOwnChange(style, held.adjustments, next),
-      }),
-      subject,
-    )
+    change(({ style, ...held }, _, process) => {
+      const exposed = exposedBy(next, process)
+      return { ...held, adjustments: exposed, style: style && withOwnChange(style, held.adjustments, exposed) }
+    }, subject)
   const lay = (style: EditStyle | undefined, subject?: string) =>
     change(
       (held) => ({ ...held, adjustments: style ? resultOf(style) : ownOf(held.adjustments, held.style), style }),
