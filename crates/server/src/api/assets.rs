@@ -21,6 +21,7 @@ use super::commands::asset_ids_of;
 use super::originals::lend;
 use crate::auth::Auth;
 use crate::db;
+use crate::db::assets::ShownPhoto;
 use crate::derived::{Derived, Rendition};
 use crate::error::Error;
 use crate::extract::{Json, Path, Query};
@@ -385,7 +386,7 @@ pub(super) async fn resource_preview(
     Path((asset, resource)): Path<(Uuid, Uuid)>,
     request: Request,
 ) -> Result<Response, Error> {
-    state
+    let picture = state
         .store()
         .read(move |conn| {
             if !db::assets::is_visible(conn, auth.user, asset)? {
@@ -394,7 +395,7 @@ pub(super) async fn resource_preview(
             db::resources::picture(conn, asset, resource)?.ok_or_else(|| Error::not_found("resource_not_found"))
         })
         .await?;
-    let path = state.derived().resource_preview_path(asset, resource);
+    let path = state.derived().resource_preview_path(asset, resource, picture.raw);
     match serve_derived(&path, request).await {
         Some(response) => Ok(response),
         None => Err(render(&state, Job::PreviewResource(PreviewResource { asset, resource }), Priority::Upload).await?),
@@ -422,8 +423,8 @@ pub(super) async fn unedited(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    let resource = shown_photo(&state, auth, asset).await?;
-    let path = state.derived().unedited_path(asset, resource);
+    let ShownPhoto { resource, raw } = shown_photo(&state, auth, asset).await?;
+    let path = state.derived().unedited_path(asset, resource, raw);
     match serve_derived(&path, request).await {
         Some(response) => Ok(response),
         None => {
@@ -434,7 +435,7 @@ pub(super) async fn unedited(
 }
 
 /// The file that the photo shows, or would without its edit.
-async fn shown_photo(state: &AppState, auth: Auth, asset: Uuid) -> Result<Uuid, Error> {
+async fn shown_photo(state: &AppState, auth: Auth, asset: Uuid) -> Result<ShownPhoto, Error> {
     let find = move |conn: &Connection| {
         if !db::assets::is_visible(conn, auth.user, asset)? {
             return Err(Error::not_found("asset_not_found"));
@@ -466,8 +467,8 @@ pub(super) async fn unedited_preview(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    let resource = shown_photo(&state, auth, asset).await?;
-    let path = state.derived().wide_preview_path(asset, resource);
+    let ShownPhoto { resource, raw } = shown_photo(&state, auth, asset).await?;
+    let path = state.derived().wide_preview_path(asset, resource, raw);
     if tokio::fs::metadata(&path).await.is_ok_and(|file| file.len() == 0) {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }

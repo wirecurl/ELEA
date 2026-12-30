@@ -2,6 +2,7 @@
 //! gets them, and that they are made once and go.
 
 use axum::http::{Method, StatusCode, header};
+use elea_media::RawProcess;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -269,7 +270,7 @@ async fn goes_with_its_photo_and_no_other() {
     let draw = job(&app, &anna, gone).await;
     run_now(app.state(), draw.clone()).await.expect("made");
     run_now(app.state(), preview_job(&app, &anna, gone).await).await.expect("made");
-    let other = app.state().derived().unedited_path(kept, Uuid::now_v7());
+    let other = app.state().derived().unedited_path(kept, Uuid::now_v7(), RawProcess::Plain);
     std::fs::write(&other, b"jpeg").expect("written");
     let trash = json!({ "type": "trash", "assetIds": [gone] });
     assert_eq!(command(&app, &anna, &trash).await.status, StatusCode::OK);
@@ -281,8 +282,10 @@ async fn goes_with_its_photo_and_no_other() {
     assert!(made(&app) == 1 && other.exists());
 
     // As a run would that began before the purge.
-    std::fs::write(app.state().derived().unedited_path(gone, Uuid::now_v7()), b"jpeg").expect("written");
-    std::fs::write(app.state().derived().wide_preview_path(gone, Uuid::now_v7()), b"").expect("written");
+    std::fs::write(app.state().derived().unedited_path(gone, Uuid::now_v7(), RawProcess::Camera), b"jpeg")
+        .expect("written");
+    std::fs::write(app.state().derived().wide_preview_path(gone, Uuid::now_v7(), RawProcess::Camera), b"")
+        .expect("written");
     run_now(app.state(), draw).await.expect("nothing to make");
     run_now(app.state(), Job::RemoveFiles).await.expect("removed");
     assert!(made(&app) == 1 && other.exists());

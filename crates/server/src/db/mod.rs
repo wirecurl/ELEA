@@ -53,6 +53,7 @@ pub mod people;
 pub mod pins;
 pub mod places;
 pub mod presets;
+pub mod raws;
 pub mod reading;
 pub mod removals;
 pub mod resources;

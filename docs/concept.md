@@ -587,6 +587,12 @@ Clients keep a full local store and read only from it; the server is the source 
 - Thumbnails and previews with libvips (HEIC, AVIF, RAW through libheif and libraw), video posters
   and transcodes with ffmpeg, a thumbhash per asset. Sizes and formats are picked by what the
   clients decode fastest, not fixed here.
+- **A RAW** shows the JPEG that its camera put into it where that is large enough for a preview. Otherwise it is
+  developed by [`elea-raw`](#implementation) from what the sensor saw, which is dark and flat, and gets the light of
+  the small JPEG that most cameras leave: one curve for the whole photo that spreads its tones as they are spread there.
+  Without such a JPEG, or where `elea-raw` does not know the camera, it stays as ImageMagick leaves it, also when a later
+  version could do more. How a photo is developed is kept with the asset, so the preview, the editor, the edit and every
+  copy start from the same picture, and no app has to know of it.
 - Video plays from its **light version**, which starts at once everywhere: phones record at 50 Mbit/s and more, with the
   index behind the media data, faster than many a Wi-Fi brings it. The server makes it ahead for every video that is not
   light itself. The original stays a choice while a video plays, and downloads, shares and exports give it, unless the
@@ -606,6 +612,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   that finds one it does not know shows the server's picture.
 - An edit always starts from the file, so quality is lost once however often it changes, and removing it brings back
   exactly what was there. In the shared library any member edits, for all; the last one wins.
+- **A RAW stays on the picture it was edited on.** A photo that was there before RAWs got the light of their JPEG keeps
+  its look, also when its edit is changed, copied, comes back from a snapshot or is reset.
 - **The server draws it** in the media processes: thumbnail, preview and a JPEG in full size (quality 92 without colour
   subsampling, with the colour profile of the file and no other metadata). Edits come before all other jobs, and one
   starts even while as many run as may, unless the memory takes no more. Until an edit is drawn, and when that fails,

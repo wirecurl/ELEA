@@ -13,14 +13,14 @@ pub(super) async fn run(state: &AppState, asset: Uuid, resource: Uuid) -> Result
     if let Some(picture) = picture {
         let raw = serde_json::from_str(&picture.metadata)?;
         let parsed = elea_media::parse(&raw)?;
-        let preview = state.derived().resource_preview_path(asset, resource);
+        let preview = state.derived().resource_preview_path(asset, resource, picture.raw);
         tokio::fs::create_dir_all(state.derived().asset_dir(asset)).await?;
         state
             .media()
             .render_preview(
                 &state.storage().original_path(picture.sha256),
                 &elea_media::Metadata { raw, parsed },
-                elea_media::RawProcess::Plain,
+                picture.raw,
                 &preview,
             )
             .await?;
@@ -34,6 +34,7 @@ pub(super) async fn run(state: &AppState, asset: Uuid, resource: Uuid) -> Result
 
 #[cfg(test)]
 mod tests {
+    use elea_media::RawProcess;
     use uuid::Uuid;
 
     use super::run;
@@ -44,7 +45,7 @@ mod tests {
     async fn the_file_of_a_failed_attempt_goes_once_the_asset_is_gone() {
         let app = TestApp::new();
         let (asset, resource) = (Uuid::now_v7(), Uuid::now_v7());
-        let preview = app.state().derived().resource_preview_path(asset, resource);
+        let preview = app.state().derived().resource_preview_path(asset, resource, RawProcess::Plain);
         std::fs::create_dir_all(app.state().derived().asset_dir(asset)).expect("directory");
         std::fs::write(&preview, b"half a jpeg").expect("preview");
 

@@ -414,17 +414,19 @@ fn users(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("DROP TABLE temp.back_users")
 }
 
-/// Assets whose thumbnail and preview are missing or show something else, once the snapshot's rows are in place.
+/// Assets whose thumbnail and preview are missing or show something else, once the snapshot's rows are in place, be it
+/// another file or the RAW as it was developed then.
 fn to_render(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
     ids(
         conn,
         "SELECT s.id FROM snapshot.assets s LEFT JOIN main.assets a ON a.id = s.id \
          WHERE s.primary_resource_id IS NOT NULL AND s.id NOT IN (SELECT id FROM back_gone) \
-           AND (a.id IS NULL OR a.thumbhash IS NULL OR a.display <> s.display)",
+           AND (a.id IS NULL OR a.thumbhash IS NULL OR a.display <> s.display OR a.raw_process <> s.raw_process)",
     )
 }
 
-/// Empties the tables whose rows all come from the snapshot, and the notes how to undo changes made since.
+/// Empties the tables whose rows all come from the snapshot, and the notes how to undo changes made since. The pictures of
+/// edits go where the RAW they start from was developed in another way.
 fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "DELETE FROM main.trash_notice_assets; DELETE FROM main.trash_notices; \
@@ -440,6 +442,8 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.edit_history WHERE asset_id NOT IN (SELECT id FROM back_since); DELETE FROM main.presets; \
          DELETE FROM main.trim_history WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.pins; \
+         DELETE FROM main.edits WHERE asset_id IN (SELECT a.id FROM main.assets a \
+           JOIN snapshot.assets s ON s.id = a.id WHERE a.raw_process <> s.raw_process); \
          UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
     )
 }

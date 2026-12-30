@@ -42,7 +42,7 @@ pub(super) async fn order(app: &TestApp, session: &Session, body: &Value) -> Tes
     app.send(request(Method::POST, "/api/copies").session(session).json(body)).await
 }
 
-pub(super) async fn ordered(app: &TestApp, session: &Session, body: &Value) -> String {
+pub(in crate::api) async fn ordered(app: &TestApp, session: &Session, body: &Value) -> String {
     let response = order(app, session, body).await;
     assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.body);
     response.json()["id"].as_str().expect("an id").to_owned()
@@ -65,7 +65,7 @@ pub(super) async fn done(app: &TestApp, session: &Session, id: &str) -> Value {
 }
 
 /// The next step of the order alone, without a runner.
-pub(super) async fn step(app: &TestApp, id: &str) {
+pub(in crate::api) async fn step(app: &TestApp, id: &str) {
     run_now(app.state(), Job::DrawCopy(DrawCopy { copy: id.parse().expect("an id") })).await.expect("it ran");
 }
 

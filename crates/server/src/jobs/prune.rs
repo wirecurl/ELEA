@@ -51,6 +51,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use axum::http::StatusCode;
+    use elea_media::RawProcess;
     use serde_json::json;
     use uuid::Uuid;
 
@@ -65,8 +66,8 @@ mod tests {
     async fn removes_what_was_made_on_request_after_seven_days_and_nothing_else() {
         let app = TestApp::new();
         let derived = app.state().derived();
-        let photo = || derived.unedited_path(Uuid::now_v7(), Uuid::now_v7());
-        let preview = || derived.wide_preview_path(Uuid::now_v7(), Uuid::now_v7());
+        let photo = || derived.unedited_path(Uuid::now_v7(), Uuid::now_v7(), RawProcess::Camera);
+        let preview = || derived.wide_preview_path(Uuid::now_v7(), Uuid::now_v7(), RawProcess::Camera);
         let (old, recent, ahead) = (photo(), photo(), photo());
         let (old_preview, recent_preview) = (preview(), preview());
         let asset = Uuid::now_v7();

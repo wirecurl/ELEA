@@ -830,6 +830,33 @@ pub mod fixtures {
         path
     }
 
+    /// A DNG of nothing but what its sensor saw.
+    pub fn bare_raw(dir: &Path, name: &str) -> PathBuf {
+        let sensor: Vec<u8> = (0..240).flat_map(|row: u8| [0, row].repeat(320)).collect();
+        let path = dir.join(name);
+        std::fs::write(&path, super::dng::dng(320, 240, 1, Some(&sensor), None)).expect("written");
+        path
+    }
+
+    /// A DNG that its sensor saw dark and its small JPEG shows bright, both from black at the left on.
+    pub fn flat_raw(dir: &Path, name: &str, seed: u32) -> PathBuf {
+        let light = |across: u32, side: u32| f64::from(across) / f64::from(side);
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "light is from 0 to 1")]
+        let sensor: Vec<u8> = (0..320 * 240_u32)
+            .flat_map(|index| ((light(index % 320, 320).powi(4) * 65535.0) as u16).to_le_bytes())
+            .collect();
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "light is from 0 to 1")]
+        let shown = image::GrayImage::from_fn(160, 120, |x, _| image::Luma([(light(x, 160) * 255.0) as u8]));
+        let jpeg = dir.join(format!("{name}.jpg"));
+        image::DynamicImage::from(shown).into_rgb8().save(&jpeg).expect("saved");
+        let jpeg = std::fs::read(&jpeg).expect("the small JPEG");
+        let path = dir.join(name);
+        let raw = super::dng::dng(320, 240, 1, Some(&sensor), Some(&jpeg));
+        // What follows is nothing to whoever reads it but makes it another file.
+        std::fs::write(&path, [raw, seed.to_le_bytes().to_vec()].concat()).expect("written");
+        path
+    }
+
     /// A two-second video in H.264, which every client plays.
     pub fn video(dir: &Path, name: &str) -> PathBuf {
         encode(dir, name, &["-c:v", "libx264"])

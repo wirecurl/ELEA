@@ -26,7 +26,7 @@ use crate::db::edits::{Fitted, Shown};
 use crate::db::people::Frame;
 use crate::error::Error;
 use crate::extract::Json;
-use crate::jobs::{self, CutVideo, DrawEdit, Job, Priority};
+use crate::jobs::{self, CutVideo, Derive, DrawEdit, Job, Priority};
 use crate::state::AppState;
 use crate::storage::Sha256;
 use crate::{captions, db, fitting, validate};
@@ -617,6 +617,9 @@ fn execute(
         Command::UndoAlbumChange(AlbumChangeUndo { command_id }) => db::albums::undo(tx, user, *command_id, now)?,
         Command::MergeDuplicates(merge) => {
             let taken = db::duplicates::merge(tx, &by, merge)?;
+            if let Some(asset) = taken.pictures {
+                jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
+            }
             draw_edits(tx, taken.edit)?;
             cut_videos(tx, taken.trim)?;
             // A location the kept asset took over gives it a place.
@@ -847,6 +850,9 @@ pub(super) mod retouch_tests;
 
 #[cfg(test)]
 mod process_tests;
+
+#[cfg(test)]
+mod raw_tests;
 
 #[cfg(test)]
 mod sidecar_tests;

@@ -342,14 +342,23 @@ pub fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> 
     history::copy(conn, asset, copy)
 }
 
+/// What came of taking over an edit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TakenOver {
+    /// Whether the photo has another edit.
+    pub edited: bool,
+    /// Whether its RAW is developed in another way, so that its own pictures have to be made anew, too.
+    pub redeveloped: bool,
+}
+
 /// A photo that has no edit takes over that of the first of `others` that has one and the same shape: near duplicates
 /// show the same part of a scene, but one of another shape was cut differently. One that was never edited takes over the
-/// history, too. Returns whether it did.
-pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<bool> {
+/// history, too, and with it how a RAW is developed.
+pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) -> rusqlite::Result<TakenOver> {
     /// How far the ratios of the sides may be apart: as much as rounding does to a small copy.
     const SAME_SHAPE: f64 = 0.01;
     if settings(conn, kept)?.is_some() {
-        return Ok(false);
+        return Ok(TakenOver::default());
     }
     let ratio = |asset: Uuid| -> rusqlite::Result<Option<f64>> {
         conn.query_row(
@@ -360,18 +369,21 @@ pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) ->
         .optional()
         .map(Option::flatten)
     };
-    let Some(own) = ratio(kept)? else { return Ok(false) };
+    let Some(own) = ratio(kept)? else { return Ok(TakenOver::default()) };
     for &other in others {
         if let Some(edit) = current(conn, other)?
             && ratio(other)?.is_some_and(|other| (other / own - 1.0).abs() <= SAME_SHAPE)
         {
+            let mut redeveloped = false;
             if history::is_empty(conn, kept)? {
                 history::copy(conn, other, kept)?;
+                redeveloped = super::raws::take_over(conn, kept, other)?;
             }
-            return change(conn, by, kept, EditAction::TakenOver.into(), Some(edit), next_seq(conn)?);
+            let edited = change(conn, by, kept, EditAction::TakenOver.into(), Some(edit), next_seq(conn)?)?;
+            return Ok(TakenOver { edited, redeveloped });
         }
     }
-    Ok(false)
+    Ok(TakenOver::default())
 }
 
 /// Refuses with `not_a_photo` when some of the assets are videos.

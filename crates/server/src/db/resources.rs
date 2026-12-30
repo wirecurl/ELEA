@@ -1,8 +1,9 @@
-use elea_media::{Clip, Labels, MediaKind, Trait};
+use elea_media::{Clip, Labels, MediaKind, RawProcess, Trait};
 use elea_protocol::ResourceRole;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
+use super::raws::raw_process;
 use super::sight::in_library_of;
 use super::{sidecars, uuid};
 use crate::storage::Sha256;
@@ -347,15 +348,26 @@ pub struct Picture {
     pub sha256: Sha256,
     /// exiftool's JSON object.
     pub metadata: String,
+    pub raw: RawProcess,
 }
 
 /// `resource` when it belongs to `asset` and is a photo that could be read.
 pub fn picture(conn: &Connection, asset: Uuid, resource: Uuid) -> rusqlite::Result<Option<Picture>> {
     conn.query_row(
-        "SELECT blob_sha256, metadata FROM resources \
-         WHERE id = ?1 AND asset_id = ?2 AND kind = 'image' AND metadata IS NOT NULL",
+        concat!(
+            "SELECT r.blob_sha256, r.metadata, ",
+            raw_process!(),
+            " FROM resources r JOIN assets a ON a.id = r.asset_id \
+             WHERE r.id = ?1 AND a.id = ?2 AND r.kind = 'image' AND r.metadata IS NOT NULL",
+        ),
         (resource.to_string(), asset.to_string()),
-        |row| Ok(Picture { sha256: super::assets::sha256(row, 0)?, metadata: row.get(1)? }),
+        |row| {
+            Ok(Picture {
+                sha256: super::assets::sha256(row, 0)?,
+                metadata: row.get(1)?,
+                raw: super::raws::process(row, 2)?,
+            })
+        },
     )
     .optional()
 }

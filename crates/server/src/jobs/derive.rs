@@ -28,22 +28,26 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
         MediaKind::Image => {
             let raw = serde_json::from_str(&source.metadata)?;
             let parsed = elea_media::parse(&raw)?;
-            state.media().render_image(&original, &Metadata { raw, parsed }, RawProcess::Plain, out).await?
+            state.media().render_image(&original, &Metadata { raw, parsed }, source.raw, out).await?
         }
         MediaKind::Video => {
             let probe = state.media().probe(&original, None).await?;
             state.media().render_video(&original, &probe, out).await?
         }
     };
-    record(state, asset, rendered).await
+    record(state, asset, rendered, source.raw).await
 }
 
-/// Records the hashes of renditions written to disk, unless the asset was purged meanwhile.
-async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(), JobError> {
+/// Records the hashes of renditions written to disk, unless the asset was purged meanwhile, and which picture a RAW that
+/// was to be developed as `asked` became.
+async fn record(state: &AppState, asset: Uuid, rendered: Rendered, asked: RawProcess) -> Result<(), JobError> {
     let phash = rendered.perceptual_hash.0;
     state
         .change(move |tx| {
             if !trash::remove_derived_if_gone(tx, asset)? {
+                if asked == RawProcess::Camera && rendered.raw == RawProcess::Plain {
+                    db::raws::stays_plain(tx, asset)?;
+                }
                 let another = db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;
                 db::embeddings::forget(tx, asset)?;
                 super::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
@@ -181,7 +185,7 @@ mod tests {
 
         let rendered =
             Rendered { thumbhash: vec![1], perceptual_hash: elea_media::PerceptualHash(1), raw: RawProcess::Plain };
-        record(app.state(), asset, rendered).await.expect("record");
+        record(app.state(), asset, rendered, RawProcess::Plain).await.expect("record");
         assert!(app.state().derived().path(asset, Rendition::Thumbnail).exists(), "removed by the removal job");
         remove_files(app.state()).await.expect("remove");
 

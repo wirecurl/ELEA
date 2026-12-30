@@ -768,6 +768,43 @@ async fn edits_are_as_they_were_and_drawn_anew() {
     }
 }
 
+/// How the RAW of the photo is developed, whether its own pictures are to be made anew, and whether its edit is to be
+/// drawn.
+async fn developed(app: &TestApp, asset: Uuid) -> (i64, bool, bool) {
+    let process = app.query_i64("SELECT raw_process FROM assets WHERE id = ?1", [asset.to_string()]).await;
+    let queued = async |kind: &'static str| {
+        let count = "SELECT count(*) FROM jobs WHERE kind = ?1 AND payload LIKE '%' || ?2 || '%'";
+        app.query_i64(count, [kind.to_owned(), asset.to_string()]).await > 0
+    };
+    (process, queued("derive").await, queued("draw_edit").await)
+}
+
+#[tokio::test]
+async fn an_edit_comes_back_with_the_picture_of_the_raw_it_was_made_on() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut photos = Vec::new();
+    for seed in 0..2 {
+        let asset = app.upload(&anna, "photo", &fixtures::flat_raw(dir.path(), &format!("{seed}.dng"), seed)).await;
+        run(&app, &anna, json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 })).await;
+        photos.push(asset);
+    }
+    let [other, same] = photos[..] else { panic!("two photos") };
+    app.sql("UPDATE assets SET raw_process = 1", []).await;
+    drawn(&app, &photos).await;
+    let before = snapshot(&app).await;
+    app.sql("UPDATE assets SET raw_process = 2 WHERE id = ?1", [other.to_string()]).await;
+    app.sql("DELETE FROM jobs", []).await;
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!(developed(&app, same).await, (1, false, false));
+    assert_eq!(developed(&app, other).await, (1, true, true));
+    let edit = shown(&app, &anna, other).await["edit"].take();
+    assert_eq!((&edit["state"], &edit["rendering"]), (&json!("pending"), &Value::Null), "it was of the other picture");
+}
+
 #[tokio::test]
 async fn versions_have_the_names_they_had() {
     let app = TestApp::new();

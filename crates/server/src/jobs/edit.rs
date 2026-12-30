@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use elea_color::Cube;
-use elea_media::{EditedFiles, EditedPicture, Metadata, RawProcess, Renditions};
+use elea_media::{EditedFiles, EditedPicture, Metadata, Renditions};
 use elea_protocol::PhotoEdit;
 use uuid::Uuid;
 
@@ -87,10 +87,7 @@ pub(super) async fn render(
     let parsed = elea_media::parse(&raw)?;
     let original = intact(state, source.sha256).await?;
     let imported = look(state, settings).await?;
-    Ok(state
-        .media()
-        .render_edit(&original, &Metadata { raw, parsed }, RawProcess::Plain, settings, imported, files)
-        .await?)
+    Ok(state.media().render_edit(&original, &Metadata { raw, parsed }, source.raw, settings, imported, files).await?)
 }
 
 /// The path of an original that is what arrived. Decoders read something into nearly any bytes, which would take the

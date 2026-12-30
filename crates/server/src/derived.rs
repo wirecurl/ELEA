@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use elea_media::{Clip, Media, Probe};
+use elea_media::{Clip, Media, Probe, RawProcess};
 use uuid::Uuid;
 
 use crate::faces::{Area, Turn};
@@ -27,6 +27,8 @@ const EDITED_PREFIX: &str = "edited-";
 const TRIMMED_PREFIX: &str = "trimmed-";
 const RESOURCE_PREFIX: &str = "resource-";
 const WIDE_PREVIEW_SUFFIX: &str = "-wide";
+/// Marks what is made of a RAW in [`RawProcess::Camera`].
+const CAMERA_SUFFIX: &str = "-camera";
 /// Probes are small; this many cover the videos a household watches at once.
 const MAX_PROBES: usize = 1024;
 /// How long after its last use a file made for others is not removed to make room.
@@ -124,8 +126,9 @@ impl Derived {
 
     /// The preview of one resource of the asset, for one the asset does not show.
     #[must_use]
-    pub fn resource_preview_path(&self, asset: Uuid, resource: Uuid) -> PathBuf {
-        self.asset_dir(asset).join(format!("{RESOURCE_PREFIX}{resource}-{PREVIEW}"))
+    pub fn resource_preview_path(&self, asset: Uuid, resource: Uuid, raw: RawProcess) -> PathBuf {
+        let raw = raw_suffix(raw);
+        self.asset_dir(asset).join(format!("{RESOURCE_PREFIX}{resource}{raw}-{PREVIEW}"))
     }
 
     /// Whether the pictures of the rendering are all there.
@@ -217,8 +220,9 @@ impl Derived {
     /// The photo made of `source`, the hash of an original or the id of an edit's picture. `taken` names the time that
     /// is written in it.
     #[must_use]
-    pub fn bare_photo_path(&self, asset: Uuid, source: &str, taken: &str) -> PathBuf {
-        self.bare_dir().join(format!("{asset}_{source}_{taken}.jpg"))
+    pub fn bare_photo_path(&self, asset: Uuid, source: &str, raw: RawProcess, taken: &str) -> PathBuf {
+        let raw = raw_suffix(raw);
+        self.bare_dir().join(format!("{asset}_{source}{raw}_{taken}.jpg"))
     }
 
     /// Whether `bytes` more fit into [`bare_dir`](Self::bare_dir), which holds up to `most`, once all is gone that
@@ -280,15 +284,17 @@ impl Derived {
 
     /// The one of `resource`, a photo of the asset.
     #[must_use]
-    pub fn unedited_path(&self, asset: Uuid, resource: Uuid) -> PathBuf {
-        self.unedited_dir().join(format!("{asset}_{resource}.jpg"))
+    pub fn unedited_path(&self, asset: Uuid, resource: Uuid, raw: RawProcess) -> PathBuf {
+        let raw = raw_suffix(raw);
+        self.unedited_dir().join(format!("{asset}_{resource}{raw}.jpg"))
     }
 
     /// Its preview in the colours of its file, which goes like the one in full size. An empty file says that its other
     /// preview has all of them.
     #[must_use]
-    pub fn wide_preview_path(&self, asset: Uuid, resource: Uuid) -> PathBuf {
-        self.unedited_dir().join(format!("{asset}_{resource}{WIDE_PREVIEW_SUFFIX}.jpg"))
+    pub fn wide_preview_path(&self, asset: Uuid, resource: Uuid, raw: RawProcess) -> PathBuf {
+        let raw = raw_suffix(raw);
+        self.unedited_dir().join(format!("{asset}_{resource}{raw}{WIDE_PREVIEW_SUFFIX}.jpg"))
     }
 
     /// Removes the photos made without their edits that `which` picks by their asset and the time they were made. Blocks.
@@ -392,10 +398,18 @@ impl Derived {
     }
 }
 
+fn raw_suffix(raw: RawProcess) -> &'static str {
+    match raw {
+        RawProcess::Plain => "",
+        RawProcess::Camera => CAMERA_SUFFIX,
+    }
+}
+
 /// The asset of a file named as [`Derived::unedited_path`] or [`Derived::wide_preview_path`] does.
 fn unedited_asset(name: &str) -> Option<Uuid> {
     let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
-    resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
+    let resource = resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource);
+    resource.strip_suffix(CAMERA_SUFFIX).unwrap_or(resource).parse::<Uuid>().ok()?;
     asset.parse().ok()
 }
 
@@ -405,9 +419,10 @@ fn bare_asset(name: &str) -> Option<Uuid> {
     let (asset, made_of) = stem.split_once('_')?;
     let is_ours = match extension {
         "mp4" => made_of.parse::<Sha256>().is_ok(),
-        "jpg" => made_of
-            .split_once('_')
-            .is_some_and(|(source, _)| source.parse::<Sha256>().is_ok() || source.parse::<Uuid>().is_ok()),
+        "jpg" => made_of.split_once('_').is_some_and(|(source, _)| {
+            let source = source.strip_suffix(CAMERA_SUFFIX).unwrap_or(source);
+            source.parse::<Sha256>().is_ok() || source.parse::<Uuid>().is_ok()
+        }),
         _ => false,
     };
     is_ours.then(|| asset.parse().ok())?

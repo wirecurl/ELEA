@@ -104,13 +104,13 @@ async fn make_room(state: &AppState, size: u64) -> Result<(), JobError> {
 /// Where the photo drawn anew of what an asset shows lies once it is made; `None` for a video, and as long as an edit
 /// is not drawn.
 pub(crate) fn photo_path(derived: &Derived, asset: Uuid, subject: &Subject) -> Option<PathBuf> {
-    let source = match &subject.picture {
-        Picture::Photo { source, .. } => source.sha256.to_string(),
-        Picture::Edited(rendering) => rendering.to_string(),
+    let (source, raw) = match &subject.picture {
+        Picture::Photo { source, .. } => (source.sha256.to_string(), source.raw),
+        Picture::Edited(rendering) => (rendering.to_string(), RawProcess::Plain),
         Picture::Video(_) | Picture::Part { .. } | Picture::Awaited(_) | Picture::Missing => return None,
     };
     let taken = subject.known.taken.map(|(local, _)| local.strftime("%Y%m%dT%H%M%S").to_string());
-    Some(derived.bare_photo_path(asset, &source, taken.as_deref().unwrap_or("unknown")))
+    Some(derived.bare_photo_path(asset, &source, raw, taken.as_deref().unwrap_or("unknown")))
 }
 
 /// Draws the photo that `asset` shows in full size, with the time by the clock there, the artist and the copyright.
@@ -130,7 +130,7 @@ pub(super) async fn photo(state: &AppState, asset: Uuid) -> Result<(), JobError>
                 let raw = serde_json::from_str(&source.metadata)?;
                 let metadata = Metadata { parsed: elea_media::parse(&raw)?, raw };
                 let original = edit::intact(state, source.sha256).await?;
-                let source = PhotoSource::Original { path: &original, metadata: &metadata, raw: RawProcess::Plain };
+                let source = PhotoSource::Original { path: &original, metadata: &metadata, raw: source.raw };
                 state.media().copy_photo(source, copy, &path).await?;
             }
             Picture::Edited(rendering) => {

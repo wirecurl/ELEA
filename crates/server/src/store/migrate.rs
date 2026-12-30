@@ -84,6 +84,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0053_paused_jobs"),
     migration!("0054_schedules"),
     migration!("0055_folder_import"),
+    migration!("0056_raw_process"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
@@ -1230,6 +1231,33 @@ mod tests {
                 "hidden seq 5 checked",
             ]
         );
+    }
+
+    #[test]
+    fn raws_from_before_keep_their_picture_and_new_ones_get_the_light_of_their_jpeg() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_raw_process")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        assets_edited_elsewhere(&conn);
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+
+        conn.execute_batch(
+            "INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('new', 'l', 'u', 'image', 0, 0, 6)",
+        )
+        .expect("a photo");
+        let plain: String = conn
+            .query_row("SELECT group_concat(id, ' ' ORDER BY id) FROM assets WHERE raw_process = 1", [], |row| {
+                row.get(0)
+            })
+            .expect("those from before");
+        assert_eq!(plain, "plain raw");
+
+        conn.execute_batch("DELETE FROM assets WHERE id = 'new'").expect("deleted");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
     }
 
     #[test]

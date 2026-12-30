@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use elea_media::{
-    CopyFormat, Cut, EditedFiles, Facts, Metadata, PhotoCopy, PhotoSource, RawProcess, Recorded, Renditions, VideoFacts,
+    CopyFormat, Cut, EditedFiles, Facts, Metadata, PhotoCopy, PhotoSource, Recorded, Renditions, VideoFacts,
 };
 use elea_protocol::{Coordinates, PhotoEdit};
 use jiff::civil::DateTime;
@@ -163,7 +163,7 @@ impl Work<'_> {
         let metadata = Metadata { parsed: elea_media::parse(&raw)?, raw };
         let path = edit::intact(self.state, source.sha256).await?;
         self.draw(
-            PhotoSource::Original { path: &path, metadata: &metadata, raw: RawProcess::Plain },
+            PhotoSource::Original { path: &path, metadata: &metadata, raw: source.raw },
             self.next.order.longest_side,
         )
         .await

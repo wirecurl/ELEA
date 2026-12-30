@@ -809,6 +809,8 @@ pub fn dismiss(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), 
 /// What the kept asset of a merge took over that the server has to make a picture or a video of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TakenOver {
+    /// Its own pictures.
+    pub pictures: Option<Uuid>,
     pub edit: Option<Uuid>,
     pub trim: Option<Uuid>,
 }
@@ -892,14 +894,18 @@ pub fn merge(conn: &Connection, by: &Author, merge: &DuplicateMerge) -> Result<T
         )?;
     }
     super::albums::follow(conn, kept, &others)?;
-    let edited = super::edits::take_over(conn, by, kept, &others)?;
+    let taken = super::edits::take_over(conn, by, kept, &others)?;
     let trimmed = super::trims::take_over(conn, by, kept, &others)?;
     super::faces::take_over(conn, kept, &others, now)?;
     super::contents::take_over(conn, kept, &others)?;
     super::labels::take_over(conn, kept, &others)?;
     super::trash::trash(conn, user, &others, now)?;
     resolve(conn, user, merge.group_id, "merged", now)?;
-    Ok(TakenOver { edit: edited.then_some(kept), trim: trimmed.then_some(kept) })
+    Ok(TakenOver {
+        pictures: taken.redeveloped.then_some(kept),
+        edit: taken.edited.then_some(kept),
+        trim: trimmed.then_some(kept),
+    })
 }
 
 /// The location the kept asset takes over: one that somebody corrected before the one its own file names, any when it

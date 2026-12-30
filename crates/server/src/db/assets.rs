@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
 use base64ct::{Base64, Encoding};
-use elea_media::{Clip, MediaKind};
+use elea_media::{Clip, MediaKind, RawProcess};
 use elea_protocol::{
     Asset, AssetDisplay, AssetKind, AssetResource, AssetSummary, Camera, Capture, CaptureCorrection, CaptureSource,
     Coordinates, LibraryMember, LocationCorrection, Place, PlaceNames,
@@ -15,6 +15,7 @@ use time::{OffsetDateTime, PrimitiveDateTime};
 
 use super::edits::{shown, shows_edit};
 use super::labels::{label_columns, labels};
+use super::raws::raw_process;
 use super::sight::{in_library_of, join_seen_by};
 use super::traits::{taken_by_contributor, trait_column};
 use super::trims::shown_duration;
@@ -407,11 +408,11 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
         "INSERT INTO assets (id, library_id, contributor_id, kind, captured_local, captured_nanos, captured_offset, \
            capture_source, capture_fixed, width, height, duration_ms, camera_photo, favourite, archived, caption, \
            display, burst_id, thumbhash, phash, latitude, longitude, altitude, location_fixed, place_id, place_checked, \
-           guest_name, created_at, seq) \
+           guest_name, raw_process, created_at, seq) \
          SELECT ?1, ?2, ?3, kind, captured_local, captured_nanos, captured_offset, capture_source, capture_fixed, \
            width, height, duration_ms, camera_photo, favourite, archived, caption, display, burst_id, thumbhash, phash, \
            latitude, longitude, altitude, location_fixed, place_id, place_checked, guest_name, \
-           ?4, ?5 \
+           raw_process, ?4, ?5 \
          FROM assets WHERE id = ?6",
         (copy.to_string(), library.to_string(), contributor.to_string(), now, next_seq(conn)?, asset.to_string()),
     )?;
@@ -474,6 +475,7 @@ pub struct DisplaySource {
     pub metadata: String,
     pub mime_type: Option<String>,
     pub filename: Option<String>,
+    pub raw: RawProcess,
 }
 
 pub fn exists(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
@@ -485,7 +487,7 @@ pub fn exists(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
 pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<DisplaySource>> {
     conn.query_row(
         &format!(
-            "SELECT r.blob_sha256, r.kind, r.metadata, r.mime_type, r.original_filename \
+            "SELECT r.blob_sha256, r.kind, r.metadata, r.mime_type, r.original_filename, {RAW_PROCESS} \
              FROM assets a JOIN resources r ON r.asset_id = a.id \
              WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
              ORDER BY {SHOWN_FIRST} LIMIT 1"
@@ -496,26 +498,37 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
     .optional()
 }
 
+/// A photo among the resources of an asset, and how it is developed if it is a RAW.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownPhoto {
+    pub resource: Uuid,
+    pub raw: RawProcess,
+}
+
 /// The photo a visible asset shows, before any edit; `None` when that is a video.
-pub fn shown_photo(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Uuid>> {
+pub fn shown_photo(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<ShownPhoto>> {
     let shown = conn
         .query_row(
             &format!(
-                "SELECT r.id, r.kind FROM assets a JOIN resources r ON r.asset_id = a.id \
+                "SELECT r.id, r.kind, {RAW_PROCESS} FROM assets a JOIN resources r ON r.asset_id = a.id \
                  WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL AND r.metadata IS NOT NULL \
                  ORDER BY {SHOWN_FIRST} LIMIT 1"
             ),
             [asset.to_string()],
-            |row| Ok((uuid(row, 0)?, kind(row, 1)?)),
+            |row| {
+                let photo = ShownPhoto { resource: uuid(row, 0)?, raw: super::raws::process(row, 2)? };
+                Ok((photo, kind(row, 1)?))
+            },
         )
         .optional()?;
-    Ok(shown.and_then(|(id, kind)| (kind == MediaKind::Image).then_some(id)))
+    Ok(shown.and_then(|(photo, kind)| (kind == MediaKind::Image).then_some(photo)))
 }
 
 pub(super) const SHOWN_FIRST: &str = shown_first!();
 pub(super) const LIVE_PHOTO: &str = live_photo!();
 pub(super) const SHOWN_LIVE_PHOTO: &str = shown_live_photo!();
 pub(super) const FILE_CAPTURE: &str = file_capture!();
+const RAW_PROCESS: &str = raw_process!();
 
 /// The original file behind what an asset shows, to hand out as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -681,6 +694,7 @@ fn display_row(row: &Row<'_>) -> rusqlite::Result<DisplaySource> {
         metadata: row.get(2)?,
         mime_type: row.get(3)?,
         filename: row.get(4)?,
+        raw: super::raws::process(row, 5)?,
     })
 }
 

@@ -13,10 +13,15 @@ pub(super) async fn run(
     let picture =
         state.store().read(move |conn| Ok::<_, Error>(db::resources::picture(conn, asset, resource)?)).await?;
     let derived = state.derived();
-    let made =
-        if preview { derived.wide_preview_path(asset, resource) } else { derived.unedited_path(asset, resource) };
+    let path = |raw| {
+        if preview {
+            derived.wide_preview_path(asset, resource, raw)
+        } else {
+            derived.unedited_path(asset, resource, raw)
+        }
+    };
     // Whoever asks just as a run ends queues another, which finds the file.
-    if let Some(picture) = picture
+    if let Some((made, picture)) = picture.map(|picture| (path(picture.raw), picture))
         && !tokio::fs::try_exists(&made).await?
     {
         let raw = serde_json::from_str(&picture.metadata)?;
@@ -25,9 +30,8 @@ pub(super) async fn run(
         let metadata = elea_media::Metadata { raw, parsed };
         tokio::fs::create_dir_all(derived.unedited_dir()).await?;
         if !preview {
-            state.media().render_unedited(&original, &metadata, elea_media::RawProcess::Plain, &made).await?;
-        } else if !state.media().render_wide_preview(&original, &metadata, elea_media::RawProcess::Plain, &made).await?
-        {
+            state.media().render_unedited(&original, &metadata, picture.raw, &made).await?;
+        } else if !state.media().render_wide_preview(&original, &metadata, picture.raw, &made).await? {
             tokio::fs::write(&made, []).await?;
         }
     }
