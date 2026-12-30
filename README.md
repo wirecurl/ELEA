@@ -62,13 +62,13 @@ into `.cache/test-texts`, beside `letter.jpg` a `letter.txt` with the words in i
 ## Running with Docker
 
 `ghcr.io/wirecurl/elea` holds the server, `elea-ml` with ONNX Runtime, the web app and the media tools, for
-`linux/amd64` and `linux/arm64`. `0.5.0` is that release, `0.5` the newest one of 0.5 and `latest` the newest of all.
+`linux/amd64` and `linux/arm64`. `0.6.0` is that release, `0.6` the newest one of 0.6 and `latest` the newest of all.
 
 ```yaml
 # compose.yml
 services:
   elea:
-    image: ghcr.io/wirecurl/elea:0.5.0
+    image: ghcr.io/wirecurl/elea:0.6.0
     restart: unless-stopped
     ports:
       - "127.0.0.1:8470:8470"

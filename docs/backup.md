@@ -276,7 +276,7 @@ docker compose up -d elea
 Delete `/data/updated` once the older Elea works as it should.
 
 `docker compose run` gives the restore the service's volumes and environment, `ELEA_SECRET_KEY_FILE` included. When
-nothing else is configured, `docker run --rm -v elea_data:/data ghcr.io/wirecurl/elea:0.5.0 restore …` works as well.
+nothing else is configured, `docker run --rm -v elea_data:/data ghcr.io/wirecurl/elea:0.6.0 restore …` works as well.
 
 ## Taking a library along
 
