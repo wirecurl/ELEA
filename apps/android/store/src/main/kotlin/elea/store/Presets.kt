@@ -14,10 +14,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.Request
-import okio.ByteString.Companion.toByteString
-
-private val SHA256 = Regex("[0-9a-f]{64}")
 
 /** Where the settings of an edit or a preset name the table of an imported look. */
 internal const val TABLE_OF_LOOK = "'$.adjustments.look.lut'"
@@ -74,18 +70,9 @@ public class Presets internal constructor(
         sha256: String,
         fetch: Boolean = true,
     ): ByteArray? {
-        if (!SHA256.matches(sha256)) return null
         withContext(Dispatchers.IO) { database.look { readTable(it, sha256) } }?.let { return it }
         if (!fetch) return null
-        val request = Request.Builder().url(api.url("api/luts/$sha256")).build()
-        val table =
-            try {
-                requests.answered { api.exchange(request) { it.body.bytes() } }
-            } catch (e: ApiException.Refused) {
-                if (e.status == 404) return null else throw e
-            }
-        // It would be kept for as long as something needs it.
-        if (table.toByteString().sha256().hex() != sha256) return null
+        val table = requests.answered { api.named(sha256, "api/luts/$sha256") } ?: return null
         withContext(Dispatchers.IO) { database.write { keepTable(it, sha256, table) } }
         return table
     }
