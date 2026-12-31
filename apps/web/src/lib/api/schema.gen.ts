@@ -5960,6 +5960,11 @@ export interface components {
              * @description The next time it runs; empty while it is turned off.
              */
             nextAt?: string | null;
+            /**
+             * Format: int32
+             * @description How far the server's time is ahead of UTC then, or now while it is turned off.
+             */
+            offsetSeconds: number;
         };
         JobScheduleUpdate: {
             /** @description The time as `HH:MM` in the server's time zone. */

@@ -182,7 +182,9 @@ async fn the_daily_import_is_off_until_an_admin_chooses_what_it_reads() {
     };
     let before = shown(app.send(request(Method::GET, "/api/admin/jobs").session(&anna).empty()).await);
     assert_eq!((&before["enabled"], &before["actions"]), (&json!(false), &json!(["pause"])));
-    assert_eq!(before["schedule"], json!({ "enabled": false, "at": "03:00", "nextAt": null, "folder": null }));
+    let schedule = &before["schedule"];
+    assert_eq!((&schedule["enabled"], &schedule["at"]), (&json!(false), &json!("03:00")));
+    assert_eq!((&schedule["nextAt"], &schedule["folder"]), (&Value::Null, &Value::Null));
     let change = |queue: &'static str, body: Value| {
         app.send(request(Method::PATCH, &format!("/api/admin/jobs/{queue}")).session(&anna).json(&body))
     };

@@ -32,7 +32,8 @@ import { Switch } from '@/components/ui/switch'
 import { importFolderQuery, jobQueuesQuery, meQuery, settingsQuery, updateJobQueue } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { JobQueueName, JobSchedule, JobScheduleUpdate } from '@/lib/api/schema.gen'
-import { formatHour } from '@/lib/format'
+import { formatHour, formatTime } from '@/lib/format'
+import { timeHere } from '@/lib/server-time'
 import { m } from '@/paraglide/messages'
 
 const DESCRIPTIONS: Partial<Record<JobQueueName, () => string>> = {
@@ -149,7 +150,7 @@ function ScheduleForm({
           <FieldLabel htmlFor={`${id}-enabled`}>{m.schedule_enabled()}</FieldLabel>
           <Switch id={`${id}-enabled`} checked={enabled} onCheckedChange={setEnabled} />
         </Field>
-        <TimeChoice value={at} onChange={setAt} />
+        <TimeChoice value={at} here={timeHere(at, before)} onChange={setAt} />
         {queue === 'folder' && <FolderChoice before={before} folder={folder} onChange={setFolder} />}
         {queue === 'folder' && <LibraryChoice value={target} onChange={setTarget} />}
       </FieldGroup>
@@ -166,8 +167,19 @@ function ScheduleForm({
 
 const twoDigits = (value: number) => String(value).padStart(2, '0')
 
-/** A time `HH:MM`, to five minutes; one set to the minute elsewhere stays among the choices. */
-function TimeChoice({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/**
+ * A time `HH:MM`, to five minutes; one set to the minute elsewhere stays among the choices. `here` is what the user's
+ * clock shows then, if anything else.
+ */
+function TimeChoice({
+  value,
+  here,
+  onChange,
+}: {
+  value: string
+  here: string | undefined
+  onChange: (value: string) => void
+}) {
   const [hour = '', minute = ''] = value.split(':')
   const hours = Array.from({ length: 24 }, (_, index) => ({ value: twoDigits(index), label: formatHour(index) }))
   const minutes = [...new Set([...Array.from({ length: 12 }, (_, index) => twoDigits(index * 5)), minute])]
@@ -185,7 +197,7 @@ function TimeChoice({ value, onChange }: { value: string; onChange: (value: stri
           onChange={(next) => onChange(`${hour}:${next}`)}
         />
       </div>
-      <FieldDescription>{m.schedule_time_hint()}</FieldDescription>
+      {here !== undefined && <FieldDescription>{m.schedule_time_hint({ time: formatTime(here) })}</FieldDescription>}
     </FieldSet>
   )
 }

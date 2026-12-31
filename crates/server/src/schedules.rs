@@ -67,10 +67,8 @@ impl Scheduled {
     pub fn describe(self, conn: &Connection, default: Time) -> Result<JobSchedule, Error> {
         let schedule = db::schedules::get(conn, self.name())?;
         let at = schedule.at.unwrap_or(default);
-        let next_at = schedule
-            .enabled
-            .then(|| next_slot(&Timestamp::now().to_zoned_datetime(time_zone()), at))
-            .flatten()
+        let (next, offset_seconds) = next_run(&Timestamp::now().to_zoned_datetime(time_zone()), at, schedule.enabled);
+        let next_at = next
             .map(|next| OffsetDateTime::from_unix_timestamp(next.timestamp().as_second()).map_err(Error::internal))
             .transpose()?;
         let target = if self == Self::Folder { db::folder_import::target(conn)? } else { None };
@@ -85,7 +83,13 @@ impl Scheduled {
                 })
             })
             .transpose()?;
-        Ok(JobSchedule { enabled: schedule.enabled, at: at.strftime("%H:%M").to_string(), next_at, folder })
+        Ok(JobSchedule {
+            enabled: schedule.enabled,
+            at: at.strftime("%H:%M").to_string(),
+            next_at,
+            offset_seconds,
+            folder,
+        })
     }
 
     /// Changes when it runs. The import of a folder is turned on only once one was chosen. Call
@@ -212,6 +216,13 @@ fn next_slot(now: &ZonedDateTime, at: Time) -> Option<ZonedDateTime> {
     }
 }
 
+/// When something runs next, and the server's offset from UTC then; that of now where it does not run.
+fn next_run(now: &ZonedDateTime, at: Time, enabled: bool) -> (Option<ZonedDateTime>, i32) {
+    let next = enabled.then(|| next_slot(now, at)).flatten();
+    let offset = next.as_ref().unwrap_or(now).offset().seconds();
+    (next, offset)
+}
+
 fn until(now: &ZonedDateTime, next: &ZonedDateTime) -> Duration {
     Duration::try_from(now.duration_until(next)).unwrap_or(Duration::ZERO)
 }
@@ -224,7 +235,7 @@ mod tests {
     use jiff::civil::{Date, Time, date, time};
     use jiff::tz::TimeZone;
 
-    use super::{ALL, Scheduled, latest_day, next_slot, queue_due, until};
+    use super::{ALL, Scheduled, latest_day, next_run, next_slot, queue_due, until};
     use crate::testing::TestApp;
 
     fn berlin() -> TimeZone {
@@ -271,6 +282,15 @@ mod tests {
         assert_eq!(slot, berlin_at(day, time(3, 30, 0, 0), false));
         assert_eq!(latest_day(&berlin_at(day, time(3, 29, 0, 0), false), at), date(2026, 3, 28));
         assert_eq!(latest_day(&berlin_at(day, time(3, 30, 0, 0), false), at), day);
+    }
+
+    #[test]
+    fn the_offset_is_that_of_the_next_run() {
+        let evening_before = berlin_at(date(2026, 3, 28), time(23, 0, 0, 0), false);
+        let slot = berlin_at(date(2026, 3, 29), THREE, false);
+
+        assert_eq!(next_run(&evening_before, THREE, true), (Some(slot), 2 * 3600));
+        assert_eq!(next_run(&evening_before, THREE, false), (None, 3600));
     }
 
     #[test]

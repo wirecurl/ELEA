@@ -36,6 +36,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { jobQueuesQuery, retryJobQueue, runJobQueue, updateJobQueue } from '@/lib/api/endpoints'
 import type { JobAction, JobObstacle, JobQueue, JobQueueName, JobSchedule } from '@/lib/api/schema.gen'
 import { formatCount, formatDateTime, formatTime } from '@/lib/format'
+import { timeHere } from '@/lib/server-time'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
@@ -217,9 +218,10 @@ function State({ queue }: { queue: JobQueue }) {
 
 function Schedule({ queue, schedule }: { queue: JobQueueName; schedule: JobSchedule }) {
   const { at, folder, nextAt } = schedule
+  const daily = timeHere(at, schedule) === undefined ? m.schedule_daily : m.schedule_daily_elsewhere
   return (
     <p className="text-sm text-muted-foreground tabular-nums wrap-anywhere">
-      {nextAt == null ? m.schedule_none() : m.schedule_daily({ time: formatTime(at), next: formatDateTime(nextAt) })}
+      {nextAt == null ? m.schedule_none() : daily({ time: formatTime(at), next: formatDateTime(nextAt) })}
       {queue === 'imports' && ` ${m.schedule_immich_only()}`}
       {folder && ` ${m.schedule_folder_of({ folder: folderName(folder.folder), name: folder.userName })}`}
     </p>

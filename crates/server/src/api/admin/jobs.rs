@@ -365,9 +365,11 @@ mod tests {
         let changed = schedule(&app, &admin, "integrity", json!({ "at": "23:45" })).await;
         assert_eq!(changed.status, StatusCode::OK, "{:?}", changed.body);
         let off = schedule(&app, &admin, "integrity", json!({ "enabled": false })).await.json();
+        let schedule = &queue(&off, "integrity")["schedule"];
+        assert!(schedule["offsetSeconds"].is_i64(), "{schedule}");
         assert_eq!(
-            queue(&off, "integrity")["schedule"],
-            json!({ "enabled": false, "at": "23:45", "nextAt": null, "folder": null })
+            [&schedule["enabled"], &schedule["at"], &schedule["nextAt"], &schedule["folder"]],
+            [&json!(false), &json!("23:45"), &Value::Null, &Value::Null]
         );
         // It can still be started by hand.
         assert_eq!(queue(&off, "integrity")["actions"], json!(["run", "pause"]));

@@ -26527,7 +26527,8 @@
         "description": "When something runs once a day.",
         "required": [
           "enabled",
-          "at"
+          "at",
+          "offsetSeconds"
         ],
         "properties": {
           "at": {
@@ -26556,6 +26557,11 @@
             ],
             "format": "date-time",
             "description": "The next time it runs; empty while it is turned off."
+          },
+          "offsetSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How far the server's time is ahead of UTC then, or now while it is turned off."
           }
         }
       },

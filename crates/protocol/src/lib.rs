@@ -1121,6 +1121,8 @@ pub struct JobSchedule {
     /// The next time it runs; empty while it is turned off.
     #[serde(with = "time::serde::rfc3339::option")]
     pub next_at: Option<OffsetDateTime>,
+    /// How far the server's time is ahead of UTC then, or now while it is turned off.
+    pub offset_seconds: i32,
     /// What the import of a folder reads; missing for all others, and until an admin chose it.
     pub folder: Option<FolderImport>,
 }

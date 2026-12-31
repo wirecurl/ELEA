@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { POLL_MS } from '@/components/admin/jobs-section'
 import type { JobQueue, JobQueueName, JobSchedule } from '@/lib/api/schema.gen'
@@ -11,6 +11,7 @@ import { personal } from '@/test/timeline'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 const queue = (name: JobQueueName, change: Partial<JobQueue> = {}): JobQueue => ({
@@ -222,11 +223,14 @@ describe('Jobs', () => {
 })
 
 describe('Schedules', () => {
+  beforeEach(() => vi.stubEnv('TZ', 'Europe/Berlin'))
+
   const nextAt = '2026-12-31T02:00:00Z'
   const daily = (change: Partial<JobSchedule> = {}): JobSchedule => ({
     enabled: true,
     at: '03:00',
     nextAt,
+    offsetSeconds: 3600,
     folder: null,
     ...change,
   })
@@ -269,6 +273,27 @@ describe('Schedules', () => {
     expect(within(row(m.jobs_folder())).getByText(`${next} ${from}`)).toBeTruthy()
     const name = m.nav_duplicates()
     expect(within(row(name)).queryByRole('button', { name: m.schedule_of({ name }) })).toBeNull()
+  })
+
+  it('says whose time it is where the clock of the server shows another', async () => {
+    const elsewhere = daily({ offsetSeconds: 0, at: '02:00' })
+    const { user, name, dialog } = await openSchedule(queue('integrity', { schedule: elsewhere }))
+    const text = { time: formatTime('02:00'), next: formatDateTime(nextAt) }
+
+    expect(dialog.getByText(m.schedule_time_hint({ time: formatTime('03:00') }))).toBeTruthy()
+    await user.click(dialog.getByRole('combobox', { name: m.schedule_hour() }))
+    await user.click(await screen.findByRole('option', { name: formatHour(23) }))
+    expect(dialog.getByText(m.schedule_time_hint({ time: formatTime('00:00') }))).toBeTruthy()
+
+    await user.click(dialog.getByRole('button', { name: m.ui_cancel() }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(within(row(name)).getByText(m.schedule_daily_elsewhere(text))).toBeTruthy()
+  })
+
+  it('says nothing of whose time it is where both clocks agree', async () => {
+    const { dialog } = await openSchedule(queue('integrity', { schedule: daily() }))
+
+    expect(dialog.queryByText(/time zone/)).toBeNull()
   })
 
   it('changes the time and sends nothing else', async () => {

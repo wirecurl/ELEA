@@ -2165,7 +2165,8 @@ Choices made when building stage 1, with the reason for each.
   time in the server's time zone, or at `ELEA_NIGHTLY_AT` (03:00 by default) where no admin set one. The database keeps
   for each the last day it was looked at for: a server that was down at that time queues it once when it is back, not
   once per missed day, and a new server, a changed time and a job turned on again wait for the next time. A time a DST
-  change skips runs at the same wall-clock time after the change; one that occurs twice runs at the first.
+  change skips runs at the same wall-clock time after the change; one that occurs twice runs at the first. Where the
+  clock of the browser shows another time, the web says whose time it is.
 - **Snapshots** use SQLite's online backup from a connection of their own, in one read transaction (a consistent
   state that never holds up writers in WAL mode), 4 MiB per step with a short pause. The copy is written to a
   hidden temporary file in `<data>/snapshots/`, switched to rollback-journal mode so it is one self-contained file,
