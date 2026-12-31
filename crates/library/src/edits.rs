@@ -2,6 +2,7 @@
 //! change; until the server has drawn it, the photo is drawn here.
 
 mod full;
+mod light;
 mod looks;
 mod styling;
 
@@ -28,6 +29,7 @@ use crate::store::PhotoSource;
 pub use crate::store::{EditStatus, EditSummary};
 use crate::{Backend, Error, Library, MAX_COMMAND_ASSETS, Result, elea_id, lock};
 pub use full::FullSize;
+pub use light::LightBehind;
 pub use styling::{Stylable, Styled, Styling};
 
 /// What a change of edits did.

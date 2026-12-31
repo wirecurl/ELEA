@@ -140,6 +140,9 @@ pub const MASK_SHAPES_SINCE: u32 = 10;
 /// The same as [`PERSPECTIVE_SINCE`] for red eyes.
 pub const EYES_SINCE: u32 = 11;
 
+/// The same for edits that start from the sensor data of a RAW, which it tells of from then on.
+pub const RAW_SINCE: u32 = 13;
+
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

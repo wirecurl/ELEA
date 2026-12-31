@@ -117,6 +117,11 @@ impl SensorLight {
     pub fn new(codes: Image, rendering: Rendering) -> Self {
         Self { codes: Arc::new(codes), sensor: Arc::new(Sensor::new(rendering, true)) }
     }
+
+    /// With the JSON of its rendering.
+    pub fn told(codes: Image, rendering: &[u8]) -> serde_json::Result<Self> {
+        Ok(Self::new(codes, serde_json::from_slice(rendering)?))
+    }
 }
 
 /// The light behind a photo with the spots of that, whose light comes from where that of the photo does. Red eyes leave it

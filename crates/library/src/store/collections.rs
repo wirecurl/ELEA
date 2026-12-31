@@ -40,7 +40,7 @@ impl Trait {
     const PANORAMA: u32 = 1 << 2;
     const SCREENSHOT: u32 = 1 << 3;
     /// It has a camera RAW file.
-    const RAW: u32 = 1 << 4;
+    pub const RAW: u32 = 1 << 4;
     const DOCUMENT: u32 = 1 << 5;
     const RECEIPT: u32 = 1 << 6;
     const HANDWRITING: u32 = 1 << 7;

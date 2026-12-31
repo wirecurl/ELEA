@@ -11,8 +11,9 @@ use elea_protocol::{
     CopyProgress, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
     GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library, LibraryMember, Me,
     NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary,
-    PresetCreate, SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate,
-    SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope, TrimHistory, TrimHistoryEntry,
+    PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo, SharedLibraryInvitation,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope, TrimHistory,
+    TrimHistoryEntry,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -42,6 +43,8 @@ mod guest_tests;
 mod hidden_tests;
 #[cfg(test)]
 mod label_tests;
+#[cfg(test)]
+mod light_tests;
 pub(crate) mod notices;
 #[cfg(test)]
 mod picture_tests;
@@ -553,6 +556,18 @@ impl Client {
             return Ok(None);
         }
         Ok(Some(response.bytes().await.map_err(Error::Network)?.to_vec()))
+    }
+
+    /// What the server says of the light on the sensor behind a photo with a RAW.
+    pub async fn sensor_light(&self, asset: Uuid) -> Result<SensorLight> {
+        json(self.send(self.request(Method::GET, &format!("assets/{asset}/sensor-light"))).await?).await
+    }
+
+    /// The picture of that light, as large as that of [`Self::wide_preview`] and named in the same way.
+    pub async fn sensor_light_picture(&self, asset: Uuid, resource: Uuid) -> Result<Vec<u8>> {
+        let request =
+            self.request(Method::GET, &format!("assets/{asset}/sensor-light/picture")).query(&[("v", resource)]);
+        Ok(self.send(request).await?.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
     /// Every edit a photo ever had, as they are sent, since a later version may have added to them.

@@ -4,6 +4,7 @@ use elea_editing::{Edits, Picture, Settings};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
+use super::collections::Trait;
 use super::entries::ENTRY_KEYS;
 use super::versions::states_of;
 use super::{Store, fnv1a, insert_change, lock, rendition_version};
@@ -40,6 +41,8 @@ pub(crate) struct PhotoSource {
     pub untouched: Option<(String, String)>,
     /// Whether the server shows a part of the video, and with it a picture of its own.
     pub is_trimmed: bool,
+    /// Whether the camera's RAW is there, too.
+    pub has_raw: bool,
 }
 
 /// Whether an asset shows another picture than its file and how far that is.
@@ -79,12 +82,13 @@ impl Store {
         let connection = lock(&self.reader);
         let sql = format!(
             "SELECT a.id, a.thumbhash, a.made, a.file_thumbhash, a.rendering_id, a.file_id,
-                a.untouched_id, a.untouched_type, a.server_trim IS NOT NULL, {EDIT_COLUMNS}
+                a.untouched_id, a.untouched_type, a.server_trim IS NOT NULL, coalesce(a.traits & ?2, 0) != 0,
+                {EDIT_COLUMNS}
              FROM assets a WHERE a.key = ?1"
         );
         Ok(connection
             .prepare_cached(&sql)?
-            .query_row([key], |row| {
+            .query_row([key, Trait::RAW.into()], |row| {
                 let (thumbhash, made): (Option<String>, u32) = (row.get(1)?, row.get(2)?);
                 let file_thumbhash: Option<String> = row.get(3)?;
                 let (rendering, file): (Option<String>, Option<String>) = (row.get(4)?, row.get(5)?);
@@ -97,7 +101,7 @@ impl Store {
                 };
                 Ok(PhotoSource {
                     id: row.get(0)?,
-                    edits: read_edits(row, 9)?,
+                    edits: read_edits(row, 10)?,
                     version: shown_version(thumbhash.as_deref(), made),
                     drawn_version: rendition_version(thumbhash.as_deref()),
                     file_version,
@@ -107,6 +111,7 @@ impl Store {
                     rendering,
                     untouched: row.get::<_, Option<String>>(6)?.zip(row.get(7)?),
                     is_trimmed: row.get(8)?,
+                    has_raw: row.get(9)?,
                 })
             })
             .optional()?)

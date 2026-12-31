@@ -21,7 +21,7 @@ flate2.workspace = true
 getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
-image = { workspace = true, features = ["jpeg", "webp"] }
+image = { workspace = true, features = ["jpeg", "png", "webp"] }
 jiff.workspace = true
 reqwest.workspace = true
 rusqlite = { workspace = true, features = ["cache", "functions", "hooks"] }

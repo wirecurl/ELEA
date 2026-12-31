@@ -58,7 +58,9 @@ pub use account::Secrets;
 pub use account::SystemSecrets;
 pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
-pub use edits::{EditStatus, EditSummary, Edited, FullSize, Originals, Stylable, Styled, Styling, WideRoom};
+pub use edits::{
+    EditStatus, EditSummary, Edited, FullSize, LightBehind, Originals, Stylable, Styled, Styling, WideRoom,
+};
 pub use elea::browser::BrowserPages;
 pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
 pub use elea_color::{Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE, Space, swatch};
@@ -66,9 +68,9 @@ pub use elea_detail::Amounts;
 pub use elea_editing::{
     Area, Channel, ColorPart, Darkroom, Development, Editor, EditorState, Excerpt, EyeAnswer, EyeMark, EyeMarks,
     EyeNotice, EyeTask, EyeTool, Finish, Fitting, FittingProblem, Grip, Ground, Image, Levelling, MAX_EYES, MaskHold,
-    Offer, Phrase, Preset, Ratio, Rect, Retouching, Section, Setting, Settings, Sitting, SpotAnswer, SpotNotice,
-    SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Tilt, Under, Unpicked, Version, Words, history_of, masks,
-    spot_shape, stroke,
+    Offer, Phrase, Preset, Ratio, Rect, Retouching, Section, SensorLight, Setting, Settings, Sitting, SpotAnswer,
+    SpotNotice, SpotSearch, SpotTool, SpotTrail, Stage, StyleWords, Tilt, Under, Unpicked, Version, Words, history_of,
+    masks, spot_shape, stroke,
 };
 pub use elea_immich::{AddressProblem, AssetDetails, Location};
 pub use elea_protocol::{

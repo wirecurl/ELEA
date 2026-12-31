@@ -20,6 +20,10 @@ pub(crate) enum MediaKind {
     Preview,
     /// The preview of a photo without its edit in Display P3, where sRGB has not all its colours.
     WidePreview,
+    /// The light on the sensor behind a photo with a RAW, in codes that are no colours.
+    Light,
+    /// How the picture of the camera comes from that light, as JSON. Without it the light is not all there.
+    Rendering,
     /// Of what the user sees through an album alone, apart so that it goes when they do not any more.
     SeenThumbnail,
     SeenPreview,
@@ -35,10 +39,12 @@ pub(crate) enum MediaKind {
 }
 
 impl MediaKind {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::Thumbnail,
         Self::Preview,
         Self::WidePreview,
+        Self::Light,
+        Self::Rendering,
         Self::SeenThumbnail,
         Self::SeenPreview,
         Self::Original,
@@ -49,10 +55,12 @@ impl MediaKind {
     ];
 
     /// Those that show what is in the library or in an album.
-    pub const OF_ASSETS: [Self; 8] = [
+    pub const OF_ASSETS: [Self; 10] = [
         Self::Thumbnail,
         Self::Preview,
         Self::WidePreview,
+        Self::Light,
+        Self::Rendering,
         Self::SeenThumbnail,
         Self::SeenPreview,
         Self::Original,
@@ -65,6 +73,8 @@ impl MediaKind {
             Self::Thumbnail => "thumbnails",
             Self::Preview => "previews",
             Self::WidePreview => "wide-previews",
+            Self::Light => "light",
+            Self::Rendering => "renderings",
             Self::SeenThumbnail => "album-thumbnails",
             Self::SeenPreview => "album-previews",
             Self::Original => "originals",

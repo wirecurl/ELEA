@@ -54,9 +54,12 @@ impl Inner {
 
     fn is_there(&self, kind: MediaKind, id: &str) -> Result<bool> {
         match kind {
-            MediaKind::Thumbnail | MediaKind::Preview | MediaKind::WidePreview | MediaKind::Full => {
-                self.store.has_asset(id)
-            }
+            MediaKind::Thumbnail
+            | MediaKind::Preview
+            | MediaKind::WidePreview
+            | MediaKind::Light
+            | MediaKind::Rendering
+            | MediaKind::Full => self.store.has_asset(id),
             MediaKind::SeenThumbnail | MediaKind::SeenPreview => self.store.is_seen(id),
             MediaKind::Original => self.store.has_untouched(id),
             MediaKind::Face => self.store.has_face(id),
