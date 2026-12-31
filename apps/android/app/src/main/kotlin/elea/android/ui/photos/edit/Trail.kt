@@ -6,6 +6,7 @@ import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Retouch
 import elea.core.RetouchSpot
+import elea.engine.Base
 import elea.engine.Colour
 import elea.engine.Stage
 import elea.store.PhotoState
@@ -30,7 +31,12 @@ internal data class Step(
     val colour: Colour = Colour.PLAIN,
     val masks: List<Mask> = emptyList(),
     val retouch: Retouch = Retouch.NONE,
+    /** Whether it is an earlier edit that was gone back to, rather than made of the step before. */
+    val isRestored: Boolean = false,
 ) {
+    /** Whether it wants other light than that of the picture, somewhere at least. */
+    val asksForLight: Boolean get() = colour.asksForLight(masks)
+
     val isOriginal: Boolean
         get() = draft.edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN && masks.isEmpty() && retouch.isEmpty
 
@@ -43,6 +49,13 @@ internal data class Step(
     val recipe: Recipe get() = Recipe(colour.developing(), masks.filterNot { it.isNeutral })
 
     fun with(spots: List<RetouchSpot>) = copy(retouch = retouch.copy(spots = spots))
+
+    /** Which looks alike with another [base], as far as that can be. */
+    fun startingFrom(base: Base): Step {
+        if (colour.base == base) return this
+        val (colour, masks) = colour.carried(base, masks)
+        return copy(colour = colour, masks = masks)
+    }
 
     /** Whether the photo shows the same in both. The ratio and the like are no part of it yet. */
     fun isLike(other: Step): Boolean =
@@ -79,7 +92,10 @@ internal data class Trail(
 
     /** Goes on to a [step], unless the photo shows as that already. */
     fun with(step: Step): Trail {
-        if (step.isLike(shown)) return copy(steps = steps.toMutableList().also { it[at] = step })
+        if (step.isLike(shown)) {
+            val same = step.copy(isRestored = shown.isRestored)
+            return copy(steps = steps.toMutableList().also { it[at] = same })
+        }
         // The one gone back to follows those left behind, so that the steps read in order.
         val isBack = at != steps.lastIndex
         val told = if (isBack) steps + shown else steps
@@ -101,6 +117,24 @@ internal data class Trail(
 
     /** Goes to one of the [steps]; an undo leads on from there. */
     fun to(index: Int): Trail = if (index == at) this else copy(at = index, ahead = emptyList())
+
+    /**
+     * With one more step that starts from the light behind the photo, if what shows asks for that only since the photo was
+     * opened or an earlier edit gone back to. Those stay as they are, and so does what this was undone for.
+     */
+    fun fromLight(): Trail {
+        val isKept = shown.colour.base == Base.LIGHT || !shown.asksForLight || !asksAnew()
+        val wasUndone = steps.indices.any { it != at && before[it] == at && steps[it].colour.base == Base.LIGHT }
+        return if (isKept || wasUndone) this else with(shown.startingFrom(Base.LIGHT).copy(isRestored = false))
+    }
+
+    private fun asksAnew(): Boolean =
+        generateSequence(at) { before[it] }
+            .takeWhile { it > 0 && !steps[it].isRestored }
+            .any { !steps[before[it]].asksForLight }
+
+    /** With each step starting from the picture. */
+    fun fromPicture(): Trail = copy(steps = steps.map { it.startingFrom(Base.PICTURE) })
 
     /** What the server is told of how the photo came to be what it shows. */
     fun toSend(): String = Stage.steps(steps.map { it.stage }, at)

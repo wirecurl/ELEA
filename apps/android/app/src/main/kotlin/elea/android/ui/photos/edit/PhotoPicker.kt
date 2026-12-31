@@ -12,6 +12,7 @@ import elea.android.ui.photos.decoding
 import elea.core.Place
 import elea.core.TintRange
 import elea.engine.Balance
+import elea.engine.Base
 import elea.engine.Chosen
 import elea.engine.Picked
 import elea.engine.Setting
@@ -87,10 +88,13 @@ internal class PhotoPicker<T>(
 internal fun EditorState.balance(white: Balance) =
     change(colour.with(Setting.TEMPERATURE, white.temperature).with(Setting.TINT, white.tint))
 
-/** What makes grey what is at a [place] of this photo; null beside it. */
-internal suspend fun Negative.whiteAt(place: Place): Picked<Balance>? =
+/** What makes grey what is at a [place] of this photo, for an edit that starts from this [base]; null beside it. */
+internal suspend fun Negative.whiteAt(
+    place: Place,
+    base: Base,
+): Picked<Balance>? =
     withContext(decoding) {
-        patchAround(place, own.width, own.height)?.let { whiteOf(own.pixels(it), it, own.space) }
+        patchAround(place, own.width, own.height)?.let { whiteOf(own.pixels(it), it, own.space, base) }
     }
 
 /** The colours around that of what is at a [place] of this photo; null beside it. */

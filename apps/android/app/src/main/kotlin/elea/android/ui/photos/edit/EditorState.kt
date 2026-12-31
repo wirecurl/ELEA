@@ -23,6 +23,7 @@ import elea.core.PhotoDraft
 import elea.core.RedEye
 import elea.core.Retouch
 import elea.core.RetouchSpot
+import elea.engine.Base
 import elea.engine.Colour
 import elea.engine.Exposing
 import kotlin.math.min
@@ -95,6 +96,28 @@ internal class EditorState(
 
     /** What the server draws, which is a level of [elea.store.Library.serverEditing]. */
     var editing by mutableIntStateOf(0)
+
+    /** Whether the light behind the photo is there and shows. */
+    var hasLight by mutableStateOf(false)
+
+    /** Whether a finger is on the editor. */
+    var isTouched by mutableStateOf(false)
+
+    /**
+     * What light and colour start from: what they started from when they asked for other light than that of the picture,
+     * and otherwise the best there is. Judged by the last step as [exposing] is.
+     */
+    val base: Base by derivedStateOf {
+        this.trail.shown.run {
+            if (asksForLight) {
+                colour.base
+            } else if (hasLight) {
+                Base.LIGHT
+            } else {
+                Base.PICTURE
+            }
+        }
+    }
 
     /**
      * How a further exposure changes light, by the last step rather than by what a gesture shows: on its way a slider
@@ -183,13 +206,19 @@ internal class EditorState(
     /** Goes on to [step], once what a gesture made is one, too. */
     fun change(step: Step) {
         end()
-        goBackTo(step.settled())
+        move { it.with(step.settled()) }
     }
 
     /** Has the photo show as it once did, to the pixel. */
-    fun goBackTo(step: Step) = move { it.with(step) }
+    fun goBackTo(step: Step) = move { it.with(step.copy(isRestored = true)) }
 
-    private fun Step.settled() = copy(colour = colour.settled(masks, exposing))
+    private fun Step.settled() = copy(colour = colour.startingFrom(base).settled(masks, exposing), isRestored = false)
+
+    /** Goes on from the light behind the photo, which looks alike, where the last steps asked for other light. */
+    fun startFromLight() = move(Trail::fromLight)
+
+    /** Has each step start from the picture, as nothing can start from the light. */
+    fun leaveLight() = move(Trail::fromPicture)
 
     fun undo() = move(Trail::undone)
 

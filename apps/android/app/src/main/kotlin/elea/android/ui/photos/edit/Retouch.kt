@@ -61,12 +61,26 @@ private fun Negative.with(
     retouch: Retouch,
     last: Negative,
 ): Negative {
-    val whole = Part(0, 0, own.width, own.height)
-    val retouching = Retouching.of(retouch, whole.width, whole.height, before = last.retouch) ?: return this
-    // The last one may still be shown.
-    val picture = last.own.copy(Bitmap.Config.ARGB_8888, true)
-    retouching.use { it.drawOn(picture, own, whole) { null } }
+    val picture = own.retouched(retouch, last.own, last.retouch)
+    if (picture === own) return this
     return Negative(picture.forScreen(), retouch, picture, unretouched = this)
+}
+
+/**
+ * This picture of a whole photo with [retouch] in place of what the [last] one of it [had], from which it goes on; itself
+ * without any. All of them are in the memory of the app.
+ */
+internal fun Bitmap.retouched(
+    retouch: Retouch,
+    last: Bitmap,
+    had: Retouch,
+): Bitmap {
+    val whole = Part(0, 0, width, height)
+    val retouching = Retouching.of(retouch, width, height, before = had) ?: return this
+    // The last one may still be shown.
+    val picture = last.copy(Bitmap.Config.ARGB_8888, true)
+    retouching.use { it.drawOn(picture, this, whole) { null } }
+    return picture
 }
 
 /** Draws [retouch] on this picture of a whole photo, which can be changed and is in the memory of the app. */

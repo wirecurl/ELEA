@@ -6,6 +6,8 @@ uniform shader table;
 uniform shader map;
 uniform shader areas;
 uniform shader fine;
+// What the sensor saw behind the photo, in the codes of `crates/color/src/raw.rs`.
+uniform shader behind;
 uniform shader brightness;
 // Three masks in the colours, and the next ones below them.
 uniform shader coverage;
@@ -16,12 +18,20 @@ uniform float2 corner;
 uniform float2 across;
 uniform float2 down;
 uniform float2 mapSize;
+uniform float2 behindSize;
 uniform float2 areasSize;
 uniform float2 fineSize;
 uniform float2 brightnessSize;
 uniform float2 coverageSize;
 uniform float2 tintsSize;
 uniform float tableSize;
+// How far below each table the one is that says what other light changes before it, if there is one: for the table of the
+// photo, and three and three for those of the masks.
+uniform int tableRows;
+uniform int isRelit;
+uniform float3 relit[3];
+// Whether an exposure that makes the photo darker is part of that change.
+uniform int isLit;
 // 0 to 1
 uniform float evenLight;
 // Texture, clarity and dehazing, -1 to 1, and exposure.
@@ -70,24 +80,24 @@ const float HAZED = 0.3;
 const float FADING = 0.2;
 const float MAX_EXPOSURE = 5.0;
 
-// Of the table that begins at so many texels from the left: that of the photo comes first, then those of the masks.
-vec3 texel(int index, int left)
+// Of the table that begins at a texel: from the left that of the photo comes first, then those of the masks.
+vec3 texel(int index, ivec2 start)
 {
     int row = index / SHAPER;
-    return table.eval(vec2(float(left + index - row * SHAPER), float(row)) + 0.5).rgb;
+    return table.eval(vec2(ivec2(index - row * SHAPER, row) + start) + 0.5).rgb;
 }
 
-vec3 colorAt(ivec3 cell, int left)
+vec3 colorAt(ivec3 cell, ivec2 start)
 {
     int size = int(tableSize);
-    return texel(SHAPER + 1 + cell.r + size * (cell.g + size * cell.b), left);
+    return texel(SHAPER + 1 + cell.r + size * (cell.g + size * cell.b), start);
 }
 
-float shape(float channel, int left)
+float shape(float channel, ivec2 start)
 {
     float place = channel * float(SHAPER);
     int index = int(min(floor(place), float(SHAPER - 1)));
-    return mix(texel(index, left).r, texel(index + 1, left).r, place - float(index));
+    return mix(texel(index, start).r, texel(index + 1, start).r, place - float(index));
 }
 
 vec3 decode(vec3 color)
@@ -164,9 +174,9 @@ float tintIn(float lower, vec2 place, vec3 roots)
 }
 
 // Between the four corners of the tetrahedron of a cell that a colour lies in.
-vec3 lookedUp(vec3 color, int left)
+vec3 lookedUp(vec3 color, ivec2 origin)
 {
-    vec3 place = vec3(shape(color.r, left), shape(color.g, left), shape(color.b, left)) * (tableSize - 1.0);
+    vec3 place = vec3(shape(color.r, origin), shape(color.g, origin), shape(color.b, origin)) * (tableSize - 1.0);
     ivec3 start = ivec3(min(floor(place), vec3(tableSize - 2.0)));
     vec3 p = place - vec3(start);
     ivec3 one;
@@ -199,8 +209,20 @@ vec3 lookedUp(vec3 color, int left)
         two = ivec3(0, 1, 1);
         parts = p.bgr;
     }
-    return colorAt(start, left) * (1.0 - parts.x) + colorAt(start + one, left) * (parts.x - parts.y)
-        + colorAt(start + two, left) * (parts.y - parts.z) + colorAt(start + 1, left) * parts.z;
+    return colorAt(start, origin) * (1.0 - parts.x) + colorAt(start + one, origin) * (parts.x - parts.y)
+        + colorAt(start + two, origin) * (parts.y - parts.z) + colorAt(start + 1, origin) * parts.z;
+}
+
+// What the light of a pixel is once that behind it, which is in codes, was changed as a table says.
+vec3 changed(vec3 light, vec3 codes, int from)
+{
+    return clamp((light + BLACK) * lookedUp(codes, ivec2(from, tableRows)) - BLACK, 0.0, 1.0);
+}
+
+// What of an exposure is still to be done after that.
+float remaining(float exposure)
+{
+    return isLit > 0 ? max(exposure, 0.0) : exposure;
 }
 
 half4 main(float2 at)
@@ -244,7 +266,9 @@ half4 main(float2 at)
         if (evenLight > 0.0)
             stops += evened(own, here.w, map.eval(place * mapSize).rgb);
     }
-    vec3 plain = lookedUp(changes ? lit(light, stops, amounts.w) : pixel, 0);
+    vec3 codes = isLit > 0 ? behind.eval(place * behindSize).rgb : vec3(0.0);
+    vec3 own = isRelit > 0 ? changed(light, codes, 0) : light;
+    vec3 plain = lookedUp(changes || isRelit > 0 ? lit(own, stops, remaining(amounts.w)) : pixel, ivec2(0));
     vec3 color = plain;
     for (int plane = 0; plane < 3; plane++) {
         if (plane >= planes)
@@ -252,8 +276,12 @@ half4 main(float2 at)
         for (int channel = 0; channel < 3; channel++) {
             float part = parts[plane][channel];
             if (part > 0.0) {
-                vec3 given = changes ? lit(light, stops, amounts.w + more[plane][channel].w) : pixel;
-                color += part * (lookedUp(given, (1 + 3 * plane + channel) * SHAPER) - plain);
+                int from = (1 + 3 * plane + channel) * SHAPER;
+                bool isMoved = relit[plane][channel] > 0.0;
+                vec3 its = isMoved ? changed(light, codes, from) : light;
+                float exposure = remaining(amounts.w + more[plane][channel].w);
+                vec3 given = changes || isMoved ? lit(its, stops, exposure) : pixel;
+                color += part * (lookedUp(given, ivec2(from, 0)) - plain);
             }
         }
     }

@@ -98,6 +98,7 @@ import elea.core.Retouch
 import elea.core.TintRange
 import elea.core.photoSizeOf
 import elea.engine.Balance
+import elea.engine.Base
 import elea.engine.Colour
 import elea.engine.RangePart
 import elea.engine.Setting
@@ -160,7 +161,7 @@ internal fun PhotoEditor(
                 LaunchedEffect(photo, spots) { spots.search { photo.image.toFinder(photo.size) } }
                 val eyes = rememberSaveable(asset.key, saver = EyeTool.saver(state)) { EyeTool(state) }
                 val white = remember(state) { PhotoPicker(state::balance) }
-                LaunchedEffect(photo, white) { white.follow { photo.retouched.whiteAt(it) } }
+                LaunchedEffect(photo, white) { white.follow { photo.retouched.whiteAt(it, state.base) } }
                 val ranges = rememberRangeTool(state)
                 LaunchedEffect(photo, ranges) { ranges.follow { at, colour -> photo.retouched.rangesAt(at, colour) } }
                 val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
@@ -203,9 +204,9 @@ internal fun PhotoEditor(
                         KeptVersions(asset, edits).takeIf { editing >= VERSIONS_SINCE },
                         labels,
                     )
-                FollowPhoto(asset, library, photo, state, zoom, magnifier, eyes) {
-                    state.isMoving || masks.isSizing || spots.isSizing
-                }
+                val isHeld = { state.isMoving || masks.isSizing || spots.isSizing }
+                FollowPhoto(asset, library, photo, state, zoom, magnifier, eyes, isHeld)
+                FollowLight(asset, library, photo, state) { state.isTouched || isHeld() }
                 Editor(
                     desk,
                     zoom,
@@ -246,14 +247,14 @@ internal fun rememberDarkroom(
         retain(photo) {
             Darkroom({ sha256, fetch -> unlessRefused { library.presets.table(sha256, fetch) } })
         }
+    val isLive = retain { drawsLive(resources) }
     LaunchedEffect(darkroom, state) {
-        // The graphics chip takes the pixels of the photo anew with each frame.
-        val isLive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        snapshotFlow { photo.refined ?: photo.retouched }.collectLatest { negative ->
+        snapshotFlow { (photo.refined ?: photo.retouched) to photo.light }.collectLatest { (negative, light) ->
             darkroom.develop(
                 negative,
-                { developerOf(negative, resources) },
+                { developerOf(negative, light, isLive, resources) },
                 snapshotFlow { state.now.recipe },
+                // The graphics chip takes the pixels of the photo anew with each frame.
                 if (isLive) flowOf(null) else snapshotFlow { negative.closeUp },
                 snapshotFlow(area),
                 snapshotFlow(excerpt),
@@ -299,6 +300,9 @@ internal sealed interface Source {
 
         /** That with its noise and sharpness, as soon as they are drawn; null while the edit has none. */
         var refined: Negative? by mutableStateOf(null)
+
+        /** The light on the sensor behind it, as long as that is there and the screen shows the editor. */
+        var light: SensorPicture? by mutableStateOf(null)
     }
 }
 
@@ -527,7 +531,7 @@ private fun Editor(
             Tools(desk, tab, offered, choose, messages, space, modifier)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().telling(state).safeDrawingPadding()) {
         val (width, height) = maxWidth to maxHeight
         val beside = SidePanel.coerceAtMost(width / 2)
         val isRail =
@@ -588,7 +592,13 @@ private fun Editor(
                     .shelves(desk.labels.sorting())
                     .mapNotNull { it.group }
             }
-        PresetDialog(desk.presets, state.colour.adjustments, groups)
+        PresetDialog(
+            desk.presets,
+            state.colour
+                .carried(Base.PICTURE)
+                .colour.adjustments,
+            groups,
+        )
     }
     if (asksName && desk.versions != null) {
         val versions = desk.versions

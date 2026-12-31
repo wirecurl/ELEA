@@ -25,6 +25,7 @@ import elea.engine.Development
 import elea.engine.LookTable
 import elea.engine.MaskPlaces
 import elea.engine.PhotoMasks
+import elea.engine.Sensor
 import elea.store.EditLight
 import elea.store.EditPainter
 import elea.store.PhoneFile
@@ -95,7 +96,7 @@ internal class BitmapPainter(
                 if (light != null && colour != null) {
                     decoded.refine(colour.adjustments, scale = decoded.scaleTo(light.longest))
                 }
-                (if (light == null || colour == null) decoded else lit(decoded, light, colour))?.let { photo ->
+                (if (light == null || colour == null) decoded else lit(decoded, retouch, light, colour))?.let { photo ->
                     val jpeg = ByteArrayOutputStream()
                     val picture = paint(photo, edit, side)
                     colour?.let { picture.finish(it.adjustments) }
@@ -130,11 +131,12 @@ internal class BitmapPainter(
     }
 
     /**
-     * The whole photo, which what depends on a place goes by, in the [light] and [colour] of an edit; null when they cannot
-     * be drawn. A vignette and grain come later.
+     * The whole photo with its [retouch], which what depends on a place goes by, in the [light] and [colour] of an edit;
+     * null when they cannot be drawn. A vignette and grain come later.
      */
     private fun lit(
         photo: Bitmap,
+        retouch: Retouch,
         light: EditLight,
         colour: Colour,
     ): Bitmap? {
@@ -155,9 +157,11 @@ internal class BitmapPainter(
                 recipe.masks.ifEmpty { null }?.let {
                     PhotoMasks(it, MaskPlaces(photo.width, photo.height).closedLater(), brightness, tints)
                 }
+            val behind = light.sensor?.let(SensorPicture::of)
+            val sensor = behind?.let { Sensor.of(it.rendering) }?.closedLater()
             Development
-                .of(adjustments, photo.space, even, detail, look, masks = masks, base = colour.base)
-                ?.use(photo::develop)
+                .of(adjustments, photo.space, even, detail, look, masks = masks, base = colour.base, sensor = sensor)
+                ?.use { photo.develop(it, behind?.with(retouch.spots)) }
                 ?.let { photo }
         } finally {
             open.forEach { it.close() }

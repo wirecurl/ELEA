@@ -179,7 +179,7 @@ internal class Looks(
         get() =
             state.run {
                 val exposing = colour.withoutStyle().exposing(masks, editing)
-                Ground(colour.own, draft.edit, now.retouch, exposing)
+                Ground(colour.startingFrom(base).own, draft.edit, now.retouch, exposing)
             }
 
     /** The last there is of an [offer], also while it is fitted anew. */

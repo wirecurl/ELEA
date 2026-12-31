@@ -74,13 +74,26 @@ internal fun Bitmap.tintMap(): TintMap? {
 
 private fun Bitmap.tell(map: PhotoMap) = strips { _, pixels, rows -> map.add(pixels, rows) }
 
-/** Gives this photo, which can be changed and is in the memory of the app, other light and colour. */
-internal fun Bitmap.develop(development: Development) = redraw(development::draw)
+/**
+ * Gives this photo, which can be changed and is in the memory of the app, other light and colour, with the [codes] of the
+ * light behind it for what [is lit][Development.isLit].
+ */
+internal fun Bitmap.develop(
+    development: Development,
+    codes: Bitmap? = null,
+) = redraw { pixels, rows ->
+    val part = Part(0, rows.first, rows.width, rows.first + rows.count)
+    development.draw(pixels, rows, codes?.takeIf { development.isLit }?.behind(part, rows.width, rows.height))
+}
 
-/** The same pixels in other light and colour. */
-internal fun Excerpt.developed(development: Development): Excerpt {
+/** The same pixels in other light and colour, as [develop] has it. */
+internal fun Excerpt.developed(
+    development: Development,
+    codes: Bitmap? = null,
+): Excerpt {
     val pixels = bitmap.pixels(Part(0, 0, bitmap.width, bitmap.height))
-    development.draw(pixels, at, size.width, size.height)
+    val light = codes?.takeIf { development.isLit }?.behind(at, size.width, size.height)
+    development.draw(pixels, at, size.width, size.height, light)
     return Excerpt(pixels.toBitmap(bitmap.width, bitmap.height, bitmap.colorSpace), at, size)
 }
 

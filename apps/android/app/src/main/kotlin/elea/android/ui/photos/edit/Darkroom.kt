@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
+import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import elea.engine.LookTable
 import elea.engine.Part
 import elea.engine.PhotoMasks
 import elea.engine.Rows
+import elea.engine.Sensor
 import elea.engine.Setting
 import elea.engine.changesDetail
 import kotlinx.coroutines.CompletableDeferred
@@ -395,14 +397,32 @@ internal class Darkroom(
     }
 }
 
+/**
+ * Whether light and colour are drawn by the graphics chip with each frame, which Android lets an app do from 13 on. The log
+ * tells if it does not take the shader.
+ */
+internal fun drawsLive(resources: Resources): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    return try {
+        ShaderDeveloper.shaderOf(resources)
+        true
+    } catch (e: IllegalArgumentException) {
+        Log.e("Darkroom", "cannot draw on the graphics chip", e)
+        false
+    }
+}
+
+/** Has the graphics chip draw the [photo] if it [is to][isLive], from the [light] behind it where the edit does. */
 internal fun developerOf(
     photo: Negative,
+    light: SensorPicture?,
+    isLive: Boolean,
     resources: Resources,
 ): Developer =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ShaderDeveloper(photo, resources)
+    if (isLive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ShaderDeveloper(photo, light, resources)
     } else {
-        PixelDeveloper(photo)
+        PixelDeveloper(photo, light)
     }
 
 /** This photo in the memory of the app and in a space that light and colour are drawn in. */
@@ -434,14 +454,22 @@ internal interface Developer : AutoCloseable {
 /** Has the processor do it, for phones whose Android does not let an app do so on the graphics chip. */
 internal class PixelDeveloper(
     private val negative: Negative,
+    private val behind: SensorPicture? = null,
 ) : Developer {
     private val photo = negative.own
+    private val sensor = behind?.let { Sensor.of(it.rendering) }
+
+    /** Null without light behind the photo. */
+    private val codes by lazy { behind?.with(negative.retouch.spots) }
     private val light = lazy { photo.lightMap() }
     private val detail = lazy { photo.detailMap() }
     private val ground = MaskGround(photo)
     private val small = photo.within(QUICK_PIXELS)
     private val source = ByteArray(small.byteCount).also { small.copyPixelsToBuffer(ByteBuffer.wrap(it)) }
     private val pixels = ByteArray(source.size)
+    private val smallCodes by lazy {
+        codes?.behind(Part(0, 0, small.width, small.height), small.width, small.height)
+    }
 
     // The screen may still show the last one and be about to show the one before.
     private val pictures =
@@ -471,7 +499,7 @@ internal class PixelDeveloper(
         val masks = recipe.masks.ifEmpty { null }?.let { PhotoMasks(it, ground.places, brightness, tints) }
         val development =
             recipe.colour.run {
-                Development.of(adjustments, photo.space, even, detail, table, fineness, masks, base)
+                Development.of(adjustments, photo.space, even, detail, table, fineness, masks, base, sensor)
             } ?: return null
         val picture = if (isExact) whole(development) else quick(development)
         keep(development)
@@ -486,7 +514,7 @@ internal class PixelDeveloper(
     }
 
     @Synchronized
-    private fun develop(excerpt: Excerpt): Excerpt? = last?.let(excerpt::developed)
+    private fun develop(excerpt: Excerpt): Excerpt? = last?.let { excerpt.developed(it, codes) }
 
     override fun draw(area: MaskArea): Bitmap = ground.draw(area)
 
@@ -497,19 +525,25 @@ internal class PixelDeveloper(
         last = null
         listOf(light, detail).filter { it.isInitialized() }.forEach { it.value.close() }
         ground.close()
+        sensor?.close()
     }
 
     private fun quick(development: Development): Bitmap {
         source.copyInto(pixels)
-        development.draw(pixels, Rows(0, small.height, small.width, small.height))
+        development.draw(
+            pixels,
+            Rows(0, small.height, small.width, small.height),
+            if (development.isLit) smallCodes else null,
+        )
         turn = (turn + 1) % pictures.size
         // Somebody may still be drawing with it on another thread.
         return pictures[turn].also { synchronized(it) { it.copyPixelsFromBuffer(ByteBuffer.wrap(pixels)) } }
     }
 
     private fun whole(development: Development): Bitmap =
-        (negative.closeUp?.bitmap ?: photo).copy(Bitmap.Config.ARGB_8888, true).also {
-            it.develop(development)
+        // A close-up of a part, which a shader would draw, is no photo.
+        (negative.closeUp?.takeIf { it.start == null }?.bitmap ?: photo).copy(Bitmap.Config.ARGB_8888, true).also {
+            it.develop(development, codes)
             // It may be shown much smaller than it is.
             it.setHasMipMap(true)
         }

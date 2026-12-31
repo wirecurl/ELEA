@@ -18,12 +18,14 @@ import elea.core.Place
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import elea.core.Tilt
+import elea.engine.Base
 import elea.engine.Colour
 import elea.engine.Section
 import elea.engine.Setting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -295,6 +297,98 @@ class EditorStateTest {
         assertFalse(isNew)
     }
 
+    private val lamp = Colour.PLAIN.with(Setting.TEMPERATURE, -60.0)
+
+    @Test
+    fun `an edit starts from the light behind the photo only where it asks anew for other light`() {
+        state.change(brighter)
+        assertEquals("there is none", Base.PICTURE, state.base)
+        state.hasLight = true
+        state.change(state.colour.with(Setting.CONTRAST, 5.0))
+        assertEquals("nothing of that is about light", Base.PICTURE, state.colour.base)
+        state.change(state.colour.with(Setting.TEMPERATURE, -10.0))
+        assertEquals(Base.LIGHT, state.colour.base)
+        state.change(state.colour.with(Setting.TEMPERATURE, 0.0))
+        assertEquals("nobody asks any more", Base.PICTURE, state.colour.base)
+        state.change(listOf(Mask(adjustments = mapOf("tint" to 9.0))))
+        assertEquals("a mask does so for all of it", Base.LIGHT, state.colour.base)
+        state.hasLight = false
+        state.change(state.colour.with(Setting.TINT, 3.0))
+        assertEquals("what it started from stays", Base.LIGHT, state.colour.base)
+        state.reset()
+        state.change(lamp)
+        assertEquals("without the light it would not show", Base.PICTURE, state.colour.base)
+    }
+
+    @Test
+    fun `other light on the picture stays that, though its slider passes none`() {
+        val before = EditorState(Step(start, lamp)).also { it.hasLight = true }
+        before.begin()
+        listOf(-20.0, 0.0, 30.0).forEach { before.show(before.colour.with(Setting.TEMPERATURE, it)) }
+        assertEquals(Base.PICTURE, before.colour.base)
+        before.show(before.colour.with(Setting.TEMPERATURE, 0.0))
+        before.end()
+        before.change(before.colour.with(Setting.TEMPERATURE, 30.0))
+        assertEquals("once it was all gone", Base.LIGHT, before.colour.base)
+    }
+
+    @Test
+    fun `light that comes while other light was asked for is one step, which looks alike`() {
+        state.change(lamp.with(Setting.CONTRAST, 9.0))
+        state.begin()
+        state.show(state.colour.with(Setting.TEMPERATURE, -80.0))
+        state.end()
+        val before = state.now
+        state.hasLight = true
+        state.startFromLight()
+        assertEquals(before.startingFrom(Base.LIGHT), state.now)
+        assertTrue("$state", state.colour[Setting.TEMPERATURE] > -80 && state.colour[Setting.CONTRAST] == 9.0)
+        val taken = state.trail
+        state.startFromLight()
+        assertSame("once", taken, state.trail)
+        state.undo()
+        assertEquals("an undo leads back", before, state.now)
+        val undone = state.trail
+        state.startFromLight()
+        assertSame("where that was undone, it is not done again", undone, state.trail)
+    }
+
+    @Test
+    fun `light changes nothing of an edit from before, or of one that asks for none`() {
+        val before = EditorState(Step(start, lamp))
+        before.change(before.colour.with(Setting.CONTRAST, 5.0))
+        state.change(brighter)
+        state.goBackTo(Step(start, lamp))
+        state.change(state.draft.turned(1))
+        for (edited in listOf(before, state, EditorState(Step(start, brighter)))) {
+            val trail = edited.trail
+            edited.hasLight = true
+            edited.startFromLight()
+            assertSame(trail, edited.trail)
+            val restored = kept(edited)
+            restored.startFromLight()
+            assertEquals("nor once Android has restored it", trail, restored.trail)
+        }
+        state.change(Colour.PLAIN)
+        state.hasLight = false
+        state.change(lamp)
+        state.startFromLight()
+        assertEquals("but what was set since then", Base.LIGHT, state.colour.base)
+    }
+
+    @Test
+    fun `where nothing can start from the light, each step starts from the picture`() {
+        val lit = lamp.startingFrom(Base.LIGHT)
+        val opened = EditorState(Step(start, lit, listOf(Mask(adjustments = mapOf("temperature" to -30.0)))))
+        opened.change(opened.colour.with(Setting.CONTRAST, 5.0))
+        opened.undo()
+        val steps = opened.trail.steps
+        opened.leaveLight()
+        assertEquals(steps.map { it.startingFrom(Base.PICTURE) }, opened.trail.steps)
+        assertTrue("${opened.colour}", opened.colour[Setting.TEMPERATURE] < -60 && opened.canRedo)
+        assertTrue(opened.trail.steps.all { it.colour.base == Base.PICTURE })
+    }
+
     @Test
     fun `a server that knows only the old exposure gets no other`() {
         state.editing = 11
@@ -311,7 +405,7 @@ class EditorStateTest {
         assertTrue(isNew)
         val new = state.now
         state.goBackTo(old)
-        assertEquals("as it was, to the pixel", old, state.now)
+        assertEquals("as it was, to the pixel", old, state.now.copy(isRestored = false))
         expose(-1.0)
         assertFalse(isNew)
         state.goBackTo(new)

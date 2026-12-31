@@ -3,6 +3,7 @@ package elea.android.ui.photos.edit
 import androidx.compose.runtime.snapshots.Snapshot
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
+import elea.engine.Base
 import elea.engine.Colour
 import elea.engine.Offer
 import elea.engine.Pixels
@@ -36,6 +37,7 @@ class LooksTest {
     ) = """{"id":"$id","name":"$name","group":${group?.let { "\"$it\"" }},"notes":[],"adjustments":$adjustments}"""
 
     private val warm = preset(1, "Warm", """{"temperature":30.0}""", "Mine")
+    private val lamp = preset(3, "Lamp", """{"temperature":90.0}""")
     private val swap = preset(2, "Swap", """{"look":{"name":"Swap","lut":"$SHA","strength":100.0}}""")
 
     private class Store : LookStore {
@@ -107,6 +109,27 @@ class LooksTest {
             assertEquals(own, state.colour)
             repeat(4) { state.undo() }
             assertEquals("each was a step", own, state.colour)
+        }
+
+    @Test
+    fun `a look has the temperature of the picture, also where the photo starts from the light behind it`() =
+        runTest {
+            store.presets.value = "[$lamp]"
+            state.hasLight = true
+            val looks = looks()
+            lay(looks, looks["3"])
+            assertEquals(Base.LIGHT, state.colour.base)
+            val lit = state.colour[Setting.TEMPERATURE]
+            assertEquals("3", looks.chosen?.id)
+            lay(looks, null)
+            assertEquals(Colour.PLAIN, state.colour)
+
+            state.hasLight = false
+            settle()
+            lay(looks, looks["3"])
+            assertEquals(Base.PICTURE, state.colour.base)
+            val plain = state.colour[Setting.TEMPERATURE]
+            assertTrue("$lit $plain", lit > 25 && lit < plain - 5)
         }
 
     @Test

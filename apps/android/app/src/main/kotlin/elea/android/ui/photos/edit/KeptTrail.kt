@@ -39,6 +39,8 @@ internal object KeptTrail {
         /** Which of the spots each step has. */
         val retouched: List<List<Int>>,
         val eyes: List<List<RedEye>>,
+        /** Which steps are earlier edits. */
+        val restored: List<Int> = emptyList(),
     )
 
     /** A mask and which of the strokes are its own. */
@@ -76,7 +78,7 @@ internal object KeptTrail {
             drafts.mapIndexed { step, draft ->
                 val masks = drawn.masks[step].map { it.shape.copy(strokes = it.strokes.map(drawn.strokes::get)) }
                 val retouch = Retouch(drawn.retouched[step].map(drawn.spots::get), drawn.eyes[step])
-                Step(draft, Colour.of(drawn.colours[step]), masks, retouch)
+                Step(draft, Colour.of(drawn.colours[step]), masks, retouch, isRestored = step in drawn.restored)
             }
         return Trail(steps, (before as IntArray).toList(), at as Int, (ahead as IntArray).toList())
     }
@@ -91,7 +93,8 @@ internal object KeptTrail {
         val retouched = steps.map { step -> step.retouch.spots.map { spots.getOrPut(it) { spots.size } } }
         val colours = steps.map { it.colour.text }
         val eyes = steps.map { it.retouch.eyes }
-        val drawn = Drawn(colours, strokes.keys.toList(), masks, spots.keys.toList(), retouched, eyes)
+        val restored = steps.indices.filter { steps[it].isRestored }
+        val drawn = Drawn(colours, strokes.keys.toList(), masks, spots.keys.toList(), retouched, eyes, restored)
         return ByteArrayOutputStream()
             .also { bytes ->
                 DeflaterOutputStream(bytes).bufferedWriter().use { it.write(Json.encodeToString(drawn)) }

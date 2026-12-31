@@ -23,6 +23,7 @@ import elea.engine.Development
 import elea.engine.Fineness
 import elea.engine.LookTable
 import elea.engine.PhotoMasks
+import elea.engine.Sensor
 import elea.engine.Setting
 import elea.engine.Space
 import elea.engine.Texture
@@ -34,11 +35,16 @@ import java.nio.ByteBuffer
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class ShaderDeveloper(
     private val negative: Negative,
+    private val behind: SensorPicture?,
     resources: Resources,
 ) : Developer {
     private val photo = negative.own
+    private val sensor = behind?.let { Sensor.of(it.rendering) }
+
+    /** Null without light behind the photo. */
+    private val codes by lazy { behind?.with(negative.retouch.spots) }
     private val shader =
-        RuntimeShader(resources.openRawResource(R.raw.develop).bufferedReader().use { it.readText() }).apply {
+        shaderOf(resources).apply {
             val toLight = photo.space.rgb.transform
             setFloatUniform("luminance", toLight[1], toLight[4], toLight[7])
             setFloatUniform("toSrgb", product(Space.SRGB.rgb.inverseTransform, toLight))
@@ -76,10 +82,11 @@ internal class ShaderDeveloper(
         val drawn = if (masks.isEmpty()) null else PhotoMasks(masks, ground.places, brightness = null, tints = null)
         val development =
             colour.run {
-                Development.of(adjustments, photo.space, light = null, detail = null, table, fineness, drawn, base)
+                Development
+                    .of(adjustments, photo.space, light = null, detail = null, table, fineness, drawn, base, sensor)
             } ?: return null
         return Developed(
-            development.use { it.tables(1 + masks.size) },
+            development.use { Tables(it, 1 + masks.size, if (it.isLit) codes else null) },
             fineness,
             if (recipe.evensLight) map else null,
             if (recipe.changesDetail) detail.value else null,
@@ -106,7 +113,10 @@ internal class ShaderDeveloper(
 
     override fun draw(area: MaskArea): Bitmap = ground.draw(area)
 
-    override fun close() = ground.close()
+    override fun close() {
+        ground.close()
+        sensor?.close()
+    }
 
     /** Masks as the shader takes them: red, green and blue are three of them, and then come the next. */
     private class Masks(
@@ -147,7 +157,7 @@ internal class ShaderDeveloper(
     }
 
     private inner class Developed(
-        private val table: Bitmap,
+        private val tables: Tables,
         private val fineness: Fineness,
         private val map: Bitmap?,
         private val detail: DetailBitmaps?,
@@ -159,7 +169,7 @@ internal class ShaderDeveloper(
         private val amounts = amountsOf(colour::get)
 
         override fun closely(excerpt: Excerpt) =
-            Developed(table, fineness, map, detail, colour, masks, near = excerpt.piece)
+            Developed(tables, fineness, map, detail, colour, masks, near = excerpt.piece)
 
         override fun drawOn(
             canvas: Canvas,
@@ -168,10 +178,16 @@ internal class ShaderDeveloper(
             scale: Float,
         ) {
             // There is one shader for all of them, so each gives it its own numbers.
+            val table = tables.bitmap
             shader.setInputBuffer("table", table.toShader(BitmapShader.FILTER_MODE_NEAREST))
             shader.setFloatUniform("tableSize", fineness.size.toFloat())
+            shader.setIntUniform("tableRows", tables.rows)
+            shader.setIntUniform("isLit", if (tables.codes == null) 0 else 1)
+            shader.setIntUniform("isRelit", tables.relit.first())
+            shader.setFloatUniform("relit", tables.relitMasks)
             // It has to have some maps, also when it does not look at them.
             shader.setMap("map", map ?: table)
+            shader.setMap("behind", tables.codes ?: table)
             shader.setMap("areas", detail?.areas ?: table)
             shader.setMap("fine", detail?.fine ?: table)
             shader.setFloatUniform("haze", detail?.haze ?: FloatArray(HAZE))
@@ -203,6 +219,12 @@ internal class ShaderDeveloper(
             }
         }
     }
+
+    companion object {
+        /** Fails with an [IllegalArgumentException] where Android does not take it. */
+        fun shaderOf(resources: Resources) =
+            RuntimeShader(resources.openRawResource(R.raw.develop).bufferedReader().use { it.readText() })
+    }
 }
 
 /** Numbers there are of haze. */
@@ -233,16 +255,43 @@ private fun amountsOf(value: (Setting) -> Double): FloatArray =
         (if (detail == null) value(Setting.EXPOSURE) else value(detail) / 100).toFloat()
     }
 
-/** The first so many tables side by side. */
-private fun Development.tables(count: Int): Bitmap {
-    val tables = List(count) { texture(it) }
-    val (width, height) = tables.first().run { width to height }
-    val all = createBitmap(width * count, height, Bitmap.Config.RGBA_F16)
-    val canvas = Canvas(all)
-    tables.forEachIndexed { index, table ->
-        canvas.drawBitmap(table.toBitmap(), (index * width).toFloat(), 0f, copying)
+/** The first so many tables of a [development] as the shader takes them. */
+private class Tables(
+    development: Development,
+    count: Int,
+    /** What it draws the light behind the photo from; null for one that starts from the picture. */
+    val codes: Bitmap?,
+) {
+    /** Of one table. */
+    val rows: Int
+
+    /** 1 for each table before which that light is changed. */
+    val relit: List<Int>
+
+    /** The same for those of the masks, as [ShaderDeveloper] has these. */
+    val relitMasks: FloatArray
+
+    /** Side by side, and below those what changes the light before each of them. */
+    val bitmap: Bitmap
+
+    init {
+        val tables = List(count) { development.texture(it) }
+        val relights = List(count) { development.relight(it) }
+        val (width, height) = tables.first().run { width to height }
+        rows = height
+        relit = relights.map { if (it == null) 0 else 1 }
+        relitMasks = FloatArray(MOST_PLANES * CHANNELS) { relit.getOrElse(it + 1) { 0 }.toFloat() }
+        val all = if (1 in relit) listOf(tables, relights) else listOf(tables)
+        bitmap = createBitmap(width * count, height * all.size, Bitmap.Config.RGBA_F16)
+        val canvas = Canvas(bitmap)
+        all.forEachIndexed { row, textures ->
+            textures.forEachIndexed { index, texture ->
+                texture?.let {
+                    canvas.drawBitmap(it.toBitmap(), (index * width).toFloat(), (row * height).toFloat(), copying)
+                }
+            }
+        }
     }
-    return all
 }
 
 /** Three masks in the colours of each plane, one plane below the other. */
