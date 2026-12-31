@@ -64,7 +64,8 @@ pub use backup::{
 pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{
-    EditStatus, EditSummary, Edited, FullSize, LightBehind, Originals, Stylable, Styled, Styling, WideRoom,
+    EditStatus, EditSummary, Edited, FoundSubject, FullSize, LightBehind, Originals, Stylable, Styled, Styling,
+    SubjectAnswer, SubjectSearch, WideRoom,
 };
 pub use elea::browser::BrowserPages;
 pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
@@ -315,7 +316,8 @@ impl Library {
         Self::open_for(paths, secrets, events, Subjects::Unknown)
     }
 
-    /// As [`Self::open`], for an app that says what it does with masks of the subject.
+    /// As [`Self::open`], for an app that says what it does with masks of the subject. One that draws them has to bring
+    /// their maps to the rooms it works on, with [`Self::learn_subject`].
     pub fn open_for(paths: Paths, secrets: Box<dyn Secrets>, events: EventSink, subjects: Subjects) -> Result<Self> {
         std::fs::create_dir_all(&paths.data)?;
         std::fs::create_dir_all(&paths.cache)?;

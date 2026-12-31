@@ -20,10 +20,11 @@ use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
 use image::{ImageDecoder, ImageEncoder};
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::Client;
-use crate::{Event, Library, Paths, Queue, Secrets};
+use crate::{Event, Library, Paths, Queue, Secrets, Subjects};
 
 pub(crate) const PASSWORD: &str = "a long enough password";
 
@@ -391,13 +392,8 @@ impl TestServer {
     /// Has the server find a subject in the left half of a photo that is as wide as four to three; returns the name of the
     /// map.
     pub fn find_subject(&self, asset: Uuid) -> String {
-        let mut map = Vec::new();
-        let mut encoder = png::Encoder::new(&mut map, 64, 48);
-        encoder.set_color(png::ColorType::Grayscale);
-        encoder.set_depth(png::BitDepth::Eight);
-        let cells: Vec<u8> = (0..48).flat_map(|_| (0..64).map(|column| if column < 32 { 255 } else { 0 })).collect();
-        encoder.write_header().expect("a header").write_image_data(&cells).expect("a picture");
-        let sha256 = "0a".repeat(32);
+        let map = left_half();
+        let sha256 = named(&map);
         self.database()
             .execute("INSERT INTO subject_maps VALUES (?1, ?2, ?3)", (asset.to_string(), &sha256, map))
             .expect("a map");
@@ -843,19 +839,41 @@ impl Secrets for MemorySecrets {
     }
 }
 
+/// The map of a subject in the left half of a photo that is as wide as four to three.
+pub(crate) fn left_half() -> Vec<u8> {
+    let mut map = Vec::new();
+    let mut encoder = png::Encoder::new(&mut map, 64, 48);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Eight);
+    let cells: Vec<u8> = (0..48).flat_map(|_| (0..64).map(|column| if column < 32 { 255 } else { 0 })).collect();
+    encoder.write_header().expect("a header").write_image_data(&cells).expect("a picture");
+    map
+}
+
+/// The SHA-256 the server names something by.
+pub(crate) fn named(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().fold(String::new(), |hex, byte| format!("{hex}{byte:02x}"))
+}
+
 pub(crate) fn paths(directory: &tempfile::TempDir) -> Paths {
     Paths { data: directory.path().join("data"), cache: directory.path().join("cache") }
 }
 
 pub(crate) fn open(paths: &Paths, secrets: &MemorySecrets) -> (Library, Receiver<Event>) {
+    open_for(paths, secrets, Subjects::Unknown)
+}
+
+/// Opens the library for an app that does this with masks of the subject.
+pub(crate) fn open_for(paths: &Paths, secrets: &MemorySecrets, subjects: Subjects) -> (Library, Receiver<Event>) {
     let (sender, receiver) = channel();
     let sender = Mutex::new(sender);
-    let library = Library::open(
+    let library = Library::open_for(
         paths.clone(),
         Box::new(secrets.clone()),
         Box::new(move |event| {
             let _ = sender.lock().expect("lock").send(event);
         }),
+        subjects,
     )
     .expect("open");
     (library, receiver)

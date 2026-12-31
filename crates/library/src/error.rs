@@ -30,6 +30,10 @@ pub enum Error {
     NotAPhoto,
     #[error("a later version edited the photo")]
     LaterEdit,
+    #[error("the map of the subject of the photo is not kept on this computer")]
+    SubjectNotKept,
+    #[error("the server took too long to look for the subject of the photo")]
+    SubjectTookTooLong,
     #[error("the photo has no such version")]
     UnknownVersion,
     #[error("another version has this name")]
@@ -132,6 +136,20 @@ pub enum ErrorKind {
     LaterEdit,
     /// The settings of an edit do not fit the photo.
     InvalidEdit,
+    /// The photo has a mask of its subject, and the server, which has the map of it, cannot be reached.
+    SubjectNotKept,
+    /// The server does not have the map of a subject any more.
+    SubjectGone,
+    /// Admins turned off that the server looks for subjects.
+    SubjectsDisabled,
+    /// The server has yet to get the model that finds subjects.
+    SubjectsNotReady,
+    /// Too many photos wait for the server to find their subject.
+    TooManySubjects,
+    /// The server has too little memory left now to look for a subject.
+    ServerMemoryLow,
+    /// The server could not look for the subject.
+    SubjectFailed,
     /// The photo is not kept under this name any more, or was never in the state that was to be kept.
     VersionGone,
     /// Another version of the photo has the name.
@@ -268,6 +286,8 @@ impl Error {
             Self::Trashed => ErrorKind::AssetTrashed,
             Self::NotAPhoto => ErrorKind::NotAPhoto,
             Self::LaterEdit => ErrorKind::LaterEdit,
+            Self::SubjectNotKept => ErrorKind::SubjectNotKept,
+            Self::SubjectTookTooLong => ErrorKind::SubjectFailed,
             Self::UnknownVersion => ErrorKind::VersionGone,
             Self::VersionExists => ErrorKind::VersionExists,
             Self::TooManyVersions => ErrorKind::TooManyVersions,
@@ -309,6 +329,12 @@ fn refused(error: &crate::elea::Error) -> ErrorKind {
         Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
         Some(code::NOT_A_PHOTO) => ErrorKind::NotAPhoto,
         Some(code::INVALID_EDIT) => ErrorKind::InvalidEdit,
+        Some(code::MAP_NOT_FOUND) => ErrorKind::SubjectGone,
+        Some(code::SUBJECTS_DISABLED) => ErrorKind::SubjectsDisabled,
+        Some(code::MODEL_NOT_READY) => ErrorKind::SubjectsNotReady,
+        Some(code::TOO_MANY_SUBJECTS) => ErrorKind::TooManySubjects,
+        Some(code::NOT_ENOUGH_MEMORY) => ErrorKind::ServerMemoryLow,
+        Some(code::SUBJECT_FAILED) => ErrorKind::SubjectFailed,
         Some(code::VERSION_NOT_FOUND) => ErrorKind::VersionGone,
         Some(code::VERSION_EXISTS) => ErrorKind::VersionExists,
         Some(code::TOO_MANY_VERSIONS) => ErrorKind::TooManyVersions,

@@ -1860,6 +1860,13 @@ mod ffi {
         NotAPhoto,
         LaterEdit,
         InvalidEdit,
+        SubjectNotKept,
+        SubjectGone,
+        SubjectsDisabled,
+        SubjectsNotReady,
+        TooManySubjects,
+        ServerMemoryLow,
+        SubjectFailed,
         NotAVideo,
         InvalidTrim,
         /// The server could not make what is asked for.
@@ -2896,7 +2903,7 @@ mod ffi {
         /// Whether this version knows all that shows.
         fn is_known(self: &Stage) -> bool;
         /// The middle of the photo as a square. `room` is that of the photo. Blocks on the network for an imported look.
-        fn stage_tile(self: &Library, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image>;
+        fn stage_tile(self: &Library, key: i64, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image>;
         /// Whether there is something to send: a change, or an edit to have drawn once more.
         fn is_worth_saving(self: &Editor) -> bool;
         fn favorites(self: &Library) -> Result<FavoritesSummary>;
@@ -3762,8 +3769,8 @@ impl Library {
         }
     }
 
-    fn stage_tile(&self, room: &Darkroom, stage: &Stage, side: u32) -> elea_library::Result<ffi::Image> {
-        Ok(image(self.0.stage_tile(&room.0, &stage.0, side)?))
+    fn stage_tile(&self, key: i64, room: &Darkroom, stage: &Stage, side: u32) -> elea_library::Result<ffi::Image> {
+        Ok(image(self.0.stage_tile(key, &room.0, &stage.0, side)?))
     }
 
     fn save_edit(&self, key: i64, editor: &Editor) -> ffi::PhotosEdited {
@@ -6047,6 +6054,13 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::NotAVideo => ffi::ErrorKind::NotAVideo,
         elea_library::ErrorKind::InvalidTrim => ffi::ErrorKind::InvalidTrim,
         elea_library::ErrorKind::RenditionUnavailable => ffi::ErrorKind::RenditionUnavailable,
+        elea_library::ErrorKind::SubjectNotKept => ffi::ErrorKind::SubjectNotKept,
+        elea_library::ErrorKind::SubjectGone => ffi::ErrorKind::SubjectGone,
+        elea_library::ErrorKind::SubjectsDisabled => ffi::ErrorKind::SubjectsDisabled,
+        elea_library::ErrorKind::SubjectsNotReady => ffi::ErrorKind::SubjectsNotReady,
+        elea_library::ErrorKind::TooManySubjects => ffi::ErrorKind::TooManySubjects,
+        elea_library::ErrorKind::ServerMemoryLow => ffi::ErrorKind::ServerMemoryLow,
+        elea_library::ErrorKind::SubjectFailed => ffi::ErrorKind::SubjectFailed,
         elea_library::ErrorKind::OriginalsAway => ffi::ErrorKind::OriginalsAway,
         elea_library::ErrorKind::TooManyPresets => ffi::ErrorKind::TooManyPresets,
         elea_library::ErrorKind::TooManyPins => ffi::ErrorKind::TooManyPins,

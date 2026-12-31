@@ -59,7 +59,8 @@ impl Inner {
             | MediaKind::WidePreview
             | MediaKind::Light
             | MediaKind::Rendering
-            | MediaKind::Full => self.store.has_asset(id),
+            | MediaKind::Full
+            | MediaKind::Subject => self.store.has_asset(id),
             MediaKind::SeenThumbnail | MediaKind::SeenPreview => self.store.is_seen(id),
             MediaKind::Original => self.store.has_untouched(id),
             MediaKind::Face => self.store.has_face(id),

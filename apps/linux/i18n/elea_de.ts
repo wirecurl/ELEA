@@ -5298,6 +5298,34 @@
         <translation>Diese Einstellungen passen nicht zum Foto.</translation>
     </message>
     <message>
+        <source>The selection of the subject of this photo is missing here. Connect to the server and open it again.</source>
+        <translation>Für dieses Foto fehlt hier die Auswahl des Motivs. Verbinde dich mit dem Server und öffne es noch einmal.</translation>
+    </message>
+    <message>
+        <source>The server does not have this selection of the subject.</source>
+        <translation>Diese Auswahl des Motivs gibt es auf dem Server nicht.</translation>
+    </message>
+    <message>
+        <source>Finding subjects is turned off on this server.</source>
+        <translation>Die Motivauswahl ist auf diesem Server ausgeschaltet.</translation>
+    </message>
+    <message>
+        <source>The model for finding subjects is still being downloaded to the server. Try again later.</source>
+        <translation>Das Modell für die Motivauswahl wird noch auf den Server geladen. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Too many photos are waiting for their subject. Try again in a moment.</source>
+        <translation>Es warten schon zu viele Fotos auf ihr Motiv. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>The server has too little free memory to find the subject right now. Try again later.</source>
+        <translation>Der Server hat gerade zu wenig freien Arbeitsspeicher, um das Motiv zu finden. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>The subject of the photo could not be looked for. Try again.</source>
+        <translation>Das Motiv des Fotos konnte nicht gesucht werden. Versuche es noch einmal.</translation>
+    </message>
+    <message>
         <source>Only videos can be trimmed.</source>
         <translation>Nur Videos lassen sich kürzen.</translation>
     </message>

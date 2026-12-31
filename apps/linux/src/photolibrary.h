@@ -201,6 +201,15 @@ public:
         NotAPhoto,
         LaterEdit,
         InvalidEdit,
+        // The map of the subject in a mask is not kept here, and the server is out of reach.
+        SubjectNotKept,
+        // The server has it no more.
+        SubjectGone,
+        SubjectsDisabled,
+        SubjectsNotReady,
+        TooManySubjects,
+        ServerMemoryLow,
+        SubjectFailed,
         NotAVideo,
         InvalidTrim,
         // The server could not make what is asked for.

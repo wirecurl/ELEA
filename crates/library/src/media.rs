@@ -36,10 +36,12 @@ pub(crate) enum MediaKind {
     Picture,
     /// The table of an imported look, named by its SHA-256, so it never changes.
     Look,
+    /// Where the server found the subject of a photo, named by the asset. The version is the start of its SHA-256.
+    Subject,
 }
 
 impl MediaKind {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Thumbnail,
         Self::Preview,
         Self::WidePreview,
@@ -52,10 +54,11 @@ impl MediaKind {
         Self::Face,
         Self::Picture,
         Self::Look,
+        Self::Subject,
     ];
 
     /// Those that show what is in the library or in an album.
-    pub const OF_ASSETS: [Self; 10] = [
+    pub const OF_ASSETS: [Self; 11] = [
         Self::Thumbnail,
         Self::Preview,
         Self::WidePreview,
@@ -66,6 +69,7 @@ impl MediaKind {
         Self::Original,
         Self::Full,
         Self::Face,
+        Self::Subject,
     ];
 
     fn directory(self) -> &'static str {
@@ -82,6 +86,7 @@ impl MediaKind {
             Self::Face => "faces",
             Self::Picture => "pictures",
             Self::Look => "looks",
+            Self::Subject => "subjects",
         }
     }
 
@@ -97,7 +102,8 @@ impl MediaKind {
 const TILES: &str = "tiles";
 
 /// Files the server rendered, kept on disk up to a size limit. The least recently used files are
-/// removed first; a file's modification time records its last use, that of a tile when it was fetched.
+/// removed first; a file's modification time records its last use, that of a tile when it was fetched. Maps of subjects
+/// stay, as no edit with one, which may have yet to be sent, can be shown without it. They take a few kilobytes each.
 #[derive(Debug)]
 pub(crate) struct MediaCache {
     root: PathBuf,
@@ -256,6 +262,8 @@ impl MediaCache {
             files.sort_by_key(|file| file.modified);
             let mut used: u64 = files.iter().map(|file| file.size).sum();
             let target = self.limit / 10 * 9;
+            let subjects = self.root.join(MediaKind::Subject.directory());
+            files.retain(|file| !file.path.starts_with(&subjects));
             for file in files {
                 if used <= target {
                     break;
@@ -504,6 +512,28 @@ mod tests {
         assert_eq!(cache.read(MediaKind::Thumbnail, old, None).expect("read"), None);
         assert!(cache.read(MediaKind::Thumbnail, new, None).expect("read").is_some());
         assert_eq!(cache.used.load(Ordering::Relaxed), 600);
+    }
+
+    #[test]
+    fn maps_of_subjects_stay_when_the_cache_is_full_but_go_with_their_photos() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let cache = MediaCache::open(directory.path().to_owned(), 1000).expect("cache");
+        let [first, second] = ["aa000000-0000-0000-0000-000000000000", "bb000000-0000-0000-0000-000000000000"];
+        for id in [first, second] {
+            cache.write(MediaKind::Subject, id, Some(7), &[0; 400]).expect("write");
+        }
+        for id in [first, second] {
+            cache.write(MediaKind::Thumbnail, id, None, &[0; 600]).expect("write");
+        }
+        let has = |kind, id, version| cache.has(kind, id, version).expect("looked");
+        assert!(!has(MediaKind::Thumbnail, first, None) && !has(MediaKind::Thumbnail, second, None));
+        assert!(has(MediaKind::Subject, first, Some(7)) && has(MediaKind::Subject, second, Some(7)));
+        assert_eq!(cache.used.load(Ordering::Relaxed), 800);
+
+        cache.retain(&MediaKind::OF_ASSETS, |_, id| Ok(id == second)).expect("retain");
+        assert!(!has(MediaKind::Subject, first, Some(7)) && has(MediaKind::Subject, second, Some(7)));
+        cache.clear().expect("clear");
+        assert!(!has(MediaKind::Subject, second, Some(7)));
     }
 
     #[test]

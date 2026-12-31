@@ -1,0 +1,294 @@
+//! Masks of the subject of a photo in an app that draws them: the map of it, and having the server look for it.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use elea_protocol::{Adjustments, Command, Mask, MaskAdjustments, MaskSubject, PhotoEdit, PhotoEditChange};
+use serde_json::json;
+use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::server_tests::{ASSET, DEVICE, drawn, key_of, one_user, quarters, quit, sent, signed_in, stand_in};
+use super::testing::{
+    MemorySecrets, PASSWORD, TestServer, User, left_half, named, open_for, paths, wait_for, wait_until,
+};
+use crate::media::{MediaCache, MediaKind};
+use crate::{
+    Darkroom, EditStatus, ErrorKind, Event, ImageSize, Library, Paths, Scope, Settings, SubjectAnswer, SubjectSearch,
+    Subjects, masks,
+};
+
+fn dark_background(map: &str) -> Vec<Mask> {
+    let adjustments = MaskAdjustments { exposure: -5.0, ..MaskAdjustments::default() };
+    vec![Mask { adjustments, ..masks::new_subject(MaskSubject { map: map.to_owned() }, true) }]
+}
+
+fn edit_there(server: &TestServer, user: &User, asset_id: Uuid, masks: Vec<Mask>) {
+    let edit = PhotoEdit { masks: Some(masks), ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id, edit, style: None, steps: Vec::new(), keep: None };
+    assert_eq!(server.command(user, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(server, user, asset_id);
+}
+
+/// Fills the cache until it keeps nothing but what it never lets go, then puts the pictures of files back.
+fn overflow(paths: &Paths) {
+    let media = paths.cache.join("media");
+    let mut previews = Vec::new();
+    collect(&media.join("previews"), &mut previews);
+    assert_ne!(previews.len(), 0);
+    let small = MediaCache::open(media.clone(), 1000).expect("the cache");
+    small.write(MediaKind::Thumbnail, ASSET, None, &[0; 2000]).expect("write");
+    assert!(previews.iter().all(|(preview, _)| !preview.exists()), "the least recently used go");
+    for (preview, bytes) in previews {
+        std::fs::write(preview, bytes).expect("put back");
+    }
+}
+
+fn collect(directory: &Path, found: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
+    for entry in std::fs::read_dir(directory).expect("a directory") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            collect(&path, found);
+        } else {
+            let bytes = std::fs::read(&path).expect("a file");
+            found.push((path, bytes));
+        }
+    }
+}
+
+#[test]
+fn a_mask_of_the_subject_is_drawn_here_as_on_the_server_even_when_the_cache_overflows() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    edit_there(&server, &anna, asset, dark_background(&server.find_subject(asset)));
+    // First with an app that draws none, as before an update.
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    quit(library, &events);
+
+    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::Drawn);
+    let mut editor = library.editor(key).expect("the editor opens");
+    let room = library.darkroom(key).expect("the photo");
+    assert!(room.knows_subject(&Mask::subject_of(editor.masks()).expect("a subject").map));
+    let history = library.edit_history(key, (320, 240)).expect("the history");
+    let latest = &history.last().expect("an edit").stage;
+    assert!(latest.is_known);
+    let bare = Darkroom::new(library.original(key).expect("the file"));
+    let tile = library.stage_tile(key, &bare, latest, 40).expect("a tile");
+    assert!(tile.pixels[0] > 100 && tile.pixels[39 * 4] < 60, "bright to the left and dark to the right");
+    let state = library.shown_state(key).expect("the photo");
+    library.picture_in(key, state.as_ref(), ImageSize::Regular).expect("the state as a picture");
+
+    server.stop();
+    editor.set_amount(crate::Setting::Exposure, 0.4);
+    library.save_edit(key, &editor, None).expect("saved");
+    let is_dark = |library: &Library| {
+        let (quarters, _) = quarters(library, key);
+        quarters.map(|quarter| quarter.into_iter().all(|channel| channel < 60))
+    };
+    assert_eq!(is_dark(&library), [false, true, false, true]);
+    let (here, _) = quarters(&library, key);
+    quit(library, &events);
+
+    overflow(&paths(&directory));
+    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::Drawn);
+    assert_eq!(quarters(&library, key).0, here, "what was not sent yet still shows");
+    library.editor(key).expect("the editor opens without the server");
+
+    server.restart();
+    library.refresh();
+    sent(&library, &events);
+    drawn(&server, &anna, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let (there, _) = quarters(&library, key);
+    let is_near = here.iter().flatten().zip(there.iter().flatten()).all(|(one, other)| one.abs_diff(*other) < 8);
+    assert!(is_near, "{here:?} {there:?}");
+}
+
+#[test]
+fn a_photo_is_never_shown_without_a_mask_whose_map_is_missing() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    edit_there(&server, &anna, asset, dark_background(&server.find_subject(asset)));
+    let directory = tempfile::tempdir().expect("temp dir");
+    let secrets = MemorySecrets::default();
+    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::Drawn);
+    library.sign_in_elea(&server.url, &anna.username, PASSWORD, DEVICE).expect("sign in");
+    wait_until(&events, || library.timeline(&Scope::Library).expect("timeline").len() == 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    library.original(key).expect("the file");
+    let before = library.image(key, ImageSize::Full).expect("the server's").image;
+    server.stop();
+
+    assert_eq!(library.editor(key).map(drop).expect_err("no editor").kind(), ErrorKind::SubjectNotKept);
+    let shown = library.shown_state(key).expect("the photo");
+    let light = [json!(Adjustments { exposure: 1.0, ..Adjustments::default() }), serde_json::Value::Null];
+    let brighter = Settings::made(shown.as_ref(), &PhotoEdit::none(), light);
+    library.show_state(key, brighter.as_ref()).expect("another state");
+    assert_eq!(stand_in(&library, key, ImageSize::Full), before);
+
+    server.restart();
+    let (there, _) = quarters(&library, key);
+    assert!(there[1].iter().all(|channel| *channel < 60), "with its map it can be drawn: {there:?}");
+    quit(library, &events);
+}
+
+struct Home {
+    runtime: tokio::runtime::Runtime,
+    server: MockServer,
+    library: Library,
+    key: i64,
+    directory: tempfile::TempDir,
+}
+
+impl Home {
+    fn new() -> Self {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let server = runtime.block_on(async {
+            let server = one_user().await;
+            let info = json!({
+                "version": "0.1.0", "needsSetup": false, "passkeys": true, "editing": 14, "subjects": true,
+            });
+            let told = ResponseTemplate::new(200).set_body_json(info);
+            Mock::given(path("/api/server")).respond_with(told).with_priority(1).mount(&server).await;
+            server
+        });
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::Drawn);
+        library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+        wait_for(&events, |event| *event == Event::RefreshFinished);
+        assert!(library.account().expect("an account").finds_subjects());
+        let key = key_of(&library, &Scope::Library, ASSET.parse().expect("an id"));
+        Self { runtime, server, library, key, directory }
+    }
+
+    /// Has the server answer a search so, `times` before what it answered until then.
+    fn answer(&self, answer: ResponseTemplate, times: u64) {
+        let asked = Mock::given(method("POST")).and(path(format!("/api/assets/{ASSET}/subject")));
+        let given = asked.respond_with(answer).up_to_n_times(times).with_priority(1);
+        self.runtime.block_on(given.mount(&self.server));
+    }
+
+    fn give_map(&self, map: &str, answer: ResponseTemplate, times: u64) {
+        let asked = Mock::given(method("GET")).and(path(format!("/api/assets/{ASSET}/subject/{map}")));
+        self.runtime.block_on(asked.respond_with(answer).expect(times).mount(&self.server));
+    }
+
+    fn find(&self) -> crate::Result<SubjectAnswer> {
+        self.library.find_subject(self.key, &SubjectSearch::default())
+    }
+
+    fn searches(&self) -> usize {
+        let requests = self.runtime.block_on(self.server.received_requests()).expect("recorded");
+        requests.iter().filter(|request| request.method == "POST" && request.url.path().ends_with("/subject")).count()
+    }
+}
+
+fn room() -> Darkroom {
+    Darkroom::new(crate::Image { width: 64, height: 48, pixels: vec![128; 64 * 48 * 4] })
+}
+
+fn found(map: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({ "map": map }))
+}
+
+fn png(bytes: Vec<u8>) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(bytes, "image/png")
+}
+
+fn problem(status: u16, code: &str) -> ResponseTemplate {
+    ResponseTemplate::new(status).set_body_json(json!({ "error": code, "message": "" }))
+}
+
+#[test]
+fn a_subject_is_found_once_the_server_has_a_picture_and_its_map_is_fetched_once() {
+    let home = Home::new();
+    let map = named(&left_half());
+    home.give_map(&map, png(left_half()), 1);
+    home.answer(problem(404, "not_ready"), 1);
+    home.answer(found(&map), 2);
+    let room = room();
+    for searches in [2, 3] {
+        let Ok(SubjectAnswer::Found(subject)) = home.find() else { panic!("a subject") };
+        assert_eq!((subject.subject.map.as_str(), home.searches()), (map.as_str(), searches));
+        subject.teach(&room);
+    }
+    assert!(room.knows_subject(&map));
+
+    home.answer(ResponseTemplate::new(200).set_body_json(json!({ "map": null })), 1);
+    assert!(matches!(home.find(), Ok(SubjectAnswer::NothingClear)));
+}
+
+#[test]
+fn why_no_subject_was_found_is_told() {
+    let home = Home::new();
+    let cases = [
+        (409, "subjects_disabled", ErrorKind::SubjectsDisabled),
+        (409, "model_not_ready", ErrorKind::SubjectsNotReady),
+        (409, "asset_trashed", ErrorKind::AssetTrashed),
+        (429, "too_many_subjects", ErrorKind::TooManySubjects),
+        (503, "not_enough_memory", ErrorKind::ServerMemoryLow),
+        (503, "subject_failed", ErrorKind::SubjectFailed),
+        (404, "asset_not_found", ErrorKind::AssetsGone),
+        (404, "rendition_unavailable", ErrorKind::RenditionUnavailable),
+        (502, "", ErrorKind::Offline),
+    ];
+    for (status, code, kind) in cases {
+        home.answer(problem(status, code), 1);
+        assert_eq!(home.find().map(drop).expect_err(code).kind(), kind, "{code}");
+    }
+    for name in ["", "../../me", &"A".repeat(64)] {
+        home.answer(found(name), 1);
+        assert_eq!(home.find().map(drop).expect_err("no name").kind(), ErrorKind::Other, "{name:?}");
+    }
+}
+
+#[test]
+fn only_the_map_a_mask_names_is_drawn_and_kept() {
+    let home = Home::new();
+    let (other, gone) = ("0b".repeat(32), "0c".repeat(32));
+    home.give_map(&other, png(left_half()), 1);
+    home.give_map(&gone, problem(404, "map_not_found"), 1);
+    for (map, kind) in [(&other, ErrorKind::Other), (&gone, ErrorKind::SubjectGone)] {
+        let learnt = home.library.learn_subject(home.key, &room(), &dark_background(map));
+        assert_eq!(learnt.expect_err("no such map").kind(), kind);
+    }
+
+    let map = named(&left_half());
+    home.give_map(&map, png(left_half()), 2);
+    let learn = || home.library.learn_subject(home.key, &room(), &dark_background(&map)).expect("the map");
+    learn();
+    learn();
+    let mut kept = Vec::new();
+    collect(&paths(&home.directory).cache.join("media/subjects"), &mut kept);
+    let [(file, _)] = &kept[..] else { panic!("one map: {kept:?}") };
+    std::fs::write(file, b"damaged").expect("write");
+    learn();
+}
+
+#[test]
+fn a_search_ends_at_once_when_it_is_stopped() {
+    let home = Home::new();
+    let begun = SubjectSearch::default();
+    begun.stop();
+    assert!(matches!(home.library.find_subject(home.key, &begun), Ok(SubjectAnswer::Stopped)));
+    assert_eq!(home.searches(), 0);
+
+    home.answer(found(&named(&left_half())).set_delay(Duration::from_secs(60)), 1);
+    let (search, started) = (SubjectSearch::default(), Instant::now());
+    std::thread::scope(|scope| {
+        let answer = scope.spawn(|| home.library.find_subject(home.key, &search));
+        while home.searches() == 0 {
+            assert!(started.elapsed() < Duration::from_secs(20), "the server is asked");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        search.stop();
+        assert!(matches!(answer.join().expect("no panic"), Ok(SubjectAnswer::Stopped)));
+    });
+    assert!(started.elapsed() < Duration::from_secs(30), "nobody waits for the answer");
+}

@@ -534,13 +534,13 @@ void EditHistory::draw()
     m_stopped = std::make_shared<std::atomic_bool>(false);
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
-    library->workers().start([bridge, library, self = QPointer<EditHistory>(this), missing, room, stopped = m_stopped] {
+    library->workers().start([bridge, library, self = QPointer<EditHistory>(this), key = m_editor->key(), missing, room, stopped = m_stopped] {
         for (const auto &[id, stage] : missing) {
             if (*stopped)
                 return;
             QImage picture;
             try {
-                picture = toQImage(bridge->stage_tile(**room, **stage, kSide));
+                picture = toQImage(bridge->stage_tile(key, **room, **stage, kSide));
             } catch (const rust::Error &) {
                 // It can still be gone back to without one.
                 continue;

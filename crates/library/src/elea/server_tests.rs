@@ -1954,7 +1954,7 @@ fn originals(library: &Library, key: i64) -> (bool, Option<String>) {
 }
 
 /// The colours in the middle of the four quarters of a photo, and its size.
-fn quarters(library: &Library, key: i64) -> ([[u8; 3]; 4], (u32, u32)) {
+pub(super) fn quarters(library: &Library, key: i64) -> ([[u8; 3]; 4], (u32, u32)) {
     let image = library.image(key, ImageSize::Full).expect("the photo").image;
     let at = |x: u32, y: u32| {
         let index = usize::try_from((image.height * y / 4 * image.width + image.width * x / 4) * 4).expect("an index");
@@ -2666,7 +2666,7 @@ fn a_photo_goes_back_to_what_it_was_before() {
     let room = library.darkroom(key).expect("the photo");
     editor.go_back_to(&versions[0].steps[0].1);
     let (_, shown) = editor.stages().pop().expect("a step");
-    let tile = |stage| library.stage_tile(&room, stage, 8).expect("a tile");
+    let tile = |stage| library.stage_tile(key, &room, stage, 8).expect("a tile");
     let (before, after) = (tile(&Stage::original()), tile(&shown));
     assert_eq!((after.width, after.height), (8, 8));
     assert!(after.pixels[0] > before.pixels[0], "it is brighter");
@@ -3102,7 +3102,7 @@ fn an_edit_of_a_photo_trashed_meanwhile_is_not_saved() {
 }
 
 /// A picture as it stands in for the one of an edit that cannot be drawn.
-fn stand_in(library: &Library, key: i64, size: ImageSize) -> crate::Image {
+pub(super) fn stand_in(library: &Library, key: i64, size: ImageSize) -> crate::Image {
     assert!(library.image(key, size).is_err(), "it takes the server");
     let kept = library.kept_image(key, size).expect("something is kept");
     assert!(kept.stands_in);

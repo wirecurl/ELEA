@@ -12,8 +12,8 @@ use elea_protocol::{
     DeviceUse, ErrorBody, GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library,
     LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
     Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope, TrimHistory,
-    TrimHistoryEntry, UploadCheck, UploadCheckResult, UploadChecked,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SubjectMap, TimelineAsset, TimelineScope,
+    TrimHistory, TrimHistoryEntry, UploadCheck, UploadCheckResult, UploadChecked,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, LOCATION, RANGE};
@@ -55,6 +55,8 @@ pub(crate) mod server_tests;
 pub(crate) mod sharing;
 #[cfg(test)]
 mod similar_tests;
+#[cfg(test)]
+mod subject_tests;
 pub(crate) mod sync;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -147,6 +149,12 @@ pub(crate) mod code {
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
+    pub const SUBJECTS_DISABLED: &str = "subjects_disabled";
+    pub const MODEL_NOT_READY: &str = "model_not_ready";
+    pub const TOO_MANY_SUBJECTS: &str = "too_many_subjects";
+    pub const NOT_ENOUGH_MEMORY: &str = "not_enough_memory";
+    pub const SUBJECT_FAILED: &str = "subject_failed";
+    pub const MAP_NOT_FOUND: &str = "map_not_found";
 }
 
 /// Set on an original that is not light, when the player asks for the best it decodes.
@@ -286,6 +294,12 @@ impl Client {
     /// `base` comes from [`elea_immich::parse_server_address`], which applies to any server address.
     pub fn new(base: Url, token: &str) -> Result<Self> {
         Ok(Self { http: http(&base)?, base, token: Token(token.to_owned()) })
+    }
+
+    /// One that waits for an answer for as long as whoever asks does.
+    pub fn patient(&self) -> Result<Self> {
+        let http = http_waiting(&self.base, None)?;
+        Ok(Self { http, base: self.base.clone(), token: Token(self.token.0.clone()) })
     }
 
     /// Whether both are signed in as the same device.
@@ -568,6 +582,19 @@ impl Client {
         let request =
             self.request(Method::GET, &format!("assets/{asset}/sensor-light/picture")).query(&[("v", resource)]);
         Ok(self.send(request).await?.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
+    /// Has the server look for the subject of a photo and returns the name of its map; `None` when nothing in it stands
+    /// out. The server may say nothing for minutes, which only a [`patient`](Self::patient) client waits for.
+    pub async fn find_subject(&self, asset: Uuid) -> Result<Option<String>> {
+        let answer = self.send(self.request(Method::POST, &format!("assets/{asset}/subject"))).await?;
+        json(answer).await.map(|SubjectMap { map }| map)
+    }
+
+    /// The map of a subject as PNG.
+    pub async fn subject_map(&self, asset: Uuid, map: &str) -> Result<Vec<u8>> {
+        let response = self.send(self.request(Method::GET, &format!("assets/{asset}/subject/{map}"))).await?;
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
     /// Every edit a photo ever had, as they are sent, since a later version may have added to them.
@@ -908,6 +935,11 @@ impl Client {
 }
 
 fn http(base: &Url) -> Result<reqwest::Client> {
+    http_waiting(base, Some(Duration::from_secs(60)))
+}
+
+/// Waits so long for the next part of an answer.
+fn http_waiting(base: &Url, for_more: Option<Duration>) -> Result<reqwest::Client> {
     let origin = base.origin();
     // The token travels in a header, so a redirect to another origin must not be followed.
     let redirects = redirect::Policy::custom(move |attempt| {
@@ -917,13 +949,13 @@ fn http(base: &Url) -> Result<reqwest::Client> {
             attempt.follow()
         }
     });
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(60))
-        .redirect(redirects)
-        .build()
-        .map_err(Error::Network)
+    let builder =
+        reqwest::Client::builder().user_agent(USER_AGENT).connect_timeout(Duration::from_secs(10)).redirect(redirects);
+    let builder = match for_more {
+        Some(for_more) => builder.read_timeout(for_more),
+        None => builder,
+    };
+    builder.build().map_err(Error::Network)
 }
 
 fn url(base: &Url, path: &str) -> Url {

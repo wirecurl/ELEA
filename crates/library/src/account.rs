@@ -20,6 +20,7 @@ pub trait Secrets: Send + Sync + std::fmt::Debug {
 
 /// The account settings that are not secret, stored next to the library.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the account")]
 pub(crate) struct AccountFile {
     #[serde(default)]
     pub kind: ServerKind,
@@ -49,6 +50,9 @@ pub(crate) struct AccountFile {
     /// Whether an Elea server makes copies to pass on, as `ServerInfo::copying` counts it.
     #[serde(default)]
     pub copying: u32,
+    /// Whether an Elea server looks for the subjects of photos now.
+    #[serde(default)]
+    pub subjects: bool,
     /// How the user wanted copies last.
     #[serde(default)]
     pub copies: LastCopies,
@@ -76,6 +80,7 @@ impl AccountFile {
             searching: 0,
             linking: 0,
             copying: 0,
+            subjects: false,
             copies: LastCopies::default(),
             device_id: None,
             expired: false,
@@ -97,6 +102,7 @@ impl AccountFile {
             searching: 0,
             linking: 0,
             copying: 0,
+            subjects: false,
             copies: LastCopies::default(),
             device_id: Some(device_id),
             expired: false,
@@ -123,6 +129,7 @@ impl AccountFile {
         self.searching = server.searching;
         self.linking = server.linking;
         self.copying = server.copying;
+        self.subjects = server.subjects;
         *self != before
     }
 
@@ -145,6 +152,7 @@ impl AccountFile {
             searching: self.searching,
             linking: self.linking,
             copying: self.copying,
+            subjects: self.subjects,
             expired: self.expired,
         }
     }
@@ -240,6 +248,7 @@ mod tests {
         assert_eq!(file.account().editing, 0, "nor is it known what the server draws");
         assert!(!file.account().filters_labels(), "nor what it searches by");
         assert!(!file.account().chooses_link_files(), "nor what its links give");
+        assert!(!file.account().finds_subjects(), "nor that it finds anything");
         assert_eq!(file.kind, ServerKind::Immich, "files from before Elea servers are Immich accounts");
         assert_eq!(file.login, "ada@example.com");
         assert!(!file.expired);
@@ -292,6 +301,11 @@ mod tests {
             assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
             let account = file.account();
             assert_eq!((account.keeps_versions(), account.draws_eyes()), (versions, eyes));
+        }
+        for (editing, subjects) in [(13, true), (14, false), (14, true)] {
+            (server.editing, server.subjects) = (editing, subjects);
+            assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
+            assert_eq!(file.account().finds_subjects(), editing == 14 && subjects);
         }
     }
 }

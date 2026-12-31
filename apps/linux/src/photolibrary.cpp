@@ -222,6 +222,20 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::LaterEdit;
     case ErrorKind::InvalidEdit:
         return PhotoLibrary::Problem::InvalidEdit;
+    case ErrorKind::SubjectNotKept:
+        return PhotoLibrary::Problem::SubjectNotKept;
+    case ErrorKind::SubjectGone:
+        return PhotoLibrary::Problem::SubjectGone;
+    case ErrorKind::SubjectsDisabled:
+        return PhotoLibrary::Problem::SubjectsDisabled;
+    case ErrorKind::SubjectsNotReady:
+        return PhotoLibrary::Problem::SubjectsNotReady;
+    case ErrorKind::TooManySubjects:
+        return PhotoLibrary::Problem::TooManySubjects;
+    case ErrorKind::ServerMemoryLow:
+        return PhotoLibrary::Problem::ServerMemoryLow;
+    case ErrorKind::SubjectFailed:
+        return PhotoLibrary::Problem::SubjectFailed;
     case ErrorKind::NotAVideo:
         return PhotoLibrary::Problem::NotAVideo;
     case ErrorKind::InvalidTrim:
@@ -1780,6 +1794,20 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("A newer version of %1 edited this photo. Update this one to edit it further.").arg(QGuiApplication::applicationDisplayName());
     case Problem::InvalidEdit:
         return tr("These settings do not fit the photo.");
+    case Problem::SubjectNotKept:
+        return tr("The selection of the subject of this photo is missing here. Connect to the server and open it again.");
+    case Problem::SubjectGone:
+        return tr("The server does not have this selection of the subject.");
+    case Problem::SubjectsDisabled:
+        return tr("Finding subjects is turned off on this server.");
+    case Problem::SubjectsNotReady:
+        return tr("The model for finding subjects is still being downloaded to the server. Try again later.");
+    case Problem::TooManySubjects:
+        return tr("Too many photos are waiting for their subject. Try again in a moment.");
+    case Problem::ServerMemoryLow:
+        return tr("The server has too little free memory to find the subject right now. Try again later.");
+    case Problem::SubjectFailed:
+        return tr("The subject of the photo could not be looked for. Try again.");
     case Problem::NotAVideo:
         return tr("Only videos can be trimmed.");
     case Problem::InvalidTrim:

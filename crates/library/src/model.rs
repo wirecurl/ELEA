@@ -4,8 +4,8 @@ use elea_editing::Image;
 use elea_protocol::{
     COPY_VERSIONS_SINCE, Change as FieldChange, Collection as PhotoCollection, Destination, EYES_SINCE, FacePlace,
     FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE,
-    MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, TRIMMING_SINCE,
-    TimelineScope, VERSIONS_SINCE,
+    MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, SUBJECTS_SINCE,
+    TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -1009,6 +1009,7 @@ pub enum ServerKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the account")]
 pub struct Account {
     pub kind: ServerKind,
     pub server: String,
@@ -1031,6 +1032,8 @@ pub struct Account {
     pub linking: u32,
     /// Whether an Elea server makes copies to pass on, as `ServerInfo::copying` counts it.
     pub copying: u32,
+    /// Whether an Elea server looks for the subjects of photos now.
+    pub subjects: bool,
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.
     pub expired: bool,
@@ -1077,6 +1080,13 @@ impl Account {
     #[must_use]
     pub fn draws_eyes(&self) -> bool {
         self.editing >= EYES_SINCE
+    }
+
+    /// Whether the server finds the subject of a photo and draws masks of it. It draws those there are also while it finds
+    /// no new ones.
+    #[must_use]
+    pub fn finds_subjects(&self) -> bool {
+        self.subjects && self.editing >= SUBJECTS_SINCE
     }
 
     /// Whether the server keeps states of a photo under names.
