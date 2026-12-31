@@ -1,5 +1,6 @@
 import EleaEngine
 import Foundation
+import VideoToolbox
 
 /// The engine on the folders of the app.
 nonisolated func openEngine(listener: any Listener) throws -> any EngineProtocol {
@@ -10,12 +11,16 @@ nonisolated func openEngine(listener: any Listener) throws -> any EngineProtocol
     values.isExcludedFromBackup = true
     try data.setResourceValues(values)
     let cache = URL.cachesDirectory.appending(path: "Library", directoryHint: .isDirectory)
-    return try Engine.open(
+    let engine = try Engine.open(
         data: data.path(percentEncoded: false),
         cache: cache.path(percentEncoded: false),
         vault: KeychainVault(),
         listener: listener
     )
+    // Of all iPhones that run the app; those with a decoder for it play AV1 as well.
+    let codecs = ["h264", "hevc", "aac", "mp3"] + (VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) ? ["av1"] : [])
+    engine.setVideoCodecs(codecs: codecs.joined(separator: ","))
+    return engine
 }
 
 /// Runs what blocks its thread on one that may be: those of Swift's tasks are few.

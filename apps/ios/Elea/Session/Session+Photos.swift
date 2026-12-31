@@ -6,6 +6,29 @@ extension Session {
     var pictures: any PictureSource {
         get throws(Problem) { EnginePictures(engine: try opened) }
     }
+
+    func details(of key: Int64) async throws(Problem) -> PhotoDetails {
+        let engine = try opened
+        return try await blocking { try engine.details(key: key) }
+    }
+
+    /// Where a player finds the video of a photo, or with `motion` that of a Live Photo, which may have none.
+    func videoAddress(of key: Int64, motion: Bool) async throws(Problem) -> URL? {
+        let engine = try opened
+        let address = try await blocking { motion ? try engine.motionAddress(key: key) : try engine.videoAddress(key: key) }
+        return address.flatMap(URL.init(string:))
+    }
+
+    func setFavorite(_ key: Int64, _ isFavorite: Bool) async throws(Problem) {
+        let engine = try opened
+        try await blocking { try engine.setFavorite(keys: [key], isFavorite: isFavorite) }
+    }
+
+    /// Moves a photo to the trash, from where it can be brought back.
+    func trash(_ key: Int64) async throws(Problem) {
+        let engine = try opened
+        try await blocking { try engine.trash(keys: [key]) }
+    }
 }
 
 private nonisolated struct EnginePictures: PictureSource {

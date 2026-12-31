@@ -20,7 +20,7 @@ final class PhotoCell: UICollectionViewCell {
         picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.addSubview(picture)
         isAccessibilityElement = true
-        accessibilityTraits = .image
+        accessibilityTraits = [.image, .button]
     }
 
     @available(*, unavailable)

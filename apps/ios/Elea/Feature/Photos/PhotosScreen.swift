@@ -27,6 +27,7 @@ struct PhotosScreen: View {
                 returns: returns,
                 floatingOffset: floatingOffset,
                 isHeaderGone: $isHeaderGone,
+                onOpen: { key, grid in open(key, from: grid, loader: loader) },
                 onRefresh: session.refresh
             ) {
                 PhotosHeader(library: library)
@@ -45,6 +46,15 @@ struct PhotosScreen: View {
             }
             .refreshable { session.refresh() }
         }
+    }
+
+    private func open(_ key: Int64, from grid: PhotoGridController, loader: PictureLoader) {
+        guard let pictures = try? session.pictures, let model = ViewerModel(key: key, session: session) else { return }
+        let viewer = PhotoViewer(model: model, loader: loader, pictures: pictures)
+        viewer.grow(from: grid)
+        // The theme chosen in the app reaches only what SwiftUI presents.
+        viewer.overrideUserInterfaceStyle = grid.traitCollection.userInterfaceStyle
+        grid.present(viewer, animated: true)
     }
 }
 

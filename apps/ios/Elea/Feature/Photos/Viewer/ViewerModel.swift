@@ -1,0 +1,133 @@
+import EleaEngine
+import Observation
+
+/// Which photo the viewer shows, what of it plays, and what is done to it.
+@Observable
+final class ViewerModel {
+    private(set) var photo: Photo
+    private(set) var playback: Playback?
+    /// There is no address to play from.
+    private var lacksVideo = false
+    var showsBars = true
+    /// The picture is not the one for a whole screen, which cannot be had.
+    var isPreview = false
+    /// Why the last change was not made.
+    private(set) var problem: Problem?
+    /// Nothing is left to show.
+    private(set) var isOver = false
+
+    @ObservationIgnored let session: Session
+    @ObservationIgnored private var timeline: Timeline
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    /// As it was left at the last video.
+    @ObservationIgnored private var isMuted = true
+
+    /// Nil without a photo of this key.
+    init?(key: Int64, session: Session) {
+        guard let timeline = session.library.timeline, let index = timeline.index(of: key) else { return nil }
+        self.session = session
+        self.timeline = timeline
+        photo = timeline.photos[index]
+    }
+
+    /// Whether what moves cannot be shown.
+    var failsToPlay: Bool { lacksVideo || playback?.phase == .failed }
+
+    /// The photo so many places after the one with this key.
+    func neighbor(of key: Int64, by step: Int) -> Photo? {
+        guard let index = timeline.index(of: key), timeline.photos.indices.contains(index + step) else { return nil }
+        return timeline.photos[index + step]
+    }
+
+    func turn(to photo: Photo) {
+        guard photo.key != self.photo.key else { return }
+        self.photo = photo
+        problem = nil
+        begin()
+    }
+
+    /// Stays with the photo shown for as long as `timeline` has it, and goes on to the next one that is left after that.
+    /// Returns whether anything changed.
+    func follow(_ timeline: Timeline) -> Bool {
+        guard timeline != self.timeline else { return false }
+        let old = self.timeline
+        self.timeline = timeline
+        if let index = timeline.index(of: photo.key) {
+            let isOther = timeline.photos[index].version != photo.version
+            if photo != timeline.photos[index] { photo = timeline.photos[index] }
+            if isOther, photo.isVideo { begin() }
+        } else if let next = Self.next(after: photo.key, from: old, in: timeline) {
+            turn(to: next)
+        } else {
+            stop()
+            isOver = true
+        }
+        return true
+    }
+
+    private static func next(after key: Int64, from old: Timeline, in timeline: Timeline) -> Photo? {
+        guard let place = old.index(of: key) else { return nil }
+        let isLeft = { (photo: Photo) in timeline.index(of: photo.key) != nil }
+        let left = old.photos[place...].first(where: isLeft) ?? old.photos[..<place].last(where: isLeft)
+        return left.flatMap { timeline.index(of: $0.key) }.map { timeline.photos[$0] }
+    }
+
+    /// Plays the photo shown if it is a video.
+    func begin() {
+        stop()
+        if photo.isVideo { load(motion: false) }
+    }
+
+    /// Plays the motion of a Live Photo once.
+    func playMotion() {
+        stop()
+        if photo.isLive { load(motion: true) }
+    }
+
+    func stop() {
+        loading?.cancel()
+        playback?.stop()
+        playback = nil
+        lacksVideo = false
+    }
+
+    func mute(_ isMuted: Bool) {
+        self.isMuted = isMuted
+        playback?.isMuted = isMuted
+    }
+
+    private func load(motion: Bool) {
+        loading = Task { [weak self, session, key = photo.key] in
+            let address = try? await session.videoAddress(of: key, motion: motion)
+            guard !Task.isCancelled, let self else { return }
+            guard let address else {
+                lacksVideo = true
+                return
+            }
+            let playback = Playback(address: address, isMuted: motion || isMuted)
+            if motion { playback.onEnd = { [weak self] in self?.stop() } }
+            self.playback = playback
+            playback.play()
+        }
+    }
+
+    func toggleFavorite() async {
+        let photo = photo
+        await change { () throws(Problem) in try await self.session.setFavorite(photo.key, !photo.isFavorite) }
+    }
+
+    /// The viewer goes on to the next photo once the timeline says that this one is gone.
+    func trash() async {
+        let key = photo.key
+        await change { () throws(Problem) in try await self.session.trash(key) }
+    }
+
+    private func change(_ change: () async throws(Problem) -> Void) async {
+        do throws(Problem) {
+            try await change()
+            problem = nil
+        } catch {
+            problem = error
+        }
+    }
+}

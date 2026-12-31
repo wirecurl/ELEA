@@ -10,6 +10,7 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
     /// Where what floats at the bottom ends, from the bottom of the safe area.
     let floatingOffset: CGFloat
     @Binding var isHeaderGone: Bool
+    let onOpen: (Int64, PhotoGridController) -> Void
     let onRefresh: () -> Void
     @ViewBuilder let header: Header
 
@@ -20,6 +21,7 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
 
     func updateUIViewController(_ grid: PhotoGridController, context: Context) {
         grid.onHeader = { isHeaderGone = $0 }
+        grid.onOpen = { [weak grid] key in if let grid { onOpen(key, grid) } }
         grid.onRefresh = onRefresh
         grid.floatingOffset = floatingOffset
         grid.isStill = context.environment.accessibilityReduceMotion
@@ -39,6 +41,7 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
 
 final class PhotoGridController: UIViewController {
     var onHeader: (Bool) -> Void = { _ in }
+    var onOpen: (Int64) -> Void = { _ in }
     var onRefresh: () -> Void = {}
     var floatingOffset: CGFloat = 0 { didSet { if floatingOffset != oldValue { view.setNeedsLayout() } } }
     /// Whether the person asked for less motion.
@@ -132,6 +135,19 @@ final class PhotoGridController: UIViewController {
 
     func returnToTop() {
         photos.setContentOffset(CGPoint(x: -photos.contentInset.left, y: -photos.contentInset.top), animated: !isStill)
+    }
+
+    /// The view that shows a photo, scrolled to if need be; nil once the photo is gone.
+    func picture(of key: Int64) -> UIView? {
+        guard let index = timeline.index(of: key), let layout else { return nil }
+        let path = layout.path(of: index)
+        let frame = layout.grid.frames[index]
+        let shown = photos.bounds.inset(by: photos.contentInset)
+        if frame.minY < shown.minY || frame.maxY > shown.maxY {
+            photos.scrollToItem(at: path, at: .centeredVertically, animated: false)
+            photos.layoutIfNeeded()
+        }
+        return (photos.cellForItem(at: path) as? PhotoCell)?.picture
     }
 
     override func viewDidLayoutSubviews() {
@@ -277,6 +293,11 @@ extension PhotoGridController: UICollectionViewDataSource, UICollectionViewDeleg
         let view = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: MonthHeading.identifier, for: path)
         (view as? MonthHeading)?.show(name(of: path.section))
         return view
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
+        collectionView.deselectItem(at: path, animated: false)
+        onOpen(timeline.photos[timeline.months[path.section].photos.lowerBound + path.item].key)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {

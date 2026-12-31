@@ -10,9 +10,9 @@ const lucide = join(here, '../../web/node_modules/lucide-react/dist/esm/icons')
 const catalog = join(here, '../Elea/Resources/Icons.xcassets')
 
 const ICONS = [
-  'chevron-down', 'chevron-right', 'chevrons-up-down', 'circle-dot-dashed', 'eye', 'eye-off', 'heart', 'images', 'info',
-  'layers', 'layers-2', 'log-out', 'search', 'server', 'square-library', 'sun-moon', 'triangle-alert', 'user-round',
-  'users',
+  'aperture', 'calendar', 'chevron-down', 'chevron-right', 'chevrons-up-down', 'circle-dot-dashed', 'eye', 'eye-off',
+  'file', 'heart', 'images', 'info', 'layers', 'layers-2', 'log-out', 'map-pin', 'pause', 'play', 'search', 'server',
+  'square-library', 'sun-moon', 'text', 'trash-2', 'triangle-alert', 'user-round', 'users', 'volume-2', 'volume-x', 'x',
 ]
 /** Icons that are drawn filled as well, as `<name>-filled`. */
 const FILLED = ['heart']
