@@ -3,7 +3,11 @@
 //! Every new face is compared with the faces of the library: it joins the person it is close to, founds a person with
 //! faces nobody has yet when they are from enough different moments, is suggested for a person when it is less close,
 //! or waits. A face that got a person makes the server look again at the waiting ones close to it, so people grow
-//! from what is sure to what is less so. Nothing a face has is ever taken away here, and two people never become one.
+//! from what is sure to what is less so. Two people never become one.
+//!
+//! A face it gave a person may be doubted, as after a user took a similar one from them. It stays while it is still
+//! close to the person, not closer to those users refused, and not as close to somebody else with a name. What a user
+//! said about a face is never touched.
 //!
 //! This is density-based clustering made incremental: a person is a dense region of faces, faces between two people
 //! join neither, and the many strangers of a photo library stay outside, which is what they are.
@@ -16,10 +20,14 @@ use crate::vectors::{dot, inverse_length};
 
 // How the thresholds were found is in docs/concept.md; `mise run test:ml` measures them.
 
-/// A face joins a person whose closest faces are at least this similar to it.
-const JOIN: f32 = 0.42;
+/// A clear face joins a person whose closest faces are at least this similar to it.
+const JOIN: f32 = 0.5;
+/// The same for a face that is not clear.
+const JOIN_UNCLEAR: f32 = 0.6;
 /// By how much the person must be closer than the next one.
-const MARGIN: f32 = 0.05;
+const MARGIN: f32 = 0.1;
+/// By how much a face must be closer to those users refused than to the person to be rather one of them.
+const REFUSED: f32 = 0.03;
 /// From here a face is suggested for a person; a user decides.
 const SUGGEST: f32 = 0.32;
 /// Two people whose mean faces are at least this similar may be one; a user decides.
@@ -40,11 +48,23 @@ pub struct Face {
     pub asset: Uuid,
     pub moment: Moment,
     pub person: Option<Uuid>,
+    pub basis: Basis,
     /// Large and sharp enough to tell people apart by. Other faces may join a person but never speak for one.
     pub clear: bool,
     /// To be looked at now.
     pub pending: bool,
     pub vector: Vec<i8>,
+}
+
+/// What the person of a face rests on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Basis {
+    /// A user said so.
+    Confirmed,
+    /// The grouping found it, if the face has a person at all.
+    Found,
+    /// The grouping found it and looks at it again: the face may lose the person.
+    Doubted,
 }
 
 /// Faces of one moment, such as a burst or several shots in a minute, show the same scene and count once.
@@ -63,8 +83,10 @@ pub struct Rules {
     pub rejected: HashSet<(Uuid, Uuid)>,
     /// People who are not the same, each pair in the order of their ids.
     pub apart: HashSet<(Uuid, Uuid)>,
-    /// The people in the photos of the faces without a person: nobody is in a photo twice.
-    pub present: HashMap<Uuid, HashSet<Uuid>>,
+    /// The people with a name: two of them are not the same.
+    pub named: HashSet<Uuid>,
+    /// The faces with their people in the photos of the faces to place: nobody is in a photo twice.
+    pub present: HashMap<Uuid, Vec<(Uuid, Uuid)>>,
 }
 
 /// What the grouping found. The caller stores it.
@@ -78,6 +100,10 @@ pub struct Found {
     pub suggested: Vec<(Uuid, Option<Uuid>)>,
     /// The faces that had a person, whose surroundings were looked at.
     pub seen: Vec<Uuid>,
+    /// The doubted faces that stay who they are.
+    pub kept: Vec<Uuid>,
+    /// The doubted faces that are no longer the person they were. What they are now is in `joined` or `suggested`.
+    pub lost: Vec<(Uuid, Uuid)>,
     /// The pairs of people who may be one, the most alike first, each in the order of their ids.
     pub alike: Vec<(Uuid, Uuid, f32)>,
 }
@@ -91,8 +117,9 @@ pub fn alike(one: &[i8], other: &[i8]) -> bool {
 pub fn group(faces: Vec<Face>, rules: Rules) -> Found {
     let mut library = Library::new(faces, rules);
     let mut found = Found::default();
-    let mut waiting: VecDeque<usize> = (0..library.faces.len()).filter(|&face| library.faces[face].pending).collect();
     let mut suggested = HashMap::new();
+    let doubted = library.recheck(&mut suggested);
+    let mut waiting: VecDeque<usize> = (0..library.faces.len()).filter(|&face| library.faces[face].pending).collect();
     while let Some(face) = waiting.pop_front() {
         library.faces[face].pending = false;
         let near = library.similarities(face);
@@ -136,6 +163,15 @@ pub fn group(faces: Vec<Face>, rules: Rules) -> Found {
         }
     }
     found.suggested = suggested.into_iter().collect();
+    for (face, person) in doubted {
+        let Face { id, person: now, .. } = library.faces[face];
+        if now == Some(person) {
+            found.joined.retain(|(joined, _)| *joined != id);
+            found.kept.push(id);
+        } else {
+            found.lost.push((id, person));
+        }
+    }
     found.alike = library.alike_people();
     found
 }
@@ -157,6 +193,27 @@ struct Library {
     /// One over the length of each vector.
     scales: Vec<f32>,
     rules: Rules,
+    /// Whom users said each face is not, by the index of the face.
+    refused: HashMap<usize, Vec<Uuid>>,
+}
+
+/// How alike a face is to a person.
+#[derive(Debug, Clone, Copy)]
+struct Candidate {
+    person: Uuid,
+    similarity: f32,
+    /// The same by the faces users confirmed, if there are any.
+    confirmed: Option<f32>,
+    /// How alike it is to the faces users said are not the person.
+    refused: f32,
+}
+
+impl Candidate {
+    /// Whether the face is rather one of those users refused. Where nobody confirmed any, all of the person's have to
+    /// do, among which there may be more wrong ones.
+    fn is_contested(&self) -> bool {
+        self.refused >= SUGGEST && self.refused - self.confirmed.unwrap_or(self.similarity) > REFUSED
+    }
 }
 
 impl Library {
@@ -170,7 +227,13 @@ impl Library {
         }
         let scales =
             (0..faces.len()).map(|face| inverse_length(&vectors[face * dimensions..(face + 1) * dimensions])).collect();
-        Self { faces, dimensions, vectors, scales, rules }
+        let mut by_face: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for &(face, person) in &rules.rejected {
+            by_face.entry(face).or_default().push(person);
+        }
+        let refused =
+            faces.iter().enumerate().filter_map(|(index, face)| Some((index, by_face.remove(&face.id)?))).collect();
+        Self { faces, dimensions, vectors, scales, rules, refused }
     }
 
     fn vector(&self, face: usize) -> &[i8] {
@@ -190,44 +253,181 @@ impl Library {
         let face = &mut self.faces[face];
         face.person = Some(person);
         face.pending = false;
-        self.rules.present.entry(face.asset).or_default().insert(person);
+        self.rules.present.entry(face.asset).or_default().push((face.id, person));
         found.joined.push((face.id, person));
     }
 
-    fn place(&self, face: usize, alike: &[f32]) -> Place {
-        let Face { id, asset, clear, .. } = self.faces[face];
+    /// Takes the person from the doubted faces that are not surely theirs: one that is hardly them waits to be placed,
+    /// one between them and somebody else is `suggested` for them. Returns all doubted ones with the person they had.
+    fn recheck(&mut self, suggested: &mut HashMap<Uuid, Option<Uuid>>) -> Vec<(usize, Uuid)> {
+        let doubted: Vec<(usize, Uuid)> = (0..self.faces.len())
+            .filter(|&face| self.faces[face].basis == Basis::Doubted)
+            .filter_map(|face| Some((face, self.faces[face].person?)))
+            .collect();
+        // Wrong faces hold each other up, so those left are looked at again until nobody goes any more.
+        let mut left = doubted.clone();
+        while !left.is_empty() {
+            let (stay, go): (Vec<_>, Vec<_>) = left.into_iter().partition(|&(face, person)| self.holds(face, person));
+            for &(face, _) in &go {
+                self.take(face);
+                self.faces[face].pending = true;
+            }
+            let shrunk: HashSet<Uuid> = go.into_iter().map(|(_, person)| person).collect();
+            left = stay.into_iter().filter(|(_, person)| shrunk.contains(person)).collect();
+        }
+        // Only once, by all that are left: two people much alike would else take each other apart.
+        let unsure: Vec<(usize, Uuid)> = doubted
+            .iter()
+            .copied()
+            .filter(|&(face, person)| self.faces[face].person.is_some() && self.is_between(face, person))
+            .collect();
+        for (face, person) in unsure {
+            self.take(face);
+            suggested.insert(self.faces[face].id, Some(person));
+        }
+        doubted
+    }
+
+    fn take(&mut self, face: usize) {
+        let face = &mut self.faces[face];
+        face.person = None;
+        if let Some(present) = self.rules.present.get_mut(&face.asset) {
+            present.retain(|(other, _)| *other != face.id);
+        }
+    }
+
+    /// Whether a face is still like `person`, and nobody else is clearly closer. One there is nothing to compare with
+    /// stays.
+    fn holds(&self, face: usize, person: Uuid) -> bool {
+        let candidates = self.candidates(face, |other| self.similarity(face, other));
+        let Some(own) = candidates.iter().find(|candidate| candidate.person == person) else { return true };
+        own.similarity >= self.least(face)
+            && !own.is_contested()
+            && !candidates.iter().any(|other| !other.is_contested() && other.similarity - own.similarity >= MARGIN)
+    }
+
+    /// Whether a face of `person` is about as close to somebody else whom the photo does not show beside. Both have a
+    /// name: others may be one person, and then either is as good.
+    fn is_between(&self, face: usize, person: Uuid) -> bool {
+        let candidates = self.candidates(face, |other| self.similarity(face, other));
+        let own = candidates.iter().find(|candidate| candidate.person == person);
+        let named = |person| self.rules.named.contains(&person);
+        own.is_some_and(|own| {
+            named(person)
+                && candidates.iter().any(|other| {
+                    other.person != person
+                        && named(other.person)
+                        && !other.is_contested()
+                        && own.similarity - other.similarity < MARGIN
+                        && !self.is_present(face, other.person)
+                })
+        })
+    }
+
+    /// How alike a face has to be to a person to be theirs.
+    fn least(&self, face: usize) -> f32 {
+        if self.faces[face].clear { JOIN } else { JOIN_UNCLEAR }
+    }
+
+    /// Whether another face in the photo of `face` is `person`.
+    fn is_present(&self, face: usize, person: Uuid) -> bool {
+        let Face { id, asset, .. } = self.faces[face];
         let present = self.rules.present.get(&asset);
-        let mut closest: HashMap<Uuid, Closest> = HashMap::new();
-        for (other, &similarity) in alike.iter().enumerate() {
-            if let Face { person: Some(person), clear: true, moment, .. } = self.faces[other]
-                && similarity > 0.0
-            {
-                closest.entry(person).or_default().add(similarity, moment);
+        present.is_some_and(|present| present.iter().any(|&(other, shown)| other != id && shown == person))
+    }
+
+    /// The people the face may be by the clear faces of each, the most alike first. `alike` tells how much another face
+    /// is like it.
+    fn candidates(&self, face: usize, alike: impl Fn(usize) -> f32) -> Vec<Candidate> {
+        #[derive(Default)]
+        struct Faces {
+            all: Closest,
+            confirmed: Closest,
+            refused: Closest,
+        }
+        let mut people: HashMap<Uuid, Faces> = HashMap::new();
+        for (index, other) in self.faces.iter().enumerate().filter(|(index, other)| *index != face && other.clear) {
+            let refused = self.refused.get(&index).map_or(&[][..], Vec::as_slice);
+            if other.person.is_none() && refused.is_empty() {
+                continue;
+            }
+            let similarity = alike(index);
+            if let Some(person) = other.person {
+                let faces = people.entry(person).or_default();
+                faces.all.add(similarity, other.moment);
+                if other.basis == Basis::Confirmed {
+                    faces.confirmed.add(similarity, other.moment);
+                }
+            }
+            for &person in refused.iter().filter(|person| other.person != Some(**person)) {
+                people.entry(person).or_default().refused.add(similarity, other.moment);
             }
         }
-        let mut people: Vec<(Uuid, f32)> = closest
+        let id = self.faces[face].id;
+        let mut candidates: Vec<Candidate> = people
             .into_iter()
             .filter(|&(person, _)| !self.rules.rejected.contains(&(id, person)))
-            .map(|(person, closest)| (person, closest.mean()))
+            .filter_map(|(person, faces)| {
+                Some(Candidate {
+                    person,
+                    similarity: faces.all.mean()?,
+                    confirmed: faces.confirmed.mean(),
+                    refused: faces.refused.mean().unwrap_or(0.0),
+                })
+            })
             .collect();
-        people.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        candidates.sort_by(|a, b| b.similarity.total_cmp(&a.similarity).then(a.person.cmp(&b.person)));
+        candidates
+    }
+
+    fn place(&self, face: usize, alike: &[f32]) -> Place {
+        let candidates = self.candidates(face, |other| alike[other]);
+        let (contested, people): (Vec<Candidate>, Vec<Candidate>) =
+            candidates.into_iter().partition(Candidate::is_contested);
         // Someone the photo shows already is not this face, but still a rival: it may be their twin or their mirror
         // image, and then it is hardly the next one like them.
-        let first = people.iter().copied().find(|(person, _)| !present.is_some_and(|present| present.contains(person)));
-        let second = people
-            .iter()
-            .find(|(person, _)| first.is_none_or(|(first, _)| first != *person))
-            .map_or(0.0, |(_, similarity)| *similarity);
-        if let Some((person, similarity)) = first
-            && similarity >= JOIN
+        let absent = |candidate: &&Candidate| !self.is_present(face, candidate.person);
+        let first = people.iter().find(absent);
+        let asked = self.asked(face, &contested);
+        if let Some(first) = first
+            && first.similarity >= self.least(face)
         {
+            let second = people.iter().find(|other| other.person != first.person).map_or(0.0, |other| other.similarity);
+            if let Some(asked) = asked
+                && first.similarity - asked.similarity < MARGIN
+            {
+                let named = self.rules.named.contains(&first.person);
+                return Place::Waits(Some(if named { first.person } else { asked.person }));
+            }
             // Between two people it is a user's call, and certainly nobody new.
-            return if similarity - second >= MARGIN { Place::Joins(person) } else { Place::Waits(Some(person)) };
+            return if first.similarity - second >= MARGIN {
+                Place::Joins(first.person)
+            } else {
+                Place::Waits(Some(first.person))
+            };
         }
-        if clear && let Some(faces) = self.founders(face, alike) {
+        if let Some(asked) = asked {
+            return Place::Waits(Some(asked.person));
+        }
+        if self.faces[face].clear
+            && let Some(faces) = self.founders(face, alike)
+        {
             return Place::Founds(faces);
         }
-        Place::Waits(first.filter(|(_, similarity)| *similarity >= SUGGEST).map(|(person, _)| person))
+        let close = |candidate: &&Candidate| candidate.similarity >= SUGGEST;
+        let suggestion = first.filter(close).or_else(|| contested.iter().find(absent).filter(close));
+        Place::Waits(suggestion.map(|candidate| candidate.person))
+    }
+
+    /// Whom with a name a face would join, were it not closer to those users refused. It is a user's call then: until
+    /// they answer it founds nobody new, and joins only somebody clearly closer.
+    fn asked(&self, face: usize, candidates: &[Candidate]) -> Option<Candidate> {
+        candidates.iter().copied().find(|candidate| {
+            candidate.is_contested()
+                && candidate.similarity >= self.least(face)
+                && self.rules.named.contains(&candidate.person)
+                && !self.is_present(face, candidate.person)
+        })
     }
 
     /// The faces that are one person with `face`, when nobody has them yet and they are from enough moments.
@@ -241,7 +441,10 @@ impl Library {
         for other in close {
             let elsewhere = group.iter().all(|&member| self.faces[member].asset != self.faces[other].asset);
             let similarity = group.iter().map(|&member| self.similarity(member, other)).sum::<f32>();
-            if elsewhere && similarity >= JOIN * number(group.len()) {
+            if elsewhere
+                && similarity >= JOIN * number(group.len())
+                && self.asked(other, &self.candidates(other, |known| self.similarity(other, known))).is_none()
+            {
                 group.push(other);
             }
         }
@@ -302,8 +505,10 @@ impl Closest {
         self.0.truncate(CLOSEST);
     }
 
-    fn mean(&self) -> f32 {
-        self.0.iter().map(|(similarity, _)| similarity).sum::<f32>() / number(self.0.len().max(1))
+    /// None without any face.
+    fn mean(&self) -> Option<f32> {
+        (!self.0.is_empty())
+            .then(|| self.0.iter().map(|(similarity, _)| similarity).sum::<f32>() / number(self.0.len()))
     }
 }
 
@@ -313,7 +518,7 @@ mod tests {
 
     use uuid::Uuid;
 
-    use super::{Face, Found, Moment, Rules, alike, group};
+    use super::{Basis, Face, Found, Moment, Rules, alike, group};
 
     /// A vector of length one with a share of each of `kinds`, and the rest along a direction of its own, so the cosine
     /// of two is the sum of the products of the shares they have in common.
@@ -338,6 +543,7 @@ mod tests {
             asset: Uuid::now_v7(),
             moment: Moment::Minute(i64::try_from(minute).expect("small")),
             person: None,
+            basis: Basis::Found,
             clear: true,
             pending: true,
             vector: vector(kinds, minute),
@@ -427,11 +633,11 @@ mod tests {
         let (anna, ben) = (Uuid::now_v7(), Uuid::now_v7());
         let mut library: Vec<Face> = (0..3).map(|minute| of(anna, 0, minute)).collect();
         library.extend((3..6).map(|minute| of(ben, 1, minute)));
-        // Much like Anna, who is in the photo already, and a little like Ben.
-        let twin = with(&[(0, 0.8), (1, 0.55)], 7);
+        // Much like Anna, who is in the photo already, and a little less like Ben.
+        let twin = with(&[(0, 0.75), (1, 0.65)], 7);
         let (id, asset) = (twin.id, twin.asset);
         library.push(twin);
-        let present = HashMap::from([(asset, HashSet::from([anna]))]);
+        let present = HashMap::from([(asset, vec![(Uuid::now_v7(), anna)])]);
 
         let found = group(library.clone(), Rules { present, ..Rules::default() });
         assert_eq!(found.joined, []);
@@ -451,6 +657,196 @@ mod tests {
         let found = group(library, Rules { rejected: HashSet::from([(id, anna)]), ..Rules::default() });
 
         assert_eq!((found.joined, found.suggested), (vec![], vec![(id, None)]));
+    }
+
+    #[test]
+    fn an_unclear_face_has_to_be_more_alike_to_join() {
+        let anna = Uuid::now_v7();
+        let mut library: Vec<Face> = (0..3).map(|minute| of(anna, 0, minute)).collect();
+        // 0.56 to each of Anna's: enough for a clear face only.
+        library.extend([with(&[(0, 0.7)], 3), Face { clear: false, ..with(&[(0, 0.7)], 4) }]);
+        let (clear, unclear) = (library[3].id, library[4].id);
+
+        let found = group(library, Rules::default());
+
+        assert_eq!((found.joined, found.suggested), (vec![(clear, anna)], vec![(unclear, Some(anna))]));
+    }
+
+    fn doubted(person: Uuid, kinds: &[(usize, f32)], minute: usize) -> Face {
+        Face { person: Some(person), pending: false, basis: Basis::Doubted, ..with(kinds, minute) }
+    }
+
+    fn confirmed(person: Uuid, kinds: &[(usize, f32)], minute: usize) -> Face {
+        Face { basis: Basis::Confirmed, ..doubted(person, kinds, minute) }
+    }
+
+    /// Two siblings: 0.64 among the faces of each, 0.41 between the two.
+    const ANNA: &[(usize, f32)] = &[(0, 0.64), (1, 0.48)];
+    const BEN: &[(usize, f32)] = &[(0, 0.64), (2, 0.48)];
+
+    #[test]
+    fn a_refused_face_takes_those_like_it_along_and_they_become_somebody_else() {
+        let anna = Uuid::now_v7();
+        let mut library = vec![confirmed(anna, ANNA, 0)];
+        library.extend((1..6).map(|minute| doubted(anna, ANNA, minute)));
+        library.extend((6..11).map(|minute| doubted(anna, BEN, minute)));
+        library.push(Face { pending: false, ..with(BEN, 11) });
+        let ids: Vec<Uuid> = library.iter().map(|face| face.id).collect();
+
+        let unquestioned = group(library.clone(), Rules::default());
+        assert_eq!((unquestioned.kept.len(), unquestioned.lost.len()), (10, 0), "they hold each other up");
+
+        let rejected = HashSet::from([(ids[11], anna)]);
+        let found = group(library, Rules { rejected, ..Rules::default() });
+
+        assert_eq!(found.kept, ids[1..6]);
+        assert_eq!(found.lost, ids[6..11].iter().map(|&id| (id, anna)).collect::<Vec<_>>());
+        let [ben] = found.people[..] else { panic!("one new person: {:?}", found.people) };
+        assert_eq!(people(&found), ids[6..12].iter().map(|&id| (id, ben)).collect());
+        assert_eq!(found.suggested, []);
+    }
+
+    #[test]
+    fn faces_like_a_refused_one_are_asked_about_when_they_are_too_few_for_a_person() {
+        let anna = Uuid::now_v7();
+        let library = vec![
+            confirmed(anna, ANNA, 0),
+            of(anna, 0, 1),
+            doubted(anna, BEN, 2),
+            Face { pending: false, ..with(BEN, 3) },
+        ];
+        let (like_it, refused) = (library[2].id, library[3].id);
+
+        let found = group(library, Rules { rejected: HashSet::from([(refused, anna)]), ..Rules::default() });
+
+        assert_eq!(suggestions(&found)[&like_it], Some(anna));
+        assert_eq!((found.kept.len(), found.lost), (0, vec![(like_it, anna)]));
+    }
+
+    #[test]
+    fn a_face_still_like_somebody_with_a_name_founds_nobody_new_but_is_asked_about() {
+        let anna = Uuid::now_v7();
+        let mut library: Vec<Face> = (0..3).map(|minute| confirmed(anna, ANNA, minute)).collect();
+        // 0.54 to Anna and 0.64 to the refused one.
+        library.extend((3..7).map(|minute| doubted(anna, &[(0, 0.7), (1, 0.2), (2, 0.4)], minute)));
+        library.push(Face { pending: false, ..with(&[(0, 0.7), (2, 0.55)], 7) });
+        let ids: Vec<Uuid> = library.iter().map(|face| face.id).collect();
+        let rejected = HashSet::from([(ids[7], anna)]);
+
+        let unnamed = group(library.clone(), Rules { rejected: rejected.clone(), ..Rules::default() });
+        assert_eq!((unnamed.people.len(), unnamed.joined.len()), (1, 5));
+
+        let rules = |named| Rules { rejected: rejected.clone(), named, ..Rules::default() };
+        let asked = |whom| -> HashMap<Uuid, Option<Uuid>> { ids[3..7].iter().map(|&id| (id, Some(whom))).collect() };
+        let found = group(library.clone(), rules(HashSet::from([anna])));
+        assert_eq!(suggestions(&found), asked(anna));
+        assert_eq!((found.people, found.lost.len()), (vec![], 4));
+
+        // Somebody else who is only a little closer, 0.63, does not get them either.
+        let ben = Uuid::now_v7();
+        library.extend(
+            (8..11)
+                .map(|minute| of(ben, 0, minute))
+                .map(|face| Face { vector: vector(&[(0, 0.7), (2, 0.35)], 12), ..face }),
+        );
+        let found = group(library.clone(), rules(HashSet::from([anna])));
+        assert_eq!((suggestions(&found), found.joined), (asked(anna), vec![]));
+        let found = group(library, rules(HashSet::from([anna, ben])));
+        assert_eq!((suggestions(&found), found.joined), (asked(ben), vec![]), "of two with a name the closer one");
+    }
+
+    #[test]
+    fn a_new_face_like_a_refused_one_does_not_join() {
+        let anna = Uuid::now_v7();
+        let mut library: Vec<Face> = (0..3).map(|minute| confirmed(anna, ANNA, minute)).collect();
+        // Rather Ben, but close enough to Anna to join her.
+        library.push(with(&[(0, 0.7), (1, 0.2), (2, 0.48)], 3));
+        library.push(Face { pending: false, ..with(BEN, 4) });
+        let (new, refused) = (library[3].id, library[4].id);
+        assert_eq!(group(library.clone(), Rules::default()).joined, [(new, anna)]);
+
+        let found = group(library, Rules { rejected: HashSet::from([(refused, anna)]), ..Rules::default() });
+
+        assert_eq!((found.joined, found.suggested), (vec![], vec![(new, Some(anna))]));
+    }
+
+    #[test]
+    fn a_doubted_face_goes_to_whom_it_is_clearly_closer() {
+        let (anna, ben) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut library: Vec<Face> = (0..3).map(|minute| of(anna, 0, minute)).collect();
+        library.extend((3..6).map(|minute| of(ben, 1, minute)));
+        library.push(doubted(anna, &[(1, 0.8)], 6));
+        let id = library[6].id;
+        let photo = library[6].asset;
+        let present = HashMap::from([(photo, vec![(id, anna)])]);
+
+        let found = group(library, Rules { present, ..Rules::default() });
+
+        assert_eq!((found.lost, found.joined, found.kept), (vec![(id, anna)], vec![(id, ben)], vec![]));
+    }
+
+    #[test]
+    fn between_two_people_with_names_a_doubted_face_is_asked_about() {
+        let (anna, ben) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut library: Vec<Face> = (0..3).map(|minute| of(anna, 0, minute)).collect();
+        library.extend((3..6).map(|minute| of(ben, 1, minute)));
+        library.push(doubted(anna, &[(0, 0.7), (1, 0.68)], 6));
+        let (id, photo) = (library[6].id, library[6].asset);
+        let run = |rules| {
+            let found = group(library.clone(), rules);
+            (found.kept, found.lost, found.suggested)
+        };
+        let stays = (vec![id], vec![], vec![]);
+        let asked = (vec![], vec![(id, anna)], vec![(id, Some(anna))]);
+
+        assert_eq!(run(Rules::default()), stays, "the two may be one person");
+        assert_eq!(run(Rules { named: HashSet::from([anna]), ..Rules::default() }), stays);
+        let named = HashSet::from([anna, ben]);
+        assert_eq!(run(Rules { named: named.clone(), ..Rules::default() }), asked);
+        let present = HashMap::from([(photo, vec![(id, anna), (Uuid::now_v7(), ben)])]);
+        assert_eq!(run(Rules { named, present, ..Rules::default() }), stays, "the photo shows Ben beside");
+    }
+
+    #[test]
+    fn a_person_split_in_two_much_alike_keeps_the_rest() {
+        let (anna, ben) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut library: Vec<Face> = (0..3).map(|minute| doubted(anna, ANNA, minute)).collect();
+        library.extend((3..6).map(|minute| confirmed(ben, ANNA, minute)));
+        let ids: Vec<Uuid> = library.iter().map(|face| face.id).collect();
+        let rejected = ids[3..].iter().map(|&id| (id, anna)).collect();
+        let apart = HashSet::from([(anna.min(ben), anna.max(ben))]);
+
+        let found = group(library, Rules { rejected, apart, ..Rules::default() });
+
+        assert_eq!((found.kept, found.lost), (ids[..3].to_vec(), vec![]));
+    }
+
+    #[test]
+    fn a_doubted_face_with_nothing_to_compare_with_stays() {
+        let (anna, ben) = (Uuid::now_v7(), Uuid::now_v7());
+        let library = vec![doubted(anna, ANNA, 0), of(ben, 5, 1)];
+        let id = library[0].id;
+
+        let found = group(library, Rules::default());
+
+        assert_eq!((found.kept, found.lost), (vec![id], vec![]));
+    }
+
+    #[test]
+    fn faces_that_only_held_each_other_up_go_one_after_the_other() {
+        let anna = Uuid::now_v7();
+        // Each is close to its neighbours only, and nobody to the confirmed one.
+        let mut library = vec![confirmed(anna, &[(7, 0.8)], 0)];
+        library.push(doubted(anna, &[(0, 0.75), (1, 0.4)], 1));
+        library.push(doubted(anna, &[(1, 0.75), (2, 0.4)], 2));
+        library.push(doubted(anna, &[(7, 0.8)], 3));
+        let near = library[3].id;
+
+        let found = group(library, Rules::default());
+
+        assert_eq!(found.kept, [near]);
+        assert_eq!(found.lost.len(), 2);
+        assert_eq!(found.joined, []);
     }
 
     #[test]

@@ -9,11 +9,17 @@ use uuid::Uuid;
 use super::assets::optional_uuid;
 use super::sight::join_seen_by;
 use super::{next_seq, people, unsigned, uuid};
-use crate::faces::group::{self, Found, Moment, Rules};
+use crate::faces::group::{self, Basis, Found, Moment, Rules};
 use crate::faces::{Area, Detected, Turn, framed, same_place};
 
 /// How many of a person's faces the grouping compares others with, spread over the years the person was photographed.
 const SPOKESMEN: u32 = 64;
+/// How many of them at least are faces no user confirmed, where there are any: people change after the last one.
+const UNCONFIRMED: u32 = 16;
+
+/// Whether the grouping has to look at face `f`: it is new or its surroundings changed, or it may not be who it is.
+const TO_GROUP: &str = "f.id IN (SELECT id FROM faces WHERE pending = 1 \
+    UNION ALL SELECT id FROM faces WHERE doubted = 1 AND by_hand = 0 AND person_id IS NOT NULL)";
 
 /// Whether a user had a say about face `f`: they drew its frame, gave it a person, here or in a library it left, or
 /// refused one.
@@ -54,8 +60,10 @@ pub fn counts(conn: &Connection) -> rusqlite::Result<(u64, u64)> {
 /// How many faces `model` found the grouping has to look at.
 pub fn pending(conn: &Connection, model: &str) -> rusqlite::Result<u64> {
     conn.query_row(
-        "SELECT count(*) FROM faces f JOIN assets a ON a.id = f.asset_id \
-         WHERE f.pending = 1 AND f.model = ?1 AND f.vector IS NOT NULL AND a.trashed_at IS NULL",
+        &format!(
+            "SELECT count(*) FROM faces f JOIN assets a ON a.id = f.asset_id \
+             WHERE {TO_GROUP} AND f.model = ?1 AND f.vector IS NOT NULL AND a.trashed_at IS NULL"
+        ),
         [model],
         |row| unsigned(0, row.get(0)?),
     )
@@ -526,16 +534,17 @@ fn person(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<FacePerson>> {
 
 /// The libraries with faces the grouping has to look at.
 pub fn libraries_to_group(conn: &Connection, model: &str) -> rusqlite::Result<Vec<Uuid>> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT DISTINCT f.library_id FROM faces f JOIN assets a ON a.id = f.asset_id \
-         WHERE f.pending = 1 AND f.model = ?1 AND f.vector IS NOT NULL AND a.trashed_at IS NULL",
-    )?;
+         WHERE {TO_GROUP} AND f.model = ?1 AND f.vector IS NOT NULL AND a.trashed_at IS NULL"
+    ))?;
     statement.query_map([model], |row| uuid(row, 0))?.collect()
 }
 
-/// What the grouping compares in a library: the faces without a person, and for each person some that speak for them,
-/// spread evenly over time so a child is known at every age. Of the pending faces, the newest `limit` are marked.
-/// With each face comes the number of its last change.
+/// What the grouping compares in a library: the faces without a person, those a user refused for one, and for each
+/// person some that speak for them, those users confirmed before others, spread evenly over time so a child is known at
+/// every age. Of the pending faces the newest `limit` are marked, of the doubted ones as many, person by person. With
+/// each face comes the number of its last change.
 pub fn to_group(
     conn: &Connection,
     model: &str,
@@ -548,23 +557,32 @@ pub fn to_group(
                SELECT p.id FROM faces p JOIN assets b ON b.id = p.asset_id \
                WHERE p.pending = 1 AND p.library_id = ?1 AND p.model = ?2 AND p.vector IS NOT NULL \
                  AND b.trashed_at IS NULL ORDER BY p.asset_id DESC, p.id LIMIT ?3) AS pending, \
+             f.doubted AND f.id IN ( \
+               SELECT p.id FROM faces p JOIN assets b ON b.id = p.asset_id \
+               WHERE p.doubted = 1 AND p.by_hand = 0 AND p.person_id IS NOT NULL AND p.library_id = ?1 \
+                 AND p.model = ?2 AND p.vector IS NOT NULL AND b.trashed_at IS NULL \
+               ORDER BY p.person_id, p.asset_id DESC, p.id LIMIT ?3) AS doubted, f.by_hand, \
              f.pixels >= {pixels} AND f.clarity >= {clarity} AS clear, a.captured_local, \
              coalesce(a.captured_local, a.created_at) AS placed \
            FROM faces f JOIN assets a ON a.id = f.asset_id \
            WHERE f.library_id = ?1 AND f.model = ?2 AND f.vector IS NOT NULL AND a.trashed_at IS NULL), \
          numbered AS ( \
-           SELECT f.*, row_number() OVER person AS number, count(*) OVER (PARTITION BY person_id, clear) AS total \
-           FROM f WINDOW person AS (PARTITION BY person_id, clear ORDER BY placed, id)) \
-         SELECT n.id, n.asset_id, n.person_id, v.vector, n.seq, n.pending, n.clear, n.captured_local \
+           SELECT f.*, row_number() OVER person AS number, \
+             count(*) OVER (PARTITION BY person_id, clear, by_hand) AS total, \
+             iif(by_hand, ?4, max(?4 - sum(by_hand) OVER (PARTITION BY person_id, clear), ?5)) AS room \
+           FROM f WINDOW person AS (PARTITION BY person_id, clear, by_hand ORDER BY placed, id)) \
+         SELECT n.id, n.asset_id, n.person_id, v.vector, n.seq, n.pending, n.clear, n.captured_local, n.doubted, \
+           n.by_hand \
          FROM numbered n JOIN faces v ON v.id = n.id \
-         WHERE n.person_id IS NULL OR n.pending \
-           OR (n.clear AND n.number * ?4 / n.total > (n.number - 1) * ?4 / n.total) \
+         WHERE n.person_id IS NULL OR n.pending OR n.doubted \
+           OR (n.clear AND n.number * n.room / n.total > (n.number - 1) * n.room / n.total) \
+           OR (n.clear AND EXISTS (SELECT 1 FROM face_rejections r WHERE r.face_id = n.id)) \
          ORDER BY n.pending DESC, n.asset_id DESC, n.id",
         pixels = group::CLEAR_PIXELS,
         clarity = group::CLEAR_CLARITY,
     ))?;
     let mut numbers = HashMap::new();
-    let mut rows = statement.query((library.to_string(), model, limit, SPOKESMEN))?;
+    let mut rows = statement.query((library.to_string(), model, limit, SPOKESMEN, UNCONFIRMED))?;
     let mut faces = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, asset) = (uuid(row, 0)?, uuid(row, 1)?);
@@ -576,6 +594,11 @@ pub fn to_group(
             vector: values(row.get_ref(3)?.as_blob()?),
             pending: row.get(5)?,
             clear: row.get(6)?,
+            basis: match (row.get(9)?, row.get(8)?) {
+                (true, _) => Basis::Confirmed,
+                (false, true) => Basis::Doubted,
+                (false, false) => Basis::Found,
+            },
             moment: row
                 .get::<_, Option<i64>>(7)?
                 .map_or(Moment::Asset(asset), |captured| Moment::Minute(captured.div_euclid(60))),
@@ -598,17 +621,19 @@ pub fn rules(conn: &Connection, library: Uuid) -> rusqlite::Result<Rules> {
     )?;
     let apart: HashSet<(Uuid, Uuid)> =
         statement.query_map([&library], |row| Ok((uuid(row, 0)?, uuid(row, 1)?)))?.collect::<Result<_, _>>()?;
+    let mut statement = conn.prepare("SELECT id FROM people WHERE library_id = ?1 AND name IS NOT NULL")?;
+    let named: HashSet<Uuid> = statement.query_map([&library], |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
     let mut statement = conn.prepare(
-        "SELECT DISTINCT f.asset_id, o.person_id FROM faces f \
+        "SELECT DISTINCT o.asset_id, o.id, o.person_id FROM faces f \
          JOIN faces o ON o.asset_id = f.asset_id AND o.person_id IS NOT NULL \
-         WHERE f.library_id = ?1 AND f.person_id IS NULL",
+         WHERE f.library_id = ?1 AND (f.person_id IS NULL OR f.doubted = 1)",
     )?;
-    let mut present: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
-    for row in statement.query_map([&library], |row| Ok((uuid(row, 0)?, uuid(row, 1)?)))? {
-        let (asset, person) = row?;
-        present.entry(asset).or_default().insert(person);
+    let mut present: HashMap<Uuid, Vec<(Uuid, Uuid)>> = HashMap::new();
+    for row in statement.query_map([&library], |row| Ok((uuid(row, 0)?, uuid(row, 1)?, uuid(row, 2)?)))? {
+        let (asset, face, person) = row?;
+        present.entry(asset).or_default().push((face, person));
     }
-    Ok(Rules { rejected, apart, present })
+    Ok(Rules { rejected, apart, named, present })
 }
 
 /// Stores what the grouping found, but for faces that changed since it read them (`numbers`), which stay pending.
@@ -627,19 +652,30 @@ pub fn apply(
             (person.to_string(), &library_id, now, seq),
         )?;
     }
-    let read = |face: &Uuid| numbers.get(face).copied().unwrap_or(-1);
+    let mut touched: BTreeSet<Uuid> = found.people.iter().copied().collect();
+    let mut take = conn.prepare(
+        "UPDATE faces SET person_id = NULL, doubted = 0, pending = 1, seq = ?2 \
+         WHERE id = ?1 AND seq = ?3 AND by_hand = 0",
+    )?;
+    let mut lost = HashSet::new();
+    for (face, person) in &found.lost {
+        if take.execute((face.to_string(), seq, numbers.get(face)))? > 0 {
+            lost.insert(*face);
+            touched.insert(*person);
+        }
+    }
+    let read = |face: &Uuid| if lost.contains(face) { seq } else { numbers.get(face).copied().unwrap_or(-1) };
     let mut join = conn.prepare(
         "UPDATE faces SET person_id = ?2, suggested_person_id = NULL, pending = 0, seq = ?3 \
-         WHERE id = ?1 AND seq = ?4 AND EXISTS (SELECT 1 FROM people WHERE id = ?2)",
+         WHERE id = ?1 AND seq = ?4 AND person_id IS NULL AND EXISTS (SELECT 1 FROM people WHERE id = ?2)",
     )?;
-    let mut touched: BTreeSet<Uuid> = found.people.iter().copied().collect();
     for (face, person) in &found.joined {
         join.execute((face.to_string(), person.to_string(), seq, read(face)))?;
         touched.insert(*person);
     }
     let mut suggest = conn.prepare(
         "UPDATE faces SET suggested_person_id = (SELECT id FROM people WHERE id = ?2), pending = 0 \
-         WHERE id = ?1 AND seq = ?3 AND (pending = 1 OR suggested_person_id IS NOT ?2)",
+         WHERE id = ?1 AND seq = ?3 AND person_id IS NULL AND (pending = 1 OR suggested_person_id IS NOT ?2)",
     )?;
     for (face, person) in &found.suggested {
         suggest.execute((face.to_string(), person.map(|person| person.to_string()), read(face)))?;
@@ -647,6 +683,10 @@ pub fn apply(
     let mut seen = conn.prepare("UPDATE faces SET pending = 0 WHERE id = ?1 AND seq = ?2")?;
     for face in &found.seen {
         seen.execute((face.to_string(), read(face)))?;
+    }
+    let mut keep = conn.prepare("UPDATE faces SET doubted = 0 WHERE id = ?1 AND seq = ?2")?;
+    for face in &found.kept {
+        keep.execute((face.to_string(), read(face)))?;
     }
     people::settle(conn, touched, now)?;
     replace_alike(conn, &library_id, &found.alike)?;

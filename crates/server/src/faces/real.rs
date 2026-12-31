@@ -194,3 +194,25 @@ async fn groups_new_faces_of_two_hundred_thousand_photos() {
         assert_eq!(app.query_i64("SELECT count(*) FROM people", []).await, 300, "nobody new");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement: mise run test:ml"]
+async fn looks_again_at_doubted_faces_of_two_hundred_thousand_photos() {
+    let app = TestApp::with_faces(&BUFFALO_L, NonZeroUsize::MIN);
+    app.sql("UPDATE settings SET faces_enabled = 1", []).await;
+    app.sign_up("anna", false).await;
+    app.store().write(|tx| Ok::<_, Error>(fill(tx, 0)?)).await.expect("filled");
+    app.sql(
+        "UPDATE faces SET doubted = 1 WHERE id IN (SELECT id FROM faces WHERE person_id IS NOT NULL LIMIT 1024)",
+        [],
+    )
+    .await;
+    let known = app.query_i64("SELECT count(*) FROM faces WHERE person_id IS NOT NULL", []).await;
+
+    let started = Instant::now();
+    run_now(app.state(), Job::GroupFaces).await.expect("grouped");
+
+    println!("looked again at 1024 faces of {known} in {:.2?}", started.elapsed());
+    assert_eq!(app.query_i64("SELECT count(*) FROM faces WHERE doubted = 1", []).await, 0);
+    assert_eq!(app.query_i64("SELECT count(*) FROM faces WHERE person_id IS NOT NULL", []).await, known);
+}

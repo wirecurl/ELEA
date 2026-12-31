@@ -2535,20 +2535,31 @@ Choices made when building stage 1, with the reason for each.
 - **Grouping faces** works one face at a time, as photos keep arriving: density-based clustering made incremental. A
   new face joins a person, founds one with others nobody has, is suggested for one, or waits; a face that got a person
   makes the server look again at the waiting ones close to it. The comparison is brute force over int8 vectors with, for
-  each person, up to 64 clear faces spread over time, so a child is known at every age. The thresholds, as cosines:
-  - **0.42 to join**, as the mean of the three closest faces from different moments. Among 93 photos of one
-    known person each, no pair of different people reached it (highest 0.406; 0.34 for one in a thousand).
-  - **0.05 closer than the next person**, else a user decides: siblings and parents are alike.
+  each person, up to 64 clear faces spread over time, so a child is known at every age. Those a user confirmed come
+  first, with room for at least 16 others. The thresholds, as cosines:
+  - **0.5 to join**, as the mean of the three closest faces from different moments, and **0.6 for a face that is not
+    clear**. Among 93 photos of one known person each, no pair of different people reached 0.42 (highest 0.406; 0.34
+    for one in a thousand), but children are more alike, and siblings most of all.
+  - **0.1 closer than the next person**, else a user decides.
   - **Three moments to found a person**, so a passer-by in a row of photos stays a stranger. A moment is a minute.
   - **0.32 to suggest** a face for a person, and 0.55 between the means of two people to ask whether they are one.
   - **50 px and a clarity of 18** (the length of the embedding before it is normalised) to speak for a person. Blurred
     faces are alike whoever they show: at 40 px and 14 a quarter of the people found were made of them.
 
-  Of those 93 photos 84 % got into a group, all of them into the right one. The others are mostly profiles or years
-  apart, and wait or are suggested. Children, whose faces change and are more alike, were not measured. In a library
+  With 0.42 to join, 84 % of those 93 photos got into a group, all of them into the right one. The others are mostly
+  profiles or years apart, and wait or are suggested; with 0.5 there are more of them. In a library
   of 200,000 photos with 300,000 faces, grouping new ones takes 1.7 s and 240 MB, plus 15 ms for each face, on the
   same processor; by that, a first run needs about an hour to group all of them, beside the days of a small machine
   looking at the photos.
+- **Corrections go on:** when a user says that a face is not the person, or gives it to somebody else, the server
+  looks again at every face it gave that person itself. One stays while it would still join, nobody else is clearly
+  closer, and it is not closer, by 0.03, to the refused faces than to those the user confirmed. Comparing with the
+  confirmed ones is what finds the wrong ones, as they hold each other up. What goes joins whom it is clearly closer
+  to, is suggested, or founds a person of its own; one that is still like somebody with a name is always suggested, as
+  is one between two people with names. Undoing the correction brings back what went with it. Measured in a library of
+  16,000 faces, with 40 faces of a child given to one much like them on purpose, those most like the wrong child: 3 to
+  28 of the 40 are found without any correction, and 30 to 34 of 39 after one. After the update that brought this, all
+  faces the server had given somebody are looked at once.
 - **What users say** about people (names, hidden, cover, which face is whose or not whose, which two are not the same)
   is marked as theirs, lives in the database and so in every snapshot. A new model or a new rendering of a photo finds
   the faces again, matched to the known ones by where they are; what users said stays with them. Changes of people can

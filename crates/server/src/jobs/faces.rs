@@ -32,12 +32,18 @@ pub(super) async fn prepare(state: &AppState) {
         Err(error) => tracing::error!(%error, "cannot look at the files of the face models"),
     }
     match enabled(state).await {
-        Ok(true) if !state.faces().models().ready() => {
-            if let Err(error) = queue(state, &Job::DownloadFaceModels, Priority::Backlog).await {
+        Ok(true) => {
+            if !state.faces().models().ready()
+                && let Err(error) = queue(state, &Job::DownloadFaceModels, Priority::Backlog).await
+            {
                 tracing::error!(%error, "cannot queue the download of the face models");
             }
+            // An update may have left faces to look at again.
+            if let Err(error) = queue(state, &Job::GroupFaces, Priority::Backlog).await {
+                tracing::error!(%error, "cannot queue the grouping of faces");
+            }
         }
-        Ok(_) => {}
+        Ok(false) => {}
         Err(error) => tracing::error!(%error, "cannot read whether faces are on"),
     }
 }

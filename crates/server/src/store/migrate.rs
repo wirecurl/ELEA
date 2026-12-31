@@ -87,6 +87,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0056_raw_process"),
     migration!("0057_light_origins"),
     migration!("0058_raw_sizes"),
+    migration!("0059_doubted_faces"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
@@ -252,6 +253,36 @@ mod tests {
                 (table, rows)
             })
             .collect()
+    }
+
+    #[test]
+    fn what_the_grouping_said_before_is_doubted_and_what_users_said_is_not() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_doubted_faces")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2); \
+             INSERT INTO people (id, library_id, created_at, seq) VALUES ('p', 'l', 0, 3); \
+             INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+                 person_id, by_hand, suggested_person_id, created_at, seq) \
+               VALUES ('given', 'a', 'l', 0, 0, 1, 1, 90, 1, 20, 'm', 'p', 0, NULL, 0, 3), \
+                 ('said', 'a', 'l', 0, 0, 1, 1, 90, 1, 20, 'm', 'p', 1, NULL, 0, 3), \
+                 ('nobody', 'a', 'l', 0, 0, 1, 1, 90, 1, 20, 'm', NULL, 0, 'p', 0, 3);",
+        )
+        .expect("faces");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        let doubted = "SELECT group_concat(id) FROM faces WHERE doubted = 1";
+        assert_eq!(conn.query_row(doubted, [], |row| row.get::<_, String>(0)).expect("faces"), "given");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+        assert_eq!(schema(&conn), schema(&database_at(after - 1)));
     }
 
     #[test]

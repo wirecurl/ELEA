@@ -266,6 +266,8 @@ pub(super) struct Edit<'a> {
     pub(super) seq: i64,
     /// The people whose faces changed.
     touched: BTreeSet<Uuid>,
+    /// The people a face was refused for: what the grouping gave them may be as wrong.
+    doubted: BTreeSet<Uuid>,
 }
 
 impl<'a> Edit<'a> {
@@ -281,7 +283,7 @@ impl<'a> Edit<'a> {
             "INSERT INTO people_edits (id, user_id, library_id, created_at) VALUES (?1, ?2, ?3, ?4)",
             (&id, user.to_string(), library.to_string(), now),
         )?;
-        Ok(Self { conn, id, library, now, seq: next_seq(conn)?, touched: BTreeSet::new() })
+        Ok(Self { conn, id, library, now, seq: next_seq(conn)?, touched: BTreeSet::new(), doubted: BTreeSet::new() })
     }
 
     fn remember_person(&self, person: Uuid) -> rusqlite::Result<()> {
@@ -315,16 +317,22 @@ impl<'a> Edit<'a> {
         Ok(before)
     }
 
-    /// Gives the face to `person` by hand, whatever was said before. Returns another person it was before.
+    /// Gives the face to `person` by hand, whatever was said before. Returns another person it was before, who it is
+    /// not then.
     fn give(&mut self, face: Uuid, person: Uuid) -> rusqlite::Result<Option<Uuid>> {
         self.set_rejected(face, person, false)?;
-        let before = self.set(face, Some(person), true)?;
-        Ok(before.filter(|before| *before != person))
+        let before = self.set(face, Some(person), true)?.filter(|before| *before != person);
+        if let Some(before) = before {
+            self.set_rejected(face, before, true)?;
+            self.doubted.insert(before);
+        }
+        Ok(before)
     }
 
     /// Takes the face from `person`, when it is theirs, and remembers that it is not them.
     fn refuse(&mut self, face: Uuid, person: Uuid) -> rusqlite::Result<()> {
         self.set_rejected(face, person, true)?;
+        self.doubted.insert(person);
         let theirs: bool = self.conn.query_row(
             "SELECT person_id IS ?2 OR (person_id IS NULL AND suggested_person_id IS ?2) FROM faces WHERE id = ?1",
             (face.to_string(), person.to_string()),
@@ -386,6 +394,8 @@ impl<'a> Edit<'a> {
             faces.query_map([other.to_string()], |row| Ok((uuid(row, 0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
         for (face, by_hand) in faces {
             self.set(face, Some(person), by_hand)?;
+            // As when it was moved from the one to the other before.
+            self.set_rejected(face, person, false)?;
         }
         let mut rejected = self.conn.prepare("SELECT face_id FROM face_rejections WHERE person_id = ?1")?;
         let rejected: Vec<Uuid> =
@@ -430,6 +440,10 @@ impl<'a> Edit<'a> {
     }
 
     pub(super) fn finish(self) -> rusqlite::Result<()> {
+        let mut doubt = self.conn.prepare("UPDATE faces SET doubted = 1 WHERE person_id = ?1 AND by_hand = 0")?;
+        for person in &self.doubted {
+            doubt.execute([person.to_string()])?;
+        }
         settle(self.conn, self.touched, self.now)?;
         self.conn
             .execute("UPDATE libraries SET people_seq = ?2 WHERE id = ?1", (self.library.to_string(), self.seq))?;
@@ -488,6 +502,12 @@ pub fn undo(conn: &Connection, user: Uuid, edit: Uuid, now: i64) -> Result<(), E
         "INSERT OR IGNORE INTO face_rejections (face_id, person_id) \
          SELECT f.id, p.id FROM people_edit_rejections e JOIN faces f ON f.id = e.face_id \
          JOIN people p ON p.id = e.person_id WHERE e.edit_id = ?1 AND e.added = 0",
+        [&id],
+    )?;
+    // What the refusal made the grouping take from the person may be theirs again.
+    conn.execute(
+        "UPDATE faces SET pending = 1 WHERE person_id IS NULL AND suggested_person_id IN \
+         (SELECT person_id FROM people_edit_rejections WHERE edit_id = ?1 AND added = 1)",
         [&id],
     )?;
     conn.execute(

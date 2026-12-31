@@ -647,20 +647,20 @@ pub(crate) mod tests {
         let red = photos(&app, &anna, dir.path(), &["red"], 5).await;
         let lime = photos(&app, &anna, dir.path(), &["lime"], 3).await;
         let (person, other) = (first(&app, red[0]).await.expect("red"), first(&app, lime[0]).await.expect("lime"));
-        let of_red = |asset: Uuid| json!({ "by": "photos", "personId": person, "assetIds": [asset] });
+        let of_red = |assets: &[Uuid]| json!({ "by": "photos", "personId": person, "assetIds": assets });
         let before = decisions(&app).await;
 
-        let reject = json!({ "type": "rejectFaces", "personId": person, "faces": of_red(red[0]) });
+        let reject = json!({ "type": "rejectFaces", "personId": person, "faces": of_red(&red[..1]) });
         let rejected = run(&app, &anna, &reject).await;
         recognised(&app).await;
         assert_eq!(first(&app, red[0]).await, None);
-        let assign = json!({ "type": "assignFaces", "personId": other, "faces": of_red(red[1]) });
+        let assign = json!({ "type": "assignFaces", "personId": other, "faces": of_red(&red[1..4]) });
         let assigned = run(&app, &anna, &assign).await;
         recognised(&app).await;
         app.sql("UPDATE faces SET pending = 1", []).await;
         recognised(&app).await;
 
-        assert_eq!(first(&app, red[0]).await, Some(other), "who now has a face like it");
+        assert_eq!(first(&app, red[0]).await, Some(other), "who now has faces like it");
         assert_eq!(first(&app, red[1]).await, Some(other));
         assert_eq!(refusal(&app, &anna, &reject).await, (StatusCode::NOT_FOUND, "faces_not_found".to_owned()));
 
@@ -668,6 +668,110 @@ pub(crate) mod tests {
             run(&app, &anna, &json!({ "type": "undoPeopleEdit", "commandId": edit })).await;
         }
         assert_eq!(decisions(&app).await, before);
+    }
+
+    /// Has the server give the faces of `photos` to `person` although they are somebody else's, as it did by mistake.
+    async fn mistaken(app: &TestApp, photos: &[Uuid], person: Uuid) {
+        for photo in photos {
+            app.sql(
+                "UPDATE faces SET person_id = ?1, suggested_person_id = NULL WHERE asset_id = ?2",
+                [person.to_string(), photo.to_string()],
+            )
+            .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn saying_that_a_face_is_not_the_person_has_those_like_it_go_too() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let red = photos(&app, &anna, dir.path(), &["red"], 4).await;
+        let lime = photos(&app, &anna, dir.path(), &["lime"], 4).await;
+        let person = first(&app, red[0]).await.expect("red");
+        run(&app, &anna, &json!({ "type": "renamePerson", "personId": person, "name": "Rosa" })).await;
+        mistaken(&app, &lime, person).await;
+        // A user is sure about this one, right or not.
+        app.sql("UPDATE faces SET by_hand = 1 WHERE asset_id = ?1", [lime[3].to_string()]).await;
+        app.sql("DELETE FROM people WHERE id <> ?1", [person.to_string()]).await;
+        recognised(&app).await;
+        assert_eq!(first(&app, lime[1]).await, Some(person), "nobody doubts it yet");
+        app.sql("UPDATE faces SET by_hand = 0 WHERE asset_id = ?1", [lime[3].to_string()]).await;
+
+        let reject = json!({ "type": "rejectFaces", "personId": person,
+            "faces": { "by": "photos", "personId": person, "assetIds": [lime[0]] } });
+        run(&app, &anna, &reject).await;
+        recognised(&app).await;
+
+        for photo in &red {
+            assert_eq!(first(&app, *photo).await, Some(person));
+        }
+        let other = first(&app, lime[0]).await.expect("somebody of their own");
+        assert_ne!(other, person);
+        for photo in &lime {
+            assert_eq!(first(&app, *photo).await, Some(other));
+        }
+        assert_eq!(app.query_i64("SELECT count(*) FROM faces WHERE doubted = 1 OR pending = 1", []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_face_given_to_somebody_else_is_remembered_as_not_the_person_it_was() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let red = photos(&app, &anna, dir.path(), &["red"], 3).await;
+        let lime = photos(&app, &anna, dir.path(), &["lime"], 4).await;
+        let (person, other) = (first(&app, red[0]).await.expect("red"), first(&app, lime[0]).await.expect("lime"));
+        for (id, name) in [(person, "Rosa"), (other, "Lina")] {
+            run(&app, &anna, &json!({ "type": "renamePerson", "personId": id, "name": name })).await;
+        }
+        mistaken(&app, &lime[..2], person).await;
+        let before = decisions(&app).await;
+
+        let assign = json!({ "type": "assignFaces", "personId": other,
+            "faces": { "by": "photos", "personId": person, "assetIds": [lime[0]] } });
+        let edit = run(&app, &anna, &assign).await;
+        let face = faces_in(&app, &anna, lime[0]).await[0];
+        assert!(decisions(&app).await.contains(&format!("[\"not\",\"{face}\",\"{person}\"]")));
+        run(&app, &anna, &json!({ "type": "undoPeopleEdit", "commandId": edit })).await;
+        assert_eq!(decisions(&app).await, before);
+        run(&app, &anna, &assign).await;
+        recognised(&app).await;
+
+        assert_eq!(first(&app, lime[1]).await, Some(other), "the other mistake is put right along with it");
+        assert_eq!(first(&app, red[1]).await, Some(person));
+        let merge = json!({ "type": "mergePeople", "personId": person, "otherIds": [other] });
+        run(&app, &anna, &merge).await;
+        assert!(decisions(&app).await.iter().all(|line| !line.starts_with("[\"not\"")), "they are one after all");
+    }
+
+    #[tokio::test]
+    async fn undoing_a_refusal_gives_back_what_went_with_it() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let red = photos(&app, &anna, dir.path(), &["red"], 3).await;
+        let person = first(&app, red[0]).await.expect("red");
+        run(&app, &anna, &json!({ "type": "renamePerson", "personId": person, "name": "Rosa" })).await;
+        let reject = json!({ "type": "rejectFaces", "personId": person,
+            "faces": { "by": "photos", "personId": person, "assetIds": [red[0]] } });
+        let edit = run(&app, &anna, &reject).await;
+        recognised(&app).await;
+        app.sql(
+            "UPDATE faces SET person_id = NULL, by_hand = 0, suggested_person_id = ?1 WHERE asset_id = ?2",
+            [person.to_string(), red[1].to_string()],
+        )
+        .await;
+
+        run(&app, &anna, &json!({ "type": "undoPeopleEdit", "commandId": edit })).await;
+        recognised(&app).await;
+
+        for photo in &red {
+            assert_eq!(first(&app, *photo).await, Some(person));
+        }
     }
 
     #[tokio::test]
