@@ -2490,15 +2490,18 @@ fn a_style_cannot_be_fitted_without_the_thumbnail_and_is_refused_as_a_whole_only
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let assets: Vec<Uuid> = (1..=3).map(|seed| server.upload(&anna, seed)).collect();
-    let (library, events, directory, _secrets) = signed_in(&server, &anna, 3);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 3);
     let keys: Vec<i64> = assets.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
     let clear = offered(&library, keys[0], "look:clear", 100.0);
+    // One goes to the trash before the edits arrive.
+    quit(library, &events);
+    trash(&server, &anna, &assets[1..2]);
+    server.stop();
+    std::fs::remove_dir_all(paths(&directory).cache.join("media/thumbnails")).expect("nothing is kept");
+    let (library, events) = open(&paths(&directory), &secrets);
     let lay = |style: &EditStyle| {
         library.style_photos(&keys, style, &Styling::default()).expect("laid").expect("not stopped")
     };
-    settle(&events);
-    server.stop();
-    std::fs::remove_dir_all(paths(&directory).cache.join("media/thumbnails")).expect("nothing is kept");
 
     let styled = lay(&clear);
     assert_eq!(styled.edited, Edited::default());
@@ -2511,7 +2514,6 @@ fn a_style_cannot_be_fitted_without_the_thumbnail_and_is_refused_as_a_whole_only
     let exact = EditStyle { exact: true, ..clear };
     assert_eq!((lay(&exact).edited.count, queue(&library).pending), (3, 1));
     server.restart();
-    assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![assets[1]] })), 200);
     library.refresh();
     wait_for(&events, |event| matches!(event, Event::LeftOut(1)));
     sent(&library, &events);
