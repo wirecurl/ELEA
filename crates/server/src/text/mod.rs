@@ -13,7 +13,7 @@ use elea_ml_protocol::Call;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::ml::{Failure, ModelFiles, Package, Spec, Worker, rounded};
+use crate::ml::{Failure, ModelFiles, Package, Publication, Spec, Worker, rounded};
 
 pub use excerpt::{excerpt, parts};
 pub use query::Query;
@@ -45,7 +45,7 @@ pub const PP_OCR: TextSet = TextSet {
             },
         ],
         publisher: "https://huggingface.co/PaddlePaddle/",
-        archive: None,
+        publication: Publication::Files,
     },
 };
 
@@ -190,6 +190,6 @@ pub const TINY: TextSet = TextSet {
             },
         ],
         publisher: "https://localhost/",
-        archive: None,
+        publication: Publication::Files,
     },
 };

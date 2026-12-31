@@ -1,6 +1,6 @@
 //! The files of a model: which they are, where they come from, and whether they are in place.
 //!
-//! They are not part of the server. On first use the server downloads each, or the zip archive that holds them, from a
+//! They are not part of the server. On first use the server downloads each, or what it takes them out of, from a
 //! fixed address and checks its SHA-256 before it moves it into `<derived>/models`; a server without internet takes
 //! them from a directory through `elea-server import-models`. `elea-ml` checks them again before every load.
 
@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256 as Hasher};
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
+use super::recipe::Joined;
 use crate::originals::files::sync_dir;
 use crate::storage::{Sha256, Storage};
 
@@ -30,8 +31,18 @@ pub struct Package {
     pub files: &'static [Spec],
     /// The address its publisher serves the files below, ending in a slash.
     pub publisher: &'static str,
-    /// The zip archive that holds them, when they are not published one by one.
-    pub archive: Option<Spec>,
+    pub publication: Publication,
+}
+
+/// How the files of a model are published.
+#[derive(Debug)]
+pub enum Publication {
+    /// As they are.
+    Files,
+    /// In a zip archive.
+    Archive(Spec),
+    /// As another file, of which a recipe makes the only one.
+    Source { file: Spec, recipe: &'static [u8] },
 }
 
 /// A file of a model as published.
@@ -93,6 +104,10 @@ pub enum Failure {
     Nothing,
     /// The archive cannot be read, or lacks a file.
     Archive(zip::result::ZipError),
+    /// The disk has no room for this many bytes.
+    Space {
+        needed: u64,
+    },
     Io(io::Error),
 }
 
@@ -106,6 +121,13 @@ impl fmt::Display for Failure {
             Self::NotFound { name } => write!(f, "{name} is missing"),
             Self::Nothing => f.write_str("the directory holds no model"),
             Self::Archive(error) => write!(f, "cannot unpack the model: {error}"),
+            Self::Space { needed } => {
+                write!(
+                    f,
+                    "there is too little free space: the model needs {} MB for a moment",
+                    needed.div_ceil(1_000_000)
+                )
+            }
             Self::Io(error) => write!(f, "cannot store the model: {error}"),
         }
     }
@@ -122,7 +144,35 @@ impl From<io::Error> for Failure {
 impl Package {
     /// The files as they are published.
     fn published(&self) -> &[Spec] {
-        self.archive.as_ref().map_or(self.files, std::slice::from_ref)
+        self.wrapper().map_or(self.files, std::slice::from_ref)
+    }
+
+    /// The one file that is published in place of those of the package.
+    fn wrapper(&self) -> Option<&Spec> {
+        match &self.publication {
+            Publication::Files => None,
+            Publication::Archive(file) | Publication::Source { file, .. } => Some(file),
+        }
+    }
+
+    /// Makes the files out of the wrapper at `source`, which proved to be the published one, and puts them into `dir`.
+    /// Blocks.
+    fn unwrap(&self, source: &Path, dir: &Path) -> Result<(), Failure> {
+        match &self.publication {
+            Publication::Files => {}
+            Publication::Archive(_) => {
+                let mut archive = zip::ZipArchive::new(File::open(source)?).map_err(Failure::Archive)?;
+                for spec in self.files {
+                    place(&mut archive.by_name(spec.name).map_err(Failure::Archive)?, spec, dir)?;
+                }
+            }
+            Publication::Source { recipe, .. } => {
+                for spec in self.files {
+                    place(&mut Joined::new(File::open(source)?, recipe)?, spec, dir)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether `source`, a directory, holds something of the package under its published name. Blocks.
@@ -135,12 +185,14 @@ impl Package {
         Ok(false)
     }
 
-    /// Copies the files into `dir` from `source`, a directory with them, or the archive that holds them, under their
+    /// Copies the files into `dir` from `source`, a directory with them, or with what they are published as, under the
     /// published names, checking each before it is moved into place. Blocks.
     pub fn import(&self, source: &Path, dir: &Path) -> Result<(), Failure> {
         std::fs::create_dir_all(dir)?;
-        if let Some(archive) = &self.archive {
-            return unpack(self, &source.join(archive.name), dir);
+        if let Some(wrapper) = self.wrapper() {
+            let path = source.join(wrapper.name);
+            check_file(&path, wrapper)?;
+            return self.unwrap(&path, dir);
         }
         for spec in self.files {
             let mut input = match File::open(source.join(spec.name)) {
@@ -180,6 +232,18 @@ impl ModelFiles {
         self.package.published().iter().map(|spec| spec.size).sum()
     }
 
+    /// How many bytes a download of all of it takes on the disk until it is done.
+    pub fn room(&self) -> u64 {
+        let files: u64 = self.package.files.iter().map(|spec| spec.size).sum();
+        files + self.package.wrapper().map_or(0, |wrapper| wrapper.size)
+    }
+
+    /// Says that a download was not begun, and returns why.
+    pub fn refuse(&self, failure: Failure) -> Failure {
+        *self.lock() = State::Failed(failure.to_string());
+        failure
+    }
+
     pub fn ready(&self) -> bool {
         *self.lock() == State::Ready
     }
@@ -190,11 +254,20 @@ impl ModelFiles {
         ModelFile { path: self.dir.join(spec.name), sha256: spec.sha256.to_owned() }
     }
 
-    /// Looks whether every file is there in its published size, unless a download is running. Hashes are checked by
-    /// the download, the import and before every load. Blocks.
+    /// Looks whether every file is there in its published size, unless a download is running, and removes what they were
+    /// taken out of if the server stopped just then. Hashes are checked by the download, the import and before every
+    /// load. Blocks.
     pub fn check(&self) -> io::Result<()> {
         let complete = self.complete()?;
         let mut state = self.lock();
+        if complete
+            && !matches!(*state, State::Downloading { .. })
+            && let Some(wrapper) = self.package.wrapper()
+            && let Err(error) = std::fs::remove_file(self.dir.join(wrapper.name))
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error);
+        }
         match (&*state, complete) {
             (State::Downloading { .. }, _) | (State::Failed(_), false) => {}
             (_, true) => *state = State::Ready,
@@ -250,24 +323,41 @@ impl ModelFiles {
         tokio::fs::create_dir_all(&self.dir).await?;
         let mut missing = Vec::new();
         for spec in self.package.files {
-            let path = self.dir.join(spec.name);
-            remove_if_present(&partial(&path)).await?;
-            let present =
-                tokio::task::spawn_blocking(move || matches(&path, spec)).await.map_err(io::Error::other)??;
-            if !present {
+            if !self.is_in_place(spec).await? {
                 missing.push(spec);
             }
         }
-        // Every file comes out of the archive, so a part of them takes all of it.
-        let downloads = match &self.package.archive {
-            Some(archive) if !missing.is_empty() => vec![archive],
-            _ => missing,
-        };
-        let total = downloads.iter().map(|spec| spec.size).sum();
-        if downloads.is_empty() {
-            return Ok(());
+        // Every file comes out of the wrapper, so a part of them takes all of it. One that was downloaded before the
+        // server stopped is still good.
+        if let Some(wrapper) = self.package.wrapper() {
+            let is_there = self.is_in_place(wrapper).await?;
+            if missing.is_empty() {
+                return Ok(remove_if_present(&self.dir.join(wrapper.name)).await?);
+            }
+            missing = if is_there { Vec::new() } else { vec![wrapper] };
         }
-        let mut done = 0;
+        if !missing.is_empty() {
+            self.fetch_all(&missing).await?;
+        }
+        if let Some(wrapper) = self.package.wrapper() {
+            let path = self.dir.join(wrapper.name);
+            let (package, dir, source) = (self.package, self.dir.clone(), path.clone());
+            let unwrapped = tokio::task::spawn_blocking(move || package.unwrap(&source, &dir)).await;
+            remove_if_present(&path).await?;
+            unwrapped.map_err(io::Error::other)??;
+        }
+        Ok(())
+    }
+
+    /// Whether the published file is in the directory. What an interrupted download left of it goes.
+    async fn is_in_place(&self, spec: &'static Spec) -> Result<bool, Failure> {
+        let path = self.dir.join(spec.name);
+        remove_if_present(&partial(&path)).await?;
+        Ok(tokio::task::spawn_blocking(move || matches(&path, spec)).await.map_err(io::Error::other)??)
+    }
+
+    async fn fetch_all(&self, specs: &[&'static Spec]) -> Result<(), Failure> {
+        let (mut done, total) = (0, specs.iter().map(|spec| spec.size).sum());
         *self.lock() = State::Downloading { done, total };
         let client = reqwest::Client::builder()
             .https_only(self.mirror.as_ref().is_none_or(|mirror| mirror.scheme() == "https"))
@@ -276,15 +366,8 @@ impl ModelFiles {
             .user_agent(concat!("elea/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(Failure::Network)?;
-        for spec in downloads {
+        for spec in specs {
             self.fetch(&client, spec, &mut done, total).await?;
-        }
-        if let Some(archive) = &self.package.archive {
-            let path = self.dir.join(archive.name);
-            let (package, dir, source) = (self.package, self.dir.clone(), path.clone());
-            let unpacked = tokio::task::spawn_blocking(move || unpack(package, &source, &dir)).await;
-            remove_if_present(&path).await?;
-            unpacked.map_err(io::Error::other)??;
         }
         Ok(())
     }
@@ -346,15 +429,6 @@ impl ModelFiles {
     }
 }
 
-/// Puts the files of `package` from the zip archive at `source` into `dir`. Blocks.
-fn unpack(package: &Package, source: &Path, dir: &Path) -> Result<(), Failure> {
-    let mut archive = zip::ZipArchive::new(File::open(source)?).map_err(Failure::Archive)?;
-    for spec in package.files {
-        place(&mut archive.by_name(spec.name).map_err(Failure::Archive)?, spec, dir)?;
-    }
-    Ok(())
-}
-
 /// Copies `input` to its place in `dir` once it proved to be the published file; otherwise nothing is left of it.
 fn place(input: &mut impl Read, spec: &Spec, dir: &Path) -> Result<(), Failure> {
     let target = dir.join(spec.name);
@@ -403,6 +477,16 @@ fn check(spec: &Spec, size: u64, sha256: Sha256) -> Result<(), Failure> {
     }
 }
 
+/// Fails unless the file at `path` is the published one. Blocks.
+fn check_file(path: &Path, spec: &Spec) -> Result<(), Failure> {
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.len() != spec.size => Err(Failure::Size { name: spec.name, found: metadata.len() }),
+        Ok(_) => check(spec, spec.size, Storage::hash_file(path)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Failure::NotFound { name: spec.name }),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Whether the file at `path` is the published one; false when it is missing. Blocks.
 fn matches(path: &Path, spec: &Spec) -> io::Result<bool> {
     match std::fs::metadata(path) {
@@ -434,10 +518,11 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{Failure, ModelFiles, Package, Spec, State, Url};
+    use super::{Failure, ModelFiles, Package, Publication, Spec, State, Url};
     use crate::faces::BUFFALO_L;
     use crate::search::{SIGLIP2, TINY};
     use crate::storage::Sha256;
+    use crate::subjects::BIREFNET_LITE;
     use crate::testing::test_model;
     use crate::text::PP_OCR;
 
@@ -450,7 +535,7 @@ mod tests {
     #[test]
     fn every_file_has_an_address_at_its_publisher_and_on_a_mirror() {
         let mirror: Url = "http://mirror.lan/elea/".parse().expect("a URL");
-        for package in [&SIGLIP2.package, &BUFFALO_L.package, &PP_OCR.package] {
+        for package in [&SIGLIP2.package, &BUFFALO_L.package, &PP_OCR.package, &BIREFNET_LITE.package] {
             let published = ModelFiles::new(package, "models".into(), None);
             let mirrored = ModelFiles::new(package, "models".into(), Some(mirror.clone()));
             for spec in package.published() {
@@ -614,7 +699,7 @@ mod tests {
         Box::leak(Box::new(Package {
             files: &TINY.package.files[..2],
             publisher: "https://localhost/",
-            archive: Some(Spec { name: "pack.zip", path: None, size, sha256 }),
+            publication: Publication::Archive(Spec { name: "pack.zip", path: None, size, sha256 }),
         }))
     }
 
@@ -682,5 +767,109 @@ mod tests {
             assert_eq!(models.state(), State::Failed(reason.to_owned()));
             assert!(!files(dir.path()).iter().any(|name| name.ends_with("zip") || name.ends_with("partial")));
         }
+    }
+
+    /// `visual.onnx` as the bytes "abc" and what of `published` follows the second.
+    fn made_of(published: &'static [u8], sha256: &'static str) -> &'static Package {
+        let recipe = [&[7][..], b"abc", &[u8::try_from((published.len() - 2) * 2).expect("short"), 4]].concat();
+        let made = [b"abc", &published[2..]].concat();
+        let file = Spec { name: "whole.onnx", path: None, size: published.len() as u64, sha256: sha(published) };
+        Box::leak(Box::new(Package {
+            files: Box::leak(Box::new([Spec {
+                name: "visual.onnx",
+                path: None,
+                size: made.len() as u64,
+                sha256: if sha256.is_empty() { sha(&made) } else { sha256 },
+            }])),
+            publisher: "https://localhost/",
+            publication: Publication::Source { file, recipe: recipe.leak() },
+        }))
+    }
+
+    fn sha(bytes: &[u8]) -> &'static str {
+        Sha256::of(bytes).to_string().leak()
+    }
+
+    async fn serving(bytes: &[u8], times: u64) -> (MockServer, Url) {
+        let server = MockServer::start().await;
+        let response = ResponseTemplate::new(200).set_body_bytes(bytes);
+        Mock::given(path("/whole.onnx")).respond_with(response).expect(times).mount(&server).await;
+        let source = format!("{}/", server.uri()).parse().expect("a URL");
+        (server, source)
+    }
+
+    #[tokio::test]
+    async fn makes_the_file_of_the_published_one() {
+        let (_server, source) = serving(b"0123456789", 1).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let models = ModelFiles::new(made_of(b"0123456789", ""), dir.path().join("models"), Some(source));
+        assert_eq!((models.download_size(), models.room()), (10, 21), "both are there for a moment");
+
+        models.download().await.expect("downloaded");
+
+        assert_eq!(models.state(), State::Ready);
+        assert_eq!(files(dir.path()), ["visual.onnx"], "the published one goes");
+        assert_eq!(std::fs::read(dir.path().join("models/visual.onnx")).expect("made"), b"abc23456789");
+        models.download().await.expect("nothing to download");
+    }
+
+    #[tokio::test]
+    async fn goes_on_where_the_server_stopped() {
+        let (_server, source) = serving(b"0123456789", 0).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let place = dir.path().join("models");
+        std::fs::create_dir(&place).expect("directory");
+        let write = |name: &str, bytes: &[u8]| std::fs::write(place.join(name), bytes).expect("written");
+        let models = ModelFiles::new(made_of(b"0123456789", ""), place.clone(), Some(source));
+        write("whole.onnx", b"0123456789");
+        write("visual.onnx.partial", b"abc2");
+
+        models.download().await.expect("made of what is there");
+        assert_eq!(files(dir.path()), ["visual.onnx"]);
+
+        write("whole.onnx", b"0123456789");
+        write("whole.onnx.partial", b"01");
+        models.download().await.expect("nothing to do");
+        assert_eq!(files(dir.path()), ["visual.onnx"], "nothing is left behind");
+
+        write("whole.onnx", b"0123456789");
+        models.check().expect("looked");
+        assert_eq!((models.state(), files(dir.path())), (State::Ready, vec!["visual.onnx".to_owned()]));
+    }
+
+    #[tokio::test]
+    async fn refuses_what_is_not_the_published_file_or_becomes_another() {
+        let made = made_of(b"0123456789", "");
+        let (offline, published) = (tempfile::tempdir().expect("directory"), tempfile::tempdir().expect("source"));
+        let target = offline.path().join("models");
+        let write = |bytes: &[u8]| std::fs::write(published.path().join("whole.onnx"), bytes).expect("written");
+        assert!(!made.found_in(published.path()).expect("looked"));
+        assert!(matches!(made.import(published.path(), &target), Err(Failure::NotFound { name: "whole.onnx" })));
+        write(b"012345678");
+        let failure = made.import(published.path(), &target).expect_err("shorter");
+        assert!(matches!(failure, Failure::Size { name: "whole.onnx", found: 9 }));
+        write(b"0123456780");
+        let failure = made.import(published.path(), &target).expect_err("another one");
+        assert!(matches!(failure, Failure::Hash { name: "whole.onnx" }));
+        assert_eq!(files(offline.path()), Vec::<String>::new());
+        write(b"0123456789");
+        assert!(made.found_in(published.path()).expect("looked"));
+        made.import(published.path(), &target).expect("imported");
+        assert_eq!(files(offline.path()), ["visual.onnx"]);
+
+        let (_server, source) = serving(b"0123456789", 1).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let other = made_of(b"0123456789", sha(b"another"));
+        let models = ModelFiles::new(other, dir.path().join("models"), Some(source));
+        assert!(matches!(models.download().await, Err(Failure::Hash { name: "visual.onnx" })));
+        assert_eq!(files(dir.path()), Vec::<String>::new(), "nothing half done stays");
+    }
+
+    #[test]
+    fn a_download_that_does_not_fit_says_so() {
+        let models = models(Path::new("nowhere"), "http://127.0.0.1:9/m/");
+        let reason = models.refuse(Failure::Space { needed: 405_000_001 }).to_string();
+        assert_eq!(reason, "there is too little free space: the model needs 406 MB for a moment");
+        assert_eq!(models.state(), State::Failed(reason));
     }
 }

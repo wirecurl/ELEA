@@ -37,6 +37,16 @@ by this project. The server downloads them from https://github.com/deepinsight/i
 admin turned faces on and accepted their licence: InsightFace makes them available for non-commercial research purposes
 only (https://github.com/deepinsight/insightface#license).
 
+Subject model
+-------------
+The model that finds the subject of a photo is BiRefNet lite by Peng Zheng (https://github.com/ZhengPeng7/BiRefNet), MIT
+licence. It is not part of this repository and not published by this project: the server downloads the file
+BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx of its release v1 once an admin turned the selection of subjects on.
+
+crates/server/src/subjects/birefnet-lite.recipe, made by scripts/subject-model.py, says how the server builds a model
+that needs less memory out of pieces of that file. It holds parts of the file and is under the same licence, whose text
+is beside it in LICENSE-BiRefNet.txt.
+
 ONNX Runtime
 ------------
 The Docker image holds ONNX Runtime by Microsoft (https://github.com/microsoft/onnxruntime), MIT licence. Its

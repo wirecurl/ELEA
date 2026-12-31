@@ -44,6 +44,7 @@ mod space;
 mod state;
 mod storage;
 mod store;
+mod subjects;
 #[cfg(test)]
 mod testing;
 mod text;
@@ -79,10 +80,11 @@ pub use space::Space;
 pub use state::AppState;
 pub use storage::{InvalidSha256, Placed, Problem, Sha256, StageError, StagedFile, Storage};
 pub use store::Store;
+pub use subjects::BIREFNET_LITE;
 pub use text::{PP_OCR, TextReader};
 
 /// Puts the files of the models found in `source`, a directory that holds them under their published names, in place
-/// for a server without internet: those of smart search, of text recognition, of face recognition or several. Returns
+/// for a server without internet: those of smart search, of text recognition, of face recognition, of the selection of subjects or several. Returns
 /// what they are for. Blocks.
 ///
 /// # Errors
@@ -93,6 +95,7 @@ pub fn import_models(derived: &Derived, source: &Path) -> Result<Vec<&'static st
         ("smart search", &SIGLIP2.package),
         ("text recognition", &PP_OCR.package),
         ("face recognition", &BUFFALO_L.package),
+        ("the selection of subjects", &BIREFNET_LITE.package),
     ] {
         if package.found_in(source)? {
             package.import(source, &derived.models_dir())?;

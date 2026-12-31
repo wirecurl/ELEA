@@ -14,7 +14,7 @@ use std::time::Duration;
 use elea_ml_protocol::Call;
 use url::Url;
 
-use crate::ml::{Failure, ModelFiles, Package, Spec, Worker};
+use crate::ml::{Failure, ModelFiles, Package, Publication, Spec, Worker};
 
 pub use contents::ContentRule;
 pub use index::{Index, Scope};
@@ -44,7 +44,7 @@ pub const SIGLIP2: ModelSet = ModelSet {
             },
         ],
         publisher: "https://github.com/wirecurl/elea/releases/download/models-siglip2-b16-v1/",
-        archive: None,
+        publication: Publication::Files,
     },
     dimensions: 768,
     // On 80 test photos the subject scored 0.07 to 0.15 and unrelated photos up to 0.06 (`mise run test:ml`).
@@ -191,7 +191,7 @@ pub const TINY: ModelSet = ModelSet {
             },
         ],
         publisher: "https://localhost/",
-        archive: None,
+        publication: Publication::Files,
     },
     dimensions: 8,
     threshold: 0.5,

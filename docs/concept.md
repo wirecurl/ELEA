@@ -2533,6 +2533,13 @@ Choices made when building stage 1, with the reason for each.
   `import-models` takes the archive or the two files. `ELEA_MODELS_URL` does not apply, as a mirror would publish them
   again. Turning faces off stops the work, and the people found so far stay; deleting what was found is a step of its
   own.
+- **Subject model:** BiRefNet lite (Swin-T, MIT) finds the subject of a photo at 1024 px. As its author publishes it, it
+  needs 6.2 GB of memory. `scripts/subject-model.py` rebuilds it with the deformable convolutions of ONNX, the large ones
+  row by row, which gives the same maps with 1.35 GB. Every weight of the result is a piece of the published file, so the
+  repository holds a recipe of 24 KB instead of the project publishing a model: the server downloads the published file
+  (224 MB, from its release or `ELEA_MODELS_URL`), checks it, joins the pieces to a file of 181 MB, checks that and removes
+  the first. For another version of the model, run the script on its file as its docstring says, and put the sizes and
+  hashes it prints and a new `id` into `crates/server/src/subjects/mod.rs`.
 - **Finding faces:** a job looks at the 2048 px previews of photos the current model has not seen, the newest first,
   16 a run, after the search index has caught up, since `elea-ml` holds one image model at a time. Videos are left out:
   their poster frame seldom shows a face well. Every photo of a stack is looked at, but a person counts and shows a

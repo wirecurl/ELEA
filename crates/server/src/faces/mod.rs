@@ -15,7 +15,7 @@ use std::time::Duration;
 use elea_ml_protocol::Call;
 use url::Url;
 
-use crate::ml::{Failure, ModelFiles, Package, Spec, Worker};
+use crate::ml::{Failure, ModelFiles, Package, Publication, Spec, Worker};
 use crate::vectors::quantise;
 
 pub use cut::CutError;
@@ -39,7 +39,7 @@ pub const BUFFALO_L: FaceSet = FaceSet {
             },
         ],
         publisher: "https://github.com/deepinsight/insightface/releases/download/v0.7/",
-        archive: Some(Spec {
+        publication: Publication::Archive(Spec {
             name: "buffalo_l.zip",
             path: None,
             size: 288_621_354,
@@ -225,7 +225,7 @@ pub const TINY: FaceSet = FaceSet {
             },
         ],
         publisher: "https://localhost/",
-        archive: None,
+        publication: Publication::Files,
     },
     dimensions: 8,
 };
