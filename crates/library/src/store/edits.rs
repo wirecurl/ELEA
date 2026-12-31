@@ -546,6 +546,37 @@ mod tests {
     }
 
     #[test]
+    fn a_new_size_of_the_same_file_counts_with_and_without_an_edit() {
+        let mut album = Album::new();
+        Household::set_file(&mut album.asset, "00");
+        let told = |album: &mut Album, width: u32, height: u32| {
+            for place in ["", "/resources/0"] {
+                let size = album.asset.pointer_mut(place).expect("the asset has a file");
+                (size["width"], size["height"]) = (json!(width), json!(height));
+            }
+        };
+        let file =
+            |album: &Album| album.home.store.photo_source(album.key).expect("source").expect("the photo").edits.file;
+        told(&mut album, 400, 300);
+        album.sync_without_edit();
+        assert_eq!((file(&album), album.ratio()), (Some((400, 300)), 400.0 / 300.0));
+        told(&mut album, 390, 260);
+        album.sync_without_edit();
+        assert_eq!((file(&album), album.ratio()), (Some((390, 260)), 1.5));
+
+        told(&mut album, 400, 300);
+        album.sync_without_edit();
+        let (settings, picture) = (json!(Settings::with_geometry(None, &cropped())), Some((Uuid::now_v7(), 195, 260)));
+        album.sync("ready", &settings, picture);
+        assert_eq!(file(&album), Some((400, 300)));
+        told(&mut album, 390, 260);
+        album.sync("pending", &settings, picture);
+        assert_eq!(file(&album), Some((400, 300)), "the picture may be that of an earlier edit");
+        album.sync("ready", &settings, picture);
+        assert_eq!((file(&album), album.ratio()), (Some((390, 260)), 0.75));
+    }
+
+    #[test]
     fn a_drawing_first_seen_while_the_next_is_made_shows_as_it_is() {
         let album = Album::new();
         let mut asset = album.home.asset(Uuid::now_v7(), false, album.home.anna);

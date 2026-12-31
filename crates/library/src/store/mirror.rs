@@ -327,11 +327,18 @@ fn server_picture(
         known.as_ref().map_or((None, None), |known| (known.edits.file, known.file_thumbhash.clone()));
     let before = known.filter(|known| state == Some(EditState::Pending) && known.rendering.as_ref() == Some(&id));
     let drawn = before.map_or_else(|| shown.clone(), |known| known.edits.drawn);
-    let size = known_file.or_else(|| {
-        let told = file.and_then(|file| file.width.zip(file.height));
-        let is_drawn = state == Some(EditState::Ready);
-        is_drawn.then(|| file_size(&Settings::geometry_of(edit), (rendering.width, rendering.height), told)).flatten()
-    });
+    let told = file.and_then(|file| file.width.zip(file.height));
+    // The server may have found out more about the same file.
+    let is_told = |size: &(u32, u32)| told.is_none_or(|told| *size == told || (size.1, size.0) == told);
+    let size = known_file
+        .filter(is_told)
+        .or_else(|| {
+            let is_drawn = state == Some(EditState::Ready);
+            is_drawn
+                .then(|| file_size(&Settings::geometry_of(edit), (rendering.width, rendering.height), told))
+                .flatten()
+        })
+        .or(known_file);
     Ok(ServerPicture { edits: Edits { shown, drawn, file: size }, rendering: Some(id), file_thumbhash })
 }
 
