@@ -82,6 +82,7 @@ describe('Jobs', () => {
       search: m.nav_smart_search(),
       faces: m.nav_faces(),
       text: m.nav_text_recognition(),
+      subjects: m.nav_subjects(),
       duplicates: m.nav_duplicates(),
       places: m.jobs_places(),
       metadata: m.jobs_metadata(),

@@ -40,6 +40,7 @@ use crate::search::{self, ModelSet, Search};
 use crate::space::Room;
 use crate::state::AppState;
 use crate::store::Store;
+use crate::subjects::{self, Subjects};
 use crate::text::{self, TextReader, TextSet};
 
 /// The size of the volume the test servers see.
@@ -311,10 +312,12 @@ impl TestApp {
         let ml = Worker::new(elea_ml(), threads, confine.clone(), reachable.clone(), Share::default());
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
         let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml.clone());
-        let texts = TextReader::new(text_set, config.models_url.clone(), derived.models_dir(), ml);
+        let texts = TextReader::new(text_set, config.models_url.clone(), derived.models_dir(), ml.clone());
+        let subjects = Subjects::new(&subjects::TINY, config.models_url.clone(), derived.models_dir(), ml);
         let passwords = password::cheap();
-        let state =
-            AppState::new("1.2.3", config, store, storage, derived, media, passwords, search, faces, texts, codes);
+        let state = AppState::new(
+            "1.2.3", config, store, storage, derived, media, passwords, search, faces, texts, subjects, codes,
+        );
         // Whether the tests pass must not depend on how full the disk below them is.
         let state = adjust(state.with_room(|_| Ok(Room { total: VOLUME, free: VOLUME })));
         let router = router(state.clone());
@@ -358,6 +361,15 @@ impl TestApp {
             std::fs::copy(test_model(name), dir.join(name)).expect("model file");
         }
         self.state.texts().models().check().expect("check the models");
+    }
+
+    /// Turns finding subjects on with the tiny model of `crates/ml/testdata` in place.
+    pub async fn turn_subjects_on(&self) {
+        let dir = self.state.derived().models_dir();
+        std::fs::create_dir_all(&dir).expect("models directory");
+        std::fs::copy(test_model("subject.onnx"), dir.join("subject.onnx")).expect("model file");
+        self.state.subjects().models().check().expect("check the model");
+        self.sql("UPDATE settings SET subjects_enabled = 1", []).await;
     }
 
     /// Puts the real files of `package` in place from the directory `variable` names. A link would lead `elea-ml` to
@@ -866,6 +878,24 @@ pub mod fixtures {
         let raw = super::dng::dng(320, 240, 1, Some(&sensor), Some(&jpeg));
         // What follows is nothing to whoever reads it but makes it another file.
         std::fs::write(&path, [raw, seed.to_le_bytes().to_vec()].concat()).expect("written");
+        path
+    }
+
+    /// A DNG of a bright square on dark, which is a subject to the tiny model however it is developed. Its small JPEG shows
+    /// both brighter.
+    pub fn square_raw(dir: &Path, name: &str) -> PathBuf {
+        let is_square = |x: u32, y: u32| (64..192).contains(&x) && (48..192).contains(&y);
+        let sensor: Vec<u8> = (0..320 * 240_u32)
+            .map(|index| if is_square(index % 320, index / 320) { 40_000_u16 } else { 500 })
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let shown =
+            image::RgbImage::from_fn(160, 120, |x, y| image::Rgb([if is_square(x * 2, y * 2) { 250 } else { 40 }; 3]));
+        let jpeg = dir.join(format!("{name}.jpg"));
+        shown.save(&jpeg).expect("saved");
+        let jpeg = std::fs::read(&jpeg).expect("the small JPEG");
+        let path = dir.join(name);
+        std::fs::write(&path, super::dng::dng(320, 240, 1, Some(&sensor), Some(&jpeg))).expect("written");
         path
     }
 

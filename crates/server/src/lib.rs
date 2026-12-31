@@ -80,7 +80,7 @@ pub use space::Space;
 pub use state::AppState;
 pub use storage::{InvalidSha256, Placed, Problem, Sha256, StageError, StagedFile, Storage};
 pub use store::Store;
-pub use subjects::BIREFNET_LITE;
+pub use subjects::{BIREFNET_LITE, Subjects};
 pub use text::{PP_OCR, TextReader};
 
 /// Puts the files of the models found in `source`, a directory that holds them under their published names, in place

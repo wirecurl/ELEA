@@ -2544,6 +2544,27 @@ Choices made when building stage 1, with the reason for each.
   (224 MB, from its release or `ELEA_MODELS_URL`), checks it, joins the pieces to a file of 181 MB, checks that and removes
   the first. For another version of the model, run the script on its file as its docstring says, and put the sizes and
   hashes it prints and a new `id` into `crates/server/src/subjects/mod.rs`.
+- **Finding a subject:** `POST /api/assets/{id}/subject` looks at the 2048 px preview, always the unedited picture, when
+  an editor asks, never in the background. It answers with the name of a map, or `null` for a photo without a clear
+  subject: when less than 1 % of the photo belongs to it, or when the model is sure of less than 90 % of what it holds
+  possible, as in a landscape. In doubt there is a map, as whoever asks sees it and can take it back. Of 105 free photos
+  83 got one, about four of them of something nobody would call the subject. Of the 22 others one clearly has a subject,
+  the earth before black.
+  - **Maps** are PNGs in 8-bit grey of the shape of the photo, 512 px long, in the database and so in every snapshot.
+    The SHA-256 of the PNG is the name, and an edit names it: whatever is found later, by another model or in a preview
+    drawn anew, an edited photo stays as it is. They go only with the photo.
+  - **What was found** is kept for the photo with the model and the SHA-256 of the preview it was read from, that there
+    was nothing as well. So the same picture is looked at once, and one that is drawn anew, as when a RAW is developed
+    better, once more.
+  - **One at a time.** Who asks about a photo that is being looked at waits for the same answer. A user may have 3 photos
+    waiting and all together 12; beyond that it is `429 too_many_subjects`. The search goes on when the client gives up.
+  - **Memory:** running the model takes 1.4 GB for a moment and 350 MB between two photos. `elea-ml` lets go of the other
+    photo model first, then of the text tower if that helps, and does not load the model with less than 1.5 GB free, nor
+    run a loaded one with less than 1.1 GB: the answer is `503 not_enough_memory`. What the machine has available counts,
+    or what the limit of the container leaves, where files the kernel keeps in memory count as free. Indexing gives way
+    for up to 30 s. In a container of 1.52 GB photo after photo goes through, those of 4096 px as well. The whole server
+    with search, faces and text on, 36 photos of 24 megapixels arriving, takes 2.4 GB at most in a container of 4 GB, and
+    a subject 9 s on four processors; it works with 2 GB too, and with 1.5 GB only subjects are refused.
 - **Finding faces:** a job looks at the 2048 px previews of photos the current model has not seen, the newest first,
   16 a run, after the search index has caught up, since `elea-ml` holds one image model at a time. Videos are left out:
   their poster frame seldom shows a face well. Every photo of a stack is looked at, but a person counts and shows a

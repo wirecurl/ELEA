@@ -1,7 +1,6 @@
 //! Where the subject of a photo is, as models found it. A map is named by the hash of its PNG and stays as long as the
 //! photo, since edits and their history name it. What was found last is kept beside the maps, so nobody waits for a model
 //! to look at a file it saw already.
-#![cfg_attr(not(test), expect(dead_code, reason = "nothing asks for a subject yet"))]
 
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
@@ -57,6 +56,7 @@ pub fn map(conn: &Connection, asset: Uuid, sha256: &str) -> rusqlite::Result<Opt
 }
 
 /// Whether the photo has the map, which an edit of it may name then.
+#[cfg_attr(not(test), expect(dead_code, reason = "no edit names a map yet"))]
 pub fn has(conn: &Connection, asset: Uuid, sha256: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM subject_maps WHERE asset_id = ?1 AND sha256 = ?2)",

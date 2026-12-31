@@ -99,6 +99,10 @@ pub struct ServerInfo {
     /// 0 stands for a server whose links always give the originals.
     #[serde(default)]
     pub linking: u32,
+    /// Whether the server finds the subject of a photo for a mask. That its model is ready is only told when it is asked
+    /// for one.
+    #[serde(default)]
+    pub subjects: bool,
 }
 
 /// What this version has for [`ServerInfo::copying`].
@@ -812,6 +816,32 @@ pub struct TextRecognitionUpdate {
     pub enabled: bool,
 }
 
+/// Finding the subjects of photos, as admins see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SubjectSelection {
+    pub enabled: bool,
+    pub model: ModelState,
+    /// Why the process that runs the models last failed, until it works again. English, for admins.
+    pub runtime_error: Option<String>,
+}
+
+/// An admin turning finding subjects on or off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubjectSelectionUpdate {
+    pub enabled: bool,
+}
+
+/// What the server found when it looked for the subject of a photo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SubjectMap {
+    /// The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear subject.
+    #[schema(required, pattern = "^[0-9a-f]{64}$")]
+    pub map: Option<String>,
+}
+
 /// Finding faces and grouping them into people, as admins see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -1038,6 +1068,8 @@ pub enum JobQueueName {
     Faces,
     /// The text and the codes in photos.
     Text,
+    /// The model that finds the subjects of photos.
+    Subjects,
     Duplicates,
     /// Places and trips.
     Places,

@@ -42,6 +42,7 @@ pub mod queues;
 mod raws;
 mod reading;
 pub mod search;
+mod subjects;
 pub mod texts;
 mod traits;
 mod transcode;
@@ -91,7 +92,7 @@ const LONG_KINDS: [&str; 2] = [TRANSCODE, CUT_VIDEO];
 const BARE_KINDS: [&str; 2] = [BARE_VIDEO, BARE_PHOTO];
 /// Jobs that write derived files or what is made from them, which can wait for space. Copies to pass on are none of them:
 /// they look themselves, so that whoever waits for them is told.
-const DERIVED_KINDS: [&str; 17] = [
+const DERIVED_KINDS: [&str; 18] = [
     "derive",
     "preview_resource",
     "draw_unedited",
@@ -106,6 +107,7 @@ const DERIVED_KINDS: [&str; 17] = [
     "download_face_models",
     "find_faces",
     "download_text_models",
+    "download_subject_model",
     "read_texts",
     "read_codes",
     "check_guest_files",
@@ -224,6 +226,8 @@ pub enum Job {
     RemoveFaceImages,
     /// Download the files of the text models that are missing or damaged.
     DownloadTextModels,
+    /// Download the file of the subject model if it is missing or damaged.
+    DownloadSubjectModel,
     /// Read the text in the photos the text models have not read.
     ReadTexts,
     /// Read the QR codes in the photos the reader has not looked at.
@@ -392,6 +396,7 @@ impl Job {
             Self::GroupFaces => "group_faces",
             Self::RemoveFaceImages => "remove_face_images",
             Self::DownloadTextModels => "download_text_models",
+            Self::DownloadSubjectModel => "download_subject_model",
             Self::ReadTexts => "read_texts",
             Self::ReadCodes => "read_codes",
             Self::CheckGuestFiles => "check_guest_files",
@@ -439,6 +444,7 @@ impl Job {
             | Self::GroupFaces
             | Self::RemoveFaceImages
             | Self::DownloadTextModels
+            | Self::DownloadSubjectModel
             | Self::ReadTexts
             | Self::ReadCodes
             | Self::CheckGuestFiles
@@ -487,6 +493,7 @@ impl Job {
             "group_faces" => unit(Self::GroupFaces),
             "remove_face_images" => unit(Self::RemoveFaceImages),
             "download_text_models" => unit(Self::DownloadTextModels),
+            "download_subject_model" => unit(Self::DownloadSubjectModel),
             "read_texts" => unit(Self::ReadTexts),
             "read_codes" => unit(Self::ReadCodes),
             "check_guest_files" => unit(Self::CheckGuestFiles),
@@ -624,6 +631,7 @@ pub(crate) async fn prepare(state: &AppState) {
     search::prepare(state).await;
     faces::prepare(state).await;
     texts::prepare(state).await;
+    subjects::prepare(state).await;
 }
 
 /// Runs `job` at once, outside the queue.
@@ -696,6 +704,7 @@ async fn perform(state: AppState, job: Job) -> Result<(), JobError> {
         Job::GroupFaces => faces::group(&state).await,
         Job::RemoveFaceImages => faces::remove_images(&state).await,
         Job::DownloadTextModels => texts::download(&state).await,
+        Job::DownloadSubjectModel => subjects::download(&state).await,
         Job::ReadTexts => texts::read(&state).await,
         Job::ReadCodes => codes::read(&state).await,
         Job::CheckGuestFiles => crate::guests::check_next(&state).await,
@@ -1086,6 +1095,7 @@ mod tests {
             | Job::GroupFaces
             | Job::RemoveFaceImages
             | Job::DownloadTextModels
+            | Job::DownloadSubjectModel
             | Job::ReadTexts
             | Job::ReadCodes
             | Job::CheckGuestFiles

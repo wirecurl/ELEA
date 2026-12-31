@@ -25,7 +25,7 @@ struct Queue {
     schedule: Option<Scheduled>,
 }
 
-const QUEUES: [Queue; 15] = [
+const QUEUES: [Queue; 16] = [
     Queue {
         name: JobQueueName::Pictures,
         kinds: &["derive", "preview_resource", "draw_unedited", "draw_light", "draw_edit", "find_raws_to_redraw"],
@@ -73,6 +73,13 @@ const QUEUES: [Queue; 15] = [
         kinds: &["download_text_models", "read_texts"],
         pausable: &["read_texts"],
         starts: &[Job::ReadTexts],
+        schedule: None,
+    },
+    Queue {
+        name: JobQueueName::Subjects,
+        kinds: &["download_subject_model"],
+        pausable: &[],
+        starts: &[],
         schedule: None,
     },
     Queue {
@@ -137,6 +144,7 @@ impl Queue {
             JobQueueName::Search => db::settings::smart_search_enabled(conn),
             JobQueueName::Faces => db::settings::faces_enabled(conn),
             JobQueueName::Text => db::settings::text_recognition_enabled(conn),
+            JobQueueName::Subjects => db::settings::subjects_enabled(conn),
             JobQueueName::Snapshots => Scheduled::Snapshots.is_enabled(conn),
             JobQueueName::Folder => Scheduled::Folder.is_enabled(conn),
             _ => Ok(true),

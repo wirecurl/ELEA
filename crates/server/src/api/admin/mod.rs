@@ -17,6 +17,7 @@ pub(super) mod settings;
 pub(super) mod smart_search;
 pub(super) mod snapshots;
 pub(super) mod storage;
+pub(super) mod subjects;
 pub(super) mod text_recognition;
 pub(super) mod users;
 

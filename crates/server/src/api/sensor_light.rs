@@ -6,6 +6,8 @@ use axum::extract::{Request, State};
 use axum::response::Response;
 use elea_media::Refusal;
 use elea_protocol::{ErrorBody, RAW_PROCESS, RawRefusal, SensorLight};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::assets::{render, serve_derived};
@@ -16,6 +18,10 @@ use crate::error::Error;
 use crate::extract::Path;
 use crate::jobs::{DrawLight, Job, Priority};
 use crate::state::AppState;
+
+pub(super) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(show)).routes(routes!(picture))
+}
 
 #[utoipa::path(
     get,
@@ -33,7 +39,7 @@ use crate::state::AppState;
         (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
-pub(super) async fn show(
+async fn show(
     State(state): State<AppState>,
     auth: Auth,
     Path(asset): Path<Uuid>,
@@ -65,7 +71,7 @@ pub(super) async fn show(
         (status = INSUFFICIENT_STORAGE, description = "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
-pub(super) async fn picture(
+async fn picture(
     State(state): State<AppState>,
     auth: Auth,
     Path(asset): Path<Uuid>,

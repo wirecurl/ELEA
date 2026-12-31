@@ -66,6 +66,7 @@ mod sensor_light;
 mod server;
 mod session;
 mod shown;
+mod subjects;
 mod sync;
 mod texts;
 mod timeline;
@@ -177,6 +178,8 @@ fn admin_routes() -> OpenApiRouter<AppState> {
             admin::text_recognition::delete
         ))
         .routes(routes!(admin::text_recognition::download))
+        .routes(routes!(admin::subjects::show, admin::subjects::update))
+        .routes(routes!(admin::subjects::download))
         .routes(routes!(admin::oidc_providers::list, admin::oidc_providers::create))
         .routes(routes!(admin::oidc_providers::update, admin::oidc_providers::delete))
         .routes(routes!(admin::immich_sources::list, admin::immich_sources::create))
@@ -252,10 +255,10 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::resource_preview))
         .routes(routes!(assets::unedited))
         .routes(routes!(assets::unedited_preview))
-        .routes(routes!(sensor_light::show))
-        .routes(routes!(sensor_light::picture))
+        .merge(sensor_light::routes())
         .routes(routes!(downloads::create))
         .routes(routes!(downloads::fetch))
+        .merge(subjects::routes())
         .merge(copies::routes())
         .merge(exports::routes())
         .merge(guest_files::routes())

@@ -1,0 +1,149 @@
+//! Finding the subject of a photo for an edit of it alone or of what is around it.
+
+use axum::extract::State;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use elea_protocol::{ErrorBody, SubjectMap};
+use rusqlite::Connection;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+use uuid::Uuid;
+
+use super::assets::render;
+use crate::auth::Auth;
+use crate::db;
+use crate::derived::Rendition;
+use crate::error::Error;
+use crate::extract::Path;
+use crate::jobs::{Derive, Job, Priority};
+use crate::state::AppState;
+use crate::subjects::{TooMany, Trouble, file_hash, look};
+
+pub(super) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(find)).routes(routes!(map))
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "find_subject",
+    path = "/api/assets/{id}/subject",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "A photo")),
+    responses(
+        (status = OK, description = "The map of the subject, for `subject` of a mask, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it", body = SubjectMap),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while the preview of the photo is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
+        (status = CONFLICT, description = "`asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the model is downloaded", body = ErrorBody),
+        (status = TOO_MANY_REQUESTS, description = "`too_many_subjects`: too many photos wait, of the user or of all", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "`not_enough_memory` when the server has too little free for the model now, or `subject_failed`", body = ErrorBody),
+    )
+)]
+async fn find(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(asset): Path<Uuid>,
+) -> Result<axum::Json<SubjectMap>, Error> {
+    let subjects = state.subjects();
+    state
+        .store()
+        .read(move |conn| {
+            if !db::assets::is_visible(conn, auth.user, asset)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            db::assets::check_editable(conn, auth.user, &[asset])?;
+            db::edits::check_photos(conn, &[asset])?;
+            if !db::settings::subjects_enabled(conn)? {
+                return Err(Error::conflict("subjects_disabled", "finding subjects is turned off"));
+            }
+            Ok(())
+        })
+        .await?;
+    let Some(source) = file_hash(&state.derived().path(asset, Rendition::Preview)).await? else {
+        return Err(missing_preview(&state, asset).await?);
+    };
+    let model = subjects.set().id;
+    let known = move |conn: &Connection| Ok::<_, Error>(db::subjects::found(conn, asset, model, &source)?);
+    if let Some(map) = state.store().read(known).await? {
+        return Ok(axum::Json(SubjectMap { map }));
+    }
+    if !subjects.models().ready() {
+        return Err(not_ready());
+    }
+    let (mut answer, place) = subjects.ask(asset, auth.user).map_err(|TooMany| {
+        Error::client(StatusCode::TOO_MANY_REQUESTS, "too_many_subjects", "too many photos wait for their subject")
+    })?;
+    if let Some(place) = place {
+        // On its own, so that it goes on when the client gives up.
+        tokio::spawn(look(state.clone(), place));
+    }
+    let answer = tokio::select! {
+        answer = answer.wait_for(Option::is_some) => answer.ok().and_then(|answer| answer.clone()),
+        () = state.stopped() => None,
+    };
+    match answer.unwrap_or(Err(Trouble::Failed)) {
+        Ok(map) => Ok(axum::Json(SubjectMap { map })),
+        Err(Trouble::NotEnoughMemory) => {
+            Err(unavailable("not_enough_memory", "the server has too little free memory for the model"))
+        }
+        Err(Trouble::ModelDamaged) => Err(not_ready()),
+        Err(Trouble::PreviewMissing) => Err(missing_preview(&state, asset).await?),
+        Err(Trouble::Gone) => Err(Error::not_found("asset_not_found")),
+        Err(Trouble::Failed) => Err(unavailable("subject_failed", "the subject could not be looked for")),
+    }
+}
+
+async fn missing_preview(state: &AppState, asset: Uuid) -> Result<Error, Error> {
+    render(state, Job::Derive(Derive { asset }), Priority::Upload).await
+}
+
+fn not_ready() -> Error {
+    Error::conflict("model_not_ready", "the model is not downloaded yet")
+}
+
+fn unavailable(code: &'static str, message: &'static str) -> Error {
+    Error::client(StatusCode::SERVICE_UNAVAILABLE, code, message)
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "subject_map",
+    path = "/api/assets/{id}/subject/{map}",
+    tag = "assets",
+    security(("session" = []), ("device" = [])),
+    params(
+        ("id" = Uuid, Path, description = "A photo"),
+        ("map" = String, Path, description = "The `map` of its subject, or of a mask of one of its edits"),
+    ),
+    responses(
+        (status = OK, description = "Where the subject is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo", content_type = "image/png"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found` or `map_not_found`", body = ErrorBody),
+    )
+)]
+async fn map(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path((asset, map)): Path<(Uuid, String)>,
+) -> Result<Response, Error> {
+    let png = state
+        .store()
+        .read(move |conn| {
+            if !db::assets::is_visible(conn, auth.user, asset)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            db::subjects::map(conn, asset, &map)?.ok_or_else(|| Error::not_found("map_not_found"))
+        })
+        .await?;
+    let headers = [
+        (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
+        (header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable")),
+    ];
+    Ok((headers, png).into_response())
+}
+
+#[cfg(test)]
+mod tests;

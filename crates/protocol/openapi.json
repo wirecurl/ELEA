@@ -2589,6 +2589,188 @@
         ]
       }
     },
+    "/api/admin/subjects": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_subject_selection",
+        "responses": {
+          "200": {
+            "description": "Whether the server finds the subjects of photos, and its model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectSelection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_subject_selection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectSelectionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "As changed. Turning it on downloads the model when it is missing; turning it off keeps the maps, and the edits with them stay as they are",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectSelection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/subjects/download": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "download_subject_model",
+        "responses": {
+          "202": {
+            "description": "The model file is checked, and downloaded if it is missing or damaged. One put in place by `elea-server import-models` is taken without a download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectSelection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`subjects_disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/text-recognition": {
       "get": {
         "tags": [
@@ -5336,6 +5518,191 @@
           },
           "507": {
             "description": "`originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{id}/subject": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "find_subject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A photo",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The map of the subject, for `subject` of a mask, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectMap"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_ready` while the preview of the photo is being made, ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the model is downloaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_subjects`: too many photos wait, of the user or of all",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`not_enough_memory` when the server has too little free for the model now, or `subject_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/assets/{id}/subject/{map}": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "subject_map",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A photo",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "map",
+            "in": "path",
+            "description": "The `map` of its subject, or of a mask of one of its edits",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the subject is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found` or `map_not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -26496,6 +26863,7 @@
           "search",
           "faces",
           "text",
+          "subjects",
           "duplicates",
           "places",
           "metadata",
@@ -30199,6 +30567,10 @@
             "description": "What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and\nfilters without a text.",
             "minimum": 0
           },
+          "subjects": {
+            "type": "boolean",
+            "description": "Whether the server finds the subject of a photo for a mask. That its model is ready is only told when it is asked\nfor one."
+          },
           "version": {
             "type": "string"
           }
@@ -30939,6 +31311,59 @@
               "format": "uuid"
             },
             "description": "At most 50 of the user's presets."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SubjectMap": {
+        "type": "object",
+        "description": "What the server found when it looked for the subject of a photo.",
+        "required": [
+          "map"
+        ],
+        "properties": {
+          "map": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear subject.",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "SubjectSelection": {
+        "type": "object",
+        "description": "Finding the subjects of photos, as admins see it.",
+        "required": [
+          "enabled",
+          "model"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelState"
+          },
+          "runtimeError": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the process that runs the models last failed, until it works again. English, for admins."
+          }
+        }
+      },
+      "SubjectSelectionUpdate": {
+        "type": "object",
+        "description": "An admin turning finding subjects on or off.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

@@ -169,7 +169,6 @@ impl Worker {
 
     /// Runs `call` and returns the map of the subject, a PNG as base64, or `None` when there is no clear one, failing
     /// after `timeout`.
-    #[expect(dead_code, reason = "nobody can ask for a subject yet")]
     pub(crate) async fn find_subject(&self, call: Call, timeout: Duration) -> Result<Option<String>, Failure> {
         self.answer(call, timeout, |outcome| match outcome {
             Outcome::Subject { map } => Some(map),

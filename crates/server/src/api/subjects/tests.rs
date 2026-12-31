@@ -1,0 +1,320 @@
+//! Finding the subjects of photos: who may, that it is done once, and what everybody hears when it does not work.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode, header};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::api::album_links::tests::album;
+use crate::api::album_members::tests::share;
+use crate::api::assets::tests::move_to;
+use crate::api::{command, shared_with};
+use crate::derived::Rendition;
+use crate::jobs::{Derive, Job, run_now};
+use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
+
+const MAPS: &str = "SELECT count(*) FROM subject_maps";
+
+/// A black photo with a white square, which is a subject to the tiny model, from `left` on.
+fn square(dir: &Path, name: &str, left: u32) -> std::path::PathBuf {
+    let path = dir.join(name);
+    let mut photo = image::RgbImage::new(600, 400);
+    for (x, y) in (0..200 * 200).map(|index| (left + index % 200, 100 + index / 200)) {
+        photo.put_pixel(x, y, image::Rgb([255; 3]));
+    }
+    photo.save(&path).expect("saved");
+    path
+}
+
+/// A photo in the library of `session` with its preview.
+async fn photo(app: &TestApp, session: &Session, file: &Path) -> Uuid {
+    let asset = app.upload(session, "photo", file).await;
+    derive(app, asset).await;
+    asset
+}
+
+async fn derive(app: &TestApp, asset: Uuid) {
+    run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
+}
+
+async fn find(app: &TestApp, session: &Session, asset: Uuid) -> TestResponse {
+    app.send(request(Method::POST, &format!("/api/assets/{asset}/subject")).session(session).empty()).await
+}
+
+async fn found(app: &TestApp, session: &Session, asset: Uuid) -> Value {
+    let response = find(app, session, asset).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response.json()["map"].clone()
+}
+
+async fn map(app: &TestApp, session: &Session, asset: Uuid, map: &Value) -> TestResponse {
+    let uri = format!("/api/assets/{asset}/subject/{}", map.as_str().expect("a map"));
+    app.send(request(Method::GET, &uri).session(session).empty()).await
+}
+
+fn outcome(response: &TestResponse) -> (StatusCode, String) {
+    (response.status, response.error())
+}
+
+fn expected(status: StatusCode, code: &str) -> (StatusCode, String) {
+    (status, code.to_owned())
+}
+
+/// Has `elea-ml` stand still, go on or end. It runs once somebody asked it something.
+fn signal(app: &TestApp, signal: &str) {
+    let pid = app.state().subjects().worker_pid().expect("elea-ml runs").to_string();
+    assert!(Command::new("kill").args([signal, &pid]).status().expect("kill").success());
+}
+
+/// Waits until `count` photos wait for their subject.
+async fn waiting(app: &TestApp, count: usize) {
+    let reached = async {
+        while app.state().subjects().waiting() != count {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), reached).await.expect("so many wait");
+}
+
+#[tokio::test]
+async fn a_subject_is_looked_for_once_and_its_map_never_changes() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let with = photo(&app, &anna, &square(dir.path(), "a.jpg", 100)).await;
+    let without = photo(&app, &anna, &fixtures::colour(dir.path(), "b.jpg", "black")).await;
+
+    let first = found(&app, &anna, with).await;
+    assert_eq!(found(&app, &anna, without).await, Value::Null);
+
+    let picture = map(&app, &anna, with, &first).await;
+    assert_eq!(
+        (picture.status, &picture.headers[header::CONTENT_TYPE]),
+        (StatusCode::OK, &"image/png".parse().unwrap())
+    );
+    assert_eq!(picture.headers[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+    assert_eq!(picture.body[16..26], [0, 0, 2, 0, 0, 0, 1, 85, 8, 0], "512 x 341 in 8-bit grey");
+    assert_eq!(first, json!(crate::storage::Sha256::of(&picture.body).to_string()));
+    assert_eq!(outcome(&map(&app, &anna, without, &first).await), expected(StatusCode::NOT_FOUND, "map_not_found"));
+
+    // Without the model only what is remembered is left.
+    std::fs::remove_dir_all(app.state().derived().models_dir()).expect("removed");
+    app.state().subjects().models().check().expect("checked");
+    assert_eq!(found(&app, &anna, with).await, first);
+    assert_eq!(found(&app, &anna, without).await, Value::Null, "that there is none is remembered as well");
+    let new = photo(&app, &anna, &square(dir.path(), "c.jpg", 300)).await;
+    assert_eq!(outcome(&find(&app, &anna, new).await), expected(StatusCode::CONFLICT, "model_not_ready"));
+
+    app.sql("UPDATE settings SET subjects_enabled = 0", []).await;
+    assert_eq!(outcome(&find(&app, &anna, with).await), expected(StatusCode::CONFLICT, "subjects_disabled"));
+    assert_eq!(map(&app, &anna, with, &first).await.status, StatusCode::OK, "edits go on to need it");
+}
+
+#[tokio::test]
+async fn a_raw_that_is_drawn_anew_is_looked_at_again_and_keeps_its_first_map() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    // As an older server drew it.
+    let asset = app.upload(&anna, "photo", &fixtures::square_raw(dir.path(), "a.dng")).await;
+    app.sql("UPDATE assets SET raw_process = 1", []).await;
+    derive(&app, asset).await;
+    let preview = app.state().derived().path(asset, Rendition::Preview);
+    let source = "SELECT source_sha256 FROM subject_findings";
+    let hash = || crate::storage::Sha256::of(&std::fs::read(&preview).expect("a preview")).to_string();
+
+    let first = found(&app, &anna, asset).await;
+    assert!(first.is_string(), "the square");
+    let before = hash();
+    assert_eq!(app.query_text(source).await, before);
+    derive(&app, asset).await;
+    assert_eq!((hash(), found(&app, &anna, asset).await), (before.clone(), first.clone()), "the same picture again");
+
+    // The server learned to develop it better, and the original is the same file.
+    app.sql("INSERT INTO raw_redraws (asset_id, state) VALUES (?1, 'due')", [asset.to_string()]).await;
+    derive(&app, asset).await;
+    assert_ne!(hash(), before, "another picture");
+    let second = found(&app, &anna, asset).await;
+
+    assert!(second.is_string() && second != first, "{second}");
+    assert_eq!(app.query_text(source).await, hash());
+    assert_eq!(map(&app, &anna, asset, &first).await.status, StatusCode::OK, "an edit may name it");
+}
+
+#[tokio::test]
+async fn only_who_may_edit_a_photo_has_its_subject_looked_for() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let carl = app.sign_up("carl", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &square(dir.path(), "a.jpg", 100)).await;
+    let summer = album(&app, &anna, &[asset]).await;
+    share(&app, &anna, summer, &carl, "viewer").await;
+    let known = found(&app, &anna, asset).await;
+    let check = async |step: &str, seen: [bool; 3]| {
+        for (user, seen) in [&anna, &ben, &carl].into_iter().zip(seen) {
+            for response in [find(&app, user, asset).await, map(&app, user, asset, &known).await] {
+                if seen {
+                    assert_eq!(response.status, StatusCode::OK, "{step}");
+                } else {
+                    assert_eq!(outcome(&response), expected(StatusCode::NOT_FOUND, "asset_not_found"), "{step}");
+                }
+            }
+        }
+    };
+    check("in Anna's own library", [true, false, false]).await;
+    assert_eq!(move_to(&app, &anna, &[asset], "shared").await.status, StatusCode::NO_CONTENT);
+    check("in the shared library", [true, true, false]).await;
+    assert_eq!(command(&app, &ben, &json!({ "type": "hide", "assetIds": [asset] })).await.status, StatusCode::OK);
+    check("hidden by Ben", [true, false, false]).await;
+
+    assert_eq!(command(&app, &anna, &json!({ "type": "trash", "assetIds": [asset] })).await.status, StatusCode::OK);
+    assert_eq!(outcome(&find(&app, &anna, asset).await), expected(StatusCode::CONFLICT, "asset_trashed"));
+    let video = app.upload(&anna, "video", &fixtures::video(dir.path(), "a.mp4")).await;
+    assert_eq!(outcome(&find(&app, &anna, video).await), expected(StatusCode::CONFLICT, "not_a_photo"));
+    let nobody = request(Method::POST, &format!("/api/assets/{asset}/subject")).empty();
+    assert_eq!(app.send(nobody).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_photo_without_a_preview_gets_one_first() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &square(dir.path(), "a.jpg", 100)).await;
+    std::fs::remove_file(app.state().derived().path(asset, Rendition::Preview)).expect("removed");
+    app.sql("DELETE FROM jobs", []).await;
+
+    assert_eq!(outcome(&find(&app, &anna, asset).await), expected(StatusCode::NOT_FOUND, "not_ready"));
+    assert_eq!(app.query_text("SELECT kind FROM jobs").await, "derive");
+    derive(&app, asset).await;
+    assert!(found(&app, &anna, asset).await.is_string());
+}
+
+#[tokio::test]
+async fn who_asks_again_hangs_on_and_who_gives_up_has_it_found_all_the_same() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut photos = Vec::new();
+    for (at, name) in ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"].into_iter().enumerate() {
+        photos.push(photo(&app, &anna, &square(dir.path(), name, 20 + 80 * u32::try_from(at).expect("few"))).await);
+    }
+    assert_eq!(move_to(&app, &anna, &photos, "shared").await.status, StatusCode::NO_CONTENT);
+    found(&app, &anna, photos[4]).await;
+    signal(&app, "-STOP");
+
+    // Gives up while it runs, as a proxy does after a minute.
+    let gave_up = tokio::time::timeout(Duration::from_millis(200), find(&app, &anna, photos[0])).await;
+    assert!(gave_up.is_err() && app.state().subjects().waiting() == 1);
+    let others = async {
+        waiting(&app, 3).await;
+        assert_eq!(app.query_i64(MAPS, []).await, 1, "nothing is found while it stands still");
+        let too_many = expected(StatusCode::TOO_MANY_REQUESTS, "too_many_subjects");
+        assert_eq!(outcome(&find(&app, &anna, photos[3]).await), too_many);
+        let again = tokio::time::timeout(Duration::from_millis(100), find(&app, &anna, photos[0])).await;
+        assert!(again.is_err(), "one that waits already is not one more");
+        let bens = tokio::time::timeout(Duration::from_millis(100), find(&app, &ben, photos[3])).await;
+        assert!(bens.is_err() && app.state().subjects().waiting() == 4, "what Anna asks for is not Ben's");
+        signal(&app, "-CONT");
+    };
+    let (again, joined, second, third, ()) = tokio::join!(
+        found(&app, &anna, photos[0]),
+        found(&app, &ben, photos[0]),
+        found(&app, &anna, photos[1]),
+        found(&app, &anna, photos[2]),
+        others,
+    );
+    assert!(again.is_string() && again == joined && second.is_string() && third.is_string());
+    waiting(&app, 0).await;
+    assert_eq!(app.query_i64(MAPS, []).await, 5, "Ben's as well, who gave up");
+}
+
+#[tokio::test]
+async fn memory_that_runs_out_is_told_and_costs_the_photos_being_indexed_no_attempt() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    app.install_models();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let known = photo(&app, &anna, &square(dir.path(), "a.jpg", 100)).await;
+    let asset = photo(&app, &anna, &square(dir.path(), "b.jpg", 300)).await;
+    found(&app, &anna, known).await;
+    signal(&app, "-STOP");
+
+    let kill = async {
+        waiting(&app, 1).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        signal(&app, "-KILL");
+    };
+    let thumbnail = app.state().derived().path(known, Rendition::Thumbnail);
+    let (response, text, embedded, ()) = tokio::join!(
+        find(&app, &anna, asset),
+        app.state().search().embed_text("red"),
+        app.state().search().embed_image(thumbnail),
+        kill,
+    );
+
+    assert_eq!(outcome(&response), expected(StatusCode::SERVICE_UNAVAILABLE, "not_enough_memory"));
+    assert_eq!(text.expect("asked once more").len(), 8, "a search does not notice");
+    assert!(matches!(embedded, Err(crate::ml::Failure::Interrupted(_))), "{embedded:?}");
+    assert!(found(&app, &anna, asset).await.is_string(), "at once, without a pause");
+}
+
+#[tokio::test]
+async fn a_damaged_model_is_downloaded_again() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &square(dir.path(), "a.jpg", 100)).await;
+    app.sql("DELETE FROM jobs", []).await;
+    let file = app.state().derived().models_dir().join("subject.onnx");
+    let mut model = std::fs::read(&file).expect("the model");
+    model[10] ^= 1;
+    std::fs::write(&file, model).expect("damaged");
+
+    assert_eq!(outcome(&find(&app, &anna, asset).await), expected(StatusCode::CONFLICT, "model_not_ready"));
+    assert_eq!(app.query_text("SELECT kind FROM jobs").await, "download_subject_model");
+    assert!(!app.state().subjects().models().ready());
+    app.turn_subjects_on().await;
+    assert!(found(&app, &anna, asset).await.is_string());
+}
+
+#[tokio::test]
+async fn an_unreadable_preview_and_a_photo_that_goes_meanwhile_fail_only_their_request() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let broken = photo(&app, &anna, &square(dir.path(), "a.jpg", 100)).await;
+    let gone = photo(&app, &anna, &square(dir.path(), "b.jpg", 300)).await;
+    std::fs::write(app.state().derived().path(broken, Rendition::Preview), b"no JPEG").expect("written");
+    let failed = expected(StatusCode::SERVICE_UNAVAILABLE, "subject_failed");
+    assert_eq!(outcome(&find(&app, &anna, broken).await), failed);
+
+    signal(&app, "-STOP");
+    let purge = async {
+        waiting(&app, 1).await;
+        let trash = json!({ "type": "trash", "assetIds": [gone] });
+        assert_eq!(command(&app, &anna, &trash).await.status, StatusCode::OK);
+        app.sql("UPDATE assets SET trashed_at = 1 WHERE id = ?1", [gone.to_string()]).await;
+        run_now(app.state(), Job::PurgeTrash).await.expect("purged");
+        signal(&app, "-CONT");
+    };
+    let (response, ()) = tokio::join!(find(&app, &anna, gone), purge);
+    assert_eq!(outcome(&response), expected(StatusCode::NOT_FOUND, "asset_not_found"));
+    assert_eq!(app.query_i64(MAPS, []).await, 0);
+}

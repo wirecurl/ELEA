@@ -404,6 +404,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_subject_selection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_subject_selection"];
+        trace?: never;
+    };
+    "/api/admin/subjects/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["download_subject_model"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/text-recognition": {
         parameters: {
             query?: never;
@@ -844,6 +876,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["asset_sensor_light_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/subject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["find_subject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/subject/{map}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["subject_map"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5948,7 +6012,7 @@ export interface components {
          * @description Background work of the server that belongs together, as administration shows it.
          * @enum {string}
          */
-        JobQueueName: "pictures" | "videos" | "imports" | "folder" | "search" | "faces" | "text" | "duplicates" | "places" | "metadata" | "copies" | "guests" | "snapshots" | "integrity" | "maintenance";
+        JobQueueName: "pictures" | "videos" | "imports" | "folder" | "search" | "faces" | "text" | "subjects" | "duplicates" | "places" | "metadata" | "copies" | "guests" | "snapshots" | "integrity" | "maintenance";
         /** @description An admin changing a queue. Fields left out stay as they are. */
         JobQueueUpdate: {
             paused?: boolean | null;
@@ -7445,6 +7509,11 @@ export interface components {
              *     filters without a text.
              */
             searching?: number;
+            /**
+             * @description Whether the server finds the subject of a photo for a mask. That its model is ready is only told when it is asked
+             *     for one.
+             */
+            subjects?: boolean;
             version: string;
         };
         /** @description Signing in to the web app with a password. */
@@ -7785,6 +7854,22 @@ export interface components {
             looks?: boolean;
             /** @description At most 50 of the user's presets. */
             presetIds?: string[];
+        };
+        /** @description What the server found when it looked for the subject of a photo. */
+        SubjectMap: {
+            /** @description The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear subject. */
+            map: string | null;
+        };
+        /** @description Finding the subjects of photos, as admins see it. */
+        SubjectSelection: {
+            enabled: boolean;
+            model: components["schemas"]["ModelState"];
+            /** @description Why the process that runs the models last failed, until it works again. English, for admins. */
+            runtimeError?: string | null;
+        };
+        /** @description An admin turning finding subjects on or off. */
+        SubjectSelectionUpdate: {
+            enabled: boolean;
         };
         /** @description Faces that may be a person's. `assignFaces` says yes, `rejectFaces` no. */
         SuggestedFaces: {
@@ -8729,6 +8814,9 @@ export type StorageReport = components['schemas']['StorageReport'];
 export type StorageUsage = components['schemas']['StorageUsage'];
 export type StorageVolume = components['schemas']['StorageVolume'];
 export type StylesToFit = components['schemas']['StylesToFit'];
+export type SubjectMap = components['schemas']['SubjectMap'];
+export type SubjectSelection = components['schemas']['SubjectSelection'];
+export type SubjectSelectionUpdate = components['schemas']['SubjectSelectionUpdate'];
 export type SuggestedFaces = components['schemas']['SuggestedFaces'];
 export type SyncAlbum = components['schemas']['SyncAlbum'];
 export type SyncFace = components['schemas']['SyncFace'];
@@ -10761,6 +10849,151 @@ export interface operations {
             };
         };
     };
+    show_subject_selection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the server finds the subjects of photos, and its model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectSelection"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_subject_selection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubjectSelectionUpdate"];
+            };
+        };
+        responses: {
+            /** @description As changed. Turning it on downloads the model when it is missing; turning it off keeps the maps, and the edits with them stay as they are */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectSelection"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_subject_model: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model file is checked, and downloaded if it is missing or damaged. One put in place by `elea-server import-models` is taken without a download */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectSelection"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `subjects_disabled` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     show_text_recognition: {
         parameters: {
             query?: never;
@@ -12772,6 +13005,144 @@ export interface operations {
             };
             /** @description `originals_unavailable`: the directory of the originals is out of reach; try again after `Retry-After` seconds */
             507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    find_subject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A photo */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The map of the subject, for `subject` of a mask, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectMap"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `not_ready` while the preview of the photo is being made, ask again later; `rendition_unavailable` when it cannot be made */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the model is downloaded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_subjects`: too many photos wait, of the user or of all */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_enough_memory` when the server has too little free for the model now, or `subject_failed` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    subject_map: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A photo */
+                id: string;
+                /** @description The `map` of its subject, or of a mask of one of its edits */
+                map: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the subject is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` or `map_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -45,6 +45,16 @@ pub fn set_text_recognition_enabled(conn: &Connection, enabled: bool) -> rusqlit
     Ok(())
 }
 
+/// Whether the server finds the subjects of photos.
+pub fn subjects_enabled(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT subjects_enabled FROM settings WHERE id = 1", [], |row| row.get(0))
+}
+
+pub fn set_subjects_enabled(conn: &Connection, enabled: bool) -> rusqlite::Result<()> {
+    conn.execute("UPDATE settings SET subjects_enabled = ?1 WHERE id = 1", [enabled])?;
+    Ok(())
+}
+
 /// Whether every user may import from the server's import folder.
 pub fn import_folder_open(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row("SELECT import_folder_open FROM settings WHERE id = 1", [], |row| row.get(0))

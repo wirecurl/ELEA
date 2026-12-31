@@ -36,6 +36,7 @@ use crate::space::Room;
 use crate::space::Space;
 use crate::storage::Storage;
 use crate::store::Store;
+use crate::subjects::Subjects;
 use crate::text::TextReader;
 use crate::tiles::Tiles;
 use crate::uploads::Slots;
@@ -64,6 +65,7 @@ struct Inner {
     search: Search,
     faces: Faces,
     texts: TextReader,
+    subjects: Subjects,
     codes: CodeReader,
     passkeys: Passkeys,
     confirmations: Confirmations,
@@ -106,6 +108,7 @@ impl AppState {
         search: Search,
         faces: Faces,
         texts: TextReader,
+        subjects: Subjects,
         codes: CodeReader,
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
@@ -129,6 +132,7 @@ impl AppState {
                 search,
                 faces,
                 texts,
+                subjects,
                 codes,
                 passkeys,
                 confirmations: Confirmations::default(),
@@ -254,6 +258,10 @@ impl AppState {
 
     pub(crate) fn texts(&self) -> &TextReader {
         &self.inner.texts
+    }
+
+    pub(crate) fn subjects(&self) -> &Subjects {
+        &self.inner.subjects
     }
 
     /// What reads QR codes.

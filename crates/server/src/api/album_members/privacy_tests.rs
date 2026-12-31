@@ -29,6 +29,7 @@ use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request
 pub(crate) const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
 /// The table of a look both photos had once.
 pub(crate) const LUT: &str = "5ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2";
+const MAP: &str = "5555555555555555555555555555555555555555555555555555555555555555";
 /// Nothing of these may reach the member: what the owner wrote and named, where the photos were taken, and that a photo
 /// could have versions.
 const PRIVATE: [&str; 6] = ["Secret", "5ec2e700", "47.5", "7.25", "Nikon", "\"versions\""];
@@ -348,6 +349,11 @@ pub(crate) async fn secret(app: &TestApp, session: &Session, dir: &Path, colour:
         [id.clone(), READER.to_owned()],
     )
     .await;
+    app.sql(
+        "INSERT INTO subject_maps (asset_id, sha256, content) VALUES (?1, ?2, CAST('Secret map' AS BLOB))",
+        [id.clone(), MAP.to_owned()],
+    )
+    .await;
     app.sql("INSERT INTO asset_traits (trait, asset_id) VALUES ('receipt', ?1), ('qr_code', ?1)", [id.clone()]).await;
     app.sql(
         "INSERT INTO edit_history (asset_id, user_id, created_at, action, settings, version) \
@@ -402,6 +408,7 @@ pub(crate) fn route(house: &House, path: &str) -> Route {
         "/api/assets/{id}/unedited/preview" => of_asset("/unedited/preview"),
         "/api/assets/{id}/sensor-light" => of_asset("/sensor-light"),
         "/api/assets/{id}/sensor-light/picture" => of_asset("/sensor-light/picture"),
+        "/api/assets/{id}/subject/{map}" => of_asset(&format!("/subject/{MAP}")),
         "/api/assets/{id}/edits" => of_asset("/edits"),
         "/api/assets/{id}/trims" => of_asset("/trims"),
         "/api/assets/{id}/trimmed" => of_asset("/trimmed"),
@@ -541,6 +548,7 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
         (format!("/api/assets/{inside}/text"), "Secret"),
         (format!("/api/assets/{inside}/codes"), "Secret code"),
         (format!("/api/luts/{LUT}"), "\0"),
+        (format!("/api/assets/{inside}/subject/{MAP}"), "Secret map"),
         ("/api/cameras?scope=all".to_owned(), "Nikon"),
         ("/api/keywords?scope=all".to_owned(), "Secret keyword"),
     ] {
@@ -630,6 +638,7 @@ pub(crate) fn written(house: &House, named: &Named, method: &str, path: &str) ->
             json!({ "edit": { "mirrored": true, "quarterTurns": 0, "straighten": 0.0,
                 "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 } } })
         }),
+        "/api/assets/{id}/subject" => about(&[house.inside, house.outside], |_| Value::Null),
         "/api/duplicates/{id}/dismiss" => about(&[house.duplicates], |_| Value::Null),
         "/api/guest-files/accept"
         | "/api/guest-files/delete"
