@@ -360,8 +360,6 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
     assert!(video.expect("an address").starts_with("http://127.0.0.1:"));
     assert!(motion.expect("an address").is_some());
 
-    // The changes wait for the server, which otherwise refuses them, so that they are undone.
-    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
     app.engine.set_favorite(vec![key], true).expect("favourite");
     assert!(app.engine.photos().expect("photos")[0].is_favorite);
     assert_eq!(app.engine.with_stacks(vec![key], None), Ok(vec![key]));
@@ -372,7 +370,8 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
 
 #[test]
 fn an_album_is_made_filled_and_deleted() {
-    let app = refreshed(&with_photo());
+    let server = with_photo();
+    let app = refreshed(&server);
     let key = app.engine.photos().expect("photos")[0].key;
     let id = app.engine.create_album("Lake".into()).expect("create");
     let album = || app.engine.albums().expect("albums").into_iter().find(|album| album.id == id).expect("the album");
