@@ -122,15 +122,15 @@ impl Models {
         run: impl FnOnce(&mut T) -> Result<R, Failed>,
     ) -> Result<R, Failed> {
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
-        let loaded = match slot.take() {
-            Some(loaded) if loaded.files == files => loaded,
-            // The old model goes before the new one loads, so the two never take memory at once.
-            _ => {
-                for file in &files {
-                    verify(file)?;
-                }
-                Loaded { model: load(&files)?, files, used: Instant::now() }
+        // The old model goes here, before the new one loads, so the two never take memory at once.
+        let kept = slot.take().filter(|loaded| loaded.files == files);
+        let loaded = if let Some(loaded) = kept {
+            loaded
+        } else {
+            for file in &files {
+                verify(file)?;
             }
+            Loaded { model: load(&files)?, files, used: Instant::now() }
         };
         let loaded = slot.insert(loaded);
         loaded.used = Instant::now();
@@ -235,6 +235,8 @@ fn sha256(path: &Path) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]
@@ -259,6 +261,30 @@ mod tests {
         for broken in [&[][..], &[0.0, 0.0], &[f32::NAN, 1.0], &[f32::INFINITY]] {
             assert_eq!(normalised(broken).map_err(|failed| failed.failure), Err(Failure::Runtime), "{broken:?}");
         }
+    }
+
+    #[test]
+    fn a_model_is_gone_before_another_one_loads() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let file = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, name).expect("written");
+            ModelFile { sha256: sha256(&path).expect("hashed"), path }
+        };
+        let (first, second) = (vec![file("first")], vec![file("second")]);
+        let slot = Mutex::new(None);
+        let alive = Arc::new(());
+        let use_model = |files: &Vec<ModelFile>, expected: usize| {
+            let load = |_: &[ModelFile]| {
+                assert_eq!(Arc::strong_count(&alive) - 1, expected, "models in memory while one loads");
+                Ok(Arc::clone(&alive))
+            };
+            Models::with_model(&slot, files.clone(), load, |_| Ok(())).expect("used");
+        };
+
+        use_model(&first, 0);
+        use_model(&first, usize::MAX);
+        use_model(&second, 0);
     }
 
     #[test]
