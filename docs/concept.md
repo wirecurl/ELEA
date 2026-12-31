@@ -953,6 +953,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   over an edit.
 - **Without its map** or with a damaged one the server does not draw the edit at all: the photo shows what it did before,
   and the edit says that it failed.
+- **Subject and background:** a shape that stands for what is all around the subject is called the background where it is a
+  mask of its own or added to one. Taken from a mask, and as what a mask is only within, it is always the subject.
 - **Copying light and colour**, a look, a correction and a preset leave the masks of a photo alone, and what is copied
   has none. Only setting everything back takes them away. As with the perspective the server refuses an edit that does
   not mention the masks a photo has.
