@@ -1,5 +1,6 @@
 use axum::extract::State;
 use elea_protocol::{ErrorBody, UploadCheck, UploadCheckResult, UploadChecked, UploadFound};
+use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::db;
@@ -63,7 +64,7 @@ pub(in crate::api) async fn check(
                 .into_iter()
                 .enumerate()
                 .map(|(index, (item, sha256))| {
-                    let by_key = match device {
+                    let by_key: Option<Uuid> = match device {
                         Some(device) => {
                             let key = Key {
                                 kind: KeyKind::DeviceLocal,
@@ -71,31 +72,48 @@ pub(in crate::api) async fn check(
                                 value: item.local_id.clone(),
                             };
                             match db::keys::find(conn, user, &key)? {
-                                Some((asset, true)) => db::resources::has_role(conn, asset, item.role)?,
-                                _ => false,
+                                Some((asset, true)) => {
+                                    db::resources::has_role(conn, asset, item.role)?.then_some(asset)
+                                }
+                                _ => None,
                             }
                         }
-                        None => false,
+                        None => None,
                     };
                     let mut deleted = false;
                     // Also of a file its key finds, whose bytes may be others by now, as those of an edit.
                     if let Some(sha256) = sha256 {
-                        deleted = !by_key && db::deleted_files::contains(conn, user, sha256)?;
-                        if let Some(size) = db::resources::known_size(conn, user, sha256)? {
-                            held.push((index, sha256, size));
-                        }
+                        deleted = by_key.is_none() && db::deleted_files::contains(conn, user, sha256)?;
                     }
-                    let found = by_key.then_some(UploadFound::Key);
-                    Ok(UploadCheckResult { local_id: item.local_id, role: item.role, found, deleted })
+                    let holds = match (sha256, by_key) {
+                        (None, Some(asset)) => db::resources::only_in_role(conn, asset, item.role)?,
+                        _ => sha256,
+                    };
+                    if let Some(holds) = holds
+                        && let Some(size) = db::resources::known_size(conn, user, holds)?
+                    {
+                        held.push(((index, sha256.is_none().then_some(holds)), holds, size));
+                    }
+                    Ok(UploadCheckResult {
+                        local_id: item.local_id,
+                        role: item.role,
+                        found: by_key.map(|_| UploadFound::Key),
+                        deleted,
+                        sha256: None,
+                    })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
             Ok::<_, Error>((items, held, noted))
         })
         .await?;
     // A file the disk lost, as when a backup was restored without it, is asked for again.
-    for index in storage.held(held).await.map_err(Error::internal)? {
-        items[index].found = Some(UploadFound::Sha256);
-        items[index].deleted = false;
+    for (index, by_key) in storage.held(held).await.map_err(Error::internal)? {
+        if let Some(sha256) = by_key {
+            items[index].sha256 = Some(sha256.to_string());
+        } else {
+            items[index].found = Some(UploadFound::Sha256);
+            items[index].deleted = false;
+        }
     }
     if let Some(device) = device.filter(|_| !noted) {
         state.store().write(move |tx| Ok::<_, Error>(db::device_backups::active(tx, device, now)?)).await?;

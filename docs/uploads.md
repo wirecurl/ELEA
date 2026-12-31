@@ -44,8 +44,10 @@ asset that is there already, or one that joins it, stays in the library of that 
 The answer lists each file in the same order with `found`: `sha256` when an asset the user sees has a
 file with these bytes, else `key` when one has a file of this role under the device's local id
 (device tokens only), `null` otherwise. Skip the files that are found; one found by its `key` has other
-bytes if a hash was sent, so an edit that changed goes up. A file whose original is missing or damaged on the
-server's disk counts as not found, so that a client sends it again.
+bytes if a hash was sent, so an edit that changed goes up. If none was sent, `sha256` beside `found` is
+that of the file the server holds: by it an app knows a file it did not read, such as one iOS sent while
+the app was closed. A file whose original is missing or damaged on the server's disk counts as not
+found, so that a client sends it again; one found by its `key` then has no `sha256`.
 
 `deleted` is `true` when nothing is found and the user deleted a file with these bytes for good. An
 automatic backup leaves such a file out, tells the user so and never counts it as backed up: the

@@ -8189,6 +8189,11 @@ export interface components {
             found?: components["schemas"]["UploadFound"] | null;
             localId: string;
             role: components["schemas"]["ResourceRole"];
+            /**
+             * @description For a file its key found and the client named no hash of: the SHA-256 of the one the server holds and has on its
+             *     disk, by which the client knows what it did not read itself.
+             */
+            sha256?: string | null;
         };
         UploadChecked: {
             items: components["schemas"]["UploadCheckResult"][];

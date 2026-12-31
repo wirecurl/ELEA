@@ -32017,6 +32017,13 @@
           },
           "role": {
             "$ref": "#/components/schemas/ResourceRole"
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a file its key found and the client named no hash of: the SHA-256 of the one the server holds and has on its\ndisk, by which the client knows what it did not read itself."
           }
         }
       },

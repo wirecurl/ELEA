@@ -271,8 +271,10 @@ async fn the_check_finds_a_devices_keys_by_role_and_visible_bytes() {
     assert_eq!(found(&phone), [json!("key"), Value::Null, json!("sha256"), Value::Null]);
     assert_eq!(
         phone.json()["items"][1],
-        json!({ "localId": "L1", "role": "pairedVideo", "found": null, "deleted": false })
+        json!({ "localId": "L1", "role": "pairedVideo", "found": null, "deleted": false, "sha256": null })
     );
+    assert_eq!(phone.json()["items"][0]["sha256"], json!(sha256), "the app may not have read the file itself");
+    assert_eq!(phone.json()["items"][2]["sha256"], Value::Null, "it named the hash");
     assert_eq!(
         found(&tablet),
         [Value::Null, Value::Null, json!("sha256"), Value::Null],
@@ -287,6 +289,7 @@ async fn the_check_finds_a_devices_keys_by_role_and_visible_bytes() {
     ]);
     let bytes_first = check(&app, As::App(&annas_phone), same).await;
     assert_eq!(found(&bytes_first), [json!("sha256"), json!("key")], "the bytes say more than the key");
+    assert_eq!(bytes_first.json()["items"][1]["sha256"], Value::Null);
 }
 
 #[tokio::test]

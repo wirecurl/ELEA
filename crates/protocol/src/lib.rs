@@ -3094,6 +3094,10 @@ pub struct UploadCheckResult {
     /// The user deleted a file with these bytes for good, and the server no longer has it. An automatic backup leaves
     /// it out, without taking it for backed up. Uploading it all the same works and forgets the deletion.
     pub deleted: bool,
+    /// For a file its key found and the client named no hash of: the SHA-256 of the one the server holds and has on its
+    /// disk, by which the client knows what it did not read itself.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 /// The files the user deleted for good, which their devices do not back up again.

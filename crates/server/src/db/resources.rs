@@ -164,6 +164,16 @@ pub fn has_role(conn: &Connection, asset: Uuid, role: ResourceRole) -> rusqlite:
     )
 }
 
+/// The bytes `asset` has in this role, unless there are several files in it.
+pub fn only_in_role(conn: &Connection, asset: Uuid, role: ResourceRole) -> rusqlite::Result<Option<Sha256>> {
+    conn.query_row(
+        "SELECT min(blob_sha256) FROM resources WHERE asset_id = ?1 AND role = ?2 HAVING count(*) = 1",
+        (asset.to_string(), role_name(role)),
+        |row| super::assets::sha256(row, 0),
+    )
+    .optional()
+}
+
 /// An asset in one of `user`'s libraries that has these bytes, preferring what the user contributed, then the oldest.
 pub fn asset_with_blob(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row(
