@@ -369,7 +369,9 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let program = std::env::current_exe()?.with_file_name("elea-ml");
     let (confine, reachable) = (media.confine(), &config.derived_dir);
     let codes = CodeReader::new(program.clone(), confine.clone(), reachable.clone());
-    let ml = Worker::new(program, threads, confine.clone(), reachable.clone(), Share::default());
+    // Its models take the most memory and can be loaded again, so it goes before the server does.
+    let share = Share { first_to_go: true, ..Share::default() };
+    let ml = Worker::new(program, threads, confine.clone(), reachable.clone(), share);
     let search = Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml.clone());
     // Only their publisher may pass these on, so no mirror serves them.
     let faces = Faces::new(&BUFFALO_L, None, derived.models_dir(), ml.clone());

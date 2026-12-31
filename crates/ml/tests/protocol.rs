@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+use base64ct::{Base64, Encoding};
 use elea_ml_protocol::{Call, Code, Face, Failure, MAX_CODES, ModelFile, Outcome, PREFIX, Request, Response, TextLine};
 use rxing::qrcode::QRCodeWriter;
 use rxing::{BarcodeFormat, Writer};
@@ -21,10 +22,9 @@ impl Ml {
         Self::start_with(|command| command.env("ORT_DISABLE_TELEMETRY", "1"))
     }
 
-    fn start_with(environment: impl FnOnce(&mut Command) -> &mut Command) -> Self {
+    fn start_with(more: impl FnOnce(&mut Command) -> &mut Command) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_elea-ml"));
-        let mut child = environment(&mut command)
-            .args(["--threads", "1"])
+        let mut child = more(command.args(["--threads", "1"]))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -194,6 +194,16 @@ fn saved(dir: &Path, name: &str, photo: &image::RgbImage) -> PathBuf {
     let path = dir.join(name);
     photo.save(&path).expect("saved");
     path
+}
+
+fn find_subject(image: PathBuf) -> Call {
+    Call::FindSubject { model: file(testdata("subject.onnx")), image }
+}
+
+fn map(outcome: Outcome) -> Option<image::DynamicImage> {
+    let Outcome::Subject { map } = outcome else { panic!("expected a subject, not {outcome:?}") };
+    let png = Base64::decode_vec(&map?).expect("base64");
+    Some(image::load_from_memory_with_format(&png, image::ImageFormat::Png).expect("a PNG"))
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
@@ -399,6 +409,82 @@ fn a_photo_without_codes_has_none_and_a_broken_or_huge_one_fails_only_its_call()
 }
 
 #[test]
+fn finds_the_subject_of_a_photo_and_says_where_it_is() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let mut square = image::RgbImage::new(1200, 800);
+    for (x, y) in (0..400 * 400).map(|index| (300 + index % 400, 200 + index / 400)) {
+        square.put_pixel(x, y, image::Rgb([255; 3]));
+    }
+
+    let found = map(ml.call(find_subject(saved(dir.path(), "square.jpg", &square)))).expect("a subject");
+
+    assert_eq!((found.color(), found.width(), found.height()), (image::ColorType::L8, 512, 341));
+    let found = found.into_luma8();
+    let at = |x: u32, y: u32| found.get_pixel(x * 512 / 1200, y * 512 / 1200).0[0];
+    for inside in [at(310, 210), at(690, 210), at(310, 590), at(500, 400)] {
+        assert_eq!(inside, 255);
+    }
+    for outside in [at(290, 210), at(710, 400), at(500, 190), at(500, 610), at(0, 0), at(1199, 799)] {
+        assert_eq!(outside, 0);
+    }
+
+    let small = image::RgbImage::from_pixel(90, 120, image::Rgb([255; 3]));
+    let found = map(ml.call(find_subject(saved(dir.path(), "small.jpg", &small)))).expect("nothing but subject");
+    assert_eq!((found.width(), found.height()), (90, 120), "no larger than the photo");
+}
+
+#[test]
+fn a_photo_without_a_clear_subject_has_no_map_and_a_broken_one_fails() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let mut speck = image::RgbImage::new(640, 480);
+    for (x, y) in (0..32 * 32).map(|index| (320 + index % 32, 320 + index / 32)) {
+        speck.put_pixel(x, y, image::Rgb([255; 3]));
+    }
+
+    for (name, photo) in [
+        ("black.jpg", image::RgbImage::new(640, 480)),
+        ("grey.jpg", image::RgbImage::from_pixel(640, 480, image::Rgb([128; 3]))),
+        ("speck.jpg", speck),
+        ("pixel.jpg", image::RgbImage::new(1, 1)),
+        ("sliver.jpg", image::RgbImage::new(3000, 2)),
+    ] {
+        assert!(map(ml.call(find_subject(saved(dir.path(), name, &photo)))).is_none(), "{name}");
+    }
+    let broken = dir.path().join("broken.jpg");
+    std::fs::write(&broken, b"\xff\xd8 not really a JPEG").expect("written");
+    assert_eq!(failure(&ml.call(find_subject(broken))), Failure::ImageUnreadable);
+    let another =
+        Call::FindSubject { model: file(testdata("visual.onnx")), image: photo(dir.path(), "a.jpg", [255; 3]) };
+    assert_eq!(failure(&ml.call(another)), Failure::Runtime);
+}
+
+#[test]
+fn without_enough_memory_no_subject_is_looked_for_and_the_rest_goes_on() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let cgroup = dir.path().join("cgroup");
+    std::fs::create_dir(&cgroup).expect("created");
+    let limit = |max: &str| std::fs::write(cgroup.join("memory.max"), max).expect("written");
+    std::fs::write(cgroup.join("memory.current"), "2000000000").expect("written");
+    std::fs::write(cgroup.join("memory.stat"), "inactive_file 500000000\n").expect("written");
+    limit("2900000000");
+    let mut ml = Ml::start_with(|command| command.env("ORT_DISABLE_TELEMETRY", "1").arg("--cgroup").arg(&cgroup));
+    let white = photo(dir.path(), "white.jpg", [255; 3]);
+
+    assert_eq!(failure(&ml.call(find_subject(white.clone()))), Failure::NotEnoughMemory);
+    assert_eq!(embedding(ml.call(image(white.clone()))).len(), 8);
+    assert_eq!(embedding(ml.call(text("red"))).len(), 8);
+
+    limit("max");
+    assert!(map(ml.call(find_subject(white.clone()))).is_some());
+    limit("2800000000");
+    assert!(map(ml.call(find_subject(white.clone()))).is_some(), "a model that is loaded needs less");
+    limit("2550000000");
+    assert_eq!(failure(&ml.call(find_subject(white))), Failure::NotEnoughMemory);
+}
+
+#[test]
 fn characters_of_another_recogniser_are_damage() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let mut ml = Ml::start();
@@ -419,12 +505,13 @@ fn characters_of_another_recogniser_are_damage() {
 fn the_models_for_photos_take_turns_in_memory() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let mut ml = Ml::start();
-    let portrait = people(dir.path(), "portrait.jpg", &[((256, 128), [255, 0, 0])]);
+    let portrait = people(dir.path(), "portrait.jpg", &[((256, 128), [255; 3])]);
 
     for _ in 0..2 {
         assert_eq!(embedding(ml.call(image(portrait.clone()))).len(), 8);
         assert_eq!(faces(ml.call(find_faces(portrait.clone()))).len(), 1);
         assert_eq!(lines(ml.call(read_text(portrait.clone()))), []);
+        assert!(map(ml.call(find_subject(portrait.clone()))).is_some());
     }
 }
 

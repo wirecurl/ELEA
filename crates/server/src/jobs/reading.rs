@@ -65,6 +65,10 @@ where
                 }
                 run.outcomes.push((asset, thumbhash, outcome));
             }
+            Err(failure @ Failure::Interrupted(_)) => {
+                run.failure = Some(failure);
+                return Ok(run);
+            }
             Err(failure) => {
                 tracing::warn!(%asset, error = %failure, "a photo could not be read");
                 let damaged = matches!(failure, Failure::ModelDamaged(_));
@@ -85,6 +89,10 @@ where
         }
         let outcome = match read_one(state, asset, &read).await? {
             Ok(outcome) => outcome,
+            Err(failure @ Failure::Interrupted(_)) => {
+                run.failure = Some(failure);
+                return Ok(run);
+            }
             Err(failure) => {
                 tracing::error!(%asset, error = %failure, "a photo cannot be read and is left out");
                 tokio::time::sleep(PAUSE).await;

@@ -26,6 +26,9 @@ pub const MAX_CHARACTERS: usize = 20_000;
 pub const MAX_CODES: usize = 20;
 pub const MAX_CODE_CHARACTERS: usize = 7_089;
 
+/// The longest side of the map of a subject, in pixels.
+pub const MAP_SIDE: u32 = 512;
+
 /// The length prefix of a frame.
 pub const PREFIX: usize = 4;
 
@@ -53,6 +56,9 @@ pub enum Call {
     ReadText { detector: ModelFile, recogniser: ModelFile, characters: ModelFile, image: PathBuf },
     /// The QR codes in a photo, an upright JPEG at `image`. It takes no model.
     ReadCodes { image: PathBuf },
+    /// Where the subject of a photo is, an upright JPEG at `image`, found with the `BiRefNet` model in `model`.
+    /// Somebody waits for it, so the other calls on photos give way.
+    FindSubject { model: ModelFile, image: PathBuf },
 }
 
 /// A file of a model, which `elea-ml` checks against its SHA-256 before it loads it.
@@ -90,6 +96,11 @@ pub enum Outcome {
     /// At most [`MAX_CODES`] of up to [`MAX_CODE_CHARACTERS`] each.
     Codes {
         codes: Vec<Code>,
+    },
+    /// A PNG in 8-bit grey as base64, of the shape of the photo and at most [`MAP_SIDE`] long: 255 where it is all
+    /// subject, 0 where it is none. `None` for a photo without a clear subject.
+    Subject {
+        map: Option<String>,
     },
     Failed {
         failure: Failure,
@@ -154,6 +165,8 @@ pub enum Failure {
     ImageUnreadable,
     /// ONNX Runtime cannot be loaded or failed to run the model.
     Runtime,
+    /// Too little memory is free for the model. Nothing was tried.
+    NotEnoughMemory,
 }
 
 /// Why a frame cannot be read.
@@ -262,6 +275,14 @@ mod tests {
             let response = Response { id: u64::MAX, outcome: Outcome::Codes { codes: vec![code; MAX_CODES] } };
             assert_eq!(round_trip(&response), response);
         }
+    }
+
+    #[test]
+    fn a_map_that_hardly_compresses_fits_a_frame() {
+        // A pixel takes a byte and base64 four for three; the rest of a PNG is far below a kilobyte.
+        let map = "A".repeat((usize::try_from(MAP_SIDE * MAP_SIDE).expect("small") + 1024) * 4 / 3);
+        let response = Response { id: u64::MAX, outcome: Outcome::Subject { map: Some(map) } };
+        assert_eq!(round_trip(&response), response);
     }
 
     #[test]

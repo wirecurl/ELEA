@@ -21,7 +21,7 @@ use crate::db::jobs::{Claimed, Eligible, Status};
 use crate::error::Error;
 use crate::originals::reach;
 use crate::state::AppState;
-use crate::{scrub, snapshots};
+use crate::{ml, scrub, snapshots};
 
 pub mod bare;
 mod clips;
@@ -140,6 +140,8 @@ const NEEDING_ORIGINALS: [&str; 22] = [
 ];
 /// How long a job waits, in seconds, whose originals went out of reach under it.
 const AWAY: i64 = 10;
+/// How long a job waits, in seconds, that `elea-ml` stopped answering because of something else.
+const INTERRUPTED: i64 = 10;
 /// How often the maintenance jobs are queued.
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
@@ -940,6 +942,10 @@ async fn finish(state: &AppState, job: &Claimed, result: Result<(), JobError>, r
             tracing::warn!(job = %id, kind = job.kind, "job waits for the originals");
             state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now + AWAY, now)?)).await
         }
+        Err(error) if matches!(error.downcast_ref(), Some(ml::Failure::Interrupted(_))) => {
+            tracing::warn!(job = %id, kind = job.kind, "job was interrupted and runs again");
+            state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now + INTERRUPTED, now)?)).await
+        }
         Err(error) => {
             let retry_at = (retry && job.attempts < MAX_ATTEMPTS).then(|| now + retry_delay(job.attempts));
             let message = error.to_string();
@@ -1327,6 +1333,21 @@ mod tests {
         task.await.expect("runner");
 
         assert_eq!(app.query_i64("SELECT run_after - updated_at FROM jobs WHERE last_error IS NULL", []).await, 600);
+    }
+
+    #[tokio::test]
+    async fn a_job_that_only_shared_the_process_with_what_broke_it_runs_again_as_if_it_had_not_begun() {
+        let app = TestApp::new();
+        queue(&app, derive(Uuid::now_v7()), 0).await;
+        let interrupted = || crate::ml::Failure::Interrupted("signal: 9".to_owned());
+        let (stop, task) = start(&app, 1, move |_, _| async move { Err(interrupted().into()) });
+
+        until(&app, "SELECT count(*) FROM jobs WHERE state = 'queued' AND attempts = 0 AND run_after > updated_at")
+            .await;
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(app.query_i64("SELECT run_after - updated_at FROM jobs WHERE last_error IS NULL", []).await, 10);
     }
 
     #[tokio::test]

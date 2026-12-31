@@ -15,6 +15,9 @@ Those for text have the inputs and outputs of PP-OCR's detection and recognition
 20 pixels high on black. Each character is a block in its colour, 24 pixels wide with 16 before the next, on the upper
 half of the bar, so an upside down line reads as nothing; a grey block is a space.
 
+The one for subjects has the inputs and outputs of BiRefNet. What is bright is the subject and what is dark is not; of
+what is halfway it is unsure.
+
     python3 -m venv venv && venv/bin/pip install onnx==1.24.0 tokenizers==0.23.3 numpy
     venv/bin/python -I scripts/ml-test-model.py
 """
@@ -278,6 +281,31 @@ def text_recogniser():
     return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
 
 
+def subject():
+    """Answers with how much brighter than halfway each pixel is."""
+    size = [1, 3, 1024, 1024]
+    graph = helper.make_graph(
+        [
+            helper.make_node("Mul", ["input_image", "deviation"], ["scaled"]),
+            helper.make_node("Add", ["scaled", "mean"], ["colours"]),
+            helper.make_node("ReduceMean", ["colours", "channels"], ["light"], keepdims=1),
+            helper.make_node("Sub", ["light", "half"], ["brighter"]),
+            helper.make_node("Mul", ["brighter", "gain"], ["output_image"]),
+        ],
+        "subject",
+        [helper.make_tensor_value_info("input_image", TensorProto.FLOAT, size)],
+        [helper.make_tensor_value_info("output_image", TensorProto.FLOAT, [1, 1, *size[2:]])],
+        [
+            constant("deviation", numpy.reshape([0.229, 0.224, 0.225], (1, 3, 1, 1))),
+            constant("mean", numpy.reshape([0.485, 0.456, 0.406], (1, 3, 1, 1))),
+            constant("channels", [1], numpy.int64),
+            constant("half", 0.5),
+            constant("gain", 24),
+        ],
+    )
+    return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     built = tokenizer()
@@ -290,6 +318,7 @@ def main():
         ("recogniser.onnx", recogniser()),
         ("text-detector.onnx", text_detector()),
         ("text-recogniser.onnx", text_recogniser()),
+        ("subject.onnx", subject()),
     ]:
         onnx.checker.check_model(model, full_check=True)
         onnx.save(model, OUT / name)

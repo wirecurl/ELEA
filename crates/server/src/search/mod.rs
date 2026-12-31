@@ -127,7 +127,11 @@ impl Search {
         }
         let (model, tokenizer) = (self.models.file(1), self.models.file(2));
         let call = Call::EmbedText { model, tokenizer, text: text.to_owned() };
-        let vector: Arc<[f32]> = self.checked(self.worker.embed(call, TEXT_TIMEOUT).await)?.into();
+        let mut embedded = self.worker.embed(call.clone(), TEXT_TIMEOUT).await;
+        if matches!(embedded, Err(Failure::Interrupted(_))) {
+            embedded = self.worker.embed(call, TEXT_TIMEOUT).await;
+        }
+        let vector: Arc<[f32]> = self.checked(embedded)?.into();
         let mut cache = self.cache();
         if cache.len() == CACHED_TEXTS {
             cache.pop_front();

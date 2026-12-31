@@ -2522,6 +2522,10 @@ Choices made when building stage 1, with the reason for each.
   new one after a pause that doubles from 0.5 s up to 5 minutes, and the admin page shows the last crash. The image
   tower is loaded while indexing and unloaded after a minute without work, the text tower on the first search and
   after five minutes; the process ends after ten. It takes about 350 MB while indexing, 1 GB with both towers.
+  When memory runs out all the same, the kernel ends `elea-ml` before the server. If that happens over a subject, the
+  user reads that memory was short, there is no pause, and jobs whose photo it had open too try again ten seconds later
+  without it counting as a failure. The server sets glibc's allocator for it to give blocks from 2 MiB on back at once,
+  as it would keep them otherwise: that saves a third of the memory and no call becomes slower.
   Microsoft's builds of ONNX Runtime send usage data to Microsoft unless `ORT_DISABLE_TELEMETRY` is 1: the server
   sets it, and `elea-ml` refuses to load the runtime without it. It only opens previews the server made itself, never a
   file as it came, and is confined all the same as the media tools are: it reads the derived files, writes nothing and

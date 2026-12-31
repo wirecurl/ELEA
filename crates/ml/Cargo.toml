@@ -8,8 +8,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64ct.workspace = true
 elea-ml-protocol.workspace = true
-image = { workspace = true, features = ["jpeg", "webp"] }
+image = { workspace = true, features = ["jpeg", "png", "webp"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-31", "load-dynamic", "std"] }
 rxing = { workspace = true, features = ["multi_barcode_readers"] }
 sha2.workspace = true

@@ -9,31 +9,35 @@
 mod clip;
 mod codes;
 mod faces;
+mod memory;
 mod models;
 mod photo;
+mod subject;
 mod text;
 
 use std::io::{self, BufWriter, Read, Write};
 use std::num::NonZeroUsize;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
 use std::thread;
 
 use elea_ml_protocol::{FrameError, PREFIX, Request, Response};
 
+use crate::memory::Memory;
 use crate::models::Models;
 
-const USAGE: &str = "usage: elea-ml --threads <count>";
+const USAGE: &str = "usage: elea-ml --threads <count> [--cgroup <directory of the cgroup that limits the memory>]";
 
 fn main() -> ExitCode {
-    let threads = match parse_args(std::env::args().skip(1)) {
-        Ok(threads) => threads,
+    let (threads, cgroup) = match parse_args(std::env::args().skip(1)) {
+        Ok(args) => args,
         Err(message) => {
             eprintln!("{message}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
-    let models = Arc::new(Models::new(threads));
+    let models = Arc::new(Models::new(threads, Memory::new(cgroup)));
     thread::spawn({
         let models = Arc::clone(&models);
         move || models.unload_idle()
@@ -70,13 +74,15 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse_args(mut args: impl Iterator<Item = String>) -> Result<NonZeroUsize, String> {
-    match (args.next().as_deref(), args.next(), args.next()) {
-        (Some("--threads"), Some(count), None) => {
-            count.parse().map_err(|_| format!("--threads takes a count from 1, not {count}"))
-        }
-        _ => Err("expected --threads and a count".to_owned()),
-    }
+fn parse_args(args: impl Iterator<Item = String>) -> Result<(NonZeroUsize, Option<PathBuf>), String> {
+    let args: Vec<String> = args.collect();
+    let (count, cgroup) = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--threads", count] => (count, None),
+        ["--threads", count, "--cgroup", dir] => (count, Some(dir.into())),
+        _ => return Err("expected --threads and a count".to_owned()),
+    };
+    let threads = count.parse().map_err(|_| format!("--threads takes a count from 1, not {count}"))?;
+    Ok((threads, cgroup))
 }
 
 /// The next request, or `None` when standard input ended between two frames.
@@ -123,14 +129,23 @@ mod tests {
 
     use super::*;
 
-    fn args(args: &[&str]) -> Result<NonZeroUsize, String> {
+    fn args(args: &[&str]) -> Result<(NonZeroUsize, Option<PathBuf>), String> {
         parse_args(args.iter().map(|&arg| arg.to_owned()))
     }
 
     #[test]
-    fn takes_a_thread_count() {
-        assert_eq!(args(&["--threads", "4"]), Ok(NonZeroUsize::new(4).expect("non-zero")));
-        for wrong in [&[][..], &["--threads"], &["--threads", "0"], &["--threads", "x"], &["--threads", "2", "3"]] {
+    fn takes_a_thread_count_and_the_cgroup() {
+        let four = NonZeroUsize::new(4).expect("non-zero");
+        assert_eq!(args(&["--threads", "4"]), Ok((four, None)));
+        assert_eq!(args(&["--threads", "4", "--cgroup", "/sys/fs/cgroup"]), Ok((four, Some("/sys/fs/cgroup".into()))));
+        for wrong in [
+            &[][..],
+            &["--threads"],
+            &["--threads", "0"],
+            &["--threads", "x"],
+            &["--threads", "2", "3"],
+            &["--threads", "2", "--cgroup"],
+        ] {
             assert!(args(wrong).is_err(), "{wrong:?}");
         }
     }
