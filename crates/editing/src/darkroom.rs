@@ -1145,6 +1145,7 @@ mod tests {
         });
         assert!(neutral.is_lit() && neutral.relight().is_none());
     }
+
     const MAP: &str = "0a";
 
     /// A red wall with a green one from the middle on, the first of which is the subject.
