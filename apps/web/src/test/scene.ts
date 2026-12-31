@@ -2,6 +2,7 @@ import type { Adjustments, Mask } from '@/lib/api/schema.gen'
 import type { Cells, Pixels } from '@/lib/color/grid'
 import { type Lut, LUT_SIZE } from '@/lib/color/lut'
 import { apply, decode, encode, inverse, product, type Space, TO_WORKING } from '@/lib/color/space'
+import { type Subject, type SubjectMap } from '@/lib/color/subject'
 import { tableMaker } from '@/lib/color/tables'
 
 /** A picture made of fields in two colours by turns, as the shared cases of `elea-color` describe it. */
@@ -26,6 +27,18 @@ export function pictureOf(scene: Scene, scale = 1): Pixels {
     if (area) data.set(area.colors[field % 2], 4 * index)
   }
   return { data, width, height }
+}
+
+/** A map of a subject as those cases tell it: areas that are so much of it, later ones over earlier ones. */
+export function subjectOf({ width, height, areas }: Cells & { areas: number[][] }): Subject {
+  const cells = Uint8Array.from({ length: width * height }, (_, cell) => {
+    const [column, row] = [cell % width, Math.floor(cell / width)]
+    const area = areas.findLast(
+      ([left, top, across, down]) => column >= left && column < left + across && row >= top && row < top + down,
+    )
+    return area?.[4] ?? 0
+  })
+  return { width, height, cells }
 }
 
 export const colorAt = ({ data, width }: Pixels, [column, row]: number[]): number[] => {
@@ -55,8 +68,9 @@ export function lutOf(
   masks: Mask[] = [],
   photo: Cells = { width: 1, height: 1 },
   space: Space = 'srgb',
+  subject?: SubjectMap,
 ): Lut {
   const lut = tableMaker()({ adjustments, masks }, LUT_SIZE, photo, space)
   if (!lut) throw new Error('there is no look')
-  return lut
+  return subject ? { ...lut, subject } : lut
 }

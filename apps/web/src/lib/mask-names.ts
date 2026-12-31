@@ -1,25 +1,18 @@
 import type { BrightnessRange, Mask, MaskPart } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
-import {
-  isAround,
-  type Joining,
-  joiningOf,
-  type MaskAmount,
-  MAX_MASKS,
-  MAX_PARTS,
-  MAX_SHAPES,
-  type MaskShape,
-  shapesOf,
-} from './masks'
+import { isAround, type Joining, joiningOf, type MaskAmount, MAX_MASKS, MAX_PARTS, MAX_SHAPES, shapesOf } from './masks'
 import { AMOUNT_NAMES } from './setting-names'
 
-export type MaskKind = 'gradient' | 'circle' | 'brush'
+/** What a shape is; the background is all but the subject. */
+export type MaskKind = 'gradient' | 'circle' | 'brush' | 'subject' | 'background'
 
 export const MASK_NAMES: Record<MaskKind, () => string> = {
   gradient: m.edit_mask_gradient,
   circle: m.edit_mask_circle,
   brush: m.edit_mask_brush,
+  subject: m.edit_mask_subject,
+  background: m.edit_mask_background,
 }
 
 export const maskAmountName = (name: MaskAmount): string => AMOUNT_NAMES[name]()
@@ -30,8 +23,10 @@ export const JOINING_NAMES: Record<Joining, () => string> = {
   within: m.edit_shape_within,
 }
 
-export const kindOf = ({ gradient, circle }: MaskShape): MaskKind =>
-  gradient ? 'gradient' : circle ? 'circle' : 'brush'
+export function kindOf(shape: MaskPart): MaskKind {
+  if (shape.subject) return isAround(shape) ? 'background' : 'subject'
+  return shape.gradient ? 'gradient' : shape.circle ? 'circle' : 'brush'
+}
 
 /** What a mask of a photo is called: its kind, and its number among those of that kind. */
 export function maskName(masks: readonly Mask[], index: number): string {
@@ -53,9 +48,9 @@ export function shapeNames(mask: Mask): string[] {
   )
 }
 
-/** What is to be said of a shape beside its name. */
+/** What is to be said of a shape beside its name, which tells already that it is the background. */
 export const shapeNote = (shape: MaskPart): string | undefined =>
-  isAround(shape) ? m.edit_shape_inverted() : undefined
+  isAround(shape) && !shape.subject ? m.edit_shape_inverted() : undefined
 
 /** What a brightness range leaves of a mask. */
 export function rangeWords({ low, high, inverted }: BrightnessRange): string {

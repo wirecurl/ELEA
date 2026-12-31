@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { BrightnessRange, TintRange } from '@/lib/api/schema.gen'
 
 import { type Lut, SHAPER } from './lut'
-import { findMap, inSrgb, mapsOf, painterFor, smallPicture } from './painter'
+import { findMap, inSrgb, mapsOf, painterFor, smallPicture, withMaps } from './painter'
 import { alike, countAsWide, spaceOf } from './source-space'
 
 /** What the canvases of a test hold, each in one grey: a photo, and what the graphics card makes of it. */
@@ -202,6 +202,61 @@ test('a photo is drawn without the graphics card where its shaders do not work, 
   lost = true
   painterFor(image(), false)
   expect(said).toHaveBeenCalledOnce()
+})
+
+/** The same half of a mask, all of which is of a subject that is everywhere. */
+function ofSubject(map = '0a'.repeat(32)): Lut {
+  const lut = masked()
+  const ofSubject = [Uint8Array.of(255, 0, 0, 0)]
+  return { ...lut, masks: lut.masks && { ...lut.masks, subject: map, coverage: { ...lut.masks.coverage, ofSubject } } }
+}
+const everywhere = { width: 1, height: 1, cells: Float32Array.of(0, 0, 0, 1), parts: Uint8Array.of(255) }
+
+test('what is of a subject is there with or without the graphics card, and nothing in place of its map', () => {
+  const painter = painterFor(image(), true)
+  painter?.draw({ ...ofSubject(), subject: everywhere })
+  expect(painter && greys.get(painter.canvas)).toBe(255)
+  const planes = () => given.findLast(({ values }) => values[0] === 'ofSubject')?.values[1]
+  const card = painterFor(image(), false)
+  card?.draw({ ...ofSubject(), subject: everywhere })
+  expect(planes()).toBe(1)
+  card?.draw(masked())
+  expect(planes()).toBe(0)
+  for (const each of [painter, card]) expect(() => each?.draw(ofSubject())).toThrow('subject')
+})
+
+test('a map of a subject that does not load is no reason to draw something else, and is asked for again', async () => {
+  const [photograph, asked] = [image(), new Array<string>()]
+  let works = false
+  const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(function (this: HTMLImageElement) {
+    asked.push(this.src)
+    Object.defineProperties(this, { naturalWidth: { value: 4 }, naturalHeight: { value: 3 } })
+    return works ? Promise.resolve() : Promise.reject(new Error('404'))
+  })
+  await expect(withMaps(photograph, ofSubject(), 'a')).rejects.toThrow('404')
+  works = true
+  const [{ subject }, again] = await Promise.all([1, 2].map(() => withMaps(photograph, ofSubject(), 'a')))
+  expect(subject).toMatchObject({ width: 40, height: 30 })
+  expect(again.subject).toBe(subject)
+  expect(asked.map((url) => new URL(url).pathname)).toEqual(
+    [1, 2].map(() => `/api/assets/a/subject/${'0a'.repeat(32)}`),
+  )
+  // Another map of the same photo is another subject.
+  await withMaps(photograph, ofSubject('0b'.repeat(32)), 'a')
+  expect(decode).toHaveBeenCalledTimes(3)
+  expect(await withMaps(photograph, masked(), 'a')).toEqual(masked())
+})
+
+test('a graphics card with too few textures is left alone', () => {
+  const getContext = vi.mocked(HTMLCanvasElement.prototype.getContext)
+  const usual = getContext.getMockImplementation()
+  getContext.mockImplementation(function (this: HTMLCanvasElement, kind: string) {
+    const context: object = usual?.call(this, kind as '2d') ?? {}
+    return kind === '2d' ? context : Object.assign(context, { getParameter: () => 8 })
+  } as never)
+  const painter = painterFor(Object.assign(document.createElement('canvas'), { width: 4, height: 4 }), false)
+  expect(painter?.draw(plain(3))).toBe(true)
+  expect(given.filter(({ name }) => name === 'shaderSource')).toEqual([])
 })
 
 test('the graphics card is told which ranges are inverted once it has their maps', async () => {

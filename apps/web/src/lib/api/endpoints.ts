@@ -644,6 +644,9 @@ export const uneditedWidePreviewUrl = (id: string, version: string) =>
 export const sensorLightUrl = (id: string, version: string) =>
   `${assetPath(id)}/sensor-light/picture?v=${encodeURIComponent(version)}`
 
+/** The map of a subject of the photo, which its name tells from any other. */
+export const subjectUrl = (id: string, map: string) => `${assetPath(id)}/subject/${encodeURIComponent(map)}`
+
 /** The photo without its edit as a JPEG in full size, for a browser that cannot read its file; made when first asked for. */
 export const uneditedUrl = (id: string, version: string) => `${assetPath(id)}/unedited?v=${encodeURIComponent(version)}`
 

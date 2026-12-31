@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PhotoEdit } from '@/lib/api/schema.gen'
 import { SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
-import { findMaps, paintCut } from '@/lib/color/painter'
+import { paintCut, withMaps } from '@/lib/color/painter'
 import { draftOf, isPlain } from '@/lib/photo-edit'
 import { lightUnder, withRetouch } from '@/lib/retouch/retouched'
 
@@ -55,8 +55,9 @@ export function EditPreview({
       // Without its retouching it still tells what the light and colour are like.
       const photo = await withRetouch(source.picture, settings).catch(() => source.picture)
       const light = settings.raw && source.light ? await lightUnder(photo, source.light) : undefined
-      const lut = plain ? undefined : await requestLut(settings, SMALL_LUT_SIZE, photo, 'srgb', 'previews', light)
-      if (lut) await findMaps(photo, lut)
+      const made = plain ? undefined : await requestLut(settings, SMALL_LUT_SIZE, photo, 'srgb', 'previews', light)
+      // One whose subject cannot be loaded stays empty rather than showing something else.
+      const lut = made && (await withMaps(photo, made, source.assetId).catch(() => undefined))
       if (!current || !canvas.current || !(plain || lut)) return
       paintCut(canvas.current, photo, draftOf(settings, source.size), source.size, side, lut)
     }

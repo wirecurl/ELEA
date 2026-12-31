@@ -58,12 +58,13 @@ const tidyCircle = ({ centre, radii, angle, feather }: MaskCircle): MaskCircle =
   feather,
 })
 
-/** What a mask and each of its parts has: a gradient, a circle or neither, with strokes on it. */
+/** What a mask and each of its parts has: a gradient, a circle, the subject or none of them, with strokes on it. */
 export type MaskShape = Omit<MaskPart, 'subtracts'>
 
-const tidyShape = ({ gradient, circle, strokes, inverted }: MaskShape): MaskShape => ({
+const tidyShape = ({ gradient, circle, subject, strokes, inverted }: MaskShape): MaskShape => ({
   ...(gradient && { gradient: { from: gradient.from, to: gradient.to } }),
   ...(circle && { circle: tidyCircle(circle) }),
+  ...(subject && { subject: { map: subject.map } }),
   ...(strokes?.length && {
     strokes: strokes.map(({ radius, softness, erases, points }) => ({
       radius,
@@ -121,14 +122,19 @@ export const invertedMask = (mask: Mask): Mask => ({
 /** The own shapes of masks and those of their parts. */
 export const shapesOf = (masks: readonly Mask[]): MaskShape[] => masks.flatMap((mask) => [mask, ...(mask.parts ?? [])])
 
+/** The maps of the subjects that masks are of; those of one photo have at most one. */
+export const mapsOfSubjects = (masks: readonly Mask[]): string[] => [
+  ...new Set(shapesOf(masks).flatMap(({ subject }) => subject?.map ?? [])),
+]
+
 /** One shape of a mask: its own is the first, those of its parts follow. */
 export const shapeAt = (mask: Mask, index: number): MaskPart | undefined => shapesOf([mask])[index]
 
 /** The mask with another shape in the place of one it has, or after its last. */
 export function withShape(mask: Mask, index: number, { subtracts, ...shape }: MaskPart): Mask {
   if (index > 0) return { ...mask, parts: (mask.parts ?? []).toSpliced(index - 1, 1, { subtracts, ...shape }) }
-  const { gradient, circle, strokes, inverted } = shape
-  return { ...mask, gradient, circle, strokes, inverted }
+  const { gradient, circle, subject, strokes, inverted } = shape
+  return { ...mask, gradient, circle, subject, strokes, inverted }
 }
 
 /** What a further shape does to those before it. */
@@ -149,7 +155,7 @@ export const joinedAs = (shape: MaskPart, joining: Joining): MaskPart => ({
 export const isAround = (shape: MaskPart): boolean => joiningOf(shape) === 'add' && (shape.inverted ?? false)
 
 /** Whether a shape is more than strokes of a brush. */
-export const hasShape = ({ gradient, circle }: MaskShape): boolean => Boolean(gradient ?? circle)
+export const hasShape = ({ gradient, circle, subject }: MaskShape): boolean => Boolean(gradient ?? circle ?? subject)
 
 /** Those of `masks` that change something. */
 export const activeMasks = (masks: readonly Mask[] = []): Mask[] =>
@@ -172,6 +178,8 @@ const isPair =
 const part = between(0, MAX_AMOUNT)
 const amount = between(-MAX_AMOUNT, MAX_AMOUNT)
 const place = isPair(between(-REACH, REACH))
+/** The name of a map of a subject. */
+const isMap: Check = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const isSwitch: Check = (value) => typeof value === 'boolean'
 const shapeFields: Record<string, Check> = {
   gradient: fields({ from: place, to: place }, ['from', 'to']),
@@ -180,6 +188,7 @@ const shapeFields: Record<string, Check> = {
     'radii',
     'feather',
   ]),
+  subject: fields({ map: isMap }, ['map']),
   strokes: (value) =>
     Array.isArray(value) &&
     value.length <= MAX_STROKES &&
@@ -214,9 +223,11 @@ export const areMasks = (masks: readonly Mask[]): boolean =>
   masks.every(maskFields) &&
   shapesOf(masks).length <= MAX_SHAPES &&
   shapesOf(masks).every(
-    ({ gradient, circle, strokes }) =>
-      [gradient, circle].filter(Boolean).length <= 1 && Boolean(gradient ?? circle ?? strokes?.length),
+    ({ gradient, circle, subject, strokes }) =>
+      [gradient, circle, subject].filter(Boolean).length <= 1 &&
+      Boolean(gradient ?? circle ?? subject ?? strokes?.length),
   ) &&
+  mapsOfSubjects(masks).length <= 1 &&
   shapesOf(masks)
     .flatMap(({ strokes = [] }) => strokes)
     .reduce((count, { points }) => count + points.length, 0) <= MAX_POINTS

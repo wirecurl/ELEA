@@ -22,6 +22,7 @@ import type { Picker } from './use-picker'
 
 /** The masks of a photo, and what the chosen one of them changes. */
 export function MaskControls({
+  assetId,
   draft,
   size,
   tool,
@@ -29,6 +30,7 @@ export function MaskControls({
   joins,
   onSettle,
 }: {
+  assetId: string
   draft: Draft | undefined
   size: Size | undefined
   tool: MaskTool
@@ -61,7 +63,7 @@ export function MaskControls({
           </EmptyHeader>
         </Empty>
       )}
-      {draft && size && !isEmpty && <MaskList tool={tool} draft={draft} size={size} />}
+      {draft && size && !isEmpty && <MaskList assetId={assetId} tool={tool} draft={draft} size={size} />}
       {tool.begins === 'mask' && (
         <section aria-label={name} className="flex flex-col gap-2 pt-1">
           <p className="text-sm text-muted-foreground">{m.edit_brush_about()}</p>

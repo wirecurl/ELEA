@@ -1,5 +1,5 @@
 import type { BrushStroke, Mask, MaskCircle, MaskGradient, MaskPart } from '@/lib/api/schema.gen'
-import { type MaskShape, shapeAt } from '@/lib/masks'
+import { type MaskShape, shapeAt, shapesOf } from '@/lib/masks'
 import type { Rect } from '@/lib/photo-edit'
 
 import { MASK_SIDE } from './brightness'
@@ -15,37 +15,67 @@ const SHARPEST = 1 / MASK_SIDE
 /** How many masks share the four channels of a plane. */
 export const PER_PLANE = 4
 
+type Plane = Uint8Array<ArrayBuffer>
+
 /** The masks of a photo, four in each plane, 0 to 255 a cell. */
 export interface Coverage extends Cells {
-  planes: Uint8Array<ArrayBuffer>[]
+  /** Those with nothing of a subject. */
+  planes: Plane[]
+  /** The same with all of it everywhere, where one of them is of a subject. */
+  ofSubject?: Plane[]
 }
 
 /** Of masks as {@link cellsOfMask} makes them. */
-export function coverageOf(masks: readonly Uint8Array[], size: Cells): Coverage {
+export const coverageOf = (masks: readonly Uint8Array[], size: Cells, ofSubject?: readonly Uint8Array[]): Coverage => ({
+  ...size,
+  planes: planesOf(masks, size),
+  ...(ofSubject && { ofSubject: planesOf(ofSubject, size) }),
+})
+
+function planesOf(masks: readonly Uint8Array[], size: Cells): Plane[] {
   const count = size.width * size.height
   const planes = Array.from({ length: Math.ceil(masks.length / PER_PLANE) }, () => new Uint8Array(PER_PLANE * count))
   for (const [index, cells] of masks.entries()) {
     const plane = planes[Math.floor(index / PER_PLANE)]
     for (let cell = 0; cell < count; cell += 1) plane[PER_PLANE * cell + (index % PER_PLANE)] = cells[cell]
   }
-  return { ...size, planes }
+  return planes
 }
 
 /** How large the map of a mask is for a photo in `photo` pixels: it has no more cells than that. */
 export const coverageSize = (photo: Cells): Cells => cellsOf(photo, MASK_SIDE)
 
-/** How much of a mask is in each cell for a photo in `photo` pixels, 0 to 255. */
-export function cellsOfMask(mask: Mask, photo: Cells): Uint8Array<ArrayBuffer> {
-  const further = furtherOf(mask, photo)
-  if (further.length === 0) return cellsOfShape(mask, photo)
-  const cells = keptCells(mask, photo).slice()
+/** The map of the subject in a mask, if it is of one. */
+export const subjectOf = (mask: Mask): string | undefined =>
+  shapesOf([mask]).find(({ subject }) => subject)?.subject?.map
+
+/**
+ * How much of a mask is in each cell for a photo in `photo` pixels, 0 to 255: with nothing of a subject, or `ofSubject`
+ * with all of it everywhere. What is between them is mixed by the pixels of the photo, whose edges are finer than cells.
+ */
+export function cellsOfMask(mask: Mask, photo: Cells, ofSubject = false): Uint8Array<ArrayBuffer> {
+  const further = furtherOf(mask, photo, ofSubject)
+  if (further.length === 0) return cellsOfShape(mask, photo, ofSubject)
+  const cells = keptCells(mask, photo, ofSubject).slice()
   for (const part of further)
     for (let cell = 0; cell < cells.length; cell += 1) cells[cell] = joined(cells[cell], part, cell)
   return cells
 }
 
-function cellsOfShape(shape: MaskShape, photo: Cells): Uint8Array<ArrayBuffer> {
-  const parts = partsOf(shape, photo)
+/** Those of a mask as it shows, with so much of its subject in each cell. */
+export function cellsShown(mask: Mask, photo: Cells, parts: Uint8Array | undefined): Uint8Array<ArrayBuffer> {
+  const cells = cellsOfMask(mask, photo)
+  if (!parts || subjectOf(mask) === undefined) return cells
+  const all = cellsOfMask(mask, photo, true)
+  for (let cell = 0; cell < cells.length; cell += 1) cells[cell] = mixed(cells[cell], all[cell], parts[cell])
+  return cells
+}
+
+/** A cell with so much of a subject, by what it is without and with all of it. */
+const mixed = (none: number, all: number, part: number) => Math.floor((none * (255 - part) + all * part + 127) / 255)
+
+function cellsOfShape(shape: MaskShape, photo: Cells, ofSubject: boolean): Uint8Array<ArrayBuffer> {
+  const parts = partsOf(shape, photo, ofSubject)
   // A loop, as `Uint8Array.from` with a function takes a hundred times as long.
   const cells = new Uint8Array(parts.length)
   for (let cell = 0; cell < cells.length; cell += 1) cells[cell] = cellOf(parts[cell], shape)
@@ -60,8 +90,8 @@ interface Further {
   subtracts: boolean
 }
 
-const furtherOf = ({ parts = [] }: Mask, photo: Cells): Further[] =>
-  parts.map((part) => ({ cells: keptCells(part, photo), subtracts: part.subtracts ?? false }))
+const furtherOf = ({ parts = [] }: Mask, photo: Cells, ofSubject: boolean): Further[] =>
+  parts.map((part) => ({ cells: keptCells(part, photo, ofSubject), subtracts: part.subtracts ?? false }))
 
 /** The product of two cells, rounded. */
 const times = (one: number, other: number) => Math.floor((one * other + 127) / 255)
@@ -76,11 +106,16 @@ const keptShapes: { shape: string; cells: Uint8Array }[] = []
 const MOST_SHAPES = 32
 
 /** The cells of a shape; nobody may change them. */
-function keptCells({ gradient, circle, strokes, inverted }: MaskShape, photo: Cells): Uint8Array {
-  const shape = JSON.stringify([gradient, circle, strokes, inverted, photo.width, photo.height])
+function keptCells(
+  { gradient, circle, subject, strokes, inverted }: MaskShape,
+  photo: Cells,
+  ofSubject: boolean,
+): Uint8Array {
+  const isWhole = ofSubject && subject !== undefined
+  const shape = JSON.stringify([gradient, circle, isWhole, strokes, inverted, photo.width, photo.height])
   const at = keptShapes.findIndex((each) => each.shape === shape)
   const [found] = at < 0 ? [] : keptShapes.splice(at, 1)
-  const kept = found ?? { shape, cells: cellsOfShape({ gradient, circle, strokes, inverted }, photo) }
+  const kept = found ?? { shape, cells: cellsOfShape({ gradient, circle, subject, strokes, inverted }, photo, isWhole) }
   keptShapes.unshift(kept)
   keptShapes.length = Math.min(keptShapes.length, MOST_SHAPES)
   return kept.cells
@@ -95,9 +130,14 @@ const MOST_KEPT = 4
  * The same as parts of 1 before it is inverted; nobody may change them. All strokes of a mask can take seconds, so one
  * that is only added to those of a mask that was drawn last is laid over what is there.
  */
-function partsOf({ gradient, circle, strokes = [] }: MaskShape, photo: Cells): Float32Array {
+function partsOf(
+  { gradient, circle, subject, strokes = [] }: MaskShape,
+  photo: Cells,
+  ofSubject: boolean,
+): Float32Array {
   const { width, height } = photo
-  const shape = JSON.stringify([gradient, circle, width, height])
+  const isWhole = ofSubject && subject !== undefined
+  const shape = JSON.stringify([gradient, circle, isWhole, width, height])
   const keys = strokes.map((stroke) => JSON.stringify(stroke))
   const last = kept
     .filter((each) => each.shape === shape && each.strokes.every((stroke, index) => stroke === keys[index]))
@@ -107,6 +147,7 @@ function partsOf({ gradient, circle, strokes = [] }: MaskShape, photo: Cells): F
   const parts = last ? last.parts.slice() : new Float32Array(grid.width * grid.height)
   if (!last && gradient) fill(parts, grid, along(gradient))
   else if (!last && circle) fill(parts, grid, inside(circle))
+  else if (!last && isWhole) parts.fill(1)
   for (const stroke of strokes.slice(last?.strokes.length ?? 0)) paint(parts, grid, stroke)
   if (keys.length > 0) kept.splice(0, kept.length, { shape, strokes: keys, parts }, ...kept.slice(0, MOST_KEPT - 1))
   return parts
@@ -126,18 +167,21 @@ export interface OpenStroke {
   to: (point: number[]) => Rect
 }
 
-/** `index` is that of the shape among those of the mask. */
-export function openStroke(mask: Mask, index: number, photo: Cells, brush: Omit<BrushStroke, 'points'>): OpenStroke {
-  const shape: MaskPart = shapeAt(mask, index) ?? {}
-  const before = partsOf(shape, photo)
-  const cells = cellsOfMask(mask, photo)
-  const under = index > 0 ? cellsOfMask({ ...mask, parts: mask.parts?.slice(0, index - 1) }, photo) : undefined
-  const over = furtherOf({ parts: mask.parts?.slice(index) }, photo)
-  const drawn = { cells: new Uint8Array(before.length), subtracts: shape.subtracts ?? false }
+/** `index` is that of the shape among those of the mask, and `parts` how much of its subject is in each cell. */
+export function openStroke(
+  mask: Mask,
+  index: number,
+  photo: Cells,
+  brush: Omit<BrushStroke, 'points'>,
+  parts?: Uint8Array,
+): OpenStroke {
+  const none = passOf(mask, index, photo, false)
+  const all = parts && subjectOf(mask) !== undefined ? passOf(mask, index, photo, true) : undefined
+  const cells = cellsShown(mask, photo, parts)
   const { width, height, across, down } = gridOf(photo)
   const { radius, softness, erases = false } = brush
   const covers = faded(softness, radius)
-  const nearest = new Float32Array(before.length).fill(Infinity)
+  const nearest = new Float32Array(cells.length).fill(Infinity)
   let last: number[] | undefined
   return {
     cells,
@@ -157,13 +201,28 @@ export function openStroke(mask: Mask, index: number, photo: Cells, brush: Omit<
           const off = offStretch(stretch, 0, (column + 0.5) * across, (row + 0.5) * down)
           if (off >= nearest[cell] || off >= radius * radius) continue
           nearest[cell] = off
-          drawn.cells[cell] = cellOf(laid(before[cell], covers(Math.sqrt(off) / radius), erases), shape)
-          const joinedSoFar = under ? joined(under[cell], drawn, cell) : drawn.cells[cell]
-          cells[cell] = over.reduce((all, part) => joined(all, part, cell), joinedSoFar)
+          const covered = covers(Math.sqrt(off) / radius)
+          const without = none(cell, covered, erases)
+          cells[cell] = all && parts ? mixed(without, all(cell, covered, erases), parts[cell]) : without
         }
       }
       return { left, top, width: right - left, height: bottom - top }
     },
+  }
+}
+
+/** Tells what a cell of a mask becomes where a stroke of one of its shapes covers so much. */
+function passOf(mask: Mask, index: number, photo: Cells, ofSubject: boolean) {
+  const shape: MaskPart = shapeAt(mask, index) ?? {}
+  const before = partsOf(shape, photo, ofSubject)
+  const under =
+    index > 0 ? cellsOfMask({ ...mask, parts: mask.parts?.slice(0, index - 1) }, photo, ofSubject) : undefined
+  const over = furtherOf({ parts: mask.parts?.slice(index) }, photo, ofSubject)
+  const drawn = { cells: new Uint8Array(before.length), subtracts: shape.subtracts ?? false }
+  return (cell: number, covered: number, erases: boolean): number => {
+    drawn.cells[cell] = cellOf(laid(before[cell], covered, erases), shape)
+    const joinedSoFar = under ? joined(under[cell], drawn, cell) : drawn.cells[cell]
+    return over.reduce((all, part) => joined(all, part, cell), joinedSoFar)
   }
 }
 

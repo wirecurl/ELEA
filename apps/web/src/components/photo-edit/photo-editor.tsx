@@ -235,11 +235,11 @@ function Editor({
     colours.raw ? light : undefined,
   )
   const isReduced = image !== undefined && size !== undefined && image.naturalWidth < size.width
-  const made = useLut(colours, useDetailed(healed, adjustments, size?.width, isReduced), light)
+  const { made, retry } = useLut(assetId, colours, useDetailed(healed, adjustments, size?.width, isReduced), light)
   const lut = made?.lut
   const photo = made?.picture ?? ground
   const picture = useMemo(() => photo && smallPicture(photo, COUNTED_PIXELS), [photo])
-  const source = usePreviewSource(image, size, light)
+  const source = usePreviewSource(assetId, image, size, light)
   const disabled = !draft
   const peek = usePeek(comparing, setComparing)
   const magnifier = useMagnifier()
@@ -502,9 +502,7 @@ function Editor({
         (!aim.aimed
           ? m.edit_aim_about()
           : aim.aimed.map((name) => RANGE_NAMES[name]()).join(', ') || m.edit_aim_colourless())
-  const counted = picture && (
-    <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} vignette={adjustments.vignette} />
-  )
+  const counted = picture && <Histogram picture={picture} lut={lut} vignette={adjustments.vignette} />
   const states = now && source && (
     <EditHistory
       assetId={assetId}
@@ -657,7 +655,7 @@ function Editor({
               healed={healed}
               ground={ground}
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
-              lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
+              lut={isPlain(colours) && !draft?.style ? undefined : lut}
               // Its red would hide the colours to choose from.
               masks={part === 'masks' ? { tool: masks, showsArea: !tint.isOn } : undefined}
               spots={part === 'retouch' && !isOnEyes && !comparing ? spots : undefined}
@@ -667,11 +665,20 @@ function Editor({
               aim={aim.isOn ? aim : undefined}
               magnifier={part === 'detail' && !comparing ? magnifier : undefined}
               caption={
-                <p role="status" className="min-h-5 text-center text-xs text-muted-foreground tabular-nums">
-                  {lut === 'failed'
-                    ? m.edit_look_missing()
-                    : cut && m.info_pixels({ width: cut.width, height: cut.height })}
-                </p>
+                <div className="flex items-center justify-center gap-2">
+                  <p role="status" className="min-h-5 text-center text-xs text-muted-foreground tabular-nums">
+                    {made?.missing === 'look'
+                      ? m.edit_look_missing()
+                      : made?.missing === 'subject'
+                        ? m.edit_subject_missing()
+                        : cut && m.info_pixels({ width: cut.width, height: cut.height })}
+                  </p>
+                  {made?.missing === 'subject' && (
+                    <Button variant="outline" size="sm" onClick={retry}>
+                      {m.error_retry()}
+                    </Button>
+                  )}
+                </div>
               }
               onLoad={(loaded) =>
                 setPreview({ width: loaded.naturalWidth, height: loaded.naturalHeight, image: loaded })
@@ -750,6 +757,7 @@ function Editor({
             </TabsContent>
             <TabsContent value="masks" className={PANEL}>
               <MaskControls
+                assetId={assetId}
                 draft={draft}
                 size={size}
                 tool={masks}

@@ -13,7 +13,7 @@ export function useUneditedSource(photo: Asset | undefined) {
   const file = photo && shownResource(photo)
   const size = image && photoSize(file, { width: image.naturalWidth, height: image.naturalHeight })
   return {
-    source: usePreviewSource(image, size),
+    source: usePreviewSource(photo?.id, image, size),
     loader: photo && (
       <img
         key={photo.id}

@@ -135,7 +135,7 @@ function StyleForm({
   const asset = useQuery(assetQuery(first)).data
   const [image, setImage] = useState<HTMLImageElement>()
   const preview = image && { width: image.naturalWidth, height: image.naturalHeight }
-  const source = usePreviewSource(image, asset && preview && photoSize(shownResource(asset), preview))
+  const source = usePreviewSource(first, image, asset && preview && photoSize(shownResource(asset), preview))
   // Another style takes the place of the one the photo has.
   const saved = asset?.edit?.settings ?? UNEDITED
   const own = { ...saved, adjustments: ownOf(saved.adjustments, asset?.edit?.style) }

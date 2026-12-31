@@ -2,24 +2,23 @@ import { describe, expect, it } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
 import { invertedMask, shapeAt, tidyMask, withShape } from '@/lib/masks'
-import { apart, colorAt, lutOf, pictureOf } from '@/test/scene'
+import { apart, colorAt, lutOf, pictureOf, subjectOf } from '@/test/scene'
 
-import { masks, scene } from '../../../../../crates/color/mask-cases.json'
+import { masks as cases, scene, subject } from '../../../../../crates/color/mask-cases.json'
 import { brightnessMap, leaves } from './brightness'
-import { cellsOfMask, coverageOf, coverageSize, openStroke } from './coverage'
+import { cellsOfMask, cellsShown, coverageOf, coverageSize, openStroke } from './coverage'
 import { drawPicture, needsBrightness, needsDetail, needsTints } from './local'
+import { type Subject, subjectIn, subjectMap } from './subject'
 import { leavesTint, rowsOf, tintMap } from './tint'
-
-// The editor leaves a photo with a mask of its subject to the server.
-const cases = masks.filter((entry) => !JSON.stringify(entry.masks).includes('"subject"'))
 
 describe('masks', () => {
   const photo = pictureOf(scene)
   const maps = { brightness: brightnessMap(photo), tints: tintMap(photo) }
+  const found = subjectMap(photo, subjectOf(subject))
 
   it.each(cases)('draw $adjustments with $masks like the server', ({ adjustments, masks, pixels }) => {
     const drawn = { ...photo, data: photo.data.slice() }
-    drawPicture(lutOf(adjustments, masks, photo), drawn, maps)
+    drawPicture(lutOf(adjustments, masks, photo, 'srgb', found), drawn, maps)
     for (const [place, expected] of pixels) {
       const color = colorAt(drawn, place)
       expect(apart(color, expected), `${place.join()} is ${color.join()}`).toBeLessThanOrEqual(2)
@@ -82,6 +81,17 @@ describe('masks', () => {
     expect(changes).toEqual([-1, -1, -1, -1, 1, 1, 1, 1])
     for (const place of middles)
       expect(apart(colorAt(drawn[0], place), colorAt(drawn[1], place))).toBeLessThanOrEqual(1)
+  })
+
+  it('of a subject are not drawn without its map', () => {
+    const drawn = pictureOf(scene)
+    const map = '0a'.repeat(32)
+    const lut = lutOf({}, [{ gradient: all, parts: [{ subject: { map } }], adjustments: { exposure: 1 } }], photo)
+    expect(lut.masks?.subject).toBe(map)
+    expect(() => drawPicture(lut, drawn, maps)).toThrow('subject')
+    expect(drawn.data).toEqual(photo.data)
+    // One that changes nothing needs none.
+    drawPicture(lutOf({}, [{ subject: { map } }], photo), drawn, maps)
   })
 
   it('that change nothing are not drawn', () => {
@@ -229,6 +239,61 @@ describe('the coverage of a mask', () => {
   })
 })
 
+describe('a subject', () => {
+  const whole = (width: number, height: number): Subject => ({
+    width,
+    height,
+    cells: new Uint8Array(width * height).fill(255),
+  })
+  /** How many cells across and down there is some of it in. */
+  const covered = (subject: Subject, width: number, height: number) => {
+    const parts = subjectIn(subject, { width, height })
+    const isThere = (part: number) => part > 0.5
+    return [
+      parts.slice(0, width).filter(isThere).length,
+      parts.filter((_, at) => at % width === 0).filter(isThere).length,
+    ]
+  }
+
+  it('stays where it is under a photo of another shape', () => {
+    expect(covered(whole(256, 512), 512, 1024)).toEqual([512, 1024])
+    expect(covered(whole(256, 512), 1024, 1024)).toEqual([512, 1024])
+    expect(covered(whole(256, 512), 1024, 700)).toEqual([512, 700])
+    expect(covered(whole(512, 256), 700, 1024)).toEqual([700, 512])
+    // Rounding is no other shape.
+    for (const width of [511, 512, 513]) expect(covered(whole(256, 512), width, 1024)).toEqual([width, 1024])
+    expect(covered(whole(512, 512), 1024, 1014)).toEqual([1024, 1014])
+  })
+
+  it('can be carried to pictures of any shape', () => {
+    for (const [width, height] of [
+      [1, 1],
+      [1, 300],
+      [700, 1],
+      [2300, 3],
+    ]) {
+      const data = new Uint8ClampedArray(4 * width * height).fill(128)
+      const { cells, parts } = subjectMap({ data, width, height }, whole(3, 1000))
+      expect(cells.every(Number.isFinite)).toBe(true)
+      expect(parts).toHaveLength(coverageSize({ width, height }).width * coverageSize({ width, height }).height)
+    }
+  })
+
+  it('has all of a mask that is inverted everywhere else', () => {
+    const size = { width: 300, height: 200 }
+    const parts = Uint8Array.from({ length: 300 * 200 }, (_, cell) => cell % 256)
+    const mask: Mask = {
+      subject: { map: '0a'.repeat(32) },
+      strokes: [{ radius: 0.1, softness: 70, points: [[0.2, 0.2], [0.7, 0.4]] }], // prettier-ignore
+      parts: [{ circle: { centre: [0.4, 0.3], radii: [0.3, 0.2], feather: 80 }, subtracts: true }],
+    }
+    const [shown, rest] = [mask, invertedMask(mask)].map((each) => cellsShown(each, size, parts))
+    expect([...shown].every((cell, index) => cell + rest[index] === 255)).toBe(true)
+    expect(cellsShown({ subject: mask.subject }, size, parts)).toEqual(parts)
+    expect(cellsShown({ subject: mask.subject, inverted: true }, size, parts)).toEqual(parts.map((part) => 255 - part))
+  })
+})
+
 describe('a brightness range', () => {
   it('is whole within its ends and fades beyond them', () => {
     for (const brightness of [-0.1, 0, 0.3, 1, 1.2]) expect(leaves({ low: 0, high: 100 }, brightness)).toBe(1)
@@ -333,6 +398,24 @@ describe('a stroke while it is drawn', () => {
     const off = drawn.map((value, cell) => Math.abs(value - open.cells[cell]))
     expect(off.reduce((most, each) => Math.max(most, each))).toBeLessThanOrEqual(1)
     expect(drawn).not.toEqual(cellsOfMask(mask, photo))
+  })
+
+  it.each([0, 1, 2])('makes of shape %i of a mask of a subject what the mask will have there', (index) => {
+    const subject = { map: '0a'.repeat(32) }
+    const mask: Mask = {
+      subject,
+      parts: [{ circle: { centre: [0.5, 0.3], radii: [0.3, 0.2], feather: 60 } }, { subject, subtracts: true }],
+    }
+    const parts = Uint8Array.from({ length: photo.width * photo.height }, (_, cell) => (cell % photo.width) / 2)
+    for (const erases of [false, true]) {
+      const brush = { radius: 0.05, softness: 40, erases }
+      const open = openStroke(mask, index, photo, brush, parts)
+      for (const point of points) open.to(point)
+      const shape = { ...shapeAt(mask, index), strokes: [{ ...brush, points }] }
+      const drawn = cellsShown(withShape(mask, index, shape), photo, parts)
+      const off = drawn.map((value, cell) => Math.abs(value - open.cells[cell]))
+      expect(off.reduce((most, each) => Math.max(most, each))).toBeLessThanOrEqual(1)
+    }
   })
 
   it('changes no cells but those it tells of', () => {

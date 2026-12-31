@@ -15,6 +15,8 @@ import {
 import { affine, enlargement, followedBy } from '@/lib/projection'
 
 import { RANGE_FADE } from './brightness'
+import { loadSubject } from '@/lib/subjects'
+
 import { PER_PLANE } from './coverage'
 import { CLEARED, COARSE } from './detail'
 import { DEEP, FADE, HIGH, HOLD, LIFT, lightMap, type LightMap, RELIEF } from './even'
@@ -36,6 +38,7 @@ import {
   REPAID,
   SMOOTHED,
   SPARED,
+  subjectFor,
   TEXTURE,
   TINTED,
 } from './local'
@@ -43,6 +46,7 @@ import { type Amounts, type Lut, type MaskLayers, SHAPER, type Table } from './l
 import { type MapKind, type PhotoMaps, requestMap } from './photo-maps'
 import { spaceOf } from './source-space'
 import { LUMINANCE, P3_TO_SRGB, type Space } from './space'
+import { NEARLY, type SubjectMap } from './subject'
 import { rowsOf, TINT_CHANNELS } from './tint'
 import { halvings, warp } from './warp'
 
@@ -59,7 +63,7 @@ export interface Painter {
   /** Takes another piece of the photo, which shows once that is drawn. */
   take: (piece: Piece) => void
   /**
-   * Everything but a vignette and grain. What needs {@link findMaps} is drawn once that was there before. `false` when
+   * Everything but a vignette and grain. What needs {@link withMaps} is drawn once that was there before. `false` when
    * the graphics card failed; then only a painter without it will do.
    */
   draw: (lut: Lut) => boolean
@@ -126,6 +130,10 @@ uniform sampler3D maskRelights;
 uniform bool isLit;
 uniform bool relit[${1 + MAX_MASKS}];
 uniform sampler2DArray coverage;
+// What its roots of light are multiplied with to tell how much of the subject a pixel is, and what is added.
+uniform sampler2D subject;
+// From which plane on the masks have all of the subject everywhere, 0 where none is of one.
+uniform int ofSubject;
 uniform sampler2D brightness;
 // How red a pixel is by its light, and below that how yellow.
 uniform sampler2D tints;
@@ -202,6 +210,10 @@ vec3 tintAt(ivec2 at, vec3 roots) {
     tint[axis] = dot(mix(above, below, part.y), vec4(roots, 1));
   }
   return tint;
+}
+
+float subjectAt(ivec2 at, vec3 roots) {
+  return clamp((dot(cellAt(subject, at), vec4(roots, 1)) - float(${NEARLY})) / float(${1 - 2 * NEARLY}), 0.0, 1.0);
 }
 
 vec4 clear(vec4 light, vec4 air, float more) {
@@ -290,9 +302,13 @@ void main() {
     vec2 cell = cellAt(brightness, at).xy;
     float bright = clamp(cell.x * sqrt(whole) + cell.y, 0.0, 1.0);
     vec3 tint = isTinted ? tintAt(at, sqrt(light)) : vec3(0);
+    float there = ofSubject > 0 ? subjectAt(at, sqrt(light)) : 0.0;
     vec4 plane;
     for (int index = 0; index < masks; index++) {
-      if (index % ${PER_PLANE} == 0) plane = coveredAt(index / ${PER_PLANE}, at);
+      if (index % ${PER_PLANE} == 0) {
+        plane = coveredAt(index / ${PER_PLANE}, at);
+        if (there > 0.0) plane = mix(plane, coveredAt(ofSubject + index / ${PER_PLANE}, at), there);
+      }
       vec2 ends = ranges[index];
       float left = smoothstep(0.0, 1.0, 1.0 + (bright - ends.x) / float(${RANGE_FADE}))
         * (1.0 - smoothstep(0.0, 1.0, (bright - ends.y) / float(${RANGE_FADE})));
@@ -355,7 +371,25 @@ function programOf(gl: WebGL2RenderingContext): WebGLProgram | undefined {
   return undefined
 }
 
-/** On the graphics card; `undefined` where there is no WebGL 2 or the photo is too large for it. */
+/** The textures of the shader, each in the unit of its place here. */
+const TEXTURES = [
+  ['photo', 'TEXTURE_2D'],
+  ['shaper', 'TEXTURE_2D'],
+  ['table', 'TEXTURE_3D'],
+  ['map', 'TEXTURE_2D'],
+  ['areas', 'TEXTURE_2D'],
+  ['fine', 'TEXTURE_2D'],
+  ['maskTables', 'TEXTURE_3D'],
+  ['coverage', 'TEXTURE_2D_ARRAY'],
+  ['brightness', 'TEXTURE_2D'],
+  ['tints', 'TEXTURE_2D'],
+  ['sensor', 'TEXTURE_2D'],
+  ['relight', 'TEXTURE_3D'],
+  ['maskRelights', 'TEXTURE_3D'],
+  ['subject', 'TEXTURE_2D'],
+] as const
+
+/** On the graphics card; `undefined` where there is no WebGL 2 or something is too large or too many for it. */
 function hardPainter(image: Source): Painter | undefined {
   const card = document.createElement('canvas')
   // Some phones show a canvas of WebGL black that reads right, so what is shown is a copy.
@@ -364,31 +398,18 @@ function hardPainter(image: Source): Painter | undefined {
   const gl = card.getContext('webgl2', { alpha: false, antialias: false, depth: false })
   const context = canvas.getContext('2d', { alpha: false })
   if (!gl || !context || Math.max(width, height) > Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))) return undefined
+  if (TEXTURES.length > Number(gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) return undefined
   const program = programOf(gl)
   if (!program) return undefined
   gl.useProgram(program)
-  for (const [unit, name, target] of [
-    [0, 'photo', gl.TEXTURE_2D],
-    [1, 'shaper', gl.TEXTURE_2D],
-    [2, 'table', gl.TEXTURE_3D],
-    [3, 'map', gl.TEXTURE_2D],
-    [4, 'areas', gl.TEXTURE_2D],
-    [5, 'fine', gl.TEXTURE_2D],
-    [6, 'maskTables', gl.TEXTURE_3D],
-    [7, 'coverage', gl.TEXTURE_2D_ARRAY],
-    [8, 'brightness', gl.TEXTURE_2D],
-    [9, 'tints', gl.TEXTURE_2D],
-    [10, 'sensor', gl.TEXTURE_2D],
-    [11, 'relight', gl.TEXTURE_3D],
-    [12, 'maskRelights', gl.TEXTURE_3D],
-  ] as const) {
+  for (const [unit, [name, target]] of TEXTURES.entries()) {
     gl.uniform1i(gl.getUniformLocation(program, name), unit)
     gl.activeTexture(gl.TEXTURE0 + unit)
-    gl.bindTexture(target, gl.createTexture())
-    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.bindTexture(gl[target], gl.createTexture())
+    gl.texParameteri(gl[target], gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl[target], gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(gl[target], gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl[target], gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   }
   const [
     wholePlace,
@@ -403,6 +424,7 @@ function hardPainter(image: Source): Painter | undefined {
     tintedPlace,
     isLitPlace,
     relitPlace,
+    ofSubjectPlace,
   ] = [
     'whole',
     'even',
@@ -416,6 +438,7 @@ function hardPainter(image: Source): Painter | undefined {
     'tinted',
     'isLit',
     'relit',
+    'ofSubject',
   ].map((name) => gl.getUniformLocation(program, name))
   const space = spaceOf(image)
   gl.uniform3fv(gl.getUniformLocation(program, 'luminance'), LUMINANCE[space])
@@ -483,6 +506,12 @@ function hardPainter(image: Source): Painter | undefined {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, across, 2 * down, 0, gl.RGBA, gl.FLOAT, joined([half(0), half(1)]))
     hasTints = true
   }
+  let broughtSubject: SubjectMap | undefined
+  const bringSubject = (map: SubjectMap) => {
+    gl.activeTexture(gl.TEXTURE13)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, map.width, map.height, 0, gl.RGBA, gl.FLOAT, map.cells)
+    broughtSubject = map
+  }
   let lit: Source | undefined
   const bringSensor = (picture: Source) => {
     gl.activeTexture(gl.TEXTURE10)
@@ -501,7 +530,9 @@ function hardPainter(image: Source): Painter | undefined {
       gl.texSubImage3D(gl.TEXTURE_3D, 0, left, 0, front, size, size, size, gl.RGB, gl.FLOAT, table.values)
     }
   }
-  const bringMasks = ({ layers, coverage: { width: across, height: down, planes } }: MaskLayers) => {
+  const bringMasks = ({ layers, coverage }: MaskLayers) => {
+    const { width: across, height: down } = coverage
+    const planes = [...coverage.planes, ...(coverage.ofSubject ?? [])]
     gl.activeTexture(gl.TEXTURE6)
     bringTables(layers.map(({ table }) => table))
     gl.activeTexture(gl.TEXTURE12)
@@ -512,6 +543,7 @@ function hardPainter(image: Source): Painter | undefined {
     for (const [index, cells] of planes.entries()) {
       gl.texSubImage3D(array, 0, 0, 0, index, across, down, 1, gl.RGBA, gl.UNSIGNED_BYTE, cells)
     }
+    gl.uniform1i(ofSubjectPlace, coverage.ofSubject ? coverage.planes.length : 0)
     const ends = layers.flatMap(({ range }) => {
       if (!range) return [0, 1]
       return hasBrightness ? [range.low / 100, range.high / 100] : NOWHERE
@@ -559,6 +591,8 @@ function hardPainter(image: Source): Painter | undefined {
       gl.uniform1f(evenPlace, hasLight && local ? local.even : 0)
       gl.uniform4fv(amountsPlace, local ? vectorOf(local, hasDetail) : [0, 0, 0, 0])
       if (masks) bringMasks(masks)
+      const subject = subjectFor(lut)
+      if (subject && subject !== broughtSubject) bringSubject(subject)
       gl.uniform1i(masksPlace, masks?.layers.length ?? 0)
       if (light && lit !== light) bringSensor(light)
       const layers = masks?.layers ?? []
@@ -591,7 +625,7 @@ function hardPainter(image: Source): Painter | undefined {
       context.drawImage(card, 0, 0)
       if (gl.isContextLost()) return false
       // Reading takes time, so it is only done when something other than the values has changed.
-      const kind = [size, hasLight, hasDetail, masks !== undefined, light !== undefined].join()
+      const kind = [size, hasLight, hasDetail, masks !== undefined, light !== undefined, subject !== undefined].join()
       if (kind !== checked && failed(lut)) return false
       checked = kind
       return true
@@ -796,13 +830,35 @@ export function findMap(source: Source, kind: MapKind): Promise<void> {
 /** What was found of a picture so far. */
 export const mapsOf = (source: Source): Partial<PhotoMaps> => photoMaps.get(source) ?? {}
 
-/** Finds the maps that a table needs. */
-export async function findMaps(source: Source, lut: Lut): Promise<void> {
-  await Promise.all([
+const subjectMaps = new WeakMap<Source, Map<string, Promise<SubjectMap>>>()
+
+/** Finds where the subject of a photo is in a picture of it, by its `map`. Fails when that cannot be loaded. */
+export function findSubject(source: Source, assetId: string, map: string): Promise<SubjectMap> {
+  const known = subjectMaps.get(source) ?? new Map<string, Promise<SubjectMap>>()
+  subjectMaps.set(source, known)
+  const find = async () => {
+    const subject = await loadSubject(assetId, map)
+    const picture = allOf(source)
+    const found = picture && (await requestMap(subject, picture)).subject
+    if (!found) throw new Error('the picture of the photo cannot be read')
+    return found
+  }
+  const finding = known.get(map) ?? find()
+  known.set(map, finding)
+  finding.catch(() => known.get(map) === finding && known.delete(map))
+  return finding
+}
+
+/** The table with what it needs of a picture of the photo. Fails when the map of its subject cannot be loaded. */
+export async function withMaps(source: Source, lut: Lut, assetId: string): Promise<Lut> {
+  const map = lut.masks?.subject
+  const [subject] = await Promise.all([
+    map === undefined ? undefined : findSubject(source, assetId, map),
     needsDetail(lut) && findMap(source, 'detail'),
     needsBrightness(lut) && findMap(source, 'brightness'),
     needsTints(lut) && findMap(source, 'tints'),
   ])
+  return subject ? { ...lut, subject } : lut
 }
 
 /** The light of what photos and previews are drawn from. */

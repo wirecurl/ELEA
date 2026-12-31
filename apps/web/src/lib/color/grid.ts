@@ -142,6 +142,66 @@ export function guided(guide: Values, target: Values, width: number, radius: num
   return { slopes: blur(slopes), offsets: blur(offsets) }
 }
 
+/** How many numbers a cell has for each target that follows three guides. */
+export const FOLLOWED = 4
+
+/**
+ * As {@link guided}, by three guides at once: for each target in turn what the guides are multiplied with and what is
+ * added.
+ */
+export function followed(
+  guides: readonly Values[],
+  targets: readonly Values[],
+  width: number,
+  radius: number,
+  detail: number,
+): Values {
+  const count = guides[0].length
+  const blur = (values: Values) => blurred(values, width, radius)
+  const product = (one: Values, other: Values) => blur(one.map((value, cell) => value * other[cell]))
+  const [r, g, b] = guides.map(blur)
+  const [rr, rg, rb] = guides.map((guide) => product(guides[0], guide))
+  const [gg, gb] = [product(guides[1], guides[1]), product(guides[1], guides[2])]
+  const bb = product(guides[2], guides[2])
+  const cells = new Float32Array(FOLLOWED * targets.length * count)
+  for (const [part, target] of targets.entries()) {
+    const means = blur(target)
+    const [tr, tg, tb] = guides.map((guide) => product(guide, target))
+    const rows = Array.from({ length: FOLLOWED }, () => new Float32Array(count))
+    const [forRed, forGreen, forBlue, more] = rows
+    for (let cell = 0; cell < count; cell += 1) {
+      const [mr, mg, mb, middle] = [r[cell], g[cell], b[cell], means[cell]]
+      const vrr = rr[cell] - mr * mr + detail
+      const vrg = rg[cell] - mr * mg
+      const vrb = rb[cell] - mr * mb
+      const vgg = gg[cell] - mg * mg + detail
+      const vgb = gb[cell] - mg * mb
+      const vbb = bb[cell] - mb * mb + detail
+      // The inverse of a symmetric matrix, whose diagonal is never 0.
+      const irr = vgg * vbb - vgb * vgb
+      const irg = vrb * vgb - vrg * vbb
+      const irb = vrg * vgb - vrb * vgg
+      const igg = vrr * vbb - vrb * vrb
+      const igb = vrg * vrb - vrr * vgb
+      const ibb = vrr * vgg - vrg * vrg
+      const least = vrr * irr + vrg * irg + vrb * irb
+      const [ar, ag, ab] = [tr[cell] - mr * middle, tg[cell] - mg * middle, tb[cell] - mb * middle]
+      const sr = (irr * ar + irg * ag + irb * ab) / least
+      const sg = (irg * ar + igg * ag + igb * ab) / least
+      const sb = (irb * ar + igb * ag + ibb * ab) / least
+      forRed[cell] = sr
+      forGreen[cell] = sg
+      forBlue[cell] = sb
+      more[cell] = middle - sr * mr - sg * mg - sb * mb
+    }
+    for (const [index, values] of rows.map(blur).entries()) {
+      for (let cell = 0; cell < count; cell += 1)
+        cells[FOLLOWED * (targets.length * cell + part) + index] = values[cell]
+    }
+  }
+  return cells
+}
+
 /** The cells between which a row of the picture lies, mixed into `line`. */
 export function mixRow(
   line: Float64Array,

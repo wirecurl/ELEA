@@ -20,6 +20,7 @@ import {
 
 const circle = { centre: [0.5, 0.3], radii: [0.2, 0.1], feather: 50 }
 const gradient = { from: [0, 0], to: [0, 0.5] }
+const subject = { map: '0a'.repeat(32) }
 const stroke = { radius: 0.05, softness: 50, points: [[0.1, 0.1]] }
 
 describe('a mask', () => {
@@ -44,6 +45,7 @@ describe('a mask', () => {
     ]
     expect(sameMasks(masks, written)).toBe(true)
     expect(sameMasks(undefined, [])).toBe(true)
+    expect(sameMasks([{ subject }], [{ subject: { map: '0b'.repeat(32) } }])).toBe(false)
     expect(sameMasks(masks, masks.toReversed())).toBe(false)
     expect(sameMasks(masks, masks.slice(0, 1))).toBe(false)
     expect(sameMasks([{ gradient }], [{ gradient, brightness: { low: 0, high: 50 } }])).toBe(false)
@@ -99,6 +101,8 @@ describe('the shapes of a mask', () => {
       inverted: undefined,
       strokes,
     })
+    expect(tidyMask(withShape(mask, 0, { subject }))).toMatchObject({ subject, parts: [part] })
+    expect(tidyMask(withShape({ subject }, 0, { circle }))).toEqual({ circle })
     expect(tidyMask(withShape(mask, 1, { strokes }))).toEqual({ ...mask, parts: [{ strokes }] })
     expect(tidyMask(withShape(mask, 2, { strokes }))).toEqual({ ...mask, parts: [part, { strokes }] })
     expect(tidyMask(withShape({ gradient }, 1, part))).toEqual({ gradient, parts: [part] })
@@ -131,6 +135,12 @@ describe('masks this version knows', () => {
   it('are all that it could have made, and strokes', () => {
     expect(areMasks([])).toBe(true)
     expect(areMasks([full, { gradient }, { strokes: [stroke] }])).toBe(true)
+    expect(
+      areMasks([
+        { subject, strokes: [stroke] },
+        { gradient, parts: [{ subject, subtracts: true }] },
+      ]),
+    ).toBe(true)
     expect(areMasks(Array.from({ length: MAX_MASKS }, () => full))).toBe(true)
   })
 
@@ -139,8 +149,13 @@ describe('masks this version knows', () => {
     ['no shape', [{ adjustments: { exposure: 1 } }]],
     ['no strokes', [{ strokes: [] }]],
     ['two shapes', [{ circle, gradient }]],
-    ['a shape of a later version', [{ subject: { map: '0a'.repeat(32) } }]],
-    ['such a shape as a part', [{ circle, parts: [{ subject: { map: '0a'.repeat(32) } }] }]],
+    ['a shape of a later version', [{ star: { centre: circle.centre } }]],
+    ['such a shape as a part', [{ circle, parts: [{ star: { centre: circle.centre } }] }]],
+    ['a subject beside a shape', [{ circle, subject }]],
+    ['a subject without a map', [{ subject: {} }]],
+    ['a map with another name', [{ subject: { map: '0A'.repeat(32) } }]],
+    ['a field more in a subject', [{ subject: { ...subject, kind: 'dog' } }]],
+    ['two maps', [{ subject }, { circle, parts: [{ subject: { map: '0b'.repeat(32) } }] }]],
     ['a field more', [{ ...full, name: 'Sky' }]],
     ['a field more in a circle', [{ circle: { ...circle, corners: 4 } }]],
     ['an amount more', [{ gradient, adjustments: { grain: 5 } }]],

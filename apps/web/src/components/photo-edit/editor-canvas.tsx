@@ -17,6 +17,7 @@ import { useSize } from '@/hooks/use-size'
 import { uneditedPreviewUrl } from '@/lib/api/endpoints'
 import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
+import { subjectOf } from '@/lib/color/coverage'
 import { inSrgb, type Piece, sizeOf, type Source } from '@/lib/color/painter'
 import { spaceOf } from '@/lib/color/source-space'
 import { shapeNames } from '@/lib/mask-names'
@@ -47,6 +48,7 @@ import { useFullPhoto } from './use-full-photo'
 import type { MagnifierTool } from './use-magnifier'
 import type { MaskTool } from './use-masks'
 import type { Spots } from './use-spots'
+import { useSubjectMap } from './use-subject-map'
 import { useStageZoom } from './use-stage-zoom'
 import { VignetteLayer } from './vignette-layer'
 
@@ -143,6 +145,8 @@ export function EditorCanvas({
   const pane = useRef<HTMLDivElement>(null)
   const tool = masks?.tool
   const showsArea = masks !== undefined && masks.showsArea && (masks.tool.showsArea || masks.tool.isMoving)
+  const map = tool?.drawn && subjectOf(tool.drawn)
+  const subject = useSubjectMap(photo, assetId, map)
   const box = useSize(pane) ?? { width: 0, height: 0 }
   const shown = comparing && cropping ? UNEDITED : draft
   const frame = shown && size && turnedSize(size, shown.quarterTurns)
@@ -274,9 +278,16 @@ export function EditorCanvas({
           {hasGrain && developed && draft && size && sight && scale > 0 && (
             <GrainLayer photo={(piece && closer) ?? developed} draft={draft} size={size} sight={sight} />
           )}
-          {photo && place && view && tool?.mask && (showsArea || tool.paints) && !comparing && (
+          {photo && place && view && tool?.mask && (showsArea || tool.paints) && (subject ?? !map) && !comparing && (
             <div className="absolute" style={{ left: -view.left * scale, top: -view.top * scale }}>
-              <MaskArea ref={showCells} image={photo} mask={tool.mask} hidden={!showsArea} style={place} />
+              <MaskArea
+                ref={showCells}
+                image={photo}
+                mask={tool.mask}
+                subject={subject}
+                hidden={!showsArea}
+                style={place}
+              />
             </div>
           )}
           {cropping && draft && size && scale > 0 && !comparing && (
@@ -312,6 +323,7 @@ export function EditorCanvas({
         )}
         {tool?.drawn &&
           tool.paints &&
+          (subject ?? !map) &&
           !onPick &&
           photo &&
           draft &&
@@ -323,6 +335,7 @@ export function EditorCanvas({
             <BrushLayer
               tool={tool}
               image={photo}
+              subject={subject}
               draft={draft}
               size={size}
               scale={scale}

@@ -3,9 +3,10 @@ import { type CSSProperties, type Ref, useEffect, useImperativeHandle, useMemo, 
 
 import type { Mask } from '@/lib/api/schema.gen'
 import { areaOf, type Left, leftByBrightness, leftByTint, tintsIn } from '@/lib/color/area'
-import { cellsOfMask, coverageSize } from '@/lib/color/coverage'
+import { cellsShown, coverageSize } from '@/lib/color/coverage'
 import { findMap, mapsOf, pictureIn, sizeOf, type Source } from '@/lib/color/painter'
 import type { MapKind, PhotoMaps } from '@/lib/color/photo-maps'
+import type { SubjectMap } from '@/lib/color/subject'
 import type { Rect, Size } from '@/lib/photo-edit'
 
 /** Shows other cells than those of the mask, as they are while a stroke is drawn, where they changed. */
@@ -15,23 +16,26 @@ export type ShowCells = (cells: Uint8Array, changed: Rect) => void
 export function MaskArea({
   image,
   mask,
+  subject,
   hidden,
   style,
   ref,
 }: {
   image: Source
   mask: Mask
+  /** Where the subject of the mask is in that, if it is of one. */
+  subject: SubjectMap | undefined
   hidden: boolean
   style: CSSProperties
   ref?: Ref<ShowCells>
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const { gradient, circle, strokes, inverted, parts, brightness, color } = mask
+  const { gradient, circle, subject: named, strokes, inverted, parts, brightness, color } = mask
   const size = useMemo(() => sizeOf(image), [image])
   // Many strokes take a while, which the range must not wait for.
   const cells = useMemo(
-    () => cellsOfMask({ gradient, circle, strokes, inverted, parts }, size),
-    [gradient, circle, strokes, inverted, parts, size],
+    () => cellsShown({ gradient, circle, subject: named, strokes, inverted, parts }, size, subject?.parts),
+    [gradient, circle, named, strokes, inverted, parts, size, subject],
   )
   const brightnessMap = useMap(image, 'brightness', brightness !== undefined)
   const tintMap = useMap(image, 'tints', color !== undefined)

@@ -6,7 +6,7 @@ import type { Adjustments, Asset, PhotoEdit } from '@/lib/api/schema.gen'
 import { finish } from '@/lib/color/finish'
 import { type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
-import { cut, findMaps, painterFor, type Source } from '@/lib/color/painter'
+import { cut, painterFor, type Source, withMaps } from '@/lib/color/painter'
 import { spaceOf } from '@/lib/color/source-space'
 import { withDetail } from '@/lib/detail/detailed'
 import { draftOf, isKnown, isPlain, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
@@ -45,9 +45,9 @@ function lay(adjustments: Adjustments, canvas: HTMLCanvasElement): void {
 
 /**
  * Draws a photo with an edit from the preview of its file, or from the thumbnail when it is only to be shown as `small`
- * as that; `undefined` when its picture, its look, its retouching or its detail are not to be had, or this version does not know what the
- * edit does. An edit that starts from the light of the sensor is only nearly right until
- * the server has that.
+ * as that; `undefined` when its picture, its look, its retouching, its detail or the subject of its masks are not to be
+ * had, or this version does not know what the edit does. An edit that starts from the light of the sensor is only nearly
+ * right until the server has that.
  */
 export async function drawEdit(
   asset: Asset,
@@ -80,7 +80,7 @@ export async function drawEdit(
   if (!photo) return undefined
   // Among many small pictures the server's own is soon there.
   const light = edit.raw && shown && !small ? await lightAtHand(queryClient, asset, shown.id) : undefined
-  const lut = plain
+  const made = plain
     ? undefined
     : await requestLut(
         edit,
@@ -90,8 +90,8 @@ export async function drawEdit(
         small ? 'previews' : 'rest',
         light && (await lightUnder(photo, light)),
       )
+  const lut = made && (await withMaps(photo, made, asset.id).catch(() => undefined))
   if (!plain && !lut) return undefined
-  if (lut) await findMaps(photo, lut)
   const crop = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))
   const source = lut && developed(photo, lut)
   if (lut && !source) return undefined

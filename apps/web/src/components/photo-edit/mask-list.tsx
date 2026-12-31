@@ -9,6 +9,8 @@ import {
   SquaresSubtractIcon,
   SquareSplitVerticalIcon,
   SquaresUniteIcon,
+  SquareUserIcon,
+  WallpaperIcon,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -49,6 +51,8 @@ const KIND_ICONS: Record<MaskKind, LucideIcon> = {
   gradient: SquareSplitVerticalIcon,
   circle: CircleDashedIcon,
   brush: BrushIcon,
+  subject: SquareUserIcon,
+  background: WallpaperIcon,
 }
 const JOINING_ICONS: Record<Joining, LucideIcon> = {
   add: SquaresUniteIcon,
@@ -139,7 +143,17 @@ export function AddMask({ tool, joins }: { tool: MaskTool; joins: boolean }) {
 }
 
 /** The masks of a photo, under the chosen one its shapes where there are several. */
-export function MaskList({ tool, draft, size }: { tool: MaskTool; draft: Draft; size: Size }) {
+export function MaskList({
+  assetId,
+  tool,
+  draft,
+  size,
+}: {
+  assetId: string
+  tool: MaskTool
+  draft: Draft
+  size: Size
+}) {
   const shown = tool.drawn ? tool.masks.toSpliced(tool.chosen, 1, tool.drawn) : tool.masks
   return (
     <ul aria-label={m.edit_masks()} className="flex flex-col">
@@ -153,7 +167,7 @@ export function MaskList({ tool, draft, size }: { tool: MaskTool; draft: Draft; 
               onClick={() => tool.choose(index)}
               className="h-auto w-full justify-start gap-3 rounded-xl p-2 text-left"
             >
-              <MaskPicture mask={isChosen ? (tool.mask ?? mask) : mask} draft={draft} size={size} />
+              <MaskPicture assetId={assetId} mask={isChosen ? (tool.mask ?? mask) : mask} draft={draft} size={size} />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-sm font-medium">{maskName(shown, index)}</span>
                 {mask.brightness && <Note>{rangeWords(mask.brightness)}</Note>}

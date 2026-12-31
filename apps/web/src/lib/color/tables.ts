@@ -2,7 +2,7 @@ import type { Adjustments, Mask, PhotoEdit } from '@/lib/api/schema.gen'
 import { actingOn, asks } from '@/lib/base'
 import { activeMasks, withMask } from '@/lib/masks'
 
-import { cellsOfMask, coverageOf, coverageSize } from './coverage'
+import { cellsOfMask, coverageOf, coverageSize, subjectOf } from './coverage'
 import type { Cube } from './cube'
 import { develop } from './develop'
 import type { Cells } from './grid'
@@ -96,9 +96,10 @@ export function tableMaker() {
       const light = { temperature, tint, exposure: Math.min(exposure, 0) }
       return relights.of([light, steps, space, relighter.rendering], () => relighter.table(light, steps))
     }
-    const cellsFor = ({ gradient, circle, strokes, inverted, parts }: Mask) => {
-      const place = { gradient, circle, strokes, inverted, parts }
-      return places.of([place, photo], () => cellsOfMask(place, photo))
+    const cellsFor = ({ gradient, circle, subject, strokes, inverted, parts }: Mask, ofSubject: boolean) => {
+      const place = { gradient, circle, subject, strokes, inverted, parts }
+      const isWhole = ofSubject && subjectOf(place) !== undefined
+      return places.of([place, isWhole, photo], () => cellsOfMask(place, photo, isWhole))
     }
 
     const table = tableOf(adjustments, size)
@@ -126,7 +127,9 @@ export function tableMaker() {
       }
       return [{ ...table, more, range: mask.brightness, color: mask.color }]
     })
-    const coverage = coverageOf(active.map(cellsFor), coverageSize(photo))
-    return { ...table, local, relight, masks: { layers, coverage } }
+    const [subject] = active.flatMap((mask) => subjectOf(mask) ?? [])
+    const cells = (ofSubject: boolean) => active.map((mask) => cellsFor(mask, ofSubject))
+    const coverage = coverageOf(cells(false), coverageSize(photo), subject === undefined ? undefined : cells(true))
+    return { ...table, local, relight, masks: { layers, coverage, subject } }
   }
 }

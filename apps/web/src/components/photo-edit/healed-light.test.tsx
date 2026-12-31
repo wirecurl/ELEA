@@ -55,13 +55,18 @@ const ways: [string, (edit: PhotoEdit) => Promise<unknown>][] = [
     'the editor',
     async (settings) => {
       const picture = await withRetouch(canvas(), settings)
-      renderHook(() => useLut(settings, picture, light))
+      renderHook(() => useLut('a', settings, picture, light))
     },
   ],
   [
     'a small picture of an edit',
     async (settings) =>
-      render(<EditPreview source={{ picture: canvas(), size: { width: 40, height: 30 }, light }} edit={settings} />),
+      render(
+        <EditPreview
+          source={{ assetId: 'a', picture: canvas(), size: { width: 40, height: 30 }, light }}
+          edit={settings}
+        />,
+      ),
   ],
   [
     'the picture until the one of the server is there',

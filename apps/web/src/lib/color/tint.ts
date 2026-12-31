@@ -2,7 +2,7 @@ import type { TintRange } from '@/lib/api/schema.gen'
 
 import { MASK_SIDE } from './brightness'
 import { fromOklab, oklab } from './color'
-import { blurred, type Cells, cellsOf, LEVELS, means, type Pixels, smooth, type Values } from './grid'
+import { type Cells, cellsOf, followed, LEVELS, means, type Pixels, smooth, type Values } from './grid'
 import { apply, drawnIn, encode, inverse, reach, type Rgb, TO_WORKING } from './space'
 
 /*
@@ -57,54 +57,7 @@ export function tintMap(picture: Pixels): TintMap {
     Float32Array.from({ length: count }, (_, cell) => Math.sqrt(light[3 * cell + channel])),
   )
   const radius = Math.max(Math.floor(Math.max(size.width, size.height) / EDGES), 1)
-  return { ...size, cells: guided(guides, targets, size.width, radius) }
-}
-
-/** As `guided` of the grid, by three guides for two targets. */
-function guided(guides: readonly Values[], targets: readonly Values[], width: number, radius: number): Values {
-  const count = guides[0].length
-  const blur = (values: Values) => blurred(values, width, radius)
-  const product = (one: Values, other: Values) => blur(one.map((value, cell) => value * other[cell]))
-  const [r, g, b] = guides.map(blur)
-  const [reds, yellows] = targets.map(blur)
-  const [rr, rg, rb] = guides.map((guide) => product(guides[0], guide))
-  const [gg, gb] = [product(guides[1], guides[1]), product(guides[1], guides[2])]
-  const bb = product(guides[2], guides[2])
-  const parts = Array.from({ length: TINT_CHANNELS }, () => new Float32Array(count))
-  for (const [part, mean] of [reds, yellows].entries()) {
-    const [tr, tg, tb] = guides.map((guide) => product(guide, targets[part]))
-    const [forRed, forGreen, forBlue, more] = parts.slice(4 * part, 4 * part + 4)
-    for (let cell = 0; cell < count; cell += 1) {
-      const [mr, mg, mb, middle] = [r[cell], g[cell], b[cell], mean[cell]]
-      const vrr = rr[cell] - mr * mr + FLAT
-      const vrg = rg[cell] - mr * mg
-      const vrb = rb[cell] - mr * mb
-      const vgg = gg[cell] - mg * mg + FLAT
-      const vgb = gb[cell] - mg * mb
-      const vbb = bb[cell] - mb * mb + FLAT
-      // The inverse of a symmetric matrix, whose diagonal is never 0.
-      const irr = vgg * vbb - vgb * vgb
-      const irg = vrb * vgb - vrg * vbb
-      const irb = vrg * vgb - vrb * vgg
-      const igg = vrr * vbb - vrb * vrb
-      const igb = vrg * vrb - vrr * vgb
-      const ibb = vrr * vgg - vrg * vrg
-      const least = vrr * irr + vrg * irg + vrb * irb
-      const [ar, ag, ab] = [tr[cell] - mr * middle, tg[cell] - mg * middle, tb[cell] - mb * middle]
-      const sr = (irr * ar + irg * ag + irb * ab) / least
-      const sg = (irg * ar + igg * ag + igb * ab) / least
-      const sb = (irb * ar + igb * ag + ibb * ab) / least
-      forRed[cell] = sr
-      forGreen[cell] = sg
-      forBlue[cell] = sb
-      more[cell] = middle - sr * mr - sg * mg - sb * mb
-    }
-  }
-  const cells = new Float32Array(TINT_CHANNELS * count)
-  for (const [channel, values] of parts.map(blur).entries()) {
-    for (let cell = 0; cell < count; cell += 1) cells[TINT_CHANNELS * cell + channel] = values[cell]
-  }
-  return cells
+  return { ...size, cells: followed(guides, targets, size.width, radius, FLAT) }
 }
 
 type Row = readonly [red: number, yellow: number, more: number]

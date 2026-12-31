@@ -4,6 +4,7 @@ import { grainOf } from '@/lib/color/grain'
 import type { GrainAnswer, GrainRequest } from '@/lib/color/grains'
 import type { LutAnswer, LutRequest } from '@/lib/color/luts'
 import type { MapAnswer, MapRequest } from '@/lib/color/photo-maps'
+import { subjectMap } from '@/lib/color/subject'
 import { tableMaker } from '@/lib/color/tables'
 import { tintMap } from '@/lib/color/tint'
 import { thumbhashBlobUrl } from '@/lib/thumbhash'
@@ -37,6 +38,7 @@ const lut = ({ id, colours, photo, space }: LutRequest): LutAnswer => ({
 const map = ({ id, kind, picture }: MapRequest): MapAnswer => ({ id, maps: mapsOf(kind, picture) })
 
 function mapsOf(kind: MapRequest['kind'], picture: MapRequest['picture']): MapAnswer['maps'] {
+  if (typeof kind === 'object') return { subject: subjectMap(picture, kind) }
   if (kind === 'detail') return { detail: detailMap(picture) }
   return kind === 'brightness' ? { brightness: brightnessMap(picture) } : { tints: tintMap(picture) }
 }

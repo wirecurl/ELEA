@@ -1,8 +1,9 @@
 import { type PointerEvent, useRef } from 'react'
 
 import type { BrushStroke } from '@/lib/api/schema.gen'
-import { cellsOfMask, coverageSize, type OpenStroke, openStroke } from '@/lib/color/coverage'
+import { cellsShown, coverageSize, type OpenStroke, openStroke } from '@/lib/color/coverage'
 import { sizeOf, type Source } from '@/lib/color/painter'
+import type { SubjectMap } from '@/lib/color/subject'
 import { maskMap } from '@/lib/mask-shape'
 import type { Draft, Size } from '@/lib/photo-edit'
 import { erasesShape, radiusOn, strokeAlong } from '@/lib/stroke'
@@ -25,6 +26,7 @@ interface Drawing {
 export function BrushLayer({
   tool,
   image,
+  subject,
   draft,
   size,
   scale,
@@ -33,6 +35,8 @@ export function BrushLayer({
 }: {
   tool: MaskTool
   image: Source
+  /** Where the subject of the mask is in that, if it is of one. */
+  subject: SubjectMap | undefined
   draft: Draft
   size: Size
   scale: number
@@ -76,7 +80,7 @@ export function BrushLayer({
     drawing.current = undefined
     if (!path || !used) return
     if (keeps) tool.addStroke(strokeAlong(path, used, room))
-    else onCells(cellsOfMask(tool.mask ?? {}, photo), whole)
+    else onCells(cellsShown(tool.mask ?? {}, photo, subject?.parts), whole)
     tool.setMoving(false)
   }
   useLetGo(() => end(false))
@@ -96,7 +100,7 @@ export function BrushLayer({
           softness: brush.softness,
           ...(erasesShape(brush, tool.shape) && { erases: true }),
         }
-        const open = openStroke(tool.drawn, tool.index, photo, used)
+        const open = openStroke(tool.drawn, tool.index, photo, used, subject?.parts)
         drawing.current = { pointer: event.pointerId, since: event.timeStamp, brush: used, path: [], open }
         tool.setMoving(true)
         follow(event)

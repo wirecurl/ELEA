@@ -443,7 +443,7 @@ describe('an edit of a later version', () => {
       ...UNEDITED,
       perspective: { vertical: 5 },
       adjustments: { exposure: 1, vignette: { amount: 5 }, look: { name: 'golden', strength: 50 } },
-      masks: [{ gradient: { from: [0, 0], to: [0, 1] } }],
+      masks: [{ gradient: { from: [0, 0], to: [0, 1] } }, { subject: { map: '0a'.repeat(32) } }],
       retouch: [SPOT],
       eyes: [EYE],
     }
@@ -456,7 +456,7 @@ describe('an edit of a later version', () => {
       { ...known, perspective: { vertical: 5, turn: 1 } },
       { ...known, adjustments: { glow: 5 } },
       { ...known, adjustments: { vignette: { amount: 5, colour: 1 } } },
-      { ...known, masks: [{ subject: { map: '0a'.repeat(32) } }] },
+      { ...known, masks: [{ subject: { map: '0a'.repeat(32), sharp: true } }] },
       { ...known, retouch: [{ ...SPOT, softness: 5 }] },
       { ...known, eyes: [{ ...EYE, animal: true }] },
       { ...known, eyes: [{ at: [0.4, 0.3], radius: 0.01 }] },
