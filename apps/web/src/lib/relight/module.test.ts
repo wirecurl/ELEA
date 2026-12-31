@@ -5,7 +5,7 @@ import type { Adjustments, Mask } from '@/lib/api/schema.gen'
 import { detailMap } from '@/lib/color/detail'
 import { lightMap } from '@/lib/color/even'
 import { drawPicture } from '@/lib/color/local'
-import { FAST_LUT_SIZE, type Lut, LUT_SIZE } from '@/lib/color/lut'
+import { FAST_LUT_SIZE, type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { type Relighter, tableMaker } from '@/lib/color/tables'
 import { apart, colorAt, pictureOf } from '@/test/scene'
 
@@ -47,6 +47,18 @@ describe('the light of the sensor', () => {
       )
     }
   })
+
+  it.each(cases)(
+    'is shown on the move nearly as it comes to rest: $adjustments with $masks',
+    ({ adjustments, masks }) => {
+      const make = tableMaker()
+      const [quick, fine] = [SMALL_LUT_SIZE, LUT_SIZE].map(
+        (size) => draw(make({ adjustments, masks, raw: 1 }, size, photo, 'srgb', undefined, relighter)).data,
+      )
+      const off = quick.map((level, index) => Math.abs(level - fine[index])).sort()
+      expect(off[Math.floor(off.length * 0.99)]).toBeLessThanOrEqual(8)
+    },
+  )
 
   it('changes nothing about what does not ask for it', () => {
     const make = tableMaker()

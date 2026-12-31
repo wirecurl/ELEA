@@ -32,6 +32,12 @@ const besideLight = (settings: Adjustments): Adjustments => ({
 /** How finely the tables of masks are made beside one of the photo: more coarsely, as there may be eight of them. */
 const maskSize = (size: number) => (size === LUT_SIZE ? FAST_LUT_SIZE : SMALL_LUT_SIZE)
 
+/**
+ * The least samples along each side of a table of other light, which follows its bends close to white. With half as many,
+ * grey walls turn red in a warmer light.
+ */
+const LEAST_RELIGHT_SIZE = FAST_LUT_SIZE
+
 /** Keeps what was made or used in the last round, by what it was made of. */
 function keeper<T>() {
   let before = new Map<string, T>()
@@ -83,8 +89,9 @@ export function tableMaker() {
         },
       )
     }
-    const relightOf = (settings: Adjustments, steps: number) => {
+    const relightOf = (settings: Adjustments, given: number) => {
       if (!isLit || !relighter || !asks(settings)) return undefined
+      const steps = Math.max(given, LEAST_RELIGHT_SIZE)
       const { temperature, tint, exposure = 0 } = settings
       const light = { temperature, tint, exposure: Math.min(exposure, 0) }
       return relights.of([light, steps, space, relighter.rendering], () => relighter.table(light, steps))

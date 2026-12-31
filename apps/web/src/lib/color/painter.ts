@@ -318,14 +318,15 @@ void main() {
     isLocal || relit[0] ? lit(own, more, exposure) : pixel);
   vec3 color = plain;
   int size = textureSize(maskTables, 0).x / 2;
+  int relitSize = textureSize(maskRelights, 0).x / 2;
   for (int index = 0; index < masks; index++) {
     if (parts[index] == 0.0) continue;
-    ivec3 origin = ivec3(index % 2, 0, index / 2) * size;
+    ivec3 place = ivec3(index % 2, 0, index / 2);
     bool isRelit = relit[index + 1];
-    vec3 its = isRelit ? changed(maskRelights, size, origin, index + ${2 + MAX_MASKS}, light, code) : light;
+    vec3 its = isRelit ? changed(maskRelights, relitSize, place * relitSize, index + ${2 + MAX_MASKS}, light, code) : light;
     float exposed = amounts.w + added[index].w;
     vec3 given = isLocal || isRelit ? lit(its, more, isLit ? max(exposed, 0.0) : exposed) : pixel;
-    color += parts[index] * (through(maskTables, size, origin, index + 1, given) - plain);
+    color += parts[index] * (through(maskTables, size, place * size, index + 1, given) - plain);
   }
   if (isWide) color = encode(clamp(SHOWN * decode(clamp(color, 0.0, 1.0)), 0.0, 1.0));
   result = vec4(color, 1.0);
@@ -489,7 +490,9 @@ function hardPainter(image: Source): Painter | undefined {
     lit = picture
   }
   /** The tables of the masks, all in one texture. */
-  const bringTables = (tables: readonly (Table | undefined)[], size: number) => {
+  const bringTables = (tables: readonly (Table | undefined)[]) => {
+    const size = tables.find((table) => table)?.size
+    if (size === undefined) return
     // Not all of them in a row: some cards have no more than 256 steps along a side.
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, 2 * size, size, (size * MAX_MASKS) / 2, 0, gl.RGB, gl.FLOAT, null)
     for (const [index, table] of tables.entries()) {
@@ -499,17 +502,10 @@ function hardPainter(image: Source): Painter | undefined {
     }
   }
   const bringMasks = ({ layers, coverage: { width: across, height: down, planes } }: MaskLayers) => {
-    const { size } = layers[0].table
-    const relights = layers.map(({ relight }) => relight)
     gl.activeTexture(gl.TEXTURE6)
-    bringTables(
-      layers.map(({ table }) => table),
-      size,
-    )
-    if (relights.some(Boolean)) {
-      gl.activeTexture(gl.TEXTURE12)
-      bringTables(relights, size)
-    }
+    bringTables(layers.map(({ table }) => table))
+    gl.activeTexture(gl.TEXTURE12)
+    bringTables(layers.map(({ relight }) => relight))
     gl.activeTexture(gl.TEXTURE7)
     const array = gl.TEXTURE_2D_ARRAY
     gl.texImage3D(array, 0, gl.RGBA8, across, down, planes.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
