@@ -7,9 +7,11 @@ import type { CopyProgress } from '@/lib/api/schema.gen'
 import { awaitCopies, doneOf } from '@/lib/copies'
 import { formatCount } from '@/lib/format'
 import { save } from '@/lib/made-download'
+import { missingOf } from '@/lib/missing-copies'
 import { m } from '@/paraglide/messages'
 
 import { CopiesProgress } from './copies-progress'
+import { MissingNames } from './missing-copies'
 
 /** Long enough to notice that the browser did not save the file. */
 const DONE_MS = 15_000
@@ -55,18 +57,21 @@ export async function followCopies(id: string, items: readonly CopiedItem[], ful
   }
 }
 
-function handOver(id: string, items: readonly CopiedItem[], { made, failed, failedVersions = [] }: CopyProgress) {
+function handOver(id: string, items: readonly CopiedItem[], progress: CopyProgress) {
+  const { made, failed, failedVersions = [] } = progress
   const [first, ...others] = items.filter(({ assetId, version }) =>
     version === undefined ? !failed.includes(assetId) : !failedVersions.includes(version),
   )
   const missing = failed.length + failedVersions.length
+  // Of the versions of one photo, all have its name.
+  const description = failed.length > 0 && <MissingNames missing={missingOf(progress)} />
   if (first === undefined) {
-    toast.error(m.copies_none({ count: items.length }))
+    toast.error(m.copies_none({ count: items.length }), { description, duration: DONE_MS })
     return
   }
   const url = others.length === 0 ? copyUrl(id, first) : copiesUrl(id)
   const options = { duration: DONE_MS, action: { label: m.copies_again(), onClick: () => save(url) } }
   save(url)
   if (missing === 0) toast.success(m.copies_done({ count: made }), options)
-  else toast.warning(m.copies_some({ count: missing, shown: formatCount(missing) }), options)
+  else toast.warning(m.copies_some({ count: missing, shown: formatCount(missing) }), { ...options, description })
 }

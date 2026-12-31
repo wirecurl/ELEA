@@ -22904,6 +22904,13 @@
             "format": "int32",
             "minimum": 0
           },
+          "stillThere": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UncopiedAsset"
+            },
+            "description": "Those of `failed` that the user still sees, once all are done. The others are gone, or the user no longer sees\nthem."
+          },
           "total": {
             "type": "integer",
             "format": "int32",
@@ -31956,6 +31963,30 @@
           },
           "to": {
             "type": "string"
+          }
+        }
+      },
+      "UncopiedAsset": {
+        "type": "object",
+        "description": "An asset that is there and has no copy.",
+        "required": [
+          "id",
+          "trashed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name it arrived with."
+          },
+          "trashed": {
+            "type": "boolean"
           }
         }
       },

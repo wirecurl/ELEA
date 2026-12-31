@@ -35,6 +35,16 @@
   "error_device_not_found": "Dieses Gerät ist bereits abgemeldet.",
   "error_invalid_trash_days": "Wähle zwischen 1 und 365 Tagen.",
   "error_asset_not_found": "Dieses Foto oder Video gibt es nicht oder du siehst es nicht mehr.",
+  "error_asset_not_found_among": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video gibt es nicht mehr oder du siehst es nicht mehr. Lade die Seite neu.",
+        "category=*": "{shown} Fotos und Videos gibt es nicht mehr oder du siehst sie nicht mehr. Lade die Seite neu."
+      }
+    }
+  ],
   "error_not_ready": "Die Vorschau wird noch erstellt.",
   "error_rendition_unavailable": "Für diese Datei lässt sich weder eine Vorschau noch ein abspielbares Video erstellen.",
   "error_map_unavailable": "Die Karte lässt sich gerade nicht laden.",
@@ -3997,6 +4007,30 @@
       }
     }
   ],
+  "copies_missing_gone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video gibt es nicht mehr oder du siehst es nicht mehr.",
+        "category=*": "{shown} Fotos und Videos gibt es nicht mehr oder du siehst sie nicht mehr."
+      }
+    }
+  ],
+  "copies_missing_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} weiteres",
+        "category=*": "{shown} weitere"
+      }
+    }
+  ],
+  "copies_missing_unnamed": "Ohne Namen",
+  "copies_missing_show": "Anzeigen",
+  "copies_missing_title": "Ohne Kopie",
+  "copies_missing_description": "Davon ließ sich keine Kopie erstellen.",
   "copies_smaller": "Oder nimm eine kleinere Größe. Sie braucht viel weniger Platz.",
   "nav_jobs": "Jobs",
   "jobs_description": "Was der Server im Hintergrund erledigt. Das meiste beginnt von selbst: sobald Fotos ankommen, jede Stunde oder einmal am Tag zu der Zeit, die du festlegst.",

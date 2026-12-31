@@ -2283,8 +2283,11 @@ Choices made when building stage 1, with the reason for each.
     free space before each one. When it runs short the order ends with `insufficient_storage`, over 4 GiB for a user with
     `copy_too_large`, and what was made goes. An order nobody asked about for 2 minutes is given up; finished ones go
     10 minutes after the last request. A user has at most 4. None outlasts the server.
-  - **Who sees them:** whoever ordered them. That they see each photo is checked when it is ordered, before it is copied
-    and when it is fetched.
+  - **Who sees them:** whoever ordered them. That they see each photo is checked when it is ordered, before it is copied,
+    once all are made and when it is fetched. A photo in the trash is still copied.
+  - **What is missing** in the end is told: a photo of which no copy could be made with the name it arrived with and
+    whether it is in the trash, one that is gone or that the user no longer sees only by its number. The web names the
+    first three in its message and lists all in a dialog, each with the way to it.
   - **On the web** the dialog says what applies to the photos and videos chosen. The browser remembers the size and the
     text, but never that the place was kept. The order goes on after the dialog closes: a message on every page shows how
     far it is and cancels it, and the browser asks before the page is left. The page asks at least every 5 seconds, which

@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { AssetEdit, CopyRequest, PhotoVersion, TimelineAsset } from '@/lib/api/schema.gen'
+import type { AssetEdit, CopyRequest, PhotoVersion, TimelineAsset, UncopiedAsset } from '@/lib/api/schema.gen'
 import { forgetChoice, loadChoice } from '@/lib/copies'
+import { formatList } from '@/lib/format'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
@@ -33,7 +34,8 @@ const video = entry('video', '2024-06', 10, { kind: 'video', durationMs: 4_000 }
 
 type Handlers = Parameters<typeof mockApi>[0]
 
-const done = (total: number, failed: string[] = []) => json(200, { total, made: total - failed.length, failed })
+const done = (total: number, failed: string[] = [], stillThere?: UncopiedAsset[]) =>
+  json(200, { total, made: total - failed.length, failed, stillThere })
 
 /** The timeline with all of `assets` picked, and the server making one order of copies. */
 async function picked(assets: readonly TimelineAsset[], handlers: Handlers = {}) {
@@ -190,6 +192,16 @@ describe('the dialog', () => {
     await make()
     expect(await dialog.findByText(m.error_too_many_copies())).toBeTruthy()
     expect(saved).toEqual([])
+  })
+})
+
+describe('photos that are gone before the order', () => {
+  it('are counted, with the advice to load the page again', async () => {
+    const { dialog, make } = await opened([photo, live, video], {
+      'POST /api/copies': () => json(404, { error: 'asset_not_found', message: '', assetIds: ['photo', 'live'] }),
+    })
+    await make()
+    expect(await dialog.findByText(m.error_asset_not_found_among({ count: 2, shown: '2' }))).toBeTruthy()
   })
 })
 
@@ -353,6 +365,50 @@ describe('copies being made', () => {
     expect(saved).toEqual(['/api/copies/order/archive'])
     await user.click(screen.getByRole('button', { name: m.copies_again() }))
     expect(saved).toEqual(['/api/copies/order/archive', '/api/copies/order/archive'])
+  })
+
+  it('name what they lack, with a way to each that is still there', async () => {
+    const lacking = ['one', 'two', 'three', 'four'].map((id) => ({ id, name: `${id}.jpg`, trashed: id === 'two' }))
+    const many = [...lacking.map(({ id }) => id), 'gone', 'kept'].map((id) => entry(id, '2024-06', 20))
+    const { make, router, user } = await opened(many, {
+      'GET /api/copies/order': () => done(6, ['one', 'gone', 'two', 'three', 'four'], lacking),
+    })
+    await make()
+
+    expect(await screen.findByText(m.copies_some({ count: 5, shown: '5' }))).toBeTruthy()
+    const more = m.copies_missing_more({ count: 1, shown: '1' })
+    expect(screen.getByText(formatList(['one.jpg', 'two.jpg', 'three.jpg', more]))).toBeTruthy()
+    const gone = m.copies_missing_gone({ count: 1, shown: '1' })
+    expect(screen.getByText(gone)).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: m.copies_missing_show() }))
+    const dialog = within(await screen.findByRole('dialog', { name: m.copies_missing_title() }))
+    expect(dialog.getByText(new RegExp(gone))).toBeTruthy()
+    expect(dialog.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/photos/one',
+      '/trash',
+      '/photos/three',
+      '/photos/four',
+    ])
+    expect(within(dialog.getAllByRole('listitem')[1] ?? document.body).getByText(m.hidden_in_trash())).toBeTruthy()
+    await user.click(dialog.getByRole('link', { name: 'three.jpg' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/photos/three'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: m.copies_missing_title() })).toBeNull())
+  })
+
+  it('name nothing of what is gone, also when none could be made', async () => {
+    const { make } = await opened([photo, live], { 'GET /api/copies/order': () => done(2, ['photo', 'live']) })
+    await make()
+    expect(await screen.findByText(m.copies_none({ count: 2 }))).toBeTruthy()
+    expect(screen.getByText(m.copies_missing_gone({ count: 2, shown: '2' }))).toBeTruthy()
+    expect(screen.queryByRole('button', { name: m.copies_missing_show() })).toBeNull()
+  })
+
+  it('say so of a photo that arrived without a name', async () => {
+    const nameless = { id: 'photo', name: null, trashed: false }
+    const { make } = await opened([photo, live], { 'GET /api/copies/order': () => done(2, ['photo'], [nameless]) })
+    await make()
+    expect(await screen.findByText(m.copies_missing_unnamed())).toBeTruthy()
   })
 
   it('come as a file when only one could be made, and not at all when none could', async () => {

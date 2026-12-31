@@ -35,6 +35,16 @@
   "error_device_not_found": "This device is already signed out.",
   "error_invalid_trash_days": "Choose between 1 and 365 days.",
   "error_asset_not_found": "This photo or video doesn't exist or is no longer visible to you.",
+  "error_asset_not_found_among": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video no longer exists, or you no longer see it. Reload the page.",
+        "category=*": "{shown} photos and videos no longer exist, or you no longer see them. Reload the page."
+      }
+    }
+  ],
   "error_not_ready": "The preview is still being made.",
   "error_rendition_unavailable": "No preview or playable video can be made for this file.",
   "error_map_unavailable": "The map cannot be loaded right now.",
@@ -3982,6 +3992,30 @@
       }
     }
   ],
+  "copies_missing_gone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video no longer exists, or you no longer see it.",
+        "category=*": "{shown} photos and videos no longer exist, or you no longer see them."
+      }
+    }
+  ],
+  "copies_missing_more": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} more",
+        "category=*": "{shown} more"
+      }
+    }
+  ],
+  "copies_missing_unnamed": "Without a name",
+  "copies_missing_show": "Show",
+  "copies_missing_title": "Without a copy",
+  "copies_missing_description": "No copy of these could be made.",
   "copies_smaller": "Or choose a smaller size. It takes far less space.",
   "nav_jobs": "Jobs",
   "jobs_description": "What the server does in the background. Most of it starts by itself, right after photos arrive, every hour or once a day at the time you set.",

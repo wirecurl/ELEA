@@ -1,7 +1,7 @@
 //! What a copy to pass on may tell of an asset.
 
 use elea_media::Credit;
-use elea_protocol::Coordinates;
+use elea_protocol::{Coordinates, UncopiedAsset};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
@@ -9,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::assets::location_of;
+use super::sight::join_seen_by;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Known {
@@ -42,6 +43,20 @@ pub fn known(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Known>> 
                 credit: Credit::of(&raw),
             })
         },
+    )
+    .optional()
+}
+
+/// How an asset is told that has no copy; `None` unless `user` sees it.
+pub fn uncopied(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<UncopiedAsset>> {
+    conn.query_row(
+        concat!(
+            "SELECT p.original_filename, a.trashed_at IS NOT NULL FROM assets a ",
+            join_seen_by!("a", "?2"),
+            " JOIN resources p ON p.id = a.primary_resource_id WHERE a.id = ?1",
+        ),
+        (asset.to_string(), user.to_string()),
+        |row| Ok(UncopiedAsset { id: asset, name: row.get(0)?, trashed: row.get(1)? }),
     )
     .optional()
 }

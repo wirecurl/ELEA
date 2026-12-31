@@ -4478,6 +4478,11 @@ export interface components {
             failedVersions?: number[];
             /** Format: int32 */
             made: number;
+            /**
+             * @description Those of `failed` that the user still sees, once all are done. The others are gone, or the user no longer sees
+             *     them.
+             */
+            stillThere?: components["schemas"]["UncopiedAsset"][];
             /** Format: int32 */
             total: number;
         };
@@ -8177,6 +8182,14 @@ export interface components {
             from: string;
             to: string;
         };
+        /** @description An asset that is there and has no copy. */
+        UncopiedAsset: {
+            /** Format: uuid */
+            id: string;
+            /** @description The name it arrived with. */
+            name?: string | null;
+            trashed: boolean;
+        };
         /** @description Asking which files the server holds already. */
         UploadCheck: {
             /** @description 1 to 200 files. */
@@ -8743,6 +8756,7 @@ export type Trip = components['schemas']['Trip'];
 export type TripHiding = components['schemas']['TripHiding'];
 export type TripName = components['schemas']['TripName'];
 export type TripPart = components['schemas']['TripPart'];
+export type UncopiedAsset = components['schemas']['UncopiedAsset'];
 export type UploadCheck = components['schemas']['UploadCheck'];
 export type UploadCheckItem = components['schemas']['UploadCheckItem'];
 export type UploadCheckResult = components['schemas']['UploadCheckResult'];

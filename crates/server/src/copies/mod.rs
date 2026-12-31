@@ -222,6 +222,7 @@ impl Copies {
                     .filter_map(|item| item.version)
                     .map(count)
                     .collect::<Result<_, _>>()?,
+                still_there: Vec::new(),
             })
         })
     }
@@ -365,7 +366,6 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use elea_protocol::CopyProgress;
     use tempfile::TempDir;
     use tokio::time::Instant;
     use uuid::Uuid;
@@ -497,6 +497,6 @@ mod tests {
         copies.record(id, made(1));
 
         let progress = copies.progress(user, id).expect("progress");
-        assert_eq!(progress, CopyProgress { total: 2, made: 1, failed: vec![assets[0]], failed_versions: Vec::new() });
+        assert_eq!((progress.total, progress.made, progress.failed), (2, 1, vec![assets[0]]));
     }
 }

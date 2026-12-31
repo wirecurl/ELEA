@@ -304,7 +304,7 @@ async fn versions_of_a_photo_hidden_meanwhile_are_not_copied_and_not_handed_out(
     step(&app, &id).await;
 
     let progress = done(&app, &anna, &id).await;
-    assert_eq!(progress, json!({ "total": 2, "made": 1, "failed": [], "failedVersions": [1] }));
+    assert_eq!(progress, json!({ "total": 2, "made": 0, "failed": [], "failedVersions": [1, 0] }));
     for place in 0..2 {
         let gone = get(&app, &anna, &format!("/api/copies/{id}/files/{asset}?version={place}")).await;
         assert_eq!(error(&gone), not_found("asset_not_found"));

@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::api::commands::edit_tests::{applied, draw, set, turned};
 use crate::api::commands::trim_tests::{GREEN, colours, cut, trim, video};
 use crate::api::downloads::tests::unzip;
+use crate::api::{move_to, shared_with};
 use crate::jobs::{self, Derive, DrawCopy, Job, Transcode, run_now};
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
@@ -222,7 +223,7 @@ async fn a_photo_hidden_meanwhile_is_not_copied_and_its_copy_not_handed_out() {
     }
     hide(late).await;
 
-    assert_eq!(done(&app, &anna, &id).await, json!({ "total": 3, "made": 2, "failed": [early] }));
+    assert_eq!(done(&app, &anna, &id).await, json!({ "total": 3, "made": 1, "failed": [early, late] }));
     let files = unzip(&get(&app, &anna, &format!("/api/copies/{id}/archive")).await.body);
     assert_eq!(files.into_iter().map(|(name, _)| name).collect::<Vec<_>>(), ["c.jpg"]);
     for asset in [early, late] {
@@ -231,6 +232,43 @@ async fn a_photo_hidden_meanwhile_is_not_copied_and_its_copy_not_handed_out() {
     }
     hide(kept).await;
     assert_eq!(error(&get(&app, &anna, &format!("/api/copies/{id}/archive")).await), not_found("copy_not_found"));
+}
+
+#[tokio::test]
+async fn what_the_user_no_longer_sees_is_missing_and_never_named() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let [lost, made, damaged, purged] = [
+        photo(&app, &ben, "lost.jpg", 0).await,
+        photo(&app, &ben, "made.jpg", 1).await,
+        photo(&app, &ben, "damaged.jpg", 2).await,
+        photo(&app, &ben, "purged.jpg", 3).await,
+    ];
+    let own = photo(&app, &anna, "own.jpg", 4).await;
+    assert_eq!(move_to(&app, &ben, &[lost, made, damaged, purged], "shared").await.status, StatusCode::NO_CONTENT);
+    let id = ordered(&app, &anna, &json!({ "assetIds": [lost, made, damaged, purged, own] })).await;
+    app.sql(
+        "UPDATE resources SET metadata = 'broken' WHERE original_filename IN ('lost.jpg', 'damaged.jpg', 'purged.jpg')",
+        [],
+    )
+    .await;
+    for _ in 0..5 {
+        step(&app, &id).await;
+    }
+    let named = async || {
+        let progress = done(&app, &anna, &id).await;
+        let there = progress["stillThere"].as_array().into_iter().flatten().map(|asset| asset["name"].clone());
+        (progress["made"].clone(), progress["failed"].clone(), there.collect::<Vec<_>>())
+    };
+    let all = ["lost.jpg", "damaged.jpg", "purged.jpg"].map(|name| json!(name)).to_vec();
+    assert_eq!(named().await, (json!(2), json!([lost, damaged, purged]), all));
+
+    assert_eq!(move_to(&app, &ben, &[lost, made], "personal").await.status, StatusCode::NO_CONTENT);
+    applied(&app, &ben, &json!({ "type": "trash", "assetIds": [purged] })).await;
+    applied(&app, &ben, &json!({ "type": "deletePermanently", "assetIds": [purged] })).await;
+
+    assert_eq!(named().await, (json!(1), json!([lost, damaged, purged, made]), vec![json!("damaged.jpg")]));
 }
 
 #[tokio::test]
@@ -284,7 +322,13 @@ async fn a_damaged_photo_holds_up_no_other_and_never_goes_out_as_it_is() {
 
     let id = ordered(&app, &anna, &json!({ "assetIds": [damaged, good] })).await;
 
-    assert_eq!(done(&app, &anna, &id).await, json!({ "total": 2, "made": 1, "failed": [damaged] }));
+    let progress = |trashed: bool| {
+        let named = json!({ "id": damaged, "name": "a.jpg", "trashed": trashed });
+        json!({ "total": 2, "made": 1, "failed": [damaged], "stillThere": [named] })
+    };
+    assert_eq!(done(&app, &anna, &id).await, progress(false));
+    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [damaged, good] })).await;
+    assert_eq!(done(&app, &anna, &id).await, progress(true), "the trash holds up no copy, and is told");
     let gone = get(&app, &anna, &format!("/api/copies/{id}/files/{damaged}")).await;
     assert_eq!(error(&gone), not_found("asset_not_found"));
     assert_eq!(unzip(&get(&app, &anna, &format!("/api/copies/{id}/archive")).await.body).len(), 1);

@@ -1532,6 +1532,20 @@ pub struct CopyProgress {
     /// The same for `versions` of the request, by their places in it from 0; `failed` is empty then.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed_versions: Vec<u32>,
+    /// Those of `failed` that the user still sees, once all are done. The others are gone, or the user no longer sees
+    /// them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub still_there: Vec<UncopiedAsset>,
+}
+
+/// An asset that is there and has no copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UncopiedAsset {
+    pub id: Uuid,
+    /// The name it arrived with.
+    pub name: Option<String>,
+    pub trashed: bool,
 }
 
 /// Whether an asset is a photo or a video.

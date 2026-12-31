@@ -162,7 +162,33 @@ pub(super) async fn progress(
     auth: Auth,
     Path(id): Path<Uuid>,
 ) -> Result<axum::Json<CopyProgress>, Error> {
-    state.copies().progress(auth.user, id).map(axum::Json)
+    let progress = state.copies().progress(auth.user, id)?;
+    let done = progress.failed.len() + progress.failed_versions.len();
+    if u32::try_from(done).map_err(Error::internal)?.saturating_add(progress.made) < progress.total {
+        return Ok(axum::Json(progress));
+    }
+    let (made, _) = state.copies().all(auth.user, id)?;
+    let items = made.into_iter().map(|made| made.item).collect();
+    state.store().read(move |conn| settled(conn, auth.user, progress, items)).await.map(axum::Json)
+}
+
+/// The `progress` of copies that are done, as an archive would hold them now: without those `made` of what the user no
+/// longer sees. Names the ones that are still there of the others.
+fn settled(conn: &Connection, user: Uuid, mut progress: CopyProgress, made: Vec<Item>) -> Result<CopyProgress, Error> {
+    for asset in &progress.failed {
+        progress.still_there.extend(db::copies::uncopied(conn, user, *asset)?);
+    }
+    for Item { asset, version } in made {
+        if db::assets::is_visible(conn, user, asset)? {
+            continue;
+        }
+        progress.made -= 1;
+        match version {
+            Some(place) => progress.failed_versions.push(u32::try_from(place).map_err(Error::internal)?),
+            None => progress.failed.push(asset),
+        }
+    }
+    Ok(progress)
 }
 
 #[utoipa::path(

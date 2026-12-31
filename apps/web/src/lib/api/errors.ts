@@ -1,3 +1,4 @@
+import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
 import {
@@ -240,7 +241,12 @@ const messages = new Map<string, () => string>([
 
 /** The translated text for an error; the one place that maps API error codes to words. */
 export function errorMessage(error: unknown): string {
-  return error instanceof ApiError ? codeMessage(error.code) : m.error_unexpected()
+  if (!(error instanceof ApiError)) return m.error_unexpected()
+  const count = error.assetIds.length
+  if (error.code === 'asset_not_found' && count > 0) {
+    return m.error_asset_not_found_among({ count, shown: formatCount(count) })
+  }
+  return codeMessage(error.code)
 }
 
 /** The translated text for an error code the server put into a URL it sent the browser to. */

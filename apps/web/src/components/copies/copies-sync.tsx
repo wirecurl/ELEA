@@ -1,9 +1,10 @@
 import { useEffect } from 'react'
 
 import { stopCopies } from './follow-copies'
+import { MissingCopies } from './missing-copies'
 
-/** Gives up the copies being made once the user is no longer signed in. */
+/** Says which copies are missing, and gives up those being made once the user is no longer signed in. */
 export function CopiesSync() {
   useEffect(() => stopCopies, [])
-  return null
+  return <MissingCopies />
 }
