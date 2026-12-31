@@ -7,16 +7,16 @@ use std::time::Duration;
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate, AlbumMemberUpdate, AlbumOrder,
     AlbumSharing, AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetSelection,
-    AssetText, CameraSummary, CollectionProgress, CommandResult, ContributionRule, ContributionRules, Copies,
-    CopyProgress, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody,
-    GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library, LibraryMember, Me,
-    NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions, Place, PlaceSummary,
-    PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo, SharedLibraryInvitation,
+    AssetText, BackupReport, BackupReported, CameraSummary, CollectionProgress, CommandResult, ContributionRule,
+    ContributionRules, Copies, CopyProgress, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform,
+    DeviceUse, ErrorBody, GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
+    Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo, SharedLibraryInvitation,
     SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineAsset, TimelineScope, TrimHistory,
-    TrimHistoryEntry,
+    TrimHistoryEntry, UploadCheck, UploadCheckResult, UploadChecked,
 };
 use flate2::read::GzDecoder;
-use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
+use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, LOCATION, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
@@ -849,8 +849,57 @@ impl Client {
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
+    /// Which of these files the server has, in the same order.
+    pub async fn check_uploads(&self, check: &UploadCheck) -> Result<Vec<UploadCheckResult>> {
+        let answer = self.send(self.request(Method::POST, "uploads/check").json(check)).await?;
+        let UploadChecked { items } = json(answer).await?;
+        if items.len() != check.items.len() {
+            return Err(Error::Malformed(format!("{} answers to {} files", items.len(), check.items.len())));
+        }
+        Ok(items)
+    }
+
+    /// Begins an upload of `length` bytes that can be interrupted; `facts` are the headers that describe the file.
+    pub async fn create_upload(&self, facts: Vec<(&'static str, String)>, length: u64) -> Result<Uuid> {
+        let request = self.request(Method::POST, "uploads").header("upload-complete", "?0");
+        let request = facts
+            .into_iter()
+            .fold(request.header("upload-length", length), |request, (name, value)| request.header(name, value));
+        let answer = self.send(request).await?;
+        header(&answer, LOCATION.as_str())
+            .and_then(|location| Uuid::parse_str(location.rsplit('/').next()?).ok())
+            .ok_or_else(|| Error::Malformed("an upload without its address".to_owned()))
+    }
+
+    /// How much of an upload arrived, or `None` when the server does not know it any more.
+    pub async fn upload_offset(&self, id: Uuid) -> Result<Option<u64>> {
+        match self.send(self.request(Method::HEAD, &format!("uploads/{id}"))).await {
+            Ok(answer) => header(&answer, "upload-offset")
+                .and_then(|offset| offset.parse().ok())
+                .map(Some)
+                .ok_or_else(|| Error::Malformed("an upload without its offset".to_owned())),
+            Err(Error::Api { status: 404, .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Tells how far the backup of this device is.
+    pub async fn report_backup(&self, report: &BackupReport) -> Result<BackupReported> {
+        json(self.send(self.request(Method::PUT, "devices/current/backup").json(report)).await?).await
+    }
+
+    /// The address of `path`, for a request that something else sends.
+    pub fn address(&self, path: &str) -> String {
+        url(&self.base, path).into()
+    }
+
+    /// What such a request says in its `Authorization` header.
+    pub fn bearer(&self) -> String {
+        format!("Bearer {}", self.token.0)
+    }
+
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        self.http.request(method, url(&self.base, path)).header(AUTHORIZATION, format!("Bearer {}", self.token.0))
+        self.http.request(method, url(&self.base, path)).header(AUTHORIZATION, self.bearer())
     }
 
     async fn send(&self, request: RequestBuilder) -> Result<Response> {
@@ -881,6 +930,10 @@ fn url(base: &Url, path: &str) -> Url {
     let mut url = base.clone();
     url.set_path(&format!("{}api/{path}", base.path()));
     url
+}
+
+fn header<'a>(response: &'a Response, name: &str) -> Option<&'a str> {
+    response.headers().get(name)?.to_str().ok()
 }
 
 async fn check(response: Response) -> Result<Response> {

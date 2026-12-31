@@ -7,6 +7,7 @@
 mod account;
 mod albums;
 mod backend;
+mod backup;
 mod changes;
 mod contents;
 mod copies;
@@ -56,6 +57,10 @@ use uuid::Uuid;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
+pub use backup::{
+    Answer, Backup, BackupSettings, BackupStatus, FailedFile, PhoneAsset, PhoneFile, ReadFile, Upload, Verdict,
+    WaitingAsset, Wish,
+};
 pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{
@@ -79,8 +84,8 @@ pub use elea_protocol::{
     FoundIn, FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, Keyword, KeywordsMatch, LinkAccess,
     MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MAX_TILT, Mask, MaskShape, PeopleMatch, PhotoContent, PhotoPoint,
     PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
-    RedEye, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, ServerInfo, SpanUnit, TimelineScope,
-    TintRange, TrimAction, TrimHistoryEntry, VideoTrim,
+    RedEye, ResourceRole, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, ServerInfo, SpanUnit,
+    TimelineScope, TintRange, TrimAction, TrimHistoryEntry, VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use guests::GuestDecision;
@@ -282,6 +287,7 @@ struct Inner {
     held_up: Mutex<Option<(ErrorKind, String)>>,
     notices: Mutex<HeldNotices>,
     hidden: hidden::Held,
+    backup: backup::Held,
     guests: guests::Held,
 }
 
@@ -346,6 +352,7 @@ impl Library {
             held_up: Mutex::new(None),
             notices: Mutex::new(HeldNotices::default()),
             hidden: hidden::Held::default(),
+            backup: backup::Held::default(),
             guests: guests::Held::default(),
         };
         let inner = Arc::new(inner);
@@ -459,6 +466,7 @@ impl Library {
                 self.end_session();
                 self.inner.store.clear()?;
                 self.inner.media.clear()?;
+                backup::forget(&self.inner)?;
                 self.inner.secrets.delete(&previous.secret_name())?;
             }
         }
@@ -508,6 +516,7 @@ impl Library {
         AccountFile::remove(&account_path(&self.inner.paths))?;
         self.inner.store.clear()?;
         self.inner.media.clear()?;
+        backup::forget(&self.inner)?;
         *lock(&self.inner.held_up) = None;
         // A change on its way right now may still be held up; woken, the queue sees that it no longer is.
         self.inner.wake.notify_one();
