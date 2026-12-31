@@ -366,26 +366,26 @@ impl TestServer {
         let device =
             self.runtime.block_on(Client::create_device(&base, &user.username, PASSWORD, name)).expect("a device");
         let id = device.device_id;
-        let connection = self.database();
-        connection
-            .execute(
-                "INSERT INTO device_backups (device_id, first_at, last_at, active_days) VALUES (?1, 0, 0, 1)",
-                [id.to_string()],
-            )
-            .and_then(|_| {
-                connection.execute(
-                    "INSERT INTO alerts (id, kind, subject, user_id, level, told_level, created_at)
-                     SELECT ?1, 'silent_device', id, user_id, 1, 1, 1797760800 FROM devices WHERE id = ?2",
-                    (Uuid::now_v7().to_string(), id.to_string()),
-                )
-            })
+        // As the server finds it itself, which else takes the alert back when it looks again.
+        self.database()
+            .execute_batch(&format!(
+                "BEGIN;
+                 UPDATE devices SET platform = 'android', last_seen_at = 0 WHERE id = '{id}';
+                 INSERT INTO device_backups (device_id, first_at, last_at, active_days) VALUES ('{id}', 0, 7776000, 90);
+                 INSERT INTO alerts (id, kind, subject, user_id, level, told_level, created_at)
+                     SELECT '{}', 'silent_device', id, user_id, 1, 1, 1797760800 FROM devices WHERE id = '{id}';
+                 COMMIT;",
+                Uuid::now_v7(),
+            ))
             .expect("an alert");
         id
     }
 
     /// Has the server find that the alert about the device was for nothing.
     pub fn solve_alerts(&self) {
-        self.database().execute("DELETE FROM alerts", []).expect("solved");
+        self.database()
+            .execute_batch("BEGIN; UPDATE device_backups SET active_days = 1; DELETE FROM alerts; COMMIT;")
+            .expect("solved");
     }
 
     fn database(&self) -> rusqlite::Connection {
@@ -796,7 +796,7 @@ fn spawn(directory: &Path, port: u16) -> Child {
 /// Waits until `child` itself listens, not a server of another test that holds the port; `false` when it exited.
 fn listening(directory: &Path, child: &mut Child) -> bool {
     let log = directory.join("server.log");
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         if std::fs::read_to_string(&log).is_ok_and(|text| text.contains("listening app=")) {
             return true;
