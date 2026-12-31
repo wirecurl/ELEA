@@ -38,6 +38,7 @@ import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settin
 import { Route as AppAdminSignInRouteImport } from './routes/_app/admin/sign-in'
 import { Route as AppAdminSmartSearchRouteImport } from './routes/_app/admin/smart-search'
 import { Route as AppAdminStorageRouteImport } from './routes/_app/admin/storage'
+import { Route as AppAdminSubjectsRouteImport } from './routes/_app/admin/subjects'
 import { Route as AppAdminTextRecognitionRouteImport } from './routes/_app/admin/text-recognition'
 import { Route as AppAdminTrashRouteImport } from './routes/_app/admin/trash'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
@@ -210,6 +211,11 @@ const AppAdminSmartSearchRoute = AppAdminSmartSearchRouteImport.update({
 const AppAdminStorageRoute = AppAdminStorageRouteImport.update({
   id: '/storage',
   path: '/storage',
+  getParentRoute: () => AppAdminRoute,
+} as any)
+const AppAdminSubjectsRoute = AppAdminSubjectsRouteImport.update({
+  id: '/subjects',
+  path: '/subjects',
   getParentRoute: () => AppAdminRoute,
 } as any)
 const AppAdminTextRecognitionRoute = AppAdminTextRecognitionRouteImport.update({
@@ -397,6 +403,7 @@ export interface FileRoutesByFullPath {
   '/admin/sign-in': typeof AppAdminSignInRoute
   '/admin/smart-search': typeof AppAdminSmartSearchRoute
   '/admin/storage': typeof AppAdminStorageRoute
+  '/admin/subjects': typeof AppAdminSubjectsRoute
   '/admin/text-recognition': typeof AppAdminTextRecognitionRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
@@ -452,6 +459,7 @@ export interface FileRoutesByTo {
   '/admin/sign-in': typeof AppAdminSignInRoute
   '/admin/smart-search': typeof AppAdminSmartSearchRoute
   '/admin/storage': typeof AppAdminStorageRoute
+  '/admin/subjects': typeof AppAdminSubjectsRoute
   '/admin/text-recognition': typeof AppAdminTextRecognitionRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
@@ -513,6 +521,7 @@ export interface FileRoutesById {
   '/_app/admin/sign-in': typeof AppAdminSignInRoute
   '/_app/admin/smart-search': typeof AppAdminSmartSearchRoute
   '/_app/admin/storage': typeof AppAdminStorageRoute
+  '/_app/admin/subjects': typeof AppAdminSubjectsRoute
   '/_app/admin/text-recognition': typeof AppAdminTextRecognitionRoute
   '/_app/admin/trash': typeof AppAdminTrashRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
@@ -575,6 +584,7 @@ export interface FileRouteTypes {
     | '/admin/sign-in'
     | '/admin/smart-search'
     | '/admin/storage'
+    | '/admin/subjects'
     | '/admin/text-recognition'
     | '/admin/trash'
     | '/admin/users'
@@ -630,6 +640,7 @@ export interface FileRouteTypes {
     | '/admin/sign-in'
     | '/admin/smart-search'
     | '/admin/storage'
+    | '/admin/subjects'
     | '/admin/text-recognition'
     | '/admin/trash'
     | '/admin/users'
@@ -690,6 +701,7 @@ export interface FileRouteTypes {
     | '/_app/admin/sign-in'
     | '/_app/admin/smart-search'
     | '/_app/admin/storage'
+    | '/_app/admin/subjects'
     | '/_app/admin/text-recognition'
     | '/_app/admin/trash'
     | '/_app/admin/users'
@@ -938,6 +950,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminStorageRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/subjects': {
+      id: '/_app/admin/subjects'
+      path: '/subjects'
+      fullPath: '/admin/subjects'
+      preLoaderRoute: typeof AppAdminSubjectsRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/text-recognition': {
       id: '/_app/admin/text-recognition'
       path: '/text-recognition'
@@ -1176,6 +1195,7 @@ interface AppAdminRouteChildren {
   AppAdminSignInRoute: typeof AppAdminSignInRoute
   AppAdminSmartSearchRoute: typeof AppAdminSmartSearchRoute
   AppAdminStorageRoute: typeof AppAdminStorageRoute
+  AppAdminSubjectsRoute: typeof AppAdminSubjectsRoute
   AppAdminTextRecognitionRoute: typeof AppAdminTextRecognitionRoute
   AppAdminTrashRoute: typeof AppAdminTrashRoute
   AppAdminUsersRoute: typeof AppAdminUsersRoute
@@ -1193,6 +1213,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminSignInRoute: AppAdminSignInRoute,
   AppAdminSmartSearchRoute: AppAdminSmartSearchRoute,
   AppAdminStorageRoute: AppAdminStorageRoute,
+  AppAdminSubjectsRoute: AppAdminSubjectsRoute,
   AppAdminTextRecognitionRoute: AppAdminTextRecognitionRoute,
   AppAdminTrashRoute: AppAdminTrashRoute,
   AppAdminUsersRoute: AppAdminUsersRoute,

@@ -188,7 +188,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
 | `ELEA_NIGHTLY_AT` | `03:00` | When the daily jobs (database snapshot, scrub of the originals, imports from Immich and a server folder) run, as `HH:MM` in the server's time zone, unless an admin gives them a time of their own on the Jobs page. |
-| `ELEA_MODELS_URL` | where they are published | A directory smart search and text recognition download their model files from instead, an `http` or `https` address ending in `/`, such as a mirror on the local network. The files are checked by SHA-256 wherever they come from. |
+| `ELEA_MODELS_URL` | where they are published | A directory smart search, text recognition and subject selection download their model files from instead, an `http` or `https` address ending in `/`, such as a mirror on the local network. The files are checked by SHA-256 wherever they come from. |
 | `ELEA_TRUSTED_PROXIES` | unset | The reverse proxies in front of the server, as comma-separated addresses and networks, e.g. `127.0.0.1, ::1` or `10.0.0.0/8`. Only for a request from one of them is the client's address taken from `X-Forwarded-For`; see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |
 
@@ -321,6 +321,22 @@ A server without internet takes `buffalo_l.zip`, or `det_10g.onnx` and `w600k_r5
 Photos are looked at in the background, the newest first; `elea-ml` takes about 650 MB of memory meanwhile. Videos are
 left out. Photos and faces never leave the server, and album links show no people. On the same page an admin can delete
 everything the models found; database snapshots made before still hold it until they are replaced, after 14 nights.
+
+## Subject selection
+
+Elea can find the subject of a photo, a person, an animal or a thing, for an edit of just that or of what is around it.
+It is off until an admin turns it on on the Subject selection page of administration. The model is
+[BiRefNet lite](https://github.com/ZhengPeng7/BiRefNet) by Peng Zheng, under the MIT licence; some of the pictures it was
+trained with are released for research or non-commercial use only, in which its author sees no restriction for the use of
+the model. The server downloads it (224 MB) from its release on GitHub, or from `ELEA_MODELS_URL`, checks its SHA-256 and
+rebuilds it to a form that needs far less memory.
+
+A server without internet takes `BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx` from
+`https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/` with `elea-server import-models` as above.
+
+Nothing runs in the background: the server looks at a photo when somebody asks for its subject while editing, which takes
+some seconds, and keeps the answer. `elea-ml` needs 1.5 GB of free memory for that. With less it says so and does not
+try. Turning it off changes no photo that was edited with it.
 
 ## Maintenance
 

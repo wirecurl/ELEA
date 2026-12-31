@@ -14,6 +14,7 @@ import {
   ScanTextIcon,
   SettingsIcon,
   ShieldCheckIcon,
+  SquareUserIcon,
   Trash2Icon,
   UserPlusIcon,
   UsersIcon,
@@ -83,6 +84,7 @@ const ADMIN: DestinationGroup[] = [
       { to: '/admin/smart-search', label: m.nav_smart_search, icon: ScanSearchIcon },
       { to: '/admin/text-recognition', label: m.nav_text_recognition, icon: ScanTextIcon },
       { to: '/admin/faces', label: m.nav_faces, icon: ScanFaceIcon },
+      { to: '/admin/subjects', label: m.nav_subjects, icon: SquareUserIcon },
     ],
   },
 ]

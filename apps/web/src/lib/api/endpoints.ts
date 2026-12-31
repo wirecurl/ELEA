@@ -50,6 +50,7 @@ import type {
   SessionCreate,
   SettingsUpdate,
   SmartSearchUpdate,
+  SubjectSelectionUpdate,
   TextRecognitionUpdate,
   TimelineScope,
   UserUpdate,
@@ -246,6 +247,18 @@ export const downloadTextModels = () => request('post', '/api/admin/text-recogni
 
 /** Turns the recognition off and deletes the text it read in every library. */
 export const deleteTexts = () => request('delete', '/api/admin/text-recognition')
+
+export const subjectSelectionQuery = queryOptions({
+  queryKey: ['admin', 'subjects'],
+  queryFn: ({ signal }) => request('get', '/api/admin/subjects', { signal }),
+})
+
+/** Turning it on fetches the model when it is not there yet. */
+export const updateSubjectSelection = (body: SubjectSelectionUpdate) =>
+  request('patch', '/api/admin/subjects', { body })
+
+/** Fetches the model again, such as after a failed download. */
+export const downloadSubjectModel = () => request('post', '/api/admin/subjects/download')
 
 export const snapshotsQuery = queryOptions({
   queryKey: ['admin', 'snapshots'],
