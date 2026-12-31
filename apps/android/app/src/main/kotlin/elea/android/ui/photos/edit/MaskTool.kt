@@ -166,7 +166,7 @@ internal class MaskTool(
         }
 
     /** How many points a further stroke may have. */
-    val room: Int by derivedStateOf { Brush.roomIn(masks, index, shape) }
+    val room: Int by derivedStateOf { if (index < 0) 0 else Brush.roomIn(masks, index, shape) }
 
     /** The chosen shape in the frame of the crop, in pixels of the photo; null for one of strokes alone. */
     val outline: MaskOutline? by derivedStateOf { alone?.outline() }

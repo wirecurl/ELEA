@@ -103,6 +103,15 @@ class MaskToolTest {
     }
 
     @Test
+    fun `the only mask is undone while its area shows`() {
+        tool.add(MaskKind.CIRCLE)
+        assertTrue(checkNotNull(tool.area).room > 0)
+        state.undo()
+        assertNull(tool.area)
+        assertEquals("the area had asked for it, so it is asked for again", 0, tool.room)
+    }
+
+    @Test
     fun `there are no more masks than a photo may have`() {
         repeat(MOST_MASKS + 1) { tool.add(MaskKind.CIRCLE) }
         tool.duplicate()
