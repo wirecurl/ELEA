@@ -7,10 +7,11 @@
 use std::collections::HashMap;
 
 use axum::http::StatusCode;
+use elea_color::{Base, asks_for_light, leave_light};
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EDITING, EditAction, EditRendering, EditState,
-    EditStep, EditStyle, Exposing, Look, PhotoEdit, PhotosAdjustment, ResourceRole, VersionNames, VersionRefusal,
-    newest_process, settle,
+    EditStep, EditStyle, Exposing, Look, PhotoEdit, PhotosAdjustment, RAW_PROCESS, ResourceRole, VersionNames,
+    VersionRefusal, newest_process, settle,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -70,7 +71,22 @@ impl Shown {
     fn settled(self, before: Option<Exposing>) -> Self {
         let Self { mut settings, mut style } = self;
         settle(&mut settings.adjustments, style.as_mut(), settings.masks.as_deref().unwrap_or_default(), before);
+        if !asks_for_light(&settings, style.as_ref()) {
+            settings.raw = None;
+        }
         Self { settings: settings.tidied(), style }
+    }
+
+    /// The same from the camera's picture instead of the sensor data.
+    fn on_picture(mut self) -> Self {
+        leave_light(&mut self.settings, self.style.as_mut());
+        self
+    }
+
+    /// What there can be of it on `asset`, whose sensor data may be missing or of no use.
+    fn possible(self, conn: &Connection, asset: Uuid) -> rusqlite::Result<Self> {
+        let is_possible = Base::of(&self.settings) == Base::Picture || lights::may_be_had(conn, asset)?;
+        Ok(if is_possible { self } else { self.on_picture() })
     }
 
     /// Light and colour without the style. The look of an edit that keeps none beside it is one, too.
@@ -136,7 +152,9 @@ pub fn set(
                 "the photo has eyes that are red no more, which the edit does not mention",
             ),
             (
-                before.raw.is_some() && edit.settings.raw.is_none(),
+                before.raw.is_some()
+                    && edit.settings.raw.is_none()
+                    && asks_for_light(&edit.settings, edit.style.as_ref()),
                 "the edit of the photo starts from sensor data, which this one does not mention",
             ),
         ] {
@@ -145,12 +163,12 @@ pub fn set(
             }
         }
     }
-    let edit = edit.settled(None);
-    let settled = |EditStep { edit, style, name }| {
-        let Shown { settings: edit, style } = Shown { settings: edit, style }.settled(None);
-        EditStep { edit, style, name }
+    let edit = edit.settled(None).possible(conn, asset)?;
+    let kept = |EditStep { edit, style, name }| {
+        let Shown { settings: edit, style } = Shown { settings: edit, style }.settled(None).possible(conn, asset)?;
+        Ok(EditStep { edit, style, name })
     };
-    let steps: Vec<_> = steps.iter().cloned().map(settled).collect();
+    let steps: Vec<_> = steps.iter().cloned().map(kept).collect::<rusqlite::Result<_>>()?;
     let action = if edit.settings == PhotoEdit::none() { EditAction::Reset } else { EditAction::Edited };
     let style = match edit.style {
         Some(style) => Some(style),
@@ -169,8 +187,7 @@ pub fn set(
     Ok(Saved { changed, refused })
 }
 
-/// Refuses with `invalid_edit` when an edit does not fit the photo, with `raw_unavailable` when it starts from sensor
-/// data that is not there or known to be of no use, and as [`check_look`] does.
+/// Refuses with `invalid_edit` when an edit does not fit the photo, and as [`check_look`] does.
 pub fn check_edits<'a>(
     conn: &Connection,
     user: Uuid,
@@ -178,16 +195,11 @@ pub fn check_edits<'a>(
     edits: impl IntoIterator<Item = &'a PhotoEdit>,
 ) -> Result<(), Error> {
     let size = size(conn, asset)?;
-    let mut starts_from_data = false;
     for edit in edits {
         if !size.is_some_and(|(width, height)| edit.is_valid(width, height)) {
             return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
         }
         check_look(conn, user, &edit.adjustments)?;
-        starts_from_data |= edit.raw.is_some_and(|process| process != 0);
-    }
-    if starts_from_data && !lights::may_be_had(conn, asset)? {
-        return Err(Error::conflict("raw_unavailable", "no edit of the photo can start from sensor data"));
     }
     Ok(())
 }
@@ -222,7 +234,7 @@ pub fn adjust(
     wanted: &PhotosAdjustment,
     fitted: &HashMap<Uuid, Fitted>,
 ) -> Result<Vec<Uuid>, Error> {
-    let PhotosAdjustment { asset_ids, adjustments, strength, mode, exact, style: copied, name } = wanted;
+    let PhotosAdjustment { asset_ids, adjustments, strength, mode, exact, style: copied, name, .. } = wanted;
     check_photos(conn, asset_ids)?;
     for adjustments in [adjustments].into_iter().chain(copied.iter().flat_map(EditStyle::all)) {
         check_look(conn, by.user, adjustments)?;
@@ -236,11 +248,15 @@ pub fn adjust(
         let before = Some(Exposing::of(&shown.settings.adjustments, shown.settings.masks(), newest_process(EDITING)));
         let fitted = match mode {
             AdjustmentMode::Replace => {
-                let adjustments = adjustments.clone().at_strength(*strength);
-                let settings = PhotoEdit { adjustments, ..shown.settings };
-                return Ok(Some(Shown { settings, style: copied.clone() }.settled(before)));
+                let base = base_with(conn, asset, &shown.settings, wanted)?;
+                let (mut adjustments, mut style) = (adjustments.clone().at_strength(*strength), copied.clone());
+                base_of(wanted).carry(base, &mut adjustments, style.as_mut(), &mut []);
+                let raw = (base == Base::Light).then_some(RAW_PROCESS);
+                return Ok(Some(
+                    Shown { settings: PhotoEdit { adjustments, raw, ..shown.settings }, style }.settled(before),
+                ));
             }
-            AdjustmentMode::Style if *exact => adjustments.clone().styled(&own),
+            AdjustmentMode::Style if *exact => Base::of(&shown.settings).laid(adjustments).styled(&own),
             AdjustmentMode::Style => match fitted.get(&asset) {
                 Some(found) if found.own == own => found.fitted.clone(),
                 _ => {
@@ -264,6 +280,35 @@ pub fn adjust(
         let settings = PhotoEdit { adjustments: style.result(), ..shown.settings };
         Ok(Some(Shown { settings, style: Some(style) }.settled(before)))
     })
+}
+
+/// What a photo with `edit` starts from once it has all light and colour of another one. What it starts from stays; one
+/// that has asked for no other light so far, or only for some that goes now, does as the other one, if it can.
+fn base_with(conn: &Connection, asset: Uuid, edit: &PhotoEdit, wanted: &PhotosAdjustment) -> rusqlite::Result<Base> {
+    let left = PhotoEdit { adjustments: Adjustments::default(), ..edit.clone() };
+    let stays = Base::of(edit) == Base::Light || base_of(wanted) == Base::Picture || asks_for_light(&left, None);
+    Ok(if stays || !lights::may_be_had(conn, asset)? { Base::of(edit) } else { Base::Light })
+}
+
+/// What the settings of one photo that go to others start from.
+fn base_of(wanted: &PhotosAdjustment) -> Base {
+    if wanted.raw.is_some_and(|process| process != 0) { Base::Light } else { Base::Picture }
+}
+
+/// Has a photo and all states in its history start from the camera's picture for good, as its sensor data turned out to
+/// be of no use. A later version of the server may find some in it, which must not change them. Returns whether the
+/// photo has another edit now, which is to be drawn.
+pub fn leave_data(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    if history::on_picture(conn, asset)? {
+        // Its versions are among them.
+        super::assets::touch(conn, asset)?;
+    }
+    match current(conn, asset)? {
+        Some(shown) if Base::of(&shown.settings) == Base::Light => {
+            store(conn, asset, Some(&shown.on_picture()), next_seq(conn)?)
+        }
+        _ => Ok(false),
+    }
 }
 
 /// Refuses with `unknown_look` when there is no such look, or none that `user` may see.
@@ -381,17 +426,18 @@ pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) ->
     };
     let Some(own) = ratio(kept)? else { return Ok(TakenOver::default()) };
     for &other in others {
-        if let Some(mut edit) = current(conn, other)?
+        if let Some(edit) = current(conn, other)?
             && ratio(other)?.is_some_and(|other| (other / own - 1.0).abs() <= SAME_SHAPE)
         {
             let mut redeveloped = false;
             if history::is_empty(conn, kept)? {
                 history::copy(conn, other, kept)?;
                 redeveloped = super::raws::take_over(conn, kept, other)?;
+                if !lights::may_be_had(conn, kept)? {
+                    history::on_picture(conn, kept)?;
+                }
             }
-            if !lights::may_be_had(conn, kept)? {
-                edit.settings.raw = None;
-            }
+            let edit = edit.possible(conn, kept)?;
             let edited = change(conn, by, kept, EditAction::TakenOver.into(), Some(edit), next_seq(conn)?)?;
             return Ok(TakenOver { edited, redeveloped });
         }

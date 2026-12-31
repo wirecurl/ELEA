@@ -95,7 +95,6 @@
   "error_command_conflict": "The change could not be saved. Reload the page and try again.",
   "error_asset_trashed": "Some items are in the trash. Restore them first.",
   "error_no_raw": "Some items have no RAW file to show.",
-  "error_raw_unavailable": "This photo cannot be edited from the data of its RAW file.",
   "error_raw_not_found": "This photo has no RAW file.",
   "error_invalid_edit": "These settings do not fit the photo.",
   "error_not_a_photo": "Only photos can be edited, no videos.",

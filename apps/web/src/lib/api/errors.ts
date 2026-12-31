@@ -111,7 +111,6 @@ const messages = new Map<string, () => string>([
   ['command_conflict', m.error_command_conflict],
   ['asset_trashed', m.error_asset_trashed],
   ['no_raw', m.error_no_raw],
-  ['raw_unavailable', m.error_raw_unavailable],
   ['raw_not_found', m.error_raw_not_found],
   ['invalid_edit', m.error_invalid_edit],
   ['not_a_photo', m.error_not_a_photo],

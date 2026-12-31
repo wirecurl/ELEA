@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::assets::{display_source, sha256};
-use super::unknown;
+use super::{unknown, uuid};
 use crate::storage::Sha256;
 
 /// How a picture comes from sensor data, or why it does not.
@@ -43,6 +43,23 @@ pub fn may_be_had(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
     let (Some(raw), Some(picture)) = (raw(conn, asset)?, display_source(conn, asset)?) else { return Ok(false) };
     let pair = Pair { raw, picture: picture.sha256, process: picture.raw };
     Ok(!matches!(origin(conn, pair, RAW_PROCESS)?, Some(Err(_))))
+}
+
+/// The photos that show the picture and have the RAW.
+pub fn photos(conn: &Connection, Pair { raw, picture, process }: Pair) -> rusqlite::Result<Vec<Uuid>> {
+    let assets: Vec<Uuid> = conn
+        .prepare("SELECT DISTINCT asset_id FROM resources WHERE blob_sha256 = ?1")?
+        .query_map([raw.to_string()], |row| uuid(row, 0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut found = Vec::new();
+    for asset in assets {
+        if self::raw(conn, asset)? == Some(raw)
+            && display_source(conn, asset)?.is_some_and(|source| source.sha256 == picture && source.raw == process)
+        {
+            found.push(asset);
+        }
+    }
+    Ok(found)
 }
 
 /// What is known of how the picture comes from the data of the RAW, for edits whose `raw` is `start`.

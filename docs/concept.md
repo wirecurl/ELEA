@@ -792,9 +792,16 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     that was developed, so that an edit looks the same whenever it is drawn, and goes back with a snapshot. That the data is of no use is kept as well.
   - The first editor that asks with `GET /api/assets/{id}/sensor-light` has the light made, for those who may edit the
     photo, and works as without it until then. The light lies in `unedited/` like the preview for editors, for a week.
-  - An edit that asks for no other light is drawn without a look at the data. One that a client made offline, when it could
-    not know, fails if the data turns out to be of no use, and the photo stays as it was.
-  - The correction and the presets are found on the camera's picture, with the temperatures of this scale.
+  - Only an edit that asks for other light says so, and only one that did not ask for any before begins to: what was made
+    of the picture stays with it until all of that is back at 0. Nobody is asked, as an edit that changes nothing looks
+    the same either way.
+  - Nothing is refused and nothing fails for want of the data. An edit whose data is missing or turns out to be of no use,
+    be it while it is drawn, starts from the picture from then on, with all states of the photo before it and the
+    temperatures that do the same there. They do so for good, or a later version that can use the data would change them.
+    An original that is damaged or out of reach is no answer, and is tried again.
+  - Looks and presets have the temperatures of a picture, so that one does the same to every photo; saved from a photo
+    that starts from its data, a temperature ends at 100 of these. What is copied from one photo to others says what it
+    starts from: those with a RAW do so as well, the others get the temperature that does the same.
 - **White balance from the photo:** a pipette beside the temperature has the next tap on the photo say what is grey, and
   sets temperature and tint so that it is. `Patch` in `crates/color` measures an area a 75th of the longer side wide, in
   the photo as its file is but for its spots, whatever light and colour are set, so a second tap there changes nothing.

@@ -86,8 +86,10 @@ pub struct PhotoEdit {
     pub eyes: Option<Vec<RedEye>>,
     /// 1 when light and colour start from the sensor data of the RAW behind the photo: `GET /api/assets/{id}/sensor-light`
     /// tells whether they can. White balance and a darker exposure then change each place of the picture as the light
-    /// there does, and the temperature reaches further; everything else acts as without. Leaving it out and taking it
-    /// away, with 0, differ as they do for masks.
+    /// there does, and the temperature reaches further; everything else acts as without. The server keeps it only for an
+    /// edit that asks for one of these. Where the data is missing or of no use, be it that this shows only when the edit
+    /// is drawn, it takes it away for good and sets the temperatures that do the same to the picture. Leaving it out and
+    /// taking it away, with 0, differ as they do for masks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, maximum = 1)]
     pub raw: Option<u8>,

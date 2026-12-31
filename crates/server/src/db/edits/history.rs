@@ -1,7 +1,8 @@
 //! What a photo's edits were, for good. Going back to an earlier one is a new edit; only an undo marks one, and even
 //! that stays.
 
-use elea_protocol::{EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditStep, EditStyle};
+use elea_color::{Base, leave_light};
+use elea_protocol::{EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditStep, EditStyle, PhotoEdit};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
@@ -114,7 +115,7 @@ pub(super) fn undo(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Re
     assets
         .into_iter()
         .map(|asset| {
-            let edit = left.query_row([asset.to_string()], shown).optional()?;
+            let edit = left.query_row([asset.to_string()], |row| shown(row, 0)).optional()?;
             Ok((asset, edit.flatten()))
         })
         .collect()
@@ -136,8 +137,9 @@ pub(super) fn changed_nothing(conn: &Connection, user: Uuid, command: Uuid) -> r
     )
 }
 
-fn shown(row: &Row<'_>) -> rusqlite::Result<Option<Shown>> {
-    optional(row, 0)?.map(|settings| Ok(Shown { settings, style: optional(row, 1)? })).transpose()
+/// The state whose settings are in the column `at`, and the style in the next.
+fn shown(row: &Row<'_>, at: usize) -> rusqlite::Result<Option<Shown>> {
+    optional(row, at)?.map(|settings| Ok(Shown { settings, style: optional(row, at + 1)? })).transpose()
 }
 
 pub(super) fn is_empty(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
@@ -164,6 +166,36 @@ pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Resu
         (asset.to_string(), copy.to_string()),
     )?;
     Ok(())
+}
+
+/// Has all states of a photo start from the camera's picture instead of sensor data. Returns whether one did not.
+pub(super) fn on_picture(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    let mut changed = false;
+    let mut entries = conn.prepare("SELECT id, settings, style, steps FROM edit_history WHERE asset_id = ?1")?;
+    let entries = entries.query_map([asset.to_string()], |row| {
+        let steps = row.get::<_, Option<String>>(3)?.map(|steps| steps::unpack(&steps)).transpose();
+        Ok((row.get::<_, i64>(0)?, shown(row, 1)?, steps.map_err(|error| from_sql(3, error))?.unwrap_or_default()))
+    })?;
+    let is_on_light = |edit: &PhotoEdit| Base::of(edit) == Base::Light;
+    for (entry, shown, mut steps) in entries.collect::<rusqlite::Result<Vec<_>>>()? {
+        if let Some(shown) = shown.filter(|shown| is_on_light(&shown.settings)) {
+            changed = true;
+            let Shown { settings, style } = shown.on_picture();
+            conn.execute(
+                "UPDATE edit_history SET settings = ?2, style = ?3 WHERE id = ?1",
+                (entry, json(&settings)?, style.as_ref().map(json).transpose()?),
+            )?;
+        }
+        if steps.iter().any(|step| is_on_light(&step.edit)) {
+            changed = true;
+            for step in &mut steps {
+                leave_light(&mut step.edit, step.style.as_mut());
+            }
+            let packed = steps::pack(&steps).map_err(to_sql)?;
+            conn.execute("UPDATE edit_history SET steps = ?2 WHERE id = ?1", (entry, packed))?;
+        }
+    }
+    Ok(changed)
 }
 
 /// How many states the histories of the photos in `library` hold, steps included.

@@ -1,11 +1,11 @@
 //! The light behind photos with a RAW, for editors and for edits that start from the sensor data.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use elea_media::{Error as MediaError, Metadata, Origin};
 use elea_protocol::RAW_PROCESS;
 
-use super::{DrawLight, JobError, edit, trash};
+use super::{DrawEdit, DrawLight, Job, JobError, Priority, edit, enqueue, trash};
 use crate::db;
 use crate::db::assets::DisplaySource;
 use crate::db::lights::{Known, Pair};
@@ -47,19 +47,29 @@ pub(super) async fn run(state: &AppState, DrawLight { asset, resource }: DrawLig
     Ok(())
 }
 
-/// How the picture in the file `source` comes from the data in `raw`. What was found before stands.
-pub(super) async fn origin(state: &AppState, source: &DisplaySource, raw: Sha256) -> Result<Known, JobError> {
+/// The camera file `raw` and how the picture in the file `source` comes from its data. What was found before stands.
+/// `None` when there is no such file or its data is of no use.
+pub(super) async fn behind(
+    state: &AppState,
+    source: &DisplaySource,
+    raw: Option<Sha256>,
+) -> Result<Option<(PathBuf, Origin)>, JobError> {
+    let Some(raw) = raw else { return Ok(None) };
     let pair = Pair { raw, picture: source.sha256, process: source.raw };
     let known = move |conn: &rusqlite::Connection| Ok::<_, Error>(db::lights::origin(conn, pair, RAW_PROCESS)?);
-    if let Some(known) = state.store().read(known).await? {
-        return Ok(known);
-    }
-    let unused = tempfile::tempdir_in(state.derived().tmp_dir())?;
-    make(state, pair, &source.metadata, None, &unused.path().join("light.jpg")).await
+    let known = if let Some(known) = state.store().read(known).await? {
+        known
+    } else {
+        let unused = tempfile::tempdir_in(state.derived().tmp_dir())?;
+        make(state, pair, &source.metadata, None, &unused.path().join("light.jpg")).await?
+    };
+    let Ok(origin) = known else { return Ok(None) };
+    Ok(Some((edit::intact(state, raw).await?, origin)))
 }
 
 /// Makes the light and keeps how the picture comes from it, unless another run was faster: then that stands, for the
-/// light as well.
+/// light as well. Where the data is of no use, all states of photos that would start from it start from the picture from
+/// then on.
 async fn make(
     state: &AppState,
     pair: Pair,
@@ -77,8 +87,19 @@ async fn make(
         Err(error) => return Err(error.into()),
     };
     let kept = found.clone();
-    let kept = move |tx: &rusqlite::Transaction<'_>| Ok::<_, Error>(db::lights::keep(tx, pair, RAW_PROCESS, kept)?);
-    let stands = state.store().write(kept).await?;
+    let keep = move |tx: &rusqlite::Transaction<'_>| {
+        let stands = db::lights::keep(tx, pair, RAW_PROCESS, kept)?;
+        if stands.is_err() {
+            for asset in db::lights::photos(tx, pair)? {
+                if db::edits::leave_data(tx, asset)? {
+                    enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Edit)?;
+                }
+            }
+        }
+        Ok::<_, Error>(stands)
+    };
+    let stands = state.change(keep).await?;
+    state.jobs_queued();
     if let Ok(origin) = &stands
         && stands != found
     {

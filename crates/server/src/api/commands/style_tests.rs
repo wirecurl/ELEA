@@ -316,6 +316,7 @@ async fn a_photo_edited_while_a_style_was_fitted_is_refused() {
         exact: false,
         style: None,
         name: None,
+        raw: None,
     };
     let found = move |exposure: f64| {
         let own = Adjustments { exposure, ..Adjustments::default() };

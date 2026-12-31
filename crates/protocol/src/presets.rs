@@ -77,6 +77,7 @@ pub struct PresetCreate {
     pub name: String,
     #[serde(default)]
     pub group: Option<String>,
+    /// Their temperature is that of a picture, also when they come from a photo that starts from sensor data.
     #[serde(deserialize_with = "strict::adjustments")]
     pub adjustments: Adjustments,
 }

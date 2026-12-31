@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use elea_color::leave_light;
 use elea_media::{
     CopyFormat, Cut, EditedFiles, Facts, Metadata, PhotoCopy, PhotoSource, Recorded, Renditions, VideoFacts,
 };
@@ -193,7 +194,12 @@ impl Work<'_> {
         let [full, preview, thumbnail] =
             ["full.jpg", "preview.jpg", "thumbnail.jpg"].map(|name| drawn.path().join(name));
         let renditions = Renditions { thumbnail: &thumbnail, preview: &preview };
-        edit::render(self.state, source, raw, edit, EditedFiles { full: &full, renditions }).await?;
+        let files = EditedFiles { full: &full, renditions };
+        if edit::render(self.state, source, raw, edit, files).await?.is_none() {
+            let mut edit = edit.clone();
+            leave_light(&mut edit, None);
+            edit::render(self.state, source, None, &edit, files).await?;
+        }
         let (rendition, edge) = self.taken_from();
         self.draw(PhotoSource::Made(if rendition.is_some() { &preview } else { &full }), edge).await
     }

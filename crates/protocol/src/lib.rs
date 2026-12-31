@@ -4171,6 +4171,11 @@ pub struct PhotosAdjustment {
     /// The preset they come from, for the history of the photos.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// [`PhotoEdit::raw`] of the photo whose light and colour are given to others. Those with a RAW then start from its
+    /// data, too, and the others get the temperature that does the same to a picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, maximum = 1)]
+    pub raw: Option<u8>,
 }
 
 /// What of a photo's own light and colour gives way to new ones.

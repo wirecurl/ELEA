@@ -126,6 +126,39 @@ async fn a_version_that_starts_from_sensor_data_is_copied_with_its_light() {
     assert!(red > green + 15 && green > blue + 15, "the sun is grey: {red} {green} {blue}");
 }
 
+/// Nobody has looked at the data before.
+#[tokio::test]
+async fn a_version_that_has_no_use_for_the_sensor_data_is_copied_from_the_picture() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = scene(&app, &anna, true).await;
+    run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
+    let warm = |temperature: f64, raw: u8| {
+        let mut edit = turned(0);
+        edit["adjustments"] = json!({ "temperature": temperature });
+        edit["raw"] = json!(raw);
+        edit
+    };
+    let from_data = warm(60.0, 1);
+    save(&app, &anna, asset, &from_data, "Evening").await;
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    let copied = async |edit: Value| {
+        let id = ordered(&app, &anna, &of(asset, &[edit])).await;
+        step(&app, &id).await;
+        let copy = get(&app, &anna, &format!("/api/copies/{id}/files/{asset}?version=0")).await;
+        assert_eq!(copy.status, StatusCode::OK, "{:?}", copy.body);
+        copy.body
+    };
+    let first = copied(from_data.clone()).await;
+    // Now it is known, so the app that asks may still have the version as it was.
+    assert_eq!(copied(from_data).await, first);
+
+    let settings = elea_protocol::Adjustments { temperature: 60.0, ..elea_protocol::Adjustments::default() };
+    let same = warm(elea_color::Base::Light.acting(&settings).temperature, 0);
+    save(&app, &anna, asset, &same, "The same").await;
+    assert_eq!(copied(same).await, first, "it is that of the picture");
+}
+
 #[tokio::test]
 async fn a_version_is_drawn_for_a_copy_as_it_is_for_the_photo() {
     let app = TestApp::new();

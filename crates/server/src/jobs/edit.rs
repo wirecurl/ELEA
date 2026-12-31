@@ -23,32 +23,39 @@ use crate::storage::{Sha256, Storage};
 pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     // Ids grow with time, so this one is above those of all pictures drawn before what is read next.
     let id = Uuid::now_v7();
-    let order = state.store().read(move |conn| Ok::<_, Error>(db::edits::order(conn, asset)?)).await?;
-    let Some(order) = order else {
-        state.derived().remove_edited(asset, |drawn| drawn < id).await?;
-        return Ok(());
-    };
-    if let Some(last) = &order.last
-        && last.settings == order.settings
-        && last.source == order.source.sha256
-        && state.derived().has_edited(asset, last.id).await?
-    {
-        return Ok(());
-    }
-    let visit = state.storage().reach().visit().await?;
-    match draw(state, asset, id, &order).await {
-        Ok(rendering) => record(state, asset, order, rendering).await,
-        Err(error) => {
-            state.derived().remove_edited(asset, |drawn| drawn == id).await?;
-            // A file that went away with its share is no reason to give the edit up.
-            state.storage().reach().still(visit).await?;
-            state.change(move |tx| Ok(db::edits::fail(tx, asset, &order.settings)?)).await?;
-            Err(error)
+    loop {
+        let order = state.store().read(move |conn| Ok::<_, Error>(db::edits::order(conn, asset)?)).await?;
+        let Some(order) = order else {
+            state.derived().remove_edited(asset, |drawn| drawn < id).await?;
+            return Ok(());
+        };
+        if let Some(last) = &order.last
+            && last.settings == order.settings
+            && last.source == order.source.sha256
+            && state.derived().has_edited(asset, last.id).await?
+        {
+            return Ok(());
+        }
+        let visit = state.storage().reach().visit().await?;
+        match draw(state, asset, id, &order).await {
+            Ok(Some(rendering)) => return record(state, asset, order, rendering).await,
+            Ok(None) => {
+                tracing::info!(%asset, "the edit starts from the picture, as the sensor data is of no use");
+                state.change(move |tx| Ok(db::edits::leave_data(tx, asset)?)).await?;
+            }
+            Err(error) => {
+                state.derived().remove_edited(asset, |drawn| drawn == id).await?;
+                // A file that went away with its share is no reason to give the edit up.
+                state.storage().reach().still(visit).await?;
+                state.change(move |tx| Ok(db::edits::fail(tx, asset, &order.settings)?)).await?;
+                return Err(error);
+            }
         }
     }
 }
 
-async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<Rendering, JobError> {
+/// `None` as from [`render`].
+async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<Option<Rendering>, JobError> {
     let Order { settings, source, raw, .. } = order;
     let derived = state.derived();
     tokio::fs::create_dir_all(derived.asset_dir(asset)).await?;
@@ -58,10 +65,10 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         derived.edited_path(asset, id, Some(Rendition::Preview)),
     );
     let files = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
-    let drawn = render(state, source, *raw, settings, files).await?;
+    let Some(drawn) = render(state, source, *raw, settings, files).await? else { return Ok(None) };
     let size = tokio::fs::metadata(&full).await?.len();
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
-    Ok(Rendering {
+    Ok(Some(Rendering {
         id,
         geometry: order.geometry(id),
         settings: settings.clone(),
@@ -73,31 +80,34 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         width: drawn.width,
         height: drawn.height,
         thumbhash: versioned(drawn.thumbhash, id),
-    })
+    }))
 }
 
-/// Draws the photo in the file `source` with `settings`, which start from the data in `raw` if they say so.
+/// Draws the photo in the file `source` with `settings`, which start from the data in `raw` if they say so; `None` when
+/// that is missing or of no use.
 pub(super) async fn render(
     state: &AppState,
     source: &DisplaySource,
     raw: Option<Sha256>,
     settings: &PhotoEdit,
     files: EditedFiles<'_>,
-) -> Result<EditedPicture, JobError> {
+) -> Result<Option<EditedPicture>, JobError> {
     let metadata = serde_json::from_str(&source.metadata)?;
     let metadata = Metadata { parsed: elea_media::parse(&metadata)?, raw: metadata };
     let original = intact(state, source.sha256).await?;
     let imported = look(state, settings).await?;
     let light = if settings.raw.is_some() && Relight::is_asked_for(&settings.adjustments, settings.masks()) {
-        let raw = raw.ok_or("the photo has no RAW to start from")?;
-        let origin = light::origin(state, source, raw).await?.map_err(elea_media::Error::from)?;
-        Some((intact(state, raw).await?, origin))
+        let light = light::behind(state, source, raw).await?;
+        if light.is_none() {
+            return Ok(None);
+        }
+        light
     } else {
         None
     };
     let data = light.as_ref().map(|(raw, origin)| SensorData { raw, origin });
     let start = Start { process: source.raw, data };
-    Ok(state.media().render_edit(&original, &metadata, start, settings, imported, files).await?)
+    Ok(Some(state.media().render_edit(&original, &metadata, start, settings, imported, files).await?))
 }
 
 /// The path of an original that is what arrived. Decoders read something into nearly any bytes, which would take the
@@ -176,11 +186,11 @@ mod tests {
         let (first, second, third) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         turn().await;
         let early = order().await;
-        let early_picture = draw(state, asset, first, &early).await.expect("drawn");
+        let early_picture = draw(state, asset, first, &early).await.expect("drawn").expect("a picture");
         turn().await;
         let late = order().await;
-        let late_picture = draw(state, asset, second, &late).await.expect("drawn");
-        let again_picture = draw(state, asset, third, &late).await.expect("drawn");
+        let late_picture = draw(state, asset, second, &late).await.expect("drawn").expect("a picture");
+        let again_picture = draw(state, asset, third, &late).await.expect("drawn").expect("a picture");
 
         record(state, asset, early, early_picture).await.expect("recorded");
         assert_eq!(shown().await, None);

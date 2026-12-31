@@ -57,8 +57,8 @@ pub(super) fn keep_saved(
 }
 
 /// Keeps a state the photo has or had under a name.
-pub fn keep(conn: &Connection, by: &Author, asset: Uuid, name: &str, shown: &Shown) -> Result<(), Error> {
-    match name_state(conn, by, asset, &states(conn, asset)?, name, shown)? {
+pub fn keep(conn: &Connection, by: &Author, asset: Uuid, name: &str, shown: Shown) -> Result<(), Error> {
+    match name_state(conn, by, asset, &states(conn, asset)?, name, &shown.possible(conn, asset)?)? {
         None => Ok(()),
         Some(Unnamed::Unknown) => Err(Error::not_found("version_not_found")),
         Some(Unnamed::TooMany) => Err(Error::conflict("too_many_versions", "the photo has 20 versions already")),
@@ -129,8 +129,9 @@ impl State {
 /// not enough: what was cropped away may be why it is none any more.
 pub fn find(conn: &Connection, asset: Uuid, wanted: &Shown) -> rusqlite::Result<Option<Shown>> {
     let kept = of_asset(conn, asset)?.into_iter().map(|version| Shown { settings: version.edit, style: version.style });
+    let wanted = wanted.clone().possible(conn, asset)?;
     let offered = [Shown::as_its_file()].into_iter().chain(super::current(conn, asset)?).chain(kept);
-    Ok(offered.into_iter().find(|state| is_same(state, wanted)))
+    Ok(offered.into_iter().find(|state| is_same(state, &wanted)))
 }
 
 fn is_same(a: &Shown, b: &Shown) -> bool {

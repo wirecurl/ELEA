@@ -102,6 +102,7 @@ impl EditChange {
                     exact: *exact,
                     style: None,
                     name: name.clone(),
+                    raw: None,
                 }))
             }
             EditRequest::Paste => return self.pasting(id, &ids()?),
