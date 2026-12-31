@@ -129,6 +129,7 @@ export function useAssetActions({
         .join(' '),
       confirm: m.action_trash(),
       destructive: true,
+      focusConfirm: true,
     }
   }
   const allFavourites = count > 0 && assets.every((asset) => asset.favourite)

@@ -181,6 +181,22 @@ describe('trash', () => {
     expect(commandsIn(calls)).toEqual([{ type: 'deletePermanently', assetIds: ['mine'] }])
   })
 
+  it('deletes for good with Enter, but not with one still held from before', async () => {
+    const calls = trashApi([mine])
+    const { user } = renderApp('/trash')
+
+    await pick(user, 'mine')
+    await user.click(await action(m.trash_delete()))
+    const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.trash_delete() })
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+    // Browsers click a button on every repeat that is not prevented.
+    expect(fireEvent.keyDown(confirm, { key: 'Enter', repeat: true })).toBe(false)
+    expect(commandsIn(calls)).toEqual([])
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'deletePermanently', assetIds: ['mine'] }]))
+  })
+
   it('keeps the dialog open with the reason when the server refuses', async () => {
     trashApi([mine], { 'POST /api/commands': () => apiError(403, 'delete_forbidden') })
     const { user } = renderApp('/trash')

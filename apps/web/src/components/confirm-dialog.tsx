@@ -1,3 +1,5 @@
+import { useRef } from 'react'
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,6 +18,8 @@ export interface Confirmation {
   description: string
   confirm: string
   destructive?: boolean
+  /** Begins with the focus on the button that confirms, so Enter does. */
+  focusConfirm?: boolean
 }
 
 /**
@@ -38,9 +42,10 @@ export function ConfirmDialog({
   waiting?: boolean
   onConfirm: () => void
 }) {
+  const confirm = useRef<HTMLButtonElement>(null)
   return (
     <AlertDialog open={open} onOpenChange={(next) => pending || onOpenChange(next)}>
-      <AlertDialogContent>
+      <AlertDialogContent initialFocus={confirmation?.focusConfirm ? confirm : undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle>{confirmation?.title}</AlertDialogTitle>
           <AlertDialogDescription>{confirmation?.description}</AlertDialogDescription>
@@ -48,8 +53,14 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{m.ui_cancel()}</AlertDialogCancel>
           <AlertDialogAction
+            ref={confirm}
             variant={confirmation?.destructive ? 'destructive' : 'default'}
             disabled={pending || waiting}
+            // Keeps the focus while pending, so Enter tries again after a failure.
+            focusableWhenDisabled
+            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            // Enter still held from opening the dialog is no answer to it.
+            onKeyDown={(event) => event.repeat && event.preventDefault()}
             onClick={onConfirm}
           >
             {(pending || waiting) && <Spinner data-icon="inline-start" />}

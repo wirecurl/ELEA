@@ -134,6 +134,7 @@ export function useHiddenActions() {
             description: asked.description,
             confirm: asked.confirm,
             destructive: true,
+            focusConfirm: true,
           }
         }
         onConfirm={() => asked && void change(asked)}

@@ -220,6 +220,7 @@ function TrashGrid({
           description: m.trash_delete_description(),
           confirm: m.trash_delete(),
           destructive: true,
+          focusConfirm: true,
         }}
         onConfirm={() => void deleteConfirmed()}
       />

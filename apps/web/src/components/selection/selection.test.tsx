@@ -329,6 +329,27 @@ describe('selection', () => {
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['c'] }]))
   })
 
+  it('trashes with Enter, and tries again with it after the server refused', async () => {
+    let refuse = true
+    const calls = gridApi({ 'POST /api/commands': (call) => (refuse ? apiError(403, 'forbidden') : applied(call)) })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('b'))
+
+    await user.keyboard('{Delete}')
+    const confirm = within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.action_trash() })
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(document.querySelector('[data-sonner-toast]')).toBeTruthy())
+    await waitFor(() => expect(confirm.getAttribute('aria-disabled')).not.toBe('true'))
+    expect(document.activeElement).toBe(confirm)
+
+    refuse = false
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(commandsIn(calls)).toEqual(Array.from({ length: 2 }, () => ({ type: 'trash', assetIds: ['b'] })))
+  })
+
   it('archives, moves and trashes a stack with all its assets, and favourites only the one shown', async () => {
     const burst = { id: 'stack-1', size: 3 }
     const stacked = [entry('a', '2024-06', 20, { stack: burst }), ...june.slice(1)]
