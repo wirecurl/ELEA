@@ -1,5 +1,8 @@
 //! Parts of a Takeout that come in one after the other.
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+
 use super::*;
 
 const YEAR: &str = "Fotos von 2019";
@@ -7,6 +10,14 @@ const FIRST: &str = "takeout-20260101T120000Z-1-001.zip";
 const SECOND: &str = "takeout-20260101T120000Z-1-002.zip";
 /// 2019-07-01 22:30 UTC, the day after in Binz.
 const TAKEN: i64 = 1_562_020_200;
+
+/// How [`ASSETS`] tells of `Rose.jpg`, taken at [`TAKEN`] nobody knows where, which makes it the server's time.
+fn rose() -> String {
+    let taken = Timestamp::from_second(TAKEN).expect("a time");
+    let offset = TimeZone::system().to_offset(taken);
+    let local = offset.to_datetime(taken).strftime("%Y-%m-%dT%H:%M");
+    format!("Rose.jpg||01|{local}{}||photo|320x240", offset.seconds())
+}
 
 /// What is said about a photo on the beach of Binz.
 fn on_the_beach(title: &str, more: &Value) -> Vec<u8> {
@@ -74,7 +85,7 @@ async fn parts_on_different_days_make_what_they_make_at_once_in_any_order() {
         assets,
         [
             "Datum.jpg||01|2019-07-01T14:00||photo|320x240",
-            "Rose.jpg||01|2019-07-02T00:307200||photo|320x240",
+            &rose(),
             "Strand.jpg|Am Strand|10|2019-07-02T00:307200|54.4|photo|320x240",
         ]
     );
@@ -235,11 +246,7 @@ async fn a_day_brings_a_new_photo_with_what_an_earlier_part_says_and_leaves_thos
     automatic::a_day(&app).await.expect("the second day");
     assert_eq!(
         rows(&app, ASSETS).await,
-        [
-            "Datum.jpg||00|2019-07-01T14:00||photo|320x240",
-            "Rose.jpg||01|2019-07-02T00:307200||photo|320x240",
-            "Strand.jpg||00|||photo|320x240",
-        ]
+        ["Datum.jpg||00|2019-07-01T14:00||photo|320x240", &rose(), "Strand.jpg||00|||photo|320x240",]
     );
     assert_eq!(rows(&app, ALBUMS).await, Vec::<String>::new());
 }
