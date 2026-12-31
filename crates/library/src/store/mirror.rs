@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use elea_editing::{Edits, Settings, Subjects, file_size};
+use elea_editing::{Edits, Settings, file_size};
 use elea_protocol::{
     AlbumEntry, AssetDisplay, AssetKind, AssetResource, AssetSummary, EditState, Library, LibraryKind, ResourceRole,
     Stack, Tombstone,
@@ -12,7 +12,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use time::OffsetDateTime;
 
 use super::collections::Trait;
-use super::edits::{EDIT_COLUMNS, made, read_edits};
+use super::edits::{EDIT_COLUMNS, made, read_edits, subjects_of_app};
 use super::entries::count_others;
 use super::people::{put_face, put_person};
 use super::trims::put_trim;
@@ -317,9 +317,10 @@ fn server_picture(
     let size = asset.width.zip(asset.height).filter(|(width, height)| *width > 0 && *height > 0);
     let state = asset.edit.as_ref().map(|edit| edit.state);
     let shown = edit.cloned();
+    let subjects = subjects_of_app(transaction)?;
     let Some(rendering) = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()) else {
         let drawn = shown.clone().filter(|_| state == Some(EditState::Failed));
-        let edits = Edits { shown, drawn, file: size, subjects: Subjects::Unknown };
+        let edits = Edits { shown, drawn, file: size, subjects };
         return Ok(ServerPicture { edits, rendering: None, file_thumbhash: asset.thumbhash.clone() });
     };
     let id = rendering.id.to_string();
@@ -339,11 +340,7 @@ fn server_picture(
                 .flatten()
         })
         .or(known_file);
-    Ok(ServerPicture {
-        edits: Edits { shown, drawn, file: size, subjects: Subjects::Unknown },
-        rendering: Some(id),
-        file_thumbhash,
-    })
+    Ok(ServerPicture { edits: Edits { shown, drawn, file: size, subjects }, rendering: Some(id), file_thumbhash })
 }
 
 /// The file the server shows an asset from, its edit aside, chosen as the server does.
@@ -574,6 +571,7 @@ fn album_collection(album_id: &str) -> String {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use elea_editing::Subjects;
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -634,8 +632,13 @@ pub(super) mod tests {
 
     impl Household {
         pub fn new() -> Self {
+            Self::of(Subjects::Unknown)
+        }
+
+        /// With the store of an app that does this with masks of the subject.
+        pub fn of(subjects: Subjects) -> Self {
             let directory = tempfile::tempdir().expect("temp dir");
-            let store = Store::open(&directory.path().join("library.sqlite3")).expect("store");
+            let store = Store::open_for(&directory.path().join("library.sqlite3"), subjects).expect("store");
             let [anna, ben, personal, shared] = std::array::from_fn(|_| Uuid::now_v7());
             let household = Self { store, _directory: directory, anna, ben, personal, shared };
             household.sync(&json!({ "libraries": [

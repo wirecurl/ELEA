@@ -15,8 +15,8 @@ use elea_detail::{Amounts, Detail};
 use elea_editing::draw::Recipe;
 use elea_editing::refine::refine;
 use elea_editing::{
-    CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Lighting, Picture, Settings, Stage, Subjects,
-    Version, bounded, draw, retouch, versions,
+    CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Lighting, Picture, Settings, Stage, Version,
+    bounded, draw, retouch, versions,
 };
 use elea_immich::MediaSize;
 use elea_protocol::{Adjustments, CropArea, Mask, Projection};
@@ -285,7 +285,7 @@ impl Library {
         let id = elea_id(&self.photo_source(key)?.id)?;
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
         let entries = self.inner.noting(&client, self.inner.runtime.block_on(client.edits(id)))?;
-        Ok(versions(&entries, size, Subjects::Unknown))
+        Ok(versions(&entries, size, self.inner.subjects))
     }
 
     /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo. Blocks;

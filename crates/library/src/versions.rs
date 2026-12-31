@@ -1,7 +1,7 @@
 //! States of a photo that are kept under names. Elea only. A photo shows one of them everywhere; the others are there to
 //! be chosen again.
 
-use elea_editing::{Edits, Image, Picture, Settings, Subjects};
+use elea_editing::{Edits, Image, Picture, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -78,7 +78,7 @@ impl Library {
     /// Shows a photo in a state it was in, everywhere, or as its file is. Refused with [`Error::LaterEdit`] for one that
     /// only a later version knows.
     pub fn show_state(&self, key: i64, state: Option<&Settings>) -> Result<Edited> {
-        if state.is_some_and(|state| !state.is_all_known(Subjects::Unknown)) {
+        if state.is_some_and(|state| !state.is_all_known(self.inner.subjects)) {
             return Err(Error::LaterEdit);
         }
         if Settings::is_same_state(self.shown_state(key)?.as_ref(), state) {
@@ -149,7 +149,7 @@ impl Library {
         let edits = Edits { shown: state.cloned(), ..photo.edits.clone() };
         let picture = edits.picture();
         if let Picture::Made(settings) = &picture {
-            if !settings.is_all_known(photo.edits.subjects) {
+            if !settings.is_all_known(self.inner.subjects) {
                 return Err(Error::LaterEdit);
             }
             // Drawing goes on without a table, which the picture would lack.

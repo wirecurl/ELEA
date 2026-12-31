@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use base64ct::{Base64, Encoding};
+use elea_editing::Subjects;
 use elea_immich::{Album, AssetKind, Location, Memory, Person, TimelineAsset, Visibility};
 use elea_protocol::PlaceNames;
 use rusqlite::functions::FunctionFlags;
@@ -647,9 +648,15 @@ pub(crate) struct Store {
 const PICTURED: [&str; 3] = ["assets", "faces", "people"];
 
 impl Store {
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_for(path, Subjects::default())
+    }
+
+    /// For an app that does this with masks of the subject.
+    pub fn open_for(path: &Path, subjects: Subjects) -> Result<Self> {
         let mut writer = Connection::open(path)?;
-        configure(&writer)?;
+        configure(&writer, subjects)?;
         migrate(&mut writer)?;
         // Epochs restart with the process; the next refresh reflects whatever was sent before.
         writer.execute("UPDATE changes SET sent_epoch = 0 WHERE sent_epoch IS NOT NULL", [])?;
@@ -672,7 +679,7 @@ impl Store {
         }))?;
         let reader = || {
             let reader = Connection::open(path)?;
-            configure(&reader)?;
+            configure(&reader, subjects)?;
             Ok::<_, Error>(Mutex::new(reader))
         };
         Ok(Self {
@@ -1416,12 +1423,13 @@ fn lock(connection: &Mutex<Connection>) -> std::sync::MutexGuard<'_, Connection>
     connection.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn configure(connection: &Connection) -> Result<()> {
+fn configure(connection: &Connection, subjects: Subjects) -> Result<()> {
     connection.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
     )?;
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     connection.create_scalar_function("keyword_key", 1, flags, |call| Ok(keyword_key(call.get_raw(0).as_str()?)))?;
+    edits::tell_of_subjects(connection, subjects)?;
     Ok(())
 }
 

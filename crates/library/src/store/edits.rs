@@ -1,6 +1,7 @@
 //! What photos show instead of their files.
 
 use elea_editing::{Edits, Picture, Settings, Subjects};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
@@ -13,11 +14,26 @@ use crate::edits::Stylable;
 use crate::error::{Error, Result};
 
 /// Reads [`Edits`] of asset `a` from [`EDIT_COLUMNS`] at `first`.
-pub(super) const EDIT_COLUMNS: &str = "a.edit, a.drawn_edit, a.file_width, a.file_height";
+pub(super) const EDIT_COLUMNS: &str = "a.edit, a.drawn_edit, a.file_width, a.file_height, draws_subjects()";
 
 pub(super) fn read_edits(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Edits> {
     let file = row.get::<_, Option<u32>>(first + 2)?.zip(row.get(first + 3)?);
-    Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file, subjects: Subjects::Unknown })
+    let subjects = subjects(row.get(first + 4)?);
+    Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file, subjects })
+}
+
+fn subjects(drawn: bool) -> Subjects {
+    if drawn { Subjects::Drawn } else { Subjects::Unknown }
+}
+
+/// Lets SQL on this connection ask whether the app draws masks of the subject.
+pub(super) fn tell_of_subjects(connection: &Connection, subjects: Subjects) -> rusqlite::Result<()> {
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(subjects == Subjects::Drawn))
+}
+
+pub(super) fn subjects_of_app(connection: &Connection) -> rusqlite::Result<Subjects> {
+    connection.prepare_cached("SELECT draws_subjects()")?.query_row([], |row| row.get(0).map(subjects))
 }
 
 /// Where the picture of an asset comes from.
@@ -237,12 +253,13 @@ impl Store {
     /// Which of some assets the editor here can give another look. Those gone or in the trash are not counted.
     pub fn stylable(&self, keys: &[i64]) -> Result<Stylable> {
         let connection = lock(&self.reader);
+        let subjects = subjects_of_app(&connection)?;
         let mut found = Stylable::default();
         for &key in keys {
             match editable(&connection, key)? {
                 Some(Editable { is_video: true, .. }) => found.videos += 1,
                 Some(Editable { photo, .. })
-                    if photo.edit.as_ref().is_some_and(|edit| edit.is_of_a_later_version(Subjects::Unknown)) =>
+                    if photo.edit.as_ref().is_some_and(|edit| edit.is_of_a_later_version(subjects)) =>
                 {
                     found.later += 1;
                 }
@@ -427,7 +444,11 @@ mod tests {
     impl Album {
         /// A photo of 400 by 300 pixels.
         fn new() -> Self {
-            let home = Household::new();
+            Self::of(Subjects::Unknown)
+        }
+
+        fn of(subjects: Subjects) -> Self {
+            let home = Household::of(subjects);
             let mut asset = home.asset(Uuid::now_v7(), false, home.anna);
             (asset["width"], asset["height"], asset["thumbhash"]) = (json!(400), json!(300), json!("file"));
             home.sync(&json!({ "assets": [asset] }));
@@ -805,6 +826,20 @@ mod tests {
         assert_eq!((album.picture(), summary().later), (Picture::Turned(1), true));
         let shown = store.photo_source(album.key).expect("source").expect("the photo").edits.shown;
         assert_eq!(json!(shown)["masks"], subject);
+    }
+
+    #[test]
+    fn a_mask_with_a_subject_is_drawn_by_an_app_that_can() {
+        let album = Album::of(Subjects::Drawn);
+        let mut edit = json!(cropped());
+        edit["masks"] = json!([{ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -1.0 } }]);
+        let store = &album.home.store;
+        album.sync("pending", &edit, None);
+        assert!(matches!(album.picture(), Picture::Made(_)), "both when the server tells of it and when it is read");
+        assert!((album.ratio() - 200.0 / 300.0).abs() < 1e-6);
+        let summary = store.edit_summary(album.key).expect("summary").expect("the photo");
+        assert_eq!((summary.shown, summary.later), (true, false));
+        assert_eq!(store.stylable(&[album.key]).expect("which").photos, [album.key]);
     }
 
     #[test]
