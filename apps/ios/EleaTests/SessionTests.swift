@@ -79,14 +79,20 @@ struct SessionTests {
         engine.tell(.refreshFailed(problem: .Unreachable))
         try await wait { session.library.problem == .Unreachable }
         #expect(!session.library.isRefreshing)
+        engine.tell(.refreshStarted)
+        try await wait { session.library.isRefreshing }
+        #expect(session.library.problem == .Unreachable, "it stays until one succeeds")
+        #expect(!session.library.isComplete)
         engine.tell(.refreshFinished)
         try await wait { session.library.problem == nil }
+        try await wait { session.library.isComplete }
 
         var expired = FakeEngine.anna
         expired.isExpired = true
         engine.change { [expired] in $0.account = expired }
         engine.tell(.accountChanged)
         try await wait { session.state == .expired(expired) }
+        #expect(!session.library.isComplete)
     }
 
     @Test(arguments: [(TaskPriority.utility, QOS_CLASS_UTILITY), (.userInitiated, QOS_CLASS_USER_INITIATED)])

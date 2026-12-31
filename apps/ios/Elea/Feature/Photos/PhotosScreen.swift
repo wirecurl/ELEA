@@ -46,11 +46,18 @@ struct PhotosScreen: View {
             .selectionBar(selection, of: library, session: session)
             .background(Palette.page)
         } else {
-            TitlePage(title: .photos, returns: returns) {
+            TitlePage(title: .photos, returns: returns, isRefreshing: library.isRefreshing) {
                 VStack(spacing: 24) {
-                    LibraryStatus(library: library)
-                    if library.timeline?.isEmpty == true, !library.isRefreshing {
-                        EmptyState(icon: .lucideImages, title: .photosEmptyTitle, text: .photosEmptyText).padding(.top, 48)
+                    LibraryProblem(library: library)
+                    if library.isComplete {
+                        if library.timeline?.isEmpty == true {
+                            EmptyState(icon: .lucideImages, title: .photosEmptyTitle, text: .photosEmptyText).padding(.top, 48)
+                        }
+                    } else if library.isRefreshing {
+                        Text(.refreshing)
+                            .type(.bodyMedium)
+                            .foregroundStyle(Palette.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -64,11 +71,14 @@ private struct PhotosHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            LargeTitle(text: Text(.photos))
+            HStack(spacing: 12) {
+                LargeTitle(text: Text(.photos))
+                RefreshMark(isRefreshing: library.isRefreshing)
+            }
             if let count = library.timeline?.photos.count {
                 Text(.photoCount(count)).type(.bodyMedium).foregroundStyle(Palette.secondaryText)
             }
-            LibraryStatus(library: library)
+            LibraryProblem(library: library)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Metrics.titleMargin)
@@ -77,19 +87,11 @@ private struct PhotosHeader: View {
     }
 }
 
-/// Whether the library is being brought up to date, and why that did not work.
-struct LibraryStatus: View {
+/// Why the library could not be brought up to date.
+struct LibraryProblem: View {
     let library: LibraryState
 
     var body: some View {
-        if library.isRefreshing {
-            HStack(spacing: 10) {
-                ProgressView().tint(Palette.secondaryText)
-                Text(.refreshing).type(.bodyMedium).foregroundStyle(Palette.secondaryText)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else if let problem = library.problem {
-            ProblemText(problem.message).frame(maxWidth: .infinity, alignment: .leading)
-        }
+        if let problem = library.problem { ProblemText(problem.message).frame(maxWidth: .infinity, alignment: .leading) }
     }
 }

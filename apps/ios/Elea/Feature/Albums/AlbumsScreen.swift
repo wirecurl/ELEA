@@ -21,9 +21,9 @@ struct AlbumsScreen: View {
 
     var body: some View {
         NavigationStack(path: $route) {
-            TitlePage(title: .albums, returns: returns) {
+            TitlePage(title: .albums, returns: returns, isRefreshing: session.library.isRefreshing) {
                 VStack(spacing: 24) {
-                    LibraryStatus(library: session.library)
+                    LibraryProblem(library: session.library)
                     // Reading them takes a moment too short for anything in their place.
                     if let albums {
                         if albums.isEmpty {

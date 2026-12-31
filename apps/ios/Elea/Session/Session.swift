@@ -125,7 +125,9 @@ final class Session {
         case .libraryChanged: reread()
         case .albumRead(let album, let problem): albums.heard(of: album, problem)
         case .refreshStarted: library.refreshStarted()
-        case .refreshFinished: library.refreshEnded(problem: nil)
+        case .refreshFinished:
+            library.refreshEnded(problem: nil)
+            if !library.isComplete { Task { await timeline.again() } }
         case .refreshFailed(let problem): library.refreshEnded(problem: problem)
         }
     }
@@ -138,7 +140,10 @@ final class Session {
             case let account? where account.isExpired: .expired(account)
             case let account?: .signedIn(account)
             }
-        if read != state { state = read }
+        guard read != state else { return }
+        state = read
+        if case .signedIn = read { return }
+        library.forget()
     }
 
     private func reread() {
@@ -147,9 +152,11 @@ final class Session {
     }
 
     private func readTimeline() async {
+        let isSynced = library.isSynced
         // What was shown before stays where the store does not answer.
         guard let engine, let timeline = try? await blocking({ Timeline(try engine.photos()) }) else { return }
         if timeline != library.timeline { library.timeline = timeline }
+        if isSynced, !library.isComplete { library.isComplete = true }
     }
 }
 
@@ -159,7 +166,11 @@ final class LibraryState: PhotoSet {
     fileprivate(set) var timeline: Timeline?
     var album: String? { nil }
     private(set) var isRefreshing = false
+    /// Why the last attempt failed, until one succeeds.
     private(set) var problem: Problem?
+    /// Whether the `timeline` has all the server had once since the person signed in or the app started.
+    fileprivate(set) var isComplete = false
+    @ObservationIgnored fileprivate private(set) var isSynced = false
 
     fileprivate func refreshStarted() {
         isRefreshing = true
@@ -168,6 +179,13 @@ final class LibraryState: PhotoSet {
     fileprivate func refreshEnded(problem: Problem?) {
         isRefreshing = false
         self.problem = problem
+        if problem == nil { isSynced = true }
+    }
+
+    fileprivate func forget() {
+        problem = nil
+        isSynced = false
+        isComplete = false
     }
 }
 

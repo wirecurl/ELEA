@@ -19,6 +19,34 @@ struct LargeTitle: View {
     }
 }
 
+/// Beside a large title: turns while the library is brought up to date, if that takes a while. Its room is always there.
+struct RefreshMark: View {
+    let isRefreshing: Bool
+    @State private var isShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Color.clear
+            .frame(width: 20, height: 20)
+            // Not only made invisible, as it would go on turning.
+            .overlay {
+                if isShown {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Palette.secondaryText)
+                        .accessibilityLabel(Text(.refreshing))
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isShown)
+            .task(id: isRefreshing) {
+                // Most are over before anybody could read a sign of them.
+                if isRefreshing, (try? await Task.sleep(for: .seconds(1))) == nil { return }
+                isShown = isRefreshing
+            }
+    }
+}
+
 extension View {
     /// For the scrolling content of a top-level page: its ground, the room for
     /// the floating bar, and `capsule` in glass once the large title is gone.
@@ -97,6 +125,7 @@ struct TitlePage<Content: View, Actions: View>: View {
     let title: LocalizedStringResource
     /// Changes when the person asks for the open tab again, which leads back to the top.
     let returns: Int
+    var isRefreshing = false
     @ViewBuilder let content: Content
     /// What can be done on the page, at the top right.
     @ViewBuilder let actions: Actions
@@ -106,10 +135,13 @@ struct TitlePage<Content: View, Actions: View>: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
-                LargeTitle(text: Text(title))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Metrics.titleMargin)
-                    .padding(.top, statusBarHeight + 12)
+                HStack(spacing: 12) {
+                    LargeTitle(text: Text(title))
+                    RefreshMark(isRefreshing: isRefreshing)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Metrics.titleMargin)
+                .padding(.top, statusBarHeight + 12)
                 content.padding(.horizontal, Metrics.pageMargin)
             }
             .padding(.bottom, 16)
@@ -127,7 +159,7 @@ struct TitlePage<Content: View, Actions: View>: View {
 }
 
 extension TitlePage where Actions == EmptyView {
-    init(title: LocalizedStringResource, returns: Int, @ViewBuilder content: () -> Content) {
-        self.init(title: title, returns: returns, content: content) { EmptyView() }
+    init(title: LocalizedStringResource, returns: Int, isRefreshing: Bool = false, @ViewBuilder content: () -> Content) {
+        self.init(title: title, returns: returns, isRefreshing: isRefreshing, content: content) { EmptyView() }
     }
 }
