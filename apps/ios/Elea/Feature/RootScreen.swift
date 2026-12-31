@@ -4,6 +4,7 @@ import SwiftUI
 /// What the app shows first: who is it, or their photos.
 struct RootScreen: View {
     let session: Session
+    let backup: Backup
     let preferences: Preferences
 
     var body: some View {
@@ -14,7 +15,8 @@ struct RootScreen: View {
             case .broken(let problem): BrokenScreen(session: session, problem: problem)
             case .signedOut: SignInScreen(session: session, expired: nil).id("signed out")
             case .expired(let account): SignInScreen(session: session, expired: account).id("expired")
-            case .signedIn(let account): MainScreen(session: session, account: account, preferences: preferences)
+            case .signedIn(let account):
+                MainScreen(session: session, backup: backup, account: account, preferences: preferences)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

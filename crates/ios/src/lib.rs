@@ -5,9 +5,14 @@ use std::sync::Arc;
 
 use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Secrets};
 
+pub use backup::{
+    Answer, BackupSettings, BackupStatus, FailedFile, FileRole, PhoneAsset, PhoneBackup, PhoneFile, ReadFile, Upload,
+    Verdict, WaitingAsset, Wish,
+};
 pub use photos::{Photo, PhotoDetails, PhotoPlace, Picture, PictureSize};
 pub use problem::Problem;
 
+mod backup;
 mod photos;
 mod problem;
 
@@ -77,7 +82,7 @@ impl From<elea_library::Account> for Account {
 /// The library of the account on this device.
 #[derive(Debug, uniffi::Object)]
 pub struct Engine {
-    library: Library,
+    library: Arc<Library>,
 }
 
 #[uniffi::export]
@@ -98,7 +103,7 @@ impl Engine {
         });
         let library =
             Library::open(paths, Box::new(Keychain(vault)), events).map_err(|error| Problem::of(&error, ""))?;
-        Ok(Self { library })
+        Ok(Self { library: Arc::new(library) })
     }
 
     pub fn account(&self) -> Option<Account> {

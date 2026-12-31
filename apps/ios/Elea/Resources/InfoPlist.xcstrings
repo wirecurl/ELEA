@@ -17,6 +17,23 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Sicherung kopiert deine Fotos und Videos auf deinen Server. In deiner Mediathek ändert und löscht sie nichts."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup copies your photos and videos to your server. It changes and deletes nothing in your library."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

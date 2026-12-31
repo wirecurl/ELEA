@@ -22,6 +22,7 @@ final class Session {
     @ObservationIgnored private var engine: (any EngineProtocol)?
     @ObservationIgnored private let open: @Sendable (any Listener) throws -> any EngineProtocol
     @ObservationIgnored private let device: String
+    @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var isTimelineStale = false
     @ObservationIgnored private var isReadingTimeline = false
 
@@ -33,8 +34,17 @@ final class Session {
         self.open = open
     }
 
+    /// Opens the library, once for all who ask: the window, and the system when it wakes the app without one.
     func start() async {
+        if let starting { return await starting.value }
         guard engine == nil else { return }
+        let task = Task { await openLibrary() }
+        starting = task
+        await task.value
+        starting = nil
+    }
+
+    private func openLibrary() async {
         state = .starting
         let (events, heard) = AsyncStream.makeStream(of: Event.self)
         let open = open

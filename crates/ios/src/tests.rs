@@ -195,6 +195,76 @@ fn signs_in_stays_signed_in_and_signs_out() {
     assert!(vault.kept.lock().expect("lock").is_empty());
 }
 
+const DEVICE_ID: &str = "0197a5f2-7c1b-7000-8000-000000000001";
+
+#[test]
+fn a_photo_of_the_phone_is_backed_up() {
+    let server = Server::of_anna();
+    let app = App::open(&Arc::default());
+    let backup = app.engine.backup();
+    assert_eq!(backup.status(), Err(Problem::Expired), "nobody is signed in");
+    app.sign_in(&server.mock.uri()).expect("sign in");
+
+    let settings = BackupSettings { is_on: true, ..backup.settings().expect("settings") };
+    assert!(settings.screenshots && !settings.photos_over_mobile);
+    backup.set_settings(settings).expect("settings");
+    assert_eq!(backup.settings(), Ok(settings));
+    let asset = |id: &str| PhoneAsset {
+        local_id: id.into(),
+        is_video: false,
+        is_screenshot: false,
+        created: 1_700_000_000_000,
+        modified: 1,
+    };
+    backup.replace(vec![asset("a"), asset("b")], vec![1]).expect("replace");
+    backup.update(vec![asset("c")], vec!["b".into()], vec![2]).expect("update");
+    assert_eq!(backup.seen(), Ok(Some(vec![2])));
+    backup.is_unreadable("c".into()).expect("unreadable");
+    let wish = Wish { photos: true, videos: true, in_cloud: false, backlog: false };
+    let waiting = WaitingAsset { local_id: "a".into(), is_video: false, is_in_cloud: false };
+    assert_eq!(backup.next(wish, 10), Ok(vec![waiting]));
+
+    let told = json!({ "deletedFilesForgottenAt": null });
+    server.answers("PUT", "/api/devices/current/backup", ResponseTemplate::new(200).set_body_json(told));
+    backup.begin().expect("begin");
+    let files = vec![PhoneFile { role: FileRole::Photo, name: "a.heic".into() }];
+    assert_eq!(backup.list("a".into(), files), Ok(vec![FileRole::Photo]));
+    let missing = json!({ "items": [{ "localId": "a", "role": "photo", "found": null, "deleted": false }] });
+    server.answers("POST", "/api/uploads/check", ResponseTemplate::new(200).set_body_json(missing));
+    let read = ReadFile { local_id: "a".into(), role: FileRole::Photo, sha256: "0".repeat(64), bytes: 5 };
+    let verdicts = backup.offer(vec![read]).expect("offer");
+    let [Verdict::Send { upload }] = &verdicts[..] else { panic!("{verdicts:?}") };
+    assert_eq!((upload.id.as_str(), upload.method.as_str()), (format!("{DEVICE_ID}/1").as_str(), "POST"));
+    assert_eq!(upload.url, format!("{}/api/uploads", server.mock.uri()));
+    assert_eq!((upload.offset, upload.length), (0, 5));
+    assert_eq!(upload.headers["authorization"], "Bearer the token");
+    assert_eq!(upload.headers["elea-filename"], "a.heic");
+    assert!(!format!("{upload:?}").contains("the token"));
+    assert_eq!(backup.keep_sending(vec![upload.id.clone(), "x/1".into()]), Ok(vec!["x/1".into()]));
+
+    let refused = br#"{"error":"unsupported_media","message":""}"#;
+    let answer = Answer { status: 415, retry_after: None, body: refused.to_vec() };
+    assert_eq!(backup.answered(upload.id.clone(), Some(answer)), Ok(None));
+    let failure = FailedFile {
+        local_id: "a".into(),
+        role: FileRole::Photo,
+        name: "a.heic".into(),
+        reason: "unsupported_media".into(),
+    };
+    assert_eq!(backup.failures(), Ok(vec![failure]));
+    let status = backup.status().expect("status");
+    assert_eq!((status.failed, status.photos_left), (1, 1));
+    backup.report().expect("report");
+    backup.retry(Some("a".into())).expect("retry");
+    assert_eq!(backup.failures(), Ok(Vec::new()));
+
+    backup.is_in_cloud("a".into()).expect("cloud");
+    backup.wake().expect("wake");
+    assert_eq!(backup.next(wish, 10).expect("next").len(), 1, "the one that could not be read");
+    backup.is_gone("c".into()).expect("gone");
+    assert_eq!(backup.next(wish, 10), Ok(Vec::new()));
+}
+
 const PHOTO: &str = "0197a5f2-7c1b-7000-8000-0000000000aa";
 
 /// Anna's library with one photo in it, taken in Munich.

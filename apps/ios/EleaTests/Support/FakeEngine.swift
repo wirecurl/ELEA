@@ -41,6 +41,8 @@ nonisolated final class FakeEngine: EngineProtocol {
     func tell(_ event: Event) { listener.withLock { $0 }?.heard(event: event) }
 
     func account() -> Account? { now.account }
+    /// The tests of the backup bring one of their own.
+    func backup() -> PhoneBackup { PhoneBackup(noHandle: .init()) }
     func refresh() { change { $0.refreshes += 1 } }
     func photos() throws -> [Photo] {
         change { $0.readings += 1 }

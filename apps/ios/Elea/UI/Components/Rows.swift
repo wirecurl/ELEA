@@ -89,6 +89,18 @@ struct ChoiceRow<Value: Hashable>: View {
     private var label: Text? { options.first { $0.value == chosen }.map { Text($0.label) } }
 }
 
+/// A row that is on or off.
+struct SwitchRow: View {
+    let icon: ImageResource
+    let title: Text
+    let isOn: Bool
+    let onChange: @MainActor (Bool) -> Void
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { isOn }, set: onChange)) { RowText(icon: icon, title: title) }.tint(Palette.accent).cardRow()
+    }
+}
+
 struct PressedRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.overlay(Palette.text.opacity(configuration.isPressed ? 0.06 : 0))

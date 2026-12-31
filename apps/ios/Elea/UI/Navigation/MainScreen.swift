@@ -4,6 +4,7 @@ import SwiftUI
 /// The app of who is signed in: a page per tab and the bar that floats over them.
 struct MainScreen: View {
     let session: Session
+    let backup: Backup
     let account: Account
     let preferences: Preferences
 
@@ -53,7 +54,14 @@ struct MainScreen: View {
         case .photos: PhotosScreen(session: session, returns: returns)
         case .albums, .search: UnbuiltScreen(tab: tab, returns: returns)
         case .library:
-            LibraryScreen(session: session, account: account, preferences: preferences, route: $libraryRoute, returns: returns)
+            LibraryScreen(
+                session: session,
+                backup: backup,
+                account: account,
+                preferences: preferences,
+                route: $libraryRoute,
+                returns: returns
+            )
         }
     }
 

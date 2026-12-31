@@ -7,6 +7,7 @@ GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_FILE = Config/Info.plist
 INFOPLIST_KEY_CFBundleDisplayName = $(ELEA_DISPLAY_NAME)
 INFOPLIST_KEY_NSLocalNetworkUsageDescription = Your server may be in your own network. The app looks for no other devices there.
+INFOPLIST_KEY_NSPhotoLibraryUsageDescription = The backup copies your photos and videos to your server. It changes and deletes nothing in your library.
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.photography
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
 INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES

@@ -3,11 +3,14 @@ import SwiftUI
 
 enum LibraryRoute: Hashable {
     case settings
+    case backup
+    case leftOut
 }
 
 /// What there is beside the photos, albums and the search.
 struct LibraryScreen: View {
     let session: Session
+    let backup: Backup
     let account: Account
     let preferences: Preferences
     @Binding var route: [LibraryRoute]
@@ -21,6 +24,9 @@ struct LibraryScreen: View {
                         LinkRow(icon: .lucideUserRound, title: Text(verbatim: account.name), detail: Text(.accountAndSettings)) {
                             route.append(.settings)
                         }
+                        LinkRow(icon: .lucideCloudUpload, title: Text(.backup), detail: Text(backup.headline)) {
+                            route.append(.backup)
+                        }
                     }
                     Unbuilt(icon: .lucideLayers)
                 }
@@ -29,6 +35,8 @@ struct LibraryScreen: View {
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
                 case .settings: SettingsScreen(session: session, account: account, preferences: preferences)
+                case .backup: BackupScreen(backup: backup) { self.route.append(.leftOut) }
+                case .leftOut: LeftOutScreen(backup: backup)
                 }
             }
         }

@@ -1300,12 +1300,10 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   server as a second backend next to Immich, signed in with a device token. Store, media cache and timeline stay
   as they are; how the app syncs, sends commands and shows both libraries, its design and the performance targets
   are in [Desktop app](desktop.md).
-- **iOS:** a native SwiftUI app, a full gallery for local and server photos, with the PhotoKit background upload
-  extension. An upload probe on an iPhone with iCloud Photos validated it in everyday use: overnight, with the app
-  never opened, each new Live Photo (HEIC and paired MOV) arrived 45–72 s after capture; each transfer took under a
-  second and the extension ran about 4 s.
-  - It is being built, in `apps/ios`: signing in, the timeline, the view of single photos and videos, and the settings
-    are there; backup, albums and search not yet. It needs iOS 26.
+- **iOS:** a native SwiftUI app, a full gallery for local and server photos, with a backup of its own (see
+  [Backup on iOS](#backup-on-ios)).
+  - It is being built, in `apps/ios`: signing in, the timeline, the view of single photos and videos, the backup and the
+    settings are there; albums and search not yet. It needs iOS 26.
   - It runs on the same local library as the desktop app, `crates/library`, which reaches Swift through `crates/ios`.
     Its folders are left out of backups, since the server has all of it.
   - Signing in works as on the other devices, with the password or in the browser. The browser is the system's sheet
@@ -1388,6 +1386,36 @@ a new record of what the server has; the hashes keep it from sending anything tw
 
 **Whose record.** The record and the settings of the backup belong to the user who is signed in. They stay while the
 server has signed the device out, and are deleted when the user signs out or someone else signs in.
+
+### Backup on iOS
+
+The user turns the backup on and lets the app see their photos. It takes the whole photo library of the phone, without
+what others share in albums and without hidden photos; screenshots can be left out. The record of what is backed up,
+the pauses and what the server is asked are in `crates/library`; the app has what only iOS can do.
+
+**How files get up.**
+
+- While the app is open, new photos go up at once. Files are handed to iOS in advance, up to 60 or 512 MB, so they go
+  on after the person leaves the app or iOS ends it; an upload that broke off goes on where it was.
+- Closed, the app is woken when these uploads are done, now and then for a moment, and for longer while the phone
+  charges. iOS decides when, by how much the app is used. If the person swipes the app away, iOS stops the uploads and
+  wakes it no more until it is opened again.
+- The PhotoKit background upload extension, which runs without the app, is not in it yet. On one iPhone the upload
+  probe got each new Live Photo up 45–72 s after capture, overnight and with the app never opened. On another, with
+  iOS 27, it ran only once the phone was put on the charger. So it can come on top and not replace the rest.
+
+**What it may cost.**
+
+- Nothing is looked for by the clock. PhotoKit tells what changed since the last time, and each file is read once, which
+  copies and hashes it.
+- Mobile data is off until the user allows it for photos or for videos. A network set to save data is left alone.
+- In Low Power Mode and below 20 % battery nothing new is sent unless the phone charges, and when it is hot nothing at all.
+- More than 200 new photos at once go up only while the phone charges or the app is open. Originals that are only in
+  iCloud are fetched only while it charges, without mobile data.
+- After trouble the pauses get longer: up to an hour for the server, up to six for a single photo.
+
+What is left out and whose record it is are as on Android. Of a photo edited on the phone the edit goes up as well,
+beside its original. The local id is PhotoKit's.
 
 ### Photos on the phone
 

@@ -1,0 +1,403 @@
+import EleaEngine
+import Foundation
+import Observation
+import UIKit
+
+/// Backs up the photos of the phone: finds what is new, reads each file once and hands it to the system to send.
+///
+/// Nothing here looks around by the clock. A run begins when the app opens or the system wakes it, when a photo is
+/// added, when what it waited for is there, and ends as soon as nothing may go.
+@Observable
+final class Backup {
+    enum State: Equatable {
+        /// It is not known yet, or nobody is signed in.
+        case unknown
+        case off
+        case on(BackupSettings, BackupStatus)
+    }
+
+    private(set) var state = State.unknown
+    private(set) var access = PhotoAccess.unasked
+    /// Looks for photos or reads them.
+    private(set) var isBusy = false
+    /// The uploads the system has.
+    private var sending: Set<String> = []
+    var isSending: Bool { !sending.isEmpty }
+    /// What the rest waits for.
+    private(set) var hold: Hold?
+
+    @ObservationIgnored private let session: Session
+    @ObservationIgnored private let photos: any PhonePhotos
+    @ObservationIgnored private let sender: any FileSender
+    @ObservationIgnored private let conditions: any PhoneConditions
+    @ObservationIgnored private let staging: Staging
+    @ObservationIgnored private let open: (any EngineProtocol) -> any PhoneBackupProtocol
+    @ObservationIgnored private var engine: (any PhoneBackupProtocol)?
+    @ObservationIgnored private var account = Session.State.starting
+    @ObservationIgnored private var taking: Task<Void, Never>?
+    @ObservationIgnored private var isPrepared = false
+    @ObservationIgnored private var isListening = false
+    @ObservationIgnored private var hasCaughtUp = false
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var isAsked = false
+    @ObservationIgnored private var alarm: Task<Void, Never>?
+    /// What the server was last in trouble with.
+    @ObservationIgnored private var trouble: Problem?
+    /// When the server last heard that this phone backs up.
+    @ObservationIgnored private var begun: ContinuousClock.Instant?
+
+    init(
+        session: Session,
+        photos: any PhonePhotos = PhotoKitPhotos(),
+        sender: any FileSender = SystemSender(),
+        conditions: any PhoneConditions = SystemConditions(),
+        staging: Staging = .standard,
+        open: @escaping (any EngineProtocol) -> any PhoneBackupProtocol = { $0.backup() }
+    ) {
+        self.session = session
+        self.photos = photos
+        self.sender = sender
+        self.conditions = conditions
+        self.staging = staging
+        self.open = open
+        access = photos.access
+    }
+
+    /// Follows who is signed in for as long as the app runs.
+    func follow() async {
+        for await _ in Observations({ [session] in session.state }) { await catchUp() }
+    }
+
+    private func catchUp() async {
+        if session.state != account {
+            let (state, before) = (session.state, taking)
+            account = state
+            taking = Task {
+                await before?.value
+                await take(state)
+            }
+        }
+        await taking?.value
+    }
+
+    var settings: BackupSettings? { if case .on(let settings, _) = state { settings } else { nil } }
+    var status: BackupStatus? { if case .on(_, let status) = state { status } else { nil } }
+
+    /// Asks for the photos if nobody did yet, and turns the backup on if there are any to see.
+    func turnOn() async {
+        if photos.access == .unasked { access = await photos.ask() } else { access = photos.access }
+        guard access.isAny else { return }
+        await change { $0.isOn = true }
+    }
+
+    func change(_ change: (inout BackupSettings) -> Void) async {
+        guard let engine, let before = try? await blocking({ try engine.settings() }) else { return }
+        var settings = before
+        change(&settings)
+        guard settings != before else { return }
+        guard (try? await blocking { [settings] in try engine.setSettings(settings: settings) }) != nil else { return }
+        // What is on its way was sent under other terms.
+        if !settings.isOn || settings.isStricter(than: before) { await stop() }
+        await readState()
+        wake()
+    }
+
+    /// Tries at once what waits after trouble.
+    func tryNow() async {
+        guard let engine else { return }
+        try? await blocking { try engine.wake() }
+        wake()
+    }
+
+    func failures() async -> [FailedFile] {
+        guard let engine else { return [] }
+        return (try? await blocking { try engine.failures() }) ?? []
+    }
+
+    /// Sends the files of an asset again, or all that were left out.
+    func retry(_ localId: String?) async {
+        guard let engine else { return }
+        try? await blocking { try engine.retry(localId: localId) }
+        await readState()
+        wake()
+    }
+
+    /// Goes on now, or once more after the run that is under way.
+    func wake() {
+        // The person may come back from the settings of the system.
+        access = photos.access
+        isAsked = true
+        guard work == nil else { return }
+        work = Task {
+            while isAsked, !Task.isCancelled {
+                isAsked = false
+                await run()
+            }
+            work = nil
+            // Asked for while the run before was being cancelled.
+            if isAsked { wake() }
+        }
+    }
+
+    /// Goes on and returns when nothing is left to do now, or when the task is cancelled. If the system woke the app to
+    /// `hear` what came of uploads, that comes first.
+    func finish(hear: Bool = false) async {
+        await catchUp()
+        if hear, settings != nil, let engine { await prepare(engine) }
+        if hear, isListening, !hasCaughtUp { await withCheckedContinuation { waiting.append($0) } }
+        hasCaughtUp = false
+        wake()
+        await withTaskCancellationHandler {
+            await work?.value
+        } onCancel: {
+            Task { await work?.cancel() }
+        }
+    }
+
+    /// Whether something is left that may go once the phone charges.
+    var isLeftForCharger: Bool { status.map { $0.photosLeft + $0.videosLeft > 0 } ?? false }
+
+    private func take(_ account: Session.State) async {
+        switch account {
+        case .starting: return
+        case .signedIn:
+            engine = (try? session.opened).map(open)
+            await readState()
+            wake()
+        case .broken, .signedOut, .expired:
+            engine = nil
+            isPrepared = false
+            // The token of before is good for nothing any more.
+            if isListening { await stop() }
+            state = .unknown
+        }
+    }
+
+    /// Finds what the system has from an earlier launch, and hears from now on what comes of it.
+    private func prepare(_ engine: any PhoneBackupProtocol) async {
+        guard !isPrepared else { return }
+        isPrepared = true
+        try? staging.open()
+        sending = Set(await sender.sending())
+        let ids = Array(sending)
+        if let useless = try? await blocking({ try engine.keepSending(ids: ids) }), !useless.isEmpty {
+            await sender.cancel(useless)
+            sending.subtract(useless)
+        }
+        staging.keep(sending)
+        listen()
+    }
+
+    private func listen() {
+        guard !isListening else { return }
+        isListening = true
+        Task { [weak self, sender] in for await event in sender.events { await self?.take(event) } }
+        Task { [weak self, photos] in for await _ in photos.arrivals() { self?.wake() } }
+        Task { [weak self, conditions] in for await _ in conditions.changes { self?.wake() } }
+    }
+
+    private func stop() async {
+        work?.cancel()
+        await work?.value
+        await sender.cancel(nil)
+        if let engine { _ = try? await blocking { try engine.keepSending(ids: []) } }
+        sending = []
+        staging.keep([])
+    }
+
+    private func run() async {
+        guard let engine else { return }
+        if settings == nil { await readState() }
+        guard let settings, settings.isOn else { return }
+        await prepare(engine)
+        guard access.isAny else {
+            hold = .access
+            return
+        }
+        if hold == .access { hold = nil }
+        isBusy = true
+        defer { isBusy = false }
+        var found: Hold?
+        do {
+            try await look(engine)
+            await readState()
+            found = try await feed(engine, settings)
+        } catch let problem as Problem {
+            trouble = problem
+            found = .server(problem)
+        } catch {
+            // Cancelled, or the photo library does not answer; the next run looks again.
+        }
+        if Task.isCancelled { return }
+        if sending.isEmpty { try? await blocking { try engine.report() } }
+        await readState()
+        let isLeft = status.map { $0.photosLeft + $0.videosLeft > 0 } ?? false
+        hold = isLeft && !isSending ? found : nil
+        setAlarm()
+    }
+
+    /// Takes in what changed in the photo library.
+    private func look(_ engine: any PhoneBackupProtocol) async throws {
+        let photos = photos
+        try await blocking {
+            switch try photos.changes(since: try engine.seen()) {
+            case .all(let assets, let seen): try engine.replace(assets: assets, seen: seen)
+            case .since(let assets, let gone, let seen): try engine.update(assets: assets, gone: gone, seen: seen)
+            }
+        }
+    }
+
+    /// Reads and hands over files until the system has enough or nothing more may go. Returns what the rest waits for.
+    private func feed(_ engine: any PhoneBackupProtocol, _ settings: BackupSettings) async throws -> Hold? {
+        while !staging.isFull {
+            try Task.checkCancellation()
+            let now = await conditions.now()
+            let wish: Wish
+            switch Plan(now, settings) {
+            case .go(let allowed): wish = allowed
+            case .hold(let hold): return hold
+            }
+            guard staging.hasRoom else { return .storage }
+            let assets = try await blocking { try engine.next(wish: wish, limit: 10) }
+            if assets.isEmpty { return rest(now) }
+            // Reading a file is wasted while the server is away.
+            if begun.map({ $0.duration(to: .now) > .seconds(15 * 60) }) ?? true {
+                try await blocking { try engine.begin() }
+                begun = .now
+                continue
+            }
+            do { try await send(assets, engine, settings) } catch {
+                begun = nil
+                throw error
+            }
+            await readState()
+        }
+        return nil
+    }
+
+    /// Why nothing goes although it might by the conditions.
+    private func rest(_ now: Conditions) -> Hold {
+        if status?.awayUntil != nil { return .server(trouble ?? .Unreachable) }
+        if status?.nextTry != nil { return .rest }
+        return now.connection == .free ? .charger : .wifi
+    }
+
+    private func send(_ assets: [WaitingAsset], _ engine: any PhoneBackupProtocol, _ settings: BackupSettings) async throws {
+        var read: [(file: ReadFile, draft: URL, mayCost: Bool)] = []
+        defer { for (_, draft, _) in read { try? FileManager.default.removeItem(at: draft) } }
+        for asset in assets {
+            let mayCost = asset.isVideo ? settings.videosOverMobile : settings.photosOverMobile
+            for (file, draft) in try await self.read(asset, engine) { read.append((file, draft, mayCost)) }
+        }
+        let files = read.map(\.file)
+        if files.isEmpty { return }
+        let verdicts = try await blocking { try engine.offer(files: files) }
+        for ((_, draft, mayCost), verdict) in zip(read, verdicts) {
+            guard case .send(let upload) = verdict else { continue }
+            let file = staging.file(upload.id)
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.moveItem(at: draft, to: file)
+            await hand(upload, mayCost: mayCost, engine)
+        }
+    }
+
+    /// The files of an asset the server may lack, or none if one of them cannot be read now.
+    private func read(_ asset: WaitingAsset, _ engine: any PhoneBackupProtocol) async throws -> [(ReadFile, URL)] {
+        let (id, photos) = (asset.localId, photos)
+        guard let files = try await blocking({ photos.files(of: id) }) else {
+            try await blocking { try engine.isGone(localId: id) }
+            return []
+        }
+        // While an asset is being added the library may not know its files yet.
+        guard !files.isEmpty else {
+            try await blocking { try engine.isUnreadable(localId: id) }
+            return []
+        }
+        var read: [(ReadFile, URL)] = []
+        do {
+            for role in try await blocking({ try engine.list(localId: id, files: files) }) {
+                let draft = staging.draft()
+                do { read.append((try await photos.read(role, of: id, to: draft, fromCloud: asset.isInCloud), draft)) } catch {
+                    try? FileManager.default.removeItem(at: draft)
+                    throw error
+                }
+            }
+            return read
+        } catch {
+            for (_, draft) in read { try? FileManager.default.removeItem(at: draft) }
+            switch error as? ReadFailure {
+            case .inCloud: try await blocking { try engine.isInCloud(localId: id) }
+            case .failed: try await blocking { try engine.isUnreadable(localId: id) }
+            case .cancelled: throw CancellationError()
+            case nil: throw error
+            }
+            return []
+        }
+    }
+
+    private func hand(_ upload: Upload, mayCost: Bool, _ engine: any PhoneBackupProtocol) async {
+        let staging = staging
+        guard let body = try? await blocking({ try staging.body(upload) }) else {
+            // The file is gone, so it is read again.
+            staging.remove(upload.id)
+            sending.remove(upload.id)
+            let ids = Array(sending)
+            _ = try? await blocking { try engine.keepSending(ids: ids) }
+            return
+        }
+        sender.send(upload, body: body, mayCost: mayCost)
+        sending.insert(upload.id)
+    }
+
+    private func take(_ event: SenderEvent) async {
+        switch event {
+        case .answer(let sent): await take(sent)
+        case .caughtUp:
+            hasCaughtUp = true
+            for waiter in waiting { waiter.resume() }
+            waiting = []
+        }
+    }
+
+    private func take(_ sent: SentAnswer) async {
+        guard let engine else { return }
+        let next = try? await blocking { try engine.answered(id: sent.id, answer: sent.answer) }
+        if let next {
+            await hand(next, mayCost: sent.mayCost, engine)
+        } else {
+            staging.remove(sent.id)
+            sending.remove(sent.id)
+        }
+        await readState()
+        // Not for each one: looking for the next costs more than sending it.
+        if sending.count <= Staging.mostFiles / 2 { wake() }
+    }
+
+    private func readState() async {
+        guard let engine else { return }
+        let read = try? await blocking { (try engine.settings(), try engine.status()) }
+        guard let (settings, status) = read else { return }
+        let new: State = settings.isOn ? .on(settings, status) : .off
+        if new != state { state = new }
+    }
+
+    /// After trouble it goes on by itself while the app is open; closed, the system wakes it when it sees fit.
+    private func setAlarm() {
+        alarm?.cancel()
+        guard hold != nil, let retry = status?.awayUntil ?? status?.nextTry else { return }
+        let wait = Duration.milliseconds(max(retry - Int64(Date.now.timeIntervalSince1970 * 1000), 0) + 500)
+        alarm = Task { [weak self] in
+            guard (try? await Task.sleep(for: wait, tolerance: .seconds(10))) != nil else { return }
+            self?.wake()
+        }
+    }
+}
+
+extension BackupSettings {
+    /// Whether this forbids something the `other` settings allow.
+    fileprivate func isStricter(than other: BackupSettings) -> Bool {
+        !photosOverMobile && other.photosOverMobile || !videosOverMobile && other.videosOverMobile
+            || onlyWhileCharging && !other.onlyWhileCharging || !screenshots && other.screenshots
+    }
+}
