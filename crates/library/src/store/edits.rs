@@ -1,6 +1,6 @@
 //! What photos show instead of their files.
 
-use elea_editing::{Edits, Picture, Settings};
+use elea_editing::{Edits, Picture, Settings, Subjects};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
@@ -17,7 +17,7 @@ pub(super) const EDIT_COLUMNS: &str = "a.edit, a.drawn_edit, a.file_width, a.fil
 
 pub(super) fn read_edits(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Edits> {
     let file = row.get::<_, Option<u32>>(first + 2)?.zip(row.get(first + 3)?);
-    Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file })
+    Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file, subjects: Subjects::Unknown })
 }
 
 /// Where the picture of an asset comes from.
@@ -133,7 +133,7 @@ impl Store {
                     (Some(_), _) => EditStatus::Pending,
                 };
                 let shown = status == EditStatus::Ready || edits.picture() != Picture::Drawn;
-                let later = edits.shown.is_some_and(|shown| shown.is_of_a_later_version());
+                let later = edits.shown.is_some_and(|shown| shown.is_of_a_later_version(edits.subjects));
                 Ok(EditSummary { status, later, shown })
             })
             .optional()?)
@@ -241,7 +241,9 @@ impl Store {
         for &key in keys {
             match editable(&connection, key)? {
                 Some(Editable { is_video: true, .. }) => found.videos += 1,
-                Some(Editable { photo, .. }) if photo.edit.as_ref().is_some_and(Settings::is_of_a_later_version) => {
+                Some(Editable { photo, .. })
+                    if photo.edit.as_ref().is_some_and(|edit| edit.is_of_a_later_version(Subjects::Unknown)) =>
+                {
                     found.later += 1;
                 }
                 Some(_) => found.photos.push(key),

@@ -6,7 +6,7 @@ use std::iter;
 
 use elea_protocol::{
     BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MIN_GRADIENT,
-    Mask, MaskAdjustments, MaskCircle, MaskGradient, MaskPart, MaskShape, PhotoEdit, Projection,
+    Mask, MaskAdjustments, MaskCircle, MaskGradient, MaskPart, MaskShape, MaskSubject, PhotoEdit, Projection,
 };
 
 use crate::colour::Setting;
@@ -41,6 +41,9 @@ pub enum MaskKind {
     Gradient,
     Circle,
     Brush,
+    Subject,
+    /// All around the subject.
+    Background,
 }
 
 /// What a mask of a photo is called: its kind, and its number among those of that kind, from 1 on.
@@ -186,14 +189,20 @@ pub fn mask_name(masks: &[Mask], index: usize) -> Option<MaskName> {
 
 #[must_use]
 pub fn kind_of(mask: &Mask) -> MaskKind {
-    kind_of_shape(&mask.shape())
+    kind_of_shape(&mask.shape(), mask.inverted)
 }
 
 #[must_use]
-pub fn kind_of_shape(shape: &MaskShape<'_>) -> MaskKind {
-    match (shape.gradient, shape.circle) {
-        (Some(_), _) => MaskKind::Gradient,
-        (_, Some(_)) => MaskKind::Circle,
+pub fn kind_of_part(part: &MaskPart) -> MaskKind {
+    kind_of_shape(&part.shape(), is_part_around(part))
+}
+
+fn kind_of_shape(shape: &MaskShape<'_>, is_around: bool) -> MaskKind {
+    match (shape.gradient, shape.circle, shape.subject) {
+        (Some(_), ..) => MaskKind::Gradient,
+        (_, Some(_), _) => MaskKind::Circle,
+        (_, _, Some(_)) if is_around => MaskKind::Background,
+        (_, _, Some(_)) => MaskKind::Subject,
         _ => MaskKind::Brush,
     }
 }
@@ -239,11 +248,12 @@ pub fn with_shape(mut mask: Mask, shape: usize, alone: Mask) -> Mask {
     mask
 }
 
-/// The mask with a further shape, given as a mask of its own.
+/// The mask with a further shape, given as a mask of its own. Only one that is added may be all around it.
 #[must_use]
 pub fn with_further(mut mask: Mask, alone: Mask, joining: Joining) -> Mask {
-    let Mask { gradient, circle, subject, strokes, .. } = alone;
-    mask.parts.push(joined_as(MaskPart { gradient, circle, subject, strokes, ..MaskPart::default() }, joining));
+    let Mask { gradient, circle, subject, strokes, inverted, .. } = alone;
+    let part = joined_as(MaskPart { gradient, circle, subject, strokes, ..MaskPart::default() }, joining);
+    mask.parts.push(MaskPart { inverted: part.inverted || (joining == Joining::Add && inverted), ..part });
     mask
 }
 
@@ -268,15 +278,20 @@ pub fn begun_at(masks: &[Mask], place: ShapePlace, joining: Joining) -> Option<M
 pub fn is_around(mask: &Mask, shape: usize) -> bool {
     match shape.checked_sub(1) {
         None => mask.inverted,
-        Some(index) => mask.parts.get(index).is_some_and(|part| part.inverted && !part.subtracts),
+        Some(index) => mask.parts.get(index).is_some_and(is_part_around),
     }
+}
+
+fn is_part_around(part: &MaskPart) -> bool {
+    part.inverted && !part.subtracts
 }
 
 /// What the shapes of a mask are called, with a number where the rest does not tell them apart.
 #[must_use]
 pub fn shape_names(mask: &Mask) -> Vec<ShapeName> {
     let joinings = iter::once(None).chain(mask.parts.iter().map(|part| Some(joining_of(part))));
-    let names: Vec<_> = joinings.zip(mask.shapes().map(|shape| kind_of_shape(&shape))).collect();
+    let kinds = iter::once(kind_of(mask)).chain(mask.parts.iter().map(kind_of_part));
+    let names: Vec<_> = joinings.zip(kinds).collect();
     let count = |names: &[_], name| names.iter().filter(|other| **other == name).count();
     let name = |(index, &name): (usize, &(Option<Joining>, MaskKind))| ShapeName {
         kind: name.1,
@@ -319,6 +334,12 @@ pub fn new_circle(edit: &PhotoEdit, size: (u32, u32)) -> Mask {
     let radius = limited(NEW_CIRCLE * width.min(height) / map.scale_at(middle), CIRCLE_RADII);
     let circle = MaskCircle { centre: map.to_photo(middle), radii: [radius; 2], angle: 0.0, feather: NEW_FEATHER };
     Mask { circle: Some(circle), ..Mask::default() }
+}
+
+/// The subject of a photo in its `map`, or all around it, which changes nothing yet.
+#[must_use]
+pub fn new_subject(map: MaskSubject, is_around: bool) -> Mask {
+    Mask { subject: Some(map), inverted: is_around, ..Mask::default() }
 }
 
 /// The left, the top, the width and the height of the crop in the frame, and the way there.
@@ -857,10 +878,10 @@ mod tests {
 
     #[test]
     fn shapes_are_told_apart_by_what_they_do_their_kind_and_a_number() {
-        let circle = turned_circle(0.0);
+        let circle = Mask { inverted: false, ..turned_circle(0.0) };
         let mask = [Joining::Subtract, Joining::Add, Joining::Subtract, Joining::Within]
             .into_iter()
-            .fold(circle.clone(), |mask, joining| with_further(mask, circle.clone(), joining));
+            .fold(turned_circle(0.0), |mask, joining| with_further(mask, circle.clone(), joining));
         let mut mask = with_further(mask, gradient(), Joining::Add);
         mask.parts[4].inverted = true;
         let name = |joining, number| ShapeName { kind: MaskKind::Circle, joining, number, is_around: false };
@@ -875,6 +896,43 @@ mod tests {
                 ShapeName { kind: MaskKind::Gradient, is_around: true, ..name(Some(Joining::Add), None) },
             ]
         );
+    }
+
+    #[test]
+    fn a_subject_is_called_the_background_only_where_that_is_what_it_adds() {
+        let map = MaskSubject { map: "0a".repeat(32) };
+        let [subject, background] = [false, true].map(|is_around| new_subject(map.clone(), is_around));
+        assert_eq!((kind_of(&subject), kind_of(&background)), (MaskKind::Subject, MaskKind::Background));
+        assert_eq!((kind_of(&inverted(subject.clone())), kind_of(&inverted(background.clone()))), {
+            (MaskKind::Background, MaskKind::Subject)
+        });
+        let masks = [subject.clone(), background.clone(), subject.clone()];
+        let numbers = [0, 1, 2].map(|index| mask_name(&masks, index).map(|name| name.number));
+        assert_eq!(numbers, [Some(1), Some(1), Some(2)]);
+
+        let joined = |alone: &Mask, joining| with_further(gradient(), alone.clone(), joining);
+        for (alone, joining, kind) in [
+            (&subject, Joining::Add, MaskKind::Subject),
+            (&background, Joining::Add, MaskKind::Background),
+            (&subject, Joining::Subtract, MaskKind::Subject),
+            (&subject, Joining::Within, MaskKind::Subject),
+        ] {
+            let mask = joined(alone, joining);
+            let name =
+                ShapeName { kind, joining: Some(joining), number: None, is_around: kind == MaskKind::Background };
+            assert_eq!((shape_names(&mask)[1], kind_of_part(&mask.parts[0])), (name, kind), "{joining:?}");
+            assert_eq!(joining_of(&mask.parts[0]), joining);
+        }
+        let taken = joined_as(joined(&background, Joining::Add).parts.remove(0), Joining::Subtract);
+        assert_eq!(kind_of_part(&taken), MaskKind::Subject, "what lies around it is what is left");
+    }
+
+    #[test]
+    fn a_subject_has_nothing_to_be_dragged_by() {
+        let subject = new_subject(MaskSubject { map: "0a".repeat(32) }, false);
+        assert_eq!(outline(&subject, &map(&PhotoEdit::none()), 100.0), MaskOutline::default());
+        assert_eq!(dragged(subject.clone(), MaskGrip::Whole, [0.1, 0.1]), subject);
+        assert_eq!(with_feather(subject.clone(), 10.0), subject);
     }
 
     #[test]

@@ -38,6 +38,6 @@ pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Presets, Sitting
 pub use picture::{Edits, Picture, file_size};
 pub use raster::{Image, SizeMismatch, bounded, raster, scaled};
 pub use recent::Recent;
-pub use settings::Settings;
+pub use settings::{Settings, Subjects};
 pub use spot_tool::{SpotAnswer, SpotMarks, SpotNotice, SpotSearch, SpotTool, SpotTrail, Under};
 pub use spots::{Retouching, retouch};

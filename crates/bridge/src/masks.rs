@@ -42,6 +42,8 @@ impl From<MaskKind> for ffi::MaskKind {
             MaskKind::Gradient => Self::Gradient,
             MaskKind::Circle => Self::Circle,
             MaskKind::Brush => Self::Brush,
+            MaskKind::Subject => Self::Subject,
+            MaskKind::Background => Self::Background,
         }
     }
 }

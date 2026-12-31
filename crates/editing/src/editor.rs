@@ -1038,6 +1038,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::Subjects;
     use crate::history::Phrase;
     use crate::masks::{
         MaskKind, MaskName, joining_of, mask_amount, middle_of, moved_to, new_circle, new_gradient, with_mask_amount,
@@ -1454,7 +1455,10 @@ mod tests {
         expected[0]["tint"] = json!(3.0);
         let (edit, steps) = editor.result(Some(&elsewhere));
         assert_eq!((colour(edit.as_ref()), steps.len()), (Some(expected), 2));
-        assert!(edit.is_some_and(|edit| edit.is_of_a_later_version()), "what else was done to it stays");
+        assert!(
+            edit.is_some_and(|edit| edit.is_of_a_later_version(Subjects::Unknown)),
+            "what else was done to it stays"
+        );
 
         editor.reset();
         assert!(editor.state().plain && editor.is_worth_saving());
@@ -1706,7 +1710,7 @@ mod tests {
         let laid = copy.laid_on(Some(&own), false).expect("an edit");
         assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
         assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
-        assert!(laid.is_of_a_later_version(), "what a later version set stays");
+        assert!(laid.is_of_a_later_version(Subjects::Unknown), "what a later version set stays");
     }
 
     fn raw(editor: &Editor) -> Option<Value> {
@@ -1944,7 +1948,7 @@ mod tests {
         editor.change_mask(0, None, |mask| exposed(mask, 1.0));
         assert_eq!(process(&editor), Some(PROCESS), "the photo says it for its masks");
         assert!(editor.copy_colour().is_none(), "that alone is no light and colour");
-        assert!(editor.result(None).0.is_some_and(|edit| edit.is_all_known()));
+        assert!(editor.result(None).0.is_some_and(|edit| edit.is_all_known(Subjects::Unknown)));
 
         let old = Adjustments { exposure: -1.0, ..Adjustments::default() };
         editor.lay(EditStyle::exactly(old.clone(), None, Adjustments::default()), 50.0);

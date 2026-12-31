@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use elea_editing::{Edits, Settings, file_size};
+use elea_editing::{Edits, Settings, Subjects, file_size};
 use elea_protocol::{
     AlbumEntry, AssetDisplay, AssetKind, AssetResource, AssetSummary, EditState, Library, LibraryKind, ResourceRole,
     Stack, Tombstone,
@@ -319,7 +319,7 @@ fn server_picture(
     let shown = edit.cloned();
     let Some(rendering) = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()) else {
         let drawn = shown.clone().filter(|_| state == Some(EditState::Failed));
-        let edits = Edits { shown, drawn, file: size };
+        let edits = Edits { shown, drawn, file: size, subjects: Subjects::Unknown };
         return Ok(ServerPicture { edits, rendering: None, file_thumbhash: asset.thumbhash.clone() });
     };
     let id = rendering.id.to_string();
@@ -339,7 +339,11 @@ fn server_picture(
                 .flatten()
         })
         .or(known_file);
-    Ok(ServerPicture { edits: Edits { shown, drawn, file: size }, rendering: Some(id), file_thumbhash })
+    Ok(ServerPicture {
+        edits: Edits { shown, drawn, file: size, subjects: Subjects::Unknown },
+        rendering: Some(id),
+        file_thumbhash,
+    })
 }
 
 /// The file the server shows an asset from, its edit aside, chosen as the server does.

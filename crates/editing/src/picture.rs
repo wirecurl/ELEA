@@ -2,7 +2,7 @@
 
 use elea_protocol::{CropArea, FacePlace, PhotoEdit, Projection};
 
-use crate::Settings;
+use crate::{Settings, Subjects};
 
 /// How the picture of a photo comes about.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +24,8 @@ pub struct Edits {
     pub drawn: Option<Settings>,
     /// The size of the file as displayed, in pixels, as far as it is known.
     pub file: Option<(u32, u32)>,
+    /// What the app does with those in them.
+    pub subjects: Subjects,
 }
 
 impl Edits {
@@ -41,7 +43,7 @@ impl Edits {
     #[must_use]
     pub fn of_file(&self) -> Option<Picture> {
         match (&self.shown, self.file) {
-            (Some(shown), Some(_)) if !shown.is_of_a_later_version() => Some(Picture::Made(shown.clone())),
+            (Some(shown), Some(_)) if !shown.is_of_a_later_version(self.subjects) => Some(Picture::Made(shown.clone())),
             (None, _) => Some(Picture::File),
             _ => None,
         }
@@ -185,7 +187,7 @@ mod tests {
         for drawn in [None, Some(settings(&json!({}))), Some(settings(&json!({ "lens": 3 })))] {
             let turned = |quarters| {
                 let shown = Settings::turned_by(drawn.as_ref(), quarters);
-                Edits { shown, drawn: drawn.clone(), file: None }
+                Edits { shown, drawn: drawn.clone(), file: None, ..Edits::default() }
             };
             assert_eq!(turned(1).picture(), Picture::Turned(1));
             assert_eq!((turned(1).ratio(1.6), turned(2).ratio(1.6), turned(3).ratio(1.6)), (0.625, 1.6, 0.625));
@@ -201,7 +203,9 @@ mod tests {
             Settings::made(None, edit, [json!({ "exposure": exposure }), serde_json::Value::Null])
         };
         let left = crop(0.0, 0.0, 0.5, 1.0);
-        let before = |drawn: Option<Settings>, shown| Edits { shown, drawn, file: Some((400, 300)) }.before();
+        let before = |drawn: Option<Settings>, shown| {
+            Edits { shown, drawn, file: Some((400, 300)), ..Edits::default() }.before()
+        };
         assert_eq!(before(lit(&left, 0.5), lit(&left, 1.0)), Picture::Drawn);
         assert_eq!(before(lit(&left, 0.5), lit(&left.clone().turned_by(3), 1.0)), Picture::Turned(3));
         assert_eq!(before(lit(&PhotoEdit::none().turned_by(1), 0.5), None), Picture::Turned(3), "back to the file");
@@ -212,7 +216,8 @@ mod tests {
     #[test]
     fn what_the_server_drew_can_be_made_here_as_well() {
         let edit = settings(&json!({}));
-        let ready = Edits { shown: Some(edit.clone()), drawn: Some(edit.clone()), file: Some((400, 300)) };
+        let ready =
+            Edits { shown: Some(edit.clone()), drawn: Some(edit.clone()), file: Some((400, 300)), ..Edits::default() };
         assert_eq!(ready.of_file(), Some(Picture::Made(edit)));
         assert_eq!(Edits::default().of_file(), Some(Picture::File));
         assert_eq!(Edits { file: None, ..ready.clone() }.of_file(), None);
@@ -223,11 +228,13 @@ mod tests {
     #[test]
     fn faces_go_along_with_a_crop() {
         let edit = |edit: &PhotoEdit| Settings::with_geometry(None, edit);
-        let cropped = Edits { shown: edit(&crop(0.5, 0.0, 0.5, 1.0)), drawn: None, file: Some((400, 300)) };
+        let cropped =
+            Edits { shown: edit(&crop(0.5, 0.0, 0.5, 1.0)), drawn: None, file: Some((400, 300)), ..Edits::default() };
         assert_near(cropped.place(FacePlace { left: 0.6, top: 0.2, width: 0.1, height: 0.1 }), [0.2, 0.2, 0.2, 0.1]);
         let away = cropped.place(FacePlace { left: 0.1, top: 0.2, width: 0.1, height: 0.1 });
         assert_near(away, [0.0, 0.2, 0.0, 0.1]);
-        let back = Edits { shown: None, drawn: edit(&crop(0.5, 0.0, 0.5, 1.0)), file: Some((400, 300)) };
+        let back =
+            Edits { shown: None, drawn: edit(&crop(0.5, 0.0, 0.5, 1.0)), file: Some((400, 300)), ..Edits::default() };
         assert_eq!((back.picture(), back.ratio(2.0 / 3.0)), (Picture::File, 4.0 / 3.0));
         assert_near(back.place(FacePlace { left: 0.2, top: 0.2, width: 0.2, height: 0.1 }), [0.6, 0.2, 0.1, 0.1]);
     }
@@ -247,19 +254,29 @@ mod tests {
         near(&turned, [(0.0, 1.0), (0.0, 0.0), (1.0, 1.0)]);
         let mirrored = PhotoEdit { mirrored: true, ..crop(0.5, 0.25, 0.25, 0.5) };
         let edit = Settings::with_geometry(None, &mirrored);
-        let cropped = Edits { shown: edit.clone(), drawn: None, file: Some((400, 300)) };
+        let cropped = Edits { shown: edit.clone(), drawn: None, file: Some((400, 300)), ..Edits::default() };
         near(&cropped, [(0.5, 0.25), (0.25, 0.25), (0.5, 0.75)]);
-        near(&Edits { shown: None, drawn: edit, file: Some((400, 300)) }, whole);
+        near(&Edits { shown: None, drawn: edit, file: Some((400, 300)), ..Edits::default() }, whole);
         // What only a later version can draw shows as the server drew it last.
         let later = Some(settings(&json!({ "lens": 3 })));
-        near(&Edits { shown: later, drawn: None, file: Some((400, 300)) }, whole);
+        near(&Edits { shown: later, drawn: None, file: Some((400, 300)), ..Edits::default() }, whole);
         let straightened = PhotoEdit { straighten: 45.0, ..crop(0.5, 0.5, 0.25, 0.25) };
-        let square = Edits { shown: Settings::with_geometry(None, &straightened), drawn: None, file: Some((8, 8)) };
+        let square = Edits {
+            shown: Settings::with_geometry(None, &straightened),
+            drawn: None,
+            file: Some((8, 8)),
+            ..Edits::default()
+        };
         let side = 0.25 * std::f64::consts::FRAC_1_SQRT_2;
         near(&square, [(0.5, 0.5), (0.5 + side, 0.5 - side), (0.5 + side, 0.5 + side)]);
         let upright = Perspective { vertical: 80.0, horizontal: -30.0 };
         let tilted = PhotoEdit { perspective: Some(upright), ..crop(0.25, 0.25, 0.5, 0.5) }.turned_by(1);
-        let edits = Edits { shown: Settings::with_geometry(None, &tilted), drawn: None, file: Some((400, 300)) };
+        let edits = Edits {
+            shown: Settings::with_geometry(None, &tilted),
+            drawn: None,
+            file: Some((400, 300)),
+            ..Edits::default()
+        };
         let place = |x: f64, y: f64| {
             let part = tilted.part_at(CropArea { left: x, top: y, width: 0.0, height: 0.0 }, 400, 300);
             (part.left, part.top)

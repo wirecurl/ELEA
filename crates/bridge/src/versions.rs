@@ -1,4 +1,4 @@
-use elea_library::{EditStyle, Settings, VersionNames};
+use elea_library::{EditStyle, Settings, Subjects, VersionNames};
 
 use crate::{Editor, History, Library, at, ffi, image, image_size, named, outcome, photos_edited};
 
@@ -71,7 +71,7 @@ impl PhotoState {
     }
 
     pub(crate) fn is_known(&self) -> bool {
-        self.0.as_ref().is_none_or(Settings::is_all_known)
+        self.0.as_ref().is_none_or(|edit| edit.is_all_known(Subjects::Unknown))
     }
 
     pub(crate) fn style(&self) -> ffi::StyleName {

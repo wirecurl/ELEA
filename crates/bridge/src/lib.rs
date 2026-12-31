@@ -8,7 +8,7 @@ use std::ptr;
 use elea_library::masks::MaskName;
 use elea_library::{
     AlbumCriteria, Amounts, Base, FieldChange, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, Retouching,
-    SearchFilters, Space, Tilt,
+    SearchFilters, Space, Subjects, Tilt,
 };
 
 use criteria::{criteria_are_set, new_criteria};
@@ -1078,6 +1078,9 @@ mod ffi {
         Gradient,
         Circle,
         Brush,
+        Subject,
+        /// All around the subject.
+        Background,
     }
 
     /// What a further shape does to those before it.
@@ -5085,7 +5088,7 @@ impl Stage {
 }
 
 fn history_of(entries: &str, width: u32, height: u32) -> Box<History> {
-    Box::new(History(elea_library::history_of(entries, (width, height))))
+    Box::new(History(elea_library::history_of(entries, (width, height), Subjects::Unknown)))
 }
 
 fn original_stage() -> Box<Stage> {
