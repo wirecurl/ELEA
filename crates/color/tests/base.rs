@@ -141,20 +141,21 @@ fn a_preset_does_to_the_light_what_it_does_to_a_picture() {
 
 #[test]
 fn other_light_is_asked_for_by_the_photo_its_masks_and_its_style() {
+    let asks = |edit: &PhotoEdit, style: Option<&EditStyle>| asks_for_light(&edit.adjustments, style, edit.masks());
     let plain = || from_light(Adjustments { exposure: 1.0, ..warm(0.0) }, &[0.0]);
-    assert!(!asks_for_light(&plain(), None));
-    assert!(asks_for_light(&PhotoEdit { adjustments: warm(1.0), ..plain() }, None));
-    assert!(asks_for_light(&PhotoEdit { masks: Some(vec![masked(-1.0)]), ..plain() }, None));
+    assert!(!asks(&plain(), None));
+    assert!(asks(&PhotoEdit { adjustments: warm(1.0), ..plain() }, None));
+    assert!(asks(&PhotoEdit { masks: Some(vec![masked(-1.0)]), ..plain() }, None));
     let style = |own, fitted| EditStyle {
         strength: 0.0,
         own: warm(own),
         fitted: warm(fitted),
         ..EditStyle::exactly(Adjustments::default(), None, Adjustments::default())
     };
-    assert!(!asks_for_light(&plain(), Some(&style(0.0, 0.0))));
+    assert!(!asks(&plain(), Some(&style(0.0, 0.0))));
     // It has none of its colour now, but may get it.
-    assert!(asks_for_light(&plain(), Some(&style(0.0, 40.0))));
-    assert!(asks_for_light(&plain(), Some(&style(40.0, 0.0))));
+    assert!(asks(&plain(), Some(&style(0.0, 40.0))));
+    assert!(asks(&plain(), Some(&style(40.0, 0.0))));
 }
 
 /// Run with `ELEA_UPDATE_COLOR_CASES=1` after a change to the definition.
@@ -200,7 +201,13 @@ fn the_cases_are_what_becomes_of_edits() {
             round(fitted);
         }
         carried.raw = (to == Base::Light).then_some(1);
-        Case { asks: asks_for_light(&edit, style.as_ref()), edit, style, carried, carried_style }
+        Case {
+            asks: asks_for_light(&edit.adjustments, style.as_ref(), edit.masks()),
+            edit,
+            style,
+            carried,
+            carried_style,
+        }
     });
     let actual: Vec<_> = actual.collect();
     if std::env::var_os("ELEA_UPDATE_COLOR_CASES").is_some() {

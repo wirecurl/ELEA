@@ -4,13 +4,13 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use elea_color::{Cube, Picture, built_in_look_keys, with_style};
+use elea_color::{Base, Cube, Picture, built_in_look_keys, with_style};
 use elea_protocol::{
     Adjustments, EditStyle, Exposing, Look, PhotoEdit, PixelArea, PresetCreate, PresetNote, PresetNoteKind,
 };
 use serde_json::{Value, json};
 
-use crate::colour::Colour;
+use crate::colour::{Colour, exactly};
 use crate::draft::Size;
 use crate::editor::whole;
 use crate::{Darkroom, Development, Editor, Image, Settings, SizeMismatch};
@@ -48,6 +48,8 @@ pub struct Presets {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ground {
     pub(crate) own: Adjustments,
+    /// What those start from, with a style as well.
+    pub(crate) base: Base,
     pub(crate) geometry: PhotoEdit,
     /// Of the file as displayed.
     pub(crate) size: Size,
@@ -177,20 +179,21 @@ fn preset(value: &Value) -> Option<Preset> {
 }
 
 impl Ground {
-    /// What styles are laid on of a photo that shows `geometry` of its file, which is of `size` as displayed. `exposing`
-    /// tells how a further exposure than that of its `own` changes its light.
+    /// What styles are laid on of a photo in `colour` that shows `geometry` of its file, which is of `size` as displayed.
+    /// `exposing` tells how a further exposure than that of its own changes its light.
     #[must_use]
-    pub fn new(own: Adjustments, exposing: Exposing, geometry: PhotoEdit, (width, height): (u32, u32)) -> Self {
-        Self { own, geometry, size: Size { width: f64::from(width), height: f64::from(height) }, exposing }
+    pub fn new(colour: &Colour, exposing: Exposing, geometry: PhotoEdit, (width, height): (u32, u32)) -> Self {
+        let size = Size { width: f64::from(width), height: f64::from(height) };
+        Self { own: colour.own(), base: colour.base, geometry, size, exposing }
     }
 
     /// Of a photo of `size` pixels as displayed that shows `edit`. `newest` is what
     /// [`newest_process`](elea_protocol::newest_process) gives.
     #[must_use]
     pub fn of(edit: Option<&Settings>, size: (u32, u32), newest: Option<u8>) -> Self {
-        let own = Colour::of(edit).own();
-        let exposing = Exposing::of(&own, &edit.map(Settings::masks).unwrap_or_default(), newest);
-        Self::new(own, exposing, Settings::geometry_of(edit), size)
+        let colour = Colour::of(edit).with_style(None);
+        let exposing = colour.exposing(&edit.map(Settings::masks).unwrap_or_default(), newest);
+        Self::new(&colour, exposing, Settings::geometry_of(edit), size)
     }
 
     /// Light and colour of the photo without a style.
@@ -214,7 +217,7 @@ impl Ground {
         let EditStyle { adjustments, name, exact, strength, .. } = style;
         let own = self.own.clone();
         if exact {
-            return Some(EditStyle { strength, ..EditStyle::exactly(adjustments, name, own) });
+            return Some(EditStyle { strength, ..exactly(self.base, adjustments, name, own) });
         }
         let fitted = with_style(&judged(thumbnail?, self), &own, &adjustments, table, self.exposing).ok()?;
         Some(EditStyle { adjustments, name, exact, strength, own, fitted })
@@ -260,7 +263,7 @@ impl Sitting {
                 problem: None,
             },
             Err(problem) => Fitting {
-                style: (*offer != Offer::Correction).then(|| EditStyle::exactly(style, name, own.clone())),
+                style: (*offer != Offer::Correction).then(|| exactly(self.ground.base, style, name, own.clone())),
                 problem: Some(problem),
             },
         }
@@ -283,7 +286,9 @@ impl Sitting {
         style: Option<&EditStyle>,
         development: impl FnOnce(&Adjustments) -> Development,
     ) -> Result<Image, SizeMismatch> {
-        let development = development(style.map_or(&self.ground.own, |style| &style.fitted));
+        // Without the light behind it, as for something as small nobody has to wait for that.
+        let shown = self.ground.base.acting(style.map_or(&self.ground.own, |style| &style.fitted));
+        let development = development(&shown);
         room.square(self.shown.clone(), &self.ground.geometry, &development, self.side)
     }
 }
@@ -304,7 +309,7 @@ pub fn without_exposure(adjustments: &Adjustments) -> Adjustments {
 
 /// The colours of what the edit shows of a thumbnail.
 fn judged(thumbnail: &Image, ground: &Ground) -> Picture {
-    let Ground { geometry, size, .. } = ground;
+    let Ground { base, geometry, size, .. } = ground;
     let part = geometry.seen(whole(size.width), whole(size.height));
     let PixelArea { left, top, width, height } = part.pixels_of(thumbnail.width, thumbnail.height);
     let place = |value: u32| usize::try_from(value).unwrap_or(usize::MAX);
@@ -319,7 +324,8 @@ fn judged(thumbnail: &Image, ground: &Ground) -> Picture {
         .flat_map(|pixels| pixels.iter().skip(place(left)).take(place(width)))
         .flat_map(|[red, green, blue, _]| [*red, *green, *blue])
         .collect();
-    Picture::new(&colors, place(width))
+    let picture = Picture::new(&colors, place(width));
+    if *base == Base::Light { picture.with_light() } else { picture }
 }
 
 #[cfg(test)]
@@ -495,6 +501,46 @@ mod tests {
         assert_eq!(ground.table_for(&Adjustments::default()), None);
         let with_look = Ground { own: table("Swap"), ..ground };
         assert_eq!(with_look.table_for(&Adjustments::default()), Some(SWAP));
+    }
+
+    #[test]
+    fn a_style_on_the_light_does_what_it_does_on_the_picture() {
+        let pixels = (0..48_u8).flat_map(|y| (0..64_u8).flat_map(move |x| [x * 2 + 90, y * 3 + 60, x + y, 255]));
+        let thumbnail = Image { width: 64, height: 48, pixels: pixels.collect() };
+        let ground = |base| {
+            let colour = Colour::default().starting_from(base);
+            Ground::new(&colour, Exposing::First(None), PhotoEdit::none(), (4000, 3000))
+        };
+        let warm = Adjustments { temperature: 90.0, ..Adjustments::default() };
+        for exact in [true, false] {
+            let laid = [Base::Picture, Base::Light].map(|base| {
+                let style = EditStyle { exact, ..style(None, warm.clone()) };
+                let fitted = ground(base).laid(style, Some(&thumbnail), None).expect("a style").fitted;
+                (fitted.temperature, base.acting(&fitted).temperature)
+            });
+            let [(picture, _), (light, acting)] = laid;
+            // What is fitted is in whole steps.
+            assert!(light < picture - 5.0 && (acting - picture).abs() < 2.0, "{exact}: {laid:?}");
+        }
+        let room = Darkroom::new(thumbnail.clone());
+        let acting = |base| {
+            let sitting = Sitting::new(&ground(base), Err(FittingProblem::NotReady), &room, 8);
+            let Fitting { style, .. } =
+                sitting.fitting(&Offer::Preset(Arc::new(warm_preset(&warm))), |_| unreachable!());
+            let mut shown = None;
+            let develop = |settings: &Adjustments| {
+                shown = Some(settings.temperature);
+                Development::new(settings, |all| draw::lut(all, None, Space::Srgb, 17).map(Arc::new))
+            };
+            sitting.tile(&room, style.as_ref(), develop).expect("a tile");
+            shown.expect("it was drawn")
+        };
+        assert!([Base::Light, Base::Picture].into_iter().all(|base| (acting(base) - 90.0).abs() < 1e-9));
+    }
+
+    fn warm_preset(adjustments: &Adjustments) -> Preset {
+        let (id, name) = ("1".to_owned(), "Warm".to_owned());
+        Preset { id, name, group: None, adjustments: adjustments.clone(), notes: Vec::new() }
     }
 
     #[test]

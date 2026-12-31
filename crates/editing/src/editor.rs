@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use elea_color::{Aim, GrainPattern, Unpicked};
+use elea_color::{Aim, Base, GrainPattern, Unpicked};
 use elea_level::Level;
 use elea_protocol::{
     Adjustments, BrushStroke, CurvePoint, EditStyle, Exposing, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection,
@@ -117,7 +117,7 @@ pub struct EditorStep {
     pub preset: Option<String>,
 }
 
-/// The light and colour of a photo, to be given to another one.
+/// The light and colour of a photo, to be given to another one, from the picture.
 #[derive(Debug, Clone)]
 pub struct CopiedColour(Colour);
 
@@ -129,13 +129,13 @@ impl CopiedColour {
     }
 
     fn from_colour(colour: &Colour) -> Option<Self> {
-        (!colour.adjustments.is_neutral()).then(|| Self(colour.clone()))
+        (!colour.adjustments.is_neutral()).then(|| Self(colour.clone().carried(Base::Picture, &mut [])))
     }
 
     /// The edit of another photo, or none, with this light and colour and their style in the place of its own.
     #[must_use]
     pub fn laid_on(&self, edit: Option<&Settings>) -> Option<Settings> {
-        Settings::coloured(edit, self.0.clone())
+        Settings::coloured(edit, self.0.clone().carried(Colour::of(edit).base, &mut []))
     }
 }
 
@@ -482,7 +482,8 @@ impl Editor {
     pub fn ground(&self) -> Ground {
         let Work { draft, colour, masks, .. } = self.work();
         let exposing = Exposing::of(&colour.own(), masks, self.newest);
-        Ground { own: colour.own(), geometry: draft.edit(self.size), size: self.size, exposing }
+        let own = colour.own();
+        Ground { own, base: colour.base, geometry: draft.edit(self.size), size: self.size, exposing }
     }
 
     /// Lays so many percent of a style on the photo in the place of the one there was. It has to be made for the
@@ -525,7 +526,7 @@ impl Editor {
 
     /// Gives the photo the light and colour of another, and its style.
     pub fn paste_colour(&mut self, CopiedColour(colour): &CopiedColour) {
-        self.change_colour(colour.clone(), None);
+        self.change_colour(colour.clone().carried(self.colour().base, &mut []), None);
     }
 
     #[must_use]
@@ -759,9 +760,10 @@ impl Editor {
         }
     }
 
-    /// Shows the photo as it was once, which is a step of its own. Not when a later version made it so.
+    /// Shows the photo as it was once, which is a step of its own. Not when a later version made it so, nor from the
+    /// light, which this editor does not draw.
     pub fn go_back_to(&mut self, stage: &Stage) {
-        if stage.is_known {
+        if stage.is_known && !stage.is_from_light() {
             let Stage { geometry, colour, masks, retouching, .. } = stage.clone();
             self.change_to(Work { draft: Draft::of(&geometry, self.size), colour, masks, retouching }, None);
         }
@@ -1606,6 +1608,24 @@ mod tests {
         assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
         assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
         assert!(laid.is_of_a_later_version(), "what a later version set stays");
+    }
+
+    #[test]
+    fn a_copy_from_the_light_does_the_same_on_the_picture() {
+        let edit = json!({
+            "mirrored": false, "quarterTurns": 0, "straighten": 0.0, "raw": 1,
+            "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 }, "adjustments": { "temperature": 60.0 },
+        });
+        let lit = Settings::of(edit).expect("an edit");
+        let copy = CopiedColour::of(Some(&lit)).expect("light and colour");
+        let acting = Base::Light.acting(&lit.adjustments()).temperature;
+        let laid = copy.laid_on(None).expect("an edit");
+        assert_eq!((laid.adjustments().temperature, json!(laid).get("raw")), (acting, None));
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.paste_colour(&copy);
+        assert_eq!(editor.adjustments().temperature, acting);
+        let back = copy.laid_on(Some(&lit)).expect("an edit");
+        assert!((back.adjustments().temperature - 60.0).abs() < 1e-9 && json!(back)["raw"] == 1);
     }
 
     fn exposed_edit(adjustments: &Value, masks: &[Mask]) -> Option<Settings> {

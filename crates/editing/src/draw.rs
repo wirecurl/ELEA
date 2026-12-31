@@ -31,6 +31,17 @@ pub struct Recipe<'a> {
     pub masks: &'a [MaskLayer],
     /// Of the whole photo. What one is missing for is left out.
     pub maps: Maps<'a>,
+    /// Without it the tables have to be those of settings that act on the picture.
+    pub light: Option<Light<'a>>,
+}
+
+/// The light on the sensor behind the pixels that are drawn.
+#[derive(Debug, Clone, Copy)]
+pub struct Light<'a> {
+    /// What the adjustments change in it, if they do. The tables were made knowing of it.
+    pub relight: Option<&'a Lut>,
+    /// Its code for each of the pixels, RGBA as they are.
+    pub codes: &'a [u8],
 }
 
 /// The maps of a photo that is drawn once.
@@ -214,8 +225,9 @@ pub fn develop_rows(pixels: &mut [u8], row: usize, full: (u32, u32), recipe: Rec
     let width = full.0 as usize;
     let is_small = pixels.len() < SMALL;
     let run = run_of(recipe, full);
-    let draw = |(index, part): (usize, &mut [u8])| run(part, (row + index * ROWS) * width);
-    let parts = pixels.chunks_mut((width * 4 * ROWS).max(1)).enumerate();
+    let size = (width * 4 * ROWS).max(1);
+    let draw = |(index, part): (usize, &mut [u8])| run(part, index * size, (row + index * ROWS) * width);
+    let parts = pixels.chunks_mut(size).enumerate();
     if is_small {
         parts.for_each(draw);
     } else {
@@ -227,8 +239,9 @@ pub fn develop_rows(pixels: &mut [u8], row: usize, full: (u32, u32), recipe: Rec
 /// `top`.
 pub fn develop_part(pixels: &mut [u8], width: usize, [left, top]: [usize; 2], full: (u32, u32), recipe: Recipe) {
     let run = run_of(recipe, full);
-    let lines = pixels.chunks_mut((width * 4).max(1)).enumerate();
-    shared(lines, |(index, line)| run(line, (top + index) * full.0 as usize + left));
+    let size = (width * 4).max(1);
+    let lines = pixels.chunks_mut(size).enumerate();
+    shared(lines, |(index, line)| run(line, index * size, (top + index) * full.0 as usize + left));
 }
 
 /// Turns the numbers of a picture in `space` into those of sRGB, which is shown.
@@ -244,21 +257,33 @@ pub(crate) fn show_pixels(pixels: &mut [u8], space: Space) {
     }
 }
 
-/// Changes pixels that follow each other in a photo of this size, from a place on that is counted row by row.
-fn run_of(recipe: Recipe<'_>, full: (u32, u32)) -> impl Fn(&mut [u8], usize) + Sync + '_ {
-    let Recipe { adjustments, space, lut, masks, maps } = recipe;
-    let is_local = maps.light.is_some() || maps.detail.is_some() || !masks.is_empty();
-    let local = is_local.then(|| LocalLight::new(adjustments, space, lut, masks, maps, full));
-    move |pixels, first| {
+/// Changes pixels that follow each other in a photo of this size: where the first of their bytes is among all that are
+/// drawn, and where in the photo, counted row by row.
+fn run_of(recipe: Recipe<'_>, full: (u32, u32)) -> impl Fn(&mut [u8], usize, usize) + Sync + '_ {
+    let Recipe { adjustments, space, lut, masks, maps, light } = recipe;
+    let is_local = maps.light.is_some() || maps.detail.is_some() || !masks.is_empty() || light.is_some();
+    let local = is_local.then(|| {
+        let local = LocalLight::new(adjustments, space, lut, masks, maps, full);
+        if let Some(Light { relight, .. }) = light { local.relit(relight) } else { local }
+    });
+    move |pixels, at, first| {
         let mut colors = colors(pixels);
         match &local {
-            Some(local) => local.apply_8(&mut colors, first),
+            Some(local) => {
+                let codes = light.and_then(|light| light.codes.get(at..at + pixels.len()));
+                local.relight_8(&mut colors, &codes.map(codes_of).unwrap_or_default(), first);
+            }
             None => lut.apply_8(&mut colors),
         }
         for (pixel, color) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
             pixel[..3].copy_from_slice(color);
         }
     }
+}
+
+fn codes_of(pixels: &[u8]) -> Vec<[u16; 3]> {
+    // From 0 to 255 as from 0 to 65535.
+    pixels.as_chunks::<4>().0.iter().map(|[r, g, b, _]| [*r, *g, *b].map(|code| u16::from(code) * 257)).collect()
 }
 
 fn colors(pixels: &[u8]) -> Vec<u8> {
@@ -337,6 +362,7 @@ fn bicubic(distance: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use elea_color::{Relight, Rendering, beside_light};
     use elea_protocol::{BrightnessRange, CropArea, Grain, Mask, MaskAdjustments, MaskCircle};
     use image::Rgba;
     use serde::Deserialize;
@@ -372,7 +398,7 @@ mod tests {
 
     /// Without masks.
     fn plain<'a>(adjustments: &'a Adjustments, space: Space, lut: &'a Lut, maps: Maps<'a>) -> Recipe<'a> {
-        Recipe { adjustments, space, lut, masks: &[], maps }
+        Recipe { adjustments, space, lut, masks: &[], maps, light: None }
     }
 
     /// How many steps of red a column has in a [`chart`], and of green a row.
@@ -542,6 +568,95 @@ mod tests {
             }
             let drawn: Vec<u8> = whole.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
             assert!(drawn == colors, "{settings:?}");
+        }
+    }
+
+    /// What the light on the sensor makes of a photo by the crate `elea-color`.
+    #[derive(Deserialize)]
+    struct LitCases {
+        rendering: Rendering,
+        picture: Scene,
+        sensor: Scene,
+        cases: Vec<LitCase>,
+    }
+
+    /// Areas of a picture in two colours by turns, each over those before it.
+    #[derive(Deserialize)]
+    struct Scene {
+        field: u32,
+        width: u32,
+        height: u32,
+        areas: Vec<Patch>,
+    }
+
+    #[derive(Deserialize)]
+    struct Patch {
+        left: u32,
+        top: u32,
+        width: u32,
+        height: u32,
+        colors: [[u8; 3]; 2],
+    }
+
+    #[derive(Deserialize)]
+    struct LitCase {
+        adjustments: Adjustments,
+        masks: Vec<Mask>,
+        pixels: Vec<([u32; 2], [u8; 3])>,
+    }
+
+    impl Scene {
+        fn picture(&self) -> Image {
+            let is_in = |patch: &&Patch, x: u32, y: u32| {
+                (patch.left..patch.left + patch.width).contains(&x)
+                    && (patch.top..patch.top + patch.height).contains(&y)
+            };
+            Image::from(RgbaImage::from_fn(self.width, self.height, |x, y| {
+                let patch = self.areas.iter().rfind(|patch| is_in(patch, x, y)).expect("the first is everywhere");
+                let turn = usize::from(!(x / self.field + y / self.field).is_multiple_of(2));
+                let [red, green, blue] = patch.colors[turn];
+                Rgba([red, green, blue, 255])
+            }))
+        }
+    }
+
+    #[test]
+    fn the_light_behind_a_photo_changes_it_whole_and_in_parts() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../color/raw-cases.json");
+        let text = std::fs::read_to_string(path).expect("the cases");
+        let LitCases { rendering, picture, sensor, cases } = serde_json::from_str(&text).expect("cases");
+        let (picture, codes) = (picture.picture(), sensor.picture().pixels);
+        let full = (picture.width, picture.height);
+        for LitCase { adjustments, masks, pixels } in cases {
+            let steps = Lut::SIZE;
+            let lut = lut(&beside_light(&adjustments), None, Space::Srgb, steps).expect("no look");
+            let relight = Relight::new(&rendering, Space::Srgb, &adjustments).map(|relight| relight.table(steps));
+            let layers = MaskLayer::all(&masks, &adjustments, None, Some(&rendering), Space::Srgb, steps, full);
+            let layers = layers.expect("no look");
+            let maps = OwnMaps::of(&picture, Needs::of(&adjustments, &masks), Space::Srgb);
+            let light = |codes| Some(Light { relight: relight.as_ref(), codes });
+            let recipe = Recipe { masks: &layers, ..plain(&adjustments, Space::Srgb, &lut, maps.maps()) };
+            let mut drawn = picture.clone();
+            develop(&mut drawn, Recipe { light: light(&codes), ..recipe });
+            for ([x, y], wanted) in pixels {
+                let place = usize::try_from((y * full.0 + x) * 4).expect("a place");
+                let found = &drawn.pixels[place..][..3];
+                let is_near = found.iter().zip(wanted).all(|(found, wanted)| found.abs_diff(wanted) <= 1);
+                assert!(is_near, "{adjustments:?} at {x}, {y}: {found:?} instead of {wanted:?}");
+            }
+
+            let row = usize::try_from(full.0).expect("a small one") * 4;
+            let mut rows = picture.pixels.clone();
+            for (index, (part, codes)) in rows.chunks_mut(row * 37).zip(codes.chunks(row * 37)).enumerate() {
+                develop_rows(part, index * 37, full, Recipe { light: light(codes), ..recipe });
+            }
+            assert!(drawn.pixels == rows, "{adjustments:?}");
+            let cut = |pixels: &[u8]| -> Vec<u8> {
+                pixels.chunks(row).skip(60).take(70).flat_map(|row| row[33 * 4..190 * 4].to_vec()).collect()
+            };
+            let (mut part, codes) = (cut(&picture.pixels), cut(&codes));
+            develop_part(&mut part, 190 - 33, [33, 60], full, Recipe { light: light(&codes), ..recipe });
+            assert!(part == cut(&rows), "{adjustments:?}");
         }
     }
 

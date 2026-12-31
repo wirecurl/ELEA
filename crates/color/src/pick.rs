@@ -2,6 +2,7 @@
 
 use elea_protocol::{Adjustments, MAX_AMOUNT, TintRange};
 
+use crate::base::Base;
 use crate::color::{Aim, oklab};
 use crate::develop::{aim, balanced, balancing};
 use crate::space::{Rgb, Space, apply, decode, luminance};
@@ -60,17 +61,22 @@ impl Patch {
         Some(Self { left, top, width, height })
     }
 
-    /// The temperature and the tint, in whole steps, with which what lies in this patch of a photo becomes grey. `pixels`
-    /// are those of the patch, RGBA in `space`.
-    pub fn white(pixels: &[u8], space: Space) -> Result<[f64; 2], Unpicked> {
+    /// The temperature and the tint, in whole steps, with which what lies in this patch of a photo becomes grey in an edit
+    /// that starts from `base`. `pixels` are those of the patch, RGBA in `space`.
+    pub fn white(pixels: &[u8], space: Space, base: Base) -> Result<[f64; 2], Unpicked> {
         let color = color(pixels, space, BLOWN).ok_or(Unpicked::TooBright)?;
         if luminance(color) < DARK {
             return Err(Unpicked::TooDark);
         }
         // Not -0, which would be kept as such.
-        let found = balancing(color).map(|amount| amount.clamp(-100.0, 100.0).round() + 0.0);
-        let [lightness, a, b] = oklab(balanced(color, found));
-        if a.hypot(b) > LEFT * lightness { Err(Unpicked::TooColourful) } else { Ok(found) }
+        let within = |amount: f64, most: f64| amount.clamp(-most, most).round() + 0.0;
+        let [temperature, tint] = balancing(color);
+        let [temperature, tint] = [within(temperature, base.furthest()), within(tint, MAX_AMOUNT)];
+        let [lightness, a, b] = oklab(balanced(color, [temperature, tint]));
+        if a.hypot(b) > LEFT * lightness {
+            return Err(Unpicked::TooColourful);
+        }
+        Ok([base.slider(temperature).round() + 0.0, tint])
     }
 
     /// The colour ranges that change what lies in this patch of a photo with these settings; `None` where that is grey.

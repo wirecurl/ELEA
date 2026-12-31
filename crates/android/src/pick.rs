@@ -1,6 +1,6 @@
 //! What a tap on a photo picks from it.
 
-use elea_color::{Aim, Patch, Tints, Unpicked};
+use elea_color::{Aim, Base, Patch, Tints, Unpicked};
 use elea_protocol::TintRange;
 use jni::objects::{JByteArray, JDoubleArray, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jdouble, jint};
@@ -40,7 +40,7 @@ exported! { "elea.engine.Native"
         is_display_p3: jboolean,
     ) -> JDoubleArray<'local> {
         let pixels = Rows::new(0..height, width, height)?.read(env, &pixels)?;
-        let found = Patch::white(&pixels, space(is_display_p3)).map_err(|reason| [number(reason)]);
+        let found = Patch::white(&pixels, space(is_display_p3), Base::Picture).map_err(|reason| [number(reason)]);
         let numbers = found.as_ref().map_or_else(|reason| &reason[..], |white| white);
         let array = env.new_double_array(numbers.len())?;
         array.set_region(env, 0, numbers)?;

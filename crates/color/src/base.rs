@@ -29,6 +29,15 @@ impl Base {
         if edit.raw.is_some_and(|process| process != 0) { Self::Light } else { Self::Picture }
     }
 
+    /// The highest temperature there is, on the scale of a picture.
+    #[must_use]
+    pub fn furthest(self) -> f64 {
+        match self {
+            Self::Picture => MAX_AMOUNT,
+            Self::Light => FURTHEST,
+        }
+    }
+
     /// The settings with the temperature that they have on a picture.
     #[must_use]
     pub fn acting(self, settings: &Adjustments) -> Adjustments {
@@ -98,11 +107,12 @@ impl Base {
     }
 }
 
-/// Whether an edit asks for other light than that of the picture, be it only once the style in it gets stronger or goes.
+/// Whether light and colour or the `masks` ask for other light than that of the picture, be it only once the style in
+/// them gets stronger or goes.
 #[must_use]
-pub fn asks_for_light(edit: &PhotoEdit, style: Option<&EditStyle>) -> bool {
-    let asks = |settings| Relight::is_asked_for(settings, edit.masks());
-    asks(&edit.adjustments) || style.is_some_and(|style| asks(&style.own) || asks(&style.fitted))
+pub fn asks_for_light(adjustments: &Adjustments, style: Option<&EditStyle>, masks: &[Mask]) -> bool {
+    let asks = |settings| Relight::is_asked_for(settings, masks);
+    asks(adjustments) || style.is_some_and(|style| asks(&style.own) || asks(&style.fitted))
 }
 
 /// Has an edit start from the camera's picture from now on, looking as it did as far as that can.

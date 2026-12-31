@@ -4,7 +4,8 @@ use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
 use elea_color::{
-    Aim, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, TintMap, Unpicked,
+    Aim, Base, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, TintMap,
+    Unpicked,
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{
@@ -244,7 +245,7 @@ impl Darkroom {
     /// beside it.
     #[must_use]
     pub fn white_at(&self, place: [f64; 2]) -> Option<Result<[f64; 2], Unpicked>> {
-        Some(Patch::white(&self.patch_at(place)?, self.space()))
+        Some(Patch::white(&self.patch_at(place)?, self.space(), Base::Picture))
     }
 
     /// The range of colours around what lies at `place`, in parts of the longer side of the photo; `None` beside it.
@@ -429,7 +430,7 @@ impl Darkroom {
 
     fn recipe<'a>(&'a self, development: &'a Development) -> Recipe<'a> {
         let Development { adjustments, lut, masks, needs, .. } = development;
-        Recipe { adjustments, space: self.space(), lut, masks, maps: self.maps(*needs) }
+        Recipe { adjustments, space: self.space(), lut, masks, maps: self.maps(*needs), light: None }
     }
 
     /// The middle of what `edit` shows of `picture`, which is all of the photo in any size, as a square of `side` pixels.
@@ -603,8 +604,7 @@ mod tests {
         assert_eq!((small.width, small.height), (1152, 19));
         let mut whole = room.picture().clone();
         let maps = draw::OwnMaps::of(&whole, Needs::of(&even, &[]), SPACE);
-        let recipe = Recipe { adjustments: &even, space: SPACE, lut: development.lut(), masks: &[], maps: maps.maps() };
-        draw::develop(&mut whole, recipe);
+        draw::develop(&mut whole, Recipe { maps: maps.maps(), ..room.recipe(&development) });
         for part in [1, 3, 5, 7] {
             let at = |picture: &Image| {
                 let place = usize::try_from((picture.height / 2 * picture.width + picture.width * part / 8) * 4);

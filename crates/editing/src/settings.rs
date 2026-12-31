@@ -1,6 +1,7 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
-use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RedEye, RetouchSpot};
+use elea_color::Base;
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RAW_PROCESS, RedEye, RetouchSpot};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -16,6 +17,7 @@ const PERSPECTIVE: &str = "perspective";
 const MASKS: &str = "masks";
 const RETOUCH: &str = "retouch";
 const EYES: &str = "eyes";
+const RAW: &str = "raw";
 
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -74,6 +76,19 @@ impl Settings {
         Self::of(Value::Object(fields))
     }
 
+    /// The same with what it starts from, whose temperatures these are.
+    pub(crate) fn with_base(this: Option<&Self>, base: Base) -> Option<Self> {
+        if this.map(Self::base).unwrap_or_default() == base {
+            return this.cloned();
+        }
+        let mut fields = Self::placed(this, &Self::geometry_of(this));
+        fields.remove(RAW);
+        if base == Base::Light {
+            fields.insert(RAW.to_owned(), json!(RAW_PROCESS));
+        }
+        Self::of(Value::Object(fields))
+    }
+
     /// The settings and the style of an edit, or of none, as the server takes them. It refuses one without a word of the
     /// perspective that the photo has, unless [`Self::with_perspective`] says that there is to be none.
     #[must_use]
@@ -95,24 +110,30 @@ impl Settings {
     /// The same for masks.
     #[must_use]
     pub fn telling_masks(sent: Value) -> Value {
-        Self::telling(sent, MASKS)
+        Self::telling(sent, MASKS, json!([]))
     }
 
     /// The same for spots.
     #[must_use]
     pub fn telling_spots(sent: Value) -> Value {
-        Self::telling(sent, RETOUCH)
+        Self::telling(sent, RETOUCH, json!([]))
     }
 
     /// The same for eyes.
     #[must_use]
     pub fn telling_eyes(sent: Value) -> Value {
-        Self::telling(sent, EYES)
+        Self::telling(sent, EYES, json!([]))
     }
 
-    fn telling(mut sent: Value, name: &str) -> Value {
+    /// The same for the light, for a server that knows of it.
+    #[must_use]
+    pub fn telling_light(sent: Value) -> Value {
+        Self::telling(sent, RAW, json!(0))
+    }
+
+    fn telling(mut sent: Value, name: &str, none: Value) -> Value {
         if let Value::Object(fields) = &mut sent {
-            fields.entry(name).or_insert_with(|| json!([]));
+            fields.entry(name).or_insert(none);
         }
         sent
     }
@@ -151,6 +172,11 @@ impl Settings {
     #[must_use]
     pub fn masks(&self) -> Vec<Mask> {
         self.known().and_then(|edit| edit.masks).unwrap_or_default()
+    }
+
+    #[must_use]
+    pub(crate) fn base(&self) -> Base {
+        self.known().map(|edit| Base::of(&edit)).unwrap_or_default()
     }
 
     #[must_use]
@@ -200,14 +226,22 @@ impl Settings {
         colour.settled(&masks, before).settings(this, &Self::geometry_of(this))
     }
 
-    /// Whether it does something this version does not know, beyond light and colour.
+    /// Whether it does something this version does not know, beyond light and colour, or starts from the light, which only
+    /// the server and other apps draw so far.
+    #[must_use]
     pub fn is_of_a_later_version(&self) -> bool {
+        self.base() == Base::Light || self.has_unknown()
+    }
+
+    /// Whether it does something nobody has told this version of, beyond light and colour.
+    pub(crate) fn has_unknown(&self) -> bool {
         let has_crop_only = self.0.get("crop").and_then(Value::as_object).is_some_and(|crop| crop.len() == 4);
         let is_known = |(name, value): &(&str, &Value)| match *name {
             "adjustments" => true,
             MASKS => Mask::all_known(*value).is_some(),
             RETOUCH => RetouchSpot::all_known(*value).is_some(),
             EYES => RedEye::all_known(*value).is_some(),
+            RAW => value.as_u64().is_some_and(|process| process <= RAW_PROCESS.into()),
             _ => false,
         };
         !has_crop_only || !self.others().iter().all(is_known)
@@ -557,5 +591,20 @@ pub(crate) mod tests {
 
         let from_data = settings(&json!({ "raw": 1 }));
         assert!(from_data.is_of_a_later_version() && !from_data.is_all_known(), "only the server draws it");
+        assert!(!from_data.has_unknown() && !settings(&json!({ "raw": 0 })).is_of_a_later_version());
+        assert!(settings(&json!({ "raw": 2 })).has_unknown());
+    }
+
+    #[test]
+    fn what_an_edit_starts_from_can_be_changed_and_told() {
+        let plain = settings(&json!({ "lens": 3 }));
+        let lit = Settings::with_base(Some(&plain), Base::Light).expect("an edit");
+        assert_eq!((lit.base(), &lit.0["raw"], &lit.0["lens"]), (Base::Light, &json!(1), &json!(3)));
+        assert_eq!(Settings::with_base(Some(&lit), Base::Picture), Some(plain.clone()));
+        let later = settings(&json!({ "raw": 2 }));
+        assert_eq!(Settings::with_base(Some(&later), Base::Light), Some(later), "to the last digit");
+        assert_eq!(Settings::with_base(None, Base::Picture), None);
+        let told = |edit| Settings::telling_light(Settings::to_send(Some(edit)).0)["raw"].clone();
+        assert_eq!((told(&plain), told(&lit)), (json!(0), json!(1)));
     }
 }

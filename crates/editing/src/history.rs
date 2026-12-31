@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use elea_color::Lut;
+use elea_color::{Base, Lut};
 use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, MaskPart, Perspective, PhotoEdit};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -189,8 +189,14 @@ impl Stage {
         &self.retouching
     }
 
-    /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo, and
-    /// `lut` makes tables as for [`Development::new`].
+    /// Whether it starts from the light on the sensor.
+    #[must_use]
+    pub fn is_from_light(&self) -> bool {
+        self.colour.base == Base::Light
+    }
+
+    /// The middle of the photo as a square of `side` pixels, in the state it was in, close to it for one from the light.
+    /// `room` is that of the photo, and `lut` makes tables as for [`Development::new`].
     pub fn tile(
         &self,
         room: &Darkroom,
@@ -199,7 +205,8 @@ impl Stage {
     ) -> Result<Image, SizeMismatch> {
         let side = side.max(1);
         let shown = room.for_squares(&self.geometry, &self.retouching, side);
-        let development = Development::new(&self.colour.adjustments, &lut).masked(&self.masks, room, &lut);
+        let lut = |settings: &Adjustments| lut(&self.colour.base.acting(settings));
+        let development = Development::new(&self.colour.adjustments, lut).masked(&self.masks, room, lut);
         room.square(shown, &self.geometry, &development, side)
     }
 
@@ -223,7 +230,7 @@ impl Stage {
             colour: Colour::of(settings),
             masks: settings.map(Settings::masks).unwrap_or_default(),
             retouching: settings.map(Settings::retouching).unwrap_or_default(),
-            is_known: !settings.is_some_and(Settings::is_of_a_later_version),
+            is_known: !settings.is_some_and(Settings::has_unknown),
         }
     }
 
@@ -241,6 +248,7 @@ impl Stage {
         self.is_known == other.is_known
             && is_near(&self.geometry, &other.geometry, NEAR)
             && self.colour.adjustments == other.colour.adjustments
+            && self.colour.base == other.colour.base
             && self.masks == other.masks
             && self.retouching == other.retouching
             && (self.is_plain() || self.colour.style == other.colour.style)
@@ -293,7 +301,7 @@ impl Words {
             .into_iter()
             .chain(geometry)
             .chain(colour_phrases(&before.colour, &after.colour))
-            .chain(mask_phrases(&before.masks, &after.masks))
+            .chain(mask_phrases(before, after))
             .chain(retouching_phrases(&before.retouching, &after.retouching))
             .collect();
         let back = (phrases.len() > 1).then(|| earlier.iter().rfind(|version| version.stage.is_same(after))).flatten();
@@ -382,9 +390,20 @@ impl StyleWords {
     }
 }
 
+/// Whether a setting with this value asks for other light, which looks different from another base.
+fn is_of_light(setting: Setting, value: f64) -> bool {
+    match setting {
+        Setting::Temperature | Setting::Tint => value != 0.0,
+        Setting::Exposure => value < 0.0,
+        _ => false,
+    }
+}
+
 /// What of light and colour the user changed by hand.
 fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
     let (old, new) = (before.own(), after.own());
+    let is_from_elsewhere =
+        |setting: &Setting| before.base != after.base && is_of_light(*setting, setting.of(&after.adjustments));
     let curves = |own: &Adjustments| {
         [Channel::All, Channel::Red, Channel::Green, Channel::Blue].map(|channel| channel.points(own))
     };
@@ -398,7 +417,7 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
         Setting::Grain => old.grain != new.grain,
         _ => (setting.of(&old) - setting.of(&new)).abs() > 0.0,
     };
-    let amounts = AMOUNTS.into_iter().filter(differs);
+    let amounts = AMOUNTS.into_iter().filter(|setting| differs(setting) || is_from_elsewhere(setting));
     let sections = [
         (curves(&old) != curves(&new), Phrase::Curve),
         (old.ranges != new.ranges, Phrase::Ranges),
@@ -411,7 +430,9 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
 }
 
 /// What changed about the masks.
-fn mask_phrases(before: &[Mask], after: &[Mask]) -> Vec<Phrase> {
+fn mask_phrases(before: &Stage, after: &Stage) -> Vec<Phrase> {
+    let is_from_elsewhere = before.colour.base != after.colour.base;
+    let (before, after) = (&before.masks, &after.masks);
     if after.len() > before.len() {
         return (before.len()..after.len())
             .filter_map(|index| mask_name(after, index))
@@ -427,14 +448,20 @@ fn mask_phrases(before: &[Mask], after: &[Mask]) -> Vec<Phrase> {
             .map(Phrase::MaskRemoved)
             .collect();
     }
-    let changed = after.iter().zip(before).enumerate().filter(|(_, (mask, was))| mask != was);
+    let is_relit =
+        |mask: &Mask, setting: Setting| is_from_elsewhere && is_of_light(setting, mask_amount(mask, setting));
+    let changed = after
+        .iter()
+        .zip(before)
+        .enumerate()
+        .filter(|(_, (mask, was))| mask != was || MASK_SETTINGS.into_iter().any(|setting| is_relit(mask, setting)));
     changed
         .filter_map(|(index, (mask, was))| Some((mask_name(after, index)?, mask, was)))
         .flat_map(|(name, mask, was)| {
             let amounts: Vec<_> = MASK_SETTINGS
                 .into_iter()
                 .map(|setting| (setting, mask_amount(mask, setting), mask_amount(was, setting)))
-                .filter(|(_, now, before)| (now - before).abs() > 0.0)
+                .filter(|(setting, now, before)| (now - before).abs() > 0.0 || is_relit(mask, *setting))
                 .map(|(setting, now, _)| Phrase::MaskAmount(name, setting, now))
                 .collect();
             if amounts.is_empty() { shape_phrases(name, &was.parts, &mask.parts) } else { amounts }
@@ -711,6 +738,55 @@ mod tests {
         assert_eq!(words(&masked(&[&line]), &original), [Phrase::Reset]);
         let tinted = Stage { colour: adjusted(&json!({ "tint": 3 })).colour, ..masked(&[]) };
         assert_eq!(words(&Stage { masks: vec![line], ..tinted.clone() }, &tinted), [Phrase::MaskRemoved(gradient(1))]);
+    }
+
+    #[test]
+    fn what_looks_different_from_another_base_is_told() {
+        let masks = |temperature| {
+            let round = new_circle(&PhotoEdit::none(), (3000, 2000));
+            vec![with_mask_amount(round.clone(), Setting::Temperature, temperature), round]
+        };
+        let warm = adjusted(&json!({ "temperature": 20, "exposure": 1, "contrast": 4 })).with_masks(masks(5.0));
+        let lit = Stage { colour: warm.colour.clone().starting_from(Base::Light), ..warm.clone() };
+        assert!(!warm.is_same(&lit) && lit.is_from_light());
+        let circle = MaskName { kind: MaskKind::Circle, number: 1 };
+        let told = [Phrase::Amount(Setting::Temperature, 20.0), Phrase::MaskAmount(circle, Setting::Temperature, 5.0)];
+        assert_eq!(words(&warm, &lit), told);
+        assert_eq!(words(&lit, &warm), told);
+        let darker = |stage: &Stage| {
+            let colour = stage.colour.clone().with_amount(Setting::Exposure, -1.0, Exposing::First(None));
+            Stage { colour, masks: Vec::new(), ..stage.clone() }
+        };
+        let both =
+            [Setting::Exposure, Setting::Temperature].map(|setting| setting.of(&darker(&lit).colour.adjustments));
+        assert_eq!(
+            words(&darker(&warm), &darker(&lit)),
+            [Phrase::Amount(Setting::Exposure, both[0]), Phrase::Amount(Setting::Temperature, both[1])]
+        );
+    }
+
+    #[test]
+    fn an_edit_from_the_light_is_known_but_not_for_this_editor() {
+        let mut edit = sent(&json!({ "temperature": 90 }));
+        edit["raw"] = json!(1);
+        let mut later = edit.clone();
+        later["raw"] = json!(2);
+        let entry = |edit: &Value| json!({ "id": 1, "action": "edited", "createdAt": "soon", "edit": edit });
+        let versions = versions(&[entry(&edit), entry(&later)], (3000, 2000));
+        assert_eq!(versions.iter().map(|version| version.stage.is_known).collect::<Vec<_>>(), [true, false]);
+        assert_eq!(versions[0].words, Words::one(Phrase::Amount(Setting::Temperature, 90.0)));
+        assert_eq!(json!(versions[0].stage.settings(None))["raw"], 1);
+        let mut editor = super::super::Editor::of((3000, 2000));
+        editor.go_back_to(&versions[0].stage);
+        assert!(!editor.state().can_undo);
+
+        // Its tile is as warm as the temperature is on the picture.
+        let room = Darkroom::new(Image { width: 40, height: 40, pixels: vec![120; 40 * 40 * 4] });
+        let lut = |adjustments: &Adjustments| crate::draw::lut(adjustments, None, Space::Srgb, 17).map(Arc::new);
+        let tile = |stage: &Stage| stage.tile(&room, 10, lut).expect("a tile").pixels[..3].to_vec();
+        let (lit, colour) = (&versions[0].stage, &versions[0].stage.colour);
+        let picture = Stage { colour: colour.clone().starting_from(Base::Picture), ..lit.clone() };
+        assert!(tile(lit)[2] < tile(&picture)[2]);
     }
 
     #[test]

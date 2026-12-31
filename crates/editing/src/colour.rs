@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use elea_color::{Base, asks_for_light};
 use elea_detail::RADII;
 use elea_protocol::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, EditStyle, Exposing, Grading, MAX_AMOUNT,
@@ -249,6 +250,8 @@ fn height(points: &[CurvePoint], x: f64) -> f64 {
 pub struct Colour {
     pub adjustments: Adjustments,
     pub style: Option<EditStyle>,
+    /// What they start from, on whose scale the temperatures are.
+    pub base: Base,
     /// The settings they came from, for what a later version wrote among them.
     origin: Option<Arc<Origin>>,
 }
@@ -271,10 +274,16 @@ impl Origin {
 
 impl Colour {
     pub(crate) fn of(settings: Option<&Settings>) -> Self {
-        settings.map(|settings| Self::of_json(settings.colour())).unwrap_or_default()
+        settings.map(|settings| Self::of_json(settings.colour()).starting_from(settings.base())).unwrap_or_default()
     }
 
-    /// Of light and colour and the style in them as [`Settings::colour`] gives them.
+    /// The same numbers for another base, where they mean something else.
+    #[must_use]
+    pub fn starting_from(self, base: Base) -> Self {
+        Self { base, ..self }
+    }
+
+    /// Of light and colour and the style in them as [`Settings::colour`] gives them, from the picture.
     #[must_use]
     pub fn of_json([adjustments, style]: [Value; 2]) -> Self {
         if adjustments.is_null() && style.is_null() {
@@ -282,12 +291,12 @@ impl Colour {
         }
         let known = (Adjustments::deserialize(&adjustments).unwrap_or_default(), EditStyle::deserialize(&style).ok());
         let origin = Origin { adjustments: (adjustments, known.0.clone()), style: (style, known.1.clone()) };
-        Self { adjustments: known.0, style: known.1, origin: Some(Arc::new(origin)) }
+        Self { adjustments: known.0, style: known.1, base: Base::Picture, origin: Some(Arc::new(origin)) }
     }
 
     /// The edit with the turn and crop of `geometry`, and with what else only a later version knows in `now`.
     pub(crate) fn settings(&self, now: Option<&Settings>, geometry: &PhotoEdit) -> Option<Settings> {
-        Settings::made(now, geometry, self.json())
+        Settings::made(Settings::with_base(now, self.base).as_ref(), geometry, self.json())
     }
 
     /// Light and colour and the style in them as they are sent, with all that a later version wrote among them.
@@ -338,7 +347,7 @@ impl Colour {
     #[must_use]
     pub fn with_style(self, style: Option<EditStyle>) -> Self {
         let adjustments = style.as_ref().map_or_else(|| self.own(), EditStyle::result);
-        Self { adjustments, style, origin: self.origin }
+        Self { adjustments, style, ..self }
     }
 
     /// With so many percent of `style` in the place of the one there was. It has to be made for what these are
@@ -352,7 +361,8 @@ impl Colour {
     #[must_use]
     pub fn laid_exactly(self) -> Self {
         let Some(EditStyle { adjustments, name, strength, own, .. }) = self.found_style() else { return self };
-        self.laid(EditStyle::exactly(adjustments, name, own), strength)
+        let style = exactly(self.base, adjustments, name, own);
+        self.laid(style, strength)
     }
 
     /// With so many percent of the style there is, if that [can be changed](Self::is_mixable).
@@ -404,11 +414,27 @@ impl Colour {
     }
 
     /// Made to agree with the `masks` on how exposure changes light, after a change; `before` is that of the state it
-    /// began with.
+    /// began with. From the light starts only what asks for some.
     #[must_use]
     pub fn settled(mut self, masks: &[Mask], before: Exposing) -> Self {
         settle(&mut self.adjustments, self.style.as_mut(), masks, Some(before));
+        if !self.asks_for_light(masks) {
+            self.base = Base::Picture;
+        }
         self
+    }
+
+    /// Whether it or one of its `masks` asks for other light than that of the picture.
+    #[must_use]
+    pub fn asks_for_light(&self, masks: &[Mask]) -> bool {
+        asks_for_light(&self.adjustments, self.style.as_ref(), masks)
+    }
+
+    /// From `to`, with the temperatures that do the same there, also in the `masks` over it.
+    #[must_use]
+    pub fn carried(mut self, to: Base, masks: &mut [Mask]) -> Self {
+        self.base.carry(to, &mut self.adjustments, self.style.as_mut(), masks);
+        self.starting_from(to)
     }
 
     /// The points of a tone curve, both 0 to 255, at least those at its ends.
@@ -487,6 +513,12 @@ pub(crate) fn is_same_style(one: &EditStyle, other: &EditStyle) -> bool {
     one.adjustments == other.adjustments && one.name == other.name
 }
 
+/// A style as it is instead of fitted, on a photo with the light and colour `own`, which start from `base`.
+pub(crate) fn exactly(base: Base, adjustments: Adjustments, name: Option<String>, own: Adjustments) -> EditStyle {
+    let fitted = base.laid(&adjustments).styled(&own);
+    EditStyle { fitted, ..EditStyle::exactly(adjustments, name, own) }
+}
+
 fn written(value: &impl serde::Serialize) -> Value {
     // Of plain numbers and texts, which JSON holds.
     serde_json::to_value(value).unwrap_or_else(|_| json!({}))
@@ -522,7 +554,7 @@ fn patched(raw: &Value, before: &Value, after: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{Look, PROCESS};
+    use elea_protocol::{Look, MaskAdjustments, PROCESS};
 
     use super::*;
 
@@ -531,6 +563,10 @@ mod tests {
     fn colour(adjustments: &Value, style: &Value) -> Colour {
         let settings = Settings::made(None, &PhotoEdit::none(), [adjustments.clone(), style.clone()]);
         Colour::of(Some(&settings.expect("an edit")))
+    }
+
+    fn heated(temperature: f64) -> Adjustments {
+        Adjustments { temperature, ..Adjustments::default() }
     }
 
     /// Light and colour and the style as they are sent.
@@ -593,6 +629,45 @@ mod tests {
         assert_eq!(sent(&other)[0]["look"], json!({ "name": "mist", "strength": 50.0 }));
         let without = before.change(|adjustments| adjustments.look = None);
         assert_eq!(sent(&without)[0].get("look"), None);
+    }
+
+    #[test]
+    fn what_starts_from_the_light_does_so_until_nobody_asks_for_some() {
+        let warm = colour(&json!({ "temperature": 60.0, "haze": 1 }), &Value::Null).starting_from(Base::Light);
+        let edit = warm.settings(None, &PhotoEdit::none());
+        assert_eq!((json!(edit)["raw"].clone(), Colour::of(edit.as_ref()).base), (json!(1), Base::Light));
+        let changed = warm.clone().with_amount(Setting::Contrast, 5.0, OLD).settled(&[], OLD);
+        assert_eq!(changed.base, Base::Light);
+        let plain = warm.clone().with_amount(Setting::Temperature, 0.0, OLD).settled(&[], OLD);
+        assert_eq!((plain.base, sent(&plain)[0].clone()), (Base::Picture, json!({ "haze": 1 })));
+        let edit = plain.settings(edit.as_ref(), &PhotoEdit::none());
+        assert_eq!(json!(edit).get("raw"), None, "nor does the edit it had");
+        let mask = |temperature| {
+            let adjustments = MaskAdjustments { temperature, ..MaskAdjustments::default() };
+            Mask { adjustments, ..Mask::default() }
+        };
+        let light = plain.starting_from(Base::Light);
+        assert_eq!(light.clone().settled(&[mask(-10.0)], OLD).base, Base::Light);
+        assert_eq!(light.settled(&[mask(0.0)], OLD).base, Base::Picture);
+
+        let mut masks = [mask(20.0)];
+        let there = warm.carried(Base::Picture, &mut masks);
+        assert!((there.adjustments.temperature - Base::Light.acting(&heated(60.0)).temperature).abs() < 1e-9);
+        assert_eq!((there.base, sent(&there)[0]["haze"].clone()), (Base::Picture, json!(1)));
+        assert!(masks[0].adjustments.temperature > 20.0);
+    }
+
+    #[test]
+    fn a_preset_is_laid_on_the_light_exactly_as_on_the_picture() {
+        let of = |base| {
+            let style = EditStyle { exact: false, ..EditStyle::exactly(heated(90.0), None, Adjustments::default()) };
+            Colour::default().starting_from(base).laid(style, 100.0).laid_exactly()
+        };
+        let [picture, light] = [Base::Picture, Base::Light].map(of);
+        assert_eq!(picture.adjustments, heated(90.0));
+        assert!(light.adjustments.temperature < 70.0);
+        assert!((Base::Light.acting(&light.adjustments).temperature - 90.0).abs() < 1e-9);
+        assert_eq!(light.style.map(|style| (style.adjustments, style.exact)), Some((heated(90.0), true)));
     }
 
     #[test]

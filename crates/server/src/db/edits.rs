@@ -71,7 +71,7 @@ impl Shown {
     fn settled(self, before: Option<Exposing>) -> Self {
         let Self { mut settings, mut style } = self;
         settle(&mut settings.adjustments, style.as_mut(), settings.masks.as_deref().unwrap_or_default(), before);
-        if !asks_for_light(&settings, style.as_ref()) {
+        if !asks_for_light(&settings.adjustments, style.as_ref(), settings.masks()) {
             settings.raw = None;
         }
         Self { settings: settings.tidied(), style }
@@ -154,7 +154,7 @@ pub fn set(
             (
                 before.raw.is_some()
                     && edit.settings.raw.is_none()
-                    && asks_for_light(&edit.settings, edit.style.as_ref()),
+                    && asks_for_light(&edit.settings.adjustments, edit.style.as_ref(), edit.settings.masks()),
                 "the edit of the photo starts from sensor data, which this one does not mention",
             ),
         ] {
@@ -285,8 +285,9 @@ pub fn adjust(
 /// What a photo with `edit` starts from once it has all light and colour of another one. What it starts from stays; one
 /// that has asked for no other light so far, or only for some that goes now, does as the other one, if it can.
 fn base_with(conn: &Connection, asset: Uuid, edit: &PhotoEdit, wanted: &PhotosAdjustment) -> rusqlite::Result<Base> {
-    let left = PhotoEdit { adjustments: Adjustments::default(), ..edit.clone() };
-    let stays = Base::of(edit) == Base::Light || base_of(wanted) == Base::Picture || asks_for_light(&left, None);
+    let stays = Base::of(edit) == Base::Light
+        || base_of(wanted) == Base::Picture
+        || asks_for_light(&Adjustments::default(), None, edit.masks());
     Ok(if stays || !lights::may_be_had(conn, asset)? { Base::of(edit) } else { Base::Light })
 }
 

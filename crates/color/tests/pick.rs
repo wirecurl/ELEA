@@ -1,7 +1,7 @@
 //! What a tap on a photo finds. `pick-cases.json` holds places with their patches and pixels with what they are, for the
 //! tests of every other implementation.
 
-use elea_color::{Aim, Develop, Patch, Space, Unpicked, swatch};
+use elea_color::{Aim, Base, Develop, Patch, Space, Unpicked, swatch};
 use elea_protocol::{Adjustments, TintRange};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -84,7 +84,7 @@ fn rgba(pixels: &[([u8; 3], usize)]) -> Vec<u8> {
 }
 
 fn white(pixels: &[([u8; 3], usize)], space: Space) -> White {
-    match Patch::white(&rgba(pixels), space) {
+    match Patch::white(&rgba(pixels), space, Base::Picture) {
         Ok(found) => White::Found(found),
         Err(Unpicked::TooBright) => White::TooBright,
         Err(Unpicked::TooDark) => White::TooDark,
@@ -102,6 +102,17 @@ fn range(pixels: &[([u8; 3], usize)], space: Space) -> Found {
         Err(Unpicked::TooDark) => Found::TooDark,
         Err(_) => Found::TooBright,
     }
+}
+
+#[test]
+fn the_light_can_be_balanced_further_than_the_picture() {
+    // Grey by the light of a bulb.
+    let bulb = rgba(&[([190, 145, 80], 400)]);
+    assert_eq!(Patch::white(&bulb, Space::Srgb, Base::Picture), Err(Unpicked::TooColourful));
+    assert_eq!(Patch::white(&bulb, Space::Srgb, Base::Light), Ok([-86.0, -6.0]));
+    let little = rgba(&[([160, 150, 143], 400)]);
+    let found = [Base::Picture, Base::Light].map(|base| Patch::white(&little, Space::Srgb, base));
+    assert_eq!(found[0], found[1], "small ones are the same");
 }
 
 /// A colour with noise around it that evens out, and with pixels of something else.

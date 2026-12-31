@@ -509,7 +509,8 @@ impl Library {
             && let Some(layers) = masks.iter().map(layer).collect::<Option<Vec<_>>>()
         {
             let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &masks), space);
-            let recipe = Recipe { adjustments: &adjustments, space, lut: &lut, masks: &layers, maps: maps.maps() };
+            let (adjustments, lut, masks) = (&adjustments, &lut, &layers);
+            let recipe = Recipe { adjustments, space, lut, masks, maps: maps.maps(), light: None };
             draw::develop(picture, recipe);
             return Ok(());
         }

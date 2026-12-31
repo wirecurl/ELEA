@@ -60,6 +60,18 @@ impl MaskLayer {
         }
     }
 
+    /// For a photo whose sensor data is at hand, with what the settings change in its light, if they do.
+    #[must_use]
+    pub fn relit(self, relight: Option<Lut>) -> Self {
+        Self { relight, ..self }
+    }
+
+    /// What it changes in the light of the sensor.
+    #[must_use]
+    pub fn relight(&self) -> Option<&Lut> {
+        self.relight.as_ref()
+    }
+
     /// The table of the photo where all of the mask is.
     #[must_use]
     pub fn lut(&self) -> &Lut {
@@ -115,7 +127,7 @@ impl MaskLayer {
             let settings = if rendering.is_some() { beside_light(&settings) } else { settings };
             let lut = Lut::new(&Develop::new(&settings, imported.cloned())?, space, steps);
             let layer = Self::new(mask, photo, Arc::new(lut), Arc::new(Coverage::new(mask, full)));
-            Ok(Self { relight: relight.map(|relight| relight.table(steps)), ..layer })
+            Ok(layer.relit(relight.map(|relight| relight.table(steps))))
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
     }

@@ -4970,7 +4970,7 @@ impl Stage {
     }
 
     fn is_known(&self) -> bool {
-        self.0.is_known
+        self.0.is_known && !self.0.is_from_light()
     }
 }
 

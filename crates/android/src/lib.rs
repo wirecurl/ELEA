@@ -472,7 +472,7 @@ exported! { "elea.engine.Native"
         let mut bytes = rows.read(env, &pixels)?;
         let development = DEVELOPMENTS.get(development)?;
         let Development { adjustments, space, lut, masks, .. } = &*development;
-        let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()? };
+        let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()?, light: None };
         draw::develop_rows(&mut bytes, rows.first, rows.full, recipe);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
         Ok(())
@@ -498,7 +498,7 @@ exported! { "elea.engine.Native"
         let mut bytes = Rows::new(0..bottom - top, right - left, bottom - top)?.read(env, &pixels)?;
         let development = DEVELOPMENTS.get(development)?;
         let Development { adjustments, space, lut, masks, .. } = &*development;
-        let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()? };
+        let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()?, light: None };
         let corner = [part.left as usize, part.top as usize];
         draw::develop_part(&mut bytes, part.width() as usize, corner, full, recipe);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
