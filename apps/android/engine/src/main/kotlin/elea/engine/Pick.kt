@@ -39,13 +39,17 @@ public fun patchAround(
     return Part(left, top, right, bottom)
 }
 
-/** What makes the [pixels] at a [part] of a photo grey, which are in RGBA with 8 bits each in this [space]. */
+/**
+ * What makes the [pixels] at a [part] of a photo grey, which are in RGBA with 8 bits each in this [space], where light and
+ * colour start from this [base].
+ */
 public fun whiteOf(
     pixels: ByteArray,
     part: Part,
     space: Space,
+    base: Base = Base.PICTURE,
 ): Picked<Balance> =
-    Native.white(pixels, part.width, part.height, space.isDisplayP3).picked { (temperature, tint) ->
+    Native.white(pixels, part.width, part.height, space.isDisplayP3, base.isLight).picked { (temperature, tint) ->
         Balance(temperature, tint)
     }
 

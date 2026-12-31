@@ -1,11 +1,11 @@
 //! What a tap on a photo picks from it.
 
-use elea_color::{Aim, Base, Patch, Tints, Unpicked};
+use elea_color::{Aim, Patch, Tints, Unpicked};
 use elea_protocol::TintRange;
 use jni::objects::{JByteArray, JDoubleArray, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jdouble, jint};
 
-use crate::colour::{read, text};
+use crate::colour::{base, read, text};
 use crate::export::exported;
 use crate::{Rows, space};
 
@@ -30,17 +30,18 @@ exported! { "elea.engine.Native"
         Ok(array)
     }
 
-    /// The temperature and the tint that make grey what these pixels show, or the number of the one of
-    /// `elea.engine.Unpicked` that says why there is none.
+    /// The temperature and the tint that make grey what these pixels show, where the light behind a RAW changes if it
+    /// `is_from_light`, or the number of the one of `elea.engine.Unpicked` that says why there is none.
     fn white<'local>(
         env,
         pixels: JByteArray<'local>,
         width: jint,
         height: jint,
         is_display_p3: jboolean,
+        is_from_light: jboolean,
     ) -> JDoubleArray<'local> {
         let pixels = Rows::new(0..height, width, height)?.read(env, &pixels)?;
-        let found = Patch::white(&pixels, space(is_display_p3), Base::Picture).map_err(|reason| [number(reason)]);
+        let found = Patch::white(&pixels, space(is_display_p3), base(is_from_light)).map_err(|reason| [number(reason)]);
         let numbers = found.as_ref().map_or_else(|reason| &reason[..], |white| white);
         let array = env.new_double_array(numbers.len())?;
         array.set_region(env, 0, numbers)?;
@@ -94,7 +95,8 @@ exported! { "elea.engine.Native"
         let pixels = Rows::new(0..height, width, height)?.read(env, &pixels)?;
         let colour = read(&text(env, &colour)?);
         let mut numbers = Vec::new();
-        if let Some(Aim { range, beside }) = Patch::aim(&pixels, space(is_display_p3), &colour.adjustments) {
+        let shown = colour.base.acting(&colour.adjustments);
+        if let Some(Aim { range, beside }) = Patch::aim(&pixels, space(is_display_p3), &shown) {
             for (range, share) in [(range, 1.0)].into_iter().chain(beside) {
                 numbers.extend([f64::from(u8::try_from(range).unwrap_or(u8::MAX)), share]);
             }

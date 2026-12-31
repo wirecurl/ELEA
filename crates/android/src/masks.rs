@@ -17,6 +17,7 @@ use serde_json::json;
 use crate::colour::text;
 use crate::export::exported;
 use crate::held::Held;
+use crate::sensor::Lighting;
 use crate::{BRIGHTNESSES, Error, Rows, TINTS, table_for};
 
 /// What is worked out of the masks of one photo.
@@ -28,19 +29,22 @@ pub(crate) struct Places {
 pub(crate) static PLACES: Held<Places> = Held::new();
 
 impl Places {
-    /// Those of `masks` that change something, on a photo with the light and colour `photo`; `None` without the `table`
-    /// the look of that needs.
+    /// Those of `masks` that change something, on a photo with the light and colour `photo` in this `lighting`; `None`
+    /// without the `table` the look of that needs.
     pub fn layers(
         &self,
         masks: &[Mask],
         photo: &Adjustments,
+        lighting: &Lighting,
         space: Space,
         size: usize,
         table: jlong,
     ) -> Option<Vec<MaskLayer>> {
         let layer = |mask: &Mask| {
-            let lut = self.lut(&mask.adjustments.on(photo), space, size, table)?;
-            Some(MaskLayer::new(mask, photo, lut, self.coverages.of(mask)))
+            let settings = mask.adjustments.on(photo);
+            let lut = self.lut(&lighting.left(&settings), space, size, table)?;
+            let layer = MaskLayer::new(mask, photo, lut, self.coverages.of(mask));
+            Some(layer.relit(lighting.relight(&settings, space, size)))
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
     }

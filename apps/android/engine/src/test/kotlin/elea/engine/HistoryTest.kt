@@ -5,6 +5,11 @@ import elea.core.RedEye
 import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -125,6 +130,24 @@ class HistoryTest {
             listOf(Setting.EXPOSURE, Setting.CONTRAST, Setting.TINT).fold(Colour.PLAIN) { to, by -> to.with(by, 1.0) }
         val words = Stage.words(listOf(stage(), stage(colour = colour)), 4000, 3000).last()
         assertEquals(2 to 1, words.phrases.size to words.more)
+    }
+
+    @Test
+    fun `a state from the light behind a RAW stays that, and is sent as such`() {
+        val warm = """{"adjustments":{"temperature":40.0},"raw":1}"""
+        val lit = Stage(geometry(), warm, isKnown = true)
+        assertFalse(lit.isSame(lit.copy(colour = """{"adjustments":{"temperature":40.0}}""")))
+        assertTrue(lit.isSame(lit.copy(colour = Colour.of(warm).text)))
+        val sent = Json.parseToJsonElement(Stage.steps(listOf(stage(), lit, stage(geometry(turns = 1))), at = 2))
+        val raw =
+            sent.jsonArray.map {
+                it.jsonObject
+                    .getValue("edit")
+                    .jsonObject["raw"]
+                    ?.jsonPrimitive
+                    ?.int
+            }
+        assertEquals("said also where there is none any more", listOf(1, 0), raw)
     }
 
     @Test

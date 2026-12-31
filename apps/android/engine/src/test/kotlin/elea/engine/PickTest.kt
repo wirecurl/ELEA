@@ -2,9 +2,12 @@ package elea.engine
 
 import elea.core.Place
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import kotlin.math.pow
+import kotlin.math.round
 
 class PickTest {
     private val part = Part(0, 0, 5, 5)
@@ -28,7 +31,19 @@ class PickTest {
         assert(lamplit.temperature < -20 && wide.temperature < lamplit.temperature) { "$lamplit, $wide" }
     }
 
-    private fun balanceOf(space: Space) = (whiteOf(pixels(200, 180, 150), part, space) as Chosen).what
+    private fun balanceOf(
+        space: Space,
+        base: Base = Base.PICTURE,
+        pixels: ByteArray = pixels(200, 180, 150),
+    ) = (whiteOf(pixels, part, space, base) as Chosen).what
+
+    @Test
+    fun `white balance reaches further on the light, and is told on its scale`() {
+        val lamplit = pixels(190, 145, 80)
+        assertEquals(Unpicked.TOO_COLOURFUL, whiteOf(lamplit, part, Space.SRGB))
+        val balance = balanceOf(Space.SRGB, Base.LIGHT, lamplit)
+        assert(balance.temperature < -80 && balance.temperature > -100) { "$balance" }
+    }
 
     @Test
     fun `a colour for a mask is that of the surface, whatever light falls on it`() {
@@ -57,6 +72,12 @@ class PickTest {
         assert(sea[1].share > 0.3 && sea[1].share < 1) { "$sea" }
         val warm = Colour.PLAIN.with(Setting.TEMPERATURE, 100.0)
         assertEquals(ColourRange.ORANGE, rangesOf(pixels(200, 180, 150), part, Space.SRGB, warm).first().range)
+        val aimed = { temperature: Double, base: Base ->
+            val colour = Colour.PLAIN.with(Setting.TEMPERATURE, temperature).startingFrom(base)
+            rangesOf(pixels(40, 140, 170), part, Space.SRGB, colour).map { it.range to round(it.share * 100) }
+        }
+        assertEquals("on its scale", aimed(60 + 80 * (35.0 / 75).pow(2), Base.PICTURE), aimed(60.0, Base.LIGHT))
+        assertNotEquals(aimed(60.0, Base.PICTURE), aimed(60.0, Base.LIGHT))
         assertEquals(emptyList<AimedRange>(), rangesOf(pixels(128, 128, 128), part, Space.SRGB, Colour.PLAIN))
     }
 }

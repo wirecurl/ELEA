@@ -65,6 +65,19 @@ impl Base {
         (FINE + far * beyond) * temperature.signum()
     }
 
+    /// What a photo that starts from this, with these `masks`, does once it has all light and colour of one that starts from
+    /// `other`. It stays with what it has; but one that has asked for no other light so far, or only for some that goes now,
+    /// does as the other one, if it `has_light`.
+    pub fn after_copy<E>(
+        self,
+        other: Self,
+        masks: &[Mask],
+        has_light: impl FnOnce() -> Result<bool, E>,
+    ) -> Result<Self, E> {
+        let stays = self == other || self == Self::Light || asks_for_light(&Adjustments::default(), None, masks);
+        Ok(if stays || !has_light()? { self } else { Self::Light })
+    }
+
     /// A look or preset as it is laid on a photo that starts from this.
     #[must_use]
     pub fn laid(self, style: &Adjustments) -> Adjustments {

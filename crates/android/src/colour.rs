@@ -1,8 +1,10 @@
 //! Light and colour of a photo while they are changed, as JSON: `adjustments` and `style` as the server has them, either
-//! left out when there is none. Kotlin keeps them, for that is what outlasts the end of the app.
+//! left out when there is none, and `raw` where they start from the light behind a RAW. Kotlin keeps them, for that is
+//! what outlasts the end of the app.
 
+use elea_color::Base;
 use elea_editing::{Channel, ColorPart, Colour, Section, Setting};
-use elea_protocol::{Adjustments, CurvePoint, Exposing, Grain, Vignette, newest_process};
+use elea_protocol::{Adjustments, CurvePoint, Exposing, Grain, Mask, RAW_PROCESS, Vignette, newest_process};
 use jni::Env;
 use jni::objects::{JDoubleArray, JString};
 use jni::sys::{jboolean, jdouble, jint};
@@ -48,6 +50,7 @@ const RANGES: usize = 8;
 const TONES: usize = 4;
 
 const FIELDS: [&str; 2] = ["adjustments", "style"];
+const RAW: &str = "raw";
 
 fn settings() -> impl Iterator<Item = Setting> {
     let ranges = (0..RANGES).flat_map(|index| PARTS.map(|part| Setting::Range(index, part)));
@@ -79,13 +82,20 @@ fn numbers<'local>(env: &mut Env<'local>, points: &[CurvePoint]) -> Result<JDoub
 /// What cannot be read is none.
 pub(crate) fn read(text: &str) -> Colour {
     let json: Value = serde_json::from_str(text).unwrap_or_default();
-    Colour::of_json(FIELDS.map(|name| json.get(name).cloned().unwrap_or_default()))
+    let is_from_light = json.get(RAW).and_then(Value::as_u64).is_some_and(|process| process != 0);
+    let colour = Colour::of_json(FIELDS.map(|name| json.get(name).cloned().unwrap_or_default()));
+    colour.starting_from(base(is_from_light))
+}
+
+pub(crate) const fn base(is_from_light: jboolean) -> Base {
+    if is_from_light { Base::Light } else { Base::Picture }
 }
 
 pub(crate) fn written(colour: &Colour) -> String {
     let fields = FIELDS.into_iter().zip(colour.json());
     let set = fields.filter(|(_, value)| value.as_object().is_some_and(|fields| !fields.is_empty()));
-    Value::Object(set.map(|(name, value)| (name.to_owned(), value)).collect::<Map<_, _>>()).to_string()
+    let raw = (colour.base == Base::Light).then(|| (RAW, json!(RAW_PROCESS)));
+    Value::Object(set.chain(raw).map(|(name, value)| (name.to_owned(), value)).collect::<Map<_, _>>()).to_string()
 }
 
 pub(crate) fn text(env: &Env, colour: &JString) -> Result<String, Error> {
@@ -114,15 +124,17 @@ exported! { "elea.engine.Native"
         let colour = read(&text(env, &colour)?);
         let adjustments = Adjustments { look: None, ..colour.adjustments };
         let without = Colour::of_json([json!(adjustments), Value::Null]);
-        Ok(env.new_string(written(&without))?)
+        Ok(env.new_string(written(&without.starting_from(colour.base)))?)
     }
 
     /// What of it changes light and colour: neither what comes before, sharpness and noise reduction, nor what comes last,
     /// the vignette and the grain.
     fn developing<'local>(env, colour: JString<'local>) -> JString<'local> {
-        let adjustments = read(&text(env, &colour)?).adjustments.without_detail();
+        let colour = read(&text(env, &colour)?);
+        let adjustments = colour.adjustments.without_detail();
         let adjustments = Adjustments { vignette: Vignette::default(), grain: Grain::default(), ..adjustments };
-        Ok(env.new_string(written(&Colour::of_json([json!(adjustments), Value::Null])))?)
+        let developing = Colour::of_json([json!(adjustments), Value::Null]);
+        Ok(env.new_string(written(&developing.starting_from(colour.base)))?)
     }
 
     /// Adjustments without what is right for one photo only.
@@ -150,6 +162,53 @@ exported! { "elea.engine.Native"
     /// with.
     fn settled<'local>(env, colour: JString<'local>, masks: JString<'local>, before: JString<'local>) -> JString<'local> {
         let colour = read(&text(env, &colour)?).settled(&masks::read::<Vec<_>>(env, &masks)?, exposing_from(env, &before)?);
+        Ok(env.new_string(written(&colour))?)
+    }
+
+    /// Whether it starts from the light behind a RAW.
+    fn is_from_light<'local>(env, colour: JString<'local>) -> jboolean {
+        Ok(read(&text(env, &colour)?).base == Base::Light)
+    }
+
+    /// The same numbers for another start.
+    fn starting_from<'local>(env, colour: JString<'local>, is_from_light: jboolean) -> JString<'local> {
+        let colour = read(&text(env, &colour)?).starting_from(base(is_from_light));
+        Ok(env.new_string(written(&colour))?)
+    }
+
+    /// Whether it or one of the masks asks for other light than that of the picture.
+    fn asks_for_light<'local>(env, colour: JString<'local>, masks: JString<'local>) -> jboolean {
+        Ok(read(&text(env, &colour)?).asks_for_light(&masks::read::<Vec<_>>(env, &masks)?))
+    }
+
+    /// `colour` and `masks` that do the same from the other start.
+    fn carried<'local>(
+        env,
+        colour: JString<'local>,
+        masks: JString<'local>,
+        is_from_light: jboolean,
+    ) -> JString<'local> {
+        let mut masks: Vec<Mask> = masks::read(env, &masks)?;
+        let colour = read(&text(env, &colour)?).carried(base(is_from_light), &mut masks);
+        Ok(env.new_string(json!({ "colour": written(&colour), "masks": masks }).to_string())?)
+    }
+
+    /// As it is copied to a photo that had the light and colour `had` and keeps its `masks`, and which `has_light` behind
+    /// it or not.
+    fn copied<'local>(
+        env,
+        colour: JString<'local>,
+        had: JString<'local>,
+        masks: JString<'local>,
+        has_light: jboolean,
+    ) -> JString<'local> {
+        let (colour, had) = (read(&text(env, &colour)?), read(&text(env, &had)?).base);
+        let masks: Vec<Mask> = masks::read(env, &masks)?;
+        let base = had.after_copy(colour.base, &masks, || Ok::<_, Error>(has_light))?;
+        let mut colour = colour.carried(base, &mut []);
+        if !colour.asks_for_light(&masks) {
+            colour.base = Base::Picture;
+        }
         Ok(env.new_string(written(&colour))?)
     }
 
@@ -236,6 +295,23 @@ mod tests {
         assert_eq!(fields["style"]["adjustments"], brighter);
         let after = read(&plain).with_amount(Setting::Contrast, 5.0, old);
         assert_eq!(after.json()[1]["own"], json!({ "contrast": 5.0 }));
+    }
+
+    #[test]
+    fn what_starts_from_the_light_says_so_until_nothing_asks_for_it() {
+        let lit = json!({ "adjustments": { "temperature": 40.0 }, "raw": 1 }).to_string();
+        assert_eq!(written(&read(&lit)), lit);
+        assert_eq!(read(&lit).base, Base::Light);
+        for raw in [json!(0), json!(null), json!("1"), json!(-1)] {
+            let text = json!({ "adjustments": { "temperature": 40.0 }, "raw": raw }).to_string();
+            assert_eq!(read(&text).base, Base::Picture, "{text}");
+        }
+        let settled = |text: &str, masks: &[Mask]| written(&read(text).settled(masks, Exposing::First(None)));
+        assert_eq!(settled(&lit, &[]), lit);
+        assert_eq!(settled(r#"{"adjustments":{"contrast":5.0},"raw":1}"#, &[]), r#"{"adjustments":{"contrast":5.0}}"#);
+        let warm: Mask = serde_json::from_value(json!({ "adjustments": { "temperature": 9.0 } })).expect("a mask");
+        assert_eq!(settled(r#"{"raw":1}"#, &[warm]), r#"{"raw":1}"#);
+        assert_eq!(settled(r#"{"raw":1}"#, &[]), "{}");
     }
 
     #[test]

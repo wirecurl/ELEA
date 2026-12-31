@@ -146,7 +146,7 @@ public class Subject(
 }
 
 /**
- * The [subject] in light and colour of its [own], without any style, with [retouch], and turned and cropped as
+ * The [subject] in light and colour of its [own], a [Colour.text] without any style, with [retouch], and turned and cropped as
  * [geometry] says, an edit in the JSON of the server. [width] and [height] are those of the file. Styles are fitted to
  * this, and an exposure in them changes light as [exposing] says.
  */

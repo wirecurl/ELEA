@@ -160,6 +160,21 @@ fn other_light_is_asked_for_by_the_photo_its_masks_and_its_style() {
 
 /// Run with `ELEA_UPDATE_COLOR_CASES=1` after a change to the definition.
 #[test]
+fn a_photo_starts_from_the_light_that_is_copied_to_it_unless_it_has_reasons_of_its_own() {
+    let copied = |to: Base, other, masks: &[Mask], has_light| to.after_copy(other, masks, || Ok::<_, ()>(has_light));
+    let (plain, warm) = (vec![masked(0.0)], vec![masked(0.0), masked(8.0)]);
+    assert_eq!(copied(Base::Picture, Base::Light, &plain, true), Ok(Base::Light));
+    assert_eq!(copied(Base::Picture, Base::Light, &plain, false), Ok(Base::Picture));
+    assert_eq!(copied(Base::Picture, Base::Light, &warm, true), Ok(Base::Picture), "its masks look as they did");
+    assert_eq!(copied(Base::Light, Base::Picture, &plain, true), Ok(Base::Light), "it stays with what it has");
+    // Whether there is any is only asked where it matters.
+    let unasked = || Err::<bool, _>(());
+    assert_eq!(Base::Picture.after_copy(Base::Picture, &plain, unasked), Ok(Base::Picture));
+    assert_eq!(Base::Light.after_copy(Base::Light, &warm, unasked), Ok(Base::Light));
+    assert_eq!(Base::Picture.after_copy(Base::Light, &plain, unasked), Err(()));
+}
+
+#[test]
 fn the_cases_are_what_becomes_of_edits() {
     let style = |strength, own, fitted| EditStyle {
         strength,

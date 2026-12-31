@@ -1,6 +1,7 @@
 package elea.engine
 
 import elea.core.Mask
+import kotlinx.serialization.Serializable
 
 /** A number of light and colour, which changes nothing while it is [neutral]. */
 public sealed interface Adjustable {
@@ -154,21 +155,40 @@ public value class Exposing internal constructor(
     internal val text: String,
 )
 
-/** Those of the masks that tell how an exposure changes light, for which one is enough; strokes are long. */
-internal fun List<Mask>.exposed(): String = FORMAT.encodeToString(listOfNotNull(find { it.isExposed }))
+/** What the masks of a photo change, without where that is: their strokes are long. */
+private fun List<Mask>.changes(): String = FORMAT.encodeToString(map { Mask(adjustments = it.adjustments) })
+
+/** Light and [colour] that start from something else, with the [masks] on them. */
+public data class Carried(
+    val colour: Colour,
+    val masks: List<Mask>,
+)
+
+/** As Rust tells it. */
+@Serializable
+private class CarriedText(
+    val colour: String,
+    val masks: List<Mask>,
+)
 
 /**
  * Light and colour of a photo and the style in them, with all that a later version wrote among them. Two are equal when
  * they are saved as the same. Several threads read one at the same time: the controls, and what draws the photo.
  */
 public class Colour private constructor(
-    /** JSON with `adjustments` and `style` as the server has them, either left out when there is none. */
+    /**
+     * JSON with `adjustments` and `style` as the server has them, either left out when there is none, and `raw` for the
+     * [light][Base.LIGHT].
+     */
     public val text: String,
 ) {
     internal val amounts: DoubleArray by lazy { Native.amounts(text) }
 
     /** The part of it that is drawn. */
     public val adjustments: String by lazy { Native.adjustments(text) }
+
+    /** What it starts from. */
+    public val base: Base by lazy { Base.of(Native.isFromLight(text)) }
 
     public operator fun get(setting: Adjustable): Double = amounts[setting.number]
 
@@ -186,16 +206,43 @@ public class Colour private constructor(
     public fun exposing(
         masks: List<Mask>,
         editing: Int,
-    ): Exposing = Exposing(Native.exposing(text, masks.exposed(), editing))
+    ): Exposing = Exposing(Native.exposing(text, masks.changes(), editing))
 
     /**
      * Made to agree with the [masks] on how exposure changes light, after a change. What was so [before] is that of the
-     * state it began with.
+     * state it began with. From the light starts only what [asks][asksForLight] for some.
      */
     public fun settled(
         masks: List<Mask>,
         before: Exposing,
-    ): Colour = Colour(Native.settled(text, masks.exposed(), before.text))
+    ): Colour = Colour(Native.settled(text, masks.changes(), before.text))
+
+    /** Whether it or one of the [masks] on it asks for other light than that of the picture. */
+    public fun asksForLight(masks: List<Mask>): Boolean = Native.asksForLight(text, masks.changes())
+
+    /** The same numbers for another [base], where they may do something else. */
+    public fun startingFrom(base: Base): Colour = Colour(Native.startingFrom(text, base.isLight))
+
+    /** What does the same from another [base], with the [masks] on it, or as close to that as it comes. */
+    public fun carried(
+        base: Base,
+        masks: List<Mask> = emptyList(),
+    ): Carried {
+        val text = Native.carried(text, masks.changes(), base.isLight)
+        val carried = FORMAT.decodeFromString<CarriedText>(text)
+        val moved = masks.zip(carried.masks) { mask, to -> mask.copy(adjustments = to.adjustments) }
+        return Carried(Colour(carried.colour), moved)
+    }
+
+    /**
+     * As it is copied to a photo that [had] another light and colour and keeps its [masks], and which [has a RAW][hasRaw]
+     * or not.
+     */
+    public fun copiedTo(
+        had: Colour,
+        masks: List<Mask>,
+        hasRaw: Boolean,
+    ): Colour = Colour(Native.copied(text, had.text, masks.changes(), hasRaw))
 
     /** The points of a tone curve, at least those at its ends. */
     public fun curve(channel: Channel): List<CurvePoint> = Native.curve(text, channel.ordinal).toPoints()
@@ -238,7 +285,7 @@ public class Colour private constructor(
     /** The style in it for other photos; null without one. */
     public val pattern: Pattern? get() = style?.let { Pattern(checkNotNull(Native.foundStyle(text)), it.isExact) }
 
-    /** What is drawn of it without the style. */
+    /** What there is of it without the style, as [text]. */
     public val own: String by lazy { Native.own(text) }
 
     /** With all of a [style] that was fitted to a photo with the same [own], in the place of the one it has. */

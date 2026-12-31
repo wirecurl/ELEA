@@ -177,8 +177,8 @@ fn told(Words { phrases, more }: &Words) -> Value {
 /// As the server takes it.
 fn step(EditorStep { edit, preset }: &EditorStep) -> Value {
     let (edit, style) = Settings::to_send(edit.as_ref());
-    let edit =
-        Settings::telling_eyes(Settings::telling_spots(Settings::telling_masks(Settings::with_perspective(edit))));
+    let edit = Settings::telling_masks(Settings::with_perspective(edit));
+    let edit = Settings::telling_light(Settings::telling_eyes(Settings::telling_spots(edit)));
     json!({ "edit": edit, "style": style, "name": preset })
 }
 

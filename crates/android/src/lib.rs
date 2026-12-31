@@ -15,6 +15,7 @@ mod masks;
 mod pick;
 mod refine;
 mod retouch;
+mod sensor;
 mod spots;
 
 use std::iter;
@@ -37,6 +38,7 @@ use export::exported;
 use held::Held;
 use masks::PLACES;
 use retouch::area;
+use sensor::{Lighting, SENSORS};
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -54,6 +56,8 @@ enum Error {
     History,
     #[error("no such mask")]
     Mask,
+    #[error("no light behind the photo")]
+    Light,
     #[error("it was closed")]
     Closed,
 }
@@ -79,6 +83,9 @@ struct Development {
     adjustments: Adjustments,
     space: Space,
     lut: Lut,
+    /// Whether it is drawn from the light behind the photo, and what it changes in that.
+    is_lit: bool,
+    relight: Option<Arc<Lut>>,
     masks: Vec<MaskLayer>,
     needs: Needs,
     light: Option<Arc<Light>>,
@@ -137,6 +144,17 @@ impl<S, M> Seen<S, M> {
 }
 
 impl Development {
+    /// For pixels with these `codes` of the light behind them, which only one drawn from that needs.
+    fn recipe<'a>(&'a self, codes: Option<&'a [u8]>) -> Result<Recipe<'a>, Error> {
+        let light = if self.is_lit {
+            Some(draw::Light { relight: self.relight.as_deref(), codes: codes.ok_or(Error::Light)? })
+        } else {
+            None
+        };
+        let Self { adjustments, space, lut, masks, .. } = self;
+        Ok(Recipe { adjustments, space: *space, lut, masks, maps: self.maps()?, light })
+    }
+
     /// The maps it was given, as far as it needs them.
     fn maps(&self) -> Result<Maps<'_>, Error> {
         let Needs { light, detail, brightness, tints, .. } = self.needs;
@@ -194,6 +212,19 @@ impl Rows {
         pixels.get_region(env, 0, bytemuck::cast_slice_mut(&mut bytes))?;
         Ok(bytes)
     }
+}
+
+/// The codes of the light behind some rows, or `None` for null.
+fn codes(env: &mut Env, rows: &Rows, light: &JByteArray) -> Result<Option<Vec<u8>>, Error> {
+    if light.is_null() { Ok(None) } else { rows.read(env, light).map(Some) }
+}
+
+/// A table as a texture: the places along a side, then the colours.
+fn table_texture(lut: &Lut, width: jint) -> Result<Vec<u8>, Error> {
+    let width = usize::try_from(width).ok().filter(|width| *width > 0).ok_or(Error::Rows)?;
+    #[expect(clippy::cast_possible_truncation, reason = "halves are less exact still")]
+    let shaper = lut.shaper().iter().map(|place| [*place as f32; 3]);
+    Ok(texture(shaper.chain(lut.values().iter().copied()).map(opaque), width))
 }
 
 /// Texels as four halves each, in rows of `width` that are filled up to the end of the last.
@@ -422,14 +453,17 @@ exported! { "elea.engine.Native"
         }
     }
 
-    /// 0 with a look or a form of settings this version does not know, and without the `table` the look needs. `light`
-    /// and `detail` are 0 without a survey, which leaves what goes by it as it is. With `places`, which is 0 for none, come
+    /// 0 with a look or a form of settings this version does not know, and without the `table` the look needs. If it
+    /// `is_from_light`, it is drawn on that with the `sensor` of the photo, and without one, which is 0, on the picture as
+    /// close as that comes. `light` and `detail` are 0 without a survey, which leaves what goes by it as it is. With `places`, which is 0 for none, come
     /// the masks of the photo, and `brightness` and `tints` where they have ranges.
     fn development<'local>(
         env,
         adjustments: JString<'local>,
         is_display_p3: jboolean,
         size: jint,
+        is_from_light: jboolean,
+        sensor: jlong,
         light: jlong,
         detail: jlong,
         table: jlong,
@@ -446,34 +480,49 @@ exported! { "elea.engine.Native"
         let detail = if detail == 0 { None } else { Some(DETAILS.get(detail)?) };
         let brightness = if brightness == 0 { None } else { Some(BRIGHTNESSES.get(brightness)?) };
         let tints = if tints == 0 { None } else { Some(TINTS.get(tints)?) };
-        let Some(lut) = draw::lut(&adjustments, cube, space, size) else { return Ok(0) };
+        let sensor = if sensor == 0 { None } else { Some(SENSORS.get(sensor)?) };
+        let lighting = Lighting::new(colour::base(is_from_light), sensor);
+        let Some(lut) = draw::lut(&lighting.left(&adjustments), cube, space, size) else { return Ok(0) };
+        let relight = lighting.relight(&adjustments, space, size);
         let masks: Vec<Mask> = if places == 0 { Vec::new() } else { masks::read(env, &masks)? };
         let needs = Needs::of(&adjustments, &masks);
         let layers = if masks.is_empty() {
             Some(Vec::new())
         } else {
-            PLACES.get(places)?.layers(&masks, &adjustments, space, size, table)
+            PLACES.get(places)?.layers(&masks, &adjustments, &lighting, space, size, table)
         };
         let Some(masks) = layers else { return Ok(0) };
-        Ok(DEVELOPMENTS.keep(Development { adjustments, space, lut, masks, needs, light, detail, brightness, tints }))
+        Ok(DEVELOPMENTS.keep(Development {
+            adjustments,
+            space,
+            lut,
+            is_lit: lighting.is_lit(),
+            relight,
+            masks,
+            needs,
+            light,
+            detail,
+            brightness,
+            tints,
+        }))
     }
 
-    /// Changes rows of the photo in place.
+    /// Changes rows of the photo in place. `light` has the code of that behind each of the pixels, RGBA as they are, and is
+    /// null for one that is not drawn from it.
     fn develop<'local>(
         env,
         development: jlong,
         pixels: JByteArray<'local>,
+        light: JByteArray<'local>,
         row: jint,
         rows: jint,
         width: jint,
         height: jint,
     ) -> () {
         let rows = Rows::new(row..row.saturating_add(rows), width, height)?;
-        let mut bytes = rows.read(env, &pixels)?;
+        let (mut bytes, codes) = (rows.read(env, &pixels)?, codes(env, &rows, &light)?);
         let development = DEVELOPMENTS.get(development)?;
-        let Development { adjustments, space, lut, masks, .. } = &*development;
-        let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()?, light: None };
-        draw::develop_rows(&mut bytes, rows.first, rows.full, recipe);
+        draw::develop_rows(&mut bytes, rows.first, rows.full, development.recipe(codes.as_deref())?);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
         Ok(())
     }
@@ -483,6 +532,7 @@ exported! { "elea.engine.Native"
         env,
         development: jlong,
         pixels: JByteArray<'local>,
+        light: JByteArray<'local>,
         width: jint,
         height: jint,
         left: jint,
@@ -495,27 +545,33 @@ exported! { "elea.engine.Native"
         if part.right > full.0 {
             return Err(Error::Rows);
         }
-        let mut bytes = Rows::new(0..bottom - top, right - left, bottom - top)?.read(env, &pixels)?;
+        let rows = Rows::new(0..bottom - top, right - left, bottom - top)?;
+        let (mut bytes, codes) = (rows.read(env, &pixels)?, codes(env, &rows, &light)?);
         let development = DEVELOPMENTS.get(development)?;
-        let Development { adjustments, space, lut, masks, .. } = &*development;
-        let recipe = Recipe { adjustments, space: *space, lut, masks, maps: development.maps()?, light: None };
+        let recipe = development.recipe(codes.as_deref())?;
         let corner = [part.left as usize, part.top as usize];
         draw::develop_part(&mut bytes, part.width() as usize, corner, full, recipe);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
         Ok(())
     }
 
-    /// A table as a texture, that of the photo for 0 and then those of the masks that change something: the places along a
-    /// side, then the colours.
+    /// A [table](table_texture), that of the photo for 0 and then those of the masks that change something.
     fn table<'local>(env, development: jlong, index: jint, width: jint) -> JByteArray<'local> {
-        let width = usize::try_from(width).ok().filter(|width| *width > 0).ok_or(Error::Rows)?;
         let development = DEVELOPMENTS.get(development)?;
         let mut luts = iter::once(&development.lut).chain(development.masks.iter().map(MaskLayer::lut));
         let lut = usize::try_from(index).ok().and_then(|index| luts.nth(index)).ok_or(Error::Mask)?;
-        #[expect(clippy::cast_possible_truncation, reason = "halves are less exact still")]
-        let shaper = lut.shaper().iter().map(|place| [*place as f32; 3]);
-        let texels = shaper.chain(lut.values().iter().copied()).map(opaque);
-        Ok(env.byte_array_from_slice(&texture(texels, width))?)
+        Ok(env.byte_array_from_slice(&table_texture(lut, width)?)?)
+    }
+
+    /// What the light is multiplied by where `table` with the same number is drawn, by its code; null for nothing.
+    fn relight_table<'local>(env, development: jlong, index: jint, width: jint) -> JByteArray<'local> {
+        let development = DEVELOPMENTS.get(development)?;
+        let mut luts =
+            iter::once(development.relight.as_deref()).chain(development.masks.iter().map(MaskLayer::relight));
+        match usize::try_from(index).ok().and_then(|index| luts.nth(index)).ok_or(Error::Mask)? {
+            Some(lut) => Ok(env.byte_array_from_slice(&table_texture(lut, width)?)?),
+            None => Ok(JByteArray::null()),
+        }
     }
 
     fn close_development<'local>(_env, development: jlong) -> () {

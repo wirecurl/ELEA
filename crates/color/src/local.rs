@@ -272,7 +272,7 @@ impl<'a> LocalLight<'a> {
     pub fn relit(mut self, relight: Option<&'a Lut>) -> Self {
         self.table.relight(relight);
         for mask in &mut self.masks {
-            mask.table.relight(mask.layer.relight.as_ref());
+            mask.table.relight(mask.layer.relight());
         }
         self
     }

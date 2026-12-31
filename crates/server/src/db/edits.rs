@@ -248,7 +248,8 @@ pub fn adjust(
         let before = Some(Exposing::of(&shown.settings.adjustments, shown.settings.masks(), newest_process(EDITING)));
         let fitted = match mode {
             AdjustmentMode::Replace => {
-                let base = base_with(conn, asset, &shown.settings, wanted)?;
+                let base = Base::of(&shown.settings)
+                    .after_copy(base_of(wanted), shown.settings.masks(), || lights::may_be_had(conn, asset))?;
                 let (mut adjustments, mut style) = (adjustments.clone().at_strength(*strength), copied.clone());
                 base_of(wanted).carry(base, &mut adjustments, style.as_mut(), &mut []);
                 let raw = (base == Base::Light).then_some(RAW_PROCESS);
@@ -280,15 +281,6 @@ pub fn adjust(
         let settings = PhotoEdit { adjustments: style.result(), ..shown.settings };
         Ok(Some(Shown { settings, style: Some(style) }.settled(before)))
     })
-}
-
-/// What a photo with `edit` starts from once it has all light and colour of another one. What it starts from stays; one
-/// that has asked for no other light so far, or only for some that goes now, does as the other one, if it can.
-fn base_with(conn: &Connection, asset: Uuid, edit: &PhotoEdit, wanted: &PhotosAdjustment) -> rusqlite::Result<Base> {
-    let stays = Base::of(edit) == Base::Light
-        || base_of(wanted) == Base::Picture
-        || asks_for_light(&Adjustments::default(), None, edit.masks());
-    Ok(if stays || !lights::may_be_had(conn, asset)? { Base::of(edit) } else { Base::Light })
 }
 
 /// What the settings of one photo that go to others start from.

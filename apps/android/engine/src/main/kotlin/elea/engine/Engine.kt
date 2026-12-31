@@ -163,12 +163,18 @@ public enum class Fineness(
 /** Light and colour, ready to be drawn by the same code as on the server. */
 public class Development private constructor(
     private val number: Long,
+    /** Whether it takes the light behind the photo to draw it. */
+    public val isLit: Boolean,
 ) : AutoCloseable {
-    /** Gives [rows] of the photo its light and colour: [pixels] in RGBA with 8 bits each, changed in place. */
+    /**
+     * Gives [rows] of the photo its light and colour: [pixels] in RGBA with 8 bits each, changed in place. One that
+     * [is lit][isLit] needs the [light] behind each of them, in the codes of the server and RGBA as well.
+     */
     public fun draw(
         pixels: ByteArray,
         rows: Rows,
-    ): Unit = Native.develop(number, pixels, rows.first, rows.count, rows.width, rows.height)
+        light: ByteArray? = null,
+    ): Unit = Native.develop(number, pixels, light, rows.first, rows.count, rows.width, rows.height)
 
     /** As the other one, for this [part] of a photo that is [width] by [height] pixels. */
     public fun draw(
@@ -176,9 +182,10 @@ public class Development private constructor(
         part: Part,
         width: Int,
         height: Int,
+        light: ByteArray? = null,
     ) {
         val (left, top, right, bottom) = part
-        Native.developPart(number, pixels, width, height, left, top, right, bottom)
+        Native.developPart(number, pixels, light, width, height, left, top, right, bottom)
     }
 
     /**
@@ -186,6 +193,13 @@ public class Development private constructor(
      * of the photo comes first, and then those of the masks that change something.
      */
     public fun texture(index: Int = 0): Texture = Texture(TABLE_WIDTH, Native.table(number, index, TABLE_WIDTH))
+
+    /**
+     * What linear light is multiplied by before the table with the same [index] is asked, in a texture as that one, by the
+     * code of the light behind the pixel; null where that changes nothing.
+     */
+    public fun relight(index: Int = 0): Texture? =
+        Native.relightTable(number, index, TABLE_WIDTH)?.let { Texture(TABLE_WIDTH, it) }
 
     override fun close(): Unit = Native.closeDevelopment(number)
 
@@ -204,7 +218,8 @@ public class Development private constructor(
         /**
          * What [adjustments], in the JSON of the server, do to a photo in this [space], but for a [Vignette], [Grain]
          * and what a map is missing for. Null with a look or a form of them the app does not know, and without the
-         * [table] their look needs. With the [masks] of the photo it is for that alone. Takes a while.
+         * [table] their look needs. With the [masks] of the photo it is for that alone. What starts from the light is drawn
+         * on that with the [sensor] of the photo, else on the picture as close as that comes. Takes a while.
          */
         public fun of(
             adjustments: String,
@@ -214,12 +229,16 @@ public class Development private constructor(
             table: LookTable? = null,
             fineness: Fineness = Fineness.FINE,
             masks: PhotoMasks? = null,
+            base: Base = Base.PICTURE,
+            sensor: Sensor? = null,
         ): Development? =
             Native
                 .development(
                     adjustments,
                     space.isDisplayP3,
                     fineness.size,
+                    base.isLight,
+                    sensor?.number ?: 0,
                     light?.number ?: 0,
                     detail?.number ?: 0,
                     table?.number ?: 0,
@@ -228,7 +247,7 @@ public class Development private constructor(
                     masks?.brightness?.number ?: 0,
                     masks?.tints?.number ?: 0,
                 ).takeIf { it != 0L }
-                ?.let(::Development)
+                ?.let { Development(it, isLit = base.isLight && sensor != null) }
     }
 }
 
@@ -315,6 +334,8 @@ internal object Native {
         adjustments: String,
         isDisplayP3: Boolean,
         size: Int,
+        isFromLight: Boolean,
+        sensor: Long,
         light: Long,
         detail: Long,
         table: Long,
@@ -328,6 +349,7 @@ internal object Native {
     external fun develop(
         development: Long,
         pixels: ByteArray,
+        light: ByteArray?,
         row: Int,
         rows: Int,
         width: Int,
@@ -338,6 +360,7 @@ internal object Native {
     external fun developPart(
         development: Long,
         pixels: ByteArray,
+        light: ByteArray?,
         width: Int,
         height: Int,
         left: Int,
@@ -352,6 +375,19 @@ internal object Native {
         index: Int,
         width: Int,
     ): ByteArray
+
+    @JvmStatic
+    external fun relightTable(
+        development: Long,
+        index: Int,
+        width: Int,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun sensor(rendering: String): Long
+
+    @JvmStatic
+    external fun closeSensor(sensor: Long)
 
     @JvmStatic
     external fun closeDevelopment(development: Long)
@@ -424,6 +460,36 @@ internal object Native {
         colour: String,
         masks: String,
         before: String,
+    ): String
+
+    @JvmStatic
+    external fun isFromLight(colour: String): Boolean
+
+    @JvmStatic
+    external fun startingFrom(
+        colour: String,
+        isFromLight: Boolean,
+    ): String
+
+    @JvmStatic
+    external fun asksForLight(
+        colour: String,
+        masks: String,
+    ): Boolean
+
+    @JvmStatic
+    external fun carried(
+        colour: String,
+        masks: String,
+        isFromLight: Boolean,
+    ): String
+
+    @JvmStatic
+    external fun copied(
+        colour: String,
+        had: String,
+        masks: String,
+        hasLight: Boolean,
     ): String
 
     @JvmStatic
@@ -844,6 +910,7 @@ internal object Native {
         width: Int,
         height: Int,
         isDisplayP3: Boolean,
+        isFromLight: Boolean,
     ): DoubleArray
 
     @JvmStatic
