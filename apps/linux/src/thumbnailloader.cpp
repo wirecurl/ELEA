@@ -57,8 +57,10 @@ void ThumbnailLoader::work(const std::stop_token &stop)
         }
 
         const auto meanwhile = [&](Decoded decoded) { hand(key, std::move(decoded), false); };
-        hand(key, m_decoder(thumbnailAsset(key), thumbnailSize(key), meanwhile), true);
+        Decoded decoded = m_decoder(thumbnailAsset(key), thumbnailSize(key), meanwhile);
+        // Before it is handed on, so that whoever takes it finds it counted.
         m_decoded.fetch_add(1, std::memory_order_relaxed);
+        hand(key, std::move(decoded), true);
     }
 }
 
