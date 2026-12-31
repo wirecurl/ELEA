@@ -1358,7 +1358,7 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
     Some(ended + 1)
 }
 
-/// Follows the change events of an Elea server for as long as the session lasts, refreshing on each; replaces the
+/// Follows the change events of an Elea server for as long as the session lasts, refreshing after them; replaces the
 /// follower of an earlier session. When the server signed the install out, the account expires.
 fn follow(inner: &Arc<Inner>) {
     stop_following(inner);
@@ -1370,7 +1370,7 @@ fn follow(inner: &Arc<Inner>) {
                 refresh(&inner);
             }
         };
-        elea::events::follow(&client, changed).await;
+        elea::events::follow_paced(&client, changed).await;
         if let Some(inner) = library.upgrade() {
             expire(&inner, &client);
         }

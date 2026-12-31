@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::{Client, Error};
@@ -15,9 +16,43 @@ const HEALTHY: Duration = Duration::from_secs(60);
 /// The longest line the stream may send; the server's are a few dozen bytes.
 const MAX_LINE: usize = 64 * 1024;
 
+/// How long to wait after a change before the next one is told, at first and at most.
+const PACE: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(15));
+
+/// Calls `changed` after change events, at once when things were quiet and ever less often while they keep coming: an
+/// upload of many photos tells of each. Returns once the server signed the device out.
+pub(crate) async fn follow_paced(client: &Client, changed: impl Fn()) {
+    let (told, heard) = watch::channel(());
+    let tell = || {
+        told.send_replace(());
+    };
+    tokio::select! {
+        () = follow(client, tell) => {}
+        () = pace(heard, changed) => {}
+    }
+}
+
+/// Calls `changed` for the changes until their sender is gone, several at once where they come faster than it goes on.
+async fn pace(mut heard: watch::Receiver<()>, changed: impl Fn()) {
+    let (first, longest) = PACE;
+    let mut wait = first;
+    loop {
+        let idle = Instant::now();
+        if heard.changed().await.is_err() {
+            return;
+        }
+        if idle.elapsed() >= longest {
+            wait = first;
+        }
+        changed();
+        tokio::time::sleep(wait).await;
+        wait = longest.min(wait * 2);
+    }
+}
+
 /// Calls `changed` for every change event, reconnecting with growing delays while the stream fails or ends, as the
 /// server ends each after a while. Returns once the server signed the device out.
-pub(crate) async fn follow(client: &Client, changed: impl Fn()) {
+async fn follow(client: &Client, changed: impl Fn()) {
     let mut failures = 0_u32;
     loop {
         let opened = Instant::now();
@@ -86,7 +121,49 @@ impl EventStream {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+
+    /// When `changed` is called, in milliseconds, for changes at these times.
+    async fn paced(changes: impl IntoIterator<Item = u64>) -> Vec<u128> {
+        let began = Instant::now();
+        let (told, heard) = watch::channel(());
+        let calls = RefCell::new(Vec::new());
+        tokio::join!(
+            async move {
+                for change in changes {
+                    tokio::time::sleep_until(began + Duration::from_millis(change)).await;
+                    told.send_replace(());
+                }
+            },
+            pace(heard, || calls.borrow_mut().push(began.elapsed().as_millis())),
+        );
+        calls.into_inner()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_of_a_single_change_at_once() {
+        assert_eq!(paced([500]).await, [500]);
+        assert_eq!(paced([]).await, []);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_less_often_the_longer_changes_keep_coming() {
+        let changes = (0..60_000).step_by(100);
+        assert_eq!(paced(changes).await, [0, 1000, 3000, 7000, 15_000, 30_000, 45_000, 60_000]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn leaves_out_no_last_change() {
+        assert_eq!(paced([0, 10, 20]).await, [0, 1000]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn is_quick_again_after_a_quiet_time() {
+        let changes = (0..8000).step_by(100).chain([50_000, 50_500]);
+        assert_eq!(paced(changes).await, [0, 1000, 3000, 7000, 15_000, 50_000, 51_000]);
+    }
 
     #[test]
     fn counts_change_events_split_anywhere() {
