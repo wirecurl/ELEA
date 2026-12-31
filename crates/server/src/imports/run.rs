@@ -23,6 +23,7 @@ use uuid::Uuid;
 use super::archive::{self, Failure};
 use super::files::Files;
 use super::fill::Bringing;
+use super::matching::{self, Before};
 use super::names::Part;
 use super::{MAX_ORIGINAL, Stop};
 use crate::db;
@@ -52,6 +53,9 @@ pub async fn run(state: &AppState, import: Uuid, user: Uuid) -> Result<bool, Sto
     let run = Run { state, import, user, options, automatic, files: &files };
     run.write(move |tx| Ok(db::import_entries::leave_out(tx, import, options)?)).await?;
     run.settle_known().await?;
+    if !automatic {
+        run.complete_earlier().await?;
+    }
     let mut pending = run.pending().await?;
     loop {
         run.settle_copies().await?;
@@ -157,6 +161,63 @@ impl Run<'_> {
         }
     }
 
+    /// Gives the photos and videos that came in with other parts of the Takeout the descriptions and albums this one
+    /// has for them.
+    async fn complete_earlier(&self) -> Result<(), Stop> {
+        let (bringing, import, user) = (self.bringing(), self.import, self.user);
+        let (earlier, folders) = self
+            .state
+            .store()
+            .read(move |conn| {
+                let (earlier, _) = db::imports::earlier_parts(conn, import, user)?;
+                let folders =
+                    if earlier.is_empty() { Vec::new() } else { db::import_entries::folders(conn, import, &earlier)? };
+                Ok::<_, Error>((earlier, folders))
+            })
+            .await?;
+        for folder in folders.into_iter().filter(|folder| folder.media.earlier > 0) {
+            if folder.sidecars.here > 0 {
+                let (parts, directory) = (earlier.clone(), folder.directory.clone());
+                let described = self
+                    .state
+                    .store()
+                    .read(move |conn| Ok::<_, Error>(matching::described(conn, import, &parts, &directory)?))
+                    .await?;
+                for batch in described.chunks(BATCH as usize) {
+                    let batch = batch.to_vec();
+                    self.write(move |tx| {
+                        for Before { asset, description } in batch {
+                            if let Some(asset) = asset {
+                                bringing.described(tx, asset, description)?;
+                            }
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                }
+            }
+            if self.options.albums && folder.title.is_some() {
+                let (parts, directory) = (earlier.clone(), folder.directory);
+                let assets = self
+                    .state
+                    .store()
+                    .read({
+                        let directory = directory.clone();
+                        move |conn| Ok::<_, Error>(db::import_entries::brought_by(conn, &parts, &directory)?)
+                    })
+                    .await?;
+                for batch in assets.chunks(BATCH as usize) {
+                    let (batch, directory) = (batch.to_vec(), directory.clone());
+                    self.write(move |tx| {
+                        batch.into_iter().try_for_each(|asset| bringing.joins_album(tx, &directory, asset))
+                    })
+                    .await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Gives the copies of a file the outcome of the one that stands for them, and puts it into their albums.
     async fn settle_copies(&self) -> Result<(), Stop> {
         let bringing = self.bringing();
@@ -183,7 +244,8 @@ impl Run<'_> {
     }
 
     fn bringing(&self) -> Bringing {
-        Bringing { import: self.import, user: self.user, albums: self.options.albums, automatic: self.automatic }
+        let ImportOptions { albums, archived, .. } = self.options;
+        Bringing { import: self.import, user: self.user, albums, archived, automatic: self.automatic }
     }
 
     /// Brings in the next uploaded single files; returns whether there were any.
@@ -486,8 +548,10 @@ fn plan(conn: &Connection, user: Uuid, entry: &Entry) -> Result<Plan, Error> {
         Part::Motion => Ok(Plan::Place { role: ResourceRole::PairedVideo, to: Some(asset) }),
         Part::Edited => {
             let role = if entry.video { ResourceRole::FullSizeVideo } else { ResourceRole::FullSizePhoto };
-            // A photo that was in Elea before keeps the look it has.
-            let joins = db::import_entries::brought(conn, user, asset)? && !db::resources::has_role(conn, asset, role)?;
+            // A photo that was in Elea before, or was edited there, keeps the look it has.
+            let joins = db::import_entries::brought(conn, user, asset)?
+                && !db::resources::has_role(conn, asset, role)?
+                && db::edits::settings(conn, asset)?.is_none();
             Ok(if joins { Plan::Place { role, to: Some(asset) } } else { alone })
         }
         Part::Xmp => Ok(Plan::Skip(ImportReason::SidecarAlone)),

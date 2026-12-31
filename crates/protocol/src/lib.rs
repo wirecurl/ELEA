@@ -2202,6 +2202,10 @@ pub struct ImportPreview {
     pub without_data: u64,
     /// Google's data for photos that are in none of the files, which hints at a missing part.
     pub without_file: u64,
+    /// The photos and videos that came in with an earlier part of the Takeout and that these files have Google's data for.
+    #[serde(default)]
+    #[schema(required)]
+    pub described_before: u64,
     /// The names of parts of the Takeout that are missing between those that are there.
     pub missing_parts: Vec<String>,
     /// The archives that cannot be read, or not to their end.
@@ -2232,7 +2236,8 @@ pub struct ImportProgress {
     pub extended: u64,
     /// Those that were there already.
     pub present: u64,
-    /// Photos and videos from before that got stars, keywords or a caption from an `.xmp` file.
+    /// Photos and videos from before that gained something: stars, keywords or a caption from an `.xmp` file, or what
+    /// Google says about them.
     pub updated: u64,
     /// Further copies of photos and videos in the import, such as those in the folders of a Takeout's albums.
     pub repeated: u64,

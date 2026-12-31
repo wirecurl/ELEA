@@ -13,6 +13,7 @@ use jiff::tz::{Offset, TimeZone};
 use rusqlite::Connection;
 use uuid::Uuid;
 
+use super::matching;
 use super::sidecar::Facts;
 use crate::captions;
 use crate::db;
@@ -31,6 +32,8 @@ pub struct Bringing {
     pub import: Uuid,
     pub user: Uuid,
     pub albums: bool,
+    /// Whether what Google has in its archive goes into that of Elea.
+    pub archived: bool,
     /// Whether the server does so by itself, which leaves what is there as it is.
     pub automatic: bool,
 }
@@ -45,7 +48,7 @@ impl Bringing {
         let mut remark = None;
         // The parts of a photo are described by the same words as the photo.
         if let (Some(facts), None) = (&entry.facts, entry.part_of) {
-            remark = fill(conn, self.user, asset, facts, outcome == Outcome::Created, now)?;
+            remark = fill(conn, self.user, asset, facts, outcome == Outcome::Created, now)?.remark;
         }
         if self.albums {
             self.add_to_album(conn, &entry.directory, asset, now)?;
@@ -59,6 +62,31 @@ impl Bringing {
         db::import_entries::end(conn, entry.id, outcome, remark, Some(placed.asset))?;
         if placed.told.news {
             db::import_entries::record_told(conn, self.import, entry.id, placed.asset)?;
+        }
+        Ok(())
+    }
+
+    /// Fills in what a photo or video from an earlier import lacks of what `description` says. One that this user no
+    /// longer sees, or that is in the trash, stays as it is.
+    pub fn described(self, conn: &Connection, asset: Uuid, description: i64) -> Result<(), Error> {
+        let mut facts = db::import_entries::description(conn, description)?;
+        if facts.trashed || facts.locked {
+            // It would have stayed out. In Elea it is the user who decides.
+            return Ok(());
+        }
+        facts.archived &= self.archived;
+        let was_brought = db::import_entries::brought(conn, self.user, asset)?;
+        let filled = fill(conn, self.user, asset, &facts, was_brought, db::now())?;
+        if filled.news || filled.remark.is_some() {
+            db::import_entries::record_described(conn, description, asset, filled.news, filled.remark)?;
+        }
+        Ok(())
+    }
+
+    /// Puts a photo or video from an earlier import into the album its folder became, unless it was there before.
+    pub fn joins_album(self, conn: &Connection, directory: &str, asset: Uuid) -> Result<(), Error> {
+        if matching::is_there(conn, self.user, asset)? {
+            self.add_to_album(conn, directory, asset, db::now())?;
         }
         Ok(())
     }
@@ -89,52 +117,59 @@ impl Bringing {
     }
 }
 
-/// Fills what `asset` lacks from `facts`; returns what the user should know about it.
-fn fill(
-    conn: &Connection,
-    user: Uuid,
-    asset: Uuid,
-    facts: &Facts,
-    is_new: bool,
-    now: i64,
-) -> Result<Option<ImportReason>, Error> {
-    if db::assets::location(conn, user, asset)?.is_none_or(|location| location.trashed) {
-        return Ok(None);
+/// What [`fill`] did.
+#[derive(Debug, Clone, Copy, Default)]
+struct Filled {
+    /// Whether the asset has something it did not have.
+    news: bool,
+    /// What the user should know about it.
+    remark: Option<ImportReason>,
+}
+
+/// Fills what `asset` lacks from `facts`.
+fn fill(conn: &Connection, user: Uuid, asset: Uuid, facts: &Facts, is_new: bool, now: i64) -> Result<Filled, Error> {
+    if !matching::is_there(conn, user, asset)? {
+        return Ok(Filled::default());
     }
     let filled = imported::filled(conn, asset)?;
     let has = imported::values(conn, asset)?;
     let open = |field: Field| !filled.contains(&field);
-    let mut remark = None;
+    let (mut remark, mut news) = (None, false);
+    let mut fill = |field: Field| {
+        news = true;
+        imported::fill(conn, asset, field)
+    };
     if facts.favourite && !has.favourite && open(Field::Favourite) {
         db::assets::set_favourite(conn, &[asset], true)?;
-        imported::fill(conn, asset, Field::Favourite)?;
+        fill(Field::Favourite)?;
     }
     if facts.archived && is_new && open(Field::Archived) {
         db::assets::set_archived(conn, &[asset], true)?;
-        imported::fill(conn, asset, Field::Archived)?;
+        fill(Field::Archived)?;
     }
     if let Some(caption) = facts.caption.as_deref()
         && has.caption.is_none()
+        && !has.fixed.caption
         && open(Field::Caption)
     {
         let (caption, is_cut) = captions::fitting(caption);
         if !caption.is_empty() {
             db::assets::set_caption(conn, asset, Some(&caption))?;
-            imported::fill(conn, asset, Field::Caption)?;
+            fill(Field::Caption)?;
             remark = is_cut.then_some(ImportReason::CaptionCut);
         }
     }
     if let Some(position) = facts.position
         && has.position.is_none()
-        && !has.position_fixed
+        && !has.fixed.position
         && open(Field::Location)
     {
         corrections::fill_location(conn, asset, position.latitude, position.longitude, position.altitude)?;
-        imported::fill(conn, asset, Field::Location)?;
+        fill(Field::Location)?;
         jobs::enqueue(conn, &Job::FindPlaces, Priority::Backlog)?;
     }
     if let Some(taken_at) = facts.taken_at.and_then(|seconds| Timestamp::from_second(seconds).ok())
-        && !has.captured_fixed
+        && !has.fixed.captured
         && open(Field::Capture)
     {
         let position =
@@ -148,12 +183,12 @@ fn fill(
             }
             _ => {
                 if corrections::fill_capture(conn, asset, moment, now)? {
-                    imported::fill(conn, asset, Field::Capture)?;
+                    fill(Field::Capture)?;
                 }
             }
         }
     }
-    Ok(remark)
+    Ok(Filled { news, remark })
 }
 
 /// What the clocks showed at `taken_at`: where the photo was taken when that is known, else where the server is.

@@ -113,6 +113,15 @@ fn is_day(name: &str) -> bool {
         && rest.trim_start_matches([' ', '#']).bytes().all(|byte| byte.is_ascii_digit())
 }
 
+/// Which export an archive is a part of: the moment Google began it, which is in the name of each part, as in
+/// `takeout-20260101T000000Z-1-001.zip`.
+pub fn export_of(name: &str) -> Option<&str> {
+    let name = name.rsplit('/').next().unwrap_or(name);
+    let mut words = name.split(['-', '.', ' ']);
+    let is_takeout = words.next()?.eq_ignore_ascii_case("takeout");
+    words.next().filter(|moment| is_takeout && moment.parse::<jiff::Timestamp>().is_ok())
+}
+
 /// The names of the archives that are missing between those of `names`: `takeout-…-001.zip` and `-003.zip` lack the
 /// second.
 pub fn missing_parts<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
@@ -145,7 +154,7 @@ pub fn missing_parts<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_MISSING, Purpose, missing_parts, purpose};
+    use super::{MAX_MISSING, Purpose, export_of, missing_parts, purpose};
 
     #[test]
     fn folders_are_told_in_the_language_of_the_account() {
@@ -166,6 +175,21 @@ mod tests {
             assert_eq!(purpose(&format!("Takeout/Google Fotos/{title}"), Some(title)), Purpose::Album, "{title}");
         }
         assert_eq!(purpose("Takeout/Google Fotos/Urlaub(1)", Some("Urlaub")), Purpose::Album);
+    }
+
+    #[test]
+    fn the_parts_of_an_export_have_the_moment_it_began_in_their_names() {
+        let moment = Some("20260101T120000Z");
+        for part in [
+            "takeout-20260101T120000Z-001.zip",
+            "takeout-20260101T120000Z-1-002.tgz",
+            "Downloads/Takeout-20260101T120000Z-3-001 (1).zip",
+        ] {
+            assert_eq!(export_of(part), moment, "{part}");
+        }
+        for other in ["takeout-001.zip", "takeout-2019-001.zip", "Urlaub-20260101T120000Z-001.zip", "takeout.zip", ""] {
+            assert_eq!(export_of(other), None, "{other}");
+        }
     }
 
     #[test]

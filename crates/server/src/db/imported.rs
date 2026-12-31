@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::assets::{camera_and_location, location_of, optional_uuid};
+use super::timeline::json;
 use super::uuid;
 
 /// A field of an asset that imports fill.
@@ -56,16 +57,23 @@ pub struct Values {
     pub caption: Option<String>,
     /// When the file says it was taken, or the user, in local seconds as if in UTC. The date of the file is no answer.
     pub captured: Option<i64>,
-    /// Whether the user or an earlier import set it.
-    pub captured_fixed: bool,
     pub position: Option<Coordinates>,
-    pub position_fixed: bool,
+    pub fixed: Fixed,
+}
+
+/// What the user or an earlier import decided about, be it that there is none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fixed {
+    pub caption: bool,
+    pub captured: bool,
+    pub position: bool,
 }
 
 pub fn values(conn: &Connection, asset: Uuid) -> rusqlite::Result<Values> {
     conn.query_row(
         "SELECT a.latitude, a.longitude, a.altitude, a.location_fixed, a.favourite, a.caption, a.captured_local, \
-           a.capture_fixed, a.capture_source IS 'client', p.metadata \
+           a.capture_fixed, a.capture_source IS 'client', p.metadata, \
+           EXISTS (SELECT 1 FROM caption_origins o WHERE o.asset_id = a.id AND o.chosen = 1) \
          FROM assets a LEFT JOIN resources p ON p.id = a.primary_resource_id WHERE a.id = ?1",
         [asset.to_string()],
         |row| {
@@ -75,9 +83,8 @@ pub fn values(conn: &Connection, asset: Uuid) -> rusqlite::Result<Values> {
                 favourite: row.get(4)?,
                 caption: row.get(5)?,
                 captured: row.get::<_, Option<i64>>(6)?.filter(|_| !is_told_by_client),
-                captured_fixed: row.get(7)?,
                 position: location_of(row, 0, in_file)?,
-                position_fixed: row.get(3)?,
+                fixed: Fixed { caption: row.get(10)?, captured: row.get(7)?, position: row.get(3)? },
             })
         },
     )
@@ -148,6 +155,17 @@ pub fn record_album(conn: &Connection, user: Uuid, directory: &str, title: &str,
         (user.to_string(), directory, title, album.to_string()),
     )?;
     Ok(())
+}
+
+/// Whether an album one of the archives `parts` made of the folder is gone, which only the user can have done.
+pub fn is_album_deleted(conn: &Connection, parts: &[Uuid], directory: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM json_each(?1) j JOIN import_files f ON f.id = j.value \
+           JOIN import_albums i ON i.import_id = f.import_id AND i.directory = ?2 \
+           WHERE i.album_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM albums a WHERE a.id = i.album_id))",
+        (json(parts)?, directory),
+        |row| row.get(0),
+    )
 }
 
 /// The albums the import made that hold nothing but what it put in them, apart from the trash.

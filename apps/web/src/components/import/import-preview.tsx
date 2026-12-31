@@ -28,6 +28,8 @@ export function ImportPreview({ current }: { current: Import }) {
   const [others, setOthers] = useState(true)
   const [target, setTarget] = useState<Target>('rules')
   if (!preview) return null
+  // A later part of a Takeout may only say more about photos that came in before, or hold what belongs to them.
+  const brings = preview.photos + preview.videos + preview.describedBefore + preview.albums + preview.newBytes
   const options: ImportOptions = { albums, archived, others, library: target === 'rules' ? null : target }
   const onPicked = (found: FoundFile[]) => importUploads.add(current.id, found)
   return (
@@ -81,7 +83,7 @@ export function ImportPreview({ current }: { current: Import }) {
       <div className="flex flex-wrap justify-end gap-2">
         <DiscardButton current={current} />
         <Button
-          disabled={step.isPending || preview.photos + preview.videos === 0}
+          disabled={step.isPending || brings === 0}
           onClick={() => step.mutate(() => startImport(current.id, options))}
         >
           {step.isPending && <Spinner data-icon="inline-start" />}
@@ -125,6 +127,7 @@ function Warnings({ preview, onPicked }: { preview: Preview; onPicked: ((found: 
 function Details({ preview }: { preview: Preview }) {
   const lines: [number, (inputs: { count: number; shown: string }) => string][] = [
     [preview.alreadyThere, m.import_detail_already_there],
+    [preview.describedBefore, m.import_detail_described_before],
     [preview.sidecars, m.import_detail_sidecars],
     // The files of a Takeout only have the date of the export.
     [preview.withoutDate, preview.takeout ? m.import_detail_without_date_google : m.import_detail_without_date],

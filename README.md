@@ -254,7 +254,8 @@ the web app, where they sign in, confirm it is them and allow the app.
    export once as `.zip` with the largest size. Google sends a link when the export is ready.
 2. Download every part and leave them packed.
 3. In the web app, open Import in the menu of your account and choose all parts at once. Elea shows what is in them
-   and imports only once you agree. Until then the server needs free space for the whole export.
+   and imports only once you agree. Until then the server needs free space for the whole export. If that is too much,
+   import one part after the other within 90 days, and leave their names as they are.
 
 Parts already on the server's disk need no upload; see `ELEA_IMPORT_DIR` in the [configuration](#configuration). Old
 disks, ZIP archives of folders and iCloud exports come in the same way. An import can be taken back for 90 days.

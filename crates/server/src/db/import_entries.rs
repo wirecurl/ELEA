@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::assets::optional_uuid;
 use super::imports::{parsed, size};
 use super::sight::in_library_of;
+use super::timeline::json;
 use super::{unsigned, uuid};
 use crate::imports::folders::Purpose;
 use crate::imports::is_takeout;
@@ -172,30 +173,50 @@ pub fn forget_albums(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// A folder of the import.
+/// A folder of the import, with what earlier imports found in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
     pub directory: String,
     /// The photos and videos in it, and Google's descriptions of some.
-    pub media: u64,
-    pub sidecars: u64,
+    pub media: Counted,
+    pub sidecars: Counted,
     /// The title of the album it is, which may be empty.
     pub title: Option<String>,
+    /// Whether this import has that title.
+    pub is_titled: bool,
 }
 
-pub fn folders(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<Folder>> {
+/// How many files of a kind this import has, and how many the earlier ones.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counted {
+    pub here: u64,
+    pub earlier: u64,
+}
+
+/// The folders of `import` and of the archives `earlier`.
+pub fn folders(conn: &Connection, import: Uuid, earlier: &[Uuid]) -> rusqlite::Result<Vec<Folder>> {
     let mut statement = conn.prepare(
-        "SELECT directory, sum(kind IN ('photo', 'video')), sum(kind = 'sidecar'), \
-           max(iif(kind = 'album', coalesce(json_extract(facts, '$.title'), ''), NULL)) \
-         FROM import_entries WHERE import_id = ?1 GROUP BY directory",
+        "SELECT directory, sum(here AND kind IN ('photo', 'video')), sum(NOT here AND kind IN ('photo', 'video')), \
+           sum(here AND kind = 'sidecar'), sum(NOT here AND kind = 'sidecar'), \
+           max(iif(kind = 'album', coalesce(json_extract(facts, '$.title'), ''), NULL)), max(here AND kind = 'album') \
+         FROM (SELECT directory, kind, facts, 1 AS here FROM import_entries WHERE import_id = ?1 \
+           UNION ALL SELECT directory, kind, facts, 0 FROM import_entries \
+             WHERE file_id IN (SELECT value FROM json_each(?2))) GROUP BY directory",
     )?;
     statement
-        .query_map([import.to_string()], |row| {
+        .query_map((import.to_string(), json(earlier)?), |row| {
+            let counted = |index| {
+                Ok::<_, rusqlite::Error>(Counted {
+                    here: unsigned(index, row.get(index)?)?,
+                    earlier: unsigned(index + 1, row.get(index + 1)?)?,
+                })
+            };
             Ok(Folder {
                 directory: row.get(0)?,
-                media: unsigned(1, row.get(1)?)?,
-                sidecars: unsigned(2, row.get(2)?)?,
-                title: row.get(3)?,
+                media: counted(1)?,
+                sidecars: counted(3)?,
+                title: row.get(5)?,
+                is_titled: row.get(6)?,
             })
         })?
         .collect()
@@ -210,17 +231,32 @@ pub struct Found {
     /// What a description says the file was called, and when it was taken.
     pub title: Option<String>,
     pub taken_at: Option<i64>,
+    /// Whether an earlier import brought it, and the asset it is in.
+    pub is_earlier: bool,
+    pub asset: Option<Uuid>,
 }
 
-/// The photos and videos that can be read, and the descriptions, of a folder.
-pub fn folder(conn: &Connection, import: Uuid, directory: &str) -> rusqlite::Result<(Vec<Found>, Vec<Found>)> {
+/// The photos, videos and descriptions of a folder in `import`, then those that only the archives `earlier` had.
+pub fn folder(
+    conn: &Connection,
+    import: Uuid,
+    earlier: &[Uuid],
+    directory: &str,
+) -> rusqlite::Result<(Vec<Found>, Vec<Found>)> {
     let mut statement = conn.prepare(
-        "SELECT id, name, kind, json_extract(facts, '$.title'), json_extract(facts, '$.takenAt') \
-         FROM import_entries WHERE import_id = ?1 AND directory = ?2 \
-         AND (kind = 'sidecar' OR kind IN ('photo', 'video')) ORDER BY id",
+        "SELECT id, name, kind, json_extract(facts, '$.title'), json_extract(facts, '$.takenAt'), 0 AS is_earlier, NULL \
+         FROM import_entries WHERE import_id = ?1 AND directory = ?2 AND kind IN ('sidecar', 'photo', 'video') \
+         UNION ALL SELECT e.id, e.name, e.kind, json_extract(e.facts, '$.title'), json_extract(e.facts, '$.takenAt'), 1, \
+           e.asset_id FROM import_entries e \
+         WHERE e.import_id IN (SELECT f.import_id FROM json_each(?3) j JOIN import_files f ON f.id = j.value) \
+           AND e.directory = ?2 AND e.file_id IN (SELECT value FROM json_each(?3)) \
+           AND e.kind IN ('sidecar', 'photo', 'video') \
+           AND NOT EXISTS (SELECT 1 FROM import_entries n WHERE n.import_id = ?1 AND n.sha256 = e.sha256 \
+             AND n.directory = ?2 AND n.name = e.name) \
+         ORDER BY is_earlier, id",
     )?;
     let (mut media, mut sidecars) = (Vec::new(), Vec::new());
-    let mut rows = statement.query((import.to_string(), directory))?;
+    let mut rows = statement.query((import.to_string(), directory, json(earlier)?))?;
     while let Some(row) = rows.next()? {
         let kind: String = row.get(2)?;
         let found = Found {
@@ -229,10 +265,21 @@ pub fn folder(conn: &Connection, import: Uuid, directory: &str) -> rusqlite::Res
             video: kind == "video",
             title: row.get(3)?,
             taken_at: row.get(4)?,
+            is_earlier: row.get(5)?,
+            asset: optional_uuid(row, 6)?,
         };
         if kind == "sidecar" { sidecars.push(found) } else { media.push(found) }
     }
     Ok((media, sidecars))
+}
+
+/// The assets that hold the photos and videos the archives `parts` have in the folder.
+pub fn brought_by(conn: &Connection, parts: &[Uuid], directory: &str) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT asset_id FROM import_entries WHERE file_id IN (SELECT value FROM json_each(?1)) \
+           AND directory = ?2 AND kind IN ('photo', 'video') AND asset_id IS NOT NULL",
+    )?;
+    statement.query_map((json(parts)?, directory), |row| uuid(row, 0))?.collect()
 }
 
 /// What matching found out about a photo or video.
@@ -651,6 +698,27 @@ pub fn end(
     conn.execute(
         "UPDATE import_entries SET outcome = ?2, reason = ?3, asset_id = ?4 WHERE id = ?1",
         (id, outcome.name(), reason.map(text).transpose()?, asset.map(|asset| asset.to_string())),
+    )?;
+    Ok(())
+}
+
+/// What Google's description says.
+pub fn description(conn: &Connection, id: i64) -> rusqlite::Result<Facts> {
+    conn.query_row("SELECT facts FROM import_entries WHERE id = ?1", [id], |row| facts(row, 0))
+        .map(Option::unwrap_or_default)
+}
+
+/// Records what a description did to an asset from before: whether that has something new, and what to know about it.
+pub fn record_described(
+    conn: &Connection,
+    id: i64,
+    asset: Uuid,
+    news: bool,
+    remark: Option<ImportReason>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE import_entries SET told = told OR ?3, asset_id = ?2, reason = coalesce(?4, reason) WHERE id = ?1",
+        (id, asset.to_string(), news, remark.map(text).transpose()?),
     )?;
     Ok(())
 }

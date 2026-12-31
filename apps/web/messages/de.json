@@ -3173,7 +3173,7 @@
       }
     }
   ],
-  "import_incomplete_advice": "Du kannst trotzdem beginnen und die fehlenden Teile später mit einem weiteren Import nachholen. Nichts wird doppelt hinzugefügt.",
+  "import_incomplete_advice": "Du kannst trotzdem beginnen und die fehlenden Teile später nachholen: Was zusammengehört, findet innerhalb von 90 Tagen noch zueinander. Lass die Namen der Archive, wie sie sind. Nichts wird doppelt hinzugefügt.",
   "import_detail_already_there": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -3181,6 +3181,16 @@
       "match": {
         "category=one": "{shown} davon ist schon in Elea. Ergänzt wird nur, was fehlt, etwa das Album oder die Bildunterschrift.",
         "category=*": "{shown} davon sind schon in Elea. Ergänzt wird nur, was fehlt, etwa das Album oder die Bildunterschrift."
+      }
+    }
+  ],
+  "import_detail_described_before": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto oder Video aus einem früheren Teil des Exports wird in diesen Dateien beschrieben. Ergänzt wird nur, was fehlt, etwa Datum oder Bildunterschrift.",
+        "category=*": "{shown} Fotos und Videos aus früheren Teilen des Exports werden in diesen Dateien beschrieben. Ergänzt wird nur, was fehlt, etwa Datum oder Bildunterschrift."
       }
     }
   ],
@@ -3353,8 +3363,8 @@
       "declarations": ["input count", "input shown", "local category = count: plural"],
       "selectors": ["category"],
       "match": {
-        "category=one": "{shown} vorhandenes Foto hat jetzt Sterne, Stichwörter oder Bildunterschrift aus seiner .xmp-Datei",
-        "category=*": "{shown} vorhandene Fotos haben jetzt Sterne, Stichwörter oder Bildunterschriften aus ihren .xmp-Dateien"
+        "category=one": "{shown} vorhandenes Foto hat aus den Dateien etwas dazubekommen, etwa Sterne, Bildunterschrift oder Datum",
+        "category=*": "{shown} vorhandene Fotos haben aus den Dateien etwas dazubekommen, etwa Sterne, Bildunterschrift oder Datum"
       }
     }
   ],

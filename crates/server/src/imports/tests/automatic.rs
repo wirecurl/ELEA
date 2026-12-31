@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use super::*;
 
 /// Puts a file there that nobody touched for a day.
-fn put_settled(dir: &tempfile::TempDir, path: &str, bytes: &[u8]) {
+pub fn put_settled(dir: &tempfile::TempDir, path: &str, bytes: &[u8]) {
     put(dir, path, bytes);
     touch(dir, path, Duration::from_secs(86_400));
 }
@@ -16,13 +16,13 @@ fn touch(dir: &tempfile::TempDir, path: &str, ago: Duration) {
 }
 
 /// Has the folder import turned on for what `session` picks.
-async fn choose(app: &TestApp, session: &Session, folder: &str, library: Option<&str>) -> TestResponse {
+pub async fn choose(app: &TestApp, session: &Session, folder: &str, library: Option<&str>) -> TestResponse {
     let body = json!({ "schedule": { "enabled": true, "folder": { "folder": folder, "library": library } } });
     app.send(request(Method::PATCH, "/api/admin/jobs/folder").session(session).json(&body)).await
 }
 
 /// Lets a day's import run to its end.
-async fn a_day(app: &TestApp) -> Result<(), String> {
+pub async fn a_day(app: &TestApp) -> Result<(), String> {
     run_now(app.state(), Job::FolderImport).await.map_err(|error| error.to_string())?;
     let queued = "SELECT payload ->> 'import' FROM jobs WHERE kind = 'import' AND state = 'queued'";
     while let Some(import) = rows(app, queued).await.pop() {

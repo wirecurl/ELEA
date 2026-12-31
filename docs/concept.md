@@ -1203,9 +1203,9 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
 
 ## Import from Google Photos and folders
 
-- For who leaves Google Photos: the archives Google Takeout delivers, all parts together, with photos, videos, albums,
-  dates, places, captions, favourites and archive. The same way in takes any folder and ZIP or TGZ archives of
-  folders, such as old disks and iCloud exports. Everyone imports for themselves, one import at a time.
+- For who leaves Google Photos: the archives Google Takeout delivers, all parts together or one after the other, with
+  photos, videos, albums, dates, places, captions, favourites and archive. The same way in takes any folder and ZIP or
+  TGZ archives of folders, such as old disks and iCloud exports. Everyone imports for themselves, one import at a time.
 - **Two sources.** The web app uploads archives as they are, or the files of a folder. Or the server reads a folder
   below `ELEA_IMPORT_DIR`, which the operator mounts, and only reads it. That folder may hold anybody's photos, so
   admins pick from it, and everyone once an admin allows it.
@@ -1232,6 +1232,12 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   other sources become albums only on request. A photo in a year's folder and in albums is one asset. A folder that an
   earlier import made an album of goes into that album again. When others see it by now, as members or through a link,
   the preview names it before the import starts, since they see the new photos at once.
+- **Parts of a Takeout on different days** make what they make together, in any order. What an import found is kept as
+  long as it can be looked up, 90 days, and the next one reads it as well: a photo gets the description that came before
+  it, and one from before gets the description and the album that come now, by the same rules as a photo that was there
+  already. They belong together by the moment in the names of the archives, `takeout-20260101T120000Z-…`; without it
+  nothing says that `IMG_1.jpg` is not that of another account. An edited version or the video of a Live Photo that came
+  in before its photo stays a photo or video of its own. An album the user deleted is not made again by a later part.
 - **Left out:** Google's trash and locked folder, names of people, comments, and whatever is neither photo nor video.
   The report lists every file that did not come in with the reason, on the page and as a CSV file.
 - **Taking an import back** moves what it brought to the trash and deletes the albums it made, unless something else
@@ -1243,9 +1249,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   they are, no album is made, and what was deleted, trashed or taken back stays out. What it dealt with it passes over
   until size or time of the file change, and a file that changed in the last ten minutes waits for the next day. A
   folder with Google's descriptions is read, and waits, as a whole, since what belongs together there is told by all its
-  names. A photo that came in before its description stays without, so a Takeout is better imported by hand once all of
-  it is there. Nothing remains of a day without news; the others are listed among the user's imports and can be taken
-  back.
+  names. A photo that came in before its description stays without, unless somebody imports the part with that by hand.
+  Nothing remains of a day without news; the others are listed among the user's imports and can be taken back.
 - **A file that is still being loaded** (`.part`, `.crdownload` and the like) is no photo in any import, although its
   bytes begin like one.
 

@@ -5652,6 +5652,11 @@ export interface components {
              * @description Those the user deleted for good in Elea or has in the trash; they stay out.
              */
             deletedBefore: number;
+            /**
+             * Format: int64
+             * @description The photos and videos that came in with an earlier part of the Takeout and that these files have Google's data for.
+             */
+            describedBefore: number;
             /** Format: int64 */
             fromOthers: number;
             /** Format: int64 */
@@ -5743,7 +5748,8 @@ export interface components {
             undone: number;
             /**
              * Format: int64
-             * @description Photos and videos from before that got stars, keywords or a caption from an `.xmp` file.
+             * @description Photos and videos from before that gained something: stars, keywords or a caption from an `.xmp` file, or what
+             *     Google says about them.
              */
             updated: number;
         };

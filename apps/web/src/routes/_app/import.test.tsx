@@ -38,6 +38,7 @@ const preview: ImportPreview = {
   withoutDate: 0,
   withoutData: 0,
   withoutFile: 0,
+  describedBefore: 0,
   fromOthers: 0,
   archived: 0,
   trashed: 0,
@@ -457,9 +458,23 @@ describe('the preview', () => {
     await waitFor(() => expect(sent).toEqual(['takeout-002.zip']))
   })
 
-  it('has nothing to start without photos and videos', async () => {
-    await openImports([ready({ photos: 0, videos: 0, albums: 0 })])
+  it('has nothing to start when the files bring nothing', async () => {
+    await openImports([ready({ photos: 0, videos: 0, albums: 0, newBytes: 0, sidecars: 3 })])
     expect((await button(m.import_start())).hasAttribute('disabled')).toBe(true)
+  })
+
+  it.each([
+    ['descriptions', { describedBefore: 2 }],
+    ['the title of an album', { albums: 1 }],
+    ['an edited version', { newBytes: 10 }],
+  ])('starts with only %s of photos from an earlier part', async (_, found) => {
+    await openImports([ready({ photos: 0, videos: 0, albums: 0, newBytes: 0, ...found })])
+    expect((await button(m.import_start())).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('says how many photos from an earlier part gain something', async () => {
+    await openImports([ready({ describedBefore: 2 })])
+    expect(await screen.findByText(m.import_detail_described_before({ count: 2, shown: '2' }))).toBeTruthy()
   })
 
   it('keeps the choices when the start is refused', async () => {

@@ -3164,7 +3164,7 @@
       }
     }
   ],
-  "import_incomplete_advice": "You can start anyway and bring the missing parts with another import later. Nothing is added twice.",
+  "import_incomplete_advice": "You can start anyway and bring the missing parts later: what belongs together still finds each other within 90 days. Leave the names of the archives as they are. Nothing is added twice.",
   "import_detail_already_there": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],
@@ -3172,6 +3172,16 @@
       "match": {
         "category=one": "{shown} of them is in Elea already. It only gains what it lacks, such as its album or caption.",
         "category=*": "{shown} of them are in Elea already. They only gain what they lack, such as their album or caption."
+      }
+    }
+  ],
+  "import_detail_described_before": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo or video from an earlier part of the export is described in these files. It gains what it lacks, such as its date or caption.",
+        "category=*": "{shown} photos and videos from earlier parts of the export are described in these files. They gain what they lack, such as their date or caption."
       }
     }
   ],
@@ -3344,8 +3354,8 @@
       "declarations": ["input count", "input shown", "local category = count: plural"],
       "selectors": ["category"],
       "match": {
-        "category=one": "{shown} photo that was there has the stars, keywords or caption of its .xmp file now",
-        "category=*": "{shown} photos that were there have the stars, keywords or captions of their .xmp files now"
+        "category=one": "{shown} photo that was there has gained something from the files, such as its stars, caption or date",
+        "category=*": "{shown} photos that were there have gained something from the files, such as their stars, caption or date"
       }
     }
   ],

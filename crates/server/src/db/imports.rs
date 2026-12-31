@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::{time, unsigned, uuid};
 use crate::error::Error;
+use crate::imports::folders::export_of;
 
 /// What becomes of an import nobody touches: it goes after this long, and its uploaded files with it.
 pub const LIFETIME: i64 = 14 * DAY;
@@ -291,6 +292,24 @@ pub fn archives(conn: &Connection, import: Uuid) -> rusqlite::Result<(Vec<String
         names.push(name);
     }
     Ok((names, broken))
+}
+
+/// The archives, with their names, that earlier imports of `user` read and that are parts of the same Takeout as those of `import`; the
+/// names tell. None when these are parts of several, whose files may have the same names, or an import was taken back.
+pub fn earlier_parts(conn: &Connection, import: Uuid, user: Uuid) -> rusqlite::Result<(Vec<Uuid>, Vec<String>)> {
+    let (names, _) = archives(conn, import)?;
+    let mut exports = names.iter().filter_map(|name| export_of(name));
+    let Some(export) = exports.next().filter(|&export| exports.all(|other| other == export)) else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let mut statement = conn.prepare(
+        "SELECT f.id, f.name FROM import_files f JOIN imports i ON i.id = f.import_id \
+         WHERE i.user_id = ?1 AND i.id <> ?2 AND i.state IN ('done', 'cancelled') AND f.kind = 'archive' ORDER BY f.id",
+    )?;
+    let parts = statement
+        .query_map((user.to_string(), import.to_string()), |row| Ok((uuid(row, 0)?, row.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(parts.into_iter().filter(|(_, name)| export_of(name) == Some(export)).unzip())
 }
 
 /// Shows the user what was found, unless they stopped the import meanwhile.
