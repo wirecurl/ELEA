@@ -1,5 +1,6 @@
 package elea.store
 
+import elea.core.PhotoSize
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -316,5 +317,27 @@ class TimelineTest {
         apply(asset(1, thumbhash = "AQID"))
         assertNotEquals(before, timeline().version(0))
         assertEquals(versionOf(byteArrayOf(1, 2, 3)), timeline().version(0))
+    }
+
+    @Test
+    fun `a new size of the same file counts with and without an edit`() {
+        fun told(
+            file: Pair<Int, Int>,
+            shown: Pair<Int, Int> = file,
+            edit: String? = null,
+        ) = apply(asset(1, size = shown, resources = listOf(resource(0x1001, pixels = file)), edit = edit))
+
+        fun fileSize() = database.look { readFileSize(it, id(1)) }
+
+        told(400 to 300)
+        assertEquals(4f / 3 to PhotoSize(400, 300), timeline().ratio(0) to fileSize())
+        told(390 to 260)
+        assertEquals(1.5f to PhotoSize(390, 260), timeline().ratio(0) to fileSize())
+
+        val half = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""")
+        val edit = edit(rendering = 0x900, settings = half)
+        told(400 to 300, shown = 195 to 260, edit = edit)
+        told(390 to 260, shown = 195 to 260, edit = edit)
+        assertEquals(0.75f to PhotoSize(390, 260), timeline().ratio(0) to fileSize())
     }
 }
