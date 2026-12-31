@@ -106,7 +106,7 @@ async fn undo(app: &TestApp, session: &Session, id: Uuid) -> TestResponse {
     command(app, session, &json!({ "type": "undoPhotoEdit", "commandId": id })).await
 }
 
-async fn get(app: &TestApp, session: &Session, uri: &str) -> TestResponse {
+pub(super) async fn get(app: &TestApp, session: &Session, uri: &str) -> TestResponse {
     app.send(request(Method::GET, uri).session(session).empty()).await
 }
 

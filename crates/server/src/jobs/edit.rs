@@ -4,9 +4,9 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use elea_color::{Cube, Relight};
-use elea_media::{EditedFiles, EditedPicture, Metadata, Named, Renditions, SensorData, Start};
-use elea_protocol::PhotoEdit;
+use elea_color::{Cube, Relight, Subject};
+use elea_media::{EditedFiles, EditedPicture, Metadata, Named, Renditions, SensorData, Start, read_subject};
+use elea_protocol::{Mask, MaskSubject, PhotoEdit};
 use uuid::Uuid;
 
 use super::{JobError, light, trash};
@@ -65,7 +65,7 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         derived.edited_path(asset, id, Some(Rendition::Preview)),
     );
     let files = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
-    let Some(drawn) = render(state, source, *raw, settings, files).await? else { return Ok(None) };
+    let Some(drawn) = render(state, asset, source, *raw, settings, files).await? else { return Ok(None) };
     let size = tokio::fs::metadata(&full).await?.len();
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
     Ok(Some(Rendering {
@@ -83,10 +83,11 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
     }))
 }
 
-/// Draws the photo in the file `source` with `settings`, which start from the data in `raw` if they say so; `None` when
-/// that is missing or of no use.
+/// Draws the photo `asset` in the file `source` with `settings`, which start from the data in `raw` if they say so; `None`
+/// when that is missing or of no use.
 pub(super) async fn render(
     state: &AppState,
+    asset: Uuid,
     source: &DisplaySource,
     raw: Option<Sha256>,
     settings: &PhotoEdit,
@@ -95,7 +96,7 @@ pub(super) async fn render(
     let metadata = serde_json::from_str(&source.metadata)?;
     let metadata = Metadata { parsed: elea_media::parse(&metadata)?, raw: metadata };
     let original = intact(state, source.sha256).await?;
-    let named = Named { look: look(state, settings).await?, subject: None };
+    let named = Named { look: look(state, settings).await?, subject: subject(state, asset, settings).await? };
     let light = if settings.raw.is_some() && Relight::is_asked_for(&settings.adjustments, settings.masks()) {
         let light = light::behind(state, source, raw).await?;
         if light.is_none() {
@@ -126,6 +127,13 @@ async fn look(state: &AppState, settings: &PhotoEdit) -> Result<Option<Arc<Cube>
     let Some(sha256) = settings.adjustments.look.as_ref().and_then(|look| look.lut.clone()) else { return Ok(None) };
     let stored = state.store().read(move |conn| Ok::<_, Error>(db::luts::find(conn, &sha256)?)).await?;
     Ok(stored.as_deref().and_then(Cube::from_bytes).map(Arc::new))
+}
+
+/// Where the subject is that masks are of. Without its map they are not drawn, so the photo shows what it did before.
+async fn subject(state: &AppState, asset: Uuid, settings: &PhotoEdit) -> Result<Option<Subject>, JobError> {
+    let Some(MaskSubject { map }) = Mask::subject_of(settings.masks()).cloned() else { return Ok(None) };
+    let stored = state.store().read(move |conn| Ok::<_, Error>(db::subjects::map(conn, asset, &map)?)).await?;
+    Ok(stored.as_deref().and_then(read_subject))
 }
 
 /// Apps keep the pictures of an asset for as long as its thumbhash stays the same, which it may when little was cut

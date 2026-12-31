@@ -14,7 +14,7 @@ use crate::brightness;
 use crate::grid::{Means, between, cells_of, dot, followed, light_of_8, light_of_16, mixed, row_of, sides};
 
 /// The most cells along the longer side of a map that was found.
-const MOST: usize = 1024;
+const MOST: u32 = 1024;
 /// The longer side of the grid the coefficients are worked out on. Twice as many tell nothing more.
 const SIDE: usize = 512;
 /// How far around a place edges count, as a part of the longer side.
@@ -57,12 +57,17 @@ pub struct SubjectSurvey {
 }
 
 impl Subject {
+    /// Whether a map may have this many cells across and down.
+    #[must_use]
+    pub fn is_size((width, height): (u32, u32)) -> bool {
+        [width, height].iter().all(|side| (1..=MOST).contains(side))
+    }
+
     /// `None` for what is no map of a subject.
     #[must_use]
     pub fn new(size: (u32, u32), cells: Vec<u8>) -> Option<Self> {
-        let size = sides(size);
-        let fits = [size.0, size.1].iter().all(|side| (1..=MOST).contains(side)) && cells.len() == size.0 * size.1;
-        fits.then_some(Self { size, cells })
+        let own = sides(size);
+        (Self::is_size(size) && cells.len() == own.0 * own.1).then_some(Self { size: own, cells })
     }
 
     /// How much of it there is in the cells of a photo that are `size` across and down, 0 to 1.

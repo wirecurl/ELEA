@@ -56,7 +56,6 @@ pub fn map(conn: &Connection, asset: Uuid, sha256: &str) -> rusqlite::Result<Opt
 }
 
 /// Whether the photo has the map, which an edit of it may name then.
-#[cfg_attr(not(test), expect(dead_code, reason = "no edit names a map yet"))]
 pub fn has(conn: &Connection, asset: Uuid, sha256: &str) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM subject_maps WHERE asset_id = ?1 AND sha256 = ?2)",

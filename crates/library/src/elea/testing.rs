@@ -388,6 +388,22 @@ impl TestServer {
             .expect("solved");
     }
 
+    /// Has the server find a subject in the left half of a photo that is as wide as four to three; returns the name of the
+    /// map.
+    pub fn find_subject(&self, asset: Uuid) -> String {
+        let mut map = Vec::new();
+        let mut encoder = png::Encoder::new(&mut map, 64, 48);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::Eight);
+        let cells: Vec<u8> = (0..48).flat_map(|_| (0..64).map(|column| if column < 32 { 255 } else { 0 })).collect();
+        encoder.write_header().expect("a header").write_image_data(&cells).expect("a picture");
+        let sha256 = "0a".repeat(32);
+        self.database()
+            .execute("INSERT INTO subject_maps VALUES (?1, ?2, ?3)", (asset.to_string(), &sha256, map))
+            .expect("a map");
+        sha256
+    }
+
     fn database(&self) -> rusqlite::Connection {
         let mut connection =
             rusqlite::Connection::open(self.directory.path().join("data/elea.sqlite")).expect("database");

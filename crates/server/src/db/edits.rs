@@ -10,8 +10,8 @@ use axum::http::StatusCode;
 use elea_color::{Base, asks_for_light, leave_light};
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EDITING, EditAction, EditRendering, EditState,
-    EditStep, EditStyle, Exposing, Look, Mask, PhotoEdit, PhotosAdjustment, RAW_PROCESS, ResourceRole, VersionNames,
-    VersionRefusal, newest_process, settle,
+    EditStep, EditStyle, Exposing, Look, Mask, MaskSubject, PhotoEdit, PhotosAdjustment, RAW_PROCESS, ResourceRole,
+    VersionNames, VersionRefusal, newest_process, settle,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -187,8 +187,8 @@ pub fn set(
     Ok(Saved { changed, refused })
 }
 
-/// Refuses with `invalid_edit` when an edit does not fit the photo, with `unknown_subject` when one of its masks has a
-/// subject, which the server does not draw yet, and as [`check_look`] does.
+/// Refuses with `invalid_edit` when an edit does not fit the photo, with `unknown_subject` when its masks are of a
+/// subject that was not found in this photo, and as [`check_look`] does.
 pub fn check_edits<'a>(
     conn: &Connection,
     user: Uuid,
@@ -200,7 +200,9 @@ pub fn check_edits<'a>(
         if !size.is_some_and(|(width, height)| edit.is_valid(width, height)) {
             return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
         }
-        if Mask::subject_of(edit.masks()).is_some() {
+        if let Some(MaskSubject { map }) = Mask::subject_of(edit.masks())
+            && !super::subjects::has(conn, asset, map)?
+        {
             return Err(Error::bad_request("unknown_subject", "the server does not have this subject of the photo"));
         }
         check_look(conn, user, &edit.adjustments)?;

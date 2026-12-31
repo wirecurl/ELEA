@@ -854,6 +854,9 @@ mod label_tests;
 pub(super) mod mask_tests;
 
 #[cfg(test)]
+pub(super) mod subject_tests;
+
+#[cfg(test)]
 pub(super) mod retouch_tests;
 
 #[cfg(test)]

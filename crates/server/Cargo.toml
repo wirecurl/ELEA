@@ -60,6 +60,7 @@ elea-retouch.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 p256.workspace = true
+png.workspace = true
 rxing = { workspace = true, features = ["encoders"] }
 tokio = { workspace = true, features = ["test-util"] }
 wiremock.workspace = true

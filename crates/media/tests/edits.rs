@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, Grains, Patch, Space};
+use elea_color::{Cube, Develop, Grains, Patch, Space, Subject};
 use elea_media::{
     Confine, EditedFiles, EditedPicture, Error, Limits, Media, Named, RawProcess, Renditions, Start, Tool, Tools,
     Workplaces,
@@ -154,7 +154,7 @@ impl Out {
     }
 
     async fn draw(&self, media: &Media, photo: &Path, edit: &PhotoEdit) -> Result<EditedPicture, Error> {
-        self.draw_with(media, photo, edit, None).await
+        self.draw_with(media, photo, edit, Named::default()).await
     }
 
     async fn draw_with(
@@ -162,13 +162,12 @@ impl Out {
         media: &Media,
         photo: &Path,
         edit: &PhotoEdit,
-        imported: Option<Arc<Cube>>,
+        named: Named,
     ) -> Result<EditedPicture, Error> {
         let metadata = media.read(photo).await.expect("metadata");
         let renditions = Renditions { thumbnail: &self.thumbnail, preview: &self.preview };
         let start = Start { process: RawProcess::Plain, data: None };
         let out = EditedFiles { full: &self.full, renditions };
-        let named = Named { look: imported, subject: None };
         media.render_edit(photo, &metadata, start, edit, &named, out).await
     }
 
@@ -943,13 +942,60 @@ async fn a_mask_is_drawn_with_the_imported_look_of_its_photo() {
     darker["exposure"] = serde_json::json!(-0.5);
     let darker = PhotoEdit { adjustments: serde_json::from_value(darker).expect("adjustments"), ..PhotoEdit::none() };
     let (media, out) = (media(), Out::new());
+    let named = Named { look: Some(cube), subject: None };
     let mut drawn = Vec::new();
     for edit in [&masked, &darker] {
-        out.draw_with(&media, &photo, edit, Some(Arc::clone(&cube))).await.expect("drawn");
+        out.draw_with(&media, &photo, edit, named.clone()).await.expect("drawn");
         drawn.push(Pixels::read(&out.full).at((980, 420)));
     }
     assert!(drawn[0][0] > drawn[0][2] + 10, "red and blue changed places: {drawn:?}");
     assert!(drawn[0].iter().zip(drawn[1]).all(|(a, b)| a.abs_diff(b) <= 2), "{drawn:?}");
+}
+
+/// The window of [`room`], which a map has wrong by a few pixels, darkened up to its edge.
+#[tokio::test]
+async fn a_subject_lies_in_the_whole_photo_however_it_is_cropped_and_stored() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let (deep, sixteen) = (dir.path().join("deep.tif"), dir.path().join("deep.v"));
+    tool("vips", ["linear".as_ref(), photo.as_os_str(), sixteen.as_os_str(), "257".as_ref(), "0".as_ref()]);
+    tool("vips", ["cast".as_ref(), sixteen.as_os_str(), deep.as_os_str(), OsStr::new("ushort")]);
+    let stored = dir.path().join("turned.tif");
+    tool("vips", ["rot".as_ref(), photo.as_os_str(), stored.as_os_str(), OsStr::new("d90")]);
+    tool("exiftool", ["-q".as_ref(), "-overwrite_original".as_ref(), "-Orientation#=8".as_ref(), stored.as_os_str()]);
+
+    let (media, out) = (media(), Out::new());
+    let masks = serde_json::json!([{ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -2 } }]);
+    let edit = PhotoEdit { masks: Some(serde_json::from_value(masks).expect("masks")), ..PhotoEdit::none() };
+    let cells = (0..200).flat_map(|_| (0..300).map(|column| if column < 182 { 0 } else { 255 })).collect();
+    let named = Named { look: None, subject: Subject::new((300, 200), cells) };
+
+    let missing = out.draw(&media, &photo, &edit).await;
+    assert!(matches!(missing, Err(Error::MissingSubject(_))), "{missing:?}");
+    assert_eq!(out.files(), 0);
+
+    let plain = Pixels::read(&photo);
+    let green = |pixels: &Pixels, at| i16::from(pixels.at(at)[1]);
+    let crop = CropArea { left: 0.5, top: 0.0, width: 0.5, height: 0.5 };
+    let turned = PhotoEdit { quarter_turns: 2, ..edit.clone() };
+    let as_it_is = |at: (u32, u32)| at;
+    let cropped = |(x, y): (u32, u32)| (x - 600, y);
+    let around = |(x, y): (u32, u32)| (1199 - x, 799 - y);
+    for (photo, edit, place) in [
+        (&photo, &edit, &as_it_is as &dyn Fn(_) -> _),
+        (&deep, &edit, &as_it_is),
+        (&stored, &edit, &as_it_is),
+        (&photo, &PhotoEdit { crop, ..edit.clone() }, &cropped),
+        (&photo, &turned, &around),
+    ] {
+        out.draw_with(&media, photo, edit, named.clone()).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        for (at, is_subject) in [((740, 100), true), ((1100, 300), true), ((700, 100), false), ((620, 300), false)] {
+            let (before, after) = (green(&plain, at), green(&drawn, place(at)));
+            let fits = if is_subject { after < before - 80 } else { (after - before).abs() <= 4 };
+            assert!(fits, "{at:?} was {before} and is {after}: {}, {edit:?}", photo.display());
+        }
+    }
 }
 
 /// One that shows its patch as it is.

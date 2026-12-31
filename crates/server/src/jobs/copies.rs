@@ -195,10 +195,11 @@ impl Work<'_> {
             ["full.jpg", "preview.jpg", "thumbnail.jpg"].map(|name| drawn.path().join(name));
         let renditions = Renditions { thumbnail: &thumbnail, preview: &preview };
         let files = EditedFiles { full: &full, renditions };
-        if edit::render(self.state, source, raw, edit, files).await?.is_none() {
+        let asset = self.next.item.asset;
+        if edit::render(self.state, asset, source, raw, edit, files).await?.is_none() {
             let mut edit = edit.clone();
             leave_light(&mut edit, None);
-            edit::render(self.state, source, None, &edit, files).await?;
+            edit::render(self.state, asset, source, None, &edit, files).await?;
         }
         let (rendition, edge) = self.taken_from();
         self.draw(PhotoSource::Made(if rendition.is_some() { &preview } else { &full }), edge).await

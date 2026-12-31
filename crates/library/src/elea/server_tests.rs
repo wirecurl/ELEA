@@ -2170,6 +2170,41 @@ fn masks_made_offline_show_as_the_server_draws_them() {
     assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
 }
 
+/// This version cannot draw it, so nothing it does may show the photo without the mask or lose that.
+#[test]
+fn a_mask_of_the_subject_shows_as_the_server_draws_it_and_stays() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let map = server.find_subject(asset);
+    let masks = serde_json::json!([
+        { "subject": { "map": map }, "inverted": true, "adjustments": { "exposure": -5 } },
+        { "circle": { "centre": [0.1, 0.1], "radii": [0.05, 0.05], "feather": 0 },
+            "parts": [{ "subtracts": true, "subject": { "map": map } }], "adjustments": { "exposure": 1 } },
+    ]);
+    let masks: Option<Vec<crate::Mask>> = Some(serde_json::from_value(masks).expect("masks"));
+    let edit = PhotoEdit { masks: masks.clone(), ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new(), keep: None };
+    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(&server, &anna, asset);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    let is_dark = || quarters(&library, key).0.map(|quarter| quarter.into_iter().all(|channel| channel < 60));
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    assert_eq!(is_dark(), [false, true, false, true]);
+    assert_eq!(library.editor(key).map(|_| ()).expect_err("no editor").kind(), ErrorKind::LaterEdit);
+
+    server.stop();
+    library.turn(&[key], 1).expect("turned");
+    assert_eq!(is_dark(), [false, false, true, true], "the picture of the server, turned");
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let edit = drawn(&server, &anna, asset);
+    assert_eq!((edit.quarter_turns, edit.masks), (1, masks));
+    assert_eq!(is_dark(), [false, false, true, true]);
+}
+
 #[test]
 fn spots_and_eyes_show_offline_as_the_server_draws_them() {
     let mut server = TestServer::start();

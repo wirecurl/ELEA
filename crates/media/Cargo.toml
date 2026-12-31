@@ -17,6 +17,7 @@ elea-retouch.workspace = true
 jiff.workspace = true
 landlock.workspace = true
 libc.workspace = true
+png.workspace = true
 rustix = { workspace = true, features = ["process"] }
 seccompiler.workspace = true
 serde.workspace = true

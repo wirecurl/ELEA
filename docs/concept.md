@@ -938,6 +938,21 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   part of a white wall behind pale skin, for which there is the slider. What is almost black has no colour that could be
   told, and nothing tells two things of the same colour apart. What this needs is worked out only for a photo with such a
   mask, and takes some 10 MB however large the photo is.
+- **The subject of a photo** is a shape, too. The edit names a map by its hash: a small picture in grey that the server
+  keeps with the photo, bright where the subject is. One that was not found in this photo is refused, and all masks of a
+  photo are of one map. It tells roughly where the subject is; a guided filter by all three colour channels carries it to
+  the edges of the photo itself in every size, down to single hairs. By brightness alone a glow would be left between
+  things that are equally bright. What is nearly all or nearly nothing becomes that, else folds and highlights next to an
+  edge would show in the mask.
+- **A mask with a subject is worked out twice,** with nothing of the subject and with all of it everywhere, and each pixel
+  lies between the two by how much of the subject it is. So strokes, further shapes and inverting do the same as with any
+  shape, while the edge stays that of the photo. A subject that is in a mask twice is the same in both places: with itself
+  it is itself, and without itself nothing, also in soft hair.
+- **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
+  the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
+  over an edit.
+- **Without its map** or with a damaged one the server does not draw the edit at all: the photo shows what it did before,
+  and the edit says that it failed.
 - **Copying light and colour**, a look, a correction and a preset leave the masks of a photo alone, and what is copied
   has none. Only setting everything back takes them away. As with the perspective the server refuses an edit that does
   not mention the masks a photo has.
@@ -945,8 +960,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   all strokes of a photo, which is about 35 KB. The history keeps of each step only the masks, shapes and strokes that
   changed.
 - **What an app does not know of a mask** it never draws or changes: it shows the picture of the server and turns or
-  resets the photo at most. A server knows further shapes and inverted ranges from `editing` 10 on; an older one refuses
-  them.
+  resets the photo at most. A server knows further shapes and inverted ranges from `editing` 10 on, and subjects from 14
+  on; an older one refuses them.
 - **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
   photo in red, which also shows while the shape or what narrows it changes and goes as soon as a slider changes

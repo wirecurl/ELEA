@@ -7510,7 +7510,7 @@ export interface components {
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
              *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
              *     inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
-             *     data of a RAW.
+             *     data of a RAW, from 14 on masks of the subject of a photo.
              */
             editing?: number;
             /**

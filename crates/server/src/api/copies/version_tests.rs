@@ -17,6 +17,7 @@ use crate::api::album_members::tests::share;
 use crate::api::commands::edit_tests::{self, applied, draw, edit, picture, quarters, set, turned};
 use crate::api::commands::mask_tests::masks;
 use crate::api::commands::retouch_tests::spots;
+use crate::api::commands::subject_tests::{RIGHT, dark, dark_around, find, left};
 use crate::api::downloads::tests::unzip;
 use crate::api::presets::tests::{SWAP, import};
 use crate::api::sensor_light::tests::{SUN, scene};
@@ -124,6 +125,27 @@ async fn a_version_that_starts_from_sensor_data_is_copied_with_its_light() {
     let copy = image::load_from_memory(&copy.body).expect("a picture").into_rgb8();
     let [red, green, blue] = copy.get_pixel(SUN[0], SUN[1]).0;
     assert!(red > green + 15 && green > blue + 15, "the sun is grey: {red} {green} {blue}");
+}
+
+#[tokio::test]
+async fn a_version_with_a_mask_of_the_subject_is_copied_only_with_its_map() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, "IMG_7.JPG").await;
+    let edit = dark_around(&find(&app, asset, left()).await, 0);
+    save(&app, &anna, asset, &edit, "Alone").await;
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+
+    let id = ordered(&app, &anna, &of(asset, std::slice::from_ref(&edit))).await;
+    step(&app, &id).await;
+    let copy = get(&app, &anna, &format!("/api/copies/{id}/files/{asset}?version=0")).await;
+    assert_eq!(dark(&copy.body), RIGHT);
+
+    app.sql("DELETE FROM subject_findings", []).await;
+    app.sql("DELETE FROM subject_maps", []).await;
+    let id = ordered(&app, &anna, &of(asset, &[edit])).await;
+    step(&app, &id).await;
+    assert_eq!(done(&app, &anna, &id).await["made"], 0);
 }
 
 /// Nobody has looked at the data before.
