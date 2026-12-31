@@ -128,6 +128,12 @@ impl Home {
         self.commands().swap_remove(before)["command"].clone()
     }
 
+    /// Has edits wait for the server, which otherwise refuses them, so that they are undone.
+    fn keep_waiting(&self) {
+        let busy = Mock::given(path("/api/commands")).respond_with(problem(503, "busy")).with_priority(1);
+        self.runtime.block_on(busy.mount(&self.server));
+    }
+
     fn commands(&self) -> Vec<Value> {
         let requests = self.runtime.block_on(self.server.received_requests()).expect("recorded");
         let is_command = |request: &&Request| request.url.path() == "/api/commands";
@@ -214,9 +220,7 @@ fn an_edit_from_the_light_is_drawn_here_as_the_editor_shows_it() {
     let shown = room.drawn_whole(&development);
     assert!(development.is_lit());
 
-    // The edit waits for the server.
-    let busy = Mock::given(path("/api/commands")).respond_with(problem(503, "busy")).with_priority(1);
-    home.runtime.block_on(busy.mount(&home.server));
+    home.keep_waiting();
     library.save_edit(raw, &editor, None).expect("saved");
     let drawn = |size| library.image(raw, size).expect("the photo").image;
     assert_eq!(drawn(ImageSize::Full), shown);
@@ -259,6 +263,7 @@ fn the_server_is_told_what_an_edit_starts_from() {
 fn copied_light_does_the_same_to_photos_with_and_without_a_raw() {
     let home = Home::new(RAW_SINCE);
     let (library, both) = (&home.library, [home.plain, home.raw]);
+    home.keep_waiting();
     let mut editor = library.editor(home.raw).expect("the editor");
     editor.start_from_light();
     editor.set_amount(Setting::Temperature, -80.0);
