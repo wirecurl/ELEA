@@ -1500,9 +1500,13 @@ dependencies = [
 name = "elea-web"
 version = "0.1.0"
 dependencies = [
+ "elea-color",
  "elea-detail",
  "elea-level",
+ "elea-protocol",
  "elea-retouch",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

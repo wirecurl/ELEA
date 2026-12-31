@@ -7,6 +7,8 @@
 mod detail;
 #[cfg(feature = "level")]
 mod level;
+#[cfg(feature = "relight")]
+mod relight;
 #[cfg(feature = "retouch")]
 mod retouch;
 

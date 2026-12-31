@@ -1,11 +1,19 @@
-//! What the light on the sensor is good for, on a camera and photos made up here.
+//! What the light on the sensor is good for, on a camera and photos made up here. `raw-cases.json` holds what becomes of
+//! one of them, for the tests of every other implementation.
 
 use elea_color::{
-    Develop, FullMap, FullSurvey, LocalLight, Lut, MOST_LIGHT, Maps, MaskLayer, Miss, Relight, Rendering, Sample,
-    Space, beside_light, coded, uncoded,
+    DetailSurvey, Develop, FullMap, FullSurvey, LocalLight, Lut, MOST_LIGHT, Maps, MaskLayer, Miss, Relight, Rendering,
+    Sample, Space, Survey, beside_light, coded, uncoded,
 };
 use elea_protocol::{Adjustments, Mask, PROCESS};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::scene::{Scene, area, at};
+
+mod scene;
+
+const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/raw-cases.json");
 
 type Rgb = [f64; 3];
 
@@ -454,5 +462,119 @@ fn light_that_cannot_be_fills_nothing_with_nonsense() {
     let most = 5.0;
     for light in filled(&photo, (2, 2), [1.0; 3]) {
         assert!(light.iter().all(|channel| (0.0..=most).contains(channel)), "{light:?}");
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Case {
+    adjustments: Value,
+    masks: Value,
+    /// Places in the picture and their colours in it.
+    pixels: Vec<([usize; 2], [u8; 3])>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Examples {
+    rendering: Value,
+    /// The camera's picture, and the coded light of the sensor in its place.
+    picture: Scene,
+    sensor: Scene,
+    cases: Vec<Case>,
+}
+
+/// A window in the evening as the sensor saw it, in two amounts of light by turns.
+fn evening() -> Scene {
+    let lit = |light: Rgb| {
+        [1.0, 1.15].map(|more| [0, 1, 2].map(|channel| byte(coded((light[channel] * more).min(FULL[channel])))))
+    };
+    Scene {
+        field: 6,
+        width: 240,
+        height: 160,
+        areas: vec![
+            area("sky", [0, 0, 240, 160], lit([0.35, 0.36, 0.5])),
+            area("cloud", [140, 10, 80, 40], lit([0.8, 0.7, 0.75])),
+            area("sun", [200, 60, 20, 20], lit(FULL)),
+            area("house", [40, 50, 84, 80], lit([0.02, 0.018, 0.016])),
+            area("window", [70, 76, 24, 20], lit([0.5, 0.3, 0.12])),
+            area("face", [130, 90, 40, 40], lit([0.16, 0.09, 0.06])),
+            area("meadow", [0, 132, 240, 28], lit([0.05, 0.08, 0.02])),
+        ],
+    }
+}
+
+/// Run with `ELEA_UPDATE_COLOR_CASES=1` after a change to the definition.
+#[test]
+fn the_cases_are_what_other_light_makes() {
+    let sensor = evening();
+    let mut picture = sensor.clone();
+    for color in picture.areas.iter_mut().flat_map(|area| &mut area.colors) {
+        *color = shown(color.map(|code| uncoded(f64::from(code) / 255.0)), [0.0; 2]).map(byte);
+    }
+    let rendering = serde_json::to_value(fitted().0).expect("JSON");
+    let full = (picture.width, picture.height);
+    let gradient = json!({"from": [0.3, 0.1], "to": [0.6, 0.3]});
+    let settings = [
+        (json!({"temperature": 60}), json!([])),
+        (json!({"temperature": -100, "tint": 20, "contrast": 15}), json!([])),
+        (json!({"exposure": -2, "process": 2}), json!([])),
+        (json!({"exposure": 0.7, "process": 2, "temperature": -40, "saturation": 20}), json!([])),
+        (json!({"exposure": -1, "process": 2, "evenLight": 40, "clarity": 30, "dehaze": 25}), json!([])),
+        (json!({}), json!([{"gradient": gradient, "adjustments": {"temperature": 50}}])),
+        (
+            json!({"exposure": 1, "process": 2, "temperature": 20}),
+            json!([
+                {"gradient": gradient, "adjustments": {"exposure": -2.5, "temperature": -20}},
+                {"circle": {"centre": [0.6, 0.45], "radii": [0.2, 0.2], "feather": 50}, "adjustments": {"shadows": 40, "tint": -30}},
+            ]),
+        ),
+    ];
+    let pixels = picture.pixels();
+    let codes: Vec<[u16; 3]> =
+        sensor.pixels().as_chunks::<3>().0.iter().map(|code| code.map(|code| u16::from(code) * 257)).collect();
+    let (mut light, mut detail) = (Survey::new(full, Space::Srgb), DetailSurvey::new(full, Space::Srgb));
+    light.add_8(&pixels);
+    detail.add_8(&pixels);
+    let (light, detail) = (light.map(), detail.map());
+    let maps = Maps { light: Some(&light), detail: Some(&detail), ..Maps::default() };
+    let camera: Rendering = serde_json::from_value(rendering.clone()).expect("what was written");
+    let cases = settings.into_iter().map(|(adjustments, masks)| {
+        let own: Adjustments = serde_json::from_value(adjustments.clone()).expect("adjustments");
+        let masked: Vec<Mask> = serde_json::from_value(masks.clone()).expect("masks");
+        let develop = Develop::new(&beside_light(&own), None).expect("no look");
+        let lut = Lut::new(&develop, Space::Srgb, Lut::SIZE);
+        let relight = Relight::new(&camera, Space::Srgb, &own).map(|relight| relight.table(Lut::SIZE));
+        let layers = MaskLayer::all(&masked, &own, None, Some(&camera), Space::Srgb, Lut::SIZE, full).expect("no look");
+        let mut drawn = pixels.clone();
+        LocalLight::new(&own, Space::Srgb, &lut, &layers, maps, full)
+            .relit(relight.as_ref())
+            .relight_8(&mut drawn, &codes, 0);
+        let places = picture.areas.iter().flat_map(|area| {
+            let (column, row) = (area.left + area.width / 2, area.top + area.height / 2);
+            [[column, row], [column + 6, row], [area.left, row]]
+        });
+        let pixels = places.map(|place| (place, at(&drawn, picture.width, place))).collect();
+        Case { adjustments, masks, pixels }
+    });
+    let cases = cases.collect();
+    let actual = Examples { rendering, picture, sensor, cases };
+    if std::env::var_os("ELEA_UPDATE_COLOR_CASES").is_some() {
+        let text: Vec<_> = actual.cases.iter().map(|case| serde_json::to_string(case).expect("JSON")).collect();
+        let [picture, sensor] =
+            [&actual.picture, &actual.sensor].map(|scene| serde_json::to_string(scene).expect("JSON"));
+        let head = format!("\"rendering\":{},\n\"picture\":{picture},\n\"sensor\":{sensor}", actual.rendering);
+        std::fs::write(FILE, format!("{{{head},\n\"cases\":[\n{}\n]}}\n", text.join(",\n"))).expect("writable");
+        return;
+    }
+    let expected: Examples =
+        serde_json::from_str(&std::fs::read_to_string(FILE).expect("raw-cases.json")).expect("readable cases");
+    assert_eq!(actual.cases.len(), expected.cases.len());
+    for (actual, expected) in actual.cases.iter().zip(&expected.cases) {
+        assert_eq!((&actual.adjustments, &actual.masks), (&expected.adjustments, &expected.masks));
+        for ((place, found), (wanted_place, wanted)) in actual.pixels.iter().zip(&expected.pixels) {
+            assert_eq!(place, wanted_place);
+            let near = found.iter().zip(wanted).all(|(found, wanted)| found.abs_diff(*wanted) <= 1);
+            assert!(near, "{} at {place:?}: {found:?} instead of {wanted:?}", actual.adjustments);
+        }
     }
 }

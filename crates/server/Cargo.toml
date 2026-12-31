@@ -48,7 +48,7 @@ tracing-subscriber.workspace = true
 url.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v7"] }
 webauthn-rs.workspace = true
 webauthn-rs-proto.workspace = true
 # Windows packs files beyond 2 GB with Deflate64.

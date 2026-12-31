@@ -100,7 +100,7 @@ uniffi = { version = "0.33", default-features = false, features = ["macro-scaffo
 url = "2.5"
 utoipa = { version = "6.0", features = ["time", "uuid"] }
 utoipa-axum = "0.3"
-uuid = { version = "1.29", features = ["serde", "v7"] }
+uuid = { version = "1.29", features = ["serde"] }
 webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui"] }
 webauthn-rs-proto = "0.6"
 wiremock = "0.6"

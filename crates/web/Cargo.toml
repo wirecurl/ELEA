@@ -11,15 +11,20 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [features]
-default = ["detail", "level", "retouch"]
+default = ["detail", "level", "relight", "retouch"]
 detail = ["dep:elea-detail"]
 level = ["dep:elea-level"]
+relight = ["dep:elea-color", "dep:elea-protocol", "dep:serde", "dep:serde_json"]
 retouch = ["dep:elea-retouch"]
 
 [dependencies]
+elea-color = { workspace = true, optional = true }
 elea-detail = { workspace = true, optional = true }
 elea-level = { workspace = true, optional = true }
+elea-protocol = { workspace = true, optional = true }
 elea-retouch = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 
 [lints.rust]
 # Exporting a function is unsafe, for its name may be taken. There is no unsafe block.

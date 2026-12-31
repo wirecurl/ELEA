@@ -5400,7 +5400,7 @@ mod tests {
 
     #[test]
     fn a_command_is_tagged_by_its_type_and_rejects_unknown_fields() {
-        let id = uuid::Uuid::now_v7();
+        let id = uuid::Uuid::from_u128(7);
         let value = json!({ "id": id, "command": { "type": "setFavourite", "assetIds": [id], "favourite": true } });
         let request: CommandRequest = serde_json::from_value(value.clone()).expect("parsed");
 

@@ -1,7 +1,21 @@
-//! The temperatures of edits that start from the light on the sensor, and the way back to the picture.
+//! The temperatures of edits that start from the light on the sensor, and the way back to the picture. `base-cases.json`
+//! holds what becomes of some, for the tests of every other implementation.
 
 use elea_color::{Base, asks_for_light, leave_light};
 use elea_protocol::{Adjustments, EditStyle, Mask, MaskAdjustments, PhotoEdit};
+use serde::{Deserialize, Serialize};
+
+const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/base-cases.json");
+
+/// An edit that starts from the picture or the light, and the same as it looks from the other.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct Case {
+    edit: PhotoEdit,
+    style: Option<EditStyle>,
+    asks: bool,
+    carried: PhotoEdit,
+    carried_style: Option<EditStyle>,
+}
 
 fn warm(temperature: f64) -> Adjustments {
     Adjustments { temperature, contrast: 5.0, ..Adjustments::default() }
@@ -141,4 +155,60 @@ fn other_light_is_asked_for_by_the_photo_its_masks_and_its_style() {
     // It has none of its colour now, but may get it.
     assert!(asks_for_light(&plain(), Some(&style(0.0, 40.0))));
     assert!(asks_for_light(&plain(), Some(&style(40.0, 0.0))));
+}
+
+/// Run with `ELEA_UPDATE_COLOR_CASES=1` after a change to the definition.
+#[test]
+fn the_cases_are_what_becomes_of_edits() {
+    let style = |strength, own, fitted| EditStyle {
+        strength,
+        own: warm(own),
+        fitted: warm(fitted),
+        exact: false,
+        ..EditStyle::exactly(warm(77.0), Some("Lamp".to_owned()), Adjustments::default())
+    };
+    let from = |raw, temperature, masks: &[f64]| PhotoEdit { raw, ..from_light(warm(temperature), masks) };
+    let styled = |raw, style: EditStyle| (PhotoEdit { raw, ..from_light(style.result(), &[]) }, Some(style));
+    let edits = vec![
+        (from(Some(1), 60.0, &[-30.0, 0.0, 15.0]), None),
+        (from(Some(1), -100.0, &[-40.0, 100.0]), None),
+        (from(Some(1), 20.0, &[]), None),
+        (from(Some(1), 0.0, &[]), None),
+        (from(None, 80.0, &[-90.0, 20.0]), None),
+        (from(None, -35.0, &[]), None),
+        styled(Some(1), style(30.0, 0.0, 80.0)),
+        styled(Some(1), style(80.0, 100.0, -100.0)),
+        styled(Some(1), style(0.0, 0.0, 90.0)),
+        styled(None, style(50.0, -30.0, 60.0)),
+        styled(None, style(100.0, 40.0, 100.0)),
+    ];
+    let round = |adjustments: &mut Adjustments| {
+        adjustments.temperature = (adjustments.temperature * 1e9).round() / 1e9;
+    };
+    let actual = edits.into_iter().map(|(edit, style)| {
+        let (mut carried, mut carried_style) = (edit.clone(), style.clone());
+        let from = Base::of(&edit);
+        let to = if from == Base::Light { Base::Picture } else { Base::Light };
+        let masks = carried.masks.as_deref_mut().unwrap_or_default();
+        from.carry(to, &mut carried.adjustments, carried_style.as_mut(), masks);
+        for mask in masks {
+            mask.adjustments.temperature = (mask.adjustments.temperature * 1e9).round() / 1e9;
+        }
+        round(&mut carried.adjustments);
+        if let Some(EditStyle { own, fitted, .. }) = &mut carried_style {
+            round(own);
+            round(fitted);
+        }
+        carried.raw = (to == Base::Light).then_some(1);
+        Case { asks: asks_for_light(&edit, style.as_ref()), edit, style, carried, carried_style }
+    });
+    let actual: Vec<_> = actual.collect();
+    if std::env::var_os("ELEA_UPDATE_COLOR_CASES").is_some() {
+        let text = actual.iter().map(|case| serde_json::to_string(case).expect("JSON")).collect::<Vec<_>>();
+        std::fs::write(FILE, format!("[\n{}\n]\n", text.join(",\n"))).expect("writable");
+        return;
+    }
+    let expected: Vec<Case> =
+        serde_json::from_str(&std::fs::read_to_string(FILE).expect("base-cases.json")).expect("readable cases");
+    assert_eq!(actual, expected);
 }
