@@ -183,6 +183,8 @@ public:
 
 signals:
     void opened();
+    // Its state is about to be sent as it is, whatever is still being looked for.
+    void saving();
     void changed();
     // The settings, unlike changed() not also what else follows once the photo is developed.
     void edited();

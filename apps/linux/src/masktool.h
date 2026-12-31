@@ -1,5 +1,6 @@
 #pragma once
 
+#include "helddown.h"
 #include "photoeditor.h"
 
 #include <QColor>
@@ -22,6 +23,8 @@ class MaskTool : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
+    // As in PhotoEditor.
+    Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoEditor *editor READ editor WRITE setEditor NOTIFY changed)
     // Whether the masks are what is edited.
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY changed)
@@ -38,6 +41,11 @@ class MaskTool : public QObject
     Q_PROPERTY(int most READ most CONSTANT)
     Q_PROPERTY(int mostOfMask READ mostOfMask CONSTANT)
     Q_PROPERTY(int mostShapes READ mostShapes CONSTANT)
+    // Whether masks can be of the subject of the photo at once, as that was found already.
+    Q_PROPERTY(bool knowsSubject READ knowsSubject NOTIFY changed)
+    // How the search for it went, and why it did not; meaningful when it Failed.
+    Q_PROPERTY(Search search READ search NOTIFY searchChanged)
+    Q_PROPERTY(PhotoLibrary::Problem searchProblem READ searchProblem NOTIFY searchChanged)
     // {kind, joining, number, around} of each shape of the chosen mask, also of one that has yet to begin. The first has
     // nothing to join, and a number of 0 is none.
     Q_PROPERTY(QVariantList shapes READ shapes NOTIFY changed)
@@ -81,7 +89,8 @@ class MaskTool : public QObject
     Q_PROPERTY(bool reshaping READ isReshaping WRITE setReshaping NOTIFY changed)
 
 public:
-    enum class Kind { Gradient, Circle, Brush };
+    // Background is all around the subject.
+    enum class Kind { Gradient, Circle, Brush, Subject, Background };
     Q_ENUM(Kind)
 
     enum class Joining { Add, Subtract, Within };
@@ -93,7 +102,12 @@ public:
     enum class Grip { None, Whole, From, To, Width, Height, Edge, Turn };
     Q_ENUM(Grip)
 
-    using QObject::QObject;
+    // None once something was found.
+    enum class Search { None, Running, NothingClear, Failed };
+    Q_ENUM(Search)
+
+    explicit MaskTool(QObject *parent = nullptr);
+    ~MaskTool() override;
 
     PhotoEditor *editor() const;
     void setEditor(PhotoEditor *editor);
@@ -109,6 +123,9 @@ public:
     static int most();
     static int mostOfMask();
     static int mostShapes();
+    bool knowsSubject() const;
+    Search search() const;
+    PhotoLibrary::Problem searchProblem() const;
     QVariantList shapes() const;
     int shape() const;
     bool beginsShape() const;
@@ -146,15 +163,20 @@ public:
     void setShowsArea(bool shows);
     bool isReshaping() const;
     void setReshaping(bool reshaping);
+    // Goes on with what the library found, unless nobody waits for it any more.
+    void setAnswer(const PhotoLibrary::SubjectAnswer &answer);
     // Null when it is not to be seen.
     std::shared_ptr<const rust::Box<elea::bridge::MaskArea>> area() const;
 
+    // One of the subject comes once that is found.
     Q_INVOKABLE void add(MaskTool::Kind kind);
     // Has the next stroke begin a mask.
     Q_INVOKABLE void beginBrush();
     // The same for a further shape of the chosen mask.
     Q_INVOKABLE void addShape(MaskTool::Kind kind, MaskTool::Joining joining);
     Q_INVOKABLE void beginShape(MaskTool::Joining joining);
+    // Also puts away what is told of the last one.
+    Q_INVOKABLE void stopSearch();
     Q_INVOKABLE void choose(int index, int shape = 0);
     Q_INVOKABLE void duplicate();
     Q_INVOKABLE void remove();
@@ -187,9 +209,20 @@ public:
 
 signals:
     void changed();
+    void searchChanged();
+    // The mask or the shape that the search was for is there.
+    void subjectAdded();
 
 private:
     static constexpr qreal kUsualBrush = 50;
+
+    // What is added once the subject is found: a mask, or with `joining` a further shape of one.
+    struct Wanted
+    {
+        Kind kind;
+        int mask;
+        std::optional<Joining> joining;
+    };
 
     // What the first stroke of a brush is to begin: a mask, or with `joining` a further shape of one.
     struct Begun
@@ -203,6 +236,11 @@ private:
     void follow();
     void forget();
     void letGo();
+    // Whether it has to be looked for first, which is begun then.
+    bool looksFor(const Wanted &wanted);
+    void setSearch(Search search, PhotoLibrary::Problem problem = PhotoLibrary::Problem::None);
+    void take();
+    bool addWanted(const Wanted &wanted);
     void goOnWith(int index, int shape = 0);
     elea::bridge::ShapePlace place() const;
     const elea::bridge::MaskSummary *summary() const;
@@ -233,6 +271,13 @@ private:
     // From the pointer to the point that is held.
     QPointF m_off;
     std::optional<rust::Box<elea::bridge::Stroke>> m_stroke;
+    HeldDown m_down;
+    Search m_search = Search::None;
+    PhotoLibrary::Problem m_searchProblem = PhotoLibrary::Problem::None;
+    PhotoLibrary::SubjectSearch m_running;
+    std::optional<Wanted> m_wanted;
+    // Until nothing is held.
+    PhotoLibrary::SubjectAnswer m_answer;
 };
 
 // Where the chosen mask is, over all of the photo.

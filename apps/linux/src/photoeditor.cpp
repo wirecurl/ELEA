@@ -545,6 +545,7 @@ QVariant PhotoEditor::save(const QString &name, const QString &earlier)
 {
     if (!m_library || m_status != Status::Ready)
         return {};
+    emit saving();
     if (name.isEmpty() && !m_editor->is_worth_saving())
         return QVariantMap{{u"count"_s, 0}, {u"undo"_s, QString()}, {u"plain"_s, isPlain()}};
     const elea::bridge::Library &bridge = m_library->bridge();

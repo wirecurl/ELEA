@@ -2294,6 +2294,14 @@
         <translation>%1, von einem anderen Foto</translation>
     </message>
     <message>
+        <source>Subject</source>
+        <translation>Motiv</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Hintergrund</translation>
+    </message>
+    <message>
         <source>Brush</source>
         <translation>Pinsel</translation>
     </message>
@@ -4294,6 +4302,26 @@
         <translation>Nur innerhalb</translation>
     </message>
     <message>
+        <source>Subject</source>
+        <translation>Motiv</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Hintergrund</translation>
+    </message>
+    <message>
+        <source>Looking for the subject …</source>
+        <translation>Motiv wird gesucht …</translation>
+    </message>
+    <message>
+        <source>Nothing in this photo stands out clearly as its subject.</source>
+        <translation>In diesem Foto hebt sich kein Motiv deutlich ab.</translation>
+    </message>
+    <message>
+        <source>The subject was found.</source>
+        <translation>Das Motiv wurde gefunden.</translation>
+    </message>
+    <message>
         <source>New mask</source>
         <translation>Neue Maske</translation>
     </message>
@@ -4308,6 +4336,14 @@
     <message>
         <source>Inverted</source>
         <translation>Umgekehrt</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
     </message>
     <message>
         <source>Show area</source>

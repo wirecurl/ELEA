@@ -123,6 +123,10 @@ QString kindOf(MaskKind kind)
 {
     if (kind == MaskKind::Gradient)
         return EditHistory::tr("Gradient");
+    if (kind == MaskKind::Subject)
+        return EditHistory::tr("Subject");
+    if (kind == MaskKind::Background)
+        return EditHistory::tr("Background");
     return kind == MaskKind::Circle ? EditHistory::tr("Circle") : EditHistory::tr("Brush");
 }
 
@@ -565,15 +569,39 @@ void EditHistory::choose(int row)
 {
     if (!m_editor || row < 0 || row >= rowCount())
         return;
-    const auto step = m_rows[size_t(row)].step;
     // The change lists the rows anew.
     const auto stage = m_rows[size_t(row)].stage;
-    m_editor->change([&](elea::bridge::Editor &editor) {
-        if (step)
-            editor.go_to(*step);
-        else
-            editor.go_back_to(**stage);
-    });
+    const auto room = m_editor->darkroom()->room();
+    if (const auto step = m_rows[size_t(row)].step) {
+        emit m_editor->leapt();
+        m_editor->change([&](elea::bridge::Editor &editor) { editor.go_to(*step); });
+    } else if (!room || (*room)->knows_subject_of(**stage)) {
+        goBackTo(*stage);
+    } else {
+        PhotoLibrary *library = m_library;
+        const elea::bridge::Library *bridge = &library->bridge();
+        library->workers().start([bridge, library, self = QPointer<EditHistory>(this), key = m_editor->key(), room, stage,
+                                  generation = m_generation] {
+            const PhotoLibrary::Problem problem = toProblem(bridge->learn_subject_of(key, **room, **stage));
+            // The library outlives its workers; this object may not.
+            QMetaObject::invokeMethod(
+                library, [self, stage, problem, generation] {
+                    if (!self || self->m_generation != generation)
+                        return;
+                    if (problem == PhotoLibrary::Problem::None)
+                        self->goBackTo(*stage);
+                    else
+                        emit self->refused(problem);
+                },
+                Qt::QueuedConnection);
+        });
+    }
+}
+
+void EditHistory::goBackTo(const Stage &stage)
+{
+    emit m_editor->leapt();
+    m_editor->change([&](elea::bridge::Editor &editor) { editor.go_back_to(*stage); });
 }
 
 QString EditHistory::suggestedName(int row) const

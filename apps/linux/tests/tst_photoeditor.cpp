@@ -3,6 +3,7 @@
 #include "edithistory.h"
 #include "editlooks.h"
 #include "eyetool.h"
+#include "foundsubject.h"
 #include "fullpicture.h"
 #include "heldworkers.h"
 #include "masktool.h"
@@ -800,7 +801,7 @@ private slots:
         QCOMPARE(masks->kind(), MaskTool::Kind::Gradient);
         QVERIFY(!part("feather")->isVisible());
         click("invert");
-        QVERIFY(masks->isInverted());
+        QVERIFY(masks->isInverted() && part("invert")->property("on").toBool());
         pick("maskMore", "maskMenu", "duplicateMask");
         QCOMPARE(masks->chosen(), 3);
         QVERIFY(masks->isInverted());
@@ -880,6 +881,188 @@ private slots:
                                                   u"Gradient 1: Circle removed"_s, u"Gradient 1 changed"_s}));
         QCOMPARE(titles().last(2), (QStringList{u"Gradient 1 added"_s, u"As it was opened"_s}));
         QCOMPARE(titles().at(titles().size() - 3), u"Gradient 1: Circle subtracted"_s);
+    }
+
+    void aMaskIsOfTheSubjectOnceThatIsFound()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        QVERIFY2(!item("addSubject")->property("visible").toBool(), "nobody would find it");
+        QVERIFY(m_view->setProperty("subjects", true));
+        pick("addMask", "addMaskMenu", "addSubject");
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        QCOMPARE(part("searchText")->property("text").toString(), u"Looking for the subject …"_s);
+        QVERIFY(part("search")->isVisible() && !part("noMasks")->isVisible() && chips().isEmpty());
+        // Something else may be done meanwhile.
+        tool()->add(MaskTool::Kind::Circle);
+
+        // Another mask must not come under what is held.
+        const QPoint middle = middleOf(part("maskHandle0"));
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, middle);
+        tool()->setAnswer(found());
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        QCOMPARE(chips(), QStringList{u"Circle 1"_s});
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, middle);
+        QTRY_COMPARE(chips(), (QStringList{u"Circle 1"_s, u"Subject 1"_s}));
+        QCOMPARE(tool()->chosen(), 1);
+        QCOMPARE(tool()->kind(), MaskTool::Kind::Subject);
+        settleLayout();
+        QVERIFY(!part("search")->isVisible() && !part("maskFrame")->isVisible() && !part("feather")->isVisible());
+        const auto covered = [&](qreal x) {
+            const QImage picture = qobject_cast<MaskAreaLayer *>(part("maskArea"))->picture();
+            return picture.isNull() ? -1 : qAlpha(picture.pixel(int(x * picture.width()), picture.height() / 2));
+        };
+        QTRY_VERIFY(covered(0.35) > 100 && covered(0.9) == 0);
+        QTest::keyClick(m_window.get(), Qt::Key_B);
+        QVERIFY(tool()->isPainting() && part("brushLayer")->isVisible());
+        const QPoint right = middleOf(part("brushLayer")) + QPoint(part("brushLayer")->width() * 0.35, 0);
+        drag(right - QPoint(20, 0), right + QPoint(20, 0));
+        QTRY_VERIFY2(covered(0.35) > 100 && covered(0.85) > 100, "a brush adds to it");
+
+        // From now on it is known, and nobody is needed to find it.
+        QVERIFY(m_view->setProperty("subjects", false));
+        pick("addMask", "addMaskMenu", "addBackground");
+        QCOMPARE(chips(), (QStringList{u"Circle 1"_s, u"Subject 1"_s, u"Background 1"_s}));
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+        QTRY_VERIFY(covered(0.35) == 0 && covered(0.9) > 100);
+        QVERIFY(tool()->isInverted() && !part("invert")->property("on").toBool());
+        tool()->invert();
+        QCOMPARE(chips(), (QStringList{u"Circle 1"_s, u"Subject 1"_s, u"Subject 2"_s}));
+
+        tool()->choose(0);
+        pickShape("subtractMenu", "subtractSubject");
+        pickShape("uniteMenu", "uniteBackground");
+        pickShape("withinMenu", "withinSubject");
+        QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Subtract: Subject"_s, u"Add: Background"_s, u"Only within: Subject"_s}));
+        settleLayout();
+        for (const char *shape : {"shape1", "shape2", "shape3"})
+            QCOMPARE(part(shape)->property("note").toString(), QString());
+        QVERIFY(!item("subtractBackground")->property("visible").toBool()
+                && !item("withinBackground")->property("visible").toBool());
+        choose("showHistory");
+        QCOMPARE(titles().mid(0, 3), (QStringList{u"Circle 1: only within (Subject)"_s, u"Circle 1: Background added"_s,
+                                                  u"Circle 1: Subject subtracted"_s}));
+    }
+
+    void theSearchForTheSubjectEnds_data()
+    {
+        QTest::addColumn<QString>("by");
+        for (const char *by : {"button", "escape", "undo", "history", "photo", "save", "mask", "another"})
+            QTest::newRow(by) << QString::fromLatin1(by);
+    }
+
+    void theSearchForTheSubjectEnds()
+    {
+        QFETCH(const QString, by);
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("subjects", true));
+        QSignalSpy closed(m_view, SIGNAL(closed()));
+        tool()->add(MaskTool::Kind::Gradient);
+        tool()->add(MaskTool::Kind::Circle);
+        tool()->addShape(MaskTool::Kind::Subject, MaskTool::Joining::Subtract);
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        settleLayout();
+        if (by == u"button"_s) {
+            click("stopSearch");
+        } else if (by == u"escape"_s) {
+            QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        } else if (by == u"undo"_s) {
+            editor()->undo();
+        } else if (by == u"history"_s) {
+            choose("showHistory");
+            settleLayout();
+            click("state1");
+        } else if (by == u"photo"_s) {
+            editor()->setKey(2);
+        } else if (by == u"save"_s) {
+            editor()->save();
+        } else if (by == u"mask"_s) {
+            tool()->remove();
+        } else {
+            tool()->add(MaskTool::Kind::Background);
+            QCOMPARE(tool()->search(), MaskTool::Search::Running);
+            tool()->stopSearch();
+        }
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+        QCOMPARE(closed.size(), 0);
+        const QVariantList before = tool()->names();
+        tool()->setAnswer(found());
+        QCoreApplication::processEvents();
+        QCOMPARE(tool()->names(), before);
+        QVERIFY(!tool()->knowsSubject());
+    }
+
+    void theSubjectJoinsTheMaskItWasLookedForWhereverThatIs()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("subjects", true));
+        tool()->add(MaskTool::Kind::Gradient);
+        tool()->add(MaskTool::Kind::Circle);
+        tool()->addShape(MaskTool::Kind::Subject, MaskTool::Joining::Within);
+        tool()->choose(0);
+        tool()->remove();
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        tool()->setAnswer(found());
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::None);
+        QCOMPARE(chips(), QStringList{u"Circle 1"_s});
+        QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Only within: Subject"_s}));
+        QCOMPARE(tool()->shape(), 1);
+    }
+
+    void whyThereIsNoSubjectIsTold()
+    {
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("subjects", true));
+        const auto answer = [&](elea::bridge::SubjectState state, elea::bridge::ErrorKind error) {
+            const HeldWorkers held(m_library->subjectWorker());
+            tool()->add(MaskTool::Kind::Subject);
+            tool()->setAnswer(answered(state, error));
+            QTRY_VERIFY(tool()->search() != MaskTool::Search::Running);
+            settleLayout();
+        };
+        answer(elea::bridge::SubjectState::NothingClear, elea::bridge::ErrorKind::None);
+        QCOMPARE(part("searchText")->property("text").toString(), u"Nothing in this photo stands out clearly as its subject."_s);
+        answer(elea::bridge::SubjectState::Failed, elea::bridge::ErrorKind::ServerMemoryLow);
+        QCOMPARE(part("searchText")->property("text").toString(), PhotoLibrary::describe(PhotoLibrary::Problem::ServerMemoryLow));
+        QVERIFY(part("search")->isVisible() && chips().isEmpty());
+        click("stopSearch");
+        QVERIFY(!part("search")->isVisible() && part("noMasks")->isVisible());
+        // Here no server knows the photo.
+        tool()->add(MaskTool::Kind::Subject);
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::Failed);
+    }
+
+    void aStateWithoutTheMapOfItsSubjectIsNotGoneBackTo()
+    {
+        show(photo(300, 200));
+        choose("showHistory");
+        auto *history = m_view->findChild<EditHistory *>(u"history"_s);
+        QTRY_VERIFY(!history->isLoading());
+        const QByteArray plain = R"({"mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1})";
+        const QByteArray masked = plain
+            + QByteArray(R"(,"masks":[{"subject":{"map":"MAP"},"adjustments":{"exposure":1}}]})").replace("MAP", QByteArray(64, 'a'));
+        const QByteArray entries = R"([{"id":1,"action":"edited","author":null,"createdAt":"2026-12-01T10:00:00Z","edit":)"
+            + masked + R"(,"steps":[],"undone":true},{"id":2,"action":"undone","author":null,"createdAt":"2026-12-02T10:00:00Z",)"
+            + R"("edit":null,"steps":[],"undone":false}])";
+        history->setResult({elea::bridge::ErrorKind::None, {},
+                            elea::bridge::history_of({entries.constData(), size_t(entries.size())}, 300, 200)});
+        QCOMPARE(titles(), (QStringList{u"Undone"_s, u"Subject 1 added"_s, u"Original"_s}));
+        settleLayout();
+        click("state1");
+        QTRY_VERIFY(!m_view->property("told").toString().isEmpty());
+        QVERIFY(editor()->isPlain() && tool()->names().isEmpty());
+
+        editor()->darkroom()->learnSubject(*foundSubject());
+        click("state1");
+        QTRY_COMPARE(tool()->names().size(), 1);
+        QVERIFY(tool()->knowsSubject());
     }
 
     void aFurtherShapeBeginsWithAStroke()
@@ -2778,6 +2961,17 @@ private:
     {
         find(amount(setting), u"slider"_s)->forceActiveFocus();
         QTest::keyClick(m_window.get(), Qt::Key_Right);
+    }
+
+    static PhotoLibrary::SubjectAnswer answered(elea::bridge::SubjectState state, elea::bridge::ErrorKind error)
+    {
+        return std::make_shared<const elea::bridge::SubjectAnswer>(
+            elea::bridge::SubjectAnswer{state, error, foundSubject()});
+    }
+
+    static PhotoLibrary::SubjectAnswer found()
+    {
+        return answered(elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None);
     }
 
     // Which only a server that draws them lets one change.

@@ -53,6 +53,8 @@ public:
     void setResult(elea::bridge::OpenedHistory opened);
 
 signals:
+    // A state cannot be gone back to, as the subject of a mask in it cannot be had.
+    void refused(PhotoLibrary::Problem problem);
     void editorChanged();
     void activeChanged();
     void versionsChanged();
@@ -87,6 +89,7 @@ private:
     void name(Row &row, std::uint32_t version, const QString &named) const;
     void list();
     void draw();
+    void goBackTo(const Stage &stage);
 
     QPointer<PhotoEditor> m_editor;
     QPointer<PhotoLibrary> m_library;

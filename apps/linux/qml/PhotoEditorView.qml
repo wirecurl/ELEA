@@ -23,6 +23,8 @@ FocusScope {
     property bool masking: Library.drawsMasks
     property bool maskColours: Library.drawsMaskColours
     property bool maskShapes: Library.drawsMaskShapes
+    // Whether the server is there to find the subject of a photo for masks.
+    property bool subjects: Library.findsSubjects && Library.problem !== Library.Problem.Offline
     property bool retouching: Library.drawsSpots
     property bool eyes: Library.drawsEyes
     property bool naming: Library.keepsVersions
@@ -273,6 +275,8 @@ FocusScope {
         const letter = !shift && (plain || event.modifiers === Qt.ControlModifier)
         if (event.key === Qt.Key_Escape && (root.picking || root.aiming || root.tinting))
             root.stopPicking()
+        else if (event.key === Qt.Key_Escape && maskTool.search === MaskTool.Search.Running)
+            maskTool.stopSearch()
         else if (event.key === Qt.Key_Escape)
             root.leave()
         else if (!root.ready)
@@ -952,8 +956,10 @@ FocusScope {
                     removeKey: deleteKey.nativeText
                     colours: root.maskColours
                     joins: root.maskShapes
+                    finds: root.subjects || maskTool.knowsSubject
                     tinting: root.tinting
                     onTintingToggled: root.tinting = !root.tinting
+                    onTold: text => root.Accessible.announce(text)
                     onRemoved: root.removeMask()
                     onShapeRemoved: root.removeShape()
                 }
@@ -990,6 +996,7 @@ FocusScope {
             editor: draft
             active: root.historyShown
             versions: kept
+            onRefused: problem => note.say(Library.describeLive(problem))
         }
         onClosed: root.historyShown = false
         onKeepRequested: row => {

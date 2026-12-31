@@ -2538,12 +2538,12 @@ mod ffi {
         fn masks(self: &Editor) -> Vec<MaskSummary>;
         /// How many a photo can have.
         fn most_masks() -> usize;
-        /// Adds a gradient or a circle that changes nothing yet to the middle of what the crop leaves; its place, -1 when
-        /// there is no room for one.
         /// From now on masks may be of this subject.
         fn use_subject(self: &mut Editor, found: &FoundSubject);
         /// Whether they may be of one, which is known by the masks there are or since then.
         fn has_subject(self: &Editor) -> bool;
+        /// Adds a mask that changes nothing yet, a gradient or a circle to the middle of what the crop leaves; its place, -1
+        /// when there is no room for one or it is to be of a subject and none is known.
         fn add_mask(self: &mut Editor, kind: MaskKind) -> i32;
         /// The place of the copy, as `add_mask`.
         fn duplicate_mask(self: &mut Editor, index: u32) -> i32;
@@ -2556,8 +2556,7 @@ mod ffi {
         /// How many shapes a mask can have, and all masks of a photo together.
         fn most_mask_shapes() -> usize;
         fn most_shapes() -> usize;
-        /// Adds a gradient or a circle to a mask as `add_mask` does to the photo; its place among the shapes, -1 when there
-        /// is no room for one.
+        /// Adds a shape to a mask as `add_mask` does to the photo; its place among the shapes, -1 in the same cases.
         fn add_shape(self: &mut Editor, index: u32, kind: MaskKind, joining: MaskJoining) -> i32;
         /// Not for the first one.
         fn join_shape(self: &mut Editor, place: ShapePlace, joining: MaskJoining);

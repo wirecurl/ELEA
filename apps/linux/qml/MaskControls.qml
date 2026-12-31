@@ -17,6 +17,8 @@ ColumnLayout {
     required property bool tinting
     // Whether it knows masks of several shapes, and all but a range.
     required property bool joins
+    // Whether masks can be of the subject of the photo: it is known, or there is a server to find it.
+    required property bool finds
     readonly property bool has: root.tool.chosen >= 0 && !root.tool.begins
     readonly property bool canJoin: root.joins && root.has
     readonly property bool several: root.has && root.tool.shapes.length > 1
@@ -24,7 +26,9 @@ ColumnLayout {
     readonly property var kinds: [
         { value: MaskTool.Kind.Gradient, name: "Gradient", label: root.kindName(MaskTool.Kind.Gradient), icon: "square-axis-horizontal" },
         { value: MaskTool.Kind.Circle, name: "Circle", label: root.kindName(MaskTool.Kind.Circle), icon: "circle-dashed" },
-        { value: MaskTool.Kind.Brush, name: "Brush", label: root.kindName(MaskTool.Kind.Brush), icon: "brush" }
+        { value: MaskTool.Kind.Brush, name: "Brush", label: root.kindName(MaskTool.Kind.Brush), icon: "brush" },
+        { value: MaskTool.Kind.Subject, name: "Subject", label: root.kindName(MaskTool.Kind.Subject), icon: "focus" },
+        { value: MaskTool.Kind.Background, name: "Background", label: root.kindName(MaskTool.Kind.Background), icon: "mountain" }
     ]
     readonly property var joinings: [
         { value: MaskTool.Joining.Add, name: "joinAdd", label: qsTr("Add"), icon: "squares-unite" },
@@ -50,6 +54,8 @@ ColumnLayout {
     signal removed()
     signal shapeRemoved()
     signal tintingToggled()
+    // What a screen reader is to say, also while something else is shown than this.
+    signal told(text: string)
 
     function kindName(kind: int): string {
         switch (kind) {
@@ -57,6 +63,10 @@ ColumnLayout {
             return qsTr("Gradient")
         case MaskTool.Kind.Circle:
             return qsTr("Circle")
+        case MaskTool.Kind.Subject:
+            return qsTr("Subject")
+        case MaskTool.Kind.Background:
+            return qsTr("Background")
         default:
             return qsTr("Brush")
         }
@@ -91,8 +101,27 @@ ColumnLayout {
         }
     }
 
+    readonly property string searchText: {
+        switch (root.tool.search) {
+        case MaskTool.Search.Running:
+            return qsTr("Looking for the subject …")
+        case MaskTool.Search.NothingClear:
+            return qsTr("Nothing in this photo stands out clearly as its subject.")
+        case MaskTool.Search.Failed:
+            return Library.describeLive(root.tool.searchProblem)
+        default:
+            return ""
+        }
+    }
+
     spacing: 6
     onVisibleChanged: if (visible) root.editor.expectDetail()
+    onSearchTextChanged: if (root.searchText !== "") root.told(root.searchText)
+
+    Connections {
+        target: root.tool
+        function onSubjectAdded() { root.told(qsTr("The subject was found.")) }
+    }
 
     component Tool: IconButton {
         implicitHeight: 36
@@ -210,6 +239,22 @@ ColumnLayout {
                     text: root.kinds[2].label
                     onTriggered: root.tool.beginBrush()
                 }
+                AppMenuItem {
+                    objectName: "addSubject"
+                    visible: root.finds
+                    enabled: root.tool.canAdd
+                    iconName: root.kinds[3].icon
+                    text: root.kinds[3].label
+                    onTriggered: root.tool.add(MaskTool.Kind.Subject)
+                }
+                AppMenuItem {
+                    objectName: "addBackground"
+                    visible: root.finds
+                    enabled: root.tool.canAdd
+                    iconName: root.kinds[4].icon
+                    text: root.kinds[4].label
+                    onTriggered: root.tool.add(MaskTool.Kind.Background)
+                }
                 MenuNote {
                     objectName: "masksProblem"
                     width: addMenu.availableWidth
@@ -231,6 +276,7 @@ ColumnLayout {
                     tool: root.tool
                     joining: root.joinings[0].value
                     kinds: root.kinds
+                    finds: root.finds
                     prefix: "unite"
                 }
                 MaskShapeMenu {
@@ -241,6 +287,7 @@ ColumnLayout {
                     tool: root.tool
                     joining: root.joinings[1].value
                     kinds: root.kinds
+                    finds: root.finds
                     prefix: "subtract"
                 }
                 MaskShapeMenu {
@@ -251,6 +298,7 @@ ColumnLayout {
                     tool: root.tool
                     joining: root.joinings[2].value
                     kinds: root.kinds
+                    finds: root.finds
                     prefix: "within"
                 }
                 MenuNote {
@@ -265,7 +313,7 @@ ColumnLayout {
     }
     Note {
         objectName: "noMasks"
-        visible: root.tool.names.length === 0
+        visible: root.tool.names.length === 0 && root.searchText === ""
         text: qsTr("A mask changes light and colour in one part of the photo only. Add one with the plus.")
     }
     ColumnLayout {
@@ -307,12 +355,36 @@ ColumnLayout {
                         nested: true
                         iconName: shape.index === 0 ? root.kinds[shape.facts?.kind ?? 0].icon : root.joinings[shape.facts?.joining ?? 0].icon
                         text: root.shapeName(shape.index)
-                        note: shape.facts?.around ? qsTr("Inverted") : ""
+                        // The background is called so because it is.
+                        note: shape.facts?.around && shape.facts.kind !== MaskTool.Kind.Background ? qsTr("Inverted") : ""
                         chosen: root.tool.shape === shape.index
                         onClicked: root.tool.choose(entry.index, shape.index)
                     }
                 }
             }
+        }
+    }
+    RowLayout {
+        objectName: "search"
+        Layout.fillWidth: true
+        visible: root.searchText !== ""
+        spacing: 10
+
+        AppBusyIndicator {
+            implicitWidth: 18
+            implicitHeight: 18
+            visible: root.tool.search === MaskTool.Search.Running
+            running: visible
+        }
+        Note {
+            objectName: "searchText"
+            text: root.searchText
+        }
+        IconButton {
+            objectName: "stopSearch"
+            implicitHeight: 32
+            text: root.tool.search === MaskTool.Search.Running ? qsTr("Cancel") : qsTr("Close")
+            onClicked: root.tool.stopSearch()
         }
     }
     RowLayout {
@@ -338,7 +410,8 @@ ColumnLayout {
         }
         Toggle {
             objectName: "invert"
-            on: root.tool.inverted
+            // The background already says that it is the subject inverted.
+            on: root.tool.inverted && root.tool.names[root.tool.chosen]?.kind !== MaskTool.Kind.Background
             iconName: "contrast"
             tip: qsTr("Invert the mask")
             onClicked: root.tool.invert()

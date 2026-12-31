@@ -30,6 +30,10 @@ MaskTool::Kind toKind(MaskKind kind)
         return MaskTool::Kind::Gradient;
     case MaskKind::Circle:
         return MaskTool::Kind::Circle;
+    case MaskKind::Subject:
+        return MaskTool::Kind::Subject;
+    case MaskKind::Background:
+        return MaskTool::Kind::Background;
     default:
         return MaskTool::Kind::Brush;
     }
@@ -42,6 +46,10 @@ MaskKind toBridge(MaskTool::Kind kind)
         return MaskKind::Gradient;
     case MaskTool::Kind::Circle:
         return MaskKind::Circle;
+    case MaskTool::Kind::Subject:
+        return MaskKind::Subject;
+    case MaskTool::Kind::Background:
+        return MaskKind::Background;
     case MaskTool::Kind::Brush:
         break;
     }
@@ -143,6 +151,18 @@ qreal distance(QPointF point, QPointF from, QPointF to)
 
 } // namespace
 
+MaskTool::MaskTool(QObject *parent)
+    : QObject(parent)
+{
+    connect(&m_down, &HeldDown::letGo, this, &MaskTool::take);
+}
+
+MaskTool::~MaskTool()
+{
+    if (m_running)
+        (*m_running)->stop();
+}
+
 PhotoEditor *MaskTool::editor() const
 {
     return m_editor;
@@ -159,6 +179,9 @@ void MaskTool::setEditor(PhotoEditor *editor)
         connect(m_editor, &PhotoEditor::changed, this, &MaskTool::follow);
         connect(m_editor, &PhotoEditor::opened, this, &MaskTool::forget);
         connect(m_editor, &PhotoEditor::leapt, this, &MaskTool::letGo);
+        // What it was for may be gone.
+        connect(m_editor, &PhotoEditor::leapt, this, &MaskTool::stopSearch);
+        connect(m_editor, &PhotoEditor::saving, this, &MaskTool::stopSearch);
     }
     forget();
 }
@@ -169,6 +192,7 @@ void MaskTool::forget()
     goOnWith(0);
     m_showsArea = false;
     letGo();
+    stopSearch();
     follow();
 }
 
@@ -543,16 +567,114 @@ std::shared_ptr<const rust::Box<elea::bridge::MaskArea>> MaskTool::area() const
     return has() ? std::make_shared<const Area>(m_editor->settings().area(std::uint32_t(chosen()))) : nullptr;
 }
 
-void MaskTool::add(Kind kind)
+bool MaskTool::knowsSubject() const
 {
-    if (!m_editor || !canAdd())
+    return m_editor && m_editor->settings().has_subject();
+}
+
+MaskTool::Search MaskTool::search() const
+{
+    return m_search;
+}
+
+PhotoLibrary::Problem MaskTool::searchProblem() const
+{
+    return m_searchProblem;
+}
+
+void MaskTool::setSearch(Search search, PhotoLibrary::Problem problem)
+{
+    if (m_search == search && m_searchProblem == problem)
         return;
-    const int place = m_editor->change([kind](elea::bridge::Editor &editor) { return editor.add_mask(toBridge(kind)); });
-    if (place < 0)
+    m_search = search;
+    m_searchProblem = problem;
+    emit searchChanged();
+}
+
+void MaskTool::stopSearch()
+{
+    if (const auto running = std::exchange(m_running, nullptr))
+        (*running)->stop();
+    m_answer.reset();
+    m_wanted.reset();
+    setSearch(Search::None);
+}
+
+bool MaskTool::looksFor(const Wanted &wanted)
+{
+    if ((wanted.kind != Kind::Subject && wanted.kind != Kind::Background) || knowsSubject() || !m_editor->library())
+        return false;
+    stopSearch();
+    m_wanted = wanted;
+    // Tells the answers apart: one that nobody waits for any more comes, too.
+    const auto asked = std::make_shared<PhotoLibrary::SubjectSearch>();
+    *asked = m_editor->library()->findSubject(
+        m_editor->key(), [self = QPointer(this), asked](const PhotoLibrary::SubjectAnswer &answer) {
+            if (self && self->m_running == *asked)
+                self->setAnswer(answer);
+        });
+    m_running = *asked;
+    setSearch(Search::Running);
+    return true;
+}
+
+void MaskTool::setAnswer(const PhotoLibrary::SubjectAnswer &answer)
+{
+    m_running.reset();
+    m_answer = answer;
+    take();
+}
+
+// Goes on with the answer, though not while something is held: another mask would come under it.
+void MaskTool::take()
+{
+    if (!m_answer || !m_wanted || m_down.isAny())
         return;
-    goOnWith(place);
+    const auto answer = std::exchange(m_answer, nullptr);
+    const Wanted wanted = *std::exchange(m_wanted, std::nullopt);
+    switch (answer->state) {
+    case elea::bridge::SubjectState::Found: {
+        m_editor->darkroom()->learnSubject(*answer->subject);
+        m_editor->change([&answer](elea::bridge::Editor &editor) { editor.use_subject(*answer->subject); });
+        const bool isThere = addWanted(wanted);
+        setSearch(Search::None);
+        if (isThere)
+            emit subjectAdded();
+        break;
+    }
+    case elea::bridge::SubjectState::NothingClear:
+        setSearch(Search::NothingClear);
+        break;
+    case elea::bridge::SubjectState::Failed:
+        setSearch(Search::Failed, toProblem(answer->error));
+        break;
+    default:
+        setSearch(Search::None);
+        break;
+    }
+}
+
+bool MaskTool::addWanted(const Wanted &wanted)
+{
+    const auto [mask, shape] = m_editor->change([&wanted](elea::bridge::Editor &editor) {
+        const MaskKind kind = toBridge(wanted.kind);
+        return wanted.joining
+            ? std::pair{wanted.mask, editor.add_shape(std::uint32_t(wanted.mask), kind, toBridge(*wanted.joining))}
+            : std::pair{editor.add_mask(kind), 0};
+    });
+    if (mask < 0 || shape < 0)
+        return false;
+    goOnWith(mask, shape);
     m_showsArea = true;
     follow();
+    return true;
+}
+
+void MaskTool::add(Kind kind)
+{
+    const Wanted wanted{kind, 0, std::nullopt};
+    if (m_editor && canAdd() && !looksFor(wanted))
+        addWanted(wanted);
 }
 
 void MaskTool::beginBrush()
@@ -567,17 +689,9 @@ void MaskTool::beginBrush()
 
 void MaskTool::addShape(Kind kind, Joining joining)
 {
-    if (!has())
-        return;
-    const int mask = chosen();
-    const int shape = m_editor->change([&](elea::bridge::Editor &editor) {
-        return editor.add_shape(std::uint32_t(mask), toBridge(kind), toBridge(joining));
-    });
-    if (shape < 0)
-        return;
-    goOnWith(mask, shape);
-    m_showsArea = true;
-    follow();
+    const Wanted wanted{kind, chosen(), joining};
+    if (has() && !looksFor(wanted))
+        addWanted(wanted);
 }
 
 void MaskTool::beginShape(Joining joining)
@@ -606,6 +720,8 @@ void MaskTool::duplicate()
     const int place = m_editor->change([index](elea::bridge::Editor &editor) { return editor.duplicate_mask(index); });
     if (place < 0)
         return;
+    if (m_wanted && m_wanted->mask >= place)
+        ++m_wanted->mask;
     goOnWith(place);
     m_showsArea = true;
     follow();
@@ -617,6 +733,10 @@ void MaskTool::remove()
         return;
     const int index = chosen();
     letGo();
+    if (m_wanted && m_wanted->joining && m_wanted->mask == index)
+        stopSearch();
+    else if (m_wanted && m_wanted->mask > index)
+        --m_wanted->mask;
     goOnWith(std::max(index - 1, 0));
     m_editor->change([index](elea::bridge::Editor &editor) { editor.remove_mask(std::uint32_t(index)); });
 }

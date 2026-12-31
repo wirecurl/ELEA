@@ -445,6 +445,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     m_pool.setMaxThreadCount(1);
     m_longWorker.setMaxThreadCount(1);
     m_pictureWorker.setMaxThreadCount(1);
+    m_subjectWorker.setMaxThreadCount(1);
     const QByteArray codecs = decodedCodecs();
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
@@ -480,6 +481,8 @@ PhotoLibrary::~PhotoLibrary()
         if (const CopyControl control = running.lock())
             (*control)->stop();
     }
+    stopSearches();
+    m_subjectWorker.waitForDone();
     m_exporters.waitForDone();
     m_pool.waitForDone();
     m_longWorker.waitForDone();
@@ -604,6 +607,11 @@ QThreadPool &PhotoLibrary::pictureWorker()
     return m_pictureWorker;
 }
 
+QThreadPool &PhotoLibrary::subjectWorker()
+{
+    return m_subjectWorker;
+}
+
 PhotoLibrary::ExportControl PhotoLibrary::exportOriginal(
     qint64 key, const QString &folder, std::function<void(const elea::bridge::ExportResult &)> done)
 {
@@ -617,6 +625,28 @@ PhotoLibrary::ExportControl PhotoLibrary::exportOriginal(
         QMetaObject::invokeMethod(this, [result, done] { done(*result); }, Qt::QueuedConnection);
     });
     return control;
+}
+
+PhotoLibrary::SubjectSearch PhotoLibrary::findSubject(qint64 key, std::function<void(const SubjectAnswer &)> done)
+{
+    const auto search =
+        std::make_shared<const rust::Box<elea::bridge::SubjectSearch>>(elea::bridge::new_subject_search());
+    std::erase_if(m_searches, [](const auto &ended) { return ended.expired(); });
+    m_searches.push_back(search);
+    m_subjectWorker.start([this, key, search, done = std::move(done)] {
+        const auto answer =
+            std::make_shared<const elea::bridge::SubjectAnswer>(m_bridge->find_subject(key, **search));
+        QMetaObject::invokeMethod(this, [answer, done] { done(answer); }, Qt::QueuedConnection);
+    });
+    return search;
+}
+
+void PhotoLibrary::stopSearches()
+{
+    for (const auto &running : m_searches) {
+        if (const SubjectSearch search = running.lock())
+            (*search)->stop();
+    }
 }
 
 PhotoLibrary::CopyControl PhotoLibrary::newCopyControl()
@@ -772,6 +802,11 @@ bool PhotoLibrary::makesCopies() const
 bool PhotoLibrary::copiesVersions() const
 {
     return m_account.copies_versions;
+}
+
+bool PhotoLibrary::findsSubjects() const
+{
+    return m_account.finds_subjects;
 }
 
 QString PhotoLibrary::avatarColor() const
@@ -1687,6 +1722,7 @@ void PhotoLibrary::signOut()
     if (m_signingIn || m_signingOut)
         return;
     m_signingOut = true;
+    stopSearches();
     emit signingOutChanged();
     m_pool.start([this] {
         auto outcome = m_bridge->sign_out();
@@ -1985,7 +2021,8 @@ void PhotoLibrary::setAccount(const elea::bridge::Account &account)
         && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash
         && account.editing == m_account.editing && account.filters_labels == m_account.filters_labels
         && account.chooses_link_files == m_account.chooses_link_files
-        && account.makes_copies == m_account.makes_copies && account.copies_versions == m_account.copies_versions;
+        && account.makes_copies == m_account.makes_copies && account.copies_versions == m_account.copies_versions
+        && account.finds_subjects == m_account.finds_subjects;
     m_account = account;
     if (!same)
         emit accountChanged();

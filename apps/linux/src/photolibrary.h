@@ -84,6 +84,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool makesCopies READ makesCopies NOTIFY accountChanged)
     // The same of several versions of a photo.
     Q_PROPERTY(bool copiesVersions READ copiesVersions NOTIFY accountChanged)
+    // Whether it finds the subject of a photo for masks of that.
+    Q_PROPERTY(bool findsSubjects READ findsSubjects NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -301,12 +303,19 @@ public:
     QThreadPool &longWorker();
     // The same for photos in full size, which are looked at meanwhile.
     QThreadPool &pictureWorker();
+    // And for searches for the subject of a photo, of which there is one at a time.
+    QThreadPool &subjectWorker();
     // Saves an asset into a folder on a worker of its own, as it may have to wait for the server; done follows on the
     // main thread. What it returns tells how far it is and ends it.
     using ExportControl = std::shared_ptr<const rust::Box<elea::bridge::ExportControl>>;
     ExportControl exportOriginal(qint64 key, const QString &folder,
                                  std::function<void(const elea::bridge::ExportResult &)> done);
     // The same for copies to pass on, which a server has to make first. What is not wanted any more is forgotten.
+    using SubjectSearch = std::shared_ptr<const rust::Box<elea::bridge::SubjectSearch>>;
+    using SubjectAnswer = std::shared_ptr<const elea::bridge::SubjectAnswer>;
+    // Has the server look for the subject of a photo until that is stopped. `done` comes in any case.
+    SubjectSearch findSubject(qint64 key, std::function<void(const SubjectAnswer &)> done);
+
     using CopyControl = std::shared_ptr<const rust::Box<elea::bridge::CopyControl>>;
     using CopyOrder = std::shared_ptr<const rust::Box<elea::bridge::CopyOrder>>;
     CopyControl orderCopies(const QList<qint64> &keys, const elea::bridge::CopyWish &wish,
@@ -354,6 +363,7 @@ public:
     bool choosesLinkFiles() const;
     bool makesCopies() const;
     bool copiesVersions() const;
+    bool findsSubjects() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;
@@ -580,6 +590,7 @@ signals:
 
 private:
     CopyControl newCopyControl();
+    void stopSearches();
     class Events;
     friend class Events;
     class Opener;
@@ -633,9 +644,11 @@ private:
     QThreadPool m_pool;
     QThreadPool m_longWorker;
     QThreadPool m_pictureWorker;
+    QThreadPool m_subjectWorker;
     QThreadPool m_exporters;
     std::vector<std::weak_ptr<const rust::Box<elea::bridge::ExportControl>>> m_exports;
     std::vector<std::weak_ptr<const rust::Box<elea::bridge::CopyControl>>> m_copies;
+    std::vector<std::weak_ptr<const rust::Box<elea::bridge::SubjectSearch>>> m_searches;
     // Apart from the calls to the server, which may take long to fail.
     QThreadPool m_readers;
 };
