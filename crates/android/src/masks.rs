@@ -177,7 +177,7 @@ exported! { "elea.engine.Native"
     /// Keeps what is worked out of the masks of a photo of this size.
     fn mask_places<'local>(_env, width: jint, height: jint) -> jlong {
         let full = Rows::new(0..height, width, height)?.full;
-        Ok(PLACES.keep(Places { coverages: Coverages::new(full), tables: Recent::new(MAX_MASKS + 1) }))
+        Ok(PLACES.keep(Places { coverages: Coverages::new(full, None), tables: Recent::new(MAX_MASKS + 1) }))
     }
 
     fn close_mask_places<'local>(_env, places: jlong) -> () {

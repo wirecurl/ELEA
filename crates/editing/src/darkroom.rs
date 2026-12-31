@@ -1,11 +1,13 @@
 //! What an editor shows of a photo while its light and colour change.
 
 use std::borrow::Cow;
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::slice;
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use elea_color::{
     Aim, Base, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, MissingSubject, Needs, Patch, Space,
-    TintMap, Unpicked,
+    Subject, SubjectMap, TintMap, Unpicked,
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{
@@ -33,6 +35,8 @@ const BINS: usize = 64;
 const SHAPES: usize = 2 * MAX_MASKS;
 /// How many samples along each side the tables of a photo with masks have while something moves.
 const QUICK: usize = 17;
+/// How many maps of a subject are kept at hand: all masks of an edit are of one, but another state may be of another.
+const SUBJECTS: usize = 2;
 /// The table of a photo and those of its masks.
 const TABLES: usize = MAX_MASKS + 1;
 
@@ -40,6 +44,7 @@ const TABLES: usize = MAX_MASKS + 1;
 #[derive(Debug)]
 pub struct Coverages {
     full: (u32, u32),
+    subject: Option<Arc<SubjectMap>>,
     /// Without what each does to the ones before it.
     shapes: Recent<MaskPart, Coverage>,
     /// Those of several parts together.
@@ -47,13 +52,14 @@ pub struct Coverages {
 }
 
 impl Coverages {
-    /// For a photo of `full` pixels across and down as its file is displayed.
+    /// For a photo of `full` pixels across and down as its file is displayed. Its masks may be of the `subject`, which is
+    /// that of one state of its pixels: for another map or after retouching it takes new ones.
     #[must_use]
-    pub fn new(full: (u32, u32)) -> Self {
-        Self { full, shapes: Recent::new(SHAPES), combined: Recent::new(MAX_MASKS) }
+    pub fn new(full: (u32, u32), subject: Option<Arc<SubjectMap>>) -> Self {
+        Self { full, subject, shapes: Recent::new(SHAPES), combined: Recent::new(MAX_MASKS) }
     }
 
-    /// How much of a mask is where, without its ranges. None is drawn here with a subject yet.
+    /// How much of a mask is where, without its ranges.
     pub fn of(&self, mask: &Mask) -> Result<Arc<Coverage>, MissingSubject> {
         if mask.parts.is_empty() {
             return self.shape(mask.shape());
@@ -64,7 +70,7 @@ impl Coverages {
 
     fn shape(&self, shape: MaskShape<'_>) -> Result<Arc<Coverage>, MissingSubject> {
         let alone = part_of(shape);
-        self.shapes.get(alone, |_| Coverage::of(shape, self.full, None))
+        self.shapes.get(alone, |_| Coverage::of(shape, self.full, self.subject.as_ref()))
     }
 
     fn with_parts(&self, shape: &Coverage, parts: &[MaskPart]) -> Result<Coverage, MissingSubject> {
@@ -105,6 +111,8 @@ pub struct Darkroom {
     detail: OnceLock<DetailMap>,
     brightness: OnceLock<BrightnessMap>,
     tints: OnceLock<TintMap>,
+    /// Where the masks with a subject are, by the name of its map. They end at the edges of the picture.
+    of_subjects: Recent<String, Coverages>,
 }
 
 /// What was found out about a photo, whatever its retouching.
@@ -113,7 +121,10 @@ struct Known {
     space: Space,
     /// How many times as large as its file the picture is.
     scale: f64,
+    /// Of the masks without a subject.
     coverages: Coverages,
+    /// Where the server found subjects in the photo, by the names of their maps.
+    subjects: RwLock<HashMap<String, Subject>>,
     /// Quick ones and fine ones, which a slider leaves alone.
     tables: [Recent<Adjustments, Lut>; 2],
     finder: OnceLock<Option<Finder>>,
@@ -146,7 +157,8 @@ impl Darkroom {
         let known = Known {
             space,
             scale,
-            coverages: Coverages::new((picture.width, picture.height)),
+            coverages: Coverages::new((picture.width, picture.height), None),
+            subjects: RwLock::default(),
             tables: [Recent::new(TABLES), Recent::new(TABLES)],
             finder: OnceLock::new(),
         };
@@ -242,7 +254,45 @@ impl Darkroom {
             detail: OnceLock::new(),
             brightness: OnceLock::new(),
             tints: OnceLock::new(),
+            of_subjects: Recent::new(SUBJECTS),
         }
+    }
+
+    /// Lets masks be of the subject that the server found in `map`. The rooms made of this one know it, too.
+    pub fn learn_subject(&self, map: &str, subject: Subject) {
+        self.known.subjects.write().unwrap_or_else(PoisonError::into_inner).insert(map.to_owned(), subject);
+    }
+
+    /// The same for all that another room of the same photo knows.
+    pub fn learn_subjects_of(&self, other: &Self) {
+        if !Arc::ptr_eq(&self.known, &other.known) {
+            let theirs = other.known.subjects.read().unwrap_or_else(PoisonError::into_inner).clone();
+            self.known.subjects.write().unwrap_or_else(PoisonError::into_inner).extend(theirs);
+        }
+    }
+
+    /// Whether masks can be of the subject in `map`.
+    #[must_use]
+    pub fn knows_subject(&self, map: &str) -> bool {
+        self.subject(map).is_some()
+    }
+
+    fn subject(&self, map: &str) -> Option<Subject> {
+        self.known.subjects.read().unwrap_or_else(PoisonError::into_inner).get(map).cloned()
+    }
+
+    /// Gives `find` what knows where a mask is.
+    fn covering<T>(
+        &self,
+        mask: &Mask,
+        find: impl FnOnce(&Coverages) -> Result<T, MissingSubject>,
+    ) -> Result<T, MissingSubject> {
+        let Some(subject) = Mask::subject_of(slice::from_ref(mask)) else { return find(&self.known.coverages) };
+        let coverages = self.of_subjects.get(subject.map.clone(), |map| {
+            let map = draw::subject_map(&self.picture, self.subject(map).ok_or(MissingSubject)?);
+            Ok(Coverages::new((self.picture.width, self.picture.height), Some(Arc::new(map))))
+        })?;
+        find(&coverages)
     }
 
     /// The space of the numbers of [`picture`](Self::picture) and of [`file`](Self::file). Whatever is drawn here is in
@@ -339,11 +389,6 @@ impl Darkroom {
         self.tints.get_or_init(|| draw::tint_map(&self.picture, self.space()))
     }
 
-    #[must_use]
-    pub fn coverages(&self) -> &Coverages {
-        &self.known.coverages
-    }
-
     /// How what starts from `base` is drawn here, with tables of so many samples along each side.
     #[must_use]
     pub fn lighting(&self, base: Base, size: usize) -> Lighting {
@@ -378,8 +423,10 @@ impl Darkroom {
     /// Where a mask is, as far as its ranges leave it, with a stroke of one of its shapes that is still being drawn.
     pub fn area(&self, mask: &Mask, stroke: Option<(usize, &BrushStroke)>) -> Result<Arc<Coverage>, MissingSubject> {
         let mut coverage = match stroke {
-            Some((shape, stroke)) => Arc::new(self.known.coverages.with_stroke(mask, shape, stroke)?),
-            None => self.known.coverages.of(mask)?,
+            Some((shape, stroke)) => {
+                Arc::new(self.covering(mask, |coverages| coverages.with_stroke(mask, shape, stroke))?)
+            }
+            None => self.covering(mask, |coverages| coverages.of(mask))?,
         };
         if let Some(range) = mask.brightness {
             coverage = Arc::new(coverage.within(range, self.brightness()));
@@ -533,12 +580,12 @@ impl Development {
         let mut layers = Vec::new();
         for mask in masks.iter().filter(|mask| !mask.adjustments.is_neutral()) {
             let settings = mask.adjustments.on(&self.adjustments);
-            match lut(&self.lighting.left(&settings)).zip(room.known.coverages.of(mask).ok()) {
+            match lut(&self.lighting.left(&settings)).zip(room.covering(mask, |coverages| coverages.of(mask)).ok()) {
                 Some((lut, coverage)) => {
                     let layer = MaskLayer::new(mask, &self.adjustments, lut, coverage);
                     layers.push(layer.relit(self.lighting.relight(&settings)));
                 }
-                // Its look was there a moment ago, and an editor gets no mask with a subject.
+                // Its look was there a moment ago, and no editor opens without the map of its subject.
                 None => complete = false,
             }
         }
@@ -619,7 +666,7 @@ mod tests {
     use std::cell::RefCell;
 
     use elea_color::Relight;
-    use elea_protocol::{BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, Vignette};
+    use elea_protocol::{BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, MaskSubject, Vignette};
 
     use super::*;
     use crate::draw::tests::{LitCase, LitCases};
@@ -819,7 +866,7 @@ mod tests {
 
     #[test]
     fn where_a_mask_is_is_worked_out_again_only_when_that_changes() {
-        let coverages = Coverages::new((120, 80));
+        let coverages = Coverages::new((120, 80), None);
         let first = coverages.of(&left(0.5)).expect("no subject");
         let brightness = Some(BrightnessRange { low: 60.0, high: 100.0, inverted: false });
         let changed = Mask { brightness, adjustments: MaskAdjustments::default(), ..left(0.5) };
@@ -836,7 +883,7 @@ mod tests {
 
     #[test]
     fn moving_a_part_leaves_what_is_known_of_the_others() {
-        let coverages = Coverages::new((1200, 800));
+        let coverages = Coverages::new((1200, 800), None);
         let drawn = |from: f64| MaskPart {
             strokes: vec![BrushStroke { radius: 0.05, softness: 50.0, erases: false, points: vec![[from, 0.3]] }],
             ..MaskPart::default()
@@ -867,7 +914,7 @@ mod tests {
 
     #[test]
     fn a_stroke_that_is_drawn_shows_in_its_shape_beneath_the_ones_after_it() {
-        let coverages = Coverages::new((1000, 500));
+        let coverages = Coverages::new((1000, 500), None);
         let circle = Some(MaskCircle { centre: [0.8, 0.2], radii: [0.1, 0.1], angle: 0.0, feather: 0.0 });
         let taken = MaskPart { subtracts: true, circle, ..MaskPart::default() };
         let added = MaskPart { gradient: left(0.7).gradient, ..MaskPart::default() };
@@ -907,8 +954,8 @@ mod tests {
         assert!(after.complete, "the tables are there already");
         assert!(std::ptr::eq(before.lut(), after.lut()));
         assert!(Arc::ptr_eq(
-            &dusty.coverages().of(&left(0.5)).expect("no subject"),
-            &clean.coverages().of(&left(0.5)).expect("no subject")
+            &dusty.known.coverages.of(&left(0.5)).expect("no subject"),
+            &clean.known.coverages.of(&left(0.5)).expect("no subject")
         ));
     }
 
@@ -1097,5 +1144,92 @@ mod tests {
             draw::lut(all, None, SPACE, steps)
         });
         assert!(neutral.is_lit() && neutral.relight().is_none());
+    }
+    const MAP: &str = "0a";
+
+    /// A red wall with a green one from the middle on, the first of which is the subject.
+    fn walls() -> Darkroom {
+        let pixel = |x: u32| if x < 200 { [190, 60, 60, 255] } else { [40, 130, 60, 255] };
+        let picture =
+            Image { width: 400, height: 200, pixels: (0..400 * 200).flat_map(|at| pixel(at % 400)).collect() };
+        let room = Darkroom::new(picture);
+        let cells = (0..64 * 32).map(|cell| if cell % 64 < 32 { 255 } else { 0 }).collect();
+        room.learn_subject(MAP, Subject::new((64, 32), cells).expect("a map"));
+        room
+    }
+
+    fn of_subject(inverted: bool) -> Mask {
+        let subject = Some(MaskSubject { map: MAP.to_owned() });
+        exposed(Mask { subject, inverted, ..Mask::default() }, -3.0)
+    }
+
+    fn red_at(picture: &Image, x: usize, y: usize) -> u8 {
+        picture.pixels[(y * picture.width as usize + x) * 4]
+    }
+
+    #[test]
+    fn a_mask_of_the_subject_ends_at_its_edge_and_that_of_the_background_begins_there() {
+        let room = walls();
+        let plain = room.drawn(&developed(&Adjustments::default()));
+        for inverted in [false, true] {
+            let shown = room.drawn(&developed_with(&Adjustments::default(), &[of_subject(inverted)], &room));
+            for x in [10, 194, 205, 390] {
+                let (shown, plain) = (red_at(&shown, x, 100), red_at(&plain, x, 100));
+                let is_dark = (x < 200) != inverted;
+                assert!(
+                    if is_dark { shown < plain / 3 * 2 } else { shown == plain },
+                    "{inverted} {x}: {shown} of {plain}"
+                );
+            }
+        }
+        let circle = MaskCircle { centre: [0.25, 0.25], radii: [0.1, 0.1], angle: 0.0, feather: 0.0 };
+        let taken = MaskPart { subtracts: true, circle: Some(circle), ..MaskPart::default() };
+        let shown = room.drawn(&developed_with(
+            &Adjustments::default(),
+            &[Mask { parts: vec![taken], ..of_subject(false) }, left(0.1)],
+            &room,
+        ));
+        assert!(red_at(&shown, 100, 100) == red_at(&plain, 100, 100) && red_at(&shown, 100, 10) < 90);
+    }
+
+    #[test]
+    fn a_mask_of_the_subject_follows_every_change_of_the_retouching_and_its_undoing() {
+        let room = walls();
+        // Green comes over the edge, which is nowhere to be seen there any more.
+        let copy = elea_protocol::RetouchSpot { copies: true, ..spot([0.45, 0.25], 0.05, [0.2, 0.0]) };
+        let cells = |room: &Darkroom| room.area(&of_subject(false), None).expect("its map").cells().into_owned();
+        let before = cells(&room);
+        let covered = room.retouched(&with_spots(&[copy]));
+        let after = cells(&covered);
+        let at = |cells: &[u8], x: usize| cells[100 * 400 + x];
+        assert!(at(&after, 198) + 20 < at(&before, 198), "{} {}", at(&after, 198), at(&before, 198));
+        let anew = Darkroom::new(covered.picture().clone());
+        anew.learn_subjects_of(&room);
+        assert_eq!(after, cells(&anew));
+        assert_eq!(before, cells(&covered.retouched(&with_spots(&[]))), "undone");
+        assert_eq!(before, cells(&room));
+        let sharper = room.redone(room.retouching(), Amounts { sharpness: 100.0, ..room.amounts() });
+        let anew = Darkroom::new(sharper.picture().clone());
+        anew.learn_subjects_of(&room);
+        assert_eq!(cells(&sharper), cells(&anew));
+        let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: true, points: vec![[0.1, 0.25]] };
+        let drawn = covered.area(&of_subject(false), Some((0, &stroke))).expect("its map");
+        assert!(at(&drawn.cells(), 40) == 0 && at(&drawn.cells(), 198) == at(&after, 198));
+    }
+
+    #[test]
+    fn nothing_is_drawn_for_a_subject_whose_map_is_missing() {
+        let room = walls();
+        let unknown = Darkroom::new(room.file().clone());
+        assert!(room.knows_subject(MAP) && !unknown.knows_subject(MAP));
+        assert_eq!(unknown.area(&of_subject(false), None), Err(MissingSubject));
+        let masks = [of_subject(false), left(0.5)];
+        let development = developed_with(&Adjustments::default(), &masks, &unknown);
+        assert_eq!((development.complete, development.masks().len()), (false, 1));
+        unknown.learn_subjects_of(&room);
+        let development = developed_with(&Adjustments::default(), &masks, &unknown);
+        assert_eq!((development.complete, development.masks().len()), (true, 2));
+        let sharper = room.redone(room.retouching(), Amounts { sharpness: 50.0, ..room.amounts() });
+        assert!(sharper.knows_subject(MAP), "all rooms made of one know it");
     }
 }

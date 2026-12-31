@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use elea_color::{
     BrightnessMap, BrightnessSurvey, Corners, Cube, DetailMap, DetailSurvey, Develop, GrainPattern, Grains, LightMap,
-    LocalLight, Lut, Maps, MaskLayer, Needs, Space, Survey, TintMap, TintSurvey, shared,
+    LocalLight, Lut, Maps, MaskLayer, Needs, Space, Subject, SubjectMap, SubjectSurvey, Survey, TintMap, TintSurvey,
+    shared,
 };
 use elea_protocol::{Adjustments, PhotoEdit, Projection, Vignette};
 use image::{RgbaImage, imageops, imageops::FilterType};
@@ -150,6 +151,14 @@ pub fn brightness_map(picture: &Image, space: Space) -> BrightnessMap {
 pub fn tint_map(picture: &Image, space: Space) -> TintMap {
     let mut survey = TintSurvey::new((picture.width, picture.height), space);
     survey_tints(&mut survey, &picture.pixels);
+    survey.map()
+}
+
+/// Where the `subject` of a whole photo is, down to its edges, for the masks that are of it.
+#[must_use]
+pub fn subject_map(picture: &Image, subject: Subject) -> SubjectMap {
+    let mut survey = SubjectSurvey::new(subject, (picture.width, picture.height));
+    survey.add_8(&colors(&picture.pixels));
     survey.map()
 }
 
