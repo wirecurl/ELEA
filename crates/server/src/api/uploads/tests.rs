@@ -280,6 +280,13 @@ async fn the_check_finds_a_devices_keys_by_role_and_visible_bytes() {
     );
     assert_eq!(found(&browser), [Value::Null, Value::Null, json!("sha256"), Value::Null], "a browser has no local ids");
     assert_eq!(found(&other_user), [const { Value::Null }; 4], "another user's bytes stay unknown");
+
+    let same = json!([
+        { "localId": "L1", "role": "photo", "sha256": sha256 },
+        { "localId": "L1", "role": "photo", "sha256": unknown },
+    ]);
+    let bytes_first = check(&app, As::App(&annas_phone), same).await;
+    assert_eq!(found(&bytes_first), [json!("sha256"), json!("key")], "the bytes say more than the key");
 }
 
 #[tokio::test]

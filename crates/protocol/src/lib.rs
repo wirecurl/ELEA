@@ -3077,7 +3077,7 @@ pub struct UploadCheck {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum UploadFound {
-    /// An asset the user sees has a file of this role under the device's local id.
+    /// An asset the user sees has a file of this role under the device's local id, but none has the bytes, if asked for.
     Key,
     /// An asset the user sees has a file with these bytes.
     Sha256,

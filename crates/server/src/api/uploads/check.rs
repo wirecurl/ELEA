@@ -78,8 +78,9 @@ pub(in crate::api) async fn check(
                         None => false,
                     };
                     let mut deleted = false;
-                    if !by_key && let Some(sha256) = sha256 {
-                        deleted = db::deleted_files::contains(conn, user, sha256)?;
+                    // Also of a file its key finds, whose bytes may be others by now, as those of an edit.
+                    if let Some(sha256) = sha256 {
+                        deleted = !by_key && db::deleted_files::contains(conn, user, sha256)?;
                         if let Some(size) = db::resources::known_size(conn, user, sha256)? {
                             held.push((index, sha256, size));
                         }
