@@ -35,7 +35,8 @@ package elea.store
  * the thumbhash of its picture from before the edit, by which the phone finds what it has of it.
  *
  * `presets` has one row at most, the list of the user's presets as the server sent it, and `look_tables` what the looks
- * among them and in edits are drawn with.
+ * among them and in edits are drawn with. `subject_maps` has where the subjects are that masks in edits are of. They stay
+ * here rather than among the pictures, which Android may clear away while an edit has yet to be sent.
  *
  * `online_albums` is the list of all albums as the server told it last, also those the sync does not bring: smart ones
  * and those of others. `online_entries` has what is in one of these, and in one the user shares, as far as it was read:
@@ -548,4 +549,5 @@ internal val MIGRATIONS =
 
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
+        "CREATE TABLE subject_maps (sha256 TEXT PRIMARY KEY, content BLOB NOT NULL) STRICT",
     )

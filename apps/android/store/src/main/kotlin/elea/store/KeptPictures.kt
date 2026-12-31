@@ -55,6 +55,8 @@ internal class KeptPictures(
                         }
                     }
                 }
+                // They are no files, but tell as much about a photo.
+                if (of == Pictured.OWN) database.write(::dropMaps)
                 done = true
             } catch (_: SQLiteException) {
                 // The phone is full, which the sync tells.

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -61,6 +62,48 @@ class DatabaseTest {
                 assertEquals(listOf(MIGRATIONS.size), state)
                 Mirror(database).apply(parsed(page(assets = listOf(asset(1)))), sync = 1)
             }
+        }
+    }
+
+    @Test
+    fun `a store from before subjects could be masked keeps its looks, its edits and what waits`() {
+        val table = "ab".repeat(32)
+        val look = ""","adjustments":{"look":{"name":"Fjord","lut":"$table","strength":50.0}}"""
+        val turned = settings(quarterTurns = 1, more = look)
+        // One that a computer made meanwhile.
+        val masked = settings(more = masksOf("cd".repeat(32)))
+        Database(file, MIGRATIONS.take(28)).use { old ->
+            old.write {
+                listOf(1, 2, 3).forEach { number -> it.insertAsset(number, PERSONAL) }
+                it.run("INSERT INTO presets (list) VALUES ('[]')")
+                it.run("INSERT INTO look_tables VALUES (?, ?)", table, byteArrayOf(1, 2))
+                it.run("INSERT INTO edits (asset_id, settings, state) VALUES (?, ?, 'pending')", id(1), masked)
+                it.run("INSERT INTO edits (asset_id, settings, state) VALUES (?, ?, 'pending')", id(2), turned)
+                it.run("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'photo_edit', 1)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(3))
+                it.run("INSERT INTO change_edits VALUES (?, 1, ?, NULL)", id(3), turned)
+                it.run("UPDATE assets SET versions = ? WHERE id = ?", "[${version("a", turned)}]", id(2))
+            }
+        }
+        Database(file).use { database ->
+            database.look {
+                assertEquals(listOf(MIGRATIONS.size), it.query("PRAGMA user_version") { row -> row.getLong(0).toInt() })
+                assertEquals("[]", readPresets(it))
+                assertArrayEquals(byteArrayOf(1, 2), readTable(it, table))
+                assertEquals(
+                    listOf(masked, turned),
+                    it.query("SELECT settings FROM edits ORDER BY asset_id") { row -> row.getText(0) },
+                )
+                val edits = listOf(1, 2, 3).map { number -> checkNotNull(readEdit(it, id(number))) }
+                assertEquals(listOf(0, 1, 1), edits.map { edit -> edit.settings.quarterTurns })
+                assertEquals(0L, it.query("SELECT count(*) FROM subject_maps") { row -> row.getLong(0) }.single())
+            }
+            assertEquals(
+                "setPhotoEdit",
+                checkNotNull(Changes(database).next()).command()["type"]?.jsonPrimitive?.content,
+            )
+            database.write { keepMap(it, "cd".repeat(32), byteArrayOf(3)) }
+            assertArrayEquals(byteArrayOf(3), database.look { readMap(it, "cd".repeat(32)) })
         }
     }
 

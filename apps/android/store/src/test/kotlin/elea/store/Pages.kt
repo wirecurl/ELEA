@@ -145,6 +145,14 @@ internal fun settings(
     more: String = "",
 ) = """{"mirrored":false,"quarterTurns":$quarterTurns,"straighten":0.0,"crop":$crop$more}"""
 
+/** For [settings], a mask of the subject in the [map], on top of another. */
+internal fun masksOf(
+    map: String,
+    exposure: Double = 1.0,
+) = ""","masks":[{"strokes":[{"radius":0.1,"softness":50.0,"points":[[0.1,0.2]]}]},""" +
+    """{"circle":{"centre":[0.5,0.3],"radii":[0.2,0.1],"feather":50.0},"parts":[{"subject":{"map":"$map"}}],""" +
+    """"adjustments":{"exposure":$exposure}}]"""
+
 /** The id of a place by its name. */
 internal fun placeOf(city: String) = (city.hashCode() and 0xffff).toLong()
 

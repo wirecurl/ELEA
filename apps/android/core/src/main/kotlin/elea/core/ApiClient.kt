@@ -73,6 +73,20 @@ public class ApiClient(
         return json(request(method, path, bytes), answer)
     }
 
+    /** Sends a request without a body and reads the JSON answer, before which the server may be silent for so long. */
+    public suspend inline fun <reified T> ask(
+        method: String,
+        path: String,
+        silence: Duration,
+    ): T = ask(method, path, silence, serializer<T>())
+
+    public suspend fun <T> ask(
+        method: String,
+        path: String,
+        silence: Duration,
+        answer: DeserializationStrategy<T>,
+    ): T = json(request(method, path, null), answer, silence)
+
     /** Sends [body] as JSON to be answered without a body. */
     public suspend inline fun <reified B> tell(
         method: String,
@@ -147,8 +161,9 @@ public class ApiClient(
     private suspend fun <T> json(
         request: Request,
         answer: DeserializationStrategy<T>,
+        silence: Duration? = null,
     ): T =
-        exchange(request) {
+        exchange(request, silence) {
             try {
                 JSON.decodeFromString(answer, it.body.string())
             } catch (e: SerializationException) {

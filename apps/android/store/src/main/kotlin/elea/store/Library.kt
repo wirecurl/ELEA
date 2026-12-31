@@ -205,6 +205,10 @@ public class Library private constructor(
     /** What links to albums can do on the server. */
     public val serverLinking: ServerLevel = ServerLevel(api, directory.resolve("linking"), ServerInfo::linking)
 
+    /** Whether it finds the subjects of photos: from 1 on. */
+    public val serverFinding: ServerLevel =
+        ServerLevel(api, directory.resolve("finding")) { if (it.subjects) 1 else 0 }
+
     init {
         scope.launch { send() }
         scope.launch { pictures.dropGone() }
@@ -981,6 +985,9 @@ public class Library private constructor(
 
     /** What can be laid on the light and colour of photos. */
     public val presets: Presets = Presets(api, requests, database, revision) { revision.update { it + 1 } }
+
+    /** Where the subjects of photos are. */
+    public val subjectMaps: SubjectMaps = SubjectMaps(api, requests, database)
 
     /** What the user's smart albums show. */
     public val albumRules: AlbumRules = AlbumRules(api, requests, database) { command(it) }

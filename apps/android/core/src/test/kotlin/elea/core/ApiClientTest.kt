@@ -282,6 +282,26 @@ class ApiClientTest {
     }
 
     @Test
+    fun `an answer that takes long is waited for only where that is known`() =
+        runBlocking {
+            val slow = OkHttpClient.Builder().readTimeout(50, TimeUnit.MILLISECONDS).build()
+            val client = ApiClient(slow, server.url("/"), "secret")
+            repeat(2) {
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .headersDelay(300, TimeUnit.MILLISECONDS)
+                        .body("""{"name":"Köln"}""")
+                        .build(),
+                )
+            }
+            failure<ApiException.Unreachable> { client.get<Named>("api/place") }
+            assertEquals("Köln", client.ask<Named>("POST", "api/place", silence = 10.seconds).name)
+            server.takeRequest()
+            assertEquals("POST" to 0L, server.takeRequest().let { it.method to it.bodySize })
+        }
+
+    @Test
     fun `an address keeps its port and path`() {
         val client = ApiClient(OkHttpClient(), "https://photos.example:8470/elea/".toHttpUrl(), null)
 

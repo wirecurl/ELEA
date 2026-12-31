@@ -19,6 +19,8 @@ public data class ServerInfo(
     val copying: Int = 0,
     /** What links to albums can do: from 1 on give files without the place. One too old to say is at 0. */
     val linking: Int = 0,
+    /** Whether the server finds the subjects of photos, which admins turn on. */
+    val subjects: Boolean = false,
 )
 
 /** The signed-in user: `GET api/me`. */
