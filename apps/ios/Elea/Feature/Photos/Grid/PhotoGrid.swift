@@ -7,8 +7,8 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
     let loader: PictureLoader
     /// Changes when the person asks for the open tab again, which leads back to the top.
     let returns: Int
-    /// Where what floats at the bottom ends, from the bottom of the safe area.
-    let floatingOffset: CGFloat
+    /// What covers the photos beside the edges of the screen: the bars at the top and at the bottom.
+    let bars: PhotoGridBars
     @Binding var isHeaderGone: Bool
     let onOpen: (Int64, PhotoGridController) -> Void
     let onRefresh: () -> Void
@@ -23,7 +23,7 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
         grid.onHeader = { isHeaderGone = $0 }
         grid.onOpen = { [weak grid] key in if let grid { onOpen(key, grid) } }
         grid.onRefresh = onRefresh
-        grid.floatingOffset = floatingOffset
+        grid.bars = bars
         grid.isStill = context.environment.accessibilityReduceMotion
         grid.show(timeline, header: AnyView(header))
         if context.coordinator.returns != returns {
@@ -39,16 +39,21 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
     }
 }
 
+struct PhotoGridBars: Equatable {
+    var top: CGFloat = 0
+    var bottom: CGFloat = 0
+}
+
 final class PhotoGridController: UIViewController {
     var onHeader: (Bool) -> Void = { _ in }
     var onOpen: (Int64) -> Void = { _ in }
     var onRefresh: () -> Void = {}
-    var floatingOffset: CGFloat = 0 { didSet { if floatingOffset != oldValue { view.setNeedsLayout() } } }
+    var bars = PhotoGridBars() { didSet { if bars != oldValue { view.setNeedsLayout() } } }
     /// Whether the person asked for less motion.
     var isStill = false
 
     private(set) var timeline = Timeline()
-    private let loader: PictureLoader
+    let loader: PictureLoader
     private let header = UIHostingController(rootView: AnyView(EmptyView()))
     private let scrubber = Scrubber()
     private let shade = StatusShade()
@@ -88,6 +93,8 @@ final class PhotoGridController: UIViewController {
         photos.contentInsetAdjustmentBehavior = .never
         photos.showsVerticalScrollIndicator = false
         photos.alwaysBounceVertical = true
+        // The shade does that, all the way under a bar.
+        photos.topEdgeEffect.isHidden = true
         photos.register(PhotoCell.self, forCellWithReuseIdentifier: PhotoCell.identifier)
         let heading = UICollectionView.elementKindSectionHeader
         photos.register(MonthHeading.self, forSupplementaryViewOfKind: heading, withReuseIdentifier: MonthHeading.identifier)
@@ -152,12 +159,14 @@ final class PhotoGridController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let safe = view.window?.safeAreaInsets ?? view.safeAreaInsets
+        var safe = view.window?.safeAreaInsets ?? view.safeAreaInsets
+        safe.top += bars.top
+        safe.bottom += bars.bottom
         photos.frame = view.bounds
         photos.contentInset = UIEdgeInsets(
             top: safe.top,
             left: safe.left,
-            bottom: safe.bottom + floatingOffset + FloatingBar.height + 12,
+            bottom: safe.bottom + 12,
             right: safe.right
         )
         let width = view.bounds.width - safe.left - safe.right
@@ -179,7 +188,12 @@ final class PhotoGridController: UIViewController {
     }
 
     private func metrics(at level: Int, width: CGFloat) -> GridMetrics {
-        GridMetrics(width: width, columns: GridLevel.columns[level], textScale: MonthHeading.scale(for: traitCollection))
+        GridMetrics(
+            width: width,
+            columns: GridLevel.columns[level],
+            textScale: MonthHeading.scale(for: traitCollection),
+            hasMonths: timeline.hasMonths
+        )
     }
 
     /// Lays the photos out anew for what is known now, with the photo of `anchor` where that says.
@@ -309,8 +323,9 @@ extension PhotoGridController: UICollectionViewDataSource, UICollectionViewDeleg
             scrollView.isTracking || scrollView.isDecelerating || scrubber.isDragging,
             let grid = layout?.grid
         else { return }
-        let month = grid.month(at: offset + scrollView.contentInset.top + grid.metrics.headingHeight)
-        scrubber.follow((offset + scrollView.contentInset.top) / range, month: name(of: month))
+        let top = offset + scrollView.contentInset.top
+        let month = timeline.hasMonths ? name(of: grid.month(at: top + grid.metrics.headingHeight)) : nil
+        scrubber.follow(top / range, month: month)
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { rest() }
@@ -334,8 +349,11 @@ extension PhotoGridController: UICollectionViewDataSource, UICollectionViewDeleg
     }
 }
 
-/// Keeps the clock and the rest of the status bar readable over photos.
+/// Keeps the clock and what else stands in the bars at the top readable over photos.
 private final class StatusShade: UIView {
+    /// Over this height at its end it fades.
+    private static let fade: CGFloat = 36
+
     override class var layerClass: AnyClass { CAGradientLayer.self }
 
     init() {
@@ -348,6 +366,12 @@ private final class StatusShade: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("made in code only") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let end = max(0, 1 - Self.fade / max(bounds.height, 1))
+        (layer as? CAGradientLayer)?.locations = [0, end, 1].map { NSNumber(value: $0) }
+    }
 
     private func color() {
         let page = UIColor(Palette.page).resolvedColor(with: traitCollection)

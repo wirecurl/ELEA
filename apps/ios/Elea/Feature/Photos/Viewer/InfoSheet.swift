@@ -4,6 +4,8 @@ import SwiftUI
 /// What is known of a photo: at once what the timeline has, and the rest from the server.
 struct InfoSheet: View {
     let photo: Photo
+    /// The one it is shown in.
+    let album: String?
     let session: Session
 
     @State private var details: PhotoDetails?
@@ -31,7 +33,7 @@ struct InfoSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .task {
-            do throws(Problem) { details = try await session.details(of: photo.key) } catch { problem = error }
+            do throws(Problem) { details = try await session.details(of: photo.key, in: album) } catch { problem = error }
         }
     }
 
@@ -58,7 +60,19 @@ struct InfoSheet: View {
                     .cardRow()
                     .accessibilityElement(children: .combine)
             }
-            FactRow(icon: .lucideFile, title: Text(verbatim: details.fileName), detail: Text(verbatim: details.measures(of: photo)))
+            let measures = Text(verbatim: details.measures(of: photo))
+            RowText(
+                icon: .lucideFile,
+                title: details.fileName.map(Text.init(verbatim:)) ?? measures,
+                detail: details.fileName == nil ? nil : measures
+            )
+            .cardRow()
+            .accessibilityElement(children: .combine)
+        }
+        if let adder = details?.addedToAlbumBy {
+            RowText(icon: .lucideSquareLibrary, title: Text(.album), detail: Text(.addedBy(adder)))
+                .cardRow()
+                .accessibilityElement(children: .combine)
         }
         if photo.isShared {
             RowText(icon: .lucideUsers, title: Text(.sharedLibrary), detail: details?.contributor.map { Text(.addedBy($0)) })

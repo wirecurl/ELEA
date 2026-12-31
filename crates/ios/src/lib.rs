@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Secrets};
 
+pub use albums::{Album, AlbumChange, AlbumOrder, AlbumRole};
 pub use backup::{
     Answer, BackupSettings, BackupStatus, FailedFile, FileRole, PhoneAsset, PhoneBackup, PhoneFile, ReadFile, Upload,
     Verdict, WaitingAsset, Wish,
@@ -12,6 +13,7 @@ pub use backup::{
 pub use photos::{Photo, PhotoDetails, PhotoPlace, Picture, PictureSize};
 pub use problem::Problem;
 
+mod albums;
 mod backup;
 mod photos;
 mod problem;
@@ -55,6 +57,11 @@ pub enum Event {
     RefreshFinished,
     RefreshFailed {
         problem: Problem,
+    },
+    /// What is in an open album was read from the server, or could not be.
+    AlbumRead {
+        album: String,
+        problem: Option<Problem>,
     },
 }
 
@@ -174,6 +181,10 @@ fn told(event: LibraryEvent) -> Option<Event> {
         LibraryEvent::RefreshFailed(kind, details) => {
             Some(Event::RefreshFailed { problem: Problem::of_kind(kind, details, "") })
         }
+        LibraryEvent::AlbumRead(album, problem) => Some(Event::AlbumRead {
+            album,
+            problem: problem.map(|(kind, details)| Problem::of_kind(kind, details, "")),
+        }),
         _ => None,
     }
 }

@@ -27,7 +27,8 @@ final class TimelineLayout: UICollectionViewLayout {
     override var collectionViewContentSize: CGSize { CGSize(width: grid.metrics.width, height: grid.height) }
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-        let headings = grid.months(from: rect.minY, to: rect.maxY).map { heading(of: $0) }
+        // Without room for them there are none: they would draw over what is beside them.
+        let headings = grid.metrics.headingHeight > 0 ? grid.months(from: rect.minY, to: rect.maxY).map { heading(of: $0) } : []
         return headings + grid.photos(from: rect.minY, to: rect.maxY).map { attributes(of: $0, at: path(of: $0)) }
     }
 

@@ -93,11 +93,13 @@ struct TitleCapsule: View {
 }
 
 /// A top-level page of a title and cards.
-struct TitlePage<Content: View>: View {
+struct TitlePage<Content: View, Actions: View>: View {
     let title: LocalizedStringResource
     /// Changes when the person asks for the open tab again, which leads back to the top.
     let returns: Int
     @ViewBuilder let content: Content
+    /// What can be done on the page, at the top right.
+    @ViewBuilder let actions: Actions
     @State private var position = ScrollPosition()
     @Environment(\.statusBarHeight) private var statusBarHeight
 
@@ -116,5 +118,16 @@ struct TitlePage<Content: View>: View {
         .scrollPosition($position)
         .onChange(of: returns) { withAnimation { position.scrollTo(edge: .top) } }
         .topLevelPage { TitleCapsule(text: Text(title)) }
+        .overlay(alignment: .topTrailing) {
+            if Actions.self != EmptyView.self {
+                HStack(spacing: 0) { actions }.floatingActions(padding: 0).padding(.trailing, 16)
+            }
+        }
+    }
+}
+
+extension TitlePage where Actions == EmptyView {
+    init(title: LocalizedStringResource, returns: Int, @ViewBuilder content: () -> Content) {
+        self.init(title: title, returns: returns, content: content) { EmptyView() }
     }
 }

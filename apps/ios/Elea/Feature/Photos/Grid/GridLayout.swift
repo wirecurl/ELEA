@@ -36,8 +36,8 @@ nonisolated struct GridMetrics: Equatable {
     /// Between the last photos of a month and the next heading.
     let monthGap: CGFloat
 
-    /// `textScale` is how much larger than usual text is.
-    init(width: CGFloat, columns: Int, textScale: CGFloat = 1) {
+    /// `textScale` is how much larger than usual text is. Without `hasMonths` nothing parts the photos.
+    init(width: CGFloat, columns: Int, textScale: CGFloat = 1, hasMonths: Bool = true) {
         func cell(gap: CGFloat) -> CGFloat { max(1, (width - gap * CGFloat(columns - 1)) / CGFloat(columns)) }
         let isRoomy = columns <= 8 || cell(gap: 3) >= 150
         let isNarrow = width < GridLevel.narrow
@@ -46,7 +46,7 @@ nonisolated struct GridMetrics: Equatable {
         gap = isRoomy ? 3 : 1
         self.cell = cell(gap: gap)
         isJustified = isRoomy
-        headingHeight = (isNarrow ? 52 : 68) * max(1, textScale)
+        headingHeight = hasMonths ? (isNarrow ? 52 : 68) * max(1, textScale) : 0
         monthGap = isNarrow ? 16 : 24
     }
 }

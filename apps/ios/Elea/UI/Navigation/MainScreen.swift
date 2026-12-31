@@ -9,12 +9,19 @@ struct MainScreen: View {
     let preferences: Preferences
 
     @State private var tab = AppTab.photos
+    @State private var albumRoute: [String] = []
     @State private var libraryRoute: [LibraryRoute] = []
     /// Counts taps on the tab that is already open: they lead back to the top of its page.
     @State private var returns: [AppTab: Int] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var showsBar: Bool { tab != .library || libraryRoute.isEmpty }
+    private var showsBar: Bool {
+        switch tab {
+        case .photos, .search: true
+        case .albums: albumRoute.isEmpty
+        case .library: libraryRoute.isEmpty
+        }
+    }
 
     var body: some View {
         GeometryReader { window in
@@ -52,7 +59,8 @@ struct MainScreen: View {
         let returns = returns[tab, default: 0]
         switch tab {
         case .photos: PhotosScreen(session: session, returns: returns)
-        case .albums, .search: UnbuiltScreen(tab: tab, returns: returns)
+        case .albums: AlbumsScreen(session: session, route: $albumRoute, returns: returns)
+        case .search: UnbuiltScreen(tab: tab, returns: returns)
         case .library:
             LibraryScreen(
                 session: session,

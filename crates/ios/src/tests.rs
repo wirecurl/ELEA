@@ -312,18 +312,26 @@ fn with_photo() -> Server {
     ] {
         server.answers("GET", &format!("/api/{address}"), ResponseTemplate::new(200).set_body_json(answer));
     }
+    // What the app changes waits, else the store would take back what the server refuses.
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
     server
 }
 
-#[test]
-fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
-    let server = with_photo();
+/// The app after its first sign-in and refresh.
+fn refreshed(server: &Server) -> App {
     let app = App::open(&Arc::default());
     app.sign_in(&server.mock.uri()).expect("sign in");
     app.wait_for(|event| match event {
         Event::RefreshFailed { problem } => panic!("{problem}"),
         event => *event == Event::RefreshFinished,
     });
+    app
+}
+
+#[test]
+fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
+    let server = with_photo();
+    let app = refreshed(&server);
     let photo = app.engine.photos().expect("photos").pop().expect("a photo");
     let christmas = 1_798_137_000;
     assert_eq!((photo.taken, photo.ratio, photo.is_live, photo.is_favorite), (christmas, 2.0, true, false));
@@ -340,8 +348,8 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
     assert_eq!((picture.version, picture.stands_in), (photo.version, false));
     assert_eq!(app.engine.kept_picture(key, PictureSize::Tile), Ok(Some(picture)));
 
-    let details = app.engine.details(key).expect("details");
-    assert_eq!((details.file_name.as_str(), details.file_size), ("IMG_1.HEIC", Some(1234)));
+    let details = app.engine.details(key, None).expect("details");
+    assert_eq!((details.file_name.as_deref(), details.file_size), (Some("IMG_1.HEIC"), Some(1234)));
     assert_eq!(details.camera.as_deref(), Some("Apple iPhone 18 Pro"));
     assert_eq!(details.contributor, None);
     let place = details.place.expect("a place");
@@ -356,6 +364,103 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
     assert!(app.engine.photos().expect("photos")[0].is_favorite);
     app.engine.trash(vec![key]).expect("trash");
     assert_eq!(app.engine.photos(), Ok(Vec::new()));
+}
+
+#[test]
+fn an_album_is_made_filled_and_deleted() {
+    let app = refreshed(&with_photo());
+    let key = app.engine.photos().expect("photos")[0].key;
+    let id = app.engine.create_album("Lake".into()).expect("create");
+    let album = || app.engine.albums().expect("albums").into_iter().find(|album| album.id == id).expect("the album");
+    let made = Album {
+        id: id.clone(),
+        name: "Lake".into(),
+        count: 0,
+        cover: None,
+        is_cover_chosen: false,
+        role: AlbumRole::Owner,
+        owner: None,
+        members: 0,
+        is_smart: false,
+        lacks_criteria: false,
+        is_read: true,
+    };
+    assert_eq!(album(), made);
+
+    let added = app.engine.add_to_album(id.clone(), vec![key]).expect("add");
+    assert_eq!(added.count, 1);
+    assert_eq!(app.engine.add_to_album(id.clone(), vec![key]).expect("add").count, 0, "it is there already");
+    assert_eq!((album().count, album().cover), (1, Some(key)));
+    let photos = app.engine.album_photos(id.clone()).expect("photos");
+    assert_eq!((photos[0].key, photos[0].is_removable, photos[0].is_album_only), (key, true, false));
+    app.engine.set_album_cover(id.clone(), Some(key)).expect("cover");
+    assert!(album().is_cover_chosen);
+    app.engine.set_album_cover(id.clone(), None).expect("cover");
+    assert!(!album().is_cover_chosen);
+
+    assert_eq!(app.engine.remove_from_album(id.clone(), vec![key]).expect("remove").count, 1);
+    assert_eq!(app.engine.album_photos(id.clone()), Ok(Vec::new()));
+    assert_eq!(app.engine.photos().expect("photos").len(), 1, "it stays in the library");
+    app.engine.undo_in_album(added.undo).expect("undo");
+    assert_eq!(app.engine.album_photos(id.clone()), Ok(Vec::new()));
+
+    assert_eq!(app.engine.album_order(id.clone()), Ok(AlbumOrder::Oldest));
+    for order in [AlbumOrder::Newest, AlbumOrder::Added, AlbumOrder::Oldest] {
+        app.engine.set_album_order(id.clone(), order).expect("order");
+        assert_eq!(app.engine.album_order(id.clone()), Ok(order));
+    }
+    app.engine.rename_album(id.clone(), "Sea".into()).expect("rename");
+    assert_eq!(album().name, "Sea");
+    app.engine.delete_album(id).expect("delete");
+    assert_eq!(app.engine.albums(), Ok(Vec::new()));
+}
+
+#[test]
+fn an_album_of_somebody_else_shows_what_is_only_there() {
+    let server = with_photo();
+    let id = "0197a5f2-7c1b-7000-8000-0000000000bb";
+    let ben = json!({ "id": "0197a5f2-7c1b-7000-8000-0000000000cc", "name": "Ben" });
+    let album = json!([{
+        "id": id, "name": "Party", "createdAt": "2026-12-01T10:00:00Z", "assetCount": 1, "coverAssetId": null,
+        "coverThumbhash": null, "coverInLibrary": false, "coverChosen": false, "owner": ben, "role": "viewer",
+        "memberCount": 1, "smart": false, "criteriaGone": false, "newestLocal": "2026-12-24T18:30:00.000000000",
+    }]);
+    server.answers("GET", "/api/albums", ResponseTemplate::new(200).set_body_json(album));
+    let app = refreshed(&server);
+    let shown = app.engine.albums().expect("albums").pop().expect("the album");
+    assert_eq!((shown.role, shown.owner.as_deref(), shown.is_read), (AlbumRole::Viewer, Some("Ben"), false));
+
+    let read = |wanted: bool| {
+        app.engine.open_album(id.into());
+        let told = app.wait_for(|event| matches!(event, Event::AlbumRead { .. }));
+        let Event::AlbumRead { album, problem } = told else { unreachable!() };
+        assert_eq!((album.as_str(), problem.is_none()), (id, wanted));
+        app.engine.close_album(id.into());
+    };
+    read(false);
+    let picture = json!({
+        "id": "0197a5f2-7c1b-7000-8000-0000000000dd", "kind": "image", "width": 400, "height": 200, "durationMs": null,
+        "livePhoto": false, "capturedLocal": "2026-12-24T18:30:00.000000000", "thumbhash": null,
+    });
+    let item = json!({
+        "asset": { "source": "album", "picture": picture, "canDownload": false }, "addedBy": ben, "canRemove": false,
+    });
+    let page = json!({ "items": [item], "hasMore": false });
+    server.answers("GET", &format!("/api/albums/{id}/assets"), ResponseTemplate::new(200).set_body_json(page));
+    read(true);
+    let photo = app.engine.album_photos(id.into()).expect("photos").pop().expect("a photo");
+    assert_eq!((photo.is_album_only, photo.is_removable), (true, false));
+    let seen = PhotoDetails {
+        width: Some(400),
+        height: Some(200),
+        added_to_album_by: Some("Ben".into()),
+        ..PhotoDetails::default()
+    };
+    assert_eq!(app.engine.details(photo.key, Some(id.into())), Ok(seen));
+
+    assert!(matches!(app.engine.leave_album(id.into()), Err(Problem::Failed { .. })));
+    server.answers("DELETE", &format!("/api/albums/{id}/members/{DEVICE_ID}"), ResponseTemplate::new(204));
+    app.engine.leave_album(id.into()).expect("leave");
 }
 
 #[test]

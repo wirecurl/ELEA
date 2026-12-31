@@ -1,7 +1,7 @@
 import EleaEngine
 import Foundation
 
-/// The photos and videos of the library, the latest first, and the months they are from.
+/// Photos and videos in the order they are shown in, and the months they are from.
 nonisolated struct Timeline: Equatable, Sendable {
     struct Month: Equatable, Sendable {
         /// Its first moment by the clock where the photos were taken, read as UTC.
@@ -10,12 +10,21 @@ nonisolated struct Timeline: Equatable, Sendable {
     }
 
     let photos: [Photo]
+    /// Without `hasMonths` only the one that all of them stand in.
     let months: [Month]
+    /// Whether they are in the order they were taken in, so that months part them.
+    let hasMonths: Bool
     private let places: [Int64: Int]
 
-    init(_ photos: [Photo] = []) {
+    init(_ photos: [Photo] = [], hasMonths: Bool = true) {
         self.photos = photos
-        months = Self.months(of: photos)
+        self.hasMonths = hasMonths
+        months =
+            if hasMonths {
+                Self.months(of: photos)
+            } else {
+                photos.first.map { [Month(start: Date(clock: $0.taken), photos: photos.indices)] } ?? []
+            }
         places = Dictionary(photos.enumerated().map { ($1.key, $0) }) { first, _ in first }
     }
 
@@ -29,11 +38,13 @@ nonisolated struct Timeline: Equatable, Sendable {
 
     /// Whether every photo is where it is in `other`, in the same shape.
     func hasPlaces(of other: Timeline) -> Bool {
-        photos.count == other.photos.count
+        hasMonths == other.hasMonths && photos.count == other.photos.count
             && zip(photos, other.photos).allSatisfy { $0.key == $1.key && $0.ratio == $1.ratio && $0.taken == $1.taken }
     }
 
-    static func == (one: Timeline, other: Timeline) -> Bool { one.photos == other.photos }
+    static func == (one: Timeline, other: Timeline) -> Bool {
+        one.hasMonths == other.hasMonths && one.photos == other.photos
+    }
 
     private static func months(of photos: [Photo]) -> [Month] {
         var months: [Month] = []

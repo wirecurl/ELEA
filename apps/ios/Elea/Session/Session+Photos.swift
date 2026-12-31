@@ -7,9 +7,10 @@ extension Session {
         get throws(Problem) { EnginePictures(engine: try opened) }
     }
 
-    func details(of key: Int64) async throws(Problem) -> PhotoDetails {
+    /// What is known of a photo, and in the `album` it is shown in of how it came there.
+    func details(of key: Int64, in album: String?) async throws(Problem) -> PhotoDetails {
         let engine = try opened
-        return try await blocking { try engine.details(key: key) }
+        return try await blocking { try engine.details(key: key, album: album) }
     }
 
     /// Where a player finds the video of a photo, or with `motion` that of a Live Photo, which may have none.

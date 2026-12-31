@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// Something that can be done, as an icon with a name for VoiceOver.
+struct IconAction: View {
+    let icon: ImageResource
+    let name: LocalizedStringResource
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Lucide(icon).foregroundStyle(Palette.text).frame(width: 46, height: 46).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .iconName(name, icon)
+    }
+}
+
+/// An entry of a menu.
+struct MenuAction: View {
+    let icon: ImageResource
+    let name: LocalizedStringResource
+    var role: ButtonRole?
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: role, action: action) {
+            Label {
+                Text(name)
+            } icon: {
+                Image(icon)
+            }
+        }
+    }
+}
+
+extension View {
+    fileprivate func iconName(_ name: LocalizedStringResource, _ icon: ImageResource) -> some View {
+        accessibilityLabel(Text(name)).accessibilityShowsLargeContentViewer {
+            Image(icon)
+            Text(name)
+        }
+    }
+
+    /// Icons as a pill of glass that floats over the content.
+    func floatingActions(padding: CGFloat = 6) -> some View {
+        self.padding(padding)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            // As the system's own bars: they keep their size and show what is held in large.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+/// Several things that can be done, behind one icon in the bar of the system, which gives it its shape.
+struct BarMenu<Content: View>: View {
+    let icon: ImageResource
+    let name: LocalizedStringResource
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Menu {
+            content
+        } label: {
+            Label {
+                Text(name)
+            } icon: {
+                Lucide(icon)
+            }
+        }
+        .tint(Palette.text)
+    }
+}

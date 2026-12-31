@@ -8,7 +8,8 @@ nonisolated extension Photo {
         version: UInt32 = 1,
         isVideo: Bool = false,
         isLive: Bool = false,
-        isFavorite: Bool = false
+        isFavorite: Bool = false,
+        isAlbumOnly: Bool = false
     ) -> Photo {
         Photo(
             key: key,
@@ -21,7 +22,27 @@ nonisolated extension Photo {
             isVideo: isVideo,
             isLive: isLive,
             isFavorite: isFavorite,
-            isShared: false
+            isShared: false,
+            isAlbumOnly: isAlbumOnly,
+            isRemovable: false
+        )
+    }
+}
+
+nonisolated extension Album {
+    static func sample(_ id: String, name: String = "Lake", role: AlbumRole = .owner, count: UInt32 = 0) -> Album {
+        Album(
+            id: id,
+            name: name,
+            count: count,
+            cover: nil,
+            isCoverChosen: false,
+            role: role,
+            owner: role == .owner ? nil : "Ben",
+            members: 0,
+            isSmart: false,
+            lacksCriteria: false,
+            isRead: true
         )
     }
 }

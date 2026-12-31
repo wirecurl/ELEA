@@ -10,7 +10,7 @@ struct ViewerModelTests {
         let engine = FakeEngine(.init(account: FakeEngine.anna, photos: photos))
         let session = Session(device: "") { engine.opened(for: $0) }
         await session.start()
-        return (try #require(ViewerModel(key: key, session: session)), engine)
+        return (try #require(ViewerModel(key: key, of: session.library, session: session)), engine)
     }
 
     private func wait(until isTrue: () -> Bool) async throws {
@@ -25,7 +25,7 @@ struct ViewerModelTests {
         #expect(model.neighbor(of: 2, by: -1)?.key == 1)
         #expect(model.neighbor(of: 1, by: -1) == nil && model.neighbor(of: 3, by: 1) == nil)
         #expect(model.neighbor(of: 9, by: 1) == nil)
-        #expect(ViewerModel(key: 9, session: model.session) == nil)
+        #expect(ViewerModel(key: 9, of: model.photos, session: model.session) == nil)
     }
 
     @Test func `goes on to the next photo that is left`() async throws {
@@ -123,7 +123,8 @@ struct InfoTests {
             lens: nil,
             description: nil,
             place: nil,
-            contributor: nil
+            contributor: nil,
+            addedToAlbumBy: nil
         )
         #expect(details.measures(of: .sample(1)) == "4032 × 3024")
         #expect(details.measures(of: .sample(1, isVideo: true)) == "4032 × 3024 · 1:05")

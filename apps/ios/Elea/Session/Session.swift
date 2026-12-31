@@ -18,13 +18,13 @@ final class Session {
 
     private(set) var state = State.starting
     let library = LibraryState()
+    @ObservationIgnored private(set) lazy var albums = Albums { [weak self] in self?.engine }
 
     @ObservationIgnored private var engine: (any EngineProtocol)?
     @ObservationIgnored private let open: @Sendable (any Listener) throws -> any EngineProtocol
     @ObservationIgnored private let device: String
     @ObservationIgnored private var starting: Task<Void, Never>?
-    @ObservationIgnored private var isTimelineStale = false
-    @ObservationIgnored private var isReadingTimeline = false
+    @ObservationIgnored private lazy var timeline = Rereading { [weak self] in await self?.readTimeline() }
 
     init(
         device: String = UIDevice.current.name,
@@ -58,7 +58,7 @@ final class Session {
             for await event in events { self?.hear(event) }
         }
         readAccount()
-        await readTimeline()
+        await timeline.again()
         refresh()
     }
 
@@ -119,9 +119,10 @@ final class Session {
         switch event {
         case .accountChanged:
             readAccount()
-            Task { await readTimeline() }
+            reread()
         // While much arrives this is told more often than all of it can be read.
-        case .libraryChanged: Task { await readTimeline() }
+        case .libraryChanged: reread()
+        case .albumRead(let album, let problem): albums.heard(of: album, problem)
         case .refreshStarted: library.refreshStarted()
         case .refreshFinished: library.refreshEnded(problem: nil)
         case .refreshFailed(let problem): library.refreshEnded(problem: problem)
@@ -139,26 +140,23 @@ final class Session {
         if read != state { state = read }
     }
 
-    /// Reads the photos once more if that is asked for while they are being read, and not once for each time.
+    private func reread() {
+        Task { await timeline.again() }
+        Task { await albums.reread() }
+    }
+
     private func readTimeline() async {
-        isTimelineStale = true
-        guard let engine, !isReadingTimeline else { return }
-        isReadingTimeline = true
-        defer { isReadingTimeline = false }
-        while isTimelineStale {
-            isTimelineStale = false
-            // What was shown before stays where the store does not answer.
-            guard let timeline = try? await blocking({ Timeline(try engine.photos()) }) else { continue }
-            if timeline != library.timeline { library.timeline = timeline }
-        }
+        // What was shown before stays where the store does not answer.
+        guard let engine, let timeline = try? await blocking({ Timeline(try engine.photos()) }) else { return }
+        if timeline != library.timeline { library.timeline = timeline }
     }
 }
 
 /// What the library on this device has, and whether it is being brought up to date.
 @Observable
-final class LibraryState {
-    /// Nil until it was read for the first time.
+final class LibraryState: PhotoSet {
     fileprivate(set) var timeline: Timeline?
+    var album: String? { nil }
     private(set) var isRefreshing = false
     private(set) var problem: Problem?
 

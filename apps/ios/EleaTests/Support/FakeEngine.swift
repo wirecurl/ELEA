@@ -17,6 +17,14 @@ nonisolated final class FakeEngine: EngineProtocol {
         var unsent: UInt32 = 0
         var refreshes = 0
         var devices: [String] = []
+        var albums: [Album] = []
+        var albumReadings = 0
+        /// By the id of the album.
+        var albumPhotos: [String: [Photo]] = [:]
+        var orders: [String: AlbumOrder] = [:]
+        /// How often each album is open.
+        var open: [String: Int] = [:]
+        var asked: [String] = []
         /// Of the page to sign in on; the sign-in waits until it is cancelled.
         var page: String?
     }
@@ -59,7 +67,7 @@ nonisolated final class FakeEngine: EngineProtocol {
         return picture
     }
 
-    func details(key: Int64) throws -> PhotoDetails {
+    func details(key: Int64, album: String?) throws -> PhotoDetails {
         try fail()
         guard let details = now.details else { throw Problem.Failed(details: "no details") }
         return details
@@ -74,6 +82,50 @@ nonisolated final class FakeEngine: EngineProtocol {
         try fail()
         change { $0.trashed += keys }
     }
+
+    func albums() throws -> [Album] {
+        change { $0.albumReadings += 1 }
+        return now.albums
+    }
+    func albumPhotos(album: String) throws -> [Photo] {
+        change { $0.readings += 1 }
+        return now.albumPhotos[album] ?? []
+    }
+    func openAlbum(album: String) {
+        change {
+            $0.open[album, default: 0] += 1
+            $0.asked.append(album)
+        }
+    }
+    func closeAlbum(album: String) { change { $0.open[album, default: 0] -= 1 } }
+    func albumOrder(album: String) throws -> AlbumOrder { now.orders[album] ?? .oldest }
+    func setAlbumOrder(album: String, order: AlbumOrder) throws {
+        try fail()
+        change { $0.orders[album] = order }
+    }
+    func createAlbum(name: String) throws -> String {
+        try fail()
+        change { $0.albums.append(.sample("new", name: name)) }
+        return "new"
+    }
+    func renameAlbum(album: String, name: String) throws {
+        try fail()
+        change { answers in
+            for index in answers.albums.indices where answers.albums[index].id == album { answers.albums[index].name = name }
+        }
+    }
+    func deleteAlbum(album: String) throws {
+        try fail()
+        change { answers in answers.albums.removeAll { $0.id == album && $0.role == .owner } }
+    }
+    func leaveAlbum(album: String) throws {
+        try fail()
+        change { answers in answers.albums.removeAll { $0.id == album && $0.role != .owner } }
+    }
+    func addToAlbum(album: String, keys: [Int64]) throws -> AlbumChange { AlbumChange(count: 0, undo: "") }
+    func removeFromAlbum(album: String, keys: [Int64]) throws -> AlbumChange { AlbumChange(count: 0, undo: "") }
+    func undoInAlbum(undo: String) throws {}
+    func setAlbumCover(album: String, key: Int64?) throws {}
 
     func unsentChanges() throws -> UInt32 { now.unsent }
     func checkServer(server: String) throws { try fail() }

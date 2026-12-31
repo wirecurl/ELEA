@@ -17,15 +17,18 @@ final class ViewerModel {
     private(set) var isOver = false
 
     @ObservationIgnored let session: Session
+    /// Those it is one of.
+    @ObservationIgnored let photos: any PhotoSet
     @ObservationIgnored private var timeline: Timeline
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// As it was left at the last video.
     @ObservationIgnored private var isMuted = true
 
     /// Nil without a photo of this key.
-    init?(key: Int64, session: Session) {
-        guard let timeline = session.library.timeline, let index = timeline.index(of: key) else { return nil }
+    init?(key: Int64, of photos: any PhotoSet, session: Session) {
+        guard let timeline = photos.timeline, let index = timeline.index(of: key) else { return nil }
         self.session = session
+        self.photos = photos
         self.timeline = timeline
         photo = timeline.photos[index]
     }

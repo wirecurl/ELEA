@@ -1,4 +1,4 @@
-use elea_library::{AssetRow, Details, ImageSize, Library, Rendition, Scope, VideoExtent, flags};
+use elea_library::{AlbumEntry, AssetRow, Details, ImageSize, Library, Rendition, Scope, VideoExtent, flags};
 
 use crate::{Engine, Problem};
 
@@ -23,6 +23,10 @@ pub struct Photo {
     pub is_live: bool,
     pub is_favorite: bool,
     pub is_shared: bool,
+    /// The user sees it through the album it is shown in alone, so there is nothing of it to change.
+    pub is_album_only: bool,
+    /// The user may take it out of the album it is shown in.
+    pub is_removable: bool,
 }
 
 impl From<AssetRow> for Photo {
@@ -40,6 +44,8 @@ impl From<AssetRow> for Photo {
             is_live: has(flags::LIVE_PHOTO),
             is_favorite: has(flags::FAVORITE),
             is_shared: has(flags::SHARED),
+            is_album_only: has(flags::ALBUM_ONLY),
+            is_removable: has(flags::REMOVABLE),
         }
     }
 }
@@ -85,9 +91,10 @@ impl From<Rendition> for Picture {
 }
 
 /// What the server knows of a photo beyond the timeline.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct PhotoDetails {
-    pub file_name: String,
+    /// Missing for what the user sees through an album alone.
+    pub file_name: Option<String>,
     /// In bytes.
     pub file_size: Option<u64>,
     pub width: Option<u32>,
@@ -98,6 +105,8 @@ pub struct PhotoDetails {
     pub place: Option<PhotoPlace>,
     /// Who added it to the shared library; missing for what is the user's own alone.
     pub contributor: Option<String>,
+    /// Who else added it to the album it was asked for in.
+    pub added_to_album_by: Option<String>,
 }
 
 /// Where a photo was taken.
@@ -132,7 +141,7 @@ fn shown(details: Details, contributor: Option<String>) -> PhotoDetails {
         country: asset.country_code,
     });
     PhotoDetails {
-        file_name: asset.file_name,
+        file_name: Some(asset.file_name),
         file_size: asset.file_size,
         width: asset.width,
         height: asset.height,
@@ -141,11 +150,18 @@ fn shown(details: Details, contributor: Option<String>) -> PhotoDetails {
         description: asset.description,
         place,
         contributor,
+        added_to_album_by: None,
     }
 }
 
+/// What an album says of a photo that is in none of the user's libraries.
+fn seen(entry: AlbumEntry) -> PhotoDetails {
+    let (width, height) = entry.size.unzip();
+    PhotoDetails { width, height, added_to_album_by: entry.added_by, ..PhotoDetails::default() }
+}
+
 impl Engine {
-    fn ask<T>(&self, question: impl FnOnce(&Library) -> elea_library::Result<T>) -> Result<T, Problem> {
+    pub(crate) fn ask<T>(&self, question: impl FnOnce(&Library) -> elea_library::Result<T>) -> Result<T, Problem> {
         question(&self.library).map_err(|error| {
             let server = self.library.account().map(|account| account.server).unwrap_or_default();
             Problem::of(&error, &server)
@@ -174,11 +190,17 @@ impl Engine {
         self.ask(|library| library.image(key, size.into())).map(Picture::from)
     }
 
-    pub fn details(&self, key: i64) -> Result<PhotoDetails, Problem> {
+    /// What is known of a photo, and in the `album` it is shown in of how it came there.
+    pub fn details(&self, key: i64, album: Option<String>) -> Result<PhotoDetails, Problem> {
         self.ask(|library| {
+            let entry = album.map(|album| library.album_entry(&album, key)).transpose()?.flatten();
+            let added_to_album_by = match entry {
+                Some(entry) if entry.is_album_only => return Ok(seen(entry)),
+                entry => entry.and_then(|entry| entry.added_by),
+            };
             let origin = library.origin(key)?;
             let contributor = origin.filter(|origin| origin.shared).and_then(|origin| origin.contributor);
-            Ok(shown(library.details(key)?, contributor))
+            Ok(PhotoDetails { added_to_album_by, ..shown(library.details(key)?, contributor) })
         })
     }
 

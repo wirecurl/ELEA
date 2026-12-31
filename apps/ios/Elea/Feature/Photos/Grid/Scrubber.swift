@@ -15,7 +15,7 @@ final class Scrubber: UIView {
     var progress: CGFloat = 0 { didSet { place() } }
 
     private(set) var isDragging = false
-    private var month = ""
+    private var month: String?
     private let handle = UIVisualEffectView(effect: UIGlassEffect())
     private let bubble = UIVisualEffectView(effect: UIGlassEffect())
     private let label = UILabel()
@@ -53,12 +53,13 @@ final class Scrubber: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("made in code only") }
 
-    /// The photos moved and are now at `month`.
-    func follow(_ progress: CGFloat, month: String) {
+    /// The photos moved and are now at `month`; nil where they are in another order.
+    func follow(_ progress: CGFloat, month: String?) {
         self.progress = progress
         if month != self.month {
             self.month = month
             label.text = month
+            bubble.isHidden = month == nil
             layoutBubble()
             if isDragging { feedback.selectionChanged() }
         }

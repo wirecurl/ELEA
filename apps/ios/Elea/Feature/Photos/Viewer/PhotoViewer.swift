@@ -106,7 +106,7 @@ final class PhotoViewer: UIViewController {
     override func updateProperties() {
         super.updateProperties()
         let library = model.session.library
-        let (timeline, isRefreshing) = (library.timeline ?? Timeline(), library.isRefreshing)
+        let (timeline, isRefreshing) = (model.photos.timeline ?? Timeline(), library.isRefreshing)
         showBars(model.showsBars)
         let (shown, playback) = (model.photo, model.playback)
         if model.isOver { return close() }
@@ -208,5 +208,17 @@ extension PhotoViewer: UIPageViewControllerDataSource, UIPageViewControllerDeleg
         for case let page as PhotoPage in previousViewControllers where completed { page.playback = nil }
         if completed, let page { model.turn(to: page.photo) }
         setNeedsUpdateProperties()
+    }
+}
+
+extension PhotoGridController {
+    /// Shows a photo of the grid over the whole screen, and those around it in `photos`.
+    func open(_ key: Int64, of photos: any PhotoSet, session: Session) {
+        guard let pictures = try? session.pictures, let model = ViewerModel(key: key, of: photos, session: session) else { return }
+        let viewer = PhotoViewer(model: model, loader: loader, pictures: pictures)
+        viewer.grow(from: self)
+        // The theme chosen in the app reaches only what SwiftUI presents.
+        viewer.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
+        present(viewer, animated: true)
     }
 }

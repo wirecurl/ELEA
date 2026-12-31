@@ -25,6 +25,20 @@ struct TimelineTests {
         #expect(Timeline().months.isEmpty)
     }
 
+    @Test func `goes on without months in another order`() throws {
+        let photos: [Photo] = try [.sample(1, taken: clock(2025, 1, 1)), .sample(2, taken: clock(2026, 5, 1)), .sample(3, taken: 0)]
+        let timeline = Timeline(photos, hasMonths: false)
+        #expect(timeline.months.map(\.photos) == [0..<3])
+        #expect(timeline != Timeline(photos) && !timeline.hasPlaces(of: Timeline(photos)))
+        #expect(Timeline(hasMonths: false).months.isEmpty)
+    }
+
+    @Test func `parts the photos of an album that begins with the oldest`() throws {
+        let taken = try [clock(2025, 1, 15), clock(2026, 1, 1), clock(2026, 1, 31), clock(2026, 2, 1)]
+        let timeline = Timeline(taken.enumerated().map { .sample(Int64($0), taken: $1) })
+        #expect(timeline.months.map(\.photos) == [0..<1, 1..<3, 3..<4])
+    }
+
     @Test func `finds a photo by its key`() {
         let timeline = Timeline([.sample(7), .sample(3)])
         #expect(timeline.index(of: 3) == 1)
@@ -54,17 +68,17 @@ private struct NoPictures: PictureSource {
 
 @MainActor
 struct PhotoGridTests {
-    @Test func `goes on when months go`() throws {
+    @Test func `goes on when months go and when they stop to matter`() throws {
         let grid = PhotoGridController(loader: PictureLoader(source: NoPictures()))
         grid.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         let photos: [Photo] = [.sample(1), .sample(2), .sample(3, taken: 0), .sample(4, taken: 0)]
         let collection = try #require(grid.view.subviews.compactMap { $0 as? UICollectionView }.first)
-        for timeline in [Timeline(photos), Timeline([photos[0]]), Timeline(photos), Timeline()] {
+        for timeline in [Timeline(photos), Timeline([photos[0]]), Timeline(photos), Timeline(photos, hasMonths: false), Timeline()] {
             grid.show(timeline, header: AnyView(EmptyView()))
             grid.view.layoutIfNeeded()
             #expect(collection.indexPathsForVisibleItems.count == timeline.photos.count)
             let headings = collection.indexPathsForVisibleSupplementaryElements(ofKind: UICollectionView.elementKindSectionHeader)
-            #expect(headings.count == timeline.months.count)
+            #expect(headings.count == (timeline.hasMonths ? timeline.months.count : 0))
         }
     }
 }

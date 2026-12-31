@@ -15,7 +15,7 @@ struct ViewerTopBar: View {
                     IconAction(icon: .lucideCircleDotDashed, name: .livePlay, action: model.playMotion)
                 }
             }
-            .viewerBar()
+            .floatingActions()
             if model.failsToPlay {
                 ViewerNote(text: Text(model.photo.isVideo ? .videoFailed : .liveFailed)) {
                     model.photo.isVideo ? model.begin() : model.playMotion()
@@ -75,20 +75,24 @@ struct ViewerBottomBar: View {
             }
             HStack(spacing: 4) {
                 let isFavorite = model.photo.isFavorite
-                IconAction(
-                    icon: isFavorite ? .lucideHeartFilled : .lucideHeart,
-                    name: isFavorite ? .favoriteRemove : .favoriteAdd
-                ) {
-                    Task { await model.toggleFavorite() }
+                if !model.photo.isAlbumOnly {
+                    IconAction(
+                        icon: isFavorite ? .lucideHeartFilled : .lucideHeart,
+                        name: isFavorite ? .favoriteRemove : .favoriteAdd
+                    ) {
+                        Task { await model.toggleFavorite() }
+                    }
+                    .sensoryFeedback(.selection, trigger: isFavorite)
                 }
-                .sensoryFeedback(.selection, trigger: isFavorite)
                 IconAction(icon: .lucideInfo, name: .info) { isInforming = true }
-                IconAction(icon: .lucideTrash2, name: .trashMove) { isAsking = true }
+                if !model.photo.isAlbumOnly {
+                    IconAction(icon: .lucideTrash2, name: .trashMove) { isAsking = true }
+                }
             }
-            .viewerBar()
+            .floatingActions()
         }
         .frame(maxWidth: .infinity)
-        .sheet(isPresented: $isInforming) { InfoSheet(photo: model.photo, session: model.session) }
+        .sheet(isPresented: $isInforming) { InfoSheet(photo: model.photo, album: model.photos.album, session: model.session) }
         .alert(Text(.trashTitle), isPresented: $isAsking) {
             Button(role: .destructive) {
                 Task { await model.trash() }
@@ -144,7 +148,7 @@ private struct PlaybackBar: View {
                 IconAction(icon: .lucideVolume2, name: .videoMute) { onMute(true) }
             }
         }
-        .viewerBar()
+        .floatingActions()
     }
 
     private var time: String { "\(playback.position.asLength) / \(playback.duration.asLength)" }
@@ -153,31 +157,4 @@ private struct PlaybackBar: View {
 private extension Double {
     /// These seconds as `1:05`.
     var asLength: String { Duration.seconds(self).asLength }
-}
-
-private struct IconAction: View {
-    let icon: ImageResource
-    let name: LocalizedStringResource
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Lucide(icon).foregroundStyle(Palette.text).frame(width: 46, height: 46).contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(name))
-        .accessibilityShowsLargeContentViewer {
-            Image(icon)
-            Text(name)
-        }
-    }
-}
-
-private extension View {
-    func viewerBar() -> some View {
-        padding(6)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            // As the system's own bars: they keep their size and show what is held in large.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    }
 }
