@@ -6,6 +6,8 @@
     reason = "places in a picture and channels, all small and not negative"
 )]
 
+use std::ops::{Add, Mul};
+
 use crate::share::shared;
 use crate::space::{Space, decode};
 
@@ -27,7 +29,7 @@ pub fn stops(luminance: f32) -> f32 {
     (luminance + BLACK).log2() - MIDDLE
 }
 
-pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub fn dot<T: Copy + Add<Output = T> + Mul<Output = T>>(a: [T; 3], b: [T; 3]) -> T {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
@@ -257,10 +259,12 @@ pub fn followed<const N: usize>(
         std::array::from_fn(|part| [0, 1, 2].map(|channel| mean(&|at| guides[at][channel] * targets[at][part])));
     let mut cells = vec![[[0.0; 4]; N]; guides.len()];
     for (at, cell) in cells.iter_mut().enumerate() {
-        let middle = [0, 1, 2].map(|channel| guide[channel][at]);
+        // Where the channels are nearly the same, almost equal numbers are taken from each other here.
+        let middle = [0, 1, 2].map(|channel| f64::from(guide[channel][at]));
+        let targets: [_; N] = std::array::from_fn(|part| f64::from(target[part][at]));
         let [rr, rg, rb, gg, gb, bb] = [0, 1, 2, 3, 4, 5].map(|index| {
             let (one, other, mean) = &squares[index];
-            mean[at] - middle[*one] * middle[*other] + if one == other { detail } else { 0.0 }
+            f64::from(mean[at]) - middle[*one] * middle[*other] + if one == other { f64::from(detail) } else { 0.0 }
         });
         // The inverse of a symmetric matrix, whose diagonal is never 0.
         let minors = [gg * bb - gb * gb, rb * gb - rg * bb, rg * gb - rb * gg];
@@ -271,9 +275,10 @@ pub fn followed<const N: usize>(
             [minors[2], rg * rb - rr * gb, rr * gg - rg * rg],
         ];
         for (part, cell) in cell.iter_mut().enumerate() {
-            let along = [0, 1, 2].map(|channel| both[part][channel][at] - middle[channel] * target[part][at]);
-            let [red, green, blue] = rows.map(|row| dot(row, along) / least);
-            *cell = [red, green, blue, target[part][at] - dot([red, green, blue], middle)];
+            let along = [0, 1, 2].map(|channel| f64::from(both[part][channel][at]) - middle[channel] * targets[part]);
+            let slopes = rows.map(|row| dot(row, along) / least);
+            let [red, green, blue] = slopes;
+            *cell = [red, green, blue, targets[part] - dot(slopes, middle)].map(|value| value as f32);
         }
     }
     for part in 0..N {
@@ -283,4 +288,81 @@ pub fn followed<const N: usize>(
         }
     }
     cells
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDTH: usize = 60;
+    const RADIUS: usize = 3;
+    const FINEST: f32 = 0.0001;
+
+    /// What [`followed`] is to find for a target, worked out window by window from the least squares themselves.
+    fn truth(guides: &[[f32; 3]], targets: &[f32]) -> Vec<f64> {
+        let height = guides.len() / WIDTH;
+        let around = |place: usize| {
+            let part = |at: usize, of: usize| at.saturating_sub(RADIUS)..(at + RADIUS + 1).min(of);
+            let columns = part(place % WIDTH, WIDTH);
+            part(place / WIDTH, height).flat_map(move |row| columns.clone().map(move |column| row * WIDTH + column))
+        };
+        let fits: Vec<[f64; 4]> = (0..guides.len())
+            .map(|place| {
+                let count = around(place).count() as f64;
+                // The normal equations for the three slopes and the offset, with the target as the last column.
+                let mut lines = [[0.0_f64; 5]; 4];
+                for at in around(place) {
+                    let [red, green, blue] = guides[at].map(f64::from);
+                    let known = [red, green, blue, 1.0, f64::from(targets[at])];
+                    for (line, one) in lines.iter_mut().zip(known) {
+                        line.iter_mut().zip(known).for_each(|(sum, other)| *sum += one * other / count);
+                    }
+                }
+                (0..3).for_each(|channel| lines[channel][channel] += f64::from(FINEST));
+                for pivot in 0..4 {
+                    let own = lines[pivot].map(|value| value / lines[pivot][pivot]);
+                    for line in &mut lines {
+                        let part = line[pivot];
+                        line.iter_mut().zip(own).for_each(|(value, own)| *value -= part * own);
+                    }
+                    lines[pivot] = own;
+                }
+                lines.map(|line| line[4])
+            })
+            .collect();
+        let part = |place: usize| {
+            let [red, green, blue] = guides[place].map(f64::from);
+            let sum: f64 = around(place).map(|at| dot4(fits[at], [red, green, blue, 1.0])).sum();
+            sum / around(place).count() as f64
+        };
+        (0..guides.len()).map(part).collect()
+    }
+
+    fn dot4(a: [f64; 4], b: [f64; 4]) -> f64 {
+        a.iter().zip(b).map(|(a, b)| a * b).sum()
+    }
+
+    /// Where the channels are nearly the same, as in a photo in black and white or in dark hair before white.
+    #[test]
+    fn a_grey_edge_is_followed_as_exactly_as_a_coloured_one() {
+        let noise = |at: usize, channel: usize| {
+            let mixed = (at * 7919 + channel * 104_729 + 1).wrapping_mul(0x9E37_79B9) >> 7;
+            (mixed % 1000) as f32 / 1000.0 - 0.5
+        };
+        let is_dark = |at: usize| at % WIDTH < 28 + at / WIDTH % 5;
+        let targets: Vec<f32> = (0..WIDTH * 40).map(|at| if at % WIDTH < 31 { 1.0 } else { 0.0 }).collect();
+        for (name, own) in [("grey", 0.0), ("nearly grey", 0.0005), ("tinted", 0.006), ("coloured", 0.2)] {
+            let light = |at: usize| if is_dark(at) { 0.12 } else { 0.9 } + 0.006 * noise(at, 3);
+            let guides: Vec<_> =
+                (0..targets.len()).map(|at| [0, 1, 2].map(|channel| light(at) + own * noise(at, channel))).collect();
+            let cells =
+                followed(&guides, &targets.iter().map(|part| [*part]).collect::<Vec<_>>(), WIDTH, RADIUS, FINEST);
+            let parts = cells
+                .iter()
+                .zip(&guides)
+                .map(|([[red, green, blue, more]], guide)| f64::from(dot([*red, *green, *blue], *guide) + more));
+            let off = parts.zip(truth(&guides, &targets)).map(|(part, truth)| (part - truth).abs()).fold(0.0, f64::max);
+            assert!(off < 0.00001, "{name}: {off}");
+        }
+    }
 }
