@@ -11,7 +11,7 @@ import { spaceOf } from '@/lib/color/source-space'
 import { withDetail } from '@/lib/detail/detailed'
 import { draftOf, isKnown, isPlain, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
 import { lightAtHand } from '@/lib/relight/light'
-import { withRetouch } from '@/lib/retouch/retouched'
+import { lightUnder, withRetouch } from '@/lib/retouch/retouched'
 import { holdsWide, loadWidePreview } from '@/lib/wide-preview'
 
 /** The quality of the pictures the browser keeps; they are looked at for seconds. */
@@ -88,7 +88,7 @@ export async function drawEdit(
         natural,
         spaceOf(photo),
         small ? 'previews' : 'rest',
-        light,
+        light && (await lightUnder(photo, light)),
       )
   if (!plain && !lut) return undefined
   if (lut) await findMaps(photo, lut)

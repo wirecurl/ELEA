@@ -7,6 +7,7 @@ import { findMaps, sizeOf, type Source } from '@/lib/color/painter'
 import { spaceOf } from '@/lib/color/source-space'
 import type { Colours } from '@/lib/color/tables'
 import type { SensorLight } from '@/lib/relight/light'
+import { lightUnder } from '@/lib/retouch/retouched'
 
 /** How long nothing may move until the table is made as finely as on the server. */
 const REST_MS = 200
@@ -24,8 +25,11 @@ interface Made {
   picture: Source
 }
 
-const make = ({ settings, picture, light }: Wanted, size: number, lane: Lane) =>
-  requestLut(JSON.parse(settings), size, sizeOf(picture), spaceOf(picture), lane, light)
+async function make({ settings, picture, light }: Wanted, size: number, lane: Lane): Promise<Lut | undefined> {
+  const colours: Colours = JSON.parse(settings)
+  const under = colours.raw && light ? await lightUnder(picture, light) : undefined
+  return requestLut(colours, size, sizeOf(picture), spaceOf(picture), lane, under)
+}
 
 /**
  * The table of settings that change while the user looks on: a coarse one at once, a fine one as soon as they rest.

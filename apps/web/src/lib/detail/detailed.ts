@@ -3,7 +3,7 @@ import type { Adjustments } from '@/lib/api/schema.gen'
 import { drawnIn, sizeOf, type Source } from '@/lib/color/painter'
 import { alike } from '@/lib/color/source-space'
 import type { Rect } from '@/lib/photo-edit'
-import { COLOURS } from '@/lib/retouch/retouched'
+import { COLOURS, spottedAs } from '@/lib/retouch/retouched'
 
 import { readFor } from './area'
 import type { Amounts } from './module'
@@ -73,5 +73,6 @@ export async function withDetail<S extends Source>(
   const size = sizeOf(source)
   const picture = readable.get(source) ?? drawnIn(source, size, COLOURS)
   readable.set(source, picture)
-  return alike(await drawDetailed(picture, { left: 0, top: 0, ...size }, amounts, size.width / width), source)
+  const drawn = await drawDetailed(picture, { left: 0, top: 0, ...size }, amounts, size.width / width)
+  return spottedAs(alike(drawn, source), source)
 }

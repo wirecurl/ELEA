@@ -4,11 +4,12 @@ import { isApiError, isTransient, request } from '@/lib/api/client'
 import { sensorLightUrl } from '@/lib/api/endpoints'
 import type { Asset } from '@/lib/api/schema.gen'
 import { RAW_PROCESS } from '@/lib/base'
+import type { Source } from '@/lib/color/painter'
 
 /** The light on the sensor behind a photo, and what the camera made of it. */
 export interface SensorLight {
   /** Its picture, whose numbers are no colours. */
-  picture: HTMLImageElement
+  picture: Source
   /** For the crate `elea-color`. */
   rendering: object
 }

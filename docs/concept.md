@@ -982,7 +982,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **All spots show the file,** never what another spot made of it. So there are no chains, any part of a photo is drawn
   alone and all of them at the same time. After a change only the spot itself and those right beside it are drawn again.
 - **First of all:** spots come before light and colour, masks, turn and crop, and lie in the photo as its file is
-  displayed.
+  displayed. The light behind a RAW gets the same ones, or what they cover would come back with it.
 - **Where the patch comes from is kept** in the edit. Apps may find different ones, and a better search changes no photo
   that is already retouched. The search also says how badly a patch fits, so that an app can warn of a spoilt eye.
 - **Limits,** which the server checks: 100 spots, 200 pieces and 3000 points in a photo, a radius of up to a twentieth

@@ -6,7 +6,7 @@ import { SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
 import { findMaps, paintCut } from '@/lib/color/painter'
 import { draftOf, isPlain } from '@/lib/photo-edit'
-import { withRetouch } from '@/lib/retouch/retouched'
+import { lightUnder, withRetouch } from '@/lib/retouch/retouched'
 
 import type { PreviewSource } from './use-preview-source'
 
@@ -52,11 +52,10 @@ export function EditPreview({
     const settings: PhotoEdit = JSON.parse(key)
     const draw = async () => {
       const plain = isPlain(settings)
-      const lut = plain
-        ? undefined
-        : await requestLut(settings, SMALL_LUT_SIZE, source.picture, 'srgb', 'previews', source.light)
       // Without its retouching it still tells what the light and colour are like.
       const photo = await withRetouch(source.picture, settings).catch(() => source.picture)
+      const light = settings.raw && source.light ? await lightUnder(photo, source.light) : undefined
+      const lut = plain ? undefined : await requestLut(settings, SMALL_LUT_SIZE, photo, 'srgb', 'previews', light)
       if (lut) await findMaps(photo, lut)
       if (!current || !canvas.current || !(plain || lut)) return
       paintCut(canvas.current, photo, draftOf(settings, source.size), source.size, side, lut)

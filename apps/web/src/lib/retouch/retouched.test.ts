@@ -5,7 +5,7 @@ import type { RedEye, RetouchSpot } from '@/lib/api/schema.gen'
 import { countAsWide, spaceOf } from '@/lib/color/source-space'
 
 import { requestChanges, requestDarkened, requestSpots } from './requests'
-import { drawRetouch, type Ground, withRetouch } from './retouched'
+import { COLOURS, drawRetouch, type Ground, lightUnder, spottedAs, withRetouch } from './retouched'
 
 vi.mock('./requests')
 
@@ -40,6 +40,7 @@ const ground = (readBeyond: Ground['readBeyond'] = vi.fn()): Ground => ({
   size,
   within: WITHIN,
   space: 'srgb',
+  settings: COLOURS,
   picture: picture(),
   readBeyond,
 })
@@ -151,4 +152,41 @@ it('draws the spots no more when only an eye changes, and nothing where there is
   expect(requestDarkened).toHaveBeenCalledOnce()
   const { healed, picture: drawn } = await drawRetouch(ground(), { retouch: spots, eyes: [eye(0.9)] })
   expect(drawn).toBe(healed)
+})
+
+it('gives the light the spots of the photo above it, as the numbers it has, and leaves out the eyes', async () => {
+  const light = { picture: picture(), rendering: {} }
+  const spots = [spot(0.4)]
+  const photo = await withRetouch(picture(), { retouch: spots, eyes: [eye(0.5)] })
+  vi.mocked(requestSpots).mockClear()
+  vi.mocked(requestDarkened).mockClear()
+  const { getContext } = HTMLCanvasElement.prototype
+  vi.mocked(getContext).mockClear()
+
+  const under = await lightUnder(photo, light)
+  expect(under?.picture).not.toBe(light.picture)
+  expect(under?.rendering).toBe(light.rendering)
+  expect(vi.mocked(requestSpots).mock.calls.map(([drawing]) => drawing.spots)).toEqual([spots])
+  expect(requestDarkened).not.toHaveBeenCalled()
+  const spaces = vi.mocked(getContext).mock.calls.map(([, settings]) => settings)
+  expect(spaces.length).toBeGreaterThan(0)
+  for (const settings of spaces) expect(settings).toMatchObject({ colorSpace: 'srgb' })
+
+  // For what was made of the photo it is the same picture, which need not go to the graphics card again.
+  expect((await lightUnder(spottedAs(picture(), photo), light))?.picture).toBe(under?.picture)
+})
+
+it('leaves the light as it is under a photo without spots', async () => {
+  const light = { picture: picture(), rendering: {} }
+  const photos = [picture(), await withRetouch(picture(), { eyes: [eye(0.5)] })]
+  for (const photo of photos) expect(await lightUnder(photo, light)).toBe(light)
+  expect(requestSpots).not.toHaveBeenCalled()
+})
+
+it('has no light rather than one that shows what a spot covers, and tries again', async () => {
+  const light = { picture: picture(), rendering: {} }
+  const photo = await withRetouch(picture(), { retouch: [spot(0.4)] })
+  vi.mocked(requestSpots).mockRejectedValueOnce(new Error('gone'))
+  expect(await lightUnder(photo, light)).toBeUndefined()
+  expect(await lightUnder(photo, light)).toBeDefined()
 })

@@ -22,8 +22,9 @@ export function usePreviewSource(
 ): PreviewSource | undefined {
   const { width, height } = size ?? {}
   const picture = useMemo(() => image && shrunk(image, PREVIEW_PIXELS), [image])
+  const small = useMemo(() => light && { ...light, picture: shrunk(light.picture, PREVIEW_PIXELS) }, [light])
   return useMemo(
-    () => (picture && width && height ? { picture, size: { width, height }, light } : undefined),
-    [picture, width, height, light],
+    () => (picture && width && height ? { picture, size: { width, height }, light: small } : undefined),
+    [picture, width, height, small],
   )
 }

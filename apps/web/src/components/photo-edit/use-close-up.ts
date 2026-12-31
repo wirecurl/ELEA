@@ -180,6 +180,6 @@ function groundOf(
     return part.getImageData(0, 0, beyond.width, beyond.height)
   }
   if (!context) return undefined
-  const ground = { size: whole, within, space, picture: context.canvas, readBeyond }
+  const ground = { size: whole, within, space, settings: COLOURS, picture: context.canvas, readBeyond }
   return { ground, area: partOf(whole, within), cut, scale: whole.width / fileWidth }
 }

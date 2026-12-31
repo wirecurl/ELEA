@@ -228,7 +228,12 @@ function Editor({
   const seen = isBare && draft ? { ...draft, retouch: NO_SPOTS, eyes: NO_EYES } : draft
   // What is drawn from: the preview that is shown, or the same in more colours.
   const ground = useWidePreview(assetId, ready && shownResource(ready.asset)?.id) ?? image
-  const healed = useWithRetouch(ground, seen?.retouch ?? NO_SPOTS, seen?.eyes ?? NO_EYES)
+  const healed = useWithRetouch(
+    ground,
+    seen?.retouch ?? NO_SPOTS,
+    seen?.eyes ?? NO_EYES,
+    colours.raw ? light : undefined,
+  )
   const isReduced = image !== undefined && size !== undefined && image.naturalWidth < size.width
   const made = useLut(colours, useDetailed(healed, adjustments, size?.width, isReduced), light)
   const lut = made?.lut
