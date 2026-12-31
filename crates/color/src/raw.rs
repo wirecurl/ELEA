@@ -166,6 +166,10 @@ pub struct Relight<'a> {
 }
 
 impl<'a> Relight<'a> {
+    /// The fewest samples a [`table`](Self::table) follows its bends close to white with. With half as many, grey walls
+    /// turn red in a warmer light.
+    pub const LEAST_SIZE: usize = 33;
+
     /// `None` if nothing in the settings asks for more than the picture has. `space` is that of the picture `rendering`
     /// was fitted to. What is left to do on the picture after this is [`beside_light`].
     #[must_use]

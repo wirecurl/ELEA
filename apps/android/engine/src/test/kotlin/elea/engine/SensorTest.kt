@@ -24,6 +24,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
 
 /** With the cases that the server, the web app and this one agree on. */
 class SensorTest {
@@ -206,6 +207,21 @@ class SensorTest {
                     development.draw(inside, part, rows.width, rows.height, cut(codes, part))
                     assertArrayEquals(about, cut(whole, part), inside)
                 }
+            }
+        }
+
+    @Test
+    fun `a finger that moves a slider sees nearly what it leaves`() =
+        withSensor { sensor, places ->
+            for (case in light.cases) {
+                val (quick, fine) =
+                    listOf(Fineness.QUICK, Fineness.FINE).map { fineness ->
+                        development(case, places, sensor, fineness = fineness).use { development ->
+                            pixels.copyOf().also { development.draw(it, rows, codes) }
+                        }
+                    }
+                val off = quick.zip(fine) { a, b -> abs((a.toInt() and 0xff) - (b.toInt() and 0xff)) }.sorted()
+                assertTrue("${case.adjustments}", off[off.size * 99 / 100] <= 8)
             }
         }
 

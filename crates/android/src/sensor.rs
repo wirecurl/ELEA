@@ -47,6 +47,7 @@ impl Lighting {
     pub fn relight(&self, settings: &Adjustments, space: Space, size: usize) -> Option<Arc<Lut>> {
         let Sensor { rendering, tables } = self.sensor.as_deref()?;
         let relight = Relight::new(rendering, space, settings)?;
+        let size = size.max(Relight::LEAST_SIZE);
         // The finest are asked for once a finger has let go, and are large.
         if size == Lut::SIZE {
             return Some(Arc::new(relight.table(size)));
