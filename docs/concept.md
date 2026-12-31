@@ -781,6 +781,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     until somebody asks for other light. A brighter exposure and all other settings work as they do without the data.
   - Where the sensor was full, the colour of the bright light around it says what is missing. A darker exposure keeps the
     colours of the picture up to where the camera made them paler, for the sake of skin.
+  - The curve of a camera bends each channel on its own, so white that gets cooler would turn turquoise where blue has no
+    room left, and white that gets warmer a greenish yellow. Close to white the hue is therefore that of the camera's
+    colour after the same change; darker colours, skin among them, are as the camera would show them.
   - The temperature is that of any picture up to 25. Beyond, its steps get longer, and 100 is as much as 180 would be, so
     that a photo taken with the white of daylight under a light bulb is right at about 75. The tint is the same.
   - The data is developed in half its size and laid under the picture by `light.rs` in `crates/media`. Of the light around

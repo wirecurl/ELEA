@@ -332,6 +332,38 @@ fn white_balance_is_that_of_the_light() {
     assert!(red > blue + 0.05, "{red} {blue}");
 }
 
+/// Where the middle channel lies between the others, 0 at the least and 1 at the most, in linear light.
+fn middle(color: Rgb) -> f64 {
+    let mut channels = color.map(decoded);
+    channels.sort_by(f64::total_cmp);
+    (channels[1] - channels[0]) / (channels[2] - channels[0])
+}
+
+#[test]
+fn white_takes_the_same_hue_in_bright_light_as_in_shade() {
+    let (rendering, _) = fitted();
+    for temperature in [-60.0, -30.0, 30.0, 60.0] {
+        let balance = Adjustments { temperature, ..Adjustments::default() };
+        let shade = middle(relit(&rendering, &balance, [0.1; 3]));
+        for level in [0.3, 0.5, 0.65, 0.8] {
+            let bright = middle(relit(&rendering, &balance, [level; 3]));
+            assert!((bright - shade).abs() < 0.08, "{temperature} {level}: {shade} {bright}");
+        }
+    }
+}
+
+#[test]
+fn what_burnt_out_stays_white_when_it_gets_cooler() {
+    let (rendering, _) = fitted();
+    let cool = Adjustments { temperature: -60.0, ..Adjustments::default() };
+    for light in [[4.0, 4.0, 4.0], [4.0, 2.6, 2.0]] {
+        assert!(relit(&rendering, &cool, light).iter().all(|channel| *channel > 0.99), "{light:?}");
+    }
+    // Beside a low sun only red burnt out, and there is more of it than was shown.
+    let [red, green, blue] = relit(&rendering, &cool, [2.2, 1.0, 0.5]);
+    assert!(red > 0.97, "{red} {green} {blue}");
+}
+
 /// What a lamp of 2856 K makes of a photo that was meant for daylight is undone within the slider.
 #[test]
 fn the_temperature_reaches_beyond_a_light_bulb() {

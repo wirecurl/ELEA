@@ -24,7 +24,7 @@ use crate::color::smooth;
 use crate::cube::cell;
 use crate::develop::gain;
 use crate::lut::Lut;
-use crate::space::{Matrix, Rgb, Space, apply, decode, dot, inverse, product};
+use crate::space::{Matrix, Rgb, Space, apply, decode, dot, encode, inverse, product};
 
 /// The most light there is where the sensor was full, a guess by what is around it.
 pub const MOST_LIGHT: f64 = 4.0;
@@ -42,6 +42,10 @@ const SIDE: usize = 5;
 
 /// From which encoded light on a colour is close to white.
 const NEAR_WHITE: f64 = 0.85;
+/// More than the curve of any camera draws two channels apart. Without an end, next to no colour would become one.
+const STEEPEST: f64 = 3.0;
+/// From which encoded light on the curves of cameras bend towards white.
+const SHOULDER: f64 = 0.6;
 /// Added to linear light before it is compared: where there is next to none, its noise tells nothing.
 const LEAST: f32 = 0.002;
 /// More than any setting asks of light that is more than noise.
@@ -188,8 +192,9 @@ impl<'a> Relight<'a> {
     pub fn function(&self) -> impl Fn(Rgb) -> Rgb + '_ {
         move |code| {
             let light = code.map(uncoded);
-            let before = self.rendering.shows(apply(&self.rendering.matrix, light)).map(decode);
-            let now = self.shown(apply(&self.matrix, light));
+            let [before, now] = [&self.rendering.matrix, &self.matrix].map(|matrix| apply(matrix, light));
+            let now = self.shown(before, now);
+            let before = self.rendering.shows(before).map(decode);
             let least = f64::from(LEAST);
             [0, 1, 2].map(|channel| ((now[channel] + least) / (before[channel] + least)).min(MOST_CHANGE))
         }
@@ -201,13 +206,12 @@ impl<'a> Relight<'a> {
         Lut::of(self.function(), size)
     }
 
-    /// What the camera would make of light, linear.
-    fn shown(&self, light: Rgb) -> Rgb {
-        let before = self.rendering.shows(light);
-        let Some(gain) = self.darker else { return before.map(decode) };
-        let now = self.rendering.shows(light.map(|channel| channel * gain)).map(decode);
-        let high = before.into_iter().fold(0.0, f64::max);
-        let before = before.map(decode);
+    /// What the camera would make of light that was another before the white balance, linear.
+    fn shown(&self, was: Rgb, light: Rgb) -> Rgb {
+        let before = self.balanced(was, light);
+        let Some(gain) = self.darker else { return before };
+        let now = self.balanced(was.map(|channel| channel * gain), light.map(|channel| channel * gain));
+        let high = encode(before.into_iter().fold(0.0, f64::max));
         let [was, is] = [before, now].map(|color| dot(self.space.luminance(), color));
         if was <= 0.0 || is <= 0.0 {
             return now;
@@ -220,6 +224,41 @@ impl<'a> Relight<'a> {
         [0, 1, 2]
             .map(|channel| (luminance * (before[channel] / was * (1.0 - part) + now[channel] / is * part)).min(1.0))
     }
+
+    /// The colour of light after the white balance, linear.
+    ///
+    /// The curve bends each channel on its own. Of white that turns blue, blue stops at the shoulder while red goes on
+    /// falling, and what is left is turquoise. So close to white the channels keep the distances they have in the
+    /// camera's colour after the same change, only drawn together as far as the curve does.
+    fn balanced(&self, was: Rgb, light: Rgb) -> Rgb {
+        let shown = self.rendering.shows(light);
+        let now = shown.map(decode);
+        let part = smooth((range(shown).1 - SHOULDER) / (1.0 - SHOULDER));
+        if part <= 0.0 {
+            return now;
+        }
+        let before = self.rendering.shows(was).map(decode);
+        let least = f64::from(LEAST);
+        let meant = [0, 1, 2].map(|channel| {
+            let change = (light[channel].max(0.0) + least) / (was[channel].max(0.0) + least);
+            // What burnt out had more light than the camera showed, and is still white with a little less of it.
+            before[channel] * change.min(MOST_CHANGE).max(((now[channel] + least) / (before[channel] + least)).min(1.0))
+        });
+        let [(low, high), (dark, bright)] = [now, meant].map(range);
+        if bright <= dark {
+            return now;
+        }
+        let together = ((high - low) / (bright - dark)).min(STEEPEST);
+        [0, 1, 2].map(|channel| {
+            let kept = high - (bright - meant[channel]) * together;
+            now[channel] + (kept - now[channel]) * part
+        })
+    }
+}
+
+/// The least and the most of a colour's channels.
+fn range(color: Rgb) -> (f64, f64) {
+    color.into_iter().fold((f64::MAX, f64::MIN), |(low, high), channel| (low.min(channel), high.max(channel)))
 }
 
 /// The settings without what [`Relight`] does. Brighter light has nothing to show that the picture has not, and Elea's
