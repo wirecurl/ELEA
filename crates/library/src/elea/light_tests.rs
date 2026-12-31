@@ -245,6 +245,8 @@ fn the_server_is_told_what_an_edit_starts_from() {
     let steps = command["steps"].as_array().expect("steps");
     assert!(steps.len() > 1 && steps.iter().all(|step| step["edit"]["raw"] == 1), "{steps:?}");
 
+    // Another one, as the edit from before may still be there.
+    let home = Home::new(RAW_SINCE);
     let command = home.sent(|library| {
         let mut editor = library.editor(home.raw).expect("the editor");
         editor.turn(1);
