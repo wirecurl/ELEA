@@ -281,6 +281,13 @@ impl Coverage {
         Cow::Owned(self.cells.iter().zip(cells).zip(map.parts()).map(mixed).collect())
     }
 
+    /// The cells with nothing of the subject and with all of it everywhere, which are the same without one: for drawing on
+    /// a graphics card.
+    #[must_use]
+    pub fn ends(&self) -> [&[u8]; 2] {
+        [&self.cells, self.of_subject()]
+    }
+
     /// The map of the subject in it.
     #[must_use]
     pub fn subject(&self) -> Option<&Arc<SubjectMap>> {

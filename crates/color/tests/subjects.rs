@@ -162,3 +162,28 @@ fn the_smallest_photos_have_a_map() {
         assert!(map.texels().iter().flatten().all(|number| number.is_finite()));
     }
 }
+
+#[test]
+fn a_graphics_card_gets_what_is_there_without_the_subject_and_with_all_of_it() {
+    let full = (400, 300);
+    let map = map(left_of(256, 4), full, &photo(full, |_, _| GREEN));
+    let coverage = |mask: &Mask| Coverage::new(mask, full, Some(&map)).expect("its map");
+    let circle = json!({ "centre": [0.5, 0.375], "radii": [0.1, 0.1], "angle": 0.0, "feather": 50.0 });
+    let round = coverage(&serde_json::from_value(json!({ "circle": circle })).expect("a mask"));
+    let [none, all] = round.ends();
+    assert!(none == all && none == &*round.cells() && none.contains(&255) && none.contains(&0));
+
+    let is_all = |cells: &[u8], value: u8| cells.iter().all(|cell| *cell == value);
+    for (inverted, ends) in [(false, [0, 255]), (true, [255, 0])] {
+        let coverage = coverage(&of_subject(json!({ "inverted": inverted })));
+        assert!(coverage.ends().into_iter().zip(ends).all(|(cells, value)| is_all(cells, value)), "{inverted}");
+    }
+
+    for inverted in [false, true] {
+        let taken = json!({ "inverted": inverted, "parts": [{ "subtracts": true, "circle": circle }] });
+        let coverage = coverage(&of_subject(taken));
+        let [none, all] = coverage.ends();
+        let (whole, nothing) = if inverted { (none, all) } else { (all, none) };
+        assert!(is_all(nothing, 0) && whole.iter().zip(round.cells().iter()).all(|(cell, taken)| *cell == 255 - taken));
+    }
+}
