@@ -1,5 +1,6 @@
 //! What an editor shows of a photo while its light and colour change.
 
+use std::borrow::Cow;
 use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
@@ -14,8 +15,9 @@ use elea_protocol::{
 use elea_retouch::{Area, Finder, Picture};
 use image::imageops;
 
-use crate::draw::{self, Recipe};
-use crate::raster::{Image, SizeMismatch, bounded, raster};
+use crate::draw::{self, Light, Recipe};
+use crate::light::{Behind, Lighting, SensorLight};
+use crate::raster::{Image, SizeMismatch, raster, shrunk};
 use crate::recent::Recent;
 use crate::refine::refine;
 use crate::spots::{Retouching, retouch, retouch_again};
@@ -92,6 +94,7 @@ impl Coverages {
 #[derive(Debug)]
 pub struct Darkroom {
     known: Arc<Known>,
+    light: Option<Arc<Behind>>,
     /// Without all that.
     file: Arc<Image>,
     retouching: Retouching,
@@ -125,7 +128,10 @@ struct Known {
 #[derive(Debug, Clone)]
 pub struct Development {
     adjustments: Adjustments,
+    lighting: Lighting,
     lut: Arc<Lut>,
+    /// What is changed in the light behind the photo.
+    relight: Option<Arc<Lut>>,
     masks: Vec<MaskLayer>,
     needs: Needs,
     /// Whether the look of the light and colour is in it.
@@ -151,7 +157,29 @@ impl Darkroom {
         };
         let picture = Arc::new(picture);
         let amounts = Amounts::from(&Adjustments::default());
-        Self::with(Arc::new(known), Arc::clone(&picture), Retouching::default(), (picture, Arc::default()), amounts)
+        let (known, file) = (Arc::new(known), Arc::clone(&picture));
+        Self::with(known, None, file, Retouching::default(), (picture, Arc::default()), amounts)
+    }
+
+    /// The same photo with this light behind it, or none.
+    #[must_use]
+    pub fn lit(&self, light: Option<SensorLight>) -> Self {
+        let light = light.map(|light| Arc::new(Behind::new(light, &self.retouching)));
+        let healed = (Arc::clone(&self.healed), Arc::clone(&self.shown));
+        let (known, file) = (Arc::clone(&self.known), Arc::clone(&self.file));
+        Self::with(known, light, file, self.retouching.clone(), healed, self.amounts)
+    }
+
+    /// The light behind the photo, without its retouching.
+    #[must_use]
+    pub fn light(&self) -> Option<&SensorLight> {
+        self.light.as_ref().map(|behind| behind.light())
+    }
+
+    /// The codes of the light behind the photo with the spots of that, a picture of all of it in any size.
+    #[must_use]
+    pub fn codes(&self) -> Option<&Image> {
+        self.light.as_ref().map(|behind| behind.codes())
     }
 
     /// The same photo with this `retouching` in the place of what it has here.
@@ -172,7 +200,11 @@ impl Darkroom {
             retouch_again(&self.file, Arc::make_mut(&mut healed), &self.retouching, retouching);
             (healed, Arc::default())
         };
-        Self::with(self.known.clone(), Arc::clone(&self.file), retouching.clone(), healed, amounts)
+        let light = self.light.as_ref().map(|behind| {
+            let is_same = retouching.spots == self.retouching.spots;
+            if is_same { Arc::clone(behind) } else { Arc::new(behind.redone(retouching)) }
+        });
+        Self::with(self.known.clone(), light, Arc::clone(&self.file), retouching.clone(), healed, amounts)
     }
 
     /// For finding what spots are to show. The first call takes a while. None of a picture without all its pixels.
@@ -186,6 +218,7 @@ impl Darkroom {
 
     fn with(
         known: Arc<Known>,
+        light: Option<Arc<Behind>>,
         file: Arc<Image>,
         retouching: Retouching,
         (healed, shown): (Arc<Image>, Arc<OnceLock<Image>>),
@@ -201,6 +234,7 @@ impl Darkroom {
         };
         Self {
             known,
+            light,
             file,
             retouching,
             healed,
@@ -242,10 +276,10 @@ impl Darkroom {
     }
 
     /// The temperature and the tint that make grey what lies at `place`, in parts of the longer side of the photo; `None`
-    /// beside it.
+    /// beside it. They are those of an edit that starts from `base`.
     #[must_use]
-    pub fn white_at(&self, place: [f64; 2]) -> Option<Result<[f64; 2], Unpicked>> {
-        Some(Patch::white(&self.patch_at(place)?, self.space(), Base::Picture))
+    pub fn white_at(&self, place: [f64; 2], base: Base) -> Option<Result<[f64; 2], Unpicked>> {
+        Some(Patch::white(&self.patch_at(place)?, self.space(), base))
     }
 
     /// The range of colours around what lies at `place`, in parts of the longer side of the photo; `None` beside it.
@@ -315,25 +349,35 @@ impl Darkroom {
         &self.known.coverages
     }
 
-    /// Light and colour with masks, coarsely unless `fine` or known that way already. `make` makes a table of so many
-    /// samples along each side for the space of the photo, or none when its look is not to be had. Only the tables of what changed are made.
+    /// How what starts from `base` is drawn here, with tables of so many samples along each side.
+    #[must_use]
+    pub fn lighting(&self, base: Base, size: usize) -> Lighting {
+        Lighting::new(base, self.light.as_ref().map(|behind| behind.sensor()), self.space(), size)
+    }
+
+    /// Light and colour with masks, which start from `base`, coarsely unless `fine` or known that way already. `make` makes
+    /// a table of so many samples along each side for the space of the photo, or none when its look is not to be had. Only
+    /// the tables of what changed are made.
     #[must_use]
     pub fn development(
         &self,
+        base: Base,
         adjustments: &Adjustments,
         masks: &[Mask],
         fine: bool,
         make: impl Fn(&Adjustments, usize) -> Option<Lut>,
     ) -> Development {
-        let is_known = |adjustments: &Adjustments| self.known.tables[1].has(adjustments);
-        // All tables have as many samples.
-        let mut masked = masks.iter().filter(|mask| !mask.adjustments.is_neutral());
-        let fine = fine || is_known(adjustments) && masked.all(|mask| is_known(&mask.adjustments.on(adjustments)));
+        let masked = masks.iter().filter(|mask| !mask.adjustments.is_neutral());
+        let all: Vec<_> =
+            [adjustments.clone()].into_iter().chain(masked.map(|mask| mask.adjustments.on(adjustments))).collect();
+        let lighting = self.lighting(base, if fine { Lut::SIZE } else { QUICK }).finest_if_known(&all);
+        // All tables have as many samples, and so have all of what is changed in the light.
+        let fine = fine || all.iter().all(|settings| self.known.tables[1].has(&lighting.left(settings)));
         let (tables, steps) = (&self.known.tables[usize::from(fine)], if fine { Lut::SIZE } else { QUICK });
         let lut = |adjustments: &Adjustments| {
             tables.get(adjustments.clone(), |adjustments| make(adjustments, steps).ok_or(())).ok()
         };
-        Development::new(adjustments, lut).masked(masks, self, lut)
+        Development::new(adjustments, lighting, lut).masked(masks, self, lut)
     }
 
     /// Where a mask is, as far as its ranges leave it, with a stroke of one of its shapes that is still being drawn.
@@ -373,7 +417,8 @@ impl Darkroom {
 
     /// Gives the pixels of a part of the whole photo in the size `full` the light and colour, and shows them in sRGB.
     pub(crate) fn develop_part(&self, pixels: &mut [u8], part: Area, full: (u32, u32), development: &Development) {
-        let recipe = self.recipe(development);
+        let codes = self.under(development, full, part);
+        let recipe = self.recipe(development, codes.as_deref());
         draw::develop_part(pixels, part.width() as usize, [part.left as usize, part.top as usize], full, recipe);
         draw::show_pixels(pixels, self.space());
     }
@@ -423,14 +468,22 @@ impl Darkroom {
 
     /// Gives a copy of the whole photo of any size the light and colour, and shows it in sRGB.
     fn developed(&self, mut picture: Image, development: &Development) -> Image {
-        draw::develop(&mut picture, self.recipe(development));
+        let full = (picture.width, picture.height);
+        let codes = self.under(development, full, Area::whole(full));
+        draw::develop(&mut picture, self.recipe(development, codes.as_deref()));
         draw::show(&mut picture, self.space());
         picture
     }
 
-    fn recipe<'a>(&'a self, development: &'a Development) -> Recipe<'a> {
-        let Development { adjustments, lut, masks, needs, .. } = development;
-        Recipe { adjustments, space: self.space(), lut, masks, maps: self.maps(*needs), light: None }
+    /// The codes behind a part of the photo in the size `full`, for what is drawn from its light.
+    fn under(&self, development: &Development, full: (u32, u32), part: Area) -> Option<Cow<'_, [u8]>> {
+        Some(self.light.as_ref().filter(|_| development.is_lit())?.under(full, part))
+    }
+
+    fn recipe<'a>(&'a self, development: &'a Development, codes: Option<&'a [u8]>) -> Recipe<'a> {
+        let Development { adjustments, lut, relight, masks, needs, .. } = development;
+        let light = codes.map(|codes| Light { relight: relight.as_deref(), codes });
+        Recipe { adjustments, space: self.space(), lut, masks, maps: self.maps(*needs), light }
     }
 
     /// The middle of what `edit` shows of `picture`, which is all of the photo in any size, as a square of `side` pixels.
@@ -452,21 +505,24 @@ impl Darkroom {
 }
 
 impl Development {
-    /// `lut` makes the table of light and colour for the space of the photo, or none when their look is not to be had. Then all else is shown.
+    /// `lut` makes the table of light and colour for the space of the photo, or none when their look is not to be had. Then
+    /// all else is shown. `lighting` is that of the photo.
     ///
     /// # Panics
     /// When there is no table without a look either.
     #[must_use]
-    pub fn new(adjustments: &Adjustments, lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>) -> Self {
+    pub fn new(adjustments: &Adjustments, lighting: Lighting, lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>) -> Self {
+        let left = lighting.left(adjustments);
+        let relight = lighting.relight(adjustments);
         let of = |adjustments: Adjustments, lut, complete| {
             let needs = Needs::of(&adjustments, &[]);
-            Self { adjustments, lut, masks: Vec::new(), needs, complete }
+            Self { adjustments, lighting, lut, relight, masks: Vec::new(), needs, complete }
         };
-        if let Some(lut) = lut(adjustments) {
+        if let Some(lut) = lut(&left) {
             return of(adjustments.clone(), lut, true);
         }
         let adjustments = Adjustments { look: None, ..adjustments.clone() };
-        let lut = lut(&adjustments).expect("only a look can be missing");
+        let lut = lut(&Adjustments { look: None, ..left }).expect("only a look can be missing");
         of(adjustments, lut, false)
     }
 
@@ -476,8 +532,12 @@ impl Development {
         let mut complete = self.complete;
         let mut layers = Vec::new();
         for mask in masks.iter().filter(|mask| !mask.adjustments.is_neutral()) {
-            match lut(&mask.adjustments.on(&self.adjustments)) {
-                Some(lut) => layers.push(MaskLayer::new(mask, &self.adjustments, lut, room.known.coverages.of(mask))),
+            let settings = mask.adjustments.on(&self.adjustments);
+            match lut(&self.lighting.left(&settings)) {
+                Some(lut) => {
+                    let layer = MaskLayer::new(mask, &self.adjustments, lut, room.known.coverages.of(mask));
+                    layers.push(layer.relit(self.lighting.relight(&settings)));
+                }
                 // Its look was there a moment ago.
                 None => complete = false,
             }
@@ -489,6 +549,18 @@ impl Development {
     #[must_use]
     pub fn lut(&self) -> &Lut {
         &self.lut
+    }
+
+    /// Whether it is drawn from the light behind the photo.
+    #[must_use]
+    pub const fn is_lit(&self) -> bool {
+        self.lighting.is_lit()
+    }
+
+    /// What it changes in that, beside what its masks do.
+    #[must_use]
+    pub fn relight(&self) -> Option<&Lut> {
+        self.relight.as_deref()
     }
 
     /// How far light is evened out, 0 to 1.
@@ -538,11 +610,6 @@ impl Development {
     }
 }
 
-fn shrunk(picture: &Image, side: u32) -> Image {
-    // It has as many pixels as its size says, or there would be none to shrink.
-    bounded(picture.clone(), Some(side)).unwrap_or_else(|_| picture.clone())
-}
-
 fn detail_of(&Adjustments { texture, clarity, dehaze, .. }: &Adjustments) -> [f64; 3] {
     [texture, clarity, dehaze].map(|amount| amount / MAX_AMOUNT)
 }
@@ -551,9 +618,11 @@ fn detail_of(&Adjustments { texture, clarity, dehaze, .. }: &Adjustments) -> [f6
 mod tests {
     use std::cell::RefCell;
 
+    use elea_color::Relight;
     use elea_protocol::{BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, Vignette};
 
     use super::*;
+    use crate::draw::tests::{LitCase, LitCases};
     use crate::masks::{shape_at, with_shape};
     use crate::spots::tests::{spot, wall, with_spots};
     use crate::{Excerpt, Stage};
@@ -571,12 +640,12 @@ mod tests {
     }
 
     fn developed(adjustments: &Adjustments) -> Development {
-        Development::new(adjustments, table)
+        Development::new(adjustments, Lighting::default(), table)
     }
 
     fn developed_with(adjustments: &Adjustments, masks: &[Mask], room: &Darkroom) -> Development {
         let table = |adjustments: &Adjustments| draw::lut(adjustments, None, SPACE, Lut::SIZE).map(Arc::new);
-        Development::new(adjustments, table).masked(masks, room, table)
+        Development::new(adjustments, Lighting::default(), table).masked(masks, room, table)
     }
 
     fn exposed(mask: Mask, exposure: f64) -> Mask {
@@ -604,7 +673,7 @@ mod tests {
         assert_eq!((small.width, small.height), (1152, 19));
         let mut whole = room.picture().clone();
         let maps = draw::OwnMaps::of(&whole, Needs::of(&even, &[]), SPACE);
-        draw::develop(&mut whole, Recipe { maps: maps.maps(), ..room.recipe(&development) });
+        draw::develop(&mut whole, Recipe { maps: maps.maps(), ..room.recipe(&development, None) });
         for part in [1, 3, 5, 7] {
             let at = |picture: &Image| {
                 let place = usize::try_from((picture.height / 2 * picture.width + picture.width * part / 8) * 4);
@@ -663,7 +732,7 @@ mod tests {
 
         // The table of no changes is off by a step here and there.
         let table = |adjustments: &Adjustments| draw::lut(adjustments, None, Space::DisplayP3, 33).map(Arc::new);
-        let plain = Development::new(&Adjustments::default(), table);
+        let plain = Development::new(&Adjustments::default(), Lighting::default(), table);
         let near = |one: &Image, other: &Image| {
             (one.width, one.height) == (other.width, other.height)
                 && one.pixels.iter().zip(&other.pixels).all(|(one, other)| one.abs_diff(*other) < 3)
@@ -827,8 +896,8 @@ mod tests {
         assert_ne!(clean.map(), dusty.map(), "light is evened out by what shows");
 
         let make = |adjustments: &Adjustments, steps| draw::lut(adjustments, None, SPACE, steps);
-        let before = dusty.development(&Adjustments::default(), &[left(0.5)], false, make);
-        let after = clean.development(&Adjustments::default(), &[left(0.5)], false, |_, _| None);
+        let before = dusty.development(Base::Picture, &Adjustments::default(), &[left(0.5)], false, make);
+        let after = clean.development(Base::Picture, &Adjustments::default(), &[left(0.5)], false, |_, _| None);
         assert!(after.complete, "the tables are there already");
         assert!(std::ptr::eq(before.lut(), after.lut()));
         assert!(Arc::ptr_eq(&dusty.coverages().of(&left(0.5)), &clean.coverages().of(&left(0.5))));
@@ -853,7 +922,7 @@ mod tests {
         let room = room(120, 80);
         let made = RefCell::new(Vec::new());
         let develop = |adjustments: &Adjustments, masks: &[Mask], fine: bool| {
-            let development = room.development(adjustments, masks, fine, |adjustments, steps| {
+            let development = room.development(Base::Picture, adjustments, masks, fine, |adjustments, steps| {
                 made.borrow_mut().push(steps);
                 draw::lut(adjustments, None, SPACE, steps)
             });
@@ -935,5 +1004,89 @@ mod tests {
         assert!(!missing.complete && developed(&brighter).complete);
         let room = room(40, 40);
         assert_eq!(room.drawn(&missing), room.drawn(&developed(&brighter)));
+    }
+
+    /// The camera and the photo made up for `raw-cases.json`, with the light behind that.
+    fn lit() -> (Darkroom, Vec<LitCase>) {
+        let LitCases { rendering, picture, sensor, cases } = LitCases::read();
+        (Darkroom::new(picture.picture()).lit(Some(SensorLight::new(sensor.picture(), rendering))), cases)
+    }
+
+    fn drawn_from(base: Base, room: &Darkroom, LitCase { adjustments, masks, .. }: &LitCase) -> Image {
+        let make = |adjustments: &Adjustments, steps| draw::lut(adjustments, None, room.space(), steps);
+        room.drawn(&room.development(base, adjustments, masks, true, make))
+    }
+
+    #[test]
+    fn a_photo_is_drawn_from_the_light_behind_it_as_on_the_server() {
+        let (room, cases) = lit();
+        let picture = room.lit(None);
+        for case in &cases {
+            case.assert_is(&drawn_from(Base::Light, &room, case));
+            let plain = drawn_from(Base::Picture, &picture, case);
+            assert!(
+                plain == drawn_from(Base::Picture, &room, case),
+                "only what starts from it: {:?}",
+                case.adjustments
+            );
+            assert!(plain != drawn_from(Base::Light, &room, case), "{:?}", case.adjustments);
+        }
+        let acting = LitCase { adjustments: Base::Light.acting(&cases[1].adjustments), ..cases[1].clone() };
+        let near = drawn_from(Base::Light, &picture, &cases[1]);
+        assert!(near == drawn_from(Base::Picture, &picture, &acting), "as close as the picture comes without it");
+    }
+
+    #[test]
+    fn a_spot_heals_the_light_behind_a_photo_and_red_eyes_leave_it() {
+        let lamp = |width: u32| wall((width, width / 2), &[[width / 4, width / 5]]);
+        let light = SensorLight::new(lamp(200), LitCases::read().rendering);
+        let room = Darkroom::new(lamp(400)).lit(Some(light));
+        let codes = |room: &Darkroom| room.codes().expect("a light").clone();
+        let spots = with_spots(&[spot([0.25, 0.2], 0.04, [0.1, 0.0])]);
+        let mut healed = lamp(200);
+        retouch(&mut healed, &spots);
+        assert_ne!(healed, lamp(200));
+        let clean = room.retouched(&spots);
+        assert!(codes(&clean) == healed && codes(&room) == lamp(200));
+
+        let eyes = vec![elea_protocol::RedEye { at: [0.5, 0.2], radius: 0.05, least: 0.5 }];
+        let dark = clean.retouched(&Retouching { eyes, ..spots.clone() });
+        assert_eq!(codes(&dark), healed);
+        let sharper = dark.redone(dark.retouching(), Amounts { sharpness: 50.0, ..dark.amounts() });
+        assert!(std::ptr::eq(sharper.codes().expect("a light"), dark.codes().expect("a light")), "nothing to draw");
+        assert_eq!(codes(&sharper.retouched(&with_spots(&[]))), lamp(200), "each time from what there was");
+
+        // Another picture of the photo gets the same light, whatever is healed first.
+        let other = Darkroom::new(lamp(600)).lit(clean.light().cloned());
+        assert_eq!(codes(&other), lamp(200));
+        assert_eq!(codes(&other.retouched(&spots)), healed);
+        assert_eq!(codes(&Darkroom::new(lamp(400)).retouched(&spots).lit(clean.light().cloned())), healed);
+        assert!(clean.lit(None).codes().is_none() && clean.lit(None).picture() == clean.picture());
+    }
+
+    #[test]
+    fn a_change_of_the_light_leaves_the_tables_of_the_picture() {
+        let (room, _) = lit();
+        let made = RefCell::new(Vec::new());
+        let develop = |temperature: f64, fine: bool| {
+            let photo = Adjustments { temperature, contrast: 10.0, ..Adjustments::default() };
+            let development = room.development(Base::Light, &photo, &[left(0.5)], fine, |adjustments, steps| {
+                made.borrow_mut().push(steps);
+                draw::lut(adjustments, None, SPACE, steps)
+            });
+            let relit = [development.relight(), development.masks()[0].relight()];
+            (relit.map(|relight| relight.map(Lut::size)), development.lut().size(), made.take())
+        };
+        let coarse = [Some(Relight::LEAST_SIZE); 2];
+        let (finest, none) = ([Some(Lut::SIZE); 2], Vec::<usize>::new());
+        assert_eq!(develop(10.0, false), (coarse, QUICK, vec![QUICK; 2]));
+        assert_eq!(develop(20.0, false), (coarse, QUICK, none.clone()));
+        assert_eq!(develop(20.0, true), (finest, Lut::SIZE, vec![Lut::SIZE; 2]));
+        assert_eq!(develop(20.0, false), (finest, Lut::SIZE, none.clone()), "no coarser than it was seen before");
+        assert_eq!(develop(30.0, false), (coarse, Lut::SIZE, none), "only what changed");
+        let neutral = room.development(Base::Light, &Adjustments::default(), &[], false, |all, steps| {
+            draw::lut(all, None, SPACE, steps)
+        });
+        assert!(neutral.is_lit() && neutral.relight().is_none());
     }
 }

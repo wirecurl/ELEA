@@ -378,7 +378,7 @@ impl Editor {
     /// Sets the temperature and the tint in one step so that what lies at a point of the frame becomes grey, as the photo
     /// is in this `room`; `None` beside it.
     pub fn pick_white(&mut self, room: &Darkroom, at: [f64; 2]) -> Option<Result<(), Unpicked>> {
-        let found = room.white_at(self.mask_map().to_photo(at))?;
+        let found = room.white_at(self.mask_map().to_photo(at), Base::Picture)?;
         Some(found.map(|[temperature, tint]| {
             let exposing = self.exposing(None);
             let colour = self.colour().clone().with_amount(Setting::Temperature, temperature, exposing);

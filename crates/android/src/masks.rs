@@ -6,7 +6,7 @@ use std::sync::Arc;
 use elea_color::{Coverage, Lut, MaskLayer, Space};
 use elea_editing::masks::{self, GradientEnd, MaskGrip, MaskMap, MaskOutline, Radius, ShapePlace};
 use elea_editing::stroke::{Brush, room_in};
-use elea_editing::{Coverages, Recent, draw};
+use elea_editing::{Coverages, Lighting, Recent, draw};
 use elea_protocol::{Adjustments, BrushStroke, MAX_MASKS, Mask, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JDoubleArray, JString};
@@ -17,7 +17,6 @@ use serde_json::json;
 use crate::colour::text;
 use crate::export::exported;
 use crate::held::Held;
-use crate::sensor::Lighting;
 use crate::{BRIGHTNESSES, Error, Rows, TINTS, table_for};
 
 /// What is worked out of the masks of one photo.
@@ -44,7 +43,7 @@ impl Places {
             let settings = mask.adjustments.on(photo);
             let lut = self.lut(&lighting.left(&settings), space, size, table)?;
             let layer = MaskLayer::new(mask, photo, lut, self.coverages.of(mask));
-            Some(layer.relit(lighting.relight(&settings, space, size)))
+            Some(layer.relit(lighting.relight(&settings)))
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
     }

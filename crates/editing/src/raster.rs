@@ -46,6 +46,12 @@ pub fn scaled(image: DynamicImage, bound: Option<u32>) -> DynamicImage {
     }
 }
 
+/// A copy no larger than `side`.
+pub(crate) fn shrunk(picture: &Image, side: u32) -> Image {
+    // It has as many pixels as its size says, or there would be none to shrink.
+    bounded(picture.clone(), Some(side)).unwrap_or_else(|_| picture.clone())
+}
+
 pub fn raster(image: Image) -> Result<RgbaImage, SizeMismatch> {
     RgbaImage::from_raw(image.width, image.height, image.pixels).ok_or(SizeMismatch)
 }

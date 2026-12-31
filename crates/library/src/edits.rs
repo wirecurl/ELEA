@@ -9,13 +9,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use elea_color::{Coverage, Cube, Lut, MaskLayer, Needs, Space};
+use elea_color::{Base, Coverage, Cube, Lut, MaskLayer, Needs, Space};
 use elea_detail::{Amounts, Detail};
 use elea_editing::draw::Recipe;
 use elea_editing::refine::refine;
 use elea_editing::{
-    CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded,
-    draw, retouch, versions,
+    CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Lighting, Picture, Settings, Stage, Version,
+    bounded, draw, retouch, versions,
 };
 use elea_immich::MediaSize;
 use elea_protocol::{Adjustments, CropArea, Mask, Projection};
@@ -250,7 +250,7 @@ impl Library {
         if !masks.is_empty() {
             let make =
                 |adjustments: &Adjustments, steps| self.new_lut(adjustments, room.space(), steps, Source::Anywhere);
-            return room.development(adjustments, masks, fine, make);
+            return room.development(Base::Picture, adjustments, masks, fine, make);
         }
         let table = |adjustments: &Adjustments| {
             if fine {
@@ -259,7 +259,7 @@ impl Library {
                 self.coarse_lut(adjustments, room.space())
             }
         };
-        Development::new(adjustments, table)
+        Development::new(adjustments, Lighting::default(), table)
     }
 
     fn coarse_lut(&self, adjustments: &Adjustments, space: Space) -> Option<Arc<Lut>> {

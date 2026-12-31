@@ -16,7 +16,7 @@ use crate::editor::whole;
 use crate::masks::{Joining, MASK_SETTINGS, MaskKind, MaskName, joining_of, kind_of_shape, mask_amount, mask_name};
 use crate::settings::is_near;
 use crate::spots::Retouching;
-use crate::{Darkroom, Development, Image, Settings, SizeMismatch};
+use crate::{Darkroom, Development, Image, Lighting, Settings, SizeMismatch};
 
 /// How far the numbers of one crop may be apart: every client adds them up in its own way.
 const NEAR: f64 = 1e-6;
@@ -205,8 +205,9 @@ impl Stage {
     ) -> Result<Image, SizeMismatch> {
         let side = side.max(1);
         let shown = room.for_squares(&self.geometry, &self.retouching, side);
-        let lut = |settings: &Adjustments| lut(&self.colour.base.acting(settings));
-        let development = Development::new(&self.colour.adjustments, lut).masked(&self.masks, room, lut);
+        // Without the light behind it, as for something as small nobody has to wait for that.
+        let lighting = Lighting::of(self.colour.base);
+        let development = Development::new(&self.colour.adjustments, lighting, &lut).masked(&self.masks, room, &lut);
         room.square(shown, &self.geometry, &development, side)
     }
 

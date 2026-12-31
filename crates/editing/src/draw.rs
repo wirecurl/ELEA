@@ -361,7 +361,7 @@ fn bicubic(distance: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use elea_color::{Relight, Rendering, beside_light};
     use elea_protocol::{BrightnessRange, CropArea, Grain, Mask, MaskAdjustments, MaskCircle};
     use image::Rgba;
@@ -573,16 +573,23 @@ mod tests {
 
     /// What the light on the sensor makes of a photo by the crate `elea-color`.
     #[derive(Deserialize)]
-    struct LitCases {
-        rendering: Rendering,
-        picture: Scene,
-        sensor: Scene,
-        cases: Vec<LitCase>,
+    pub struct LitCases {
+        pub rendering: Rendering,
+        pub picture: Scene,
+        pub sensor: Scene,
+        pub cases: Vec<LitCase>,
+    }
+
+    impl LitCases {
+        pub fn read() -> Self {
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../color/raw-cases.json");
+            serde_json::from_str(&std::fs::read_to_string(path).expect("the cases")).expect("cases")
+        }
     }
 
     /// Areas of a picture in two colours by turns, each over those before it.
     #[derive(Deserialize)]
-    struct Scene {
+    pub struct Scene {
         field: u32,
         width: u32,
         height: u32,
@@ -598,15 +605,26 @@ mod tests {
         colors: [[u8; 3]; 2],
     }
 
-    #[derive(Deserialize)]
-    struct LitCase {
-        adjustments: Adjustments,
-        masks: Vec<Mask>,
-        pixels: Vec<([u32; 2], [u8; 3])>,
+    #[derive(Clone, Deserialize)]
+    pub struct LitCase {
+        pub adjustments: Adjustments,
+        pub masks: Vec<Mask>,
+        pub pixels: Vec<([u32; 2], [u8; 3])>,
+    }
+
+    impl LitCase {
+        pub fn assert_is(&self, drawn: &Image) {
+            for ([x, y], wanted) in &self.pixels {
+                let place = usize::try_from((y * drawn.width + x) * 4).expect("a place");
+                let found = &drawn.pixels[place..][..3];
+                let is_near = found.iter().zip(wanted).all(|(found, wanted)| found.abs_diff(*wanted) <= 1);
+                assert!(is_near, "{:?} at {x}, {y}: {found:?} instead of {wanted:?}", self.adjustments);
+            }
+        }
     }
 
     impl Scene {
-        fn picture(&self) -> Image {
+        pub fn picture(&self) -> Image {
             let is_in = |patch: &&Patch, x: u32, y: u32| {
                 (patch.left..patch.left + patch.width).contains(&x)
                     && (patch.top..patch.top + patch.height).contains(&y)
@@ -622,28 +640,22 @@ mod tests {
 
     #[test]
     fn the_light_behind_a_photo_changes_it_whole_and_in_parts() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../color/raw-cases.json");
-        let text = std::fs::read_to_string(path).expect("the cases");
-        let LitCases { rendering, picture, sensor, cases } = serde_json::from_str(&text).expect("cases");
+        let LitCases { rendering, picture, sensor, cases } = LitCases::read();
         let (picture, codes) = (picture.picture(), sensor.picture().pixels);
         let full = (picture.width, picture.height);
-        for LitCase { adjustments, masks, pixels } in cases {
+        for case in cases {
+            let LitCase { adjustments, masks, .. } = &case;
             let steps = Lut::SIZE;
-            let lut = lut(&beside_light(&adjustments), None, Space::Srgb, steps).expect("no look");
-            let relight = Relight::new(&rendering, Space::Srgb, &adjustments).map(|relight| relight.table(steps));
-            let layers = MaskLayer::all(&masks, &adjustments, None, Some(&rendering), Space::Srgb, steps, full);
+            let lut = lut(&beside_light(adjustments), None, Space::Srgb, steps).expect("no look");
+            let relight = Relight::new(&rendering, Space::Srgb, adjustments).map(|relight| relight.table(steps));
+            let layers = MaskLayer::all(masks, adjustments, None, Some(&rendering), Space::Srgb, steps, full);
             let layers = layers.expect("no look");
-            let maps = OwnMaps::of(&picture, Needs::of(&adjustments, &masks), Space::Srgb);
+            let maps = OwnMaps::of(&picture, Needs::of(adjustments, masks), Space::Srgb);
             let light = |codes| Some(Light { relight: relight.as_ref(), codes });
-            let recipe = Recipe { masks: &layers, ..plain(&adjustments, Space::Srgb, &lut, maps.maps()) };
+            let recipe = Recipe { masks: &layers, ..plain(adjustments, Space::Srgb, &lut, maps.maps()) };
             let mut drawn = picture.clone();
             develop(&mut drawn, Recipe { light: light(&codes), ..recipe });
-            for ([x, y], wanted) in pixels {
-                let place = usize::try_from((y * full.0 + x) * 4).expect("a place");
-                let found = &drawn.pixels[place..][..3];
-                let is_near = found.iter().zip(wanted).all(|(found, wanted)| found.abs_diff(wanted) <= 1);
-                assert!(is_near, "{adjustments:?} at {x}, {y}: {found:?} instead of {wanted:?}");
-            }
+            case.assert_is(&drawn);
 
             let row = usize::try_from(full.0).expect("a small one") * 4;
             let mut rows = picture.pixels.clone();

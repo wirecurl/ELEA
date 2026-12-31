@@ -26,8 +26,8 @@ use elea_color::{
     BrightnessMap, BrightnessSurvey, Corners, Cube, DetailMap, DetailSurvey, GrainPattern, LightMap, Lut, Maps,
     MaskLayer, Needs, Space, Survey, TintMap, TintSurvey, built_in_look_keys,
 };
-use elea_editing::FittingProblem;
 use elea_editing::draw::{self, Recipe};
+use elea_editing::{FittingProblem, Lighting};
 use elea_protocol::{Adjustments, Mask};
 use half::f16;
 use jni::Env;
@@ -38,7 +38,7 @@ use export::exported;
 use held::Held;
 use masks::PLACES;
 use retouch::area;
-use sensor::{Lighting, SENSORS};
+use sensor::SENSORS;
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -481,9 +481,9 @@ exported! { "elea.engine.Native"
         let brightness = if brightness == 0 { None } else { Some(BRIGHTNESSES.get(brightness)?) };
         let tints = if tints == 0 { None } else { Some(TINTS.get(tints)?) };
         let sensor = if sensor == 0 { None } else { Some(SENSORS.get(sensor)?) };
-        let lighting = Lighting::new(colour::base(is_from_light), sensor);
+        let lighting = Lighting::new(colour::base(is_from_light), sensor, space, size);
         let Some(lut) = draw::lut(&lighting.left(&adjustments), cube, space, size) else { return Ok(0) };
-        let relight = lighting.relight(&adjustments, space, size);
+        let relight = lighting.relight(&adjustments);
         let masks: Vec<Mask> = if places == 0 { Vec::new() } else { masks::read(env, &masks)? };
         let needs = Needs::of(&adjustments, &masks);
         let layers = if masks.is_empty() {

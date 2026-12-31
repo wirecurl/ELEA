@@ -132,6 +132,7 @@ mod tests {
     use elea_protocol::{Adjustments, CropArea, RedEye};
 
     use super::*;
+    use crate::Lighting;
     use crate::spots::tests::{spot, wall};
     use crate::{draw, retouch};
 
@@ -139,7 +140,7 @@ mod tests {
 
     fn colours(adjustments: &Adjustments) -> Development {
         let table = |adjustments: &Adjustments| draw::lut(adjustments, None, elea_color::Space::Srgb, 33);
-        Development::new(adjustments, |adjustments| table(adjustments).map(std::sync::Arc::new))
+        Development::new(adjustments, Lighting::default(), |adjustments| table(adjustments).map(std::sync::Arc::new))
     }
 
     #[test]

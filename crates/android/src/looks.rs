@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use elea_color::{Lut, Space};
-use elea_editing::{Darkroom, Development, Ground, Image, Offer, Presets, Retouching, Sitting, draw};
+use elea_editing::{Darkroom, Development, Ground, Image, Lighting, Offer, Presets, Retouching, Sitting, draw};
 use elea_protocol::{Adjustments, EditStyle, Exposing, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
@@ -290,7 +290,7 @@ exported! { "elea.engine.Native"
             if style.is_null() { None } else { serde_json::from_str(&text(env, &style)?).ok() };
         let seated = SITTINGS.get(sitting)?;
         let development = |adjustments: &Adjustments| {
-            Development::new(adjustments, |adjustments| tile_lut(adjustments, table))
+            Development::new(adjustments, Lighting::default(), |adjustments| tile_lut(adjustments, table))
         };
         let tile = seated.sitting.tile(seated.room(), style.as_ref(), development).map_err(|_| Error::Rows)?;
         Ok(env.byte_array_from_slice(&tile.pixels)?)

@@ -334,6 +334,7 @@ mod tests {
     use elea_protocol::CropArea;
 
     use super::*;
+    use crate::Lighting;
     use crate::draw;
 
     const SWAP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -530,7 +531,9 @@ mod tests {
             let mut shown = None;
             let develop = |settings: &Adjustments| {
                 shown = Some(settings.temperature);
-                Development::new(settings, |all| draw::lut(all, None, Space::Srgb, 17).map(Arc::new))
+                Development::new(settings, Lighting::default(), |all| {
+                    draw::lut(all, None, Space::Srgb, 17).map(Arc::new)
+                })
             };
             sitting.tile(&room, style.as_ref(), develop).expect("a tile");
             shown.expect("it was drawn")
@@ -546,7 +549,9 @@ mod tests {
     #[test]
     fn a_tile_is_the_middle_of_what_is_shown_with_the_style() {
         let develop = |adjustments: &Adjustments| {
-            Development::new(adjustments, |all| draw::lut(all, None, Space::Srgb, 33).map(Arc::new))
+            Development::new(adjustments, Lighting::default(), |all| {
+                draw::lut(all, None, Space::Srgb, 33).map(Arc::new)
+            })
         };
         let pixels = (0..300).flat_map(|_| {
             (0..400).flat_map(|x| if (100..300).contains(&x) { [90, 90, 90, 255] } else { [0, 0, 0, 255] })
