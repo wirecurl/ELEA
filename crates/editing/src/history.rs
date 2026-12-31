@@ -767,7 +767,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_from_the_light_is_known_but_not_for_this_editor() {
+    fn an_edit_from_the_light_can_be_gone_back_to_as_it_is() {
         let mut edit = sent(&json!({ "temperature": 90 }));
         edit["raw"] = json!(1);
         let mut later = edit.clone();
@@ -779,7 +779,9 @@ mod tests {
         assert_eq!(json!(versions[0].stage.settings(None))["raw"], 1);
         let mut editor = super::super::Editor::of((3000, 2000));
         editor.go_back_to(&versions[0].stage);
-        assert!(!editor.state().can_undo);
+        assert_eq!((editor.base(), editor.amount(Setting::Temperature)), (Base::Light, 90.0));
+        editor.go_back_to(&versions[1].stage);
+        assert_eq!(editor.stage(), 1, "a later version made it");
 
         // Its tile is as warm as the temperature is on the picture.
         let room = Darkroom::new(Image { width: 40, height: 40, pixels: vec![120; 40 * 40 * 4] });

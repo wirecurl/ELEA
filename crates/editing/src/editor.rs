@@ -77,6 +77,15 @@ struct Step {
     subject: Option<Subject>,
     /// The step an undo leads to.
     before: usize,
+    /// Whether it is an earlier edit that was gone back to, rather than made of the step before.
+    restored: bool,
+}
+
+impl Work {
+    /// Whether it wants other light than that of the picture, somewhere at least.
+    fn asks_for_light(&self) -> bool {
+        self.colour.asks_for_light(&self.masks)
+    }
 }
 
 /// Until when a change of the same thing still belongs to the last step.
@@ -107,6 +116,8 @@ pub struct Editor {
     aimed: Vec<(Setting, f64, f64)>,
     /// How the first exposure of the photo changes light.
     newest: Option<u8>,
+    /// Whether the light on the sensor behind the photo is there and shows.
+    has_light: bool,
 }
 
 /// A state of a photo in the editor; its file as it is without an edit.
@@ -217,7 +228,7 @@ impl Editor {
         let masks = saved.as_ref().map(Settings::masks).unwrap_or_default();
         let retouching = saved.as_ref().map(Settings::retouching).unwrap_or_default();
         let work = Work { draft, colour: Colour::of(saved.as_ref()), masks, retouching };
-        let steps = vec![Step { work, subject: None, before: 0 }];
+        let steps = vec![Step { work, subject: None, before: 0, restored: false }];
         Self {
             size,
             saved,
@@ -229,6 +240,7 @@ impl Editor {
             held: None,
             aimed: Vec::new(),
             newest: None,
+            has_light: false,
         }
     }
 
@@ -236,6 +248,63 @@ impl Editor {
     #[must_use]
     pub fn drawn_by(self, editing: u32) -> Self {
         Self { newest: newest_process(editing), ..self }
+    }
+
+    /// Has the photo drawn from the light behind it from now on, where it asks for other light than its picture has. If it
+    /// does so already, but only since it was opened or an earlier edit was gone back to, it goes on from the light in one
+    /// step more, which looks alike. Nothing may be dragged meanwhile.
+    pub fn start_from_light(&mut self) {
+        self.has_light = true;
+        let Step { work, .. } = &self.steps[self.at];
+        // It was gone back from the light already.
+        let was_undone = |(index, step): (usize, &Step)| {
+            index != self.at && step.before == self.at && step.work.colour.base == Base::Light
+        };
+        if work.colour.base == Base::Light || !self.asks_anew() || self.steps.iter().enumerate().any(was_undone) {
+            return;
+        }
+        let mut masks = work.masks.clone();
+        let colour = work.colour.clone().carried(Base::Light, &mut masks);
+        self.change_to(Work { colour, masks, ..work.clone() }, None);
+    }
+
+    /// Whether the photo asks for other light, but did not when it was opened or gone back to.
+    fn asks_anew(&self) -> bool {
+        let mut at = self.at;
+        if !self.steps[at].work.asks_for_light() {
+            return false;
+        }
+        while at > 0 && !self.steps[at].restored {
+            at = self.steps[at].before;
+            if !self.steps[at].work.asks_for_light() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Has the photo drawn from its picture from now on. What was done on the light looks as close to it as that comes.
+    /// Nothing may be dragged meanwhile.
+    pub fn leave_light(&mut self) {
+        self.has_light = false;
+        for Step { work: Work { colour, masks, .. }, .. } in &mut self.steps {
+            *colour = std::mem::take(colour).carried(Base::Picture, masks);
+        }
+    }
+
+    /// What light and colour start from: what they started from when they asked for other light, else whatever there is.
+    #[must_use]
+    pub fn base(&self) -> Base {
+        self.base_after(self.work())
+    }
+
+    /// What a change of `work` starts from.
+    fn base_after(&self, work: &Work) -> Base {
+        match (work.asks_for_light(), self.has_light) {
+            (true, _) => work.colour.base,
+            (false, true) => Base::Light,
+            (false, false) => Base::Picture,
+        }
     }
 
     #[must_use]
@@ -378,7 +447,7 @@ impl Editor {
     /// Sets the temperature and the tint in one step so that what lies at a point of the frame becomes grey, as the photo
     /// is in this `room`; `None` beside it.
     pub fn pick_white(&mut self, room: &Darkroom, at: [f64; 2]) -> Option<Result<(), Unpicked>> {
-        let found = room.white_at(self.mask_map().to_photo(at), Base::Picture)?;
+        let found = room.white_at(self.mask_map().to_photo(at), self.base())?;
         Some(found.map(|[temperature, tint]| {
             let exposing = self.exposing(None);
             let colour = self.colour().clone().with_amount(Setting::Temperature, temperature, exposing);
@@ -401,7 +470,7 @@ impl Editor {
     /// Takes hold of this part of the colour ranges that change what lies at a point of the frame, as the photo is in
     /// this `room`, for [`move_aimed`](Self::move_aimed). `None` where there is no colour.
     pub fn aim(&mut self, room: &Darkroom, at: [f64; 2], part: ColorPart) -> Option<Aim> {
-        let aim = room.aim_at(self.mask_map().to_photo(at), self.adjustments());
+        let aim = room.aim_at(self.mask_map().to_photo(at), &self.colour().base.acting(self.adjustments()));
         let ranges = aim.map(|Aim { range, beside }| [Some((range, 1.0)), beside]);
         let held = |(range, share)| {
             let setting = Setting::Range(range, part);
@@ -483,7 +552,7 @@ impl Editor {
         let Work { draft, colour, masks, .. } = self.work();
         let exposing = Exposing::of(&colour.own(), masks, self.newest);
         let own = colour.own();
-        Ground { own, base: colour.base, geometry: draft.edit(self.size), size: self.size, exposing }
+        Ground { own, base: self.base(), geometry: draft.edit(self.size), size: self.size, exposing }
     }
 
     /// Lays so many percent of a style on the photo in the place of the one there was. It has to be made for the
@@ -526,7 +595,7 @@ impl Editor {
 
     /// Gives the photo the light and colour of another, and its style.
     pub fn paste_colour(&mut self, CopiedColour(colour): &CopiedColour) {
-        self.change_colour(colour.clone().carried(self.colour().base, &mut []), None);
+        self.change_colour(colour.clone().carried(self.base(), &mut []), None);
     }
 
     #[must_use]
@@ -760,12 +829,15 @@ impl Editor {
         }
     }
 
-    /// Shows the photo as it was once, which is a step of its own. Not when a later version made it so, nor from the
-    /// light, which this editor does not draw.
+    /// Shows the photo as it was once, which is a step of its own. Not when a later version made it so.
     pub fn go_back_to(&mut self, stage: &Stage) {
-        if stage.is_known && !stage.is_from_light() {
+        if stage.is_known {
             let Stage { geometry, colour, masks, retouching, .. } = stage.clone();
+            let before = self.steps.len();
             self.change_to(Work { draft: Draft::of(&geometry, self.size), colour, masks, retouching }, None);
+            if let Some(step) = self.steps.last_mut().filter(|_| before < self.at + 1) {
+                step.restored = true;
+            }
         }
     }
 
@@ -784,17 +856,28 @@ impl Editor {
         // What masks have it say of their exposure is no change of light and colour.
         let alone = |work: &Work| work.colour.clone().settled(&[], work.colour.exposing(&[], None));
         let is_lit_as_opened = self.steps.iter().all(|step| alone(&step.work) == alone(opened));
-        let colour = is_lit_as_opened.then(|| Colour::of(now));
-        let masks = is_as_opened(|work, opened| work.masks == opened.masks)
-            .then(|| now.map(Settings::masks).unwrap_or_default());
+        let is_masked_as_opened = is_as_opened(|work, opened| work.masks == opened.masks);
+        let (now_colour, now_masks) = (Colour::of(now), now.map(Settings::masks).unwrap_or_default());
         let retouching = is_as_opened(|work, opened| work.retouching == opened.retouching)
             .then(|| now.map(Settings::retouching).unwrap_or_default());
-        let is_mixed = colour.is_some() != masks.is_some();
-        let shown = Colour::of(now).exposing(&now.map(Settings::masks).unwrap_or_default(), self.newest);
+        let shown = now_colour.exposing(&now_masks, self.newest);
         let stage = |Step { work, .. }: &Step| {
-            let colour = colour.as_ref().unwrap_or(&work.colour).clone();
-            let masks = masks.as_ref().unwrap_or(&work.masks).clone();
-            let colour = if is_mixed { colour.settled(&masks, shown) } else { colour };
+            let (colour, masks) = match (is_lit_as_opened, is_masked_as_opened) {
+                (true, true) => (now_colour.clone(), now_masks.clone()),
+                (false, false) => (work.colour.clone(), work.masks.clone()),
+                (is_colour_from_now, _) => {
+                    // What comes from now and what was done here have to start from the same.
+                    let base = if work.asks_for_light() { work.colour.base } else { now_colour.base };
+                    let mut masks = now_masks.clone();
+                    let mut colour = now_colour.clone().carried(base, &mut masks);
+                    if is_colour_from_now {
+                        masks.clone_from(&work.masks);
+                    } else {
+                        colour = work.colour.clone().starting_from(base);
+                    }
+                    (colour.settled(&masks, shown), masks)
+                }
+            };
             Stage::new(work.draft.edit(self.size), colour)
                 .with_masks(masks)
                 .with_retouching(retouching.as_ref().unwrap_or(&work.retouching).clone())
@@ -825,16 +908,22 @@ impl Editor {
     }
 
     fn change_light(&mut self, work: Work, subject: Option<Subject>) {
-        let colour = work.colour.settled(&work.masks, self.exposing(subject));
+        let base = self.base_after(self.before(subject));
+        let colour = work.colour.starting_from(base).settled(&work.masks, self.exposing(subject));
         self.change_to(Work { colour, ..work }, subject);
     }
 
-    /// How an exposure changes light in the state before the step that a change of `subject` makes or belongs to: on its way
-    /// a slider passes 0, where nothing tells any more what the exposure was.
+    /// How an exposure changes light [before](Self::before) a change of `subject`.
     fn exposing(&self, subject: Option<Subject>) -> Exposing {
-        let step = &self.steps[self.at];
-        let Work { colour, masks, .. } = if self.goes_on(subject) { &self.steps[step.before].work } else { &step.work };
+        let Work { colour, masks, .. } = self.before(subject);
         colour.exposing(masks, self.newest)
+    }
+
+    /// The state before the step that a change of `subject` makes or belongs to: on its way a slider passes 0, where nothing
+    /// tells any more how the exposure changed light and what the temperature was measured on.
+    fn before(&self, subject: Option<Subject>) -> &Work {
+        let step = &self.steps[self.at];
+        if self.goes_on(subject) { &self.steps[step.before].work } else { &step.work }
     }
 
     /// Whether a change of `subject` still belongs to the last step.
@@ -867,7 +956,7 @@ impl Editor {
             let back = self.steps[self.at].clone();
             self.steps.push(back);
         }
-        self.steps.push(Step { work, subject, before: self.steps.len() - 1 });
+        self.steps.push(Step { work, subject, before: self.steps.len() - 1, restored: false });
         self.at = self.steps.len() - 1;
         self.ahead.clear();
         self.joins = if subject.is_some() { Joins::Always } else { Joins::Never };
@@ -935,7 +1024,7 @@ pub(crate) fn whole(side: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{CURVE_END, MAX_MASKS, PROCESS, PROCESS_SINCE};
+    use elea_protocol::{CURVE_END, MAX_MASKS, MaskAdjustments, PROCESS, PROCESS_SINCE};
     use serde_json::{Value, json};
 
     use super::*;
@@ -1608,6 +1697,153 @@ mod tests {
         assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
         assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
         assert!(laid.is_of_a_later_version(), "what a later version set stays");
+    }
+
+    fn raw(editor: &Editor) -> Option<Value> {
+        json!(editor.result(None).0).get("raw").cloned()
+    }
+
+    fn warm(editor: &mut Editor, temperature: f64) {
+        editor.set_amount(Setting::Temperature, temperature);
+        editor.settle();
+    }
+
+    #[test]
+    fn only_what_asks_for_other_light_starts_from_that_and_only_once_it_is_there() {
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.start_from_light();
+        assert_eq!((editor.stages().len(), editor.base()), (1, Base::Light), "nothing to go on with");
+        editor.turn(1);
+        editor.set_amount(Setting::Contrast, 20.0);
+        editor.set_amount(Setting::Exposure, 1.0);
+        assert_eq!(raw(&editor), None);
+        editor.set_amount(Setting::Exposure, -1.0);
+        assert_eq!(raw(&editor), Some(json!(1)));
+        editor.set_amount(Setting::Exposure, 0.0);
+        assert_eq!(raw(&editor), None, "on its way back");
+        warm(&mut editor, 60.0);
+        assert_eq!((raw(&editor), editor.amount(Setting::Temperature)), (Some(json!(1)), 60.0));
+        editor.leave_light();
+        assert_eq!((raw(&editor), editor.base()), (None, Base::Picture));
+
+        let without = Editor::new(SIZE, None, false);
+        assert_eq!(without.base(), Base::Picture);
+    }
+
+    #[test]
+    fn what_asked_for_other_light_before_stays_with_what_it_started_from() {
+        let own = settings(&json!({ "adjustments": { "temperature": 20.0 } }));
+        let mut editor = Editor::new(SIZE, Some(own.clone()), false);
+        editor.start_from_light();
+        assert_eq!((editor.stages().len(), editor.state().unsaved), (1, false));
+        warm(&mut editor, 40.0);
+        assert_eq!(raw(&editor), None);
+        editor.set_amount(Setting::Temperature, 0.0);
+        editor.set_amount(Setting::Temperature, 30.0);
+        editor.settle();
+        assert_eq!(raw(&editor), None, "on its way it passed 0");
+        warm(&mut editor, 0.0);
+        editor.turn(1);
+        warm(&mut editor, 30.0);
+        assert_eq!(raw(&editor), Some(json!(1)), "asked for anew");
+
+        editor.go_back_to(&Editor::new(SIZE, Some(own.clone()), false).stages().swap_remove(0).1);
+        editor.start_from_light();
+        assert_eq!((raw(&editor), editor.amount(Setting::Temperature)), (None, 20.0), "as it was once");
+    }
+
+    #[test]
+    fn light_that_comes_while_someone_edits_is_one_step_that_looks_alike() {
+        let mut editor = Editor::new(SIZE, None, false);
+        warm(&mut editor, 80.0);
+        editor.add_mask(Mask {
+            adjustments: MaskAdjustments { temperature: 15.0, ..MaskAdjustments::default() },
+            ..new_circle(&editor.geometry(), SIZE)
+        });
+        let count = editor.stages().len();
+        editor.start_from_light();
+        assert_eq!((editor.stages().len(), raw(&editor)), (count + 1, Some(json!(1))));
+        let now = Base::Light.acting(editor.adjustments()).temperature;
+        assert!((now - 80.0).abs() < 1e-9);
+        let there = editor.masks()[0].adjustments.on(editor.adjustments());
+        assert!((Base::Light.acting(&there).temperature - 95.0).abs() < 1e-9);
+        editor.start_from_light();
+        assert_eq!(editor.stages().len(), count + 1, "once");
+
+        editor.undo();
+        editor.start_from_light();
+        assert_eq!((raw(&editor), editor.stage()), (None, count - 1), "it was undone");
+        editor.set_amount(Setting::Temperature, 70.0);
+        assert_eq!(raw(&editor), None);
+        editor.go_to(count);
+        editor.leave_light();
+        assert!((editor.adjustments().temperature - 80.0).abs() < 1e-9, "alike once more");
+        assert!(editor.stages().iter().all(|(_, stage)| !stage.is_from_light()));
+    }
+
+    #[test]
+    fn what_changed_elsewhere_starts_from_the_same_as_what_is_done_here() {
+        let mask = |temperature: f64| Mask {
+            adjustments: MaskAdjustments { temperature, ..MaskAdjustments::default() },
+            ..new_circle(&PhotoEdit::none(), SIZE)
+        };
+        let lit = |edit: &Settings| {
+            let mut edit = json!(edit);
+            edit["raw"] = json!(1);
+            Settings::of(edit).expect("an edit")
+        };
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.start_from_light();
+        editor.add_mask(mask(60.0));
+        let saved = editor.result(None).0.expect("an edit");
+        assert_eq!((saved.base(), saved.masks()[0].adjustments.temperature), (Base::Light, 60.0));
+
+        // Here a mask, there a temperature on the picture.
+        let warm = settings(&json!({ "adjustments": { "temperature": 80.0 } }));
+        let both = editor.result(Some(&warm)).0.expect("an edit");
+        assert_eq!((both.base(), both.masks()[0].adjustments.temperature), (Base::Light, 60.0));
+        assert!((both.base().acting(&both.adjustments()).temperature - 80.0).abs() < 1e-9);
+
+        // Here contrast, there a mask on the light.
+        let masked = lit(&Settings::with_masks(None, &[mask(60.0)]).expect("an edit"));
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.set_amount(Setting::Contrast, 10.0);
+        let both = editor.result(Some(&masked)).0.expect("an edit");
+        assert_eq!((both.base(), both.masks()), (Base::Light, masked.masks()));
+
+        // Without anything done here it stays as it is there, also when the light is gone.
+        let mut editor = Editor::new(SIZE, Some(masked.clone()), false);
+        editor.leave_light();
+        assert!(!editor.state().unsaved);
+        editor.turn(1);
+        let turned = editor.result(Some(&masked)).0.expect("an edit");
+        assert_eq!((turned.base(), turned.masks()), (Base::Light, masked.masks()));
+    }
+
+    #[test]
+    fn a_white_and_a_copy_are_on_the_scale_of_what_the_photo_starts_from() {
+        let lamp = Image { width: 40, height: 30, pixels: [240, 170, 70, 255].repeat(40 * 30) };
+        let room = Darkroom::new(lamp);
+        let picked = |has_light: bool| {
+            let mut editor = Editor::new((40, 30), None, false);
+            if has_light {
+                editor.start_from_light();
+            }
+            let result = editor.pick_white(&room, [20.0, 15.0]);
+            (result, editor)
+        };
+        let (found, lit) = picked(true);
+        assert_eq!((found, raw(&lit)), (Some(Ok(())), Some(json!(1))));
+        assert_eq!(picked(false).0, Some(Err(Unpicked::TooColourful)), "further than a picture goes");
+        let acting = lit.base().acting(lit.adjustments()).temperature;
+        assert!(acting < -MAX_AMOUNT, "{acting}");
+
+        let copied = lit.copy_colour().expect("light and colour");
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.start_from_light();
+        editor.paste_colour(&copied);
+        assert_eq!(raw(&editor), Some(json!(1)));
+        assert_eq!(editor.ground().base, Base::Light);
     }
 
     #[test]
