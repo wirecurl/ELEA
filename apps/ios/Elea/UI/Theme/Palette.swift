@@ -1,0 +1,36 @@
+import SwiftUI
+
+/// The colours of the web app, as Android's `Theme.kt` has them: greys without a hue, so the ground never tints the
+/// photos, and blue as the one accent. A colour is changed there first and here after.
+nonisolated enum Palette {
+    static let page = adaptive(0xF7F7F7, 0x0C0C0C)
+    /// Cards and list segments on the page.
+    static let card = adaptive(0xFFFFFF, 0x161616)
+
+    static let text = adaptive(0x161616, 0xF2F2F2)
+    /// What stands on `text` used as a ground: the open tab.
+    static let inverseText = adaptive(0xF7F7F7, 0x161616)
+    static let secondaryText = adaptive(0x5D5D5D, 0x9E9E9E)
+
+    /// Links, and the one filled button of a page.
+    static let accent = adaptive(0x1F6DB9, 0x6AA9ED)
+    static let onAccent = adaptive(0xFCFCFC, 0x0D0D0D)
+    /// In place of `accent` while the button cannot be used, under `secondaryText`.
+    static let inactive = adaptive(0xE9E9E9, 0x262626)
+    static let error = adaptive(0xD02C2A, 0xFA686A)
+
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
+    }
+}
+
+private nonisolated extension UIColor {
+    convenience init(hex: UInt32) {
+        self.init(
+            red: CGFloat(hex >> 16 & 0xFF) / 255,
+            green: CGFloat(hex >> 8 & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}

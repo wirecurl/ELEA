@@ -67,11 +67,12 @@ are © OpenMapTiles © OpenStreetMap contributors and stay under the ODbL 1.0
 
 Icons
 -----
-The drawables lucide_*.xml in apps/android are icons of Lucide (https://lucide.dev), ISC licence, some of them from
-Feather (https://feathericons.com), MIT licence. Both texts are in apps/android/app/src/main/assets/licences/Lucide.txt.
+The drawables lucide_*.xml in apps/android and apps/ios/Elea/Resources/Icons.xcassets are icons of Lucide
+(https://lucide.dev), ISC licence, some of them from Feather (https://feathericons.com), MIT licence. Both texts are in
+apps/android/app/src/main/assets/licences/Lucide.txt.
 
 Fira Sans
 ---------
-apps/linux/fonts and apps/android/app/src/main/res/font hold Fira Sans by the Mozilla Foundation and Telefonica S.A.,
-SIL Open Font License 1.1. Its text is in apps/linux/fonts/OFL.txt. The server holds the files of apps/linux/fonts too
-and draws the names on the map with them.
+apps/linux/fonts, apps/android/app/src/main/res/font and apps/ios/Elea/Resources/Fonts hold Fira Sans by the Mozilla
+Foundation and Telefonica S.A., SIL Open Font License 1.1. Its text is in apps/linux/fonts/OFL.txt. The server holds
+the files of apps/linux/fonts too and draws the names on the map with them.

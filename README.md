@@ -22,10 +22,13 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/retouch`: spots of a photo that show another part of it: draws them and finds what they show, and the same for red eyes
 - `crates/detail`: takes noise out of photos and sharpens them
 - `crates/web`: what the web app has Rust compute, as WebAssembly modules
-- `crates/library`: the desktop app's local library: store, sync, media cache, changes and search
+- `crates/library`: the local library of the desktop and the iOS app: store, sync, media cache, changes and search
 - `crates/bridge`: the C++ bindings of that library for the desktop app
+- `crates/ios`: the Swift bindings of that library for the iOS app
 - `apps/web`: the web app
 - `apps/linux`: the desktop app, in Qt Quick and C++
+- `apps/android`: the Android app, see its [README](apps/android/README.md)
+- `apps/ios`: the iOS app, see its [README](apps/ios/README.md)
 
 ## Development
 

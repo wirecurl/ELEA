@@ -1,0 +1,102 @@
+import SwiftUI
+
+/// The big title a top-level page starts with. It scrolls away with the
+/// content, and the capsule of `topLevelPage` takes its place.
+struct LargeTitle: View {
+    let text: Text
+
+    var body: some View {
+        // A size smaller before a word is parted.
+        ViewThatFits(in: .horizontal) {
+            text.type(.headlineLarge).lineLimit(1)
+            text.type(.headlineMedium).lineLimit(1)
+            text.type(.headlineLarge)
+        }
+        .foregroundStyle(Palette.text)
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// For the scrolling content of a top-level page: its ground, the room for
+    /// the floating bar, and `capsule` in glass once the large title is gone.
+    /// The content starts at the window's edge and leaves the status bar its height itself:
+    /// scrolling to a row of a `List` takes no notice of content margins.
+    func topLevelPage(@ViewBuilder capsule: () -> some View) -> some View {
+        modifier(TopLevelPage(capsule: capsule()))
+    }
+}
+
+private struct TopLevelPage<Capsule: View>: ViewModifier {
+    let capsule: Capsule
+    @State private var isTitleGone = false
+    @ScaledMetric(lineOf: .headlineLarge) private var titleLine: CGFloat
+    @Environment(\.statusBarHeight) private var statusBarHeight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let gone = titleLine + 6
+        content
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top > gone
+            } action: { _, isGone in
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { isTitleGone = isGone }
+            }
+            .ignoresSafeArea(.container, edges: .top)
+            .contentMargins(.top, statusBarHeight, for: .scrollIndicators)
+            .scrollEdgeEffectHidden(!isTitleGone, for: .top)
+            .roomForFloatingBar()
+            // Not in the navigation bar: over the large title an empty one takes the taps meant for that, and one that
+            // comes and goes has SwiftUI draw the page further and further from where it reacts.
+            .overlay(alignment: .top) {
+                if isTitleGone { capsule.glassEffect(.regular.interactive(), in: .capsule) }
+            }
+            .background(Palette.page)
+            .toolbarVisibility(.hidden, for: .navigationBar)
+    }
+}
+
+struct TitleCapsule: View {
+    let text: Text
+
+    var body: some View {
+        text.type(.titleMedium, weight: .semibold)
+            .lineLimit(1)
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 18)
+            .frame(height: 44)
+            // As the titles in the system's bars, which stop growing with it.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A top-level page of a title and cards.
+struct TitlePage<Content: View>: View {
+    let title: LocalizedStringResource
+    /// Changes when the person asks for the open tab again, which leads back to the top.
+    let returns: Int
+    @ViewBuilder let content: Content
+    @State private var position = ScrollPosition()
+    @Environment(\.statusBarHeight) private var statusBarHeight
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                LargeTitle(text: Text(title))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Metrics.titleMargin)
+                    .padding(.top, statusBarHeight + 12)
+                content.padding(.horizontal, Metrics.pageMargin)
+            }
+            .padding(.bottom, 16)
+            .readableWidth()
+        }
+        .scrollPosition($position)
+        .onChange(of: returns) { withAnimation { position.scrollTo(edge: .top) } }
+        .topLevelPage { TitleCapsule(text: Text(title)) }
+    }
+}

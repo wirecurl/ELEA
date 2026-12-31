@@ -1,0 +1,7 @@
+/Engine/EleaEngineFFI.xcframework/
+/Engine/Sources/EleaEngine/Generated/
+/build/
+.build/
+.swiftpm/
+xcuserdata/
+/Config/Local.xcconfig

@@ -96,6 +96,19 @@ description = "Build the Android app and install it on the connected device or e
 dir = "apps/android"
 run = "./gradlew installDebug"
 
+[tasks."ios:engine"]
+description = "Build what the iOS app has of the Rust workspace (needs Xcode); after a change there"
+run = "apps/ios/scripts/engine.sh dev"
+
+[tasks."ios:check"]
+description = "Format check, build and tests of the iOS app; skipped without Xcode"
+run = "apps/ios/scripts/xcode.sh test"
+
+[tasks."ios:format"]
+description = "Format the iOS app (needs Xcode)"
+dir = "apps/ios"
+run = "swift format --in-place --parallel --recursive Elea EleaTests EleaUITests Engine/Package.swift"
+
 [tasks."test:immich"]
 description = "Run the tests of the Immich client, the desktop library and the import against a throwaway Immich in Docker"
 run = "scripts/test-immich.sh test"
@@ -154,4 +167,5 @@ run = [
   "mise run web:check",
   "mise run desktop:check",
   "mise run android:check",
+  "mise run ios:check",
 ]

@@ -1,0 +1,35 @@
+// Every target, every configuration.
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
+TARGETED_DEVICE_FAMILY = 1,2
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+
+// The project carries no team: a device build is given one on the command line or in Local.xcconfig.
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+// The one place for either.
+ELEA_DISPLAY_NAME = Elea
+ELEA_BUNDLE_ID = elea.ios
+
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+GCC_TREAT_WARNINGS_AS_ERRORS = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+ALWAYS_SEARCH_USER_PATHS = NO
+CLANG_ENABLE_MODULES = YES
+CLANG_ENABLE_OBJC_ARC = YES
+PRODUCT_NAME = $(TARGET_NAME)
+// There are no App Intents; looking for them ends every build with a warning.
+LM_SKIP_METADATA_EXTRACTION = YES
+
+// Of this machine alone, such as DEVELOPMENT_TEAM and an ELEA_BUNDLE_ID that a team may sign.
+#include? "Local.xcconfig"

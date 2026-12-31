@@ -12,6 +12,8 @@ clients for desktop, web and phones. These rules apply to every change.
 - `apps/linux`: the desktop app, C++20 and Qt 6 Quick on the local library `crates/library`, bound through
   `crates/bridge` (`cxx`) and built with CMake and Corrosion. The timeline is a custom `QQuickItem`; everything
   else is QML on models in C++.
+- `apps/ios`: Swift 6 and SwiftUI from iOS 26 on, on the local library `crates/library`, bound through `crates/ios`
+  (UniFFI) and built with Xcode.
 - `mise run check` runs format check, lint, types, tests and the build. It must pass before every commit.
 
 ## Language
@@ -19,8 +21,8 @@ clients for desktop, web and phones. These rules apply to every change.
 - English is the language of the repository: code, identifiers, routes, API fields, database names, log
   messages, comments, commit messages, README, concept and docs.
 - The interface is translated. Every user-facing text goes through Paraglide on the web, `qsTr()`/`tr()` on the
-  desktop and string resources on Android, with English and German, never hard-coded. Both are complete; a key
-  missing in one fails the tests, an unfinished desktop translation the check.
+  desktop, string resources on Android and the string catalog on iOS, with English and German, never hard-coded. Both
+  are complete; a key missing in one fails the tests, an unfinished desktop translation the check.
 - The display name lives in one constant per codebase and in the docs.
 
 ## Safety of the library
@@ -32,11 +34,12 @@ clients for desktop, web and phones. These rules apply to every change.
 ## Quality
 
 - No known bugs and no security shortcuts. What is not safe or not finished is said, not shipped.
-- Strict typing: Rust without `unsafe` outside the `cxx` glue of `crates/bridge` and the export attributes of the
-  glue for Java and for WebAssembly, `crates/android` and `crates/web`, which contain no `unsafe` block, clippy
-  (pedantic) warnings are errors; TypeScript strict on the web. No escape hatches (`unwrap` or `expect` on fallible
-  input, `as` casts, `any`, `!`) without the reason next to it. C++ builds with `-Wall -Wextra -Wpedantic -Werror`
-  and no C-style casts; QML passes `qmllint` without warnings. Kotlin and Android lint warnings are errors.
+- Strict typing: Rust without `unsafe` outside the `cxx` glue of `crates/bridge` and the export attributes of the glue
+  for Java, WebAssembly and Swift, `crates/android`, `crates/web` and `crates/ios`, which contain no `unsafe` block,
+  clippy (pedantic) warnings are errors; TypeScript strict on the web. No escape hatches (`unwrap` or `expect` on
+  fallible input, `as` casts, `any`, `!`) without the reason next to it. C++ builds with `-Wall -Wextra -Wpedantic
+  -Werror` and no C-style casts; QML passes `qmllint` without warnings. Kotlin, Android lint and Swift warnings are
+  errors.
 - Every row belongs to a library, and every query filters by the libraries the user may see. Secrets are
   encrypted at rest and never returned by the API or written to logs.
 - Validate all input at the boundary. Outgoing requests to user-configured addresses are guarded against SSRF.
@@ -50,7 +53,8 @@ clients for desktop, web and phones. These rules apply to every change.
 
 These rules hold for every interface.
 
-- **Navigation:** a floating pill of icons shows where one is (`TabBar` on Android), never underlined tabs.
+- **Navigation:** a floating pill of icons shows where one is (`TabBar` on Android, `FloatingBar` on iOS), never
+  underlined tabs.
 - **Actions** on what is shown are icons without a frame, at most four. Each has a name for screen readers, which
   holding or hovering shows. The rest is behind ⋮ with icon and word, what destroys something last.
 - **The main step** of a page is its one filled button, with a word. Adding to a list begins with a plus at the top
@@ -89,6 +93,14 @@ These rules hold for every interface.
 
 - Wherever Material 3 for Compose has a component, use it, coloured by the theme and never by one-off values.
 - Light and dark are equal, and every control has a label for TalkBack.
+
+## iOS UI
+
+- Wherever SwiftUI has a component, use it, coloured by `Palette` and never by one-off values. Liquid Glass is for
+  what floats above the content, such as the tab bar, not for the content itself.
+- Texts and icons are named through the symbols Xcode generates (`Text(.signIn)`, `.lucideServer`), so a missing one
+  does not compile.
+- Light and dark are equal, every control has a label for VoiceOver, and text follows the size the user set.
 
 ## Comments
 

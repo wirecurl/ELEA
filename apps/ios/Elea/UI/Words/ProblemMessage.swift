@@ -1,0 +1,27 @@
+import EleaEngine
+import Foundation
+
+extension Problem {
+    /// What went wrong and what to do about it.
+    var message: String {
+        switch self {
+        case .AddressEmpty: String(localized: .addressEmpty)
+        case .AddressMalformed: String(localized: .addressMalformed)
+        case .AddressScheme: String(localized: .addressScheme)
+        case .AddressPlainHttp: String(localized: .addressPlainHttp)
+        case .AddressCredentials: String(localized: .addressCredentials)
+        case .AddressQuery: String(localized: .addressQuery)
+        case .Unreachable, .UnreachableNearby: String(localized: .problemUnreachable)
+        case .Tls: String(localized: .problemTls)
+        case .NotElea: String(localized: .problemNotElea(Product.name))
+        case .NeedsSetup: String(localized: .problemNeedsSetup)
+        case .WrongCredentials: String(localized: .problemWrongCredentials)
+        case .TooManyAttempts: String(localized: .problemTooManyAttempts)
+        case .Cancelled: String(localized: .problemCancelled)
+        case .TimedOut: String(localized: .problemTimedOut)
+        case .Expired: String(localized: .problemExpired)
+        case .NotStored: String(localized: .problemNotStored)
+        case .Failed: String(localized: .problemOther)
+        }
+    }
+}
