@@ -13,7 +13,7 @@ DEVELOPMENT_TEAM =
 
 // The one place for either.
 ELEA_DISPLAY_NAME = Elea
-ELEA_BUNDLE_ID = elea.ios
+ELEA_BUNDLE_ID = com.wirecurl.elea
 
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
