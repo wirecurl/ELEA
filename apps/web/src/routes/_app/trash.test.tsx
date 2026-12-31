@@ -197,6 +197,25 @@ describe('trash', () => {
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'deletePermanently', assetIds: ['mine'] }]))
   })
 
+  it('goes on from the next tile once one is deleted for good', async () => {
+    const left = [mine, due]
+    trashApi([], {
+      'GET /api/trash?offset=0&limit=200': () => json(200, { assets: left, hasMore: false }),
+      'POST /api/commands': (call) => {
+        left.shift()
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/trash')
+
+    await pick(user, 'mine')
+    await user.click(await action(m.trash_delete()))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.trash_delete() }))
+    await waitFor(() => expect(document.querySelector('[data-asset-id="mine"]')).toBeNull())
+    const next = await tile('due')
+    await waitFor(() => expect(document.activeElement).toBe(next))
+  })
+
   it('keeps the dialog open with the reason when the server refuses', async () => {
     trashApi([mine], { 'POST /api/commands': () => apiError(403, 'delete_forbidden') })
     const { user } = renderApp('/trash')

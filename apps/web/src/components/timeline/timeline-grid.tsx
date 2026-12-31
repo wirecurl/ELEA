@@ -771,6 +771,7 @@ export function TimelineGrid({
   return (
     <TileContextMenu
       assetOf={(element) => tileOf(element)?.id}
+      order={loaded.ids}
       picked={picked}
       menu={(target) => (
         <AssetMenu

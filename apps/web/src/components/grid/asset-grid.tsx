@@ -183,7 +183,7 @@ export function AssetGrid<A extends GridAsset>({
   )
   if (!menu) return content
   return (
-    <TileContextMenu assetOf={assetOf} picked={picked} menu={(target) => menu(target, clear)}>
+    <TileContextMenu assetOf={assetOf} order={order} picked={picked} menu={(target) => menu(target, clear)}>
       {content}
     </TileContextMenu>
   )

@@ -139,10 +139,14 @@ function TrashGrid({
 
   const deleteConfirmed = async () => {
     if (!confirming) return
-    const { done, failed } = await command.send(confirming.ids, (assetIds) => ({ type: 'deletePermanently', assetIds }))
-    if (done.length === 0) return
-    toast.success(m.trash_deleted({ count: done.length, shown: formatCount(done.length) }))
-    setConfirmOpen(false)
+    const { failed } = await command.send(confirming.ids, (assetIds) => ({ type: 'deletePermanently', assetIds }), {
+      // Before the tiles go, so the dialog can give the focus back to one of them.
+      onApplied: ({ done }) => {
+        if (done.length === 0) return
+        toast.success(m.trash_deleted({ count: done.length, shown: formatCount(done.length) }))
+        setConfirmOpen(false)
+      },
+    })
     if (failed.length === 0) confirming.clear()
   }
 

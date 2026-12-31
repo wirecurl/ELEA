@@ -1,9 +1,10 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { inPopup, isMenuKey, isTouch, openContextMenu, swallowLift } from '@/lib/context-menu'
 
+import { focusTile } from './focus-tile'
 import { type MenuKeys, MenuKeysContext } from './menu-keys'
 
 /** What a tile's context menu acts on. */
@@ -20,7 +21,7 @@ export interface MenuTarget {
 const mayBeShortcut = (event: KeyboardEvent) =>
   !event.altKey && (event.ctrlKey || event.metaKey ? /^[cv]$/i.test(event.key) : /^([a-z0-5]|delete)$/i.test(event.key))
 
-/** The tile a menu was opened on, with the order of the tiles then, to find a neighbour once it is gone. */
+/** The tile the keyboard is to go on from, with the order of the grid then, to find a neighbour once it is gone. */
 interface Anchor {
   id: string
   order: readonly string[]
@@ -32,17 +33,21 @@ interface Anchor {
  * after the menu closes, so the dialogs it opens outlive it. While nothing is picked, the menu's shortcuts act on the
  * focused tile.
  *
- * When the menu, a dialog it opened or the tile itself goes away and leaves the focus nowhere, the focus returns to
- * the tile, or to the next one still there, or the one before, so the keyboard goes on where it was.
+ * When the menu, the bar of the selection, a dialog of theirs or the tile itself goes away and leaves the focus nowhere,
+ * the focus returns to the tile, or to the next one still there, or the one before, so the keyboard goes on where it
+ * was. A selection goes on from the tile focused last, or without one from its first.
  */
 export function TileContextMenu({
   assetOf,
+  order,
   picked,
   menu,
   children,
 }: {
   /** The asset whose tile holds `element`. */
   assetOf: (element: Element) => string | undefined
+  /** Every asset the grid holds, also those whose tiles are not rendered. */
+  order: readonly string[]
   picked: readonly string[]
   menu: (target: MenuTarget) => ReactNode
   children: ReactNode
@@ -53,39 +58,71 @@ export function TileContextMenu({
   const keys = useRef<MenuKeys>(null)
   const assetAt = (element: EventTarget | null) => (element instanceof Element ? assetOf(element) : undefined)
 
+  const picking = picked.length > 0
+  const latest = useRef({ assetAt, picked })
+  useLayoutEffect(() => {
+    latest.current = { assetAt, picked }
+  })
+
+  useEffect(() => {
+    if (!picking) return
+    const { assetAt, picked } = latest.current
+    const focused = assetAt(document.activeElement)
+    const [first] = picked
+    setAnchor((current) => {
+      if (focused !== undefined) return { id: focused, order }
+      return current ?? (first === undefined ? undefined : { id: first, order })
+    })
+  }, [picking, order])
+
   useEffect(() => {
     const root = trigger.current
     if (!anchor || !root) return
-    const tile = (id: string) => root.querySelector<HTMLElement>(`[data-asset-id="${CSS.escape(id)}"]`)
+    const left = new Set(order)
+    const at = anchor.order.indexOf(anchor.id)
+    const neighbours = left.has(anchor.id)
+      ? []
+      : [...anchor.order.slice(at + 1), ...anchor.order.slice(0, Math.max(at, 0)).reverse()].filter((id) =>
+          left.has(id),
+        )
+    const nearest = () => {
+      // Merely scrolled out of view, the tile keeps its place.
+      if (left.has(anchor.id)) return root.querySelector<HTMLElement>(`[data-asset-id="${CSS.escape(anchor.id)}"]`)
+      const tiles = new Map(
+        [...root.querySelectorAll<HTMLElement>('[data-asset-id]')].map((tile) => [tile.dataset.assetId, tile]),
+      )
+      const id = neighbours.find((neighbour) => tiles.has(neighbour))
+      return id === undefined ? undefined : tiles.get(id)
+    }
     const restore = () => {
       if (document.activeElement !== null && document.activeElement !== document.body) return
-      const at = anchor.order.indexOf(anchor.id)
-      const candidates = [anchor.id, ...anchor.order.slice(at + 1), ...anchor.order.slice(0, Math.max(at, 0)).reverse()]
-      for (const id of candidates) {
-        const element = tile(id)
-        if (element) return element.focus({ preventScroll: true })
-      }
+      const tile = nearest()
+      if (tile) focusTile(tile)
     }
-    // Focus elsewhere, or a press outside the menu and its dialogs, is the user moving on.
-    const release = (event: Event) => {
-      if (inPopup(event.target) || event.target === tile(anchor.id)) return
-      setAnchor(undefined)
+    // Focus elsewhere, or a press outside the menu and its dialogs, is the user moving on, unless tiles are picked.
+    const moveOn = (event: Event) => {
+      if (inPopup(event.target)) return
+      const id = latest.current.assetAt(event.target)
+      if (id === anchor.id) return
+      if (!picking) setAnchor(undefined)
+      else if (id !== undefined) setAnchor({ id, order })
     }
     const observer = new MutationObserver(restore)
     observer.observe(document.body, { childList: true, subtree: true })
-    document.addEventListener('focusin', release)
-    document.addEventListener('pointerdown', release, true)
+    document.addEventListener('focusin', moveOn)
+    document.addEventListener('pointerdown', moveOn, true)
+    // The tile may have gone with the very change that led here. Only now, so the focus given back counts as moving on.
+    restore()
     return () => {
       observer.disconnect()
-      document.removeEventListener('focusin', release)
-      document.removeEventListener('pointerdown', release, true)
+      document.removeEventListener('focusin', moveOn)
+      document.removeEventListener('pointerdown', moveOn, true)
     }
-  }, [anchor])
+  }, [anchor, order, picking])
 
   const aim = (id: string) => {
     setTarget(picked.includes(id) ? { id, ids: picked, selection: true } : { id, ids: [id], selection: false })
-    const tiles = trigger.current?.querySelectorAll<HTMLElement>('[data-asset-id]') ?? []
-    setAnchor({ id, order: [...tiles].flatMap((tile) => tile.dataset.assetId ?? []) })
+    setAnchor({ id, order })
   }
 
   return (

@@ -341,8 +341,12 @@ export function useAssetActions({
           pending={command.pending || expanding}
           onConfirm={() =>
             forStacks(trash.assets, async (list) => {
-              const { done, failed } = await command.send(idsOf(list), (batch) => ({ type: 'trash', assetIds: batch }))
-              if (done.length > 0) setTrash((current) => ({ ...current, open: false }))
+              const { failed } = await command.send(idsOf(list), (batch) => ({ type: 'trash', assetIds: batch }), {
+                // Before the tiles go, so the dialog can give the focus back to one of them.
+                onApplied: ({ done }) => {
+                  if (done.length > 0) setTrash((current) => ({ ...current, open: false }))
+                },
+              })
               if (failed.length === 0) onDone('trashed')
             })
           }

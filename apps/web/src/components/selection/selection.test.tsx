@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { formatMonth } from '@/lib/format'
@@ -348,6 +348,132 @@ describe('selection', () => {
     await user.keyboard('{Enter}')
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(commandsIn(calls)).toEqual(Array.from({ length: 2 }, () => ({ type: 'trash', assetIds: ['b'] })))
+  })
+
+  describe('going on with the keyboard once what was picked is gone', () => {
+    /** A library whose photos go once they are trashed or archived. */
+    function shrinkingApi(overrides: Parameters<typeof gridApi>[0] = {}) {
+      const gone = new Set<string>()
+      const july = [entry('z', '2024-07', 3)]
+      const left = (assets: typeof june) => assets.filter((asset) => !gone.has(asset.id))
+      return gridApi({
+        'GET /api/timeline/buckets?scope=all': () =>
+          json(200, [bucket('2024-07', 1), ...(left(june).length > 0 ? [bucket('2024-06', left(june).length)] : [])]),
+        'GET /api/timeline?scope=all&month=2024-07&offset=0&limit=2000': () => json(200, july),
+        'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, left(june)),
+        'POST /api/commands': (call) => {
+          const { command } = commandOf(call)
+          if (command.type === 'trash' || command.type === 'setArchived') {
+            for (const id of command.assetIds) gone.add(id)
+          }
+          return applied(call)
+        },
+        ...overrides,
+      })
+    }
+    const isGone = (id: string) => waitFor(() => expect(document.querySelector(`[data-asset-id="${id}"]`)).toBeNull())
+    const hasFocus = (id: string) => waitFor(() => expect(document.activeElement).toBe(tile(id)))
+
+    it('trashes with Delete and Enter and picks on from the next tile', async () => {
+      const calls = shrinkingApi()
+      const { user } = renderApp('/')
+      await ready()
+
+      act(() => tile('a').focus())
+      await user.keyboard(' {Shift>}{ArrowRight}{/Shift}{Delete}')
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Enter}')
+      await isGone('b')
+      expect(commandsIn(calls)).toEqual([{ type: 'trash', assetIds: ['a', 'b'] }])
+
+      await hasFocus('c')
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      expect(document.activeElement).toBe(tile('c'))
+      await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+      expect(within(await bar()).getByText(count(2))).toBeTruthy()
+      expect(document.activeElement).toBe(tile('d'))
+    })
+
+    it('gives the focus back only once', async () => {
+      shrinkingApi()
+      const { user } = renderApp('/')
+      await ready()
+      act(() => tile('a').focus())
+      await user.keyboard(' {Delete}')
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Enter}')
+      await isGone('a')
+      await hasFocus('b')
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+      // As when the tile is scrolled out of view.
+      act(() => tile('b').blur())
+      const change = document.body.appendChild(document.createElement('div'))
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+      change.remove()
+      expect(document.activeElement).toBe(document.body)
+    })
+
+    it('goes to the tile before when none is left after it', async () => {
+      shrinkingApi()
+      const { user } = renderApp('/')
+      await ready()
+
+      act(() => tile('d').focus())
+      await user.keyboard(' {Delete}')
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Enter}')
+      await isGone('d')
+      await hasFocus('c')
+    })
+
+    it('does so after the buttons of the bar, for a month picked as a whole too', async () => {
+      shrinkingApi()
+      const { user } = renderApp('/')
+      await ready()
+
+      await user.click(circle('b'))
+      await chooseMore(user, m.action_archive())
+      await isGone('b')
+      await hasFocus('c')
+
+      await user.click(screen.getByRole('button', { name: m.timeline_select_month({ month: formatMonth('2024-06') }) }))
+      await user.click(within(await bar()).getByRole('button', { name: m.action_trash() }))
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Enter}')
+      await isGone('a')
+      await hasFocus('z')
+    })
+
+    it('returns to the tile when nothing is trashed', async () => {
+      const calls = shrinkingApi()
+      const { user } = renderApp('/')
+      await ready()
+
+      act(() => tile('b').focus())
+      await user.keyboard(' {Delete}')
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      await hasFocus('b')
+      expect(within(await bar()).getByText(count(1))).toBeTruthy()
+      expect(commandsIn(calls)).toEqual([])
+    })
+
+    it('leaves the focus where the user has moved on to', async () => {
+      shrinkingApi()
+      const { user } = renderApp('/')
+      await ready()
+      await user.click(circle('b'))
+      const month = screen.getByRole('button', { name: m.timeline_select_month({ month: formatMonth('2024-07') }) })
+      act(() => month.focus())
+      await user.keyboard('{Delete}')
+      await screen.findByRole('alertdialog')
+      await user.keyboard('{Enter}')
+      await isGone('b')
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      expect(document.activeElement).toBe(month)
+    })
   })
 
   it('archives, moves and trashes a stack with all its assets, and favourites only the one shown', async () => {
