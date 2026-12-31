@@ -1043,18 +1043,7 @@ private slots:
     void aStateWithoutTheMapOfItsSubjectIsNotGoneBackTo()
     {
         show(photo(300, 200));
-        choose("showHistory");
-        auto *history = m_view->findChild<EditHistory *>(u"history"_s);
-        QTRY_VERIFY(!history->isLoading());
-        const QByteArray plain = R"({"mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1})";
-        const QByteArray masked = plain
-            + QByteArray(R"(,"masks":[{"subject":{"map":"MAP"},"adjustments":{"exposure":1}}]})").replace("MAP", QByteArray(64, 'a'));
-        const QByteArray entries = R"([{"id":1,"action":"edited","author":null,"createdAt":"2026-12-01T10:00:00Z","edit":)"
-            + masked + R"(,"steps":[],"undone":true},{"id":2,"action":"undone","author":null,"createdAt":"2026-12-02T10:00:00Z",)"
-            + R"("edit":null,"steps":[],"undone":false}])";
-        history->setResult({elea::bridge::ErrorKind::None, {},
-                            elea::bridge::history_of({entries.constData(), size_t(entries.size())}, 300, 200)});
-        QCOMPARE(titles(), (QStringList{u"Undone"_s, u"Subject 1 added"_s, u"Original"_s}));
+        openStates();
         settleLayout();
         click("state1");
         QTRY_VERIFY(!m_view->property("told").toString().isEmpty());
@@ -1064,6 +1053,55 @@ private slots:
         click("state1");
         QTRY_COMPARE(tool()->names().size(), 1);
         QVERIFY(tool()->knowsSubject());
+    }
+
+    void goingBackToAStateIsGivenUp_data()
+    {
+        QTest::addColumn<QString>("by");
+        for (const char *by : {"nothing", "state", "change", "undo", "save", "photo"})
+            QTest::newRow(by) << QString::fromLatin1(by);
+    }
+
+    // The map of the subject is fetched meanwhile.
+    void goingBackToAStateIsGivenUp()
+    {
+        QFETCH(const QString, by);
+        show(photo(300, 200));
+        openStates();
+        auto *history = m_view->findChild<EditHistory *>(u"history"_s);
+        QSignalSpy refused(history, &EditHistory::refused);
+        const auto exposed = [](elea::bridge::Editor &editor) { editor.set_amount(LightSetting::Exposure, 0, 0.5); };
+        // Once with an answer and once without.
+        for (const bool isThere : {false, true}) {
+            editor()->change(exposed);
+            settleLayout();
+            const int subject = int(titles().indexOf(u"Subject 1 added"_s));
+            QVERIFY(subject > 0);
+            {
+                const HeldWorkers held(*m_library);
+                history->choose(subject);
+                if (isThere)
+                    editor()->darkroom()->learnSubject(*foundSubject());
+                QVERIFY(tool()->names().isEmpty());
+                if (by == u"state"_s)
+                    history->choose(int(titles().indexOf(u"Original"_s)));
+                else if (by == u"change"_s)
+                    editor()->change([](elea::bridge::Editor &editor) { editor.set_amount(LightSetting::Contrast, 0, 20); });
+                else if (by == u"undo"_s)
+                    editor()->undo();
+                else if (by == u"save"_s)
+                    editor()->save();
+                else if (by == u"photo"_s)
+                    editor()->setKey(2);
+            }
+            m_library->workers().waitForDone();
+            QCoreApplication::processEvents();
+            const bool goesOn = by == u"nothing"_s;
+            QCOMPARE(refused.size(), goesOn ? 1 : 0);
+            QCOMPARE(tool()->names().size(), goesOn && isThere ? 1 : 0);
+            if (by == u"photo"_s)
+                return;
+        }
     }
 
     void aFurtherShapeBeginsWithAStroke()
@@ -2980,6 +3018,23 @@ private:
     {
         QVERIFY(m_view->setProperty("detailed", true) && m_view->setProperty("masking", true));
         open(Part::Masks);
+    }
+
+    // The history with a state that has a mask of a subject, the map of which is not there.
+    void openStates()
+    {
+        choose("showHistory");
+        auto *history = m_view->findChild<EditHistory *>(u"history"_s);
+        QTRY_VERIFY(!history->isLoading());
+        const QByteArray plain = R"({"mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1})";
+        const QByteArray masked = plain
+            + QByteArray(R"(,"masks":[{"subject":{"map":"MAP"},"adjustments":{"exposure":1}}]})").replace("MAP", QByteArray(64, 'a'));
+        const QByteArray entries = R"([{"id":1,"action":"edited","author":null,"createdAt":"2026-12-01T10:00:00Z","edit":)"
+            + masked + R"(,"steps":[],"undone":true},{"id":2,"action":"undone","author":null,"createdAt":"2026-12-02T10:00:00Z",)"
+            + R"("edit":null,"steps":[],"undone":false}])";
+        history->setResult({elea::bridge::ErrorKind::None, {},
+                            elea::bridge::history_of({entries.constData(), size_t(entries.size())}, 300, 200)});
+        QCOMPARE(titles(), (QStringList{u"Undone"_s, u"Subject 1 added"_s, u"Original"_s}));
     }
 
     void openRetouch()

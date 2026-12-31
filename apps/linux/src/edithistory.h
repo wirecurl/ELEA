@@ -101,6 +101,8 @@ private:
     std::optional<rust::Box<elea::bridge::History>> m_history;
     // Skips what was asked for another photo.
     quint64 m_generation = 0;
+    // Skips going back to a state once something else was chosen, changed or saved.
+    quint64 m_choice = 0;
     // The versions whose steps are listed.
     QSet<qint64> m_open;
     std::vector<Row> m_rows;

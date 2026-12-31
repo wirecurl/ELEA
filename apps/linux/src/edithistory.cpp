@@ -299,6 +299,9 @@ void EditHistory::setEditor(PhotoEditor *editor)
     if (m_editor) {
         connect(m_editor, &PhotoEditor::opened, this, &EditHistory::reopen);
         connect(m_editor, &PhotoEditor::changed, this, &EditHistory::list);
+        const auto stay = [this] { ++m_choice; };
+        connect(m_editor, &PhotoEditor::edited, this, stay);
+        connect(m_editor, &PhotoEditor::saving, this, stay);
     }
     emit editorChanged();
     reopen();
@@ -362,6 +365,7 @@ void EditHistory::reopen()
             connect(m_library, &PhotoLibrary::refreshingChanged, this, &EditHistory::retry);
     }
     ++m_generation;
+    ++m_choice;
     m_loading = false;
     m_problem = PhotoLibrary::Problem::None;
     m_history.reset();
@@ -569,6 +573,7 @@ void EditHistory::choose(int row)
 {
     if (!m_editor || row < 0 || row >= rowCount())
         return;
+    const quint64 choice = ++m_choice;
     // The change lists the rows anew.
     const auto stage = m_rows[size_t(row)].stage;
     const auto room = m_editor->darkroom()->room();
@@ -581,12 +586,12 @@ void EditHistory::choose(int row)
         PhotoLibrary *library = m_library;
         const elea::bridge::Library *bridge = &library->bridge();
         library->workers().start([bridge, library, self = QPointer<EditHistory>(this), key = m_editor->key(), room, stage,
-                                  generation = m_generation] {
+                                  choice] {
             const PhotoLibrary::Problem problem = toProblem(bridge->learn_subject_of(key, **room, **stage));
             // The library outlives its workers; this object may not.
             QMetaObject::invokeMethod(
-                library, [self, stage, problem, generation] {
-                    if (!self || self->m_generation != generation)
+                library, [self, stage, problem, choice] {
+                    if (!self || self->m_choice != choice)
                         return;
                     if (problem == PhotoLibrary::Problem::None)
                         self->goBackTo(*stage);
