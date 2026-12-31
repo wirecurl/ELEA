@@ -144,6 +144,21 @@ pub struct Answer {
     pub body: Vec<u8>,
 }
 
+/// What sends new photos while the app is closed needs to know of the server.
+#[derive(Clone, PartialEq, Eq)]
+pub struct UploadAccess {
+    /// Where files are sent to. `/check` behind it is where they are asked about.
+    pub uploads: String,
+    /// The `Authorization` header, with the token of the device.
+    pub authorization: String,
+}
+
+impl std::fmt::Debug for UploadAccess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UploadAccess").field("uploads", &self.uploads).finish_non_exhaustive()
+    }
+}
+
 /// A file the server refused, or that the user deleted there for good.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedFile {
@@ -266,6 +281,31 @@ impl Backup {
     /// Takes the files an asset has and returns the roles of those the app is to read.
     pub fn list(&self, local_id: &str, files: &[PhoneFile]) -> Result<Vec<ResourceRole>> {
         self.record.list(local_id, files)
+    }
+
+    /// Asks the server about the originals of these assets that nobody has read, after [`Backup::list`]: those that were
+    /// sent while the app was closed need not be read any more. An older server does not say what it has.
+    pub fn recognise(&self, local_ids: &[String]) -> Result<()> {
+        for files in self.record.unread(local_ids)?.chunks(MAX_CHECK) {
+            let items = files.iter().map(|file| UploadCheckItem {
+                local_id: file.local_id.clone(),
+                role: file.role,
+                sha256: None,
+            });
+            let check = UploadCheck { items: items.collect() };
+            for (file, answer) in files.iter().zip(self.told(self.block_on(self.client.check_uploads(&check)))?) {
+                if let Some(sha256) = answer.sha256 {
+                    self.record.recognised(file.key, &sha256, now())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What sends new photos while the app is closed needs to know.
+    #[must_use]
+    pub fn access(&self) -> UploadAccess {
+        UploadAccess { uploads: self.client.address("uploads"), authorization: self.client.bearer() }
     }
 
     /// The original is only in iCloud. The asset comes again when [`Wish::in_cloud`] asks for such.

@@ -85,6 +85,14 @@ pub(super) struct FileRow {
     pub is_wanted: bool,
 }
 
+/// A file of which only is known that it is there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct UnreadFile {
+    pub key: i64,
+    pub local_id: String,
+    pub role: ResourceRole,
+}
+
 /// How the last tries went, kept so that the next process does not start over.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Pause {
@@ -292,6 +300,42 @@ impl Record {
             )
             .optional()?;
         key.map_or(Ok(None), |key| file_row(&connection, key))
+    }
+
+    /// The originals of these assets, as they were listed, that nobody has read yet.
+    pub fn unread(&self, local_ids: &[String]) -> Result<Vec<UnreadFile>> {
+        let connection = lock(&self.0);
+        let mut statement = connection.prepare_cached(
+            "SELECT f.key, f.role FROM files f JOIN assets a ON a.key = f.asset
+             WHERE a.local_id = ? AND f.sha256 IS NULL AND f.failure IS NULL",
+        )?;
+        let mut unread = Vec::new();
+        for local_id in local_ids {
+            let rows = statement.query_map([local_id], |row| {
+                Ok(UnreadFile { key: row.get(0)?, local_id: local_id.clone(), role: row.get::<_, Role>(1)?.0 })
+            })?;
+            for file in rows {
+                let file = file?;
+                if is_original(file.role) {
+                    unread.push(file);
+                }
+            }
+        }
+        Ok(unread)
+    }
+
+    /// The server has a file nobody read here, and these are its bytes.
+    pub fn recognised(&self, key: i64, sha256: &str, now: i64) -> Result<()> {
+        let mut connection = lock(&self.0);
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "UPDATE files SET sha256 = ?1, uploaded = ?1, is_asked = 1,
+                 read_at = (SELECT listed FROM assets WHERE key = asset) WHERE key = ?2",
+            params![sha256, key],
+        )?;
+        settle_of(&transaction, key)?;
+        put(&transaction, "succeeded", Some(now))?;
+        Ok(transaction.commit()?)
     }
 
     /// Files that were read before this phone signed in anew and are still as they were, at most `limit`: the server may

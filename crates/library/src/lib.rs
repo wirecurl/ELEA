@@ -58,8 +58,8 @@ pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
 pub use backup::{
-    Answer, Backup, BackupSettings, BackupStatus, FailedFile, PhoneAsset, PhoneFile, ReadFile, Upload, Verdict,
-    WaitingAsset, Wish,
+    Answer, Backup, BackupSettings, BackupStatus, FailedFile, PhoneAsset, PhoneFile, ReadFile, Upload, UploadAccess,
+    Verdict, WaitingAsset, Wish,
 };
 pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};

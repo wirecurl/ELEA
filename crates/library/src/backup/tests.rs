@@ -207,6 +207,36 @@ fn what_the_server_has_already_is_not_sent() {
 }
 
 #[test]
+fn what_went_up_while_the_app_was_closed_is_not_read() {
+    let server = TestServer::start();
+    let mut phone = Phone::new(&server);
+    let (photo, motion) = (jpeg(1), video(1));
+    phone.put("a", 1, vec![(ResourceRole::Photo, photo.clone()), (ResourceRole::PairedVideo, motion)]);
+    let access = phone.backup().access();
+    let sent = phone.library.inner.runtime.block_on(async {
+        let request = phone.http.post(&access.uploads).header("authorization", &access.authorization);
+        let request = request.header("elea-resource-role", "photo").header("elea-local-id", "a");
+        request.body(photo).send().await.expect("an answer").status()
+    });
+    assert_eq!(sent, 201);
+
+    assert_eq!(phone.read("a").len(), 2);
+    phone.backup().recognise(&["a".to_owned(), "gone".to_owned()]).expect("recognise");
+    let [motion] = &phone.read("a")[..] else { panic!("the video is still to go up") };
+    assert_eq!(motion.role, ResourceRole::PairedVideo);
+    phone.back_up("a", ResourceRole::PairedVideo);
+    assert_eq!(phone.next(), NONE);
+    let [asset] = &library_of(&server)[..] else { panic!("one asset") };
+    assert_eq!(asset["resources"].as_array().map(Vec::len), Some(2));
+
+    // An edit says nothing about the original, and may be another one by now.
+    phone.put("a", 2, vec![(ResourceRole::FullSizePhoto, jpeg(3))]);
+    phone.read("a");
+    phone.backup().recognise(&["a".to_owned()]).expect("recognise");
+    assert_eq!(phone.read("a").iter().map(|file| file.role).collect::<Vec<_>>(), [ResourceRole::FullSizePhoto]);
+}
+
+#[test]
 fn a_large_file_goes_on_where_it_was() {
     let server = TestServer::start();
     let mut phone = Phone::new(&server);
