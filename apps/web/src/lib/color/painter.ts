@@ -186,12 +186,12 @@ vec3 tintAt(ivec2 at, vec3 roots) {
   ivec2 size = textureSize(tints, 0) / ivec2(1, 2);
   vec2 part = between(at, size, first, second);
   vec3 tint = vec3(1);
-  for (int half = 0; half < 2; half++) {
-    ivec2 one = first + ivec2(0, half * size.y);
-    ivec2 other = second + ivec2(0, half * size.y);
+  for (int axis = 0; axis < 2; axis++) {
+    ivec2 one = first + ivec2(0, axis * size.y);
+    ivec2 other = second + ivec2(0, axis * size.y);
     vec4 above = mix(texelFetch(tints, one, 0), texelFetch(tints, ivec2(other.x, one.y), 0), part.x);
     vec4 below = mix(texelFetch(tints, ivec2(one.x, other.y), 0), texelFetch(tints, other, 0), part.x);
-    tint[half] = dot(mix(above, below, part.y), vec4(roots, 1));
+    tint[axis] = dot(mix(above, below, part.y), vec4(roots, 1));
   }
   return tint;
 }
@@ -324,7 +324,13 @@ function programOf(gl: WebGL2RenderingContext): WebGLProgram | undefined {
     gl.deleteShader(shader)
   }
   gl.linkProgram(program)
-  return gl.getProgramParameter(program, gl.LINK_STATUS) === true ? program : undefined
+  if (gl.getProgramParameter(program, gl.LINK_STATUS) === true) return program
+  // Drawing goes on without the graphics card, slower and smaller, which nobody would take for an error.
+  if (!gl.isContextLost()) {
+    const logs = gl.getAttachedShaders(program)?.map((shader) => gl.getShaderInfoLog(shader)) ?? []
+    console.error('the graphics card cannot draw edits', gl.getProgramInfoLog(program), ...logs)
+  }
+  return undefined
 }
 
 /** On the graphics card; `undefined` where there is no WebGL 2 or the photo is too large for it. */

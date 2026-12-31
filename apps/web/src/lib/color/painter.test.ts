@@ -10,6 +10,7 @@ import { alike, countAsWide, spaceOf } from './source-space'
 let photo = 0
 let card = 0
 let lost = false
+let links = true
 let read = 0
 /** What the graphics card was given, by the names of the calls. */
 let given: { name: string; values: unknown[] }[] = []
@@ -34,14 +35,17 @@ function drawing(canvas: HTMLCanvasElement) {
   const known: Record<string, unknown> = {
     LINK_STATUS: 1,
     getParameter: () => 8192,
-    getProgramParameter: () => true,
+    getProgramParameter: () => links,
+    getProgramInfoLog: () => 'no program',
+    getAttachedShaders: () => [{}],
+    getShaderInfoLog: () => 'no such word',
     getExtension: () => null,
     isContextLost: () => lost,
     drawArrays: () => greys.set(canvas, card),
     getUniformLocation: (_: unknown, name: string) => name,
     TEXTURE_2D: 'flat',
   }
-  for (const name of ['texImage2D', 'uniform1i', 'uniform2fv', 'uniform3fv']) {
+  for (const name of ['shaderSource', 'texImage2D', 'uniform1i', 'uniform2fv', 'uniform3fv']) {
     known[name] = (...values: unknown[]) => given.push({ name, values })
   }
   return new Proxy(known, { get: (all, name) => (typeof name === 'string' && name in all ? all[name] : () => ({})) })
@@ -70,6 +74,7 @@ beforeEach(() => {
   photo = 150
   card = 150
   lost = false
+  links = true
   read = 0
   given = []
   const contexts = new WeakMap<object, unknown>()
@@ -165,6 +170,38 @@ test('ranges that are inverted leave the mask everywhere else', () => {
   expect(drawn({ low: 0, high: 100, inverted: true })).toBe(150)
   expect(drawn(undefined, { red: 0, yellow: 0, tolerance: 30, inverted: true })).toBe(150)
   expect(drawn(undefined, { red: 20, yellow: 0, tolerance: 30, inverted: true })).toBe(203)
+})
+
+/** Words that GLSL ES 3.00 keeps for later. Compilers refuse them as names, and nothing else here compiles the shaders. */
+const RESERVED =
+  'active asm atomic_uint attribute cast class coherent common double enum extern external filter fixed goto half ' +
+  'image1D image2D image3D imageBuffer imageCube inline input interface long namespace noinline noperspective output ' +
+  'partition patch public readonly resource restrict sample sampler1D sizeof static subroutine superp template this ' +
+  'typedef union unsigned using varying volatile writeonly'
+
+test('the shaders use no word that their language keeps for itself', () => {
+  painterFor(image(), false)
+  const shaders = given.filter(({ name }) => name === 'shaderSource').map(({ values }) => String(values[1]))
+  expect(shaders).toHaveLength(2)
+  for (const shader of shaders) {
+    const words = new Set(shader.replaceAll(/\/\/.*/g, '').match(/[a-z_]\w*/gi))
+    expect(words).toContain('main')
+    expect(RESERVED.split(' ').filter((word) => words.has(word))).toEqual([])
+  }
+})
+
+test('a photo is drawn without the graphics card where its shaders do not work, and the console says why', () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  links = false
+  const painter = painterFor(image(), false)
+  painter?.draw(plain(3))
+  expect(painter && greys.get(painter.canvas)).toBe(150)
+  expect(said).toHaveBeenCalledOnce()
+  expect(said.mock.calls[0].slice(1)).toEqual(['no program', 'no such word'])
+  // A card that is gone for the moment says nothing about them.
+  lost = true
+  painterFor(image(), false)
+  expect(said).toHaveBeenCalledOnce()
 })
 
 test('the graphics card is told which ranges are inverted once it has their maps', async () => {
