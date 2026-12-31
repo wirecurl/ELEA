@@ -32,7 +32,7 @@ pub const MASK_REACH: f64 = 3.0;
 ///
 /// How much of the mask a place has, from 0 to 1, is worked out in this order:
 ///
-/// 1. The gradient or the circle, else 0.
+/// 1. The gradient, the circle or the subject, else 0.
 /// 2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.
 /// 3. `1 - c` if it is inverted.
 /// 4. Each further part in turn: with `q` what the first three steps make of that alone, `c + q (1 - c)` where it adds
@@ -40,17 +40,25 @@ pub const MASK_REACH: f64 = 3.0;
 /// 5. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its
 ///    shape around and not its ranges.
 ///
+/// A mask with a subject goes through the first four steps twice, with nothing of the subject anywhere, `n`, and with all of
+/// it everywhere, `a`, and has `n + s (a - n)` of itself where there is `s` of the subject. For a subject that is in it once
+/// that is what the steps give with `s`. One that is in it several times is the same in all of them, also where it fades:
+/// with itself it is itself, and without itself nothing.
+///
 /// What a mask does to a pixel is defined in the crate `elea-color`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Mask {
-    /// No mask has both a gradient and a circle, and one that has neither has strokes.
+    /// A mask has one of a gradient, a circle and a subject at most, and one that has none has strokes.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub gradient: Option<MaskGradient>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub circle: Option<MaskCircle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub subject: Option<MaskSubject>,
     /// At most 100, and at most 3000 points in all strokes of a photo.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schema(max_items = 100)]
@@ -81,24 +89,28 @@ pub struct MaskPart {
     pub subtracts: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inverted: bool,
-    /// Not both a gradient and a circle, and strokes where there is neither.
+    /// One of a gradient, a circle and a subject at most, and strokes where there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub gradient: Option<MaskGradient>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub circle: Option<MaskCircle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub subject: Option<MaskSubject>,
     /// At most 100.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schema(max_items = 100)]
     pub strokes: Vec<BrushStroke>,
 }
 
-/// What a [`Mask`] and each of its parts has: a gradient, a circle or neither, with strokes on it.
+/// What a [`Mask`] and each of its parts has: a gradient, a circle, a subject or none of them, with strokes on it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaskShape<'a> {
     pub gradient: Option<&'a MaskGradient>,
     pub circle: Option<&'a MaskCircle>,
+    pub subject: Option<&'a MaskSubject>,
     pub strokes: &'a [BrushStroke],
     pub inverted: bool,
 }
@@ -126,6 +138,19 @@ pub struct MaskCircle {
     pub angle: f64,
     /// On how much of the way from its edge to its centre it fades, 0 to 100 percent.
     pub feather: f64,
+}
+
+/// What a photo is of, as the server found it.
+///
+/// `POST /api/assets/{id}/subject` tells the map, a picture in 8-bit grey of the shape of the photo with 255 where it is all
+/// subject. The crate `elea-color` defines how that is drawn to the edges of the photo. All subjects in the masks of a photo
+/// are of the same map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskSubject {
+    /// The SHA-256 of the map, a PNG, in lower case. Only one of this photo is accepted.
+    #[schema(pattern = "^[0-9a-f]{64}$")]
+    pub map: String,
 }
 
 /// A line drawn with a round brush. A stroke that crosses itself is no stronger there.
@@ -249,8 +274,9 @@ impl Mask {
     /// Without its parts.
     #[must_use]
     pub fn shape(&self) -> MaskShape<'_> {
-        let Self { gradient, circle, strokes, inverted, .. } = self;
-        MaskShape { gradient: gradient.as_ref(), circle: circle.as_ref(), strokes, inverted: *inverted }
+        let Self { gradient, circle, subject, strokes, inverted, .. } = self;
+        let (gradient, circle, subject) = (gradient.as_ref(), circle.as_ref(), subject.as_ref());
+        MaskShape { gradient, circle, subject, strokes, inverted: *inverted }
     }
 
     /// Those of an edit if this version knows all there is about them.
@@ -258,12 +284,20 @@ impl Mask {
         strict(masks).ok().flatten().filter(|masks| Self::are_valid(masks))
     }
 
+    /// The subject in the masks of a photo, all of which are of one map.
+    #[must_use]
+    pub fn subject_of(masks: &[Self]) -> Option<&MaskSubject> {
+        masks.iter().flat_map(Self::shapes).find_map(|shape| shape.subject)
+    }
+
     /// Whether these may be the masks of a photo.
     #[must_use]
     pub fn are_valid(masks: &[Self]) -> bool {
         let shapes = || masks.iter().flat_map(Self::shapes);
         let points: usize = shapes().flat_map(|shape| shape.strokes).map(|stroke| stroke.points.len()).sum();
+        let subject = Self::subject_of(masks);
         masks.len() <= MAX_MASKS
+            && shapes().all(|shape| shape.subject.is_none() || shape.subject == subject)
             && shapes().count() <= MAX_SHAPES
             && points <= MAX_STROKE_POINTS
             && masks.iter().all(Self::is_valid)
@@ -273,18 +307,20 @@ impl Mask {
 impl MaskPart {
     #[must_use]
     pub fn shape(&self) -> MaskShape<'_> {
-        let Self { gradient, circle, strokes, inverted, .. } = self;
-        MaskShape { gradient: gradient.as_ref(), circle: circle.as_ref(), strokes, inverted: *inverted }
+        let Self { gradient, circle, subject, strokes, inverted, .. } = self;
+        let (gradient, circle, subject) = (gradient.as_ref(), circle.as_ref(), subject.as_ref());
+        MaskShape { gradient, circle, subject, strokes, inverted: *inverted }
     }
 }
 
 impl MaskShape<'_> {
     fn is_valid(self) -> bool {
-        let shaped = match (self.gradient, self.circle) {
-            (Some(gradient), None) => gradient.is_valid(),
-            (None, Some(circle)) => circle.is_valid(),
-            (None, None) => !self.strokes.is_empty(),
-            (Some(_), Some(_)) => false,
+        let shaped = match (self.gradient, self.circle, self.subject) {
+            (Some(gradient), None, None) => gradient.is_valid(),
+            (None, Some(circle), None) => circle.is_valid(),
+            (None, None, Some(subject)) => subject.is_valid(),
+            (None, None, None) => !self.strokes.is_empty(),
+            _ => false,
         };
         shaped && self.strokes.len() <= MAX_STROKES && self.strokes.iter().all(BrushStroke::is_valid)
     }
@@ -303,6 +339,12 @@ impl MaskCircle {
             && self.radii.into_iter().all(|radius| is_within(radius, CIRCLE_RADII))
             && is_within(self.angle, [-180.0, 180.0])
             && is_part(self.feather)
+    }
+}
+
+impl MaskSubject {
+    fn is_valid(&self) -> bool {
+        self.map.len() == 64 && self.map.bytes().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
     }
 }
 
@@ -409,6 +451,8 @@ impl<'de> Deserialize<'de> for StrictMask {
             gradient: Option<MaskGradient>,
             #[serde(deserialize_with = "present::<_, StrictCircle, _>")]
             circle: Option<MaskCircle>,
+            #[serde(deserialize_with = "present::<_, StrictSubject, _>")]
+            subject: Option<MaskSubject>,
             strokes: Vec<StrictStroke>,
             inverted: bool,
             parts: Vec<StrictPart>,
@@ -419,11 +463,11 @@ impl<'de> Deserialize<'de> for StrictMask {
             #[serde(with = "StrictAdjustments")]
             adjustments: MaskAdjustments,
         }
-        let Fields { gradient, circle, strokes, inverted, parts, brightness, color, adjustments } =
+        let Fields { gradient, circle, subject, strokes, inverted, parts, brightness, color, adjustments } =
             Fields::deserialize(deserializer)?;
         let strokes = strokes.into_iter().map(BrushStroke::from).collect();
         let parts = parts.into_iter().map(MaskPart::from).collect();
-        Ok(Self(Mask { gradient, circle, strokes, inverted, parts, brightness, color, adjustments }))
+        Ok(Self(Mask { gradient, circle, subject, strokes, inverted, parts, brightness, color, adjustments }))
     }
 }
 
@@ -436,12 +480,15 @@ struct StrictPart {
     gradient: Option<MaskGradient>,
     #[serde(deserialize_with = "present::<_, StrictCircle, _>")]
     circle: Option<MaskCircle>,
+    #[serde(deserialize_with = "present::<_, StrictSubject, _>")]
+    subject: Option<MaskSubject>,
     strokes: Vec<StrictStroke>,
 }
 
 impl From<StrictPart> for MaskPart {
-    fn from(StrictPart { subtracts, inverted, gradient, circle, strokes }: StrictPart) -> Self {
-        Self { subtracts, inverted, gradient, circle, strokes: strokes.into_iter().map(BrushStroke::from).collect() }
+    fn from(StrictPart { subtracts, inverted, gradient, circle, subject, strokes }: StrictPart) -> Self {
+        let strokes = strokes.into_iter().map(BrushStroke::from).collect();
+        Self { subtracts, inverted, gradient, circle, subject, strokes }
     }
 }
 
@@ -478,6 +525,18 @@ struct StrictCircle {
 impl From<StrictCircle> for MaskCircle {
     fn from(StrictCircle { centre, radii, angle, feather }: StrictCircle) -> Self {
         Self { centre, radii, angle, feather }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StrictSubject {
+    map: String,
+}
+
+impl From<StrictSubject> for MaskSubject {
+    fn from(StrictSubject { map }: StrictSubject) -> Self {
+        Self { map }
     }
 }
 
@@ -611,9 +670,20 @@ mod tests {
         })
     }
 
+    /// The subject all around it, painted on, without a further one.
+    fn subject() -> Value {
+        let map = "0123456789abcdef".repeat(4);
+        json!({
+            "subject": { "map": map },
+            "strokes": [{ "radius": 0.05, "softness": 50.0, "points": [[0.1, 0.2]] }],
+            "inverted": true,
+            "parts": [{ "subtracts": true, "subject": { "map": map } }],
+        })
+    }
+
     #[test]
     fn a_mask_is_written_as_it_was_read_and_leaves_out_what_it_has_not() {
-        for mask in [full(), circle(), combined()] {
+        for mask in [full(), circle(), combined(), subject()] {
             let known = read(&mask).expect("known fields only");
             assert!(known.is_valid());
             assert_eq!(serde_json::to_value(&known).expect("JSON"), mask);
@@ -638,6 +708,8 @@ mod tests {
             (combined(), "/parts/0/circle"),
             (combined(), "/parts/1/gradient"),
             (combined(), "/parts/1/strokes/0"),
+            (subject(), "/subject"),
+            (subject(), "/parts/0/subject"),
         ] {
             let mut later = mask;
             later.pointer_mut(path).expect("a place")["later"] = json!(1);
@@ -647,6 +719,10 @@ mod tests {
         for path in ["/parts", "/parts/0", "/parts/0/circle", "/parts/1/strokes", "/parts/0/subtracts"] {
             assert!(read(&with(&combined(), path, Value::Null)).is_err(), "{path}");
         }
+        for path in ["/subject", "/subject/map", "/parts/0/subject"] {
+            assert!(read(&with(&subject(), path, Value::Null)).is_err(), "{path}");
+        }
+        assert!(read(&json!({ "subject": {} })).is_err());
         for path in
             ["/gradient", "/brightness", "/color", "/color/red", "/adjustments", "/strokes", "/strokes/0/points/0/1"]
         {
@@ -738,6 +814,26 @@ mod tests {
         assert!(!Mask { parts: vec![round.clone()], ..Mask::default() }.is_valid(), "nothing to begin with");
         let gradient = Some(MaskGradient { from: [0.0, 0.0], to: [1.0, 0.0] });
         assert!(!of(vec![MaskPart { gradient, ..round }]).is_valid(), "two shapes in one part");
+    }
+
+    #[test]
+    fn a_subject_names_one_map_for_all_masks_of_a_photo() {
+        let of = |map: &str| MaskSubject { map: map.to_owned() };
+        let (one, other) = (of(&"0a".repeat(32)), of(&"f9".repeat(32)));
+        for map in ["", "0a", &"0A".repeat(32), &"0g".repeat(32), &"0a".repeat(33), &"é".repeat(32)] {
+            assert!(!Mask { subject: Some(of(map)), ..Mask::default() }.is_valid(), "{map}");
+        }
+        let mask = |subject: &MaskSubject| Mask { subject: Some(subject.clone()), ..Mask::default() };
+        let part = |subject: &MaskSubject| MaskPart { subject: Some(subject.clone()), ..MaskPart::default() };
+        let round = read(&circle()).expect("a mask");
+        assert!(mask(&one).is_valid() && !Mask { circle: round.circle, ..mask(&one) }.is_valid());
+        let both = |first: &MaskSubject, second: &MaskSubject| {
+            [Mask { parts: vec![part(first)], ..round.clone() }, mask(second)]
+        };
+        assert!(Mask::are_valid(&both(&one, &one)) && !Mask::are_valid(&both(&one, &other)));
+        assert!(!Mask::are_valid(&[Mask { parts: vec![part(&other)], ..mask(&one) }]));
+        assert_eq!(Mask::subject_of(&both(&other, &one)), Some(&other));
+        assert_eq!(Mask::subject_of(&[round]), None);
     }
 
     #[test]

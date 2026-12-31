@@ -344,10 +344,13 @@ class MasksTest {
             """{"id":1,"action":"edited","style":null,"createdAt":"2026-05-01T10:00:01Z","edit":
                 {"mirrored":false,"quarterTurns":0,"straighten":0,"crop":$ALL,"masks":[$mask]}}"""
         val circle = """"circle":{"centre":[0.5,0.375],"radii":[0.2,0.1],"feather":50}"""
-        for ((mask, isKnown) in listOf("{$circle}" to true, """{$circle,"sky":true}""" to false)) {
+        val subject = """"subject":{"map":"${"0a".repeat(32)}"}"""
+        val later = listOf("""{$circle,"sky":true}""", """{$circle,"parts":[{$subject}]}""")
+        for ((mask, isKnown) in listOf("{$circle}" to true) + later.map { it to false }) {
             History("""{"entries":[${entry(mask)}],"later":0}""", WIDTH, HEIGHT).use {
                 assertEquals(mask, isKnown, it.versions.last().isKnown)
-                assertEquals(listOf(round), it.stage(it.versions.lastIndex).masks)
+                val stage = it.stage(it.versions.lastIndex)
+                assertEquals(round, stage.masks.single().copy(parts = emptyList()))
             }
         }
     }

@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -275,6 +275,11 @@ const PHOTO: &str = "0197a5f2-7c1b-7000-8000-0000000000aa";
 
 /// Anna's library with one photo in it, taken in Munich.
 fn with_photo() -> Server {
+    with_edited(&json!(null))
+}
+
+/// The same with an edit.
+fn with_edited(edit: &Value) -> Server {
     let server = Server::of_anna();
     let id = "0197a5f2-7c1b-7000-8000-000000000001";
     let place = json!({
@@ -285,7 +290,7 @@ fn with_photo() -> Server {
         "capture": { "local": "2026-12-24T18:30:00.000000000", "offsetSeconds": 3600, "source": "offset" },
         "width": 400, "height": 200, "durationMs": null, "livePhoto": true, "cameraPhoto": true, "favourite": false,
         "archived": false, "caption": null, "trashedAt": null, "trashedBy": null, "display": "processed",
-        "primaryResourceId": id, "stackId": null, "thumbhash": null, "createdAt": "2026-12-24T20:00:00Z",
+        "primaryResourceId": id, "stackId": null, "edit": edit, "thumbhash": null, "createdAt": "2026-12-24T20:00:00Z",
         "resources": [{
             "id": id, "role": "photo", "sha256": "00", "size": 1234, "originalFilename": "IMG_1.HEIC",
             "mimeType": "image/heic", "width": 400, "height": 200, "durationMs": null, "cameraRaw": false,
@@ -339,10 +344,7 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
 
     assert_eq!(app.engine.kept_picture(key, PictureSize::Tile), Ok(None));
     assert!(matches!(app.engine.picture(key, PictureSize::Tile), Err(Problem::Failed { .. })));
-    let mut jpeg = Cursor::new(Vec::new());
-    image::RgbImage::new(8, 4).write_to(&mut jpeg, image::ImageFormat::Jpeg).expect("a picture");
-    let picture = ResponseTemplate::new(200).set_body_raw(jpeg.into_inner(), "image/jpeg");
-    server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), picture);
+    server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), drawn([0; 3]));
     let picture = app.engine.picture(key, PictureSize::Tile).expect("the picture");
     assert_eq!((picture.width, picture.height, picture.pixels.clone()), (8, 4, [0, 0, 0, 255].repeat(32)));
     assert_eq!((picture.version, picture.stands_in), (photo.version, false));
@@ -366,6 +368,38 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
     assert_eq!(app.engine.with_stacks(vec![key], Some("0197a5f2-7c1b-7000-8000-0000000000bb".into())), Ok(vec![key]));
     app.engine.trash(vec![key]).expect("trash");
     assert_eq!(app.engine.photos(), Ok(Vec::new()));
+}
+
+/// As a small picture on the server.
+fn drawn(colour: [u8; 3]) -> ResponseTemplate {
+    let mut jpeg = Cursor::new(Vec::new());
+    let picture = image::RgbImage::from_pixel(8, 4, image::Rgb(colour));
+    picture.write_to(&mut jpeg, image::ImageFormat::Jpeg).expect("a picture");
+    ResponseTemplate::new(200).set_body_raw(jpeg.into_inner(), "image/jpeg")
+}
+
+#[test]
+fn a_photo_with_a_mask_of_its_subject_shows_as_the_server_has_it() {
+    let edit = |mask: Value| {
+        let whole = json!({ "left": 0, "top": 0, "width": 1, "height": 1 });
+        json!({
+            "settings": {
+                "mirrored": false, "quarterTurns": 0, "straighten": 0, "crop": whole, "masks": [mask],
+            },
+            "state": "pending", "rendering": null,
+        })
+    };
+    let subject = json!({ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": 5 } });
+    let all = json!({ "gradient": { "from": [2, 0], "to": [3, 0] }, "adjustments": { "exposure": 5 } });
+    let shown = |mask: Value| {
+        let server = with_edited(&edit(mask));
+        server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), drawn([100; 3]));
+        let app = refreshed(&server);
+        let key = app.engine.photos().expect("photos").pop().expect("a photo").key;
+        app.engine.picture(key, PictureSize::Tile).expect("the picture").pixels[0]
+    };
+    assert!(shown(subject).abs_diff(100) < 3);
+    assert!(shown(all) > 200, "others are drawn here until the server has done it");
 }
 
 #[test]

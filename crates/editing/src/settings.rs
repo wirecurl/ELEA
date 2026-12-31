@@ -233,7 +233,7 @@ impl Settings {
         let has_crop_only = self.0.get("crop").and_then(Value::as_object).is_some_and(|crop| crop.len() == 4);
         let is_known = |(name, value): &(&str, &Value)| match *name {
             "adjustments" => true,
-            MASKS => Mask::all_known(*value).is_some(),
+            MASKS => Mask::all_known(*value).is_some_and(|masks| are_drawn(&masks)),
             RETOUCH => RetouchSpot::all_known(*value).is_some(),
             EYES => RedEye::all_known(*value).is_some(),
             RAW => value.as_u64().is_some_and(|process| process <= RAW_PROCESS.into()),
@@ -265,7 +265,7 @@ impl Settings {
             Some(style) => Some(EditStyle::all_known(style)?),
             None => None,
         };
-        Some((PhotoEdit::all_known(Value::Object(fields))?, style))
+        Some((PhotoEdit::all_known(Value::Object(fields)).filter(|edit| are_drawn(edit.masks()))?, style))
     }
 
     /// By how many quarters the result of `from` is to be turned for that of `to`; `None` when the two differ in more.
@@ -302,6 +302,11 @@ impl Settings {
             .map(|(name, value)| (name.as_str(), value))
             .collect()
     }
+}
+
+/// Whether the apps draw these masks and let users change them: not yet those with a subject.
+fn are_drawn(masks: &[Mask]) -> bool {
+    Mask::subject_of(masks).is_none()
 }
 
 /// Whether two edits turn and crop alike, but for rounding.
@@ -588,6 +593,34 @@ pub(crate) mod tests {
         let from_data = settings(&json!({ "raw": 1 }));
         assert!(!from_data.is_of_a_later_version() && !settings(&json!({ "raw": 0 })).is_of_a_later_version());
         assert!(settings(&json!({ "raw": 2 })).is_of_a_later_version());
+    }
+
+    #[test]
+    fn a_subject_is_for_a_later_version_and_stays_whatever_else_changes() {
+        let map = "0123456789abcdef".repeat(4);
+        let round = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20 } });
+        let alone = json!([{ "subject": { "map": map }, "inverted": true, "adjustments": { "exposure": -1.0 } }]);
+        let mut joined = round;
+        joined["parts"] = json!([{ "subtracts": true, "subject": { "map": map } }]);
+        for masks in [alone, json!([joined])] {
+            let later = settings(&json!({ "adjustments": { "contrast": 5.0 }, "masks": masks }));
+            assert!(later.is_of_a_later_version() && !later.is_all_known(), "{masks}");
+            let style = EditStyle::exactly(
+                Adjustments { exposure: 1.0, ..Adjustments::default() },
+                None,
+                Adjustments::default(),
+            );
+            let brighter = Colour::of(Some(&settings(&json!({ "adjustments": { "exposure": 1.0 } }))));
+            for after in [
+                Settings::turned_by(Some(&later), 1),
+                Settings::styled(Some(&later), style),
+                Settings::coloured(Some(&later), brighter),
+            ] {
+                let after = after.expect("an edit");
+                assert!(after != later && after.is_of_a_later_version(), "{after:?}");
+                assert_eq!(Settings::telling_masks(Settings::to_send(Some(&after)).0)["masks"], masks);
+            }
+        }
     }
 
     #[test]

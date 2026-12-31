@@ -27215,7 +27215,7 @@
       },
       "Mask": {
         "type": "object",
-        "description": "A part of a photo that gets light and colour beside those of the whole photo.\n\nIt lies in the photo as its file is displayed, before the perspective, turn and crop of the edit, so it stays on\nwhat it was made for. All lengths are parts of the longer side of that picture, and points are `[x, y]` from its\nupper left corner, `x` to the right and `y` down. They may lie outside.\n\nHow much of the mask a place has, from 0 to 1, is worked out in this order:\n\n1. The gradient or the circle, else 0.\n2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.\n3. `1 - c` if it is inverted.\n4. Each further part in turn: with `q` what the first three steps make of that alone, `c + q (1 - c)` where it adds\n   and `c (1 - q)` where it subtracts. So one that subtracts and is inverted leaves the mask only within its shape.\n5. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its\n   shape around and not its ranges.\n\nWhat a mask does to a pixel is defined in the crate `elea-color`.",
+        "description": "A part of a photo that gets light and colour beside those of the whole photo.\n\nIt lies in the photo as its file is displayed, before the perspective, turn and crop of the edit, so it stays on\nwhat it was made for. All lengths are parts of the longer side of that picture, and points are `[x, y]` from its\nupper left corner, `x` to the right and `y` down. They may lie outside.\n\nHow much of the mask a place has, from 0 to 1, is worked out in this order:\n\n1. The gradient, the circle or the subject, else 0.\n2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.\n3. `1 - c` if it is inverted.\n4. Each further part in turn: with `q` what the first three steps make of that alone, `c + q (1 - c)` where it adds\n   and `c (1 - q)` where it subtracts. So one that subtracts and is inverted leaves the mask only within its shape.\n5. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its\n   shape around and not its ranges.\n\nA mask with a subject goes through the first four steps twice, with nothing of the subject anywhere, `n`, and with all of\nit everywhere, `a`, and has `n + s (a - n)` of itself where there is `s` of the subject. For a subject that is in it once\nthat is what the steps give with `s`. One that is in it several times is the same in all of them, also where it fades:\nwith itself it is itself, and without itself nothing.\n\nWhat a mask does to a pixel is defined in the crate `elea-color`.",
         "properties": {
           "adjustments": {
             "$ref": "#/components/schemas/MaskAdjustments",
@@ -27235,7 +27235,7 @@
           },
           "gradient": {
             "$ref": "#/components/schemas/MaskGradient",
-            "description": "No mask has both a gradient and a circle, and one that has neither has strokes.",
+            "description": "A mask has one of a gradient, a circle and a subject at most, and one that has none has strokes.",
             "default": null
           },
           "inverted": {
@@ -27260,6 +27260,10 @@
             "description": "At most 100, and at most 3000 points in all strokes of a photo.",
             "default": [],
             "maxItems": 100
+          },
+          "subject": {
+            "$ref": "#/components/schemas/MaskSubject",
+            "default": null
           }
         }
       },
@@ -27402,7 +27406,7 @@
           },
           "gradient": {
             "$ref": "#/components/schemas/MaskGradient",
-            "description": "Not both a gradient and a circle, and strokes where there is neither.",
+            "description": "One of a gradient, a circle and a subject at most, and strokes where there is none.",
             "default": null
           },
           "inverted": {
@@ -27418,10 +27422,28 @@
             "default": [],
             "maxItems": 100
           },
+          "subject": {
+            "$ref": "#/components/schemas/MaskSubject",
+            "default": null
+          },
           "subtracts": {
             "type": "boolean",
             "description": "Whether it takes away from the mask instead of adding to it.",
             "default": false
+          }
+        }
+      },
+      "MaskSubject": {
+        "type": "object",
+        "description": "What a photo is of, as the server found it.\n\n`POST /api/assets/{id}/subject` tells the map, a picture in 8-bit grey of the shape of the photo with 255 where it is all\nsubject. The crate `elea-color` defines how that is drawn to the edges of the photo. All subjects in the masks of a photo\nare of the same map.",
+        "required": [
+          "map"
+        ],
+        "properties": {
+          "map": {
+            "type": "string",
+            "description": "The SHA-256 of the map, a PNG, in lower case. Only one of this photo is accepted.",
+            "pattern": "^[0-9a-f]{64}$"
           }
         }
       },

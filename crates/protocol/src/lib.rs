@@ -36,7 +36,7 @@ pub use keyword::{Keyword, MAX_KEYWORD};
 pub use masks::{
     BRUSH_RADII, BrightnessRange, BrushStroke, CIRCLE_RADII, MASK_REACH, MAX_MASKS, MAX_PARTS, MAX_SHAPES,
     MAX_STROKE_POINTS, MAX_STROKES, MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle, MaskGradient, MaskPart, MaskShape,
-    TintRange,
+    MaskSubject, TintRange,
 };
 pub use perspective::{MAX_TILT, Perspective, Projection};
 pub use presets::{

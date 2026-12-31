@@ -730,15 +730,19 @@ class PhotoEditsTest {
 
     @Test
     fun `what a later app made of masks is not known here, and stays`() {
-        val later = """{"subject":true,"adjustments":{"exposure":-1.0}}"""
-        sync(1, settings(more = masked(darkSky, later)))
-        val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(1)) }
-        assertEquals("unknown_edit", refusal.code)
-        assertNull("it is for the server to draw", redrawn(1))
-        changes.enqueue(EditChange.Turn(1), keys(1))
-        assertEquals(false to emptyList<Mask>(), asset(1).edit?.let { it.isKnown to it.masks })
-        assertTrue(database.look { readEdit(it, id(1)) }?.settings == PhotoEdit(quarterTurns = 1))
-        assertNull("one with a mask not known gets no look", database.look { readUnstyled(it, key(1)) })
+        val subject = """"subject":{"map":"${"0a".repeat(32)}"}"""
+        val part = darkSky.replace("}}", """},"parts":[{$subject}]}""")
+        listOf("""{$subject,"adjustments":{"exposure":-1.0}}""", part).forEachIndexed { index, later ->
+            val number = index + 1
+            sync(number, settings(more = masked(darkSky, later)))
+            val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(number)) }
+            assertEquals("unknown_edit", refusal.code)
+            assertNull("it is for the server to draw", redrawn(number))
+            changes.enqueue(EditChange.Turn(1), keys(number))
+            assertEquals(false to emptyList<Mask>(), asset(number).edit?.let { it.isKnown to it.masks })
+            assertTrue(database.look { readEdit(it, id(number)) }?.settings == PhotoEdit(quarterTurns = 1))
+            assertNull("one with a mask not known gets no look", database.look { readUnstyled(it, key(number)) })
+        }
     }
 
     @Test

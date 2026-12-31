@@ -212,21 +212,29 @@ pub fn joined_as(part: MaskPart, joining: Joining) -> MaskPart {
     MaskPart { subtracts: joining != Joining::Add, inverted: joining == Joining::Within, ..part }
 }
 
+/// A shape as a part that adds to a mask.
+pub(crate) fn part_of(shape: MaskShape<'_>) -> MaskPart {
+    let MaskShape { gradient, circle, subject, strokes, inverted } = shape;
+    let (gradient, circle, subject) = (gradient.copied(), circle.copied(), subject.cloned());
+    MaskPart { subtracts: false, inverted, gradient, circle, subject, strokes: strokes.to_vec() }
+}
+
 /// A shape of a mask as a mask of its own, without what it does to those before it.
 #[must_use]
 pub fn shape_at(mask: &Mask, shape: usize) -> Option<Mask> {
-    let MaskShape { gradient, circle, strokes, inverted } = mask.shapes().nth(shape)?;
-    let (gradient, circle, strokes) = (gradient.copied(), circle.copied(), strokes.to_vec());
-    Some(Mask { gradient, circle, strokes, inverted, ..Mask::default() })
+    let MaskPart { gradient, circle, subject, strokes, inverted, .. } = part_of(mask.shapes().nth(shape)?);
+    Some(Mask { gradient, circle, subject, strokes, inverted, ..Mask::default() })
 }
 
 /// The mask with a shape in the place of one it has, which does the same to those before it.
 #[must_use]
 pub fn with_shape(mut mask: Mask, shape: usize, alone: Mask) -> Mask {
-    let Mask { gradient, circle, strokes, inverted, .. } = alone;
-    let Some(index) = shape.checked_sub(1) else { return Mask { gradient, circle, strokes, inverted, ..mask } };
+    let Mask { gradient, circle, subject, strokes, inverted, .. } = alone;
+    let Some(index) = shape.checked_sub(1) else {
+        return Mask { gradient, circle, subject, strokes, inverted, ..mask };
+    };
     if let Some(part) = mask.parts.get_mut(index) {
-        *part = MaskPart { subtracts: part.subtracts, inverted, gradient, circle, strokes };
+        *part = MaskPart { subtracts: part.subtracts, inverted, gradient, circle, subject, strokes };
     }
     mask
 }
@@ -234,8 +242,8 @@ pub fn with_shape(mut mask: Mask, shape: usize, alone: Mask) -> Mask {
 /// The mask with a further shape, given as a mask of its own.
 #[must_use]
 pub fn with_further(mut mask: Mask, alone: Mask, joining: Joining) -> Mask {
-    let Mask { gradient, circle, strokes, .. } = alone;
-    mask.parts.push(joined_as(MaskPart { gradient, circle, strokes, ..MaskPart::default() }, joining));
+    let Mask { gradient, circle, subject, strokes, .. } = alone;
+    mask.parts.push(joined_as(MaskPart { gradient, circle, subject, strokes, ..MaskPart::default() }, joining));
     mask
 }
 
@@ -813,6 +821,7 @@ mod tests {
                 gradient: (kind < 0.35).then_some(MaskGradient { from, to }),
                 circle: (0.35..0.7).contains(&kind).then_some(circle),
                 strokes: if kind < 0.7 && number() < 0.5 { Vec::new() } else { vec![stroke] },
+                ..MaskPart::default()
             }
         };
         for count in (0..=MAX_PARTS).cycle().take(40) {

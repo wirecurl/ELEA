@@ -212,6 +212,36 @@ async fn masks_go_along_with_merges_moves_and_copies() {
 }
 
 #[tokio::test]
+async fn a_subject_the_server_does_not_have_is_refused() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let circle = json!({ "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 0 });
+    let subject = json!({ "map": "0a".repeat(32) });
+    for (code, masks) in [
+        ("unknown_subject", json!([{ "subject": subject }])),
+        ("unknown_subject", json!([{ "circle": circle, "parts": [{ "subject": subject }] }])),
+        ("invalid_edit", json!([{ "subject": { "map": "0a" } }])),
+        ("invalid_edit", json!([{ "subject": { "map": "0A".repeat(32) } }])),
+        ("invalid_edit", json!([{ "subject": subject, "circle": circle }])),
+        ("invalid_edit", json!([{ "subject": subject }, { "subject": { "map": "0b".repeat(32) } }])),
+        ("invalid_request", json!([{ "subject": null }])),
+        ("invalid_request", json!([{ "subject": {} }])),
+        ("invalid_request", json!([{ "subject": { "map": "0a".repeat(32), "of": "sky" } }])),
+    ] {
+        let mut edit = turned(0);
+        edit["masks"] = masks.clone();
+        let mut with_step = set(asset, &turned(1));
+        with_step["steps"] = json!([{ "edit": edit }, { "edit": turned(1) }]);
+        for change in [set(asset, &edit), with_step] {
+            let response = command(&app, &anna, &change).await;
+            assert_eq!((response.status, response.error()), (StatusCode::BAD_REQUEST, code.to_owned()), "{masks}");
+        }
+    }
+    assert_eq!(app.query_i64("SELECT count(*) FROM edits", []).await, 0);
+}
+
+#[tokio::test]
 async fn masks_out_of_range_or_of_no_shape_are_refused() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

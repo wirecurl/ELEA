@@ -786,6 +786,26 @@ mod tests {
     }
 
     #[test]
+    fn a_mask_with_a_subject_is_drawn_by_the_server_and_gets_lost_nowhere() {
+        let album = Album::new();
+        let subject = json!([{ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -1.0 } }]);
+        let mut edit = json!(PhotoEdit::none());
+        edit["masks"] = subject.clone();
+        let store = &album.home.store;
+        let summary = || store.edit_summary(album.key).expect("summary").expect("the photo");
+        album.sync("pending", &edit, None);
+        assert_eq!(album.picture(), Picture::Drawn);
+        assert!(summary().later, "the editor does not open");
+        assert_eq!(store.stylable(&[album.key]).expect("which").later, 1);
+
+        album.sync("ready", &edit, Some((Uuid::now_v7(), 400, 300)));
+        album.turn(1);
+        assert_eq!((album.picture(), summary().later), (Picture::Turned(1), true));
+        let shown = store.photo_source(album.key).expect("source").expect("the photo").edits.shown;
+        assert_eq!(json!(shown)["masks"], subject);
+    }
+
+    #[test]
     fn faces_go_along_and_take_no_frames_until_the_server_has_drawn_the_picture() {
         let album = Album::new();
         let (id, photo) = (Uuid::now_v7(), album.home.id(album.key));

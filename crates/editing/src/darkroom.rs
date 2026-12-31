@@ -17,6 +17,7 @@ use image::imageops;
 
 use crate::draw::{self, Light, Recipe};
 use crate::light::{Behind, Lighting, SensorLight};
+use crate::masks::part_of;
 use crate::raster::{Image, SizeMismatch, raster, shrunk};
 use crate::recent::Recent;
 use crate::refine::refine;
@@ -66,9 +67,7 @@ impl Coverages {
     }
 
     fn shape(&self, shape: MaskShape<'_>) -> Arc<Coverage> {
-        let MaskShape { gradient, circle, strokes, inverted } = shape;
-        let (gradient, circle, strokes) = (gradient.copied(), circle.copied(), strokes.to_vec());
-        let alone = MaskPart { subtracts: false, inverted, gradient, circle, strokes };
+        let alone = part_of(shape);
         let Ok(coverage) = self.shapes.get(alone, |_| Ok::<_, Infallible>(Coverage::of(shape, self.full)));
         coverage
     }

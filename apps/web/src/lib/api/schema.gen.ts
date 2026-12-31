@@ -6152,13 +6152,18 @@ export interface components {
          *
          *     How much of the mask a place has, from 0 to 1, is worked out in this order:
          *
-         *     1. The gradient or the circle, else 0.
+         *     1. The gradient, the circle or the subject, else 0.
          *     2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.
          *     3. `1 - c` if it is inverted.
          *     4. Each further part in turn: with `q` what the first three steps make of that alone, `c + q (1 - c)` where it adds
          *        and `c (1 - q)` where it subtracts. So one that subtracts and is inverted leaves the mask only within its shape.
          *     5. Times what the brightness range leaves of it, and times what the colour range does. So inverting a mask turns its
          *        shape around and not its ranges.
+         *
+         *     A mask with a subject goes through the first four steps twice, with nothing of the subject anywhere, `n`, and with all of
+         *     it everywhere, `a`, and has `n + s (a - n)` of itself where there is `s` of the subject. For a subject that is in it once
+         *     that is what the steps give with `s`. One that is in it several times is the same in all of them, also where it fades:
+         *     with itself it is itself, and without itself nothing.
          *
          *     What a mask does to a pixel is defined in the crate `elea-color`.
          */
@@ -6172,7 +6177,7 @@ export interface components {
             /** @default null */
             color?: components["schemas"]["TintRange"];
             /**
-             * @description No mask has both a gradient and a circle, and one that has neither has strokes.
+             * @description A mask has one of a gradient, a circle and a subject at most, and one that has none has strokes.
              * @default null
              */
             gradient?: components["schemas"]["MaskGradient"];
@@ -6191,6 +6196,8 @@ export interface components {
              * @default []
              */
             strokes?: components["schemas"]["BrushStroke"][];
+            /** @default null */
+            subject?: components["schemas"]["MaskSubject"];
         };
         /**
          * @description What a mask adds to the light and colour of the photo. Neither gets past the end of a slider together. Everything is
@@ -6290,7 +6297,7 @@ export interface components {
             /** @default null */
             circle?: components["schemas"]["MaskCircle"];
             /**
-             * @description Not both a gradient and a circle, and strokes where there is neither.
+             * @description One of a gradient, a circle and a subject at most, and strokes where there is none.
              * @default null
              */
             gradient?: components["schemas"]["MaskGradient"];
@@ -6301,11 +6308,24 @@ export interface components {
              * @default []
              */
             strokes?: components["schemas"]["BrushStroke"][];
+            /** @default null */
+            subject?: components["schemas"]["MaskSubject"];
             /**
              * @description Whether it takes away from the mask instead of adding to it.
              * @default false
              */
             subtracts?: boolean;
+        };
+        /**
+         * @description What a photo is of, as the server found it.
+         *
+         *     `POST /api/assets/{id}/subject` tells the map, a picture in 8-bit grey of the shape of the photo with 255 where it is all
+         *     subject. The crate `elea-color` defines how that is drawn to the edges of the photo. All subjects in the masks of a photo
+         *     are of the same map.
+         */
+        MaskSubject: {
+            /** @description The SHA-256 of the map, a PNG, in lower case. Only one of this photo is accepted. */
+            map: string;
         };
         /** @description The signed-in user. */
         Me: {
@@ -8671,6 +8691,7 @@ export type MaskAdjustments = components['schemas']['MaskAdjustments'];
 export type MaskCircle = components['schemas']['MaskCircle'];
 export type MaskGradient = components['schemas']['MaskGradient'];
 export type MaskPart = components['schemas']['MaskPart'];
+export type MaskSubject = components['schemas']['MaskSubject'];
 export type Me = components['schemas']['Me'];
 export type Memory = components['schemas']['Memory'];
 export type MemoryAssets = components['schemas']['MemoryAssets'];

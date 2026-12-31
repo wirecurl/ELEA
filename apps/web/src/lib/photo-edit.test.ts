@@ -456,7 +456,7 @@ describe('an edit of a later version', () => {
       { ...known, perspective: { vertical: 5, turn: 1 } },
       { ...known, adjustments: { glow: 5 } },
       { ...known, adjustments: { vignette: { amount: 5, colour: 1 } } },
-      { ...known, masks: [{ subject: {} }] },
+      { ...known, masks: [{ subject: { map: '0a'.repeat(32) } }] },
       { ...known, retouch: [{ ...SPOT, softness: 5 }] },
       { ...known, eyes: [{ ...EYE, animal: true }] },
       { ...known, eyes: [{ at: [0.4, 0.3], radius: 0.01 }] },
