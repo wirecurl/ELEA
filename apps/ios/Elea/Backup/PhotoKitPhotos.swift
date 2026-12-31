@@ -44,14 +44,66 @@ nonisolated final class PhotoKitPhotos: NSObject, PhonePhotos {
         }
     }
 
-    func files(of localId: String) -> [PhoneFile]? {
-        guard let asset = Self.asset(localId) else { return nil }
-        return asset.files.map { PhoneFile(role: FileRole($0.role), name: $0.resource.originalFilename) }
+    func find(_ localIds: [String]) -> [String: any PhonePhoto] {
+        var found: [String: any PhonePhoto] = [:]
+        PHAsset.fetchAssets(withLocalIdentifiers: localIds, options: PHAsset.own).enumerateObjects { asset, _, _ in
+            found[asset.localIdentifier] = PhotoKitPhoto(asset)
+        }
+        return found
     }
 
-    func read(_ role: FileRole, of localId: String, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile {
-        guard let asset = Self.asset(localId),
-            let resource = asset.files.first(where: { FileRole($0.role) == role })?.resource,
+    private func everything() throws -> PhotoChanges {
+        // Asked for first: what changes meanwhile comes once more with the next changes.
+        let seen = try Self.data(PHPhotoLibrary.shared().currentChangeToken)
+        return .all(Self.assets(PHAsset.fetchAssets(with: PHAsset.own)), seen: seen)
+    }
+
+    private static func assets(_ found: PHFetchResult<PHAsset>) -> [PhoneAsset] {
+        var assets: [PhoneAsset] = []
+        assets.reserveCapacity(found.count)
+        found.enumerateObjects { asset, _, _ in
+            guard asset.mediaType == .image || asset.mediaType == .video else { return }
+            let created = asset.creationDate ?? asset.modificationDate ?? .distantPast
+            assets.append(
+                PhoneAsset(
+                    localId: asset.localIdentifier,
+                    isVideo: asset.mediaType == .video,
+                    isScreenshot: asset.isScreenshot,
+                    created: created.milliseconds,
+                    modified: (asset.modificationDate ?? created).milliseconds
+                )
+            )
+        }
+        return assets
+    }
+
+    private static func token(from data: Data) -> PHPersistentChangeToken? {
+        try? NSKeyedUnarchiver.unarchivedObject(ofClass: PHPersistentChangeToken.self, from: data)
+    }
+
+    private static func data(_ token: PHPersistentChangeToken) throws -> Data {
+        try NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
+    }
+}
+
+extension PhotoKitPhotos: PHPhotoLibraryChangeObserver {
+    func photoLibraryDidChange(_ change: PHChange) { _ = arrived.withLock { $0?.yield() } }
+}
+
+private nonisolated struct PhotoKitPhoto: PhonePhoto {
+    private let localId: String
+    /// They never change; Photos only does not say so of them, as it does of assets.
+    nonisolated(unsafe) private let resources: [(role: FileRole, resource: PHAssetResource)]
+
+    init(_ asset: PHAsset) {
+        localId = asset.localIdentifier
+        resources = asset.files.map { (FileRole($0.role), $0.resource) }
+    }
+
+    var files: [PhoneFile] { resources.map { PhoneFile(role: $0.role, name: $0.resource.originalFilename) } }
+
+    @concurrent func read(_ role: FileRole, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile {
+        guard let resource = resources.first(where: { $0.role == role })?.resource,
             FileManager.default.createFile(atPath: target.path(percentEncoded: false), contents: nil),
             let file = try? FileHandle(forWritingTo: target)
         else { throw .failed }
@@ -80,47 +132,6 @@ nonisolated final class PhotoKitPhotos: NSObject, PhonePhotos {
         guard let read, read.bytes > 0 else { throw .failed }
         return ReadFile(localId: localId, role: role, sha256: read.sha256, bytes: read.bytes)
     }
-
-    private func everything() throws -> PhotoChanges {
-        // Asked for first: what changes meanwhile comes once more with the next changes.
-        let seen = try Self.data(PHPhotoLibrary.shared().currentChangeToken)
-        return .all(Self.assets(PHAsset.fetchAssets(with: PHAsset.own)), seen: seen)
-    }
-
-    private static func assets(_ found: PHFetchResult<PHAsset>) -> [PhoneAsset] {
-        var assets: [PhoneAsset] = []
-        assets.reserveCapacity(found.count)
-        found.enumerateObjects { asset, _, _ in
-            guard asset.mediaType == .image || asset.mediaType == .video else { return }
-            let created = asset.creationDate ?? asset.modificationDate ?? .distantPast
-            assets.append(
-                PhoneAsset(
-                    localId: asset.localIdentifier,
-                    isVideo: asset.mediaType == .video,
-                    isScreenshot: asset.isScreenshot,
-                    created: created.milliseconds,
-                    modified: (asset.modificationDate ?? created).milliseconds
-                )
-            )
-        }
-        return assets
-    }
-
-    private static func asset(_ localId: String) -> PHAsset? {
-        PHAsset.fetchAssets(withLocalIdentifiers: [localId], options: PHAsset.own).firstObject
-    }
-
-    private static func token(from data: Data) -> PHPersistentChangeToken? {
-        try? NSKeyedUnarchiver.unarchivedObject(ofClass: PHPersistentChangeToken.self, from: data)
-    }
-
-    private static func data(_ token: PHPersistentChangeToken) throws -> Data {
-        try NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
-    }
-}
-
-extension PhotoKitPhotos: PHPhotoLibraryChangeObserver {
-    func photoLibraryDidChange(_ change: PHChange) { _ = arrived.withLock { $0?.yield() } }
 }
 
 /// Writes and hashes what arrives of a file.

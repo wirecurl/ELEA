@@ -216,7 +216,7 @@ impl Record {
     pub fn next(&self, settings: BackupSettings, wish: Wish, limit: u32, now: i64) -> Result<Vec<WaitingAsset>> {
         let connection = lock(&self.0);
         let mut statement = connection.prepare_cached(&format!(
-            "SELECT a.local_id, a.is_video, a.is_in_cloud FROM assets a
+            "SELECT a.local_id, a.is_video, a.is_in_cloud, a.is_backlog FROM assets a
              WHERE {TAKEN} AND {PENDING} AND a.not_before <= :now AND (NOT a.is_in_cloud OR :cloud)
                  AND (NOT a.is_backlog OR :backlog)
                  AND ((a.is_video AND :videos) OR (NOT a.is_video AND :photos))
@@ -228,7 +228,14 @@ impl Record {
                 ":screenshots": settings.screenshots, ":now": now, ":cloud": wish.in_cloud, ":backlog": wish.backlog, ":videos": wish.videos,
                 ":photos": wish.photos, ":limit": limit,
             },
-            |row| Ok(WaitingAsset { local_id: row.get(0)?, is_video: row.get(1)?, is_in_cloud: row.get(2)? }),
+            |row| {
+                Ok(WaitingAsset {
+                    local_id: row.get(0)?,
+                    is_video: row.get(1)?,
+                    is_in_cloud: row.get(2)?,
+                    is_backlog: row.get(3)?,
+                })
+            },
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

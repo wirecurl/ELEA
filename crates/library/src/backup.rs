@@ -88,6 +88,8 @@ pub struct WaitingAsset {
     pub is_video: bool,
     /// The phone holds no original of it, so it has to come from iCloud first.
     pub is_in_cloud: bool,
+    /// It came with many others, which only the app itself sends.
+    pub is_backlog: bool,
 }
 
 /// A file the app has read.

@@ -122,6 +122,8 @@ pub struct WaitingAsset {
     pub is_video: bool,
     /// The phone holds no original of it.
     pub is_in_cloud: bool,
+    /// It came with many others, which only the app itself sends.
+    pub is_backlog: bool,
 }
 
 /// A file the app has read, with its SHA-256 in lowercase hex.
@@ -323,6 +325,7 @@ impl PhoneBackup {
             local_id: asset.local_id,
             is_video: asset.is_video,
             is_in_cloud: asset.is_in_cloud,
+            is_backlog: asset.is_backlog,
         });
         Ok(waiting.collect())
     }

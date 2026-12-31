@@ -76,6 +76,7 @@ struct BackupTests {
         the.photos.add("c")
         try await wait { the.sender.all.count == 3 }
         #expect(the.photos.now.reads == ["a", "b", "c"])
+        #expect(the.photos.now.found == ["a", "b", "c"], "looking one up costs as much as reading it")
         #expect(the.engine.now.begins == 1, "one run does not follow the other by much")
     }
 
@@ -313,6 +314,17 @@ struct BackupTests {
         #expect(the.photos.now.reads == ["b"])
         #expect(the.courier.now.left == ["b"])
         #expect(the.backup.status?.photosBackedUp == 1)
+    }
+
+    @Test func `the server is not asked for a backlog, which the courier never sends`() async throws {
+        let engine = FakePhoneBackup(.init(backlog: ["a", "b"]))
+        let photos = FakePhotos("a", "b")
+        let the = await setup(photos, engine: engine, courier: FakeCourier())
+        try await wait { the.sender.all.count == 2 && !the.backup.isBusy }
+        #expect(engine.now.recognised.isEmpty)
+        photos.add("c")
+        try await wait { the.sender.all.count == 3 && !the.backup.isBusy }
+        #expect(engine.now.recognised == ["c"])
     }
 
     @Test func `woken by the system it first hears what came of uploads`() async throws {

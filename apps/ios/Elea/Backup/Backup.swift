@@ -141,7 +141,7 @@ final class Backup {
         access = photos.access
         isAsked = true
         guard work == nil else { return }
-        work = Task {
+        work = Task(priority: .utility) {
             while isAsked, !Task.isCancelled {
                 isAsked = false
                 await run()
@@ -329,21 +329,24 @@ final class Backup {
     }
 
     private func send(_ assets: [WaitingAsset], _ engine: any PhoneBackupProtocol, _ settings: BackupSettings) async throws {
-        if errand != nil { try await recognise(assets.map(\.localId), engine) }
-        var read: [(file: ReadFile, draft: URL, mayCost: Bool)] = []
-        defer { for (_, draft, _) in read { try? FileManager.default.removeItem(at: draft) } }
+        let photos = photos
+        let found = try await blocking { photos.find(assets.map(\.localId)) }
+        // The courier leaves a backlog to the app.
+        if errand != nil { try await recognise(assets.filter { !$0.isBacklog }.map(\.localId), found, engine) }
+        var drafts: [(file: ReadFile, draft: URL, mayCost: Bool)] = []
+        defer { for (_, draft, _) in drafts { try? FileManager.default.removeItem(at: draft) } }
         for asset in assets {
             let mayCost = asset.isVideo ? settings.videosOverMobile : settings.photosOverMobile
-            for (file, draft) in try await self.read(asset, engine) { read.append((file, draft, mayCost)) }
+            for (file, draft) in try await read(asset, found[asset.localId], engine) { drafts.append((file, draft, mayCost)) }
         }
-        let files = read.map(\.file)
+        let files = drafts.map(\.file)
         if files.isEmpty { return }
         let verdicts = try await blocking { try engine.offer(files: files) }
         if errand != nil {
             let courier = courier
             try? await blocking { courier.leave(files.map(\.localId)) }
         }
-        for ((_, draft, mayCost), verdict) in zip(read, verdicts) {
+        for ((_, draft, mayCost), verdict) in zip(drafts, verdicts) {
             guard case .send(let upload) = verdict else { continue }
             let file = staging.file(upload.id)
             try? FileManager.default.removeItem(at: file)
@@ -353,24 +356,33 @@ final class Backup {
     }
 
     /// Finds what the courier sent, so that it is not read any more.
-    private func recognise(_ ids: [String], _ engine: any PhoneBackupProtocol) async throws {
-        let photos = photos
+    private func recognise(
+        _ ids: [String],
+        _ found: [String: any PhonePhoto],
+        _ engine: any PhoneBackupProtocol
+    ) async throws {
+        if ids.isEmpty { return }
         try await blocking {
             for id in ids {
-                if let files = photos.files(of: id), !files.isEmpty { _ = try engine.list(localId: id, files: files) }
+                if let files = found[id]?.files, !files.isEmpty { _ = try engine.list(localId: id, files: files) }
             }
             try engine.recognise(localIds: ids)
         }
     }
 
     /// The files of an asset the server may lack, or none if one of them cannot be read now.
-    private func read(_ asset: WaitingAsset, _ engine: any PhoneBackupProtocol) async throws -> [(ReadFile, URL)] {
-        let (id, photos) = (asset.localId, photos)
-        guard let files = try await blocking({ photos.files(of: id) }) else {
+    private func read(
+        _ asset: WaitingAsset,
+        _ photo: (any PhonePhoto)?,
+        _ engine: any PhoneBackupProtocol
+    ) async throws -> [(ReadFile, URL)] {
+        let id = asset.localId
+        guard let photo else {
             try await blocking { try engine.isGone(localId: id) }
             return []
         }
         // While an asset is being added the library may not know its files yet.
+        let files = photo.files
         guard !files.isEmpty else {
             try await blocking { try engine.isUnreadable(localId: id) }
             return []
@@ -379,7 +391,7 @@ final class Backup {
         do {
             for role in try await blocking({ try engine.list(localId: id, files: files) }) {
                 let draft = staging.draft()
-                do { read.append((try await photos.read(role, of: id, to: draft, fromCloud: asset.isInCloud), draft)) } catch {
+                do { read.append((try await photo.read(role, to: draft, fromCloud: asset.isInCloud), draft)) } catch {
                     try? FileManager.default.removeItem(at: draft)
                     throw error
                 }

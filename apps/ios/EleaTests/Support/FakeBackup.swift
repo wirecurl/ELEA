@@ -22,6 +22,10 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
         var resting: Set<String> = []
         var inCloud: Set<String> = []
         var gone: Set<String> = []
+        /// Assets that came with many others.
+        var backlog: Set<String> = []
+        /// Assets the server was asked for.
+        var recognised: [String] = []
         /// Files the server has, by their hash.
         var known: Set<String> = []
         /// What the next request to the server fails with.
@@ -55,14 +59,14 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
 
     func replace(assets: [PhoneAsset], seen: Data) throws {
         change {
-            $0.waiting = assets.map { WaitingAsset(localId: $0.localId, isVideo: $0.isVideo, isInCloud: false) }
+            $0.waiting = assets.map(WaitingAsset.init)
             $0.seen = seen
         }
     }
 
     func update(assets: [PhoneAsset], gone: [String], seen: Data) throws {
         change {
-            $0.waiting += assets.map { WaitingAsset(localId: $0.localId, isVideo: $0.isVideo, isInCloud: false) }
+            $0.waiting += assets.map(WaitingAsset.init)
             $0.gone.formUnion(gone)
             $0.seen = seen
         }
@@ -78,7 +82,12 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
                 && (asset.isVideo ? wish.videos : wish.photos) && (wish.inCloud || !now.inCloud.contains(id))
         }
         return open.prefix(Int(limit)).map {
-            WaitingAsset(localId: $0.localId, isVideo: $0.isVideo, isInCloud: now.inCloud.contains($0.localId))
+            WaitingAsset(
+                localId: $0.localId,
+                isVideo: $0.isVideo,
+                isInCloud: now.inCloud.contains($0.localId),
+                isBacklog: now.backlog.contains($0.localId)
+            )
         }
     }
 
@@ -88,7 +97,13 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
     }
 
     func list(localId: String, files: [PhoneFile]) throws -> [FileRole] { now.done.contains(localId) ? [] : files.map(\.role) }
-    func recognise(localIds: [String]) throws { change { $0.done.formUnion($0.sentByCourier.intersection(localIds)) } }
+
+    func recognise(localIds: [String]) throws {
+        change {
+            $0.recognised += localIds
+            $0.done.formUnion($0.sentByCourier.intersection(localIds))
+        }
+    }
 
     func access() throws -> UploadAccess {
         UploadAccess(uploads: "https://photos.example.com/api/uploads", authorization: now.authorization)
@@ -177,6 +192,8 @@ nonisolated final class FakePhotos: PhonePhotos {
         var assets: [(id: String, isVideo: Bool)] = []
         var failures: [String: ReadFailure] = [:]
         var looks = 0
+        /// Assets that were looked up.
+        var found: [String] = []
         var reads: [String] = []
         var fromCloud: [String] = []
         /// Bytes of each file.
@@ -216,17 +233,29 @@ nonisolated final class FakePhotos: PhonePhotos {
         return .since(Array(assets.dropFirst(known)), gone: [], seen: Data([UInt8(assets.count)]))
     }
 
-    func files(of localId: String) -> [PhoneFile]? {
-        guard now.assets.contains(where: { $0.id == localId }) else { return nil }
-        return now.roles.map { PhoneFile(role: $0, name: localId + ".heic") }
+    func find(_ localIds: [String]) -> [String: any PhonePhoto] {
+        change { $0.found += localIds }
+        let there = Set(now.assets.map(\.id)).intersection(localIds)
+        return Dictionary(uniqueKeysWithValues: there.map { ($0, FakePhoto(localId: $0, photos: self)) })
     }
 
-    func read(_ role: FileRole, of localId: String, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile {
+    fileprivate func read(_ role: FileRole, of localId: String, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile {
         change { $0.reads.append(localId) }
         if fromCloud { change { $0.fromCloud.append(localId) } } else if let failure = now.failures[localId] { throw failure }
         let bytes = Data(repeating: 7, count: now.size)
         guard (try? bytes.write(to: target)) != nil else { throw .failed }
         return ReadFile(localId: localId, role: role, sha256: "hash of \(localId)", bytes: UInt64(bytes.count))
+    }
+}
+
+private nonisolated struct FakePhoto: PhonePhoto {
+    let localId: String
+    let photos: FakePhotos
+
+    var files: [PhoneFile] { photos.now.roles.map { PhoneFile(role: $0, name: localId + ".heic") } }
+
+    func read(_ role: FileRole, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile {
+        try await photos.read(role, of: localId, to: target, fromCloud: fromCloud)
     }
 }
 
@@ -322,6 +351,12 @@ nonisolated final class FakeConditions: PhoneConditions {
     func change(_ change: (inout Conditions) -> Void) {
         state.withLock { change(&$0) }
         changed.yield()
+    }
+}
+
+extension WaitingAsset {
+    fileprivate nonisolated init(_ asset: PhoneAsset) {
+        self.init(localId: asset.localId, isVideo: asset.isVideo, isInCloud: false, isBacklog: false)
     }
 }
 

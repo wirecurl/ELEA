@@ -89,6 +89,18 @@ struct SessionTests {
         try await wait { session.state == .expired(expired) }
     }
 
+    @Test(arguments: [(TaskPriority.utility, QOS_CLASS_UTILITY), (.userInitiated, QOS_CLASS_USER_INITIATED)])
+    func `works no harder than the one who asks`(priority: TaskPriority, expected: qos_class_t) async throws {
+        let done = AsyncStream.makeStream(of: UInt32.self)
+        // Not awaited, which would lend it the priority of this test.
+        Task.detached(priority: priority) {
+            if let found = try? await blocking({ qos_class_self().rawValue }) { done.continuation.yield(found) }
+            done.continuation.finish()
+        }
+        var found = done.stream.makeAsyncIterator()
+        #expect(await found.next() == expected.rawValue)
+    }
+
     @Test func `reads the photos fewer times than it is told of changes`() async throws {
         let engine = FakeEngine(.init(account: FakeEngine.anna))
         let session = session(engine)

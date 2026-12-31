@@ -23,10 +23,12 @@ nonisolated func openEngine(listener: any Listener) throws -> any EngineProtocol
     return engine
 }
 
-/// Runs what blocks its thread on one that may be: those of Swift's tasks are few.
+/// Runs what blocks its thread on one that may be: those of Swift's tasks are few. What nobody waits for, a task of low
+/// priority, leaves the fast cores alone.
 nonisolated func blocking<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws(Problem) -> Value {
+    let priority: DispatchQoS.QoSClass = Task.currentPriority <= .utility ? .utility : .userInitiated
     let result = await withCheckedContinuation { continuation in
-        DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: Result(catching: work)) }
+        DispatchQueue.global(qos: priority).async { continuation.resume(returning: Result(catching: work)) }
     }
     switch result {
     case .success(let value): return value

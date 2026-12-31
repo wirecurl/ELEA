@@ -508,7 +508,11 @@ fn many_at_once_are_a_backlog_and_what_comes_after_it_is_not() {
     let settings = BackupSettings::default();
     let some =
         |from: usize, count: usize| -> Vec<_> { (from..from + count).map(|n| asset(&n.to_string(), 1)).collect() };
-    let new = || record.next(settings, Wish { backlog: false, ..ALL }, 1000, 0).expect("next").len();
+    let new = || {
+        let waiting = record.next(settings, Wish { backlog: false, ..ALL }, 1000, 0).expect("next");
+        assert!(waiting.iter().all(|asset| !asset.is_backlog));
+        waiting.len()
+    };
     record.replace(&some(0, 201), b"1", 0).expect("replace");
     assert_eq!(new(), 0);
     record.update(&some(201, 200), &[], b"2", 0).expect("update");
@@ -516,7 +520,8 @@ fn many_at_once_are_a_backlog_and_what_comes_after_it_is_not() {
     // The phone forgot since when, so all of it comes once more, with one that is new.
     record.replace(&some(0, 402), b"3", 0).expect("replace");
     assert_eq!(new(), 201);
-    assert_eq!(record.next(settings, ALL, 1000, 0).expect("next").len(), 402);
+    let all = record.next(settings, ALL, 1000, 0).expect("next");
+    assert_eq!((all.len(), all.iter().filter(|asset| asset.is_backlog).count()), (402, 201));
 }
 
 #[test]

@@ -221,7 +221,7 @@ fn a_photo_of_the_phone_is_backed_up() {
     assert_eq!(backup.seen(), Ok(Some(vec![2])));
     backup.is_unreadable("c".into()).expect("unreadable");
     let wish = Wish { photos: true, videos: true, in_cloud: false, backlog: false };
-    let waiting = WaitingAsset { local_id: "a".into(), is_video: false, is_in_cloud: false };
+    let waiting = WaitingAsset { local_id: "a".into(), is_video: false, is_in_cloud: false, is_backlog: false };
     assert_eq!(backup.next(wish, 10), Ok(vec![waiting]));
 
     let told = json!({ "deletedFilesForgottenAt": null });

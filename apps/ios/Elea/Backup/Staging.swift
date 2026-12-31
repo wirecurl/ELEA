@@ -65,6 +65,12 @@ nonisolated struct Staging: Sendable {
     }
 
     var hasRoom: Bool {
+        // A URL remembers what it was asked before.
+        var folder = folder
+        folder.removeAllCachedResourceValues()
+        // Finding out what the system could clear away takes long, so only when there is not enough without.
+        let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+        if let free, free >= Self.leastFree { return true }
         let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return (values?.volumeAvailableCapacityForImportantUsage).map { $0 >= Self.leastFree } ?? true
     }

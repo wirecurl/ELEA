@@ -26,6 +26,14 @@ nonisolated enum ReadFailure: Error {
     case cancelled
 }
 
+/// An asset with its files as they were when it was looked up, which takes the library far longer than all else but
+/// reading them.
+nonisolated protocol PhonePhoto: Sendable {
+    var files: [PhoneFile] { get }
+    /// Reads a file once, which writes it to `target` and hashes it.
+    func read(_ role: FileRole, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile
+}
+
 /// The photo library of the phone.
 nonisolated protocol PhonePhotos: Sendable {
     var access: PhotoAccess { get }
@@ -34,8 +42,6 @@ nonisolated protocol PhonePhotos: Sendable {
     func arrivals() -> AsyncStream<Void>
     /// What changed since the library was `seen`, or all there is when nobody knows.
     func changes(since seen: Data?) throws -> PhotoChanges
-    /// The files of an asset, or nil when it is gone.
-    func files(of localId: String) -> [PhoneFile]?
-    /// Reads a file once, which writes it to `target` and hashes it.
-    func read(_ role: FileRole, of localId: String, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile
+    /// Those of the assets that are still there, by their id.
+    func find(_ localIds: [String]) -> [String: any PhonePhoto]
 }
