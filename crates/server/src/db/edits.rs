@@ -387,6 +387,7 @@ pub fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> 
          SELECT ?2, settings, style, 'pending' FROM edits WHERE asset_id = ?1",
         (asset.to_string(), copy.to_string()),
     )?;
+    super::subjects::copy(conn, asset, copy)?;
     history::copy(conn, asset, copy)
 }
 
@@ -422,6 +423,7 @@ pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) ->
         if let Some(edit) = current(conn, other)?
             && ratio(other)?.is_some_and(|other| (other / own - 1.0).abs() <= SAME_SHAPE)
         {
+            super::subjects::copy(conn, other, kept)?;
             let mut redeveloped = false;
             if history::is_empty(conn, kept)? {
                 history::copy(conn, other, kept)?;

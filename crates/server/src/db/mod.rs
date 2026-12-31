@@ -65,6 +65,7 @@ pub mod settings;
 pub mod sidecars;
 pub mod sight;
 pub mod stacks;
+pub mod subjects;
 pub mod sync;
 pub mod texts;
 pub mod timeline;

@@ -88,6 +88,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0057_light_origins"),
     migration!("0058_raw_sizes"),
     migration!("0059_doubted_faces"),
+    migration!("0060_subject_maps"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
@@ -283,6 +284,42 @@ mod tests {
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
         assert_eq!(rows(&conn, after - 1), before);
         assert_eq!(schema(&conn), schema(&database_at(after - 1)));
+    }
+
+    #[test]
+    fn maps_of_subjects_have_a_hash_and_a_finding_names_one_of_its_photo() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_subject_maps")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2), ('b', 'l', 'u', 'image', 1, 0, 3);",
+        )
+        .expect("photos");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        assert_eq!(conn.query_row("SELECT subjects_enabled FROM settings", [], |row| row.get(0)), Ok(0));
+        let map = "a".repeat(64);
+        let finding =
+            "INSERT INTO subject_findings (asset_id, model, source_sha256, map_sha256) VALUES (?1, 'm', 's', ?2)";
+        conn.execute("INSERT INTO subject_maps (asset_id, sha256, content) VALUES ('a', ?1, x'01')", [&map])
+            .expect("a map");
+        assert!(conn.execute(finding, ("b", &map)).is_err(), "it is of another photo");
+        conn.execute(finding, ("a", &map)).expect("found");
+        conn.execute(finding, ("b", None::<&str>)).expect("no subject");
+        for sha256 in ["a".repeat(63), "A".repeat(64)] {
+            let kept =
+                conn.execute("INSERT INTO subject_maps (asset_id, sha256, content) VALUES ('b', ?1, x'')", [sha256]);
+            assert!(kept.is_err());
+        }
+        conn.execute("DELETE FROM subject_maps", []).expect_err("the finding names it");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
     }
 
     #[test]

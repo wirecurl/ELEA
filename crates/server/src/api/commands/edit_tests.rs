@@ -12,8 +12,11 @@ use crate::api::album_links::tests::{album, link};
 use crate::api::assets::tests::move_to;
 use crate::api::duplicates::tests::group;
 use crate::api::libraries::tests::{leave, shared_with};
+use crate::db;
 use crate::derived::Rendition;
+use crate::error::Error;
 use crate::jobs::{BarePhoto, BareVideo, Derive, DrawEdit, Job, run_now};
+use crate::storage::Sha256;
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
 /// The colours of a photo's quarters: top left, top right, bottom left, bottom right.
@@ -1345,4 +1348,44 @@ async fn light_and_colour_out_of_range_or_unknown_are_refused() {
     let foreign = command(&app, &ben, &adjust(&[asset], &json!({ "contrast": 10 }), "style")).await;
     assert_eq!(error(&foreign), (StatusCode::NOT_FOUND, "assets_not_found".to_owned()));
     assert_eq!(shown(&app, &anna, asset).await["edit"], Value::Null);
+}
+
+#[tokio::test]
+async fn the_maps_of_subjects_go_with_copies_and_merges_and_end_with_the_photo() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let file = Sha256::of(b"file");
+    let keep = async |asset: Uuid, map: &'static [u8]| {
+        let kept = app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, "m", &file, Some(map))?));
+        kept.await.expect("kept").expect("a map")
+    };
+    let has = async |asset: Uuid, map: &str| {
+        let map = map.to_owned();
+        app.store().read(move |conn| Ok::<_, Error>(db::subjects::has(conn, asset, &map)?)).await.expect("read")
+    };
+
+    let asset = photo(&app, &anna, 0).await;
+    let (first, second) = (keep(asset, b"first").await, keep(asset, b"second").await);
+    move_to(&app, &anna, &[asset], "shared").await;
+    leave(&app, &ben, "everything").await;
+    let copies = get(&app, &ben, "/api/sync").await.json()["assets"].clone();
+    let copy = copies[0]["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).expect("a copy");
+    assert!(has(copy, &first).await && has(copy, &second).await, "its history may name either");
+    let found = app.store().read(move |conn| Ok::<_, Error>(db::subjects::found(conn, copy, "m", &file)?)).await;
+    assert_eq!(found.expect("read"), Some(Some(second)));
+
+    let (kept, other) = (photo(&app, &anna, 1).await, photo(&app, &anna, 2).await);
+    let (own, taken) = (keep(kept, b"own").await, keep(other, b"taken").await);
+    applied(&app, &anna, &set(other, &turned(3))).await;
+    let group = group(&app, "similar", &[kept, other]).await;
+    let merge = json!({ "type": "mergeDuplicates", "groupId": group, "assetIds": [kept, other], "keepAssetId": kept });
+    applied(&app, &anna, &merge).await;
+    assert!(has(kept, &own).await && has(kept, &taken).await, "the edit it took over may name it");
+
+    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [kept] })).await;
+    applied(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [kept] })).await;
+    let left = "SELECT (SELECT count(*) FROM subject_maps WHERE asset_id = ?1) \
+        + (SELECT count(*) FROM subject_findings WHERE asset_id = ?1)";
+    assert_eq!(app.query_i64(left, [kept.to_string()]).await, 0);
 }

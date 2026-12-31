@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::{Input, beside, go};
 use crate::api::{command, command_with, cut, first, move_to, photos, shared_with, shown, trim, video};
 use crate::db;
+use crate::error::Error;
 use crate::jobs::codes::tests::{poster, read_codes};
 use crate::jobs::contents::tests::{sorted, traits_of};
 use crate::jobs::faces::tests::recognised;
@@ -1835,6 +1836,36 @@ async fn how_pictures_come_from_their_sensor_data_comes_back_with_them() {
     assert_eq!(origins, "12", "what is known now stays");
 }
 
+/// The edits of the snapshot name maps, and somebody may have opened the editor with one found since.
+#[tokio::test]
+async fn the_maps_of_subjects_are_those_of_then_and_those_found_since() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let (photo, gone) =
+        (app.upload(&anna, "photo", &camera.shoot()).await, app.upload(&anna, "photo", &camera.shoot()).await);
+    let keep = async |asset: Uuid, model: &'static str, map: Option<&'static [u8]>| {
+        let kept = app
+            .store()
+            .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, model, &Sha256::of(b"file"), map)?));
+        kept.await.expect("kept")
+    };
+    keep(photo, "then", Some(b"then")).await;
+    keep(gone, "then", Some(b"then")).await;
+    let name = snapshot(&app).await;
+    app.sql("DELETE FROM subject_findings", []).await;
+    app.sql("DELETE FROM subject_maps", []).await;
+    keep(photo, "now", Some(b"now")).await;
+
+    go_back(&app, &anna, &name).await;
+
+    let maps = "SELECT group_concat(CAST(content AS TEXT), ' ' ORDER BY content) FROM subject_maps WHERE asset_id = \
+        (SELECT min(id) FROM assets)";
+    assert_eq!(app.query_text(maps).await, "now then");
+    let findings = "SELECT group_concat(model, ' ' ORDER BY asset_id) FROM subject_findings";
+    assert_eq!(app.query_text(findings).await, "now then", "what was found last stays");
+}
+
 /// Going back has to say for every table whose word counts. Whoever adds one decides that here and in the module.
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "one line for each table")]
@@ -1892,6 +1923,8 @@ async fn every_table_is_decided_about() {
         "resources",
         "sidecars",
         "stacks",
+        "subject_findings",
+        "subject_maps",
         "trash_notice_assets",
         "trash_notices",
         "trim_history",
