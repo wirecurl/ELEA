@@ -15,6 +15,24 @@ struct IconAction: View {
     }
 }
 
+/// Several things that can be done, behind one icon.
+struct IconMenu<Content: View>: View {
+    let icon: ImageResource
+    let name: LocalizedStringResource
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Menu {
+            content
+        } label: {
+            Lucide(icon).foregroundStyle(Palette.text).frame(width: 46, height: 46).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .tint(Palette.text)
+        .iconName(name, icon)
+    }
+}
+
 /// An entry of a menu.
 struct MenuAction: View {
     let icon: ImageResource

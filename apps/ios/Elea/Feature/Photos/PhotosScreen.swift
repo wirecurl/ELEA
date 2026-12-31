@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PhotosScreen: View {
     let session: Session
+    let selection: Selection
     let returns: Int
 
     @State private var isHeaderGone = false
@@ -24,6 +25,7 @@ struct PhotosScreen: View {
             PhotoGrid(
                 timeline: timeline,
                 loader: loader,
+                selection: selection,
                 returns: returns,
                 bars: PhotoGridBars(bottom: floatingOffset + FloatingBar.height),
                 isHeaderGone: $isHeaderGone,
@@ -34,6 +36,14 @@ struct PhotosScreen: View {
             }
             .ignoresSafeArea()
             .titleCapsule(isShown: isHeaderGone) { TitleCapsule(text: Text(.photos)) }
+            .overlay(alignment: .topTrailing) {
+                if !selection.isActive {
+                    IconAction(icon: .lucideCircleCheck, name: .select) { selection.begin() }
+                        .floatingActions(padding: 0)
+                        .padding(.trailing, 16)
+                }
+            }
+            .selectionBar(selection, of: library, session: session)
             .background(Palette.page)
         } else {
             TitlePage(title: .photos, returns: returns) {

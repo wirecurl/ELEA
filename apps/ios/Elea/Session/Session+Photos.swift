@@ -20,15 +20,21 @@ extension Session {
         return address.flatMap(URL.init(string:))
     }
 
-    func setFavorite(_ key: Int64, _ isFavorite: Bool) async throws(Problem) {
+    func setFavorite(_ keys: [Int64], _ isFavorite: Bool) async throws(Problem) {
         let engine = try opened
-        try await blocking { try engine.setFavorite(keys: [key], isFavorite: isFavorite) }
+        try await blocking { try engine.setFavorite(keys: keys, isFavorite: isFavorite) }
     }
 
-    /// Moves a photo to the trash, from where it can be brought back.
-    func trash(_ key: Int64) async throws(Problem) {
+    /// Moves photos to the trash, from where they can be brought back.
+    func trash(_ keys: [Int64]) async throws(Problem) {
         let engine = try opened
-        try await blocking { try engine.trash(keys: [key]) }
+        try await blocking { try engine.trash(keys: keys) }
+    }
+
+    /// The same, with all that their stacks have in `album` or else in the timeline.
+    func trash(_ keys: [Int64], stacksIn album: String?) async throws(Problem) {
+        let engine = try opened
+        try await blocking { try engine.trash(keys: try engine.withStacks(keys: keys, album: album)) }
     }
 }
 

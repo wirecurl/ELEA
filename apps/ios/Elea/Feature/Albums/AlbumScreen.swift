@@ -10,6 +10,7 @@ struct AlbumScreen: View {
     @State private var open: OpenAlbum?
     @State private var loader: PictureLoader?
     @State private var dealings: AlbumDealings
+    @State private var selection = Selection()
     @State private var isHeaderGone = false
     @Environment(\.statusBarHeight) private var statusBarHeight
 
@@ -31,13 +32,20 @@ struct AlbumScreen: View {
         // The grid shades what is under it itself.
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbar {
-            if let album {
+            if let album, !selection.isActive {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if album.count > 1, let open { AlbumOrderMenu(open: open, dealings: dealings) }
-                    BarMenu(icon: .lucideEllipsisVertical, name: .albumActions) { AlbumActions(album: album, dealings: dealings) }
+                    BarMenu(icon: .lucideEllipsisVertical, name: .albumActions) {
+                        if open?.timeline?.isEmpty == false {
+                            MenuAction(icon: .lucideCircleCheck, name: .select) { selection.begin() }
+                            Divider()
+                        }
+                        AlbumActions(album: album, dealings: dealings)
+                    }
                 }
             }
         }
+        .selectionBar(selection, of: open, session: session)
         .albumQuestions(dealings, onEnd: onEnd)
         .task {
             await session.albums.want()
@@ -54,6 +62,7 @@ struct AlbumScreen: View {
             PhotoGrid(
                 timeline: timeline,
                 loader: loader,
+                selection: selection,
                 returns: 0,
                 bars: PhotoGridBars(top: bar),
                 isHeaderGone: $isHeaderGone,

@@ -224,6 +224,11 @@ impl Engine {
         self.ask(|library| library.set_favorite(&keys, is_favorite))
     }
 
+    /// These photos and what else their stacks have where they are shown, in the timeline or an `album`.
+    pub fn with_stacks(&self, keys: Vec<i64>, album: Option<String>) -> Result<Vec<i64>, Problem> {
+        self.ask(|library| library.with_stacks(&album.map_or(Scope::Library, Scope::Album), &keys))
+    }
+
     /// Moves photos to the trash, from where they can be brought back. Shows at once and reaches the server when it can.
     pub fn trash(&self, keys: Vec<i64>) -> Result<(), Problem> {
         self.ask(|library| library.trash(&keys))

@@ -11,11 +11,11 @@ const catalog = join(here, '../Elea/Resources/Icons.xcassets')
 
 const ICONS = [
   'aperture', 'arrow-up-down', 'battery-charging', 'calendar', 'calendar-arrow-down', 'calendar-arrow-up', 'camera',
-  'chevron-down', 'chevron-right', 'chevrons-up-down', 'circle-check', 'circle-dot-dashed', 'clock', 'clock-plus',
-  'cloud-off', 'cloud-upload', 'ellipsis-vertical', 'eye', 'eye-off', 'file', 'heart', 'images', 'info', 'layers',
-  'layers-2', 'log-out', 'map-pin', 'pause', 'pencil', 'play', 'plus', 'scan', 'search', 'server', 'smartphone',
-  'square-library', 'sun-moon', 'text', 'trash-2', 'triangle-alert', 'user-round', 'users', 'video', 'volume-2',
-  'volume-x', 'x', 'zap',
+  'check', 'chevron-down', 'chevron-right', 'chevrons-up-down', 'circle-check', 'circle-dot-dashed', 'clock',
+  'clock-plus', 'cloud-off', 'cloud-upload', 'ellipsis-vertical', 'eye', 'eye-off', 'file', 'heart',
+  'image-minus', 'images', 'info', 'layers', 'layers-2', 'log-out', 'map-pin', 'pause', 'pencil', 'play', 'plus',
+  'scan', 'search', 'server', 'smartphone', 'square-library', 'square-plus', 'sun-moon', 'text', 'trash-2',
+  'triangle-alert', 'user-round', 'users', 'video', 'volume-2', 'volume-x', 'wallpaper', 'x', 'zap',
 ]
 /** Icons that are drawn filled as well, as `<name>-filled`. */
 const FILLED = ['heart']

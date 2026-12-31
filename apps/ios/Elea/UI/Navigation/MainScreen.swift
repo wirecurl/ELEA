@@ -9,6 +9,7 @@ struct MainScreen: View {
     let preferences: Preferences
 
     @State private var tab = AppTab.photos
+    @State private var selection = Selection()
     @State private var albumRoute: [String] = []
     @State private var libraryRoute: [LibraryRoute] = []
     /// Counts taps on the tab that is already open: they lead back to the top of its page.
@@ -17,7 +18,8 @@ struct MainScreen: View {
 
     private var showsBar: Bool {
         switch tab {
-        case .photos, .search: true
+        case .photos: !selection.isActive
+        case .search: true
         case .albums: albumRoute.isEmpty
         case .library: libraryRoute.isEmpty
         }
@@ -36,6 +38,9 @@ struct MainScreen: View {
                             .padding(.bottom, floatingOffset)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 40)))
                     }
+                }
+                .overlay(alignment: .bottom) {
+                    NoticePill(notices: session.notices).padding(.bottom, floatingOffset + FloatingBar.height + 12)
                 }
         }
         // The bar stays where it is under the keyboard; the pages make room for it themselves.
@@ -58,7 +63,7 @@ struct MainScreen: View {
     private func page(_ tab: AppTab) -> some View {
         let returns = returns[tab, default: 0]
         switch tab {
-        case .photos: PhotosScreen(session: session, returns: returns)
+        case .photos: PhotosScreen(session: session, selection: selection, returns: returns)
         case .albums: AlbumsScreen(session: session, route: $albumRoute, returns: returns)
         case .search: UnbuiltScreen(tab: tab, returns: returns)
         case .library:

@@ -18,18 +18,20 @@ struct AlbumActions: View {
 }
 
 extension View {
-    /// Asks what `dealings` has to ask. `onCreate` gets the id of a new album, and `onEnd` is told of one that is gone.
+    /// Asks what `dealings` has to ask, with `create` on the button that makes a new album. `onCreate` gets the id of a new album, and `onEnd` is told of one that is gone.
     func albumQuestions(
         _ dealings: AlbumDealings,
+        create: LocalizedStringResource = .albumCreate,
         onCreate: @escaping (String) -> Void = { _ in },
         onEnd: @escaping () -> Void = {}
     ) -> some View {
-        modifier(AlbumQuestions(dealings: dealings, onCreate: onCreate, onEnd: onEnd))
+        modifier(AlbumQuestions(dealings: dealings, create: create, onCreate: onCreate, onEnd: onEnd))
     }
 }
 
 private struct AlbumQuestions: ViewModifier {
     @Bindable var dealings: AlbumDealings
+    let create: LocalizedStringResource
     let onCreate: (String) -> Void
     let onEnd: () -> Void
 
@@ -42,7 +44,7 @@ private struct AlbumQuestions: ViewModifier {
                 Button {
                     Task { await name(for: question) }
                 } label: {
-                    Text(question == .create ? .albumCreate : .albumRename)
+                    Text(question == .create ? create : .albumRename)
                 }
                 .disabled(!dealings.isNamed)
                 cancel

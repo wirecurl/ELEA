@@ -5,6 +5,7 @@ import SwiftUI
 struct AlbumCover: View {
     let cover: Int64?
     let session: Session
+    var radius = SegmentShape.outer
 
     /// Of `shown`, which stays until another one is there.
     @State private var shown: LoadedPicture?
@@ -29,10 +30,10 @@ struct AlbumCover: View {
                 if cover != nil, let shown {
                     Image(uiImage: shown.image).resizable().scaledToFill()
                 } else {
-                    Lucide(.lucideImages, size: 28).foregroundStyle(Palette.secondaryText)
+                    Lucide(.lucideImages, size: radius < SegmentShape.outer ? 18 : 28).foregroundStyle(Palette.secondaryText)
                 }
             }
-            .clipShape(.rect(cornerRadius: SegmentShape.outer, style: .continuous))
+            .clipShape(.rect(cornerRadius: radius, style: .continuous))
             .accessibilityHidden(true)
             .task(id: wish) { await load() }
     }

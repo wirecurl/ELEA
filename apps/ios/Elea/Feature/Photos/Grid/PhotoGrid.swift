@@ -5,6 +5,7 @@ import SwiftUI
 struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
     let timeline: Timeline
     let loader: PictureLoader
+    let selection: Selection
     /// Changes when the person asks for the open tab again, which leads back to the top.
     let returns: Int
     /// What covers the photos beside the edges of the screen: the bars at the top and at the bottom.
@@ -25,7 +26,10 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
         grid.onRefresh = onRefresh
         grid.bars = bars
         grid.isStill = context.environment.accessibilityReduceMotion
+        grid.onPick = { selection.begin() }
+        grid.onChoose = { selection.keys = $0 }
         grid.show(timeline, header: AnyView(header))
+        grid.select(selection.keys, isSelecting: selection.isActive)
         if context.coordinator.returns != returns {
             context.coordinator.returns = returns
             grid.returnToTop()
@@ -47,6 +51,10 @@ struct PhotoGridBars: Equatable {
 final class PhotoGridController: UIViewController {
     var onHeader: (Bool) -> Void = { _ in }
     var onOpen: (Int64) -> Void = { _ in }
+    /// The person begins to pick photos.
+    var onPick: () -> Void = {}
+    /// These are the ones picked now.
+    var onChoose: (Set<Int64>) -> Void = { _ in }
     var onRefresh: () -> Void = {}
     var bars = PhotoGridBars() { didSet { if bars != oldValue { view.setNeedsLayout() } } }
     /// Whether the person asked for less motion.
@@ -64,6 +72,9 @@ final class PhotoGridController: UIViewController {
     private var laidOut: (metrics: GridMetrics, header: CGFloat)?
     private var isZooming = false
     private var isHeaderGone = false
+    private var chosen: Set<Int64> = []
+    private(set) lazy var sweeper = Sweeper(over: photos)
+    private var sweep: Sweep?
     private var pace = Pace()
 
     private lazy var photos = UICollectionView(frame: .zero, collectionViewLayout: emptyLayout)
@@ -98,7 +109,15 @@ final class PhotoGridController: UIViewController {
         photos.register(PhotoCell.self, forCellWithReuseIdentifier: PhotoCell.identifier)
         let heading = UICollectionView.elementKindSectionHeader
         photos.register(MonthHeading.self, forSupplementaryViewOfKind: heading, withReuseIdentifier: MonthHeading.identifier)
+        photos.allowsMultipleSelectionDuringEditing = true
         photos.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
+        photos.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(held)))
+        sweeper.onBegin = { [weak self] in self?.beginSweep(at: $0) }
+        sweeper.onReach = { [weak self] in self?.sweep(to: $0) }
+        sweeper.onEnd = { [weak self] in
+            self?.sweep = nil
+            self?.rest()
+        }
         let refresh = UIRefreshControl()
         refresh.addAction(
             UIAction { [weak self, weak refresh] _ in
@@ -139,6 +158,47 @@ final class PhotoGridController: UIViewController {
         }
         wantPictures()
     }
+
+    /// Shows the photos of `keys` as picked, and has a tap pick others while `isSelecting`.
+    func select(_ keys: Set<Int64>, isSelecting: Bool) {
+        if photos.isEditing != isSelecting { photos.isEditing = isSelecting }
+        sweeper.isEnabled = isSelecting
+        if !isSelecting { sweeper.end() }
+        chosen = keys
+        showChosen()
+    }
+
+    private func showChosen() {
+        guard let layout else { return }
+        let shown = Set(photos.indexPathsForSelectedItems ?? [])
+        let wanted = Set(chosen.compactMap(timeline.index).map(layout.path))
+        for path in shown.subtracting(wanted) { photos.deselectItem(at: path, animated: false) }
+        for path in wanted.subtracting(shown) { photos.selectItem(at: path, animated: false, scrollPosition: []) }
+    }
+
+    @objc private func held(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began {
+            guard !photos.isEditing, photos.indexPathForItem(at: gesture.location(in: photos)) != nil else { return }
+            photos.isEditing = true
+            onPick()
+        }
+        sweeper.follow(gesture)
+    }
+
+    private func beginSweep(at path: IndexPath) {
+        sweep = Sweep(start: key(at: path), before: chosen)
+        sweep(to: path)
+    }
+
+    private func sweep(to path: IndexPath) {
+        guard let picked = sweep?.picked(to: key(at: path), in: timeline), picked != chosen else { return }
+        feedback.selectionChanged()
+        chosen = picked
+        showChosen()
+        onChoose(picked)
+    }
+
+    private func key(at path: IndexPath) -> Int64 { timeline.photos[timeline.months[path.section].photos.lowerBound + path.item].key }
 
     func returnToTop() {
         photos.setContentOffset(CGPoint(x: -photos.contentInset.left, y: -photos.contentInset.top), animated: !isStill)
@@ -212,6 +272,7 @@ final class PhotoGridController: UIViewController {
         photos.collectionViewLayout = layout
         photos.reloadData()
         if anchor != nil { photos.contentOffset = layout.targetContentOffset(forProposedContentOffset: photos.contentOffset) }
+        showChosen()
         photos.layoutIfNeeded()
         completion()
     }
@@ -310,8 +371,18 @@ extension PhotoGridController: UICollectionViewDataSource, UICollectionViewDeleg
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt path: IndexPath) {
+        let key = key(at: path)
+        guard !collectionView.isEditing else {
+            chosen.insert(key)
+            return onChoose(chosen)
+        }
         collectionView.deselectItem(at: path, animated: false)
-        onOpen(timeline.photos[timeline.months[path.section].photos.lowerBound + path.item].key)
+        onOpen(key)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didDeselectItemAt path: IndexPath) {
+        chosen.remove(key(at: path))
+        onChoose(chosen)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {

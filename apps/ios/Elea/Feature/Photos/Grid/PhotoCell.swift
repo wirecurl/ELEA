@@ -1,4 +1,5 @@
 import EleaEngine
+import SwiftUI
 import UIKit
 
 /// A photo in the grid: its picture, and small marks where there is room for them.
@@ -9,15 +10,16 @@ final class PhotoCell: UICollectionViewCell {
 
     private(set) var key: Int64?
     let picture = UIImageView()
-    private lazy var marks = PhotoMarks(over: contentView)
+    private lazy var marks = PhotoMarks(in: contentView, over: picture)
     private var photo: Photo?
+    private var badge: UIView?
+
+    override var isSelected: Bool { didSet { if isSelected != oldValue { showChoice() } } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         picture.contentMode = .scaleAspectFill
         picture.clipsToBounds = true
-        picture.frame = contentView.bounds
-        picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.addSubview(picture)
         isAccessibilityElement = true
         accessibilityTraits = [.image, .button]
@@ -36,7 +38,25 @@ final class PhotoCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        placePicture()
         showMarks()
+    }
+
+    private func placePicture() {
+        let inset = isSelected ? min(bounds.width, bounds.height) * 0.08 : 0
+        picture.frame = contentView.bounds.insetBy(dx: inset, dy: inset)
+        picture.layer.cornerRadius = inset
+        badge?.frame.origin = CGPoint(x: inset + 4, y: inset + 4)
+    }
+
+    private func showChoice() {
+        badge?.removeFromSuperview()
+        badge = isSelected ? ChosenBadge(width: min(24, bounds.width * 0.4)) : nil
+        if let badge { contentView.addSubview(badge) }
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.15) {
+            self.placePicture()
+            self.contentView.layoutIfNeeded()
+        }
     }
 
     private func showMarks() {
@@ -44,12 +64,30 @@ final class PhotoCell: UICollectionViewCell {
     }
 
     /// Dense levels never make the views for them.
-    private var marksExist: Bool { contentView.subviews.count > 1 }
+    private var marksExist: Bool { contentView.subviews.count > (badge == nil ? 1 : 2) }
 
     override var accessibilityLabel: String? {
         get { photo?.spoken }
         set {}
     }
+}
+
+/// Says that a photo is picked.
+private final class ChosenBadge: UIView {
+    init(width: CGFloat) {
+        super.init(frame: CGRect(x: 0, y: 0, width: width, height: width))
+        backgroundColor = UIColor(Palette.accent)
+        layer.cornerRadius = width / 2
+        layer.borderWidth = 1.5
+        layer.borderColor = UIColor.white.cgColor
+        let check = UIImageView(image: UIImage(resource: .lucideCheck))
+        check.tintColor = UIColor(Palette.onAccent)
+        check.frame = bounds.insetBy(dx: width * 0.2, dy: width * 0.2)
+        addSubview(check)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("made in code only") }
 }
 
 /// What a photo is beside its picture, in its corners.
@@ -62,7 +100,7 @@ private final class PhotoMarks {
     private let count = PhotoMarks.label()
     private let rows: [UIStackView]
 
-    init(over view: UIView) {
+    init(in view: UIView, over picture: UIView) {
         let top = UIStackView(arrangedSubviews: [shared, stack, count])
         let left = UIStackView(arrangedSubviews: [heart])
         let right = UIStackView(arrangedSubviews: [live, duration])
@@ -79,12 +117,12 @@ private final class PhotoMarks {
             view.addSubview(row)
         }
         NSLayoutConstraint.activate([
-            top.topAnchor.constraint(equalTo: view.topAnchor, constant: 5),
-            top.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -5),
-            left.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -5),
-            left.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 5),
-            right.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -5),
-            right.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -5),
+            top.topAnchor.constraint(equalTo: picture.topAnchor, constant: 5),
+            top.trailingAnchor.constraint(equalTo: picture.trailingAnchor, constant: -5),
+            left.bottomAnchor.constraint(equalTo: picture.bottomAnchor, constant: -5),
+            left.leadingAnchor.constraint(equalTo: picture.leadingAnchor, constant: 5),
+            right.bottomAnchor.constraint(equalTo: picture.bottomAnchor, constant: -5),
+            right.trailingAnchor.constraint(equalTo: picture.trailingAnchor, constant: -5),
         ])
     }
 

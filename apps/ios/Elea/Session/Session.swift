@@ -18,6 +18,7 @@ final class Session {
 
     private(set) var state = State.starting
     let library = LibraryState()
+    let notices = Notices()
     @ObservationIgnored private(set) lazy var albums = Albums { [weak self] in self?.engine }
 
     @ObservationIgnored private var engine: (any EngineProtocol)?

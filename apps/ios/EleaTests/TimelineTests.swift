@@ -81,4 +81,77 @@ struct PhotoGridTests {
             #expect(headings.count == (timeline.hasMonths ? timeline.months.count : 0))
         }
     }
+
+    @Test func `keeps photos picked when others come and go`() throws {
+        let grid = PhotoGridController(loader: PictureLoader(source: NoPictures()))
+        grid.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let collection = try #require(grid.view.subviews.compactMap { $0 as? UICollectionView }.first)
+        func picked() -> [Int64] { (collection.indexPathsForSelectedItems ?? []).map(\.item).sorted().map { grid.timeline.photos[$0].key } }
+        grid.show(Timeline([.sample(1), .sample(2), .sample(3)]), header: AnyView(EmptyView()))
+        grid.view.layoutIfNeeded()
+        grid.select([1, 3], isSelecting: true)
+        #expect(picked() == [1, 3] && collection.isEditing)
+        grid.show(Timeline([.sample(4), .sample(1), .sample(3)]), header: AnyView(EmptyView()))
+        #expect(picked() == [1, 3])
+        grid.select([1, 4], isSelecting: true)
+        #expect(picked() == [4, 1])
+
+        var told: [Set<Int64>] = []
+        grid.onChoose = { told.append($0) }
+        grid.collectionView(collection, didSelectItemAt: IndexPath(item: 2, section: 0))
+        grid.collectionView(collection, didDeselectItemAt: IndexPath(item: 0, section: 0))
+        #expect(told == [[1, 3, 4], [1, 3]])
+        grid.select([], isSelecting: false)
+        #expect(picked().isEmpty && !collection.isEditing)
+        var opened: Int64?
+        grid.onOpen = { opened = $0 }
+        grid.collectionView(collection, didSelectItemAt: IndexPath(item: 1, section: 0))
+        #expect(opened == 1)
+    }
+
+    @Test func `picks the photos under a finger and goes on past the edge`() throws {
+        let grid = PhotoGridController(loader: PictureLoader(source: NoPictures()))
+        grid.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        grid.show(Timeline((1...200).map { Photo.sample($0) }), header: AnyView(EmptyView()))
+        grid.view.layoutIfNeeded()
+        let collection = try #require(grid.view.subviews.compactMap { $0 as? UICollectionView }.first)
+        let order = grid.timeline.photos.map(\.key)
+        func middle(_ item: Int) throws -> CGPoint {
+            let place = try #require(collection.layoutAttributesForItem(at: IndexPath(item: item, section: 0)))
+            return grid.view.convert(place.center, from: collection)
+        }
+        var told: Set<Int64> = []
+        grid.onChoose = { told = $0 }
+        #expect(!grid.sweeper.isEnabled)
+        grid.select([], isSelecting: true)
+        #expect(grid.sweeper.isEnabled)
+
+        grid.sweeper.begin(at: try middle(1))
+        #expect(told == [order[1]])
+        grid.sweeper.move(to: try middle(6))
+        #expect(told == Set(order[1...6]) && collection.indexPathsForSelectedItems?.count == 6)
+        grid.sweeper.move(to: try middle(3))
+        #expect(told == Set(order[1...3]))
+        grid.sweeper.move(to: CGPoint(x: 401, y: try middle(3).y))
+        #expect(told.contains(order[1]) && told.count >= 3, "between photos and beside them it is the nearest")
+        grid.sweeper.crawl(for: 1)
+        #expect(collection.contentOffset.y <= 0, "away from the edge nothing moves")
+        grid.sweeper.move(to: CGPoint(x: 200, y: 860))
+        let before = told.count
+        grid.sweeper.crawl(for: 0.5)
+        #expect(collection.contentOffset.y > 0 && told.count > before)
+        for _ in 0..<100 { grid.sweeper.crawl(for: 1) }
+        #expect(collection.contentOffset.y == collection.contentSize.height + collection.contentInset.bottom - 874, "not past the end")
+        grid.sweeper.end()
+
+        grid.sweeper.move(to: try middle(150))
+        #expect(told.count > before, "without a finger down nothing happens")
+        grid.select([order[199]], isSelecting: true)
+        grid.sweeper.begin(at: try middle(199))
+        #expect(told.isEmpty, "begun on a picked one it lets go")
+        grid.select([], isSelecting: false)
+        #expect(!grid.sweeper.isEnabled)
+        grid.sweeper.begin(at: CGPoint(x: 1, y: 5000))
+        #expect(told.isEmpty, "beside the photos nothing begins")
+    }
 }

@@ -362,6 +362,8 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
 
     app.engine.set_favorite(vec![key], true).expect("favourite");
     assert!(app.engine.photos().expect("photos")[0].is_favorite);
+    assert_eq!(app.engine.with_stacks(vec![key], None), Ok(vec![key]));
+    assert_eq!(app.engine.with_stacks(vec![key], Some("0197a5f2-7c1b-7000-8000-0000000000bb".into())), Ok(vec![key]));
     app.engine.trash(vec![key]).expect("trash");
     assert_eq!(app.engine.photos(), Ok(Vec::new()));
 }

@@ -25,6 +25,9 @@ nonisolated final class FakeEngine: EngineProtocol {
         /// How often each album is open.
         var open: [String: Int] = [:]
         var asked: [String] = []
+        var undone: [String] = []
+        /// What the stacks have besides.
+        var stacked: [Int64] = []
         /// Of the page to sign in on; the sign-in waits until it is cancelled.
         var page: String?
     }
@@ -122,10 +125,34 @@ nonisolated final class FakeEngine: EngineProtocol {
         try fail()
         change { answers in answers.albums.removeAll { $0.id == album && $0.role != .owner } }
     }
-    func addToAlbum(album: String, keys: [Int64]) throws -> AlbumChange { AlbumChange(count: 0, undo: "") }
-    func removeFromAlbum(album: String, keys: [Int64]) throws -> AlbumChange { AlbumChange(count: 0, undo: "") }
-    func undoInAlbum(undo: String) throws {}
-    func setAlbumCover(album: String, key: Int64?) throws {}
+    func addToAlbum(album: String, keys: [Int64]) throws -> AlbumChange {
+        try fail()
+        let there = now.albumPhotos[album, default: []].map(\.key)
+        let new = keys.filter { !there.contains($0) }
+        change { $0.albumPhotos[album, default: []] += new.map { .sample($0) } }
+        return AlbumChange(count: UInt32(new.count), undo: new.isEmpty ? "" : "\(album) \(new.count)")
+    }
+    func removeFromAlbum(album: String, keys: [Int64]) throws -> AlbumChange {
+        try fail()
+        let before = now.albumPhotos[album, default: []].count
+        change { $0.albumPhotos[album, default: []].removeAll { keys.contains($0.key) } }
+        let count = before - now.albumPhotos[album, default: []].count
+        return AlbumChange(count: UInt32(count), undo: "\(album) -\(count)")
+    }
+    func undoInAlbum(undo: String) throws {
+        try fail()
+        change { $0.undone.append(undo) }
+    }
+    func setAlbumCover(album: String, key: Int64?) throws {
+        try fail()
+        change { answers in
+            for index in answers.albums.indices where answers.albums[index].id == album {
+                answers.albums[index].cover = key
+                answers.albums[index].isCoverChosen = key != nil
+            }
+        }
+    }
+    func withStacks(keys: [Int64], album: String?) throws -> [Int64] { keys + now.stacked }
 
     func unsentChanges() throws -> UInt32 { now.unsent }
     func checkServer(server: String) throws { try fail() }

@@ -67,9 +67,11 @@ struct ViewerBottomBar: View {
 
     @State private var isInforming = false
     @State private var isAsking = false
+    @State private var isAdding = false
 
     var body: some View {
         VStack(spacing: 8) {
+            NoticePill(notices: model.session.notices)
             if model.photo.isVideo, let playback = model.playback, playback.phase == .ready {
                 PlaybackBar(playback: playback, onMute: model.mute)
             }
@@ -88,23 +90,34 @@ struct ViewerBottomBar: View {
                 if !model.photo.isAlbumOnly {
                     IconAction(icon: .lucideTrash2, name: .trashMove) { isAsking = true }
                 }
+                if hasMore { IconMenu(icon: .lucideEllipsisVertical, name: .moreActions) { more } }
             }
             .floatingActions()
         }
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $isInforming) { InfoSheet(photo: model.photo, album: model.photos.album, session: model.session) }
-        .alert(Text(.trashTitle), isPresented: $isAsking) {
-            Button(role: .destructive) {
-                Task { await model.trash() }
-            } label: {
-                Text(.trashMove)
+        .sheet(isPresented: $isAdding) { AddToAlbumSheet(keys: [model.photo.key], session: model.session) }
+        .trashQuestion(isPresented: $isAsking, isShared: model.photo.isShared) { Task { await model.trash() } }
+    }
+
+    private var hasMore: Bool { !model.photo.isAlbumOnly || model.album?.role == .owner || canRemove }
+    private var canRemove: Bool { model.photo.isRemovable && model.album?.isSmart == false }
+
+    @ViewBuilder
+    private var more: some View {
+        if !model.photo.isAlbumOnly {
+            MenuAction(icon: .lucideSquarePlus, name: .albumAddTitle) { isAdding = true }
+        }
+        if model.album?.role == .owner {
+            MenuAction(
+                icon: model.isCover ? .lucideImages : .lucideWallpaper,
+                name: model.isCover ? .albumCoverAutomatic : .albumCoverChoose
+            ) {
+                Task { await model.toggleCover() }
             }
-            Button(role: .cancel) {
-            } label: {
-                Text(.cancel)
-            }
-        } message: {
-            Text(model.photo.isShared ? .trashTextShared : .trashText)
+        }
+        if canRemove {
+            MenuAction(icon: .lucideImageMinus, name: .albumRemove) { Task { await model.removeFromAlbum() } }
         }
     }
 }

@@ -170,8 +170,6 @@ final class PhotoViewer: UIViewController {
         ]
     }
 
-    override var canBecomeFirstResponder: Bool { true }
-
     @objc private func escaped() { close() }
     @objc private func wentBack() { turn(by: -1) }
     @objc private func wentOn() { turn(by: 1) }

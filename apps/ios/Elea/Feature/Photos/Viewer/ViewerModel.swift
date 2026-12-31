@@ -116,14 +116,33 @@ final class ViewerModel {
 
     func toggleFavorite() async {
         let photo = photo
-        await change { () throws(Problem) in try await self.session.setFavorite(photo.key, !photo.isFavorite) }
+        await change { () throws(Problem) in try await self.session.setFavorite([photo.key], !photo.isFavorite) }
     }
 
     /// The viewer goes on to the next photo once the timeline says that this one is gone.
     func trash() async {
         let key = photo.key
-        await change { () throws(Problem) in try await self.session.trash(key) }
+        await change { () throws(Problem) in try await self.session.trash([key]) }
     }
+
+    /// The album the photo is shown in, if any.
+    var album: Album? { photos.album.flatMap { session.albums.state[$0] } }
+
+    func removeFromAlbum() async {
+        guard let album = photos.album else { return }
+        let key = photo.key
+        await change { () throws(Problem) in try await self.session.remove([key], from: album) }
+    }
+
+    /// Has the album shown by this photo, or by the one the server picks if it is this one already.
+    func toggleCover() async {
+        guard let album else { return }
+        let key = isCover ? nil : photo.key
+        await change { () throws(Problem) in try await self.session.setCover(of: album.id, to: key) }
+    }
+
+    /// Its owner chose the photo to show the album by.
+    var isCover: Bool { album.map { $0.isCoverChosen && $0.cover == photo.key } ?? false }
 
     private func change(_ change: () async throws(Problem) -> Void) async {
         do throws(Problem) {
