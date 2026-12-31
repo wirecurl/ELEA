@@ -1,5 +1,6 @@
 package elea.store
 
+import okio.Buffer
 import okio.BufferedSource
 import okio.buffer
 import okio.sink
@@ -102,14 +103,61 @@ internal class MediaCache(
         content: BufferedSource,
     ): File = write(file(WIDE, id, version), content)
 
+    /**
+     * The light behind the file with this [id] in one version, if all of it is there: its picture, and how the camera's
+     * comes from it.
+     */
+    fun findLight(
+        id: String,
+        version: Int,
+    ): SensorLight.Found? {
+        val rendering = touched(file(RENDERING, id, version)) ?: return null
+        val picture = touched(file(LIGHT, id, version)) ?: return null
+        return SensorLight.Found(picture, rendering.readText())
+    }
+
+    /** Keeps the [picture] of the light, which counts once [writeRendering] has said how the camera's comes from it. */
+    fun writeLight(
+        id: String,
+        version: Int,
+        picture: BufferedSource,
+    ): File {
+        file(RENDERING, id, version).delete()
+        return write(file(LIGHT, id, version), picture)
+    }
+
+    fun writeRendering(
+        id: String,
+        version: Int,
+        rendering: String,
+    ): File = write(file(RENDERING, id, version), Buffer().writeUtf8(rendering))
+
+    fun dropLight(
+        id: String,
+        version: Int,
+    ) {
+        file(RENDERING, id, version).delete()
+        file(LIGHT, id, version).delete()
+    }
+
     /** Deletes the pictures [of] all but what [stays], and what an earlier process began to write. */
     fun keep(
         of: Pictured,
         stays: (String) -> Boolean,
     ) = when (of) {
-        Pictured.FACES -> keep(FACES, stays)
-        Pictured.OWN -> (Rendition.entries.map { it.path } + FULL + WIDE).forEach { keep(it, stays) }
-        Pictured.SHARED -> keep(SHARED, stays)
+        Pictured.FACES -> {
+            keep(FACES, stays)
+        }
+
+        Pictured.OWN -> {
+            (Rendition.entries.map { it.path } + FULL + WIDE + LIGHT + RENDERING).forEach {
+                keep(it, stays)
+            }
+        }
+
+        Pictured.SHARED -> {
+            keep(SHARED, stays)
+        }
     }
 
     /** A rendition of the asset with this [id], which the user sees through an album alone, if it is there. */
@@ -242,6 +290,8 @@ internal class MediaCache(
         const val SHARED = "shared"
         const val FULL = "full"
         const val WIDE = "wide"
+        const val LIGHT = "light"
+        const val RENDERING = "rendering"
         const val PARTIAL = "partial"
         const val LIMIT = 1L shl 30
         val TOUCH_AFTER = TimeUnit.DAYS.toMillis(1)

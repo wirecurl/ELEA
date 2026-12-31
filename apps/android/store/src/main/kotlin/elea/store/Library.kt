@@ -533,6 +533,45 @@ public class Library private constructor(
             found?.takeIf { it.length() > 0 }
         }
 
+    /**
+     * The light on the sensor behind the photo with this [key], as large as [wide]; null for a photo without a RAW, one
+     * whose light only a later app understands, and without [fetch] when it is not here. The server is asked even then:
+     * it may have developed the RAW anew. It makes the light when it is first asked for, which is waited for until the
+     * caller gives up. Fails with an [ApiException] when the server cannot be asked.
+     */
+    public suspend fun sensorLight(
+        key: Long,
+        fetch: Boolean = true,
+    ): SensorLight? =
+        withContext(Dispatchers.IO) {
+            val wanted = database.look { wantedInFull(it, key) } ?: return@withContext null
+            if (!fetch) return@withContext media.findLight(wanted.file, wanted.version)
+            try {
+                fetchLight(wanted)
+            } catch (e: ApiException.Refused) {
+                if (e.status == 404) null else throw e
+            }
+        }
+
+    private suspend fun fetchLight(wanted: WantedInFull): SensorLight? {
+        val answer = onceMade({}) { answered { api.get<SensorAnswer>(wanted.light) } }
+        if (answer.state == "refused") {
+            media.dropLight(wanted.file, wanted.version)
+            return SensorLight.Refused
+        }
+        if (answer.state != "ready" || answer.process != RAW_PROCESS) return null
+        val rendering = answer.rendering?.toString() ?: return null
+        media.findLight(wanted.file, wanted.version)?.takeIf { it.rendering == rendering }?.let { return it }
+        val request = Request.Builder().url(api.url("${wanted.light}/picture", wanted.query)).build()
+        val picture =
+            onceMade({}) {
+                answered { download(request) { media.writeLight(wanted.file, wanted.version, it) } }
+            }
+        val said = media.writeRendering(wanted.file, wanted.version, rendering)
+        val isThere = listOf(picture, said).mapNotNull { pictures.whileThere(Pictured.OWN, wanted.file, it) }.size == 2
+        return if (isThere) SensorLight.Found(picture, rendering) else null
+    }
+
     private suspend fun fetchWide(wanted: WantedInFull): File {
         val request = Request.Builder().url(api.url("${wanted.path}/preview", wanted.query)).build()
         return api.exchange(request) { response ->
@@ -597,7 +636,7 @@ public class Library private constructor(
             // Drawing goes on without a table, which the picture would lack.
             val hasTable = settings.table?.let { presets.table(it, fetch) != null } ?: true
             if (!hasTable) return@withContext null
-            val redrawn = settings.run { Redrawn(edit, isOfFile = true, light, masks, retouch, table) }
+            val redrawn = settings.run { Redrawn(edit, isOfFile = true, light, masks, retouch, table, isFromLight) }
             painted(key, redrawn, Rendition.PREVIEW, fetch)
         }
 
@@ -636,7 +675,13 @@ public class Library private constructor(
         val own = if (redrawn.isOfFile) phone.unedited(key) else null
         val table = redrawn.table?.let { sha256 -> database.look { readTable(it, sha256) } }
         val longest = database.look { readAsset(it, key) }?.file?.run { maxOf(width ?: 0, height ?: 0) } ?: 0
-        val light = redrawn.light?.let { EditLight(it, table, redrawn.masks, longest) }
+        val sensor =
+            if (redrawn.isFromLight) {
+                database.look { wantedInFull(it, key) }?.run { media.findLight(file, version) }
+            } else {
+                null
+            }
+        val light = redrawn.light?.let { EditLight(it, table, redrawn.masks, longest, sensor) }
 
         suspend fun paint(file: File?) = file?.let { painter.draw(it, redrawn.retouch, redrawn.edit, light, side) }
 

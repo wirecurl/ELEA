@@ -85,6 +85,8 @@ internal fun wantedOfFile(
 /** Where the server has a photo without its edit in full size, the id of the [file] that is of, and its [version]. */
 internal class WantedInFull(
     val path: String,
+    /** Where it has the light on the sensor behind it. */
+    val light: String,
     val file: String,
     val version: Int,
 ) {
@@ -101,7 +103,7 @@ internal fun wantedInFull(
     val id = connection.query("SELECT id FROM assets WHERE key = ?", key) { it.getText(0) }.firstOrNull() ?: return null
     // The server may develop a RAW anew, which its small pictures tell.
     val version = wantedOfFile(connection, key, Rendition.PREVIEW)?.version ?: return null
-    return WantedInFull("api/assets/$id/unedited", asset.file.id, version)
+    return WantedInFull("api/assets/$id/unedited", "api/assets/$id/sensor-light", asset.file.id, version)
 }
 
 /** The [file] of a photo and the [thumbhash] of its picture. */

@@ -14,6 +14,7 @@ import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -24,6 +25,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 
+private const val LIGHT = """{"state":"ready","process":1,"rendering":{"gain":[1.5,1.0]}}"""
 private const val LIT = """{"adjustments":{"exposure":0.5}}"""
 
 /** The pictures of edited photos: the server's, and those the phone draws until there is one. */
@@ -54,6 +56,10 @@ class PicturesTest {
     @Volatile
     private var online = true
 
+    /** What the server says of the light behind the photo. */
+    @Volatile
+    private var light = LIGHT
+
     @Before
     fun start() {
         server.dispatcher =
@@ -78,6 +84,9 @@ class PicturesTest {
                             if (making > 0) {
                                 making -= 1
                                 return refusal("not_ready")
+                            }
+                            if (what == "sensor-light") {
+                                return MockResponse.Builder().body(light).build()
                             }
                             if (isNarrow && path.endsWith("/unedited/preview")) {
                                 return MockResponse.Builder().code(204).build()
@@ -364,6 +373,73 @@ class PicturesTest {
             assertThrows(ApiException::class.java) { runBlocking { library.wide(key) } }
         }
     }
+
+    @Test
+    fun `an editor gets the light behind a photo once the server has made it, and it stays on the phone`() {
+        making = 2
+        test { library, key ->
+            assertNull("only what is there", library.sensorLight(key, fetch = false))
+            val found = library.sensorLight(key) as SensorLight.Found
+            assertEquals("picture?${library.asksFor(key)}", found.picture.text())
+            assertEquals("""{"gain":[1.5,1.0]}""", found.rendering)
+            assertEquals("once it was made", List(3) { "sensor-light" } + found.picture.text(), asked.toList())
+            asked.clear()
+            assertEquals(found.picture, (library.sensorLight(key) as SensorLight.Found).picture)
+            assertEquals("the picture is had once", listOf("sensor-light"), asked.toList())
+            online = false
+            val kept = library.sensorLight(key, fetch = false) as SensorLight.Found
+            assertEquals(found.picture to found.rendering, kept.picture to kept.rendering)
+            assertThrows(ApiException::class.java) { runBlocking { library.sensorLight(key) } }
+            assertNull("no such photo", library.sensorLight(4711))
+        }
+    }
+
+    @Test
+    fun `light that the server developed anew is had anew, and refused light goes`() =
+        test { library, key ->
+            library.sensorLight(key)
+            light = LIGHT.replace("1.5", "1.75")
+            asked.clear()
+            assertEquals("""{"gain":[1.75,1.0]}""", (library.sensorLight(key) as SensorLight.Found).rendering)
+            assertEquals("not beside the old picture", 2, asked.size)
+            light = """{"state":"refused","reason":"unlike"}"""
+            assertEquals(SensorLight.Refused, library.sensorLight(key))
+            assertNull(library.sensorLight(key, fetch = false))
+        }
+
+    @Test
+    fun `an edit from the light behind a photo is drawn from it once it is there`() =
+        test { library, key ->
+            library.sensorLight(key)
+            val light = "picture?${library.asksFor(key)}"
+            library.edit(EditChange.Set(PhotoEdit(), LIT), longArrayOf(key))
+            val drawn = checkNotNull(library.image(key, Rendition.THUMBNAIL).text())
+            assertFalse("not one that starts from the picture: $drawn", light in drawn)
+            library.edit(EditChange.Set(PhotoEdit(), LIT.dropLast(1) + ",$RAW}"), longArrayOf(key))
+            val lit = library.image(key, Rendition.THUMBNAIL).text()
+            assertEquals(drawn.replace(" for ", " from $light for "), lit)
+        }
+
+    @Test
+    fun `light in a way of a later server and a photo without a RAW have none`() =
+        test { library, key ->
+            for (later in listOf(LIGHT.replace(":1,", ":2,"), """{"state":"later"}""", """{"state":"ready"}""")) {
+                light = later
+                assertNull(later, library.sensorLight(key))
+            }
+            assertEquals("no picture is loaded in vain", List(3) { "sensor-light" }, asked.toList())
+            refuses = "raw_not_found"
+            assertNull(library.sensorLight(key))
+        }
+
+    @Test
+    fun `the light behind another file of the photo is another`() =
+        test { library, key ->
+            library.sensorLight(key)
+            assets = listOf(photo(file = 0x1005))
+            library.refresh()
+            assertNull(library.sensorLight(key, fetch = false))
+        }
 
     @Test
     fun `light is drawn from all colours that are there, and all else from the other preview`() =

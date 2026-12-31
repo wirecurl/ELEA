@@ -158,6 +158,8 @@ public class EditLight(
     public val masks: List<Mask>,
     /** The longer side of the file in pixels, by which noise and sharpness are smaller in a picture of it; 0 if unknown. */
     public val longest: Int,
+    /** The light behind the photo, for an edit that starts from it and as long as the phone has it. */
+    public val sensor: SensorLight.Found? = null,
 )
 
 /** What the server knows of edits that this has to be told. */
@@ -210,9 +212,6 @@ public interface EditPainter : EditRules {
     ): ByteArray?
 }
 
-/** How the light behind a RAW becomes the picture of the camera, as this app knows it. */
-internal const val RAW_PROCESS = 1
-
 /**
  * The settings of an edit as the server has them, also those this app does not know, and among them the style that is in
  * the light and colour, which the server keeps beside them.
@@ -252,6 +251,8 @@ internal class EditSettings private constructor(
 
     /** What only tells how the masks change light is no change of its own. */
     val isAdjusted: Boolean get() = adjustments != null && (adjustments as? JsonObject)?.keys != setOf(PROCESS)
+
+    val isFromLight: Boolean get() = raw != 0
 
     /** Light and colour of the photo as [EditLight.colour]; null when neither they nor a mask change any. */
     val light: String?
@@ -445,6 +446,8 @@ internal class Redrawn(
     val retouch: Retouch = Retouch.NONE,
     /** The table that needs, by its SHA-256; null when it needs none. */
     val table: String? = null,
+    /** Whether [light] starts from the one behind the photo rather than from its picture. */
+    val isFromLight: Boolean = false,
 )
 
 /** What a photo should show and what the server shows of it. */
@@ -556,7 +559,7 @@ internal fun readRedrawn(
     connection
         .query("SELECT settings, of_file FROM redrawn WHERE asset_id = ?", id) {
             val settings = EditSettings.of(it.getText(0))
-            settings.run { Redrawn(edit, isOfFile = it.getLong(1) == 1L, light, masks, retouch, table) }
+            settings.run { Redrawn(edit, isOfFile = it.getLong(1) == 1L, light, masks, retouch, table, isFromLight) }
         }.firstOrNull()
 
 /** The size the server gives the picture of an asset. */

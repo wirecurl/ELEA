@@ -91,6 +91,23 @@ class MediaCacheTest {
     }
 
     @Test
+    fun `light counts only with what tells how the picture comes from it, and goes with its file`() {
+        val cache = cache()
+        cache.writeRendering(id(1), 1, "old")
+        cache.writeLight(id(1), 1, Buffer().writeUtf8("light"))
+        assertNull("the old one is not of this light", cache.findLight(id(1), 1))
+        cache.writeRendering(id(1), 1, "new")
+        assertEquals("light" to "new", cache.findLight(id(1), 1)?.run { picture.readText() to rendering })
+        assertNull(cache.findLight(id(1), 2))
+
+        cache.keep(Pictured.OWN) { it == id(1) }
+        assertNotNull(cache.findLight(id(1), 1))
+        cache.keep(Pictured.OWN) { it == id(2) }
+        assertNull(cache.findLight(id(1), 1))
+        assertEquals("nothing is left", 0, folder.root.walk().count { it.isFile })
+    }
+
+    @Test
     fun `what an earlier process began to write goes, but nothing that is being written`() {
         val cache = cache()
         cache.write(1, 5)
