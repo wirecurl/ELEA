@@ -398,3 +398,80 @@ async fn a_copy_and_a_merge_go_on_with_what_is_left_to_draw_anew() {
     draw(&app, kept).await;
     assert_eq!(unedited(&app, &anna, kept).await, Look::Flat);
 }
+
+/// Brings the database to a version of its schema.
+fn migrate(app: &TestApp, version: usize) {
+    let mut conn = rusqlite::Connection::open(app.state().config().database_path()).expect("the database");
+    crate::store::migrate_to(&mut conn, version).expect("migrated");
+}
+
+/// The sensor data of many cameras have a margin around the photo that their JPEG shows.
+#[tokio::test]
+async fn edits_from_when_a_raw_had_the_size_of_its_sensor_stay_and_are_drawn_the_same() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let jpeg = dir.path().join("photo.jpg");
+    let picture = image::RgbImage::from_fn(300, 200, |x, y| {
+        let part = |place: u32, side: u32| u8::try_from(place * 255 / side).expect("a part of 255");
+        image::Rgb([part(x, 300), part(y, 200), if (x / 20 + y / 20) % 2 == 0 { 40 } else { 200 }])
+    });
+    picture.save(&jpeg).expect("a photo");
+    let mut photos = Vec::new();
+    for (name, geometry) in [
+        ("straightened.dng", json!({ "straighten": 3.0 })),
+        ("tilted.dng", json!({ "straighten": -1.5, "perspective": { "vertical": 20.0, "horizontal": -10.0 } })),
+    ] {
+        let raw = fixtures::raw_around(dir.path(), name, &jpeg);
+        fixtures::tag(&raw, &["-IFD0:DefaultCropSize=300 200", &format!("-IFD0:ImageDescription={name}")]);
+        let asset = app.upload(&anna, "photo", &raw).await;
+        derive(&app, asset).await;
+        let mut edit = json!({
+            "mirrored": false, "quarterTurns": 1, "straighten": 0.0,
+            "crop": { "left": 0.15, "top": 0.15, "width": 0.7, "height": 0.7 },
+        });
+        for (field, value) in geometry.as_object().expect("fields") {
+            edit[field] = value.clone();
+        }
+        photos.push((asset, edit));
+    }
+    let sizes = async || {
+        app.query_text(
+            "SELECT group_concat(concat_ws(' ', a.width, a.height, r.width, r.height), ', ') \
+             FROM assets a JOIN resources r ON r.asset_id = a.id",
+        )
+        .await
+    };
+    let kept = async || {
+        app.query_text(
+            "SELECT json_group_array(json_array(asset_id, settings, state, rendering_id, rendered_settings, \
+               source_width, source_height, sha256, width, height) ORDER BY asset_id) FROM edits",
+        )
+        .await
+    };
+    let drawn = async || app.query_text("SELECT group_concat(sha256, ' ' ORDER BY asset_id) FROM edits").await;
+    let before_sizes = 57;
+    migrate(&app, before_sizes);
+    assert_eq!(sizes().await, "320 240 320 240, 320 240 320 240");
+    for (asset, edit) in &photos {
+        applied(&app, &anna, &set(*asset, edit)).await;
+        draw(&app, *asset).await;
+    }
+    let (before, pictures) = (kept().await, drawn().await);
+
+    migrate(&app, before_sizes + 1);
+
+    assert_eq!(sizes().await, "300 200 300 200, 300 200 300 200");
+    assert_eq!(kept().await, before);
+    for (asset, edit) in &photos {
+        draw(&app, *asset).await;
+        applied(&app, &anna, &set(*asset, edit)).await;
+    }
+    assert_eq!(kept().await, before, "nothing to draw");
+    for (asset, _) in &photos {
+        app.state().derived().remove_edited(*asset, |_| true).await.expect("removed");
+        draw(&app, *asset).await;
+    }
+    assert_ne!(kept().await, before, "drawn anew");
+    assert_eq!(drawn().await, pictures);
+}

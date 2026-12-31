@@ -86,6 +86,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0055_folder_import"),
     migration!("0056_raw_process"),
     migration!("0057_light_origins"),
+    migration!("0058_raw_sizes"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
@@ -1269,6 +1270,167 @@ mod tests {
         conn.execute_batch("DELETE FROM assets WHERE id = 'new'").expect("deleted");
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
         assert_eq!(rows(&conn, after - 1), before);
+    }
+
+    /// The role of a file, whether it is a RAW, and its metadata.
+    type File<'a> = (&'a str, bool, &'a str);
+
+    /// Assets with what they show and their files, as a server from before kept them.
+    fn assets_with_files(conn: &Connection, assets: &[(&str, &str, &[File])]) {
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             UPDATE sequence SET value = 9;",
+        )
+        .expect("a library");
+        let mut blob = 0;
+        for (asset, display, files) in assets {
+            conn.execute(
+                "INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, display, created_at, seq) \
+                 VALUES (?1, 'l', 'u', 'image', 1, ?2, 0, 5)",
+                [asset, display],
+            )
+            .expect("an asset");
+            for (index, (role, is_raw, metadata)) in files.iter().enumerate() {
+                blob += 1;
+                let sha256 = format!("{blob:064x}");
+                conn.execute("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 10, 0)", [&sha256])
+                    .expect("a blob");
+                let told: serde_json::Value = serde_json::from_str(metadata).expect("JSON");
+                let stored: Vec<i64> = told["Composite:ImageSize"]
+                    .as_str()
+                    .expect("a size")
+                    .split(' ')
+                    .map(|side| side.parse().expect("a side"))
+                    .collect();
+                let is_turned = matches!(told["IFD0:Orientation"].as_i64(), Some(5..=8))
+                    || matches!(told["SubIFD:Orientation"].as_i64(), Some(5..=8));
+                let (width, height) = if is_turned { (stored[1], stored[0]) } else { (stored[0], stored[1]) };
+                conn.execute(
+                    "INSERT INTO resources (id, asset_id, blob_sha256, role, kind, metadata, metadata_version, \
+                       camera_raw, width, height, created_at) VALUES (?1, ?2, ?3, ?4, 'image', ?5, 1, ?6, ?7, ?8, 0)",
+                    (format!("{asset}{index}"), asset, &sha256, role, metadata, is_raw, width, height),
+                )
+                .expect("a file");
+            }
+            conn.execute(
+                "UPDATE assets SET primary_resource_id = ?1 || '0', (width, height) = (SELECT width, height \
+                   FROM resources r WHERE r.asset_id = ?1 ORDER BY camera_raw <> (display = 'raw'), id LIMIT 1) \
+                 WHERE id = ?1",
+                [asset],
+            )
+            .expect("the size");
+            conn.execute(
+                "INSERT INTO duplicate_checks (asset_id, phash, library_id, checked_at) VALUES (?1, 0, 'l', 0)",
+                [asset],
+            )
+            .expect("checked");
+        }
+    }
+
+    #[test]
+    fn raws_get_the_size_of_their_photo_and_only_the_changed_ones_are_told() {
+        const LANDSCAPE: &str =
+            r#"{"Composite:ImageSize":"7168 5120","IFD0:Orientation":1,"SubIFD:DefaultCropSize":"7008 4672"}"#;
+        const PORTRAIT: &str =
+            r#"{"Composite:ImageSize":"7168 5120","IFD0:Orientation":8,"SubIFD:DefaultCropSize":"7008 4672"}"#;
+        const JPEG: &str = r#"{"Composite:ImageSize":"6000 4000","IFD0:Orientation":1}"#;
+        let raw = |metadata: &'static str| [("photo", true, metadata)];
+        let others = [
+            ("elsewhere", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":"50 30","SubIFD:Orientation":6}"#),
+            ("largest", r#"{"Composite:ImageSize":"60 40","IFD0:DefaultCropSize":"0 0","SubIFD1:DefaultCropSize":"9 6","SubIFD:DefaultCropSize":"54 36"}"#),
+            ("no_tag", r#"{"Composite:ImageSize":"60 40"}"#),
+            ("same", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":"60 40"}"#),
+            ("too_large", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":"40 60"}"#),
+            ("zeros", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":"0 0"}"#),
+            ("words", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":"undef undef"}"#),
+            ("halves", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":"54.5 36"}"#),
+            ("three", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":"54 36 1"}"#),
+            ("number", r#"{"Composite:ImageSize":"60 40","SubIFD:DefaultCropSize":54}"#),
+        ]
+        .map(|(asset, metadata)| (asset, raw(metadata)));
+        let (landscape, portrait) = (raw(LANDSCAPE), raw(PORTRAIT));
+        let pair = [("photo", false, JPEG), ("alternate_photo", true, LANDSCAPE)];
+        let mut assets: Vec<(&str, &str, &[File])> = vec![
+            ("landscape", "processed", &landscape),
+            ("portrait", "processed", &portrait),
+            ("trashed", "processed", &landscape),
+            ("pair", "processed", &pair),
+            ("pair_as_raw", "raw", &pair),
+            // Not a RAW, whatever it says.
+            ("tiff", "processed", &[("photo", false, LANDSCAPE)]),
+        ];
+        assets.extend(others.iter().map(|(asset, files)| (*asset, "processed", files.as_slice())));
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_raw_sizes")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        assets_with_files(&conn, &assets);
+        conn.execute_batch("UPDATE assets SET trashed_at = 7, trashed_by = 'u' WHERE id = 'trashed'").expect("trashed");
+        let before = rows(&conn, after - 1);
+        let sizes = |conn: &Connection| -> Vec<String> {
+            let mut statement = conn
+                .prepare(
+                    "SELECT concat_ws(' ', id, width, height, 'files', (SELECT group_concat(width || ' ' || height, ', ' \
+                       ORDER BY id) FROM resources r WHERE r.asset_id = a.id), 'seq', seq, \
+                       iif(EXISTS (SELECT 1 FROM duplicate_checks c WHERE c.asset_id = a.id), 'checked', NULL)) \
+                     FROM assets a ORDER BY rowid",
+                )
+                .expect("prepare");
+            statement.query_map([], |row| row.get(0)).expect("query").collect::<Result<_, _>>().expect("sizes")
+        };
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+
+        assert_eq!(
+            sizes(&conn),
+            [
+                "landscape 7008 4672 files 7008 4672 seq 10",
+                "portrait 4672 7008 files 4672 7008 seq 10",
+                "trashed 7008 4672 files 7008 4672 seq 10",
+                "pair 6000 4000 files 6000 4000, 7008 4672 seq 10",
+                "pair_as_raw 7008 4672 files 6000 4000, 7008 4672 seq 10",
+                "tiff 7168 5120 files 7168 5120 seq 5 checked",
+                "elsewhere 30 50 files 30 50 seq 10",
+                "largest 54 36 files 54 36 seq 10",
+                "no_tag 60 40 files 60 40 seq 5 checked",
+                "same 60 40 files 60 40 seq 5 checked",
+                "too_large 60 40 files 60 40 seq 5 checked",
+                "zeros 60 40 files 60 40 seq 5 checked",
+                "words 60 40 files 60 40 seq 5 checked",
+                "halves 60 40 files 60 40 seq 5 checked",
+                "three 60 40 files 60 40 seq 5 checked",
+                "number 60 40 files 60 40 seq 5 checked",
+            ]
+        );
+        // Whatever arrives from now on is read by the parser, which has to come to the same.
+        let files: Vec<(String, u32, u32)> = conn
+            .prepare("SELECT metadata, width, height FROM resources WHERE camera_raw = 1")
+            .expect("prepare")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("files");
+        for (metadata, width, height) in files {
+            let mut told: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&metadata).expect("JSON");
+            told.extend(
+                [("File:FileType", "DNG"), ("File:MIMEType", "image/x-adobe-dng")]
+                    .map(|(key, value)| (key.to_owned(), value.into())),
+            );
+            let parsed = elea_media::parse(&told).expect("parsed");
+            assert_eq!((parsed.width, parsed.height), (Some(width), Some(height)), "{metadata}");
+        }
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(
+            sizes(&conn)[..2],
+            ["landscape 7168 5120 files 7168 5120 seq 11", "portrait 5120 7168 files 5120 7168 seq 11"]
+        );
+        conn.execute_batch(
+            "UPDATE assets SET seq = 5; UPDATE sequence SET value = 9; \
+             INSERT OR IGNORE INTO duplicate_checks (asset_id, phash, library_id, checked_at) SELECT id, 0, 'l', 0 FROM assets",
+        )
+        .expect("what a change leaves behind");
+        assert_eq!(rows(&conn, after - 1), before, "nothing else changed");
     }
 
     #[test]

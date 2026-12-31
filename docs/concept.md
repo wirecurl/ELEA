@@ -2626,6 +2626,7 @@ Choices made when building stage 1, with the reason for each.
 - **Media:** metadata is read with `exiftool -json -n -G1 -a`, and that object is the raw metadata
   kept per resource. A RAW is rendered from its largest embedded JPEG when that reaches the preview
   size, otherwise decoded: the camera's own rendering, in a fraction of the time and memory.
+  It has the size its camera names for the photo (`DefaultCropSize`), as many store sensor data with a margin around it.
   Thumbhash and perceptual hash are computed from the thumbnail. A QuickTime `CreateDate`, which is
   UTC, keeps offset +00:00 when there is no position; a local time in a DST gap or fold takes the
   offset in force before the transition. Posters and transcodes tone-map HDR to SDR. Media jobs run

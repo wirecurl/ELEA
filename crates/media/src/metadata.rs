@@ -168,15 +168,17 @@ pub fn parse(raw: &Map<String, Value>) -> Result<Parsed, Error> {
         Some("video") => MediaKind::Video,
         _ => return Err(Error::Unsupported { mime_type }),
     };
+    let camera_raw = tags.string(&["File:FileType"]).is_some_and(|file_type| RAW_TYPES.contains(&file_type.as_str()));
     let track = tags.video_track();
     let track_key = |tag: &str| track.map(|group| format!("{group}:{tag}")).unwrap_or_default();
 
     let (stored_width, stored_height, orientation) = match kind {
         MediaKind::Image => {
-            let (width, height) = tags
+            let stored = tags
                 .size(&["Composite:ImageSize"])
-                .or_else(|| Some((tags.integer(&["File:ImageWidth"])?, tags.integer(&["File:ImageHeight"])?)))
-                .unzip();
+                .or_else(|| Some((tags.integer(&["File:ImageWidth"])?, tags.integer(&["File:ImageHeight"])?)));
+            let (width, height) =
+                stored.map(|stored| tags.cropped(stored).filter(|_| camera_raw).unwrap_or(stored)).unzip();
             let orientation = tags.integer(&["IFD0:Orientation", "*:Orientation"]).and_then(Orientation::from_exif);
             (width, height, orientation)
         }
@@ -222,7 +224,7 @@ pub fn parse(raw: &Map<String, Value>) -> Result<Parsed, Error> {
         image_unique_id: tags.string(&["ExifIFD:ImageUniqueID", "*:ImageUniqueID"]),
         live_photo_id: tags.string(&["*:ContentIdentifier"]),
         burst_id: tags.string(&["*:BurstUUID", "*:BurstID"]),
-        camera_raw: tags.string(&["File:FileType"]).is_some_and(|file_type| RAW_TYPES.contains(&file_type.as_str())),
+        camera_raw,
         video,
         mime_type,
     })
@@ -335,10 +337,16 @@ impl<'a> Tags<'a> {
 
     /// A size printed as `W H` (numeric) or `WxH`.
     fn size(&self, keys: &[&str]) -> Option<(u32, u32)> {
-        self.first(keys, |value| {
-            let (width, height) = value.as_str()?.trim().split_once([' ', 'x'])?;
-            Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
-        })
+        self.first(keys, size)
+    }
+
+    /// The part of the sensor data `stored` in a RAW that is the photo; the rest is a margin that no picture of it shows.
+    /// The largest, as a file may hold smaller pictures with one of their own. Some programs write zeros.
+    fn cropped(&self, stored: (u32, u32)) -> Option<(u32, u32)> {
+        self.with_tags(&["DefaultCropSize"])
+            .filter_map(|(_, value)| size(value))
+            .filter(|(width, height)| (1..=stored.0).contains(width) && (1..=stored.1).contains(height))
+            .max_by_key(|(width, height)| u64::from(*width) * u64::from(*height))
     }
 
     /// The group of the video track, such as `Track1`, in a `QuickTime` file.
@@ -356,6 +364,12 @@ impl<'a> Tags<'a> {
             tags.contains(&tag).then_some((key.as_str(), value))
         })
     }
+}
+
+/// See [`Tags::size`].
+fn size(value: &Value) -> Option<(u32, u32)> {
+    let (width, height) = value.as_str()?.trim().split_once([' ', 'x'])?;
+    Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
 }
 
 #[cfg(test)]
@@ -514,6 +528,38 @@ mod tests {
         assert_eq!(raw.lens.as_deref(), Some("EF24-70mm f/2.8L II USM"));
         assert_eq!(raw.capture_time.map(|time| time.local), Some(date(2021, 8, 1).at(10, 15, 30, 70_000_000)));
         assert_eq!(raw.capture_time.map(|time| time.source), Some(CaptureTimeSource::Local));
+    }
+
+    #[test]
+    fn a_camera_raw_is_as_large_as_its_photo_not_as_its_sensor() {
+        let size = |file_type: &str, orientation: u8, crops: &[(&str, Value)]| {
+            let mut file = json!({
+                "File:FileType": file_type,
+                "File:MIMEType": "image/x-sony-arw",
+                "IFD0:Orientation": orientation,
+                "Composite:ImageSize": "7168 5120",
+            });
+            for (group, crop) in crops {
+                file[format!("{group}:DefaultCropSize")] = crop.clone();
+            }
+            let parsed = parsed(&file);
+            (parsed.width.expect("a width"), parsed.height.expect("a height"))
+        };
+        let photo = ("SubIFD", json!("7008 4672"));
+        assert_eq!(size("ARW", 1, std::slice::from_ref(&photo)), (7008, 4672));
+        assert_eq!(size("ARW", 8, std::slice::from_ref(&photo)), (4672, 7008));
+        assert_eq!(
+            size("DNG", 1, &[("IFD0", json!("0 0")), photo.clone(), ("SubIFD2", json!("256 171"))]),
+            (7008, 4672)
+        );
+        assert_eq!(size("DNG", 1, &[("SubIFD", json!("7168 5120"))]), (7168, 5120));
+        for none in ["0 0", "7008 0", "7169 4672", "7008 5121", "4672 7008 1", "7008.5 4672", "-7008 4672", "undef", ""]
+        {
+            assert_eq!(size("ARW", 1, &[("SubIFD", json!(none))]), (7168, 5120), "{none:?}");
+        }
+        assert_eq!(size("ARW", 1, &[("SubIFD", json!(7008))]), (7168, 5120));
+        assert_eq!(size("ARW", 1, &[]), (7168, 5120));
+        assert_eq!(size("TIFF", 1, &[photo]), (7168, 5120), "what is no RAW is shown whole");
     }
 
     #[test]
