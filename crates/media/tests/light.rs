@@ -32,6 +32,7 @@ struct Bench {
     media: Media,
     raw: PathBuf,
     picture: PathBuf,
+    process: RawProcess,
 }
 
 impl Bench {
@@ -47,7 +48,7 @@ impl Bench {
             Confine::new(env!("CARGO_BIN_EXE_elea-confine").into()).expect("the helper runs"),
             Workplaces { copies: dir.path().to_path_buf(), drafts: dir.path().to_path_buf() },
         );
-        Self { dir, media, raw, picture }
+        Self { dir, media, raw, picture, process: RawProcess::Plain }
     }
 
     fn files(&self) -> usize {
@@ -57,7 +58,7 @@ impl Bench {
     async fn light(&self, raw: &Path, known: Option<Origin>) -> Result<(Origin, PathBuf), Error> {
         let metadata = self.media.read(&self.picture).await.expect("metadata");
         let out = self.dir.path().join("light.jpg");
-        let origin = self.media.render_light(&self.picture, &metadata, RawProcess::Plain, raw, known, &out).await?;
+        let origin = self.media.render_light(&self.picture, &metadata, self.process, raw, known, &out).await?;
         Ok((origin, out))
     }
 
@@ -73,7 +74,7 @@ impl Bench {
         let data = origin.map(|origin| SensorData { raw: &self.raw, origin });
         let out = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
         self.media
-            .render_edit(&self.picture, &metadata, Start { process: RawProcess::Plain, data }, &edit, None, out)
+            .render_edit(&self.picture, &metadata, Start { process: self.process, data }, &edit, None, out)
             .await
             .expect("drawn");
         Pixels::read(&full)
@@ -193,6 +194,26 @@ async fn a_burnt_out_sun_gets_its_colour_back() {
     assert!(red - blue < 12 && green - blue < 12, "without the light it is grey: {red} {green} {blue}");
     let [red, green, blue] = bench.draw(&darker, Some(&origin)).await.around(sun);
     assert!(red > green + 20 && green > blue + 20, "{red} {green} {blue}");
+}
+
+/// Its curve comes from the photo itself and not from a camera.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_that_was_developed_here_follows_from_the_data_as_well() {
+    let mut bench = plain();
+    (bench.picture, bench.process) = (bench.raw.clone(), RawProcess::Developed);
+    let (origin, _) = bench.light(&bench.raw, None).await.expect("light");
+    let sun = (SUN[0] as u32, SUN[1] as u32);
+
+    let warm = json!({ "adjustments": { "temperature": 20.0, "process": 2 } });
+    let (from_picture, from_data) = (bench.draw(&warm, None).await, bench.draw(&warm, Some(&origin)).await);
+    let [one, other] = [&from_picture, &from_data].map(|drawn| drawn.around(GROUND));
+    assert!(from_picture.size == from_data.size && off(one, other) <= 6, "{one:?} {other:?}");
+
+    let dark = json!({ "adjustments": { "exposure": -2.0, "process": 2 } });
+    let [red, green, blue] = bench.draw(&dark, None).await.around(sun);
+    assert!((red - blue).abs() < 6, "burnt out: {red} {green} {blue}");
+    let [red, green, blue] = bench.draw(&dark, Some(&origin)).await.around(sun);
+    assert!(red - blue > 15, "{red} {green} {blue}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
