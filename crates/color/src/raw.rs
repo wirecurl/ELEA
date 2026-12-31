@@ -158,6 +158,8 @@ fn rim([second, fourth]: [f64; 2], square: f64) -> f64 {
 pub struct Relight<'a> {
     rendering: &'a Rendering,
     matrix: Matrix,
+    /// Whether it has another white than that of the rendering.
+    balances: bool,
     /// What a darker exposure multiplies light by.
     darker: Option<f64>,
     space: Space,
@@ -173,11 +175,12 @@ impl<'a> Relight<'a> {
         if gain.is_none() && darker.is_none() {
             return None;
         }
+        let balances = gain.is_some();
         let matrix = gain.map_or(rendering.matrix, |gain| {
             let to_working = product(&Space::Srgb.to_working(), &rendering.camera);
             product(&rendering.matrix, &product(&inverse(&to_working), &product(&gain, &to_working)))
         });
-        Some(Self { rendering, matrix, darker, space })
+        Some(Self { rendering, matrix, balances, darker, space })
     }
 
     /// Whether the photo or a mask asks for more than the picture has.
@@ -193,8 +196,8 @@ impl<'a> Relight<'a> {
         move |code| {
             let light = code.map(uncoded);
             let [before, now] = [&self.rendering.matrix, &self.matrix].map(|matrix| apply(matrix, light));
-            let now = self.shown(before, now);
-            let before = self.rendering.shows(before).map(decode);
+            let (was, before) = (before, self.rendering.shows(before).map(decode));
+            let now = self.shown(was, before, now);
             let least = f64::from(LEAST);
             [0, 1, 2].map(|channel| ((now[channel] + least) / (before[channel] + least)).min(MOST_CHANGE))
         }
@@ -206,11 +209,12 @@ impl<'a> Relight<'a> {
         Lut::of(self.function(), size)
     }
 
-    /// What the camera would make of light that was another before the white balance, linear.
-    fn shown(&self, was: Rgb, light: Rgb) -> Rgb {
-        let before = self.balanced(was, light);
+    /// What the camera would make of light that was another before the white balance, linear. It `made` this of that.
+    fn shown(&self, was: Rgb, made: Rgb, light: Rgb) -> Rgb {
+        let before = self.balanced(was, light, || made);
         let Some(gain) = self.darker else { return before };
-        let now = self.balanced(was.map(|channel| channel * gain), light.map(|channel| channel * gain));
+        let [was, light] = [was, light].map(|light| light.map(|channel| channel * gain));
+        let now = self.balanced(was, light, || self.rendering.shows(was).map(decode));
         let high = encode(before.into_iter().fold(0.0, f64::max));
         let [was, is] = [before, now].map(|color| dot(self.space.luminance(), color));
         if was <= 0.0 || is <= 0.0 {
@@ -230,14 +234,14 @@ impl<'a> Relight<'a> {
     /// The curve bends each channel on its own. Of white that turns blue, blue stops at the shoulder while red goes on
     /// falling, and what is left is turquoise. So close to white the channels keep the distances they have in the
     /// camera's colour after the same change, only drawn together as far as the curve does.
-    fn balanced(&self, was: Rgb, light: Rgb) -> Rgb {
+    fn balanced(&self, was: Rgb, light: Rgb, before: impl FnOnce() -> Rgb) -> Rgb {
         let shown = self.rendering.shows(light);
         let now = shown.map(decode);
         let part = smooth((range(shown).1 - SHOULDER) / (1.0 - SHOULDER));
-        if part <= 0.0 {
+        if part <= 0.0 || !self.balances {
             return now;
         }
-        let before = self.rendering.shows(was).map(decode);
+        let before = before();
         let least = f64::from(LEAST);
         let meant = [0, 1, 2].map(|channel| {
             let change = (light[channel].max(0.0) + least) / (was[channel].max(0.0) + least);
