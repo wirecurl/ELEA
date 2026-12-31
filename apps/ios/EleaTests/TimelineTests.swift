@@ -1,6 +1,8 @@
 import EleaEngine
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 
 @testable import Elea
 
@@ -42,5 +44,27 @@ struct TimelineTests {
         let time = ContinuousClock().measure { _ = Timeline(photos) }
         // Far more than it takes, as tests are built without optimisation.
         #expect(time < .seconds(2))
+    }
+}
+
+private struct NoPictures: PictureSource {
+    func kept(_ key: Int64, _ size: PictureSize) async -> LoadedPicture? { nil }
+    func fetched(_ key: Int64, _ size: PictureSize) async -> LoadedPicture? { nil }
+}
+
+@MainActor
+struct PhotoGridTests {
+    @Test func `goes on when months go`() throws {
+        let grid = PhotoGridController(loader: PictureLoader(source: NoPictures()))
+        grid.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let photos: [Photo] = [.sample(1), .sample(2), .sample(3, taken: 0), .sample(4, taken: 0)]
+        let collection = try #require(grid.view.subviews.compactMap { $0 as? UICollectionView }.first)
+        for timeline in [Timeline(photos), Timeline([photos[0]]), Timeline(photos), Timeline()] {
+            grid.show(timeline, header: AnyView(EmptyView()))
+            grid.view.layoutIfNeeded()
+            #expect(collection.indexPathsForVisibleItems.count == timeline.photos.count)
+            let headings = collection.indexPathsForVisibleSupplementaryElements(ofKind: UICollectionView.elementKindSectionHeader)
+            #expect(headings.count == timeline.months.count)
+        }
     }
 }

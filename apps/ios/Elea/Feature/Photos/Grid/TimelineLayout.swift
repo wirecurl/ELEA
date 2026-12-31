@@ -32,11 +32,13 @@ final class TimelineLayout: UICollectionViewLayout {
     }
 
     override func layoutAttributesForItem(at path: IndexPath) -> UICollectionViewLayoutAttributes? {
-        attributes(of: photo(at: path), at: path)
+        // While layouts change it is asked for what only the old one had.
+        guard sections.indices.contains(path.section), path.item < sections[path.section].count else { return nil }
+        return attributes(of: photo(at: path), at: path)
     }
 
     override func layoutAttributesForSupplementaryView(ofKind kind: String, at path: IndexPath) -> UICollectionViewLayoutAttributes? {
-        heading(of: path.section)
+        grid.months.indices.contains(path.section) ? heading(of: path.section) : nil
     }
 
     override func shouldInvalidateLayout(forBoundsChange bounds: CGRect) -> Bool { false }
