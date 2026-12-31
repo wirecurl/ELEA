@@ -22,7 +22,7 @@ esac
 shift
 
 [ -d Engine/EleaEngineFFI.xcframework ] || scripts/engine.sh dev
-swift format lint --strict --parallel --recursive Elea EleaTests EleaUITests Engine/Package.swift
+swift format lint --strict --parallel --recursive Elea Shared Uploads EleaTests EleaUITests Engine/Package.swift
 # The library in Rust is built for no Intel Macs.
 exec xcodebuild "$action" -quiet -project Elea.xcodeproj -scheme Elea \
   -destination "$destination" -derivedDataPath build/DerivedData ARCHS=arm64 "$@"

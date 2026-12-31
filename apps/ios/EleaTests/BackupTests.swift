@@ -14,6 +14,7 @@ struct BackupTests {
         let sender: FakeSender
         let conditions: FakeConditions
         let staging: Staging
+        let courier: FakeCourier
         let backup: Backup
     }
 
@@ -22,12 +23,20 @@ struct BackupTests {
         _ photos: FakePhotos,
         engine: FakePhoneBackup = FakePhoneBackup(),
         sender: FakeSender = FakeSender(),
-        conditions: FakeConditions = FakeConditions()
+        conditions: FakeConditions = FakeConditions(),
+        courier: FakeCourier = FakeCourier(isThere: false)
     ) async -> Setup {
         let account = FakeEngine(.init(account: FakeEngine.anna))
         let session = Session(device: "") { account.opened(for: $0) }
         let staging = Staging(folder: .temporaryDirectory.appending(path: UUID().uuidString))
-        let backup = Backup(session: session, photos: photos, sender: sender, conditions: conditions, staging: staging) { _ in engine }
+        let backup = Backup(
+            session: session,
+            photos: photos,
+            sender: sender,
+            conditions: conditions,
+            staging: staging,
+            courier: courier
+        ) { _ in engine }
         await session.start()
         Task { await backup.follow() }
         return Setup(
@@ -38,6 +47,7 @@ struct BackupTests {
             sender: sender,
             conditions: conditions,
             staging: staging,
+            courier: courier,
             backup: backup
         )
     }
@@ -111,8 +121,7 @@ struct BackupTests {
         the.conditions.change { $0 = Conditions(connection: .free, isLowPower: true) }
         try await wait { the.backup.hold == .lowPower }
         the.conditions.change { $0.isLowPower = false }
-        try await wait { the.sender.all.count == 1 }
-        #expect(the.backup.hold == nil)
+        try await wait { the.sender.all.count == 1 && the.backup.hold == nil }
     }
 
     @Test func `mobile data is used for what it was allowed for`() async throws {
@@ -245,6 +254,65 @@ struct BackupTests {
         the.backup.wake()
         try await wait { !the.backup.isBusy }
         #expect(the.photos.now.reads == ["a"])
+    }
+
+    @Test func `the courier has the errand for as long as the settings let it`() async throws {
+        let courier = FakeCourier()
+        let the = await setup(FakePhotos("a"), courier: courier)
+        try await wait { the.sender.all.count == 1 && !the.backup.isBusy }
+        let errand = try #require(courier.now.errand)
+        #expect(errand.uploads == URL(string: "https://photos.example.com/api/uploads"))
+        #expect(errand.authorization == "Bearer the token")
+        #expect(errand.since == Data([1]), "it begins where the app has looked")
+        #expect(errand.screenshots && errand.videos && !errand.overMobile)
+
+        the.photos.add("b")
+        try await wait { the.sender.all.count == 2 && !the.backup.isBusy }
+        #expect(courier.now.errands == 1, "nothing about it changed")
+
+        await the.backup.change { $0.photosOverMobile = true }
+        #expect(courier.now.errand?.overMobile == true)
+        #expect(courier.now.errand?.videos == false, "they would use mobile data as well")
+        await the.backup.change { $0.onlyWhileCharging = true }
+        #expect(courier.now.errand == nil)
+        await the.backup.change { $0.onlyWhileCharging = false }
+        #expect(courier.now.errand != nil)
+        await the.backup.change { $0.isOn = false }
+        #expect(courier.now.errand == nil)
+        #expect(courier.now.dismissals == 2)
+    }
+
+    @Test func `the courier goes with the account and with the access to all photos`() async throws {
+        let courier = FakeCourier()
+        let the = await setup(FakePhotos("a"), courier: courier)
+        try await wait { courier.now.errand != nil }
+        the.photos.change { $0.access = .some }
+        the.backup.wake()
+        try await wait { courier.now.errand == nil }
+        the.photos.change { $0.access = .all }
+        the.backup.wake()
+        try await wait { courier.now.errand != nil }
+        try await the.session.signOut()
+        try await wait { courier.now.errand == nil }
+    }
+
+    @Test func `an errand of an earlier launch ends when nobody wants a backup any more`() async throws {
+        let engine = FakePhoneBackup()
+        engine.change { $0.settings.isOn = false }
+        let the = await setup(FakePhotos("a"), engine: engine, courier: FakeCourier())
+        try await wait { the.courier.now.dismissals == 1 }
+        the.backup.wake()
+        try await wait { !the.backup.isBusy }
+        #expect(the.courier.now.dismissals == 1)
+    }
+
+    @Test func `what the courier sent is not read, and what the app sends it leaves`() async throws {
+        let engine = FakePhoneBackup(.init(sentByCourier: ["a"]))
+        let the = await setup(FakePhotos("a", "b"), engine: engine, courier: FakeCourier())
+        try await wait { the.sender.all.map(\.id) == ["device/b"] && !the.backup.isBusy }
+        #expect(the.photos.now.reads == ["b"])
+        #expect(the.courier.now.left == ["b"])
+        #expect(the.backup.status?.photosBackedUp == 1)
     }
 
     @Test func `woken by the system it first hears what came of uploads`() async throws {

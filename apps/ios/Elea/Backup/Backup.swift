@@ -16,6 +16,13 @@ final class Backup {
         case on(BackupSettings, BackupStatus)
     }
 
+    /// What the courier was told since the app started.
+    private enum Orders {
+        case unknown
+        case dismissed
+        case errand(Errand)
+    }
+
     private(set) var state = State.unknown
     private(set) var access = PhotoAccess.unasked
     /// Looks for photos or reads them.
@@ -31,6 +38,7 @@ final class Backup {
     @ObservationIgnored private let sender: any FileSender
     @ObservationIgnored private let conditions: any PhoneConditions
     @ObservationIgnored private let staging: Staging
+    @ObservationIgnored private let courier: any Courier
     @ObservationIgnored private let open: (any EngineProtocol) -> any PhoneBackupProtocol
     @ObservationIgnored private var engine: (any PhoneBackupProtocol)?
     @ObservationIgnored private var account = Session.State.starting
@@ -44,6 +52,7 @@ final class Backup {
     @ObservationIgnored private var alarm: Task<Void, Never>?
     /// What the server was last in trouble with.
     @ObservationIgnored private var trouble: Problem?
+    @ObservationIgnored private var orders = Orders.unknown
     /// When the server last heard that this phone backs up.
     @ObservationIgnored private var begun: ContinuousClock.Instant?
 
@@ -53,6 +62,7 @@ final class Backup {
         sender: any FileSender = SystemSender(),
         conditions: any PhoneConditions = SystemConditions(),
         staging: Staging = .standard,
+        courier: any Courier = SystemCourier(),
         open: @escaping (any EngineProtocol) -> any PhoneBackupProtocol = { $0.backup() }
     ) {
         self.session = session
@@ -60,6 +70,7 @@ final class Backup {
         self.sender = sender
         self.conditions = conditions
         self.staging = staging
+        self.courier = courier
         self.open = open
         access = photos.access
     }
@@ -100,6 +111,7 @@ final class Backup {
         // What is on its way was sent under other terms.
         if !settings.isOn || settings.isStricter(than: before) { await stop() }
         await readState()
+        await instruct()
         wake()
     }
 
@@ -164,6 +176,7 @@ final class Backup {
         case .signedIn:
             engine = (try? session.opened).map(open)
             await readState()
+            await instruct()
             wake()
         case .broken, .signedOut, .expired:
             engine = nil
@@ -171,6 +184,7 @@ final class Backup {
             // The token of before is good for nothing any more.
             if isListening { await stop() }
             state = .unknown
+            await instruct()
         }
     }
 
@@ -221,6 +235,7 @@ final class Backup {
         var found: Hold?
         do {
             try await look(engine)
+            await instruct()
             await readState()
             found = try await feed(engine, settings)
         } catch let problem as Problem {
@@ -235,6 +250,36 @@ final class Backup {
         let isLeft = status.map { $0.photosLeft + $0.videosLeft > 0 } ?? false
         hold = isLeft && !isSending ? found : nil
         setAlarm()
+    }
+
+    private var errand: Errand? { if case .errand(let errand) = orders { errand } else { nil } }
+
+    /// Has the courier send what comes while the app is closed. Only with all photos to see it hears of new ones, and it
+    /// does not know whether the phone charges.
+    private func instruct() async {
+        guard courier.isThere else { return }
+        let courier = courier
+        guard let engine, let settings, settings.isOn, !settings.onlyWhileCharging, photos.access == .all else {
+            if case .dismissed = orders { return }
+            try? await blocking { courier.dismiss() }
+            orders = .dismissed
+            return
+        }
+        guard let (access, seen) = try? await blocking({ (try engine.access(), try engine.seen()) }), let seen,
+            let uploads = URL(string: access.uploads)
+        else { return }
+        let errand = Errand(
+            uploads: uploads,
+            authorization: access.authorization,
+            screenshots: settings.screenshots,
+            // Whether it may cost is said for all it sends.
+            videos: settings.videosOverMobile || !settings.photosOverMobile,
+            overMobile: settings.photosOverMobile,
+            since: seen
+        )
+        if let given = self.errand, given.isSame(as: errand) { return }
+        try? await blocking { courier.give(errand) }
+        orders = .errand(errand)
     }
 
     /// Takes in what changed in the photo library.
@@ -284,6 +329,7 @@ final class Backup {
     }
 
     private func send(_ assets: [WaitingAsset], _ engine: any PhoneBackupProtocol, _ settings: BackupSettings) async throws {
+        if errand != nil { try await recognise(assets.map(\.localId), engine) }
         var read: [(file: ReadFile, draft: URL, mayCost: Bool)] = []
         defer { for (_, draft, _) in read { try? FileManager.default.removeItem(at: draft) } }
         for asset in assets {
@@ -293,12 +339,27 @@ final class Backup {
         let files = read.map(\.file)
         if files.isEmpty { return }
         let verdicts = try await blocking { try engine.offer(files: files) }
+        if errand != nil {
+            let courier = courier
+            try? await blocking { courier.leave(files.map(\.localId)) }
+        }
         for ((_, draft, mayCost), verdict) in zip(read, verdicts) {
             guard case .send(let upload) = verdict else { continue }
             let file = staging.file(upload.id)
             try? FileManager.default.removeItem(at: file)
             try? FileManager.default.moveItem(at: draft, to: file)
             await hand(upload, mayCost: mayCost, engine)
+        }
+    }
+
+    /// Finds what the courier sent, so that it is not read any more.
+    private func recognise(_ ids: [String], _ engine: any PhoneBackupProtocol) async throws {
+        let photos = photos
+        try await blocking {
+            for id in ids {
+                if let files = photos.files(of: id), !files.isEmpty { _ = try engine.list(localId: id, files: files) }
+            }
+            try engine.recognise(localIds: ids)
         }
     }
 

@@ -37,7 +37,7 @@ nonisolated final class PhotoKitPhotos: NSObject, PhonePhotos {
                 last = change.changeToken
             }
             changed.subtract(gone)
-            let assets = Self.assets(PHAsset.fetchAssets(withLocalIdentifiers: Array(changed), options: Self.options))
+            let assets = Self.assets(PHAsset.fetchAssets(withLocalIdentifiers: Array(changed), options: PHAsset.own))
             return .since(assets, gone: Array(gone), seen: try Self.data(last))
         } catch let error as PHPhotosError where [.persistentChangeTokenExpired, .persistentChangeDetailsUnavailable].contains(error.code) {
             return try everything()
@@ -46,12 +46,12 @@ nonisolated final class PhotoKitPhotos: NSObject, PhonePhotos {
 
     func files(of localId: String) -> [PhoneFile]? {
         guard let asset = Self.asset(localId) else { return nil }
-        return Self.resources(of: asset).map { PhoneFile(role: $0.role, name: $0.resource.originalFilename) }
+        return asset.files.map { PhoneFile(role: FileRole($0.role), name: $0.resource.originalFilename) }
     }
 
     func read(_ role: FileRole, of localId: String, to target: URL, fromCloud: Bool) async throws(ReadFailure) -> ReadFile {
         guard let asset = Self.asset(localId),
-            let resource = Self.resources(of: asset).first(where: { $0.role == role })?.resource,
+            let resource = asset.files.first(where: { FileRole($0.role) == role })?.resource,
             FileManager.default.createFile(atPath: target.path(percentEncoded: false), contents: nil),
             let file = try? FileHandle(forWritingTo: target)
         else { throw .failed }
@@ -84,15 +84,7 @@ nonisolated final class PhotoKitPhotos: NSObject, PhonePhotos {
     private func everything() throws -> PhotoChanges {
         // Asked for first: what changes meanwhile comes once more with the next changes.
         let seen = try Self.data(PHPhotoLibrary.shared().currentChangeToken)
-        return .all(Self.assets(PHAsset.fetchAssets(with: Self.options)), seen: seen)
-    }
-
-    /// All that is the person's own, without what others share with them in albums.
-    private static var options: PHFetchOptions {
-        let options = PHFetchOptions()
-        options.includeAssetSourceTypes = .typeUserLibrary
-        options.includeAllBurstAssets = true
-        return options
+        return .all(Self.assets(PHAsset.fetchAssets(with: PHAsset.own)), seen: seen)
     }
 
     private static func assets(_ found: PHFetchResult<PHAsset>) -> [PhoneAsset] {
@@ -105,7 +97,7 @@ nonisolated final class PhotoKitPhotos: NSObject, PhonePhotos {
                 PhoneAsset(
                     localId: asset.localIdentifier,
                     isVideo: asset.mediaType == .video,
-                    isScreenshot: asset.mediaSubtypes.contains(.photoScreenshot),
+                    isScreenshot: asset.isScreenshot,
                     created: created.milliseconds,
                     modified: (asset.modificationDate ?? created).milliseconds
                 )
@@ -115,15 +107,7 @@ nonisolated final class PhotoKitPhotos: NSObject, PhonePhotos {
     }
 
     private static func asset(_ localId: String) -> PHAsset? {
-        PHAsset.fetchAssets(withLocalIdentifiers: [localId], options: options).firstObject
-    }
-
-    /// The files the server takes, each role once.
-    private static func resources(of asset: PHAsset) -> [(role: FileRole, resource: PHAssetResource)] {
-        PHAssetResource.assetResources(for: asset).reduce(into: []) { files, resource in
-            guard let role = FileRole(resource.type), !files.contains(where: { $0.role == role }) else { return }
-            files.append((role, resource))
-        }
+        PHAsset.fetchAssets(withLocalIdentifiers: [localId], options: PHAsset.own).firstObject
     }
 
     private static func token(from data: Data) -> PHPersistentChangeToken? {
@@ -184,8 +168,8 @@ extension PhotoAccess {
 }
 
 extension FileRole {
-    fileprivate nonisolated init?(_ type: PHAssetResourceType) {
-        switch type {
+    fileprivate nonisolated init(_ role: PhotoRole) {
+        switch role {
         case .photo: self = .photo
         case .video: self = .video
         case .alternatePhoto: self = .alternatePhoto
@@ -193,7 +177,6 @@ extension FileRole {
         case .fullSizePhoto: self = .fullSizePhoto
         case .fullSizeVideo: self = .fullSizeVideo
         case .fullSizePairedVideo: self = .fullSizePairedVideo
-        default: return nil
         }
     }
 }

@@ -231,6 +231,12 @@ fn a_photo_of_the_phone_is_backed_up() {
     assert_eq!(backup.list("a".into(), files), Ok(vec![FileRole::Photo]));
     let missing = json!({ "items": [{ "localId": "a", "role": "photo", "found": null, "deleted": false }] });
     server.answers("POST", "/api/uploads/check", ResponseTemplate::new(200).set_body_json(missing));
+    backup.recognise(vec!["a".into()]).expect("recognise");
+    assert_eq!(backup.next(wish, 10).expect("next").len(), 1, "nobody sent it");
+    let access = backup.access().expect("access");
+    assert_eq!(access.uploads, format!("{}/api/uploads", server.mock.uri()));
+    assert_eq!(access.authorization, "Bearer the token");
+    assert!(!format!("{access:?}").contains("the token"));
     let read = ReadFile { local_id: "a".into(), role: FileRole::Photo, sha256: "0".repeat(64), bytes: 5 };
     let verdicts = backup.offer(vec![read]).expect("offer");
     let [Verdict::Send { upload }] = &verdicts[..] else { panic!("{verdicts:?}") };

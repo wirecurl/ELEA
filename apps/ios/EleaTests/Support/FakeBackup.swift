@@ -36,6 +36,9 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
         var next: [String: Upload] = [:]
         var retried: [String?] = []
         var isAway = false
+        /// Assets the server got while the app was closed.
+        var sentByCourier: Set<String> = []
+        var authorization = "Bearer the token"
     }
 
     private let answers: Mutex<Answers>
@@ -84,7 +87,13 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
         change { $0.begins += 1 }
     }
 
-    func list(localId: String, files: [PhoneFile]) throws -> [FileRole] { files.map(\.role) }
+    func list(localId: String, files: [PhoneFile]) throws -> [FileRole] { now.done.contains(localId) ? [] : files.map(\.role) }
+    func recognise(localIds: [String]) throws { change { $0.done.formUnion($0.sentByCourier.intersection(localIds)) } }
+
+    func access() throws -> UploadAccess {
+        UploadAccess(uploads: "https://photos.example.com/api/uploads", authorization: now.authorization)
+    }
+
     func isInCloud(localId: String) throws { change { $0.inCloud.insert(localId) } }
     func isGone(localId: String) throws { change { $0.gone.insert(localId) } }
     func isUnreadable(localId: String) throws { change { $0.resting.insert(localId) } }
@@ -263,6 +272,39 @@ nonisolated final class FakeSender: FileSender {
     }
 
     func catchUp() { told.yield(.caughtUp) }
+}
+
+nonisolated final class FakeCourier: Courier {
+    struct Told: Equatable {
+        /// What it has to do, or nothing.
+        var errand: Errand?
+        var errands = 0
+        var dismissals = 0
+        var left: [String] = []
+    }
+
+    let isThere: Bool
+    private let told = Mutex(Told())
+
+    init(isThere: Bool = true) { self.isThere = isThere }
+
+    var now: Told { told.withLock { $0 } }
+
+    func give(_ errand: Errand) {
+        told.withLock {
+            $0.errand = errand
+            $0.errands += 1
+        }
+    }
+
+    func dismiss() {
+        told.withLock {
+            $0.errand = nil
+            $0.dismissals += 1
+        }
+    }
+
+    func leave(_ localIds: [String]) { told.withLock { $0.left += localIds } }
 }
 
 nonisolated final class FakeConditions: PhoneConditions {

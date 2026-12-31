@@ -198,6 +198,21 @@ impl From<Answer> for elea_library::Answer {
     }
 }
 
+/// What sends new photos while the app is closed needs to know of the server.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UploadAccess {
+    /// Where files are sent to. `/check` behind it is where they are asked about.
+    pub uploads: String,
+    /// The `Authorization` header, with the token of the device.
+    pub authorization: String,
+}
+
+impl std::fmt::Debug for UploadAccess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UploadAccess").field("uploads", &self.uploads).finish_non_exhaustive()
+    }
+}
+
 /// A file the server refused, or that the user deleted there for good.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FailedFile {
@@ -324,6 +339,18 @@ impl PhoneBackup {
             .map(|PhoneFile { role, name }| elea_library::PhoneFile { role: role.into(), name })
             .collect();
         Ok(self.ask(|backup| backup.list(&local_id, &files))?.into_iter().filter_map(told).collect())
+    }
+
+    /// Finds out which files of these assets, once they are listed, were sent while the app was closed. They need not be
+    /// read any more.
+    pub fn recognise(&self, local_ids: Vec<String>) -> Result<(), Problem> {
+        self.ask(|backup| backup.recognise(&local_ids))
+    }
+
+    /// What sends new photos while the app is closed needs to know.
+    pub fn access(&self) -> Result<UploadAccess, Problem> {
+        let elea_library::UploadAccess { uploads, authorization } = self.ask(|backup| Ok(backup.access()))?;
+        Ok(UploadAccess { uploads, authorization })
     }
 
     /// The original of the asset is only in iCloud.

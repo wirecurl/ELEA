@@ -26,7 +26,7 @@ struct KeychainVaultTests {
         try vault.save(account: "anna", secret: "one")
         defer { try? vault.delete(account: "anna") }
         let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: vault.service, kSecReturnAttributes: true,
+            kSecClass: kSecClassGenericPassword, kSecAttrService: vault.keychain.service, kSecReturnAttributes: true,
             kSecUseDataProtectionKeychain: true,
         ]
         var found: CFTypeRef?

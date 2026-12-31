@@ -5,6 +5,7 @@ single photos and videos, the backup and the settings are there; albums and sear
 
 - `Elea`: the app. `Session` holds who is signed in, `Backup` sends the photos of the phone, `Feature` has the pages,
   `UI` the theme, the components and the tab bar.
+- `Uploads`: the extension that sends new photos while the app is closed; `Shared`: what it has in common with the app.
 - `Engine`: the Swift package around the local library `crates/library`. `scripts/engine.sh` builds `crates/ios` into it
   and writes its Swift side; neither is checked in.
 - `EleaTests`, `EleaUITests`: the tests, in the simulator.
@@ -20,7 +21,7 @@ Building needs a Mac with Apple silicon and Xcode 27, and Rust through mise.
 One test signs in to a real server and out again, which leaves nothing behind there. It is skipped unless
 `TEST_RUNNER_ELEA_TEST_SERVER`, `TEST_RUNNER_ELEA_TEST_USERNAME` and `TEST_RUNNER_ELEA_TEST_PASSWORD` are set.
 
-For a device, put your team and a bundle id it may sign into `Config/Local.xcconfig`, which is not checked in:
+The extension runs on a device only. For a device, put your team and a bundle id it may sign into `Config/Local.xcconfig`, which is not checked in:
 
 ```
 DEVELOPMENT_TEAM = ABCDE12345

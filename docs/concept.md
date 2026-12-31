@@ -1400,9 +1400,17 @@ the pauses and what the server is asked are in `crates/library`; the app has wha
 - Closed, the app is woken when these uploads are done, now and then for a moment, and for longer while the phone
   charges. iOS decides when, by how much the app is used. If the person swipes the app away, iOS stops the uploads and
   wakes it no more until it is opened again.
-- The PhotoKit background upload extension, which runs without the app, is not in it yet. On one iPhone the upload
-  probe got each new Live Photo up 45–72 s after capture, overnight and with the app never opened. On another, with
-  iOS 27, it ran only once the phone was put on the charger. So it can come on top and not replace the rest.
+- For photos taken while the app is closed there is the background upload extension of PhotoKit, which iOS runs without
+  the app. On one iPhone the upload probe got each new Live Photo up 45–72 s after capture, overnight and with the app
+  never opened. On another, with iOS 27, it ran only once the phone was put on the charger. So it comes on top and does
+  not replace the rest.
+
+**The extension** (`apps/ios/Uploads`) needs iOS 27, before which it could not be kept off mobile data, and access to
+all photos. The app gives it an errand with the address of the server, the token and the settings, in the keychain, and
+takes that back when the backup is turned off, waits for the charger or the account goes. It takes only what came into
+the photo library since; edits, more than 200 new photos at once and originals that are only in iCloud it leaves to the
+app. It asks the server what is there already and so sends nothing the app has sent. The app asks in turn, and learns
+the hashes of what the extension sent instead of reading those files. The simulator cannot turn the extension on.
 
 **What it may cost.**
 
