@@ -1028,7 +1028,8 @@ private slots:
             settleLayout();
         };
         answer(elea::bridge::SubjectState::NothingClear, elea::bridge::ErrorKind::None);
-        QCOMPARE(part("searchText")->property("text").toString(), u"Nothing in this photo stands out clearly as its subject."_s);
+        QCOMPARE(part("searchText")->property("text").toString(),
+                 u"No clear subject was found in this photo. You can paint over it with the brush instead."_s);
         answer(elea::bridge::SubjectState::Failed, elea::bridge::ErrorKind::ServerMemoryLow);
         QCOMPARE(part("searchText")->property("text").toString(), PhotoLibrary::describe(PhotoLibrary::Problem::ServerMemoryLow));
         QVERIFY(part("search")->isVisible() && chips().isEmpty());

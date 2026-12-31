@@ -4314,8 +4314,8 @@
         <translation>Motiv wird gesucht …</translation>
     </message>
     <message>
-        <source>Nothing in this photo stands out clearly as its subject.</source>
-        <translation>In diesem Foto hebt sich kein Motiv deutlich ab.</translation>
+        <source>No clear subject was found in this photo. You can paint over it with the brush instead.</source>
+        <translation>In diesem Foto ist kein klares Motiv zu erkennen. Du kannst es stattdessen mit dem Pinsel ausmalen.</translation>
     </message>
     <message>
         <source>The subject was found.</source>

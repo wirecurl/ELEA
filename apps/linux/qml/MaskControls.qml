@@ -106,7 +106,7 @@ ColumnLayout {
         case MaskTool.Search.Running:
             return qsTr("Looking for the subject …")
         case MaskTool.Search.NothingClear:
-            return qsTr("Nothing in this photo stands out clearly as its subject.")
+            return qsTr("No clear subject was found in this photo. You can paint over it with the brush instead.")
         case MaskTool.Search.Failed:
             return Library.describeLive(root.tool.searchProblem)
         default:
