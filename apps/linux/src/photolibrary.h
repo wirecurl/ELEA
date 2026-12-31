@@ -311,11 +311,6 @@ public:
     ExportControl exportOriginal(qint64 key, const QString &folder,
                                  std::function<void(const elea::bridge::ExportResult &)> done);
     // The same for copies to pass on, which a server has to make first. What is not wanted any more is forgotten.
-    using SubjectSearch = std::shared_ptr<const rust::Box<elea::bridge::SubjectSearch>>;
-    using SubjectAnswer = std::shared_ptr<const elea::bridge::SubjectAnswer>;
-    // Has the server look for the subject of a photo until that is stopped. `done` comes in any case.
-    SubjectSearch findSubject(qint64 key, std::function<void(const SubjectAnswer &)> done);
-
     using CopyControl = std::shared_ptr<const rust::Box<elea::bridge::CopyControl>>;
     using CopyOrder = std::shared_ptr<const rust::Box<elea::bridge::CopyOrder>>;
     CopyControl orderCopies(const QList<qint64> &keys, const elea::bridge::CopyWish &wish,
@@ -324,6 +319,10 @@ public:
     CopyControl saveCopies(const CopyOrder &order, const QString &path, bool isFolder,
                            std::function<void(const elea::bridge::SavedCopies &)> done);
     void forgetCopies(const CopyOrder &order) const;
+    using SubjectSearch = std::shared_ptr<const rust::Box<elea::bridge::SubjectSearch>>;
+    using SubjectAnswer = std::shared_ptr<const elea::bridge::SubjectAnswer>;
+    // Has the server look for the subject of a photo until that is stopped. `done` comes in any case.
+    SubjectSearch findSubject(qint64 key, std::function<void(const SubjectAnswer &)> done);
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits, or of what photos were recognised as; {count, undo} as turn() returns it.
