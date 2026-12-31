@@ -4,11 +4,12 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
+use std::sync::Arc;
 
 use base64ct::{Base64, Encoding};
 use elea_color::{
-    BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Survey, TintMap,
-    TintSurvey, ToneSurvey, Tones, WhiteSurvey,
+    BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Subject, SubjectMap,
+    SubjectSurvey, Survey, TintMap, TintSurvey, ToneSurvey, Tones, WhiteSurvey,
 };
 
 use crate::error::{Error, Tool};
@@ -157,14 +158,21 @@ impl Raster {
         self.depth.filter(|_| self.channels == 3).ok_or_else(|| unexpected("not a picture in colour"))
     }
 
-    /// What the picture has where, as far as that is needed. It has three channels.
-    pub fn survey(self, picture: &Path, space: Space, needs: Needs) -> Result<Surveyed, Error> {
+    /// What the picture has where, as far as that is needed. It has three channels. `subject` is where one was found in it.
+    pub fn survey(
+        self,
+        picture: &Path,
+        space: Space,
+        needs: Needs,
+        subject: Option<Subject>,
+    ) -> Result<Surveyed, Error> {
         let depth = self.colored()?;
         let full = (self.width, self.height);
         let mut light = needs.light.then(|| Survey::new(full, space));
         let mut detail = needs.detail.then(|| DetailSurvey::new(full, space));
         let mut brightness = needs.brightness.then(|| BrightnessSurvey::new(full, space));
         let mut tints = needs.tints.then(|| TintSurvey::new(full, space));
+        let mut subject = subject.filter(|_| needs.subject).map(|subject| SubjectSurvey::new(subject, full));
         self.go_through(picture, |part| {
             if let Some(survey) = &mut light {
                 match depth {
@@ -190,12 +198,19 @@ impl Raster {
                     Depth::Sixteen => survey.add_16(part),
                 }
             }
+            if let Some(survey) = &mut subject {
+                match depth {
+                    Depth::Eight => survey.add_8(part),
+                    Depth::Sixteen => survey.add_16(part),
+                }
+            }
         })?;
         Ok(Surveyed {
             light: light.map(Survey::map),
             detail: detail.map(DetailSurvey::map),
             brightness: brightness.map(BrightnessSurvey::map),
             tints: tints.map(TintSurvey::map),
+            subject: subject.map(|survey| Arc::new(survey.map())),
         })
     }
 
@@ -274,6 +289,7 @@ pub struct Surveyed {
     detail: Option<DetailMap>,
     brightness: Option<BrightnessMap>,
     tints: Option<TintMap>,
+    subject: Option<Arc<SubjectMap>>,
 }
 
 impl Surveyed {
@@ -284,6 +300,10 @@ impl Surveyed {
             brightness: self.brightness.as_ref(),
             tints: self.tints.as_ref(),
         }
+    }
+
+    pub fn subject(&self) -> Option<&Arc<SubjectMap>> {
+        self.subject.as_ref()
     }
 }
 

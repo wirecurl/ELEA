@@ -12,8 +12,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use elea_media::{
-    Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, PhotoCopy, PhotoSource, Probe, RawProcess,
-    Reach, Renditions, Scale, Share, Start, TextLine, Tools, VideoCodec, VideoFacts, Workplaces, parse,
+    Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, Named, PhotoCopy, PhotoSource, Probe,
+    RawProcess, Reach, Renditions, Scale, Share, Start, TextLine, Tools, VideoCodec, VideoFacts, Workplaces, parse,
 };
 use elea_protocol::{Camera, PhotoEdit};
 use serde_json::json;
@@ -320,7 +320,7 @@ async fn every_use_of_a_tool_is_confined_to_its_file() {
         saw_nothing(&media.transcode(&house.photo, None, &light, transcode).await);
         let edited = EditedFiles { full, renditions };
         let start = Start { process: RawProcess::Plain, data: None };
-        saw_nothing(&media.render_edit(&house.photo, &read, start, &edit, None, edited).await);
+        saw_nothing(&media.render_edit(&house.photo, &read, start, &edit, &Named::default(), edited).await);
         saw_nothing(&media.write_facts(&house.photo, &facts).await);
         let (text, copy) = (TextLine::new("Anna").expect("a line"), out.join("copy"));
         let original = PhotoSource::Original { path: &house.photo, metadata: &read, raw: RawProcess::Plain };

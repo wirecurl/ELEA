@@ -1,12 +1,11 @@
 //! What an editor shows of a photo while its light and colour change.
 
 use std::borrow::Cow;
-use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
 use elea_color::{
-    Aim, Base, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Patch, Space, TintMap,
-    Unpicked,
+    Aim, Base, BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, MissingSubject, Needs, Patch, Space,
+    TintMap, Unpicked,
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{
@@ -54,38 +53,35 @@ impl Coverages {
         Self { full, shapes: Recent::new(SHAPES), combined: Recent::new(MAX_MASKS) }
     }
 
-    /// How much of a mask is where, without its ranges.
-    #[must_use]
-    pub fn of(&self, mask: &Mask) -> Arc<Coverage> {
+    /// How much of a mask is where, without its ranges. None is drawn here with a subject yet.
+    pub fn of(&self, mask: &Mask) -> Result<Arc<Coverage>, MissingSubject> {
         if mask.parts.is_empty() {
             return self.shape(mask.shape());
         }
         let place = Mask { brightness: None, color: None, adjustments: MaskAdjustments::default(), ..mask.clone() };
-        let combine = |mask: &Mask| Ok::<_, Infallible>(self.with_parts(&self.shape(mask.shape()), &mask.parts));
-        let Ok(coverage) = self.combined.get(place, combine);
-        coverage
+        self.combined.get(place, |mask| self.with_parts(&*self.shape(mask.shape())?, &mask.parts))
     }
 
-    fn shape(&self, shape: MaskShape<'_>) -> Arc<Coverage> {
+    fn shape(&self, shape: MaskShape<'_>) -> Result<Arc<Coverage>, MissingSubject> {
         let alone = part_of(shape);
-        let Ok(coverage) = self.shapes.get(alone, |_| Ok::<_, Infallible>(Coverage::of(shape, self.full)));
-        coverage
+        self.shapes.get(alone, |_| Coverage::of(shape, self.full, None))
     }
 
-    fn with_parts(&self, shape: &Coverage, parts: &[MaskPart]) -> Coverage {
-        parts.iter().fold(shape.clone(), |all, part| all.with(&self.shape(part.shape()), part.subtracts))
+    fn with_parts(&self, shape: &Coverage, parts: &[MaskPart]) -> Result<Coverage, MissingSubject> {
+        parts.iter().try_fold(shape.clone(), |all, part| Ok(all.with(&*self.shape(part.shape())?, part.subtracts)))
     }
 
     /// The same with a stroke of one of its shapes that is still being drawn.
-    #[must_use]
-    pub fn with_stroke(&self, mask: &Mask, shape: usize, stroke: &BrushStroke) -> Coverage {
-        let drawn = |shape: MaskShape<'_>| self.shape(shape).with_stroke(stroke, shape.inverted, self.full);
-        let own = self.shape(mask.shape());
-        let Some(index) = shape.checked_sub(1) else { return self.with_parts(&drawn(mask.shape()), &mask.parts) };
+    pub fn with_stroke(&self, mask: &Mask, shape: usize, stroke: &BrushStroke) -> Result<Coverage, MissingSubject> {
+        let drawn = |shape: MaskShape<'_>| {
+            Ok::<_, MissingSubject>(self.shape(shape)?.with_stroke(stroke, shape.inverted, self.full))
+        };
+        let own = self.shape(mask.shape())?;
+        let Some(index) = shape.checked_sub(1) else { return self.with_parts(&drawn(mask.shape())?, &mask.parts) };
         let (before, rest) = mask.parts.split_at(index.min(mask.parts.len()));
-        let below = self.with_parts(&own, before);
-        let Some((part, above)) = rest.split_first() else { return below };
-        self.with_parts(&below.with(&drawn(part.shape()), part.subtracts), above)
+        let below = self.with_parts(&own, before)?;
+        let Some((part, above)) = rest.split_first() else { return Ok(below) };
+        self.with_parts(&below.with(&drawn(part.shape())?, part.subtracts), above)
     }
 }
 
@@ -380,11 +376,10 @@ impl Darkroom {
     }
 
     /// Where a mask is, as far as its ranges leave it, with a stroke of one of its shapes that is still being drawn.
-    #[must_use]
-    pub fn area(&self, mask: &Mask, stroke: Option<(usize, &BrushStroke)>) -> Arc<Coverage> {
+    pub fn area(&self, mask: &Mask, stroke: Option<(usize, &BrushStroke)>) -> Result<Arc<Coverage>, MissingSubject> {
         let mut coverage = match stroke {
-            Some((shape, stroke)) => Arc::new(self.known.coverages.with_stroke(mask, shape, stroke)),
-            None => self.known.coverages.of(mask),
+            Some((shape, stroke)) => Arc::new(self.known.coverages.with_stroke(mask, shape, stroke)?),
+            None => self.known.coverages.of(mask)?,
         };
         if let Some(range) = mask.brightness {
             coverage = Arc::new(coverage.within(range, self.brightness()));
@@ -392,7 +387,7 @@ impl Darkroom {
         if let Some(range) = mask.color {
             coverage = Arc::new(coverage.tinted(range, self.tints()));
         }
-        coverage
+        Ok(coverage)
     }
 
     fn maps(&self, needs: Needs) -> Maps<'_> {
@@ -538,12 +533,12 @@ impl Development {
         let mut layers = Vec::new();
         for mask in masks.iter().filter(|mask| !mask.adjustments.is_neutral()) {
             let settings = mask.adjustments.on(&self.adjustments);
-            match lut(&self.lighting.left(&settings)) {
-                Some(lut) => {
-                    let layer = MaskLayer::new(mask, &self.adjustments, lut, room.known.coverages.of(mask));
+            match lut(&self.lighting.left(&settings)).zip(room.known.coverages.of(mask).ok()) {
+                Some((lut, coverage)) => {
+                    let layer = MaskLayer::new(mask, &self.adjustments, lut, coverage);
                     layers.push(layer.relit(self.lighting.relight(&settings)));
                 }
-                // Its look was there a moment ago.
+                // Its look was there a moment ago, and an editor gets no mask with a subject.
                 None => complete = false,
             }
         }
@@ -825,18 +820,18 @@ mod tests {
     #[test]
     fn where_a_mask_is_is_worked_out_again_only_when_that_changes() {
         let coverages = Coverages::new((120, 80));
-        let first = coverages.of(&left(0.5));
+        let first = coverages.of(&left(0.5)).expect("no subject");
         let brightness = Some(BrightnessRange { low: 60.0, high: 100.0, inverted: false });
         let changed = Mask { brightness, adjustments: MaskAdjustments::default(), ..left(0.5) };
-        assert!(Arc::ptr_eq(&first, &coverages.of(&changed)));
-        let inverted = coverages.of(&Mask { inverted: true, ..left(0.5) });
+        assert!(Arc::ptr_eq(&first, &coverages.of(&changed).expect("no subject")));
+        let inverted = coverages.of(&Mask { inverted: true, ..left(0.5) }).expect("no subject");
         assert_ne!(first, inverted);
         // One that is used stays, whatever else is looked at.
         for step in 0..40 {
-            assert_ne!(coverages.of(&left(0.6 + f64::from(step) / 100.0)), first);
-            assert!(Arc::ptr_eq(&first, &coverages.of(&left(0.5))));
+            assert_ne!(coverages.of(&left(0.6 + f64::from(step) / 100.0)).expect("no subject"), first);
+            assert!(Arc::ptr_eq(&first, &coverages.of(&left(0.5)).expect("no subject")));
         }
-        assert!(!Arc::ptr_eq(&inverted, &coverages.of(&Mask { inverted: true, ..left(0.5) })));
+        assert!(!Arc::ptr_eq(&inverted, &coverages.of(&Mask { inverted: true, ..left(0.5) }).expect("no subject")));
     }
 
     #[test]
@@ -851,7 +846,7 @@ mod tests {
             let within = MaskPart { subtracts: true, inverted: true, circle, ..MaskPart::default() };
             Mask { parts: [vec![within], (0..6).map(|n| drawn(f64::from(n) / 10.0)).collect()].concat(), ..left(0.5) }
         };
-        let _first = coverages.of(&mask(0.0));
+        let _first = coverages.of(&mask(0.0)).expect("no subject");
         let known = || {
             [left(0.5).shape(), drawn(0.0).shape(), drawn(0.5).shape()].map(|shape| {
                 let MaskShape { gradient, strokes, inverted, .. } = shape;
@@ -862,7 +857,10 @@ mod tests {
         assert_eq!(known(), [true; 3]);
         for step in 0..40 {
             let mask = mask(f64::from(step) / 50.0);
-            assert_eq!(*coverages.of(&mask), Coverage::new(&mask, (1200, 800)));
+            assert_eq!(
+                *coverages.of(&mask).expect("no subject"),
+                Coverage::new(&mask, (1200, 800), None).expect("no subject")
+            );
             assert_eq!(known(), [true; 3]);
         }
     }
@@ -876,15 +874,18 @@ mod tests {
         let mask = Mask { parts: vec![taken, added], ..left(0.5) };
         let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.2, 0.2], [0.9, 0.2]] };
         for (shape, cells) in [[255, 255, 0, 0], [255, 163, 0, 0], [255, 255, 255, 0]].into_iter().enumerate() {
-            let shown = coverages.with_stroke(&mask, shape, &stroke);
+            let shown = coverages.with_stroke(&mask, shape, &stroke).expect("no subject");
             assert_eq!([100, 640, 890, 990].map(|x| shown.cells()[200 * 1000 + x]), cells, "{shape}");
             let mut alone = shape_at(&mask, shape).expect("a shape");
             alone.strokes.push(stroke.clone());
-            let kept = coverages.of(&with_shape(mask.clone(), shape, alone));
-            let off = shown.cells().iter().zip(kept.cells()).map(|(one, other)| one.abs_diff(*other)).max();
+            let kept = coverages.of(&with_shape(mask.clone(), shape, alone)).expect("no subject");
+            let off = shown.cells().iter().zip(kept.cells().iter()).map(|(one, other)| one.abs_diff(*other)).max();
             assert!(off <= Some(1), "{shape}: {off:?} steps, of which one is rounding");
         }
-        assert!(coverages.with_stroke(&mask, 3, &stroke) == *coverages.of(&mask), "there is no such shape");
+        assert!(
+            coverages.with_stroke(&mask, 3, &stroke).expect("no subject") == *coverages.of(&mask).expect("no subject"),
+            "there is no such shape"
+        );
     }
 
     #[test]
@@ -905,7 +906,10 @@ mod tests {
         let after = clean.development(Base::Picture, &Adjustments::default(), &[left(0.5)], false, |_, _| None);
         assert!(after.complete, "the tables are there already");
         assert!(std::ptr::eq(before.lut(), after.lut()));
-        assert!(Arc::ptr_eq(&dusty.coverages().of(&left(0.5)), &clean.coverages().of(&left(0.5))));
+        assert!(Arc::ptr_eq(
+            &dusty.coverages().of(&left(0.5)).expect("no subject"),
+            &clean.coverages().of(&left(0.5)).expect("no subject")
+        ));
     }
 
     #[test]
@@ -951,14 +955,14 @@ mod tests {
     fn an_area_ends_where_the_range_does_and_has_the_stroke_being_drawn() {
         let room = room(1024, 512);
         let at = |area: &Coverage, x: usize| area.cells()[area.size().0 * 100 + x];
-        let all = room.area(&left(0.9), None);
+        let all = room.area(&left(0.9), None).expect("no subject");
         assert_eq!((at(&all, 100), at(&all, 700), at(&all, 1000)), (255, 255, 0));
         let bright =
             Mask { brightness: Some(BrightnessRange { low: 60.0, high: 100.0, inverted: false }), ..left(0.9) };
-        let area = room.area(&bright, None);
+        let area = room.area(&bright, None).expect("no subject");
         assert_eq!((at(&area, 100), at(&area, 700), at(&area, 1000)), (0, 255, 0));
         let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.976, 0.098]] };
-        let area = room.area(&bright, Some((0, &stroke)));
+        let area = room.area(&bright, Some((0, &stroke))).expect("no subject");
         assert_eq!((at(&area, 100), at(&area, 1000)), (0, 255));
     }
 
@@ -974,7 +978,7 @@ mod tests {
         let picked = room.tint_at([0.1, 0.1]).expect("in the photo").expect("a colour");
         assert_eq!(room.tint_at([0.1, 0.8]), None);
         let mask = Mask { color: Some(picked), ..left(0.9) };
-        let area = room.area(&mask, None);
+        let area = room.area(&mask, None).expect("no subject");
         let at = |x: usize, y: usize| area.cells()[y * 400 + x];
         assert_eq!([at(100, 70), at(300, 70), at(100, 250)], [255, 0, 0]);
         let plain = Adjustments::default();

@@ -236,3 +236,51 @@ pub fn guided(guide: &[f32], target: &[f32], width: usize, radius: usize, detail
     let offsets: Vec<f32> = (0..guide.len()).map(|index| targets[index] - slopes[index] * guides[index]).collect();
     (blur(&slopes), blur(&offsets))
 }
+
+/// As [`guided`], by the three channels of a guide for several targets (He, Sun and Tang, "Guided Image Filtering"): what
+/// the channels are multiplied with for each target, and what is added.
+pub fn followed<const N: usize>(
+    guides: &[[f32; 3]],
+    targets: &[[f32; N]],
+    width: usize,
+    radius: usize,
+    detail: f32,
+) -> Vec<[[f32; 4]; N]> {
+    let mean = |of: &dyn Fn(usize) -> f32| -> Vec<f32> {
+        softened(&(0..guides.len()).map(of).collect::<Vec<_>>(), width, radius)
+    };
+    let guide = [0, 1, 2].map(|channel| mean(&|at| guides[at][channel]));
+    let target: [_; N] = std::array::from_fn(|part| mean(&|at| targets[at][part]));
+    let squares = [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
+        .map(|(one, other)| (one, other, mean(&|at| guides[at][one] * guides[at][other])));
+    let both: [_; N] =
+        std::array::from_fn(|part| [0, 1, 2].map(|channel| mean(&|at| guides[at][channel] * targets[at][part])));
+    let mut cells = vec![[[0.0; 4]; N]; guides.len()];
+    for (at, cell) in cells.iter_mut().enumerate() {
+        let middle = [0, 1, 2].map(|channel| guide[channel][at]);
+        let [rr, rg, rb, gg, gb, bb] = [0, 1, 2, 3, 4, 5].map(|index| {
+            let (one, other, mean) = &squares[index];
+            mean[at] - middle[*one] * middle[*other] + if one == other { detail } else { 0.0 }
+        });
+        // The inverse of a symmetric matrix, whose diagonal is never 0.
+        let minors = [gg * bb - gb * gb, rb * gb - rg * bb, rg * gb - rb * gg];
+        let least = dot([rr, rg, rb], minors);
+        let rows = [
+            minors,
+            [minors[1], rr * bb - rb * rb, rg * rb - rr * gb],
+            [minors[2], rg * rb - rr * gb, rr * gg - rg * rg],
+        ];
+        for (part, cell) in cell.iter_mut().enumerate() {
+            let along = [0, 1, 2].map(|channel| both[part][channel][at] - middle[channel] * target[part][at]);
+            let [red, green, blue] = rows.map(|row| dot(row, along) / least);
+            *cell = [red, green, blue, target[part][at] - dot([red, green, blue], middle)];
+        }
+    }
+    for part in 0..N {
+        for index in 0..4 {
+            let blurred = softened(&cells.iter().map(|cell| cell[part][index]).collect::<Vec<_>>(), width, radius);
+            cells.iter_mut().zip(blurred).for_each(|(cell, value)| cell[part][index] = value);
+        }
+    }
+    cells
+}

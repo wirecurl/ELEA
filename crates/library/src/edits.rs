@@ -543,13 +543,17 @@ impl Library {
         let full = (picture.width, picture.height);
         // Without the light behind the photo, as close to that as its picture comes.
         let lighting = Lighting::of(edit.base());
-        let layer = |mask: &Mask| {
+        let coverages =
+            masks.iter().map(|mask| Coverage::new(mask, full, None)).collect::<std::result::Result<Vec<_>, _>>();
+        // What only a later version can draw is not drawn here at all.
+        let Ok(coverages) = coverages else { return Err(Error::LaterEdit) };
+        let layer = |(mask, coverage): (&Mask, Coverage)| {
             let left = lighting.left(&mask.adjustments.on(&adjustments));
             let lut = self.new_lut(&left, space, Lut::SIZE, source)?;
-            Some(MaskLayer::new(mask, &adjustments, Arc::new(lut), Arc::new(Coverage::new(mask, full))))
+            Some(MaskLayer::new(mask, &adjustments, Arc::new(lut), Arc::new(coverage)))
         };
         if let Some(lut) = self.lut(&lighting.left(&adjustments), space, source)
-            && let Some(layers) = masks.iter().map(layer).collect::<Option<Vec<_>>>()
+            && let Some(layers) = masks.iter().zip(coverages).map(layer).collect::<Option<Vec<_>>>()
         {
             let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &masks), space);
             let (adjustments, lut, masks) = (&adjustments, &lut, &layers);

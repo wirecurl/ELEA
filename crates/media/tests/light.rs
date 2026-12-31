@@ -12,8 +12,8 @@ use std::sync::LazyLock;
 
 use elea_color::{Relight, Space, uncoded};
 use elea_media::{
-    Confine, EditedFiles, Error, Limits, Media, Origin, RawProcess, Refusal, Renditions, SensorData, Start, Tools,
-    Workplaces,
+    Confine, EditedFiles, Error, Limits, Media, Named, Origin, RawProcess, Refusal, Renditions, SensorData, Start,
+    Tools, Workplaces,
 };
 use elea_protocol::PhotoEdit;
 use serde_json::{Value, json};
@@ -74,7 +74,7 @@ impl Bench {
         let data = origin.map(|origin| SensorData { raw: &self.raw, origin });
         let out = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
         self.media
-            .render_edit(&self.picture, &metadata, Start { process: self.process, data }, &edit, None, out)
+            .render_edit(&self.picture, &metadata, Start { process: self.process, data }, &edit, &Named::default(), out)
             .await
             .expect("drawn");
         Pixels::read(&full)

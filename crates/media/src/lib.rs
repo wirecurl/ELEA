@@ -47,7 +47,7 @@ pub use camera_text::is_camera_text;
 pub use capture_time::{CaptureTime, CaptureTimeSource, local_time_at};
 pub use confine::{Confine, Reach, Share};
 pub use copies::{PhotoCopy, PhotoSource, VideoFacts, copies_codec};
-pub use edit::{EditedFiles, EditedPicture, Start};
+pub use edit::{EditedFiles, EditedPicture, Named, Start};
 pub use elea_align::Warp;
 pub use error::{Error, Tool};
 pub use facts::{Credit, Facts};

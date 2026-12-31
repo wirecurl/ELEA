@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use elea_color::{
-    Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Relight, Rendering, Space, beside_light,
+    Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Relight, Rendering, Space, Subject, beside_light,
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{PhotoEdit, PixelArea, Projection, RedEye, RetouchSpot};
@@ -34,6 +34,15 @@ pub struct Start<'a> {
     pub data: Option<SensorData<'a>>,
 }
 
+/// What an edit only names, as it is kept apart from it.
+#[derive(Debug, Clone, Default)]
+pub struct Named {
+    /// The table of its look, when that is an imported one.
+    pub look: Option<Arc<Cube>>,
+    /// The subject its masks are of.
+    pub subject: Option<Subject>,
+}
+
 /// Where the pictures of an edited photo go, under the rules of [`Renditions`].
 #[derive(Debug, Clone, Copy)]
 pub struct EditedFiles<'a> {
@@ -59,14 +68,14 @@ impl Media {
     /// Each step is a run of vips that leaves its picture in a file, uncompressed: vips maps such a file and needs
     /// little memory of its own, however large the photo is.
     ///
-    /// `imported` is the table of the look of `edit` when that is an imported one.
+    /// `named` has all that `edit` names, or nothing is drawn.
     pub async fn render_edit(
         &self,
         source: &Path,
         metadata: &Metadata,
         start: Start<'_>,
         edit: &PhotoEdit,
-        imported: Option<Arc<Cube>>,
+        named: &Named,
         out: EditedFiles<'_>,
     ) -> Result<EditedPicture, Error> {
         let needs = Needs::of(&edit.adjustments, edit.masks());
@@ -75,7 +84,7 @@ impl Media {
         let data = start.data.filter(|_| Relight::is_asked_for(&edit.adjustments, edit.masks()));
         let of_picture = if data.is_some() { beside_light(&edit.adjustments) } else { edit.adjustments.clone() };
         let develop = (needs.masks || data.is_some() || !edit.adjustments.without_detail().is_neutral())
-            .then(|| Develop::new(&of_picture, imported.clone()))
+            .then(|| Develop::new(&of_picture, named.look.clone()))
             .transpose()?;
         let work = self.work_dir()?;
         let mut steps = Steps::of(self, source, metadata, start.process, work.path()).await?;
@@ -112,7 +121,7 @@ impl Media {
         if (light.is_some() || !needs.nothing())
             && let Some((develop, space)) = develop.take()
         {
-            steps.develop(develop, edit, imported.clone(), light, space).await?;
+            steps.develop(develop, edit, named, light, space).await?;
         }
         let (turned_width, turned_height) = edit.turned(source_width, source_height);
         let crop = edit.crop_of(turned_width, turned_height);
@@ -130,7 +139,7 @@ impl Media {
                 steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
             }
             if let Some((develop, space)) = develop {
-                steps.develop(develop, edit, imported, None, space).await?;
+                steps.develop(develop, edit, named, None, space).await?;
             }
             if corners.is_some() || grains.is_some() {
                 steps.finish(corners, grains).await?;
@@ -385,17 +394,18 @@ impl<'a> Steps<'a> {
     }
 
     /// Changes light and colour of the picture, which is a file of the steps' own, as `edit` says. `develop` was
-    /// made of its settings of the whole photo, and `imported` is the table of their look. With `light`, `develop` is
+    /// made of its settings of the whole photo, and `named` is what those name. With `light`, `develop` is
     /// [`beside_light`].
     async fn develop(
         &self,
         develop: Develop,
         edit: &PhotoEdit,
-        imported: Option<Arc<Cube>>,
+        named: &Named,
         light: Option<Light<'_>>,
         space: Space,
     ) -> Result<(), Error> {
         let (adjustments, masks) = (edit.adjustments.clone(), edit.masks().to_vec());
+        let Named { look, subject } = named.clone();
         let picture = self.picture.clone();
         let threads = self.media.limits.threads_awaited.get();
         let light = light.map(|Light { codes, rendering }| (codes, rendering.clone()));
@@ -412,10 +422,12 @@ impl<'a> Steps<'a> {
                     Ok(())
                 });
             }
-            let surveyed = raster.survey(&picture, space, needs)?;
+            let surveyed = raster.survey(&picture, space, needs, subject)?;
             let full = (raster.width, raster.height);
             let rendering = light.as_ref().map(|(_, rendering)| rendering);
-            let masks = MaskLayer::all(&masks, &adjustments, imported.as_ref(), rendering, space, Lut::SIZE, full)?;
+            let subject = surveyed.subject();
+            let masks =
+                MaskLayer::all(&masks, &adjustments, look.as_ref(), rendering, space, Lut::SIZE, full, subject)?;
             let local = LocalLight::new(&adjustments, space, &lut, &masks, surveyed.maps(), full);
             let Some((codes, rendering)) = &light else {
                 return raster.change(&picture, threads, |depth, pixels, first| {

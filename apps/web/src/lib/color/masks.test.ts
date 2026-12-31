@@ -4,11 +4,14 @@ import type { Mask } from '@/lib/api/schema.gen'
 import { invertedMask, shapeAt, tidyMask, withShape } from '@/lib/masks'
 import { apart, colorAt, lutOf, pictureOf } from '@/test/scene'
 
-import { masks as cases, scene } from '../../../../../crates/color/mask-cases.json'
+import { masks, scene } from '../../../../../crates/color/mask-cases.json'
 import { brightnessMap, leaves } from './brightness'
 import { cellsOfMask, coverageOf, coverageSize, openStroke } from './coverage'
 import { drawPicture, needsBrightness, needsDetail, needsTints } from './local'
 import { leavesTint, rowsOf, tintMap } from './tint'
+
+// The editor leaves a photo with a mask of its subject to the server.
+const cases = masks.filter((entry) => !JSON.stringify(entry.masks).includes('"subject"'))
 
 describe('masks', () => {
   const photo = pictureOf(scene)

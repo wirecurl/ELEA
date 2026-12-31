@@ -42,7 +42,7 @@ impl Places {
         let layer = |mask: &Mask| {
             let settings = mask.adjustments.on(photo);
             let lut = self.lut(&lighting.left(&settings), space, size, table)?;
-            let layer = MaskLayer::new(mask, photo, lut, self.coverages.of(mask));
+            let layer = MaskLayer::new(mask, photo, lut, self.coverages.of(mask).ok()?);
             Some(layer.relit(lighting.relight(&settings)))
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
@@ -82,7 +82,7 @@ fn numbers<'local>(env: &mut Env<'local>, points: &[[f64; 2]]) -> Result<JDouble
 }
 
 fn cells<'local>(env: &mut Env<'local>, coverage: &Coverage) -> Result<JByteArray<'local>, Error> {
-    Ok(env.byte_array_from_slice(coverage.cells())?)
+    Ok(env.byte_array_from_slice(&coverage.cells())?)
 }
 
 exported! { "elea.engine.Native"
@@ -188,13 +188,13 @@ exported! { "elea.engine.Native"
     /// How many cells there are across, which is the same for all masks.
     fn coverage_width<'local>(_env, places: jlong) -> jint {
         let empty = Mask::default();
-        jint::try_from(PLACES.get(places)?.coverages.of(&empty).size().0).map_err(|_| Error::Rows)
+        jint::try_from(PLACES.get(places)?.coverages.of(&empty).map_err(|_| Error::Mask)?.size().0).map_err(|_| Error::Rows)
     }
 
     /// How much of a mask is in each cell, in 255 steps, without its ranges.
     fn coverage<'local>(env, places: jlong, mask: JString<'local>) -> JByteArray<'local> {
         let mask = read(env, &mask)?;
-        cells(env, &PLACES.get(places)?.coverages.of(&mask))
+        cells(env, &*PLACES.get(places)?.coverages.of(&mask).map_err(|_| Error::Mask)?)
     }
 
     /// The same with its ranges, for which `brightness` and `tints` are maps or 0 while there is none, and with a `stroke`
@@ -211,10 +211,11 @@ exported! { "elea.engine.Native"
         let mask: Mask = read(env, &mask)?;
         let places = PLACES.get(places)?;
         let mut area = if stroke.is_null() {
-            Coverage::clone(&places.coverages.of(&mask))
+            places.coverages.of(&mask).map(|coverage| Coverage::clone(&coverage))
         } else {
             places.coverages.with_stroke(&mask, place(shape)?, &read::<BrushStroke>(env, &stroke)?)
-        };
+        }
+        .map_err(|_| Error::Mask)?;
         if let Some(range) = mask.brightness.filter(|_| brightness != 0) {
             area = area.within(range, BRIGHTNESSES.get(brightness)?.map()?);
         }

@@ -19,6 +19,7 @@ use crate::lut::{Lut, byte};
 use crate::mask::MaskLayer;
 use crate::raw::changed;
 use crate::space::{Space, encode};
+use crate::subject::{self, SubjectMap};
 use crate::tint::{TintMap, Tints, tint_of};
 
 /// Steps of the table over the root of light, of which the eye tells far fewer.
@@ -50,6 +51,7 @@ pub struct Needs {
     pub detail: bool,
     pub brightness: bool,
     pub tints: bool,
+    pub subject: bool,
     pub masks: bool,
 }
 
@@ -77,6 +79,7 @@ pub struct LocalLight<'a> {
     masks: Vec<Masked<'a>>,
     brightness: Option<&'a BrightnessMap>,
     tints: Option<&'a TintMap>,
+    subject: Option<&'a SubjectMap>,
     /// Width and height of the photo.
     full: (usize, usize),
     luminance: [f32; 3],
@@ -139,6 +142,7 @@ impl Needs {
             detail: [texture, clarity, dehaze].into_iter().chain(more).any(|amount| amount != 0.0),
             brightness: masks.iter().any(|mask| mask.brightness.is_some()),
             tints: masks.iter().any(|mask| mask.color.is_some()),
+            subject: masks.iter().any(|mask| mask.shapes().any(|shape| shape.subject.is_some())),
             masks: !masks.is_empty(),
         }
     }
@@ -220,6 +224,20 @@ fn root(light: f32) -> f32 {
 /// How much of each mask there is.
 type Parts = [f32; MAX_MASKS];
 
+/// How much of the masks there is in the cells of a row, with nothing of the subject and with all of it.
+struct Covered {
+    none: Vec<Parts>,
+    all: Vec<Parts>,
+}
+
+impl Covered {
+    /// That at a pixel of `width`, with so much of the subject.
+    fn at(&self, column: usize, width: usize, subject: Option<f32>) -> Parts {
+        let none = at(&self.none, column, width);
+        subject.map_or(none, |part| mixed(none, at(&self.all, column, width), part))
+    }
+}
+
 impl<'a> LocalLight<'a> {
     /// `lut` is the table of `adjustments` for `space`, `masks` are those of the photo, and `maps` are of a photo that is
     /// `full` pixels across and down.
@@ -260,6 +278,8 @@ impl<'a> LocalLight<'a> {
             }),
             brightness: maps.brightness.filter(|_| masks.iter().any(|mask| mask.layer.range.is_some())),
             tints: maps.tints.filter(|_| masks.iter().any(|mask| mask.layer.tints.is_some())),
+            // That of all of them, as a photo has only one.
+            subject: masks.iter().find_map(|mask| mask.layer.coverage.subject()).map(AsRef::as_ref),
             masks,
             full,
             luminance: luminance_of(space),
@@ -325,6 +345,7 @@ impl<'a> LocalLight<'a> {
             let covered = self.covered(row);
             let brightness = covered.as_ref().and(self.brightness).map(|map| map.row(row, height));
             let tints = covered.as_ref().and(self.tints).map(|map| map.row(row, height));
+            let subject = covered.as_ref().and(self.subject).map(|map| map.row(row, height));
             for (column, pixel) in (start..).zip(line) {
                 let mut light = read(pixel);
                 let code = codes.next();
@@ -335,7 +356,8 @@ impl<'a> LocalLight<'a> {
                         slope * luminance.sqrt() + offset
                     });
                     let tint = tints.as_ref().map(|cells| tint_of(at(cells, column, width), light));
-                    self.parts(at(cells, column, width), brightness, tint)
+                    let subject = subject.as_ref().map(|cells| subject::part_of(at(cells, column, width), light));
+                    self.parts(cells.at(column, width, subject), brightness, tint)
                 });
                 let amounts = parts.as_ref().map_or(self.amounts, |parts| self.amounts_at(parts));
                 let own = stops(luminance);
@@ -361,18 +383,19 @@ impl<'a> LocalLight<'a> {
     }
 
     /// How much of the masks there is in the cells of a row, or `None` when that is nothing.
-    fn covered(&self, row: usize) -> Option<Vec<Parts>> {
-        let mut parts: Vec<Parts> = Vec::new();
+    fn covered(&self, row: usize) -> Option<Covered> {
+        let mut covered = Covered { none: Vec::new(), all: Vec::new() };
         let mut covers = false;
         for (index, mask) in self.masks.iter().enumerate() {
             let cells = mask.layer.coverage.row(row, self.full.1);
-            parts.resize(cells.len(), [0.0; MAX_MASKS]);
-            for (parts, part) in parts.iter_mut().zip(cells) {
-                parts[index] = part;
-                covers |= part > 0.0;
+            covered.none.resize(cells.len(), [0.0; MAX_MASKS]);
+            covered.all.resize(cells.len(), [0.0; MAX_MASKS]);
+            for ((none, all), part) in covered.none.iter_mut().zip(&mut covered.all).zip(cells) {
+                [none[index], all[index]] = part;
+                covers |= part.iter().any(|part| *part > 0.0);
             }
         }
-        covers.then_some(parts)
+        covers.then_some(covered)
     }
 
     /// What the brightness and the tint of the photo leave of the masks.

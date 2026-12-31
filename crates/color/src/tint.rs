@@ -10,7 +10,7 @@ use elea_protocol::{MAX_AMOUNT, TintRange};
 
 use crate::brightness;
 use crate::color::{from_oklab, oklab};
-use crate::grid::{Means, cells_of, dot, light_of_8, light_of_16, row_of, sides, smooth, softened};
+use crate::grid::{Means, cells_of, dot, followed, light_of_8, light_of_16, row_of, sides, smooth};
 use crate::space::{Matrix, Rgb, Space, apply, encode, inverse};
 
 /// The longer side of the grid the coefficients are worked out on. Twice as many tell nothing more.
@@ -101,7 +101,8 @@ impl TintSurvey {
             .map(|light| tint(apply(&self.to_working, light.map(f64::from))).map(|part| part as f32))
             .collect();
         let roots: Vec<_> = coarse.iter().map(|light| light.map(f32::sqrt)).collect();
-        let cells = guided(&roots, &tints, size.0, (size.0.max(size.1) / EDGES).max(1));
+        let cells = followed(&roots, &tints, size.0, (size.0.max(size.1) / EDGES).max(1), FLAT);
+        let cells: Vec<_> = cells.into_iter().map(|[[a, b, c, d], [e, f, g, h]]| [a, b, c, d, e, f, g, h]).collect();
         let tints = (0..shown.1).flat_map(|row| {
             let cells = row_of(&cells, size, row, shown.1);
             let lights = &fine[row * shown.0..][..shown.0];
@@ -114,43 +115,6 @@ impl TintSurvey {
         });
         TintMap { tints: tints.collect(), size, cells }
     }
-}
-
-/// As [`grid::guided`](crate::grid::guided), by three guides for two targets.
-fn guided(guides: &[[f32; 3]], targets: &[[f32; 2]], width: usize, radius: usize) -> Vec<[f32; 8]> {
-    let mean = |of: &dyn Fn(usize) -> f32| -> Vec<f32> {
-        softened(&(0..guides.len()).map(of).collect::<Vec<_>>(), width, radius)
-    };
-    let guide = [0, 1, 2].map(|channel| mean(&|at| guides[at][channel]));
-    let target = [0, 1].map(|part| mean(&|at| targets[at][part]));
-    let squares = [(0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2)]
-        .map(|(one, other)| (one, other, mean(&|at| guides[at][one] * guides[at][other])));
-    let both = [0, 1].map(|part| [0, 1, 2].map(|channel| mean(&|at| guides[at][channel] * targets[at][part])));
-    let mut cells = vec![[0.0; 8]; guides.len()];
-    for (at, cell) in cells.iter_mut().enumerate() {
-        let middle = [0, 1, 2].map(|channel| guide[channel][at]);
-        let [rr, rg, rb, gg, gb, bb] = [0, 1, 2, 3, 4, 5].map(|index| {
-            let (one, other, mean) = &squares[index];
-            mean[at] - middle[*one] * middle[*other] + if one == other { FLAT } else { 0.0 }
-        });
-        // The inverse of a symmetric matrix, whose diagonal is never 0.
-        let minors = [gg * bb - gb * gb, rb * gb - rg * bb, rg * gb - rb * gg];
-        let least = dot([rr, rg, rb], minors);
-        let rows = [
-            minors,
-            [minors[1], rr * bb - rb * rb, rg * rb - rr * gb],
-            [minors[2], rg * rb - rr * gb, rr * gg - rg * rg],
-        ];
-        for part in 0..2 {
-            let along = [0, 1, 2].map(|channel| both[part][channel][at] - middle[channel] * target[part][at]);
-            let slopes = rows.map(|row| dot(row, along) / least);
-            cell[part * 4..][..3].copy_from_slice(&slopes);
-            cell[part * 4 + 3] = target[part][at] - dot(slopes, middle);
-        }
-    }
-    let blurred = [0, 1, 2, 3, 4, 5, 6, 7]
-        .map(|index| softened(&cells.iter().map(|cell| cell[index]).collect::<Vec<_>>(), width, radius));
-    (0..cells.len()).map(|at| std::array::from_fn(|index| blurred[index][at])).collect()
 }
 
 /// The tint of a pixel with this light.

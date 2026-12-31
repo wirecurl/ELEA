@@ -10,6 +10,7 @@
     reason = "places in a picture and parts of 1"
 )]
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use elea_protocol::{Adjustments, BrightnessRange, BrushStroke, Mask, MaskCircle, MaskGradient, MaskShape, TintRange};
@@ -21,16 +22,39 @@ use crate::grid::{cells_of, row_of, sides};
 use crate::lut::Lut;
 use crate::raw::{Relight, Rendering, beside_light};
 use crate::space::Space;
+use crate::subject::{MissingSubject, SubjectMap};
 use crate::tint::{TintMap, Tints};
 
 /// The least way over which a mask fades, in parts of the longer side: one cell.
 const SHARPEST: f64 = 1.0 / SIDE as f64;
 
 /// How much of a mask is where, without its ranges.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Coverage {
     size: (usize, usize),
+    /// With nothing of a subject anywhere.
     cells: Vec<u8>,
+    subject: Option<OfSubject>,
+}
+
+/// What a mask is where there is some of the subject.
+///
+/// The subject has the edges of the photo, which are finer than cells. So the mask is worked out without the subject and with
+/// all of it everywhere, and each pixel has what lies between those two.
+#[derive(Debug, Clone, PartialEq)]
+struct OfSubject {
+    map: Arc<SubjectMap>,
+    /// With all of it everywhere.
+    cells: Vec<u8>,
+}
+
+/// Why masks cannot be drawn.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum NotDrawn {
+    #[error(transparent)]
+    Look(#[from] UnknownLook),
+    #[error(transparent)]
+    Subject(#[from] MissingSubject),
 }
 
 /// A mask of a photo, made ready to be drawn.
@@ -111,7 +135,8 @@ impl MaskLayer {
 
     /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
     /// with `steps` samples along each side. `imported` is the table of the look of `photo`, and `rendering` what the camera
-    /// made of the light where that is at hand.
+    /// made of the light where that is at hand. `subject` is the map of the subject in them.
+    #[expect(clippy::too_many_arguments, reason = "all that a photo and its masks are drawn with")]
     pub fn all(
         masks: &[Mask],
         photo: &Adjustments,
@@ -120,13 +145,14 @@ impl MaskLayer {
         space: Space,
         steps: usize,
         full: (u32, u32),
-    ) -> Result<Vec<Self>, UnknownLook> {
+        subject: Option<&Arc<SubjectMap>>,
+    ) -> Result<Vec<Self>, NotDrawn> {
         let layer = |mask: &Mask| {
             let settings = mask.adjustments.on(photo);
             let relight = rendering.and_then(|rendering| Relight::new(rendering, space, &settings));
             let settings = if rendering.is_some() { beside_light(&settings) } else { settings };
             let lut = Lut::new(&Develop::new(&settings, imported.cloned())?, space, steps);
-            let layer = Self::new(mask, photo, Arc::new(lut), Arc::new(Coverage::new(mask, full)));
+            let layer = Self::new(mask, photo, Arc::new(lut), Arc::new(Coverage::new(mask, full, subject)?));
             Ok(layer.relit(relight.map(|relight| Arc::new(relight.table(steps)))))
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
@@ -134,11 +160,13 @@ impl MaskLayer {
 }
 
 impl Coverage {
-    /// For a photo of `full` pixels across and down as its file is displayed.
-    #[must_use]
-    pub fn new(mask: &Mask, full: (u32, u32)) -> Self {
-        let own = Self::of(mask.shape(), full);
-        mask.parts.iter().fold(own, |all, part| all.with(&Self::of(part.shape(), full), part.subtracts))
+    /// For a photo of `full` pixels across and down as its file is displayed. `subject` is the map of the subject in it, for
+    /// a mask that has one.
+    pub fn new(mask: &Mask, full: (u32, u32), subject: Option<&Arc<SubjectMap>>) -> Result<Self, MissingSubject> {
+        let own = Self::of(mask.shape(), full, subject)?;
+        mask.parts
+            .iter()
+            .try_fold(own, |all, part| Ok(all.with(&Self::of(part.shape(), full, subject)?, part.subtracts)))
     }
 
     /// With a further part of its mask, whose coverage alone is `part`.
@@ -152,26 +180,58 @@ impl Coverage {
         let joined = |(cell, part): (&u8, &u8)| {
             if subtracts { times(*cell, !part) } else { !times(!cell, !part) }
         };
-        Self { size: self.size, cells: self.cells.iter().zip(&part.cells).map(joined).collect() }
+        self.changed(part.subject.as_ref(), |cells, of_subject| {
+            let part = if of_subject { part.of_subject() } else { &part.cells };
+            cells.iter().zip(part).map(joined).collect()
+        })
+    }
+
+    /// With `change` made to both of its cells, those with all of the subject if it is told so. `further` is what comes in
+    /// with the change.
+    fn changed(&self, further: Option<&OfSubject>, change: impl Fn(&[u8], bool) -> Vec<u8>) -> Self {
+        let subject = self
+            .subject
+            .as_ref()
+            .or(further)
+            .map(|OfSubject { map, .. }| OfSubject { map: Arc::clone(map), cells: change(self.of_subject(), true) });
+        Self { size: self.size, cells: change(&self.cells, false), subject }
+    }
+
+    /// The cells with all of the subject everywhere, which does not matter to a mask without one.
+    fn of_subject(&self) -> &[u8] {
+        self.subject.as_ref().map_or(&self.cells, |subject| &subject.cells)
     }
 
     /// One shape alone.
-    #[must_use]
-    pub fn of(shape: MaskShape<'_>, full: (u32, u32)) -> Self {
+    pub fn of(
+        shape: MaskShape<'_>,
+        full: (u32, u32),
+        subject: Option<&Arc<SubjectMap>>,
+    ) -> Result<Self, MissingSubject> {
         let size = cells_of(sides(full), SIDE);
         let cell = cell_of(size, full);
         let place =
             |index: usize| [((index % size.0) as f64 + 0.5) * cell[0], ((index / size.0) as f64 + 0.5) * cell[1]];
         let count = size.0 * size.1;
-        let mut parts: Vec<f64> = match (shape.gradient, shape.circle) {
+        let painted = |mut parts: Vec<f64>| {
+            for stroke in shape.strokes {
+                paint(&mut parts, size, cell, stroke);
+            }
+            stored(parts, shape.inverted)
+        };
+        let cells = painted(match (shape.gradient, shape.circle) {
             (Some(gradient), _) => (0..count).map(place).map(along(gradient)).collect(),
             (_, Some(circle)) => (0..count).map(place).map(inside(circle)).collect(),
             (None, None) => vec![0.0; count],
+        });
+        let subject = match shape.subject {
+            Some(_) => {
+                let map = Arc::clone(subject.ok_or(MissingSubject)?);
+                Some(OfSubject { map, cells: painted(vec![1.0; count]) })
+            }
+            None => None,
         };
-        for stroke in shape.strokes {
-            paint(&mut parts, size, cell, stroke);
-        }
-        Self { size, cells: stored(parts, shape.inverted) }
+        Ok(Self { size, cells, subject })
     }
 
     /// With one more stroke of its shape, which is inverted or not, on the same photo: for showing a stroke while it is
@@ -179,9 +239,11 @@ impl Coverage {
     #[must_use]
     pub fn with_stroke(&self, stroke: &BrushStroke, inverted: bool, full: (u32, u32)) -> Self {
         let part = |cell: &u8| f64::from(if inverted { u8::MAX - cell } else { *cell }) / 255.0;
-        let mut parts: Vec<f64> = self.cells.iter().map(part).collect();
-        paint(&mut parts, self.size, cell_of(self.size, full), stroke);
-        Self { size: self.size, cells: stored(parts, inverted) }
+        self.changed(None, |cells, _| {
+            let mut parts: Vec<f64> = cells.iter().map(part).collect();
+            paint(&mut parts, self.size, cell_of(self.size, full), stroke);
+            stored(parts, inverted)
+        })
     }
 
     /// With what a range leaves of each cell, to show where the mask is; `map` is that of the same photo.
@@ -191,7 +253,7 @@ impl Coverage {
         let left = |(cell, brightness): (&u8, &u8)| {
             (f32::from(*cell) * range.leaves(f32::from(*brightness) / 255.0) + 0.5) as u8
         };
-        Self { size: self.size, cells: self.cells.iter().zip(map.brightness()).map(left).collect() }
+        self.changed(None, |cells, _| cells.iter().zip(map.brightness()).map(left).collect())
     }
 
     /// As [`within`](Self::within), for a range of colour.
@@ -199,7 +261,7 @@ impl Coverage {
     pub fn tinted(&self, range: TintRange, map: &TintMap) -> Self {
         let tints = Tints::from(range);
         let left = |(cell, tint): (&u8, [f32; 2])| (f32::from(*cell) * tints.leaves(tint) + 0.5) as u8;
-        Self { size: self.size, cells: self.cells.iter().zip(map.tints()).map(left).collect() }
+        self.changed(None, |cells, _| cells.iter().zip(map.tints()).map(left).collect())
     }
 
     /// How many cells there are across and down.
@@ -208,15 +270,28 @@ impl Coverage {
         self.size
     }
 
-    /// The cells row by row, 0 to 255, for drawing on a graphics card.
+    /// The cells row by row, 0 to 255, each with as much of the subject as there is in it.
     #[must_use]
-    pub fn cells(&self) -> &[u8] {
-        &self.cells
+    pub fn cells(&self) -> Cow<'_, [u8]> {
+        let Some(OfSubject { map, cells }) = &self.subject else { return Cow::Borrowed(&self.cells) };
+        let mixed = |((none, all), part): ((&u8, &u8), &u8)| {
+            let [none, all, part] = [none, all, part].map(|cell| u32::from(*cell));
+            ((none * (255 - part) + all * part + 127) / 255) as u8
+        };
+        Cow::Owned(self.cells.iter().zip(cells).zip(map.parts()).map(mixed).collect())
     }
 
-    pub(crate) fn row(&self, row: usize, rows: usize) -> Vec<f32> {
-        let cells: &[[u8; 1]] = self.cells.as_chunks().0;
-        row_of(cells, self.size, row, rows).into_iter().map(|[part]| part / 255.0).collect()
+    /// The map of the subject in it.
+    #[must_use]
+    pub fn subject(&self) -> Option<&Arc<SubjectMap>> {
+        self.subject.as_ref().map(|subject| &subject.map)
+    }
+
+    /// How much of it there is in the cells of a row with nothing of the subject and with all of it, 0 to 1.
+    pub(crate) fn row(&self, row: usize, rows: usize) -> Vec<[f32; 2]> {
+        let row = |cells: &[u8]| row_of(cells.as_chunks::<1>().0, self.size, row, rows);
+        let (none, all) = (row(&self.cells), row(self.of_subject()));
+        none.into_iter().zip(all).map(|([none], [all])| [none / 255.0, all / 255.0]).collect()
     }
 }
 
@@ -358,7 +433,7 @@ mod tests {
     fn at(mask: Value, full: (u32, u32), [x, y]: [f64; 2]) -> f64 {
         let mask: Mask = serde_json::from_value(mask).expect("a mask");
         assert!(mask.is_valid(), "{mask:?}");
-        let coverage = Coverage::new(&mask, full);
+        let coverage = Coverage::new(&mask, full, None).expect("no subject");
         let (width, height) = coverage.size();
         let long = f64::from(full.0.max(full.1));
         let cell =
@@ -464,15 +539,17 @@ mod tests {
                 "circle": { "centre": [0.4, 0.4], "radii": [0.2, 0.2], "feather": 60 }, "inverted": inverted,
             }))
             .expect("a mask");
-            let before = Coverage::new(&mask, full);
+            let before = Coverage::new(&mask, full, None).expect("no subject");
             for erases in [false, true] {
                 let stroke = BrushStroke { radius: 0.1, softness: 50.0, erases, points: vec![[0.3, 0.4], [0.7, 0.5]] };
                 let shown = before.with_stroke(&stroke, inverted, full);
                 mask.strokes = vec![stroke];
-                let drawn = Coverage::new(&mask, full);
+                let drawn = Coverage::new(&mask, full, None).expect("no subject");
                 assert_ne!(drawn, before);
                 assert_eq!(shown.size(), drawn.size());
-                assert!(shown.cells().iter().zip(drawn.cells()).all(|(shown, drawn)| shown.abs_diff(*drawn) <= 1));
+                assert!(
+                    shown.cells().iter().zip(drawn.cells().iter()).all(|(shown, drawn)| shown.abs_diff(*drawn) <= 1)
+                );
             }
         }
     }
@@ -485,7 +562,7 @@ mod tests {
         survey.add_8(&(0..full.0 * full.1).flat_map(pixel).collect::<Vec<u8>>());
         let whole: Mask =
             serde_json::from_value(json!({ "gradient": { "from": [2, 0], "to": [3, 0] } })).expect("a mask");
-        let coverage = Coverage::new(&whole, full);
+        let coverage = Coverage::new(&whole, full, None).expect("no subject");
         let bright = coverage.within(BrightnessRange { low: 60.0, high: 100.0, inverted: false }, &survey.map());
         let row = &bright.cells()[150 * 400..151 * 400];
         assert_eq!((row[20], row[380], coverage.cells()[20]), (0, 255, 255));
@@ -495,7 +572,8 @@ mod tests {
     #[test]
     fn no_edge_is_harder_than_a_cell() {
         let mask = json!({ "circle": { "centre": [0.5, 0.35], "radii": [0.2, 0.2], "feather": 0 } });
-        let coverage = Coverage::new(&serde_json::from_value(mask).expect("a mask"), (12_000, 8000));
+        let coverage =
+            Coverage::new(&serde_json::from_value(mask).expect("a mask"), (12_000, 8000), None).expect("no subject");
         assert_eq!(coverage.size(), (1024, 682));
         assert!(coverage.cells().iter().any(|part| (30..225).contains(part)));
     }
@@ -512,7 +590,7 @@ mod tests {
             })
             .collect();
         let photo = Adjustments { exposure: 0.5, ..Adjustments::default() };
-        let layers = MaskLayer::all(&masks, &photo, None, None, Space::Srgb, 17, (40, 30)).expect("no look");
+        let layers = MaskLayer::all(&masks, &photo, None, None, Space::Srgb, 17, (40, 30), None).expect("no look");
         assert_eq!(layers.iter().map(|layer| layer.adjustments.exposure).collect::<Vec<_>>(), [1.5]);
         assert_eq!(layers[0].coverage.size(), (40, 30));
     }
@@ -525,7 +603,7 @@ mod tests {
         for (radius, softness) in [(0.02, 50.0), (0.25, 100.0)] {
             let stroke = json!({ "radius": radius, "softness": softness, "points": points });
             let mask: Mask = serde_json::from_value(json!({ "strokes": [stroke] })).expect("a mask");
-            let coverage = Coverage::new(&mask, (1000, 800));
+            let coverage = Coverage::new(&mask, (1000, 800), None).expect("no subject");
             for (index, cell) in coverage.cells().iter().enumerate().step_by(97) {
                 let place = [((index % 1000) as f64 + 0.5) / 1000.0, ((index / 1000) as f64 + 0.5) / 1000.0];
                 let near = points.windows(2).map(|pair| Stretch::new(pair[0], pair[1]).off(place));

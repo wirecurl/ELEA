@@ -66,5 +66,16 @@ pub enum Error {
     #[error(transparent)]
     UnknownLook(#[from] elea_color::UnknownLook),
     #[error(transparent)]
+    MissingSubject(#[from] elea_color::MissingSubject),
+    #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+impl From<elea_color::NotDrawn> for Error {
+    fn from(problem: elea_color::NotDrawn) -> Self {
+        match problem {
+            elea_color::NotDrawn::Look(problem) => problem.into(),
+            elea_color::NotDrawn::Subject(problem) => problem.into(),
+        }
+    }
 }

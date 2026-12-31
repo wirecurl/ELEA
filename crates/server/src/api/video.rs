@@ -458,6 +458,7 @@ fn unreadable(error: elea_media::Error) -> Error {
         | elea_media::Error::NotAFile { .. }
         | elea_media::Error::UnsafePath { .. }
         | elea_media::Error::UnknownLook(_)
+        | elea_media::Error::MissingSubject(_)
         | elea_media::Error::Io(_) => Error::internal(error),
     }
 }

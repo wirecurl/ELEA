@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use elea_media::{
-    Confine, EditedFiles, Limits, Media, PhotoCopy, PhotoSource, RawProcess, Renditions, Start, Tools, Workplaces,
+    Confine, EditedFiles, Limits, Media, Named, PhotoCopy, PhotoSource, RawProcess, Renditions, Start, Tools,
+    Workplaces,
 };
 use elea_protocol::PhotoEdit;
 use tempfile::TempDir;
@@ -144,7 +145,7 @@ impl Drawn {
         let (small, large) = (path("edited-thumbnail.jpg"), path("edited-preview.jpg"));
         let files = EditedFiles { full: &edited, renditions: Renditions { thumbnail: &small, preview: &large } };
         media
-            .render_edit(raw, &metadata, Start { process, data: None }, &PhotoEdit::none(), None, files)
+            .render_edit(raw, &metadata, Start { process, data: None }, &PhotoEdit::none(), &Named::default(), files)
             .await
             .expect("drawn");
         let copy = path("copy.jpg");

@@ -542,7 +542,8 @@ pub(crate) mod tests {
             (simple, vec![mask]),
         ] {
             let lut = lut(&settings, None, SPACE, 17).expect("no look");
-            let layers = MaskLayer::all(&masks, &settings, None, None, SPACE, 17, (width, height)).expect("no look");
+            let layers =
+                MaskLayer::all(&masks, &settings, None, None, SPACE, 17, (width, height), None).expect("no look");
             let needs = Needs::of(&settings, &masks);
             let own = OwnMaps::of(&photo, needs, SPACE);
             let recipe = Recipe { masks: &layers, ..plain(&settings, SPACE, &lut, own.maps()) };
@@ -648,7 +649,7 @@ pub(crate) mod tests {
             let steps = Lut::SIZE;
             let lut = lut(&beside_light(adjustments), None, Space::Srgb, steps).expect("no look");
             let relight = Relight::new(&rendering, Space::Srgb, adjustments).map(|relight| relight.table(steps));
-            let layers = MaskLayer::all(masks, adjustments, None, Some(&rendering), Space::Srgb, steps, full);
+            let layers = MaskLayer::all(masks, adjustments, None, Some(&rendering), Space::Srgb, steps, full, None);
             let layers = layers.expect("no look");
             let maps = OwnMaps::of(&picture, Needs::of(adjustments, masks), Space::Srgb);
             let light = |codes| Some(Light { relight: relight.as_ref(), codes });

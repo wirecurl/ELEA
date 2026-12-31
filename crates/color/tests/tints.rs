@@ -61,7 +61,7 @@ fn range(color: [u8; 3], tolerance: f64) -> TintRange {
 /// What a range leaves of a mask over all of a photo, 0 to 255 for each cell, which is a pixel here.
 fn left(pixels: &[u8], range: TintRange) -> Vec<u8> {
     let everything: Mask = serde_json::from_value(json!({"gradient": {"from": [0, 2], "to": [0, 3]}})).expect("a mask");
-    let left = Coverage::new(&everything, FULL).tinted(range, &map(pixels));
+    let left = Coverage::new(&everything, FULL, None).expect("no subject").tinted(range, &map(pixels));
     assert_eq!(left.size(), (900, 600));
     left.cells().to_vec()
 }

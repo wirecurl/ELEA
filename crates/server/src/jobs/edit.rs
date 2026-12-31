@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use elea_color::{Cube, Relight};
-use elea_media::{EditedFiles, EditedPicture, Metadata, Renditions, SensorData, Start};
+use elea_media::{EditedFiles, EditedPicture, Metadata, Named, Renditions, SensorData, Start};
 use elea_protocol::PhotoEdit;
 use uuid::Uuid;
 
@@ -95,7 +95,7 @@ pub(super) async fn render(
     let metadata = serde_json::from_str(&source.metadata)?;
     let metadata = Metadata { parsed: elea_media::parse(&metadata)?, raw: metadata };
     let original = intact(state, source.sha256).await?;
-    let imported = look(state, settings).await?;
+    let named = Named { look: look(state, settings).await?, subject: None };
     let light = if settings.raw.is_some() && Relight::is_asked_for(&settings.adjustments, settings.masks()) {
         let light = light::behind(state, source, raw).await?;
         if light.is_none() {
@@ -107,7 +107,7 @@ pub(super) async fn render(
     };
     let data = light.as_ref().map(|(raw, origin)| SensorData { raw, origin });
     let start = Start { process: source.raw, data };
-    Ok(Some(state.media().render_edit(&original, &metadata, start, settings, imported, files).await?))
+    Ok(Some(state.media().render_edit(&original, &metadata, start, settings, &named, files).await?))
 }
 
 /// The path of an original that is what arrived. Decoders read something into nearly any bytes, which would take the

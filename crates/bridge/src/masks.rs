@@ -374,7 +374,8 @@ const HALF: u32 = 255 * 255 / 2;
 #[expect(clippy::cast_possible_truncation, reason = "channels of 8 bits, and the places in a table of them")]
 impl Darkroom {
     pub(crate) fn area(&self, area: &MaskArea, color: [u8; 4]) -> ffi::Image {
-        let area = self.0.area(&area.mask, area.stroke.as_ref().map(|(shape, stroke)| (*shape, stroke)));
+        let stroke = area.stroke.as_ref().map(|(shape, stroke)| (*shape, stroke));
+        let Ok(area) = self.0.area(&area.mask, stroke) else { return empty_image() };
         let [red, green, blue, alpha] = color.map(u32::from);
         let part = |cell: u8| {
             let alpha = alpha * u32::from(cell);
@@ -424,7 +425,7 @@ impl Development {
         let mut pixels = vec![0; count * CHANNELS * masks.len().div_ceil(CHANNELS)];
         for (index, layer) in masks.iter().enumerate() {
             let plane = &mut pixels[index / CHANNELS * count * CHANNELS..][..count * CHANNELS];
-            for (pixel, cell) in plane.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(layer.coverage().cells()) {
+            for (pixel, cell) in plane.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(layer.coverage().cells().iter()) {
                 pixel[index % CHANNELS] = *cell;
             }
         }

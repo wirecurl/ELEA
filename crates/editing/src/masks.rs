@@ -830,10 +830,10 @@ mod tests {
             let mask = Mask { gradient, circle, strokes, inverted: turned, parts, ..Mask::default() };
             assert!(mask.is_valid(), "{mask:?}");
             let rest = inverted(mask.clone());
-            let [all, left] = [&mask, &rest].map(|mask| Coverage::new(mask, (300, 200)));
+            let [all, left] = [&mask, &rest].map(|mask| Coverage::new(mask, (300, 200), None).expect("no subject"));
             // A half is rounded up on both sides.
             let is_rest = |(one, other): (&u8, &u8)| (255..=256).contains(&(u16::from(*one) + u16::from(*other)));
-            assert!(all.cells().iter().zip(left.cells()).all(is_rest), "{mask:?}");
+            assert!(all.cells().iter().zip(left.cells().iter()).all(is_rest), "{mask:?}");
             assert_eq!(inverted(rest), mask);
         }
     }
