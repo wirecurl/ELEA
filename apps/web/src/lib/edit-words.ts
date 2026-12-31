@@ -3,6 +3,7 @@ import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
 import { AMOUNTS, isNeutral, tidy } from './adjustments'
+import { asks } from './base'
 import { ownOf, sameStyle, styleIn } from './edit-style'
 import {
   type Draft,
@@ -118,14 +119,25 @@ export function styleWords(style: EditStyle): string {
   ].join(', ')
 }
 
+/** Whether the light in an edit comes from somewhere else than before, which looks different with the same settings. */
+const isOfOtherLight = (before: PhotoEdit, after: PhotoEdit) => Boolean(before.raw) !== Boolean(after.raw)
+
+/** Whether a setting is one of those that this shows in. */
+const isLight = (field: string, settings: Pick<Adjustments, 'exposure' | 'temperature' | 'tint'> = {}) =>
+  (field === 'temperature' && asks({ temperature: settings.temperature })) ||
+  (field === 'tint' && asks({ tint: settings.tint })) ||
+  (field === 'exposure' && asks({ exposure: settings.exposure }))
+
 /** What of light and colour the user changed by hand, with the value it has now. */
 function colourWords(before: EditState, after: EditState): string[] {
   const [old, next] = [before, after].map(({ edit, style }) => tidy(ownOf(edit.adjustments, style)))
   const shown = tidy(after.edit.adjustments ?? {})
+  const isOther = isOfOtherLight(before.edit, after.edit)
   // An exposure may also be another one in the way it changes light.
   const told = (own: Adjustments, field: keyof Adjustments) =>
     field === 'exposure' && own.exposure ? [own.exposure, own.process] : own[field]
-  const differs = (field: keyof Adjustments) => JSON.stringify(told(old, field)) !== JSON.stringify(told(next, field))
+  const differs = (field: keyof Adjustments) =>
+    JSON.stringify(told(old, field)) !== JSON.stringify(told(next, field)) || (isOther && isLight(field, shown))
   return [
     ...AMOUNTS.filter(differs).map((name) =>
       m.history_amount({ name: AMOUNT_NAMES[name](), value: signed(shown[name] ?? 0) }),
@@ -160,10 +172,13 @@ function maskWords(before: PhotoEdit, after: PhotoEdit): string[] {
   }
   return next.flatMap((mask, index) => {
     const was = old[index]
-    if (sameMasks([mask], [was])) return []
+    const isOther = isOfOtherLight(before, after)
+    if (sameMasks([mask], [was]) && !(isOther && asks(mask.adjustments))) return []
     const name = maskName(next, index)
     const changed = MASK_AMOUNTS.filter(
-      (amount) => (mask.adjustments?.[amount] ?? 0) !== (was.adjustments?.[amount] ?? 0),
+      (amount) =>
+        (mask.adjustments?.[amount] ?? 0) !== (was.adjustments?.[amount] ?? 0) ||
+        (isOther && isLight(amount, mask.adjustments)),
     )
     if (changed.length === 0) return shapeWords(was, mask, name)
     return changed.map((amount) =>

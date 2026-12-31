@@ -37,6 +37,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
 import { assetQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import type { Adjustments, EditStyle, VersionNames } from '@/lib/api/schema.gen'
+import { baseAfter, carried, mostActing, settledBase, slider } from '@/lib/base'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { rangeOf, whiteOf } from '@/lib/color/pick'
 import { useCopiedColour } from '@/lib/copied-colour'
@@ -75,6 +76,7 @@ import {
   UNEDITED,
 } from '@/lib/photo-edit'
 import { agreed, exposedBy, newestProcess, processOf } from '@/lib/process'
+import { onPicture, withLight, withoutLight } from '@/lib/relight/light-steps'
 import { EYES_SINCE, NO_EYES } from '@/lib/retouch/eyes'
 import { NO_SPOTS } from '@/lib/retouch/spots'
 import { RANGE_NAMES } from '@/lib/setting-names'
@@ -107,6 +109,7 @@ import { LeapsContext } from './use-let-go'
 import { usePicker } from './use-picker'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
+import { useSensorLight } from './use-sensor-light'
 import { useSpots } from './use-spots'
 import { useWidePreview } from './use-wide-preview'
 import { useWithRetouch } from './use-with-retouch'
@@ -200,16 +203,24 @@ function Editor({
   const copied = useCopiedColour()
   const copyColour = useCopyColour()
 
-  const known = isKnown(asset.data?.edit?.settings ?? UNEDITED)
-  const ready = known && asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
+  const isReadable = isKnown(asset.data?.edit?.settings ?? UNEDITED)
+  const ready = isReadable && asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
   const size = ready && photoSize(shownResource(ready.asset), ready.preview)
-  const before: EditState = { edit: asset.data?.edit?.settings ?? UNEDITED, style: asset.data?.edit?.style }
+  const found = useSensorLight(ready?.asset, ready && shownResource(ready.asset)?.id, (light) =>
+    setSession((held) => held && (light === 'refused' ? withoutLight(held) : withLight(held))),
+  )
+  const light = found === 'refused' ? undefined : found
+  const known = asset.data?.edit
+  const kept: EditState = { edit: known?.settings ?? UNEDITED, style: known?.style }
+  const before = found === 'refused' ? onPicture(kept) : kept
   const now = session ?? (size && begin(draftOf(before.edit, size, before.style)))
   const draft = now && current(now).draft
   const settings = draft && size && settingsOf(draft, size)
   const cut = settings && size && pixelsOf(settings.crop, turnedSize(size, settings.quarterTurns))
   const adjustments = settings?.adjustments ?? NEUTRAL
-  const colours = { adjustments, masks: settings?.masks }
+  // From what a change that asks for other light starts.
+  const raw = draft && baseAfter(draft, light !== undefined)
+  const colours = { adjustments, masks: settings?.masks, raw: settings?.raw }
   const image = ready?.preview.image
   const comparing = compares && ready !== undefined
   // Where they are set it is only the spots and eyes that are left out.
@@ -219,11 +230,11 @@ function Editor({
   const ground = useWidePreview(assetId, ready && shownResource(ready.asset)?.id) ?? image
   const healed = useWithRetouch(ground, seen?.retouch ?? NO_SPOTS, seen?.eyes ?? NO_EYES)
   const isReduced = image !== undefined && size !== undefined && image.naturalWidth < size.width
-  const made = useLut(colours, useDetailed(healed, adjustments, size?.width, isReduced))
+  const made = useLut(colours, useDetailed(healed, adjustments, size?.width, isReduced), light)
   const lut = made?.lut
   const photo = made?.picture ?? ground
   const picture = useMemo(() => photo && smallPicture(photo, COUNTED_PIXELS), [photo])
-  const source = usePreviewSource(image, size)
+  const source = usePreviewSource(image, size, light)
   const disabled = !draft
   const peek = usePeek(comparing, setComparing)
   const magnifier = useMagnifier()
@@ -235,13 +246,18 @@ function Editor({
     setComparing(false)
     onUnsaved(!sameState(stateOf(current(next).draft, size), before))
   }
-  /** `make` gets the draft and, last, how an exposure changes light where it had none. */
+  /**
+   * `make` gets the draft, which starts from the light if it did not ask for any other before, and last how an exposure
+   * changes light where it had none.
+   */
   const change = (make: (draft: Draft, size: Size, process: number | undefined) => Draft, subject?: string) => {
     if (!now || !draft || !size) return
     const at = Date.now()
     // On its way a slider passes 0, where nothing tells any more what the exposure was.
-    const process = processOf(baseOf(now, subject, at), newestProcess(server.data?.editing ?? 0))
-    const next = agreed(make(draft, size, process), process)
+    const base = baseOf(now, subject, at)
+    const process = processOf(base, newestProcess(server.data?.editing ?? 0))
+    const held = { ...draft, raw: baseAfter(base, light !== undefined) }
+    const next = settledBase(agreed(make(held, size, process), process))
     if (sameState(stateOf(next, size), stateOf(draft, size))) {
       // The ratio and the like are no part of the photo yet.
       if (next !== draft) setSession({ ...now, steps: now.steps.with(now.at, { ...current(now), draft: next }) })
@@ -265,11 +281,21 @@ function Editor({
       const exposed = exposedBy(next, process)
       return { ...held, adjustments: exposed, style: style && withOwnChange(style, held.adjustments, exposed) }
     }, subject)
+  /** The style is one for an edit that starts from what this one shows. */
   const lay = (style: EditStyle | undefined, subject?: string) =>
     change(
-      (held) => ({ ...held, adjustments: style ? resultOf(style) : ownOf(held.adjustments, held.style), style }),
+      (held) => ({ ...held, raw, adjustments: style ? resultOf(style) : ownOf(held.adjustments, held.style), style }),
       subject,
     )
+  /** Goes to a state as it was saved. */
+  const restore = (state: EditState) => {
+    letGo()
+    if (!now || !draft || !size) return
+    const { edit, style } = found === 'refused' ? onPicture(state) : state
+    const next = draftOf(edit, size, style)
+    if (sameState(stateOf(next, size), stateOf(draft, size))) return
+    update(changed(now, { draft: next, isRestored: true }, Date.now()))
+  }
   const tool = useMasks({
     draft,
     size,
@@ -279,13 +305,13 @@ function Editor({
   const white = usePicker({
     id: 'white',
     photo: healed,
-    find: whiteOf,
-    onFound: (found) => {
-      adjust(tidy({ ...adjustments, ...found }), 'white')
+    find: (pixels, space) => whiteOf(pixels, space, mostActing(raw)),
+    onFound: ({ temperature, tint: redder }) => {
+      adjust(tidy({ ...adjustments, temperature: Math.round(slider(raw, temperature)), tint: redder }), 'white')
       settle()
     },
   })
-  const aim = useAim({ photo: healed, adjustments, onAdjust: adjust, onSettle: settle })
+  const aim = useAim({ photo: healed, adjustments, raw: settings?.raw, onAdjust: adjust, onSettle: settle })
   const stopPicking = () => {
     white.stop()
     tint.stop()
@@ -365,9 +391,9 @@ function Editor({
     ref.current?.focus()
   }
 
-  const copy = () => settings && copyColour(assetId, adjustments, draft.style)
+  const copy = () => settings && copyColour(assetId, settings, draft.style)
   const paste = () => {
-    if (copied) replace((held) => ({ ...held, ...copied }))
+    if (copied) replace((held) => ({ ...held, ...carried(copied, held.raw) }))
     else
       toast.info(m.action_colour_paste(), {
         description: m.colour_paste_none({ key: shortcutLabel(ASSET_KEYS.copyColour) }),
@@ -488,7 +514,7 @@ function Editor({
       }}
       onEdit={({ edit, style }) => {
         hush()
-        replace((_, whole) => draftOf(edit, whole, style))
+        restore({ edit, style })
         if (!wide) setShowsHistory(false)
       }}
     />
@@ -556,7 +582,7 @@ function Editor({
                 label: m.info_edit_reset(),
                 icon: Undo2Icon,
                 blocked: isOriginal ? m.edit_is_original() : undefined,
-                run: () => replace((_, whole) => draftOf(UNEDITED, whole)),
+                run: () => restore({ edit: UNEDITED }),
               },
             ],
           ]}
@@ -586,11 +612,11 @@ function Editor({
           {m.ui_save()}
         </Button>
       </header>
-      {asset.isError || !known || preview === 'failed' ? (
+      {asset.isError || !isReadable || preview === 'failed' ? (
         <div className="flex flex-1 items-center justify-center p-4">
           {asset.isError ? (
             <LoadError error={asset.error} onRetry={() => void asset.refetch()} />
-          ) : !known ? (
+          ) : !isReadable ? (
             <ActionAlert
               action={
                 <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
@@ -741,7 +767,7 @@ function Editor({
               <LookControls
                 assetId={assetId}
                 source={source}
-                edit={settings}
+                edit={settings && { ...settings, raw }}
                 style={draft?.style}
                 disabled={disabled}
                 onChange={lay}

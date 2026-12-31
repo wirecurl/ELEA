@@ -2,6 +2,7 @@ import type { BrightnessRange, TintRange } from '@/lib/api/schema.gen'
 
 import type { Coverage } from './coverage'
 import type { Develop } from './develop'
+import type { Source } from './painter'
 
 /** The steps the table's sides are measured in. */
 export const SHAPER = 256
@@ -42,6 +43,8 @@ export interface Table {
 export interface MaskLayer {
   /** Made with the settings of the photo and its own together, and with their exposure. */
   table: Table
+  /** What it and the photo change about the light of the sensor together, as in {@link Lut}. */
+  relight?: Table
   exposure: number
   /** What it adds to the amounts of the photo. */
   more: Amounts
@@ -61,6 +64,13 @@ export interface Lut extends Table {
   local?: Local
   /** Set along with `local` when the photo has masks that change something. */
   masks?: MaskLayers
+  /**
+   * From the coded light of the sensor to what each channel of the light of the photo is multiplied by, before the table.
+   * That is then of the settings without what this does. Set along with `local`.
+   */
+  relight?: Table
+  /** The coded light, of the whole photo in any size. Set when this or a mask changes something about it. */
+  light?: Source
 }
 
 export function sample(develop: Develop, size: number): Table {
@@ -129,23 +139,21 @@ export function put(
   g: number,
   b: number,
 ): void {
-  const [onGreen, onBlue] = [3 * size, 3 * size * size]
-  const [cellRed, cellGreen, cellBlue] = [
-    Math.min(r | 0, size - 2),
-    Math.min(g | 0, size - 2),
-    Math.min(b | 0, size - 2),
-  ]
-  const [red, green, blue] = [r - cellRed, g - cellGreen, b - cellBlue]
+  const onGreen = 3 * size
+  const onBlue = onGreen * size
+  const cellRed = Math.min(r | 0, size - 2)
+  const cellGreen = Math.min(g | 0, size - 2)
+  const cellBlue = Math.min(b | 0, size - 2)
+  const red = r - cellRed
+  const green = g - cellGreen
+  const blue = b - cellBlue
   const start = 3 * cellRed + onGreen * cellGreen + onBlue * cellBlue
-  // The two corners between the first and the last one, and the parts in falling order.
-  let [one, two, most, middle, least] = [0, 0, 0, 0, 0]
-  if (red >= green) {
-    if (green >= blue) [one, two, most, middle, least] = [3, 3 + onGreen, red, green, blue]
-    else if (red >= blue) [one, two, most, middle, least] = [3, 3 + onBlue, red, blue, green]
-    else [one, two, most, middle, least] = [onBlue, 3 + onBlue, blue, red, green]
-  } else if (red >= blue) [one, two, most, middle, least] = [onGreen, 3 + onGreen, green, red, blue]
-  else if (green >= blue) [one, two, most, middle, least] = [onGreen, onGreen + onBlue, green, blue, red]
-  else [one, two, most, middle, least] = [onBlue, onGreen + onBlue, blue, green, red]
+  // The way from the first corner to the last one goes along the greatest part first.
+  const most = Math.max(red, green, blue)
+  const least = Math.min(red, green, blue)
+  const middle = red + green + blue - most - least
+  const one = red === most ? 3 : green === most ? onGreen : onBlue
+  const two = 3 + onGreen + onBlue - (blue === least ? onBlue : green === least ? onGreen : 3)
   for (let channel = 0; channel < 3; channel += 1) {
     const at = start + channel
     pixels[index + channel] =

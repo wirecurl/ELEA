@@ -37,6 +37,13 @@ describe('the copied light and colour', () => {
     expect((await reloaded())?.style).toMatchObject({ exact: true, strength: 40 })
   })
 
+  it('keep whether they are for the light of a RAW', async () => {
+    copyColour({ temperature: 60 }, undefined, 1)
+    expect(await reloaded()).toEqual({ adjustments: { temperature: 60 }, raw: 1 })
+    copyColour({ temperature: 60 }, undefined, 0)
+    expect(await reloaded()).toEqual({ adjustments: { temperature: 60 } })
+  })
+
   it('follow the other tabs, also when the user signs out there', () => {
     const { result } = renderHook(useCopiedColour)
     inAnotherTab(JSON.stringify(colour))
@@ -59,6 +66,7 @@ describe('the copied light and colour', () => {
       '{"adjustments":{"exposure":9}}',
       '{"adjustments":{"unknown":1}}',
       '{"adjustments":{},"style":{"strength":"all"}}',
+      '{"adjustments":{},"raw":2}',
     ]) {
       localStorage.setItem(COPIED_COLOUR_KEY, stored)
       expect(await reloaded()).toBeUndefined()

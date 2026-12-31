@@ -1,3 +1,5 @@
+import type { SensorLight } from '@/lib/relight/light'
+
 import type { Cells } from './grid'
 import type { Lut } from './lut'
 import type { Space } from './space'
@@ -11,6 +13,8 @@ export interface LutRequest {
   photo: Cells
   /** What its numbers mean. */
   space: Space
+  /** What the camera made of the light of the sensor, where that is at hand. */
+  rendering?: object
 }
 
 export interface LutAnswer {
@@ -42,7 +46,7 @@ function workerOf(lane: Lane): Worker {
 
 /**
  * The table of light and colour of a photo in `photo` pixels with numbers of `space`; `undefined` when their look is
- * unknown here or its table cannot be loaded.
+ * unknown here or its table cannot be loaded. Without its `light` an edit that starts from that is only nearly right.
  */
 export function requestLut(
   colours: Colours,
@@ -50,17 +54,22 @@ export function requestLut(
   photo: Cells,
   space: Space,
   lane: Lane,
+  light?: SensorLight,
 ): Promise<Lut | undefined> {
   const id = nextId++
   const request: LutRequest = {
     id,
-    colours: { adjustments: colours.adjustments, masks: colours.masks },
+    colours: { adjustments: colours.adjustments, masks: colours.masks, raw: colours.raw },
     size,
     photo: { width: photo.width, height: photo.height },
     space,
+    rendering: colours.raw ? light?.rendering : undefined,
   }
   return new Promise((resolve) => {
-    waiting.set(id, resolve)
+    waiting.set(id, (lut) => {
+      const isRelit = lut?.relight || lut?.masks?.layers.some(({ relight }) => relight)
+      resolve(lut && isRelit ? { ...lut, light: light?.picture } : lut)
+    })
     workerOf(lane).postMessage(request)
   })
 }

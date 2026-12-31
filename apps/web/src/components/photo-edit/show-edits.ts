@@ -49,7 +49,7 @@ async function draw(queryClient: QueryClient, id: string, small: boolean): Promi
   }
   // Among many the server's own picture is as good as there.
   if ((held && sameEdit(held.edit, settings)) || (small && state === 'ready')) return
-  const drawing = await inTime(drawEdit(asset, settings, small))
+  const drawing = await inTime(drawEdit(asset, settings, small, queryClient))
   if (!drawing) {
     if (held) releaseDrawnEdits([[id, held]])
     return

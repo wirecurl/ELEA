@@ -238,7 +238,7 @@ export function useAssetActions({
         if (!photo) return
         queryClient
           .fetchQuery(assetQuery(photo.id))
-          .then(({ edit }) => copyColour(photo.id, edit?.settings.adjustments, edit?.style), toastError)
+          .then(({ edit }) => copyColour(photo.id, edit?.settings, edit?.style), toastError)
       },
     },
     /** Gives the photos among the assets the light and colour copied last. */

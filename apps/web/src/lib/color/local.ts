@@ -15,6 +15,8 @@ import { leavesTint, rowsOf, TINT_CHANNELS, type TintMap, tintMap } from './tint
  * beside it. Why and how is told in the crate `elea-color` (`local.rs`), which this follows.
  */
 
+/** Added to light before the change that the light of the sensor makes, which its noise counts for as little there. */
+export const LEAST = 0.002
 /** Steps of the table over the root of light. */
 const ROOTS = 4096
 export const CLARITY = 1
@@ -67,6 +69,8 @@ export interface Maps {
   detail?: DetailMap
   brightness?: BrightnessMap
   tints?: TintMap
+  /** The coded light of the sensor, which a table that changes something about it needs. */
+  sensor?: Pixels
 }
 
 /** The pixels of a picture, and what it is a part of. */
@@ -163,6 +167,52 @@ function detailed(map: DetailMap, space: Space, size: Shown): Layer {
   }
 }
 
+/** Reads the coded light of the sensor row by row, 0 to 255 a channel. */
+function coded({ data, width, height }: Pixels, size: Shown) {
+  const { whole } = size
+  if (width === size.width && height === size.height && whole.width === width && whole.height === height) {
+    let start = 0
+    return {
+      row: (row: number) => {
+        start = 4 * width * row
+      },
+      read: (into: Float64Array, column: number) => {
+        const at = start + 4 * column
+        into[0] = data[at]
+        into[1] = data[at + 1]
+        into[2] = data[at + 2]
+      },
+    }
+  }
+  const { row, column: seek, at } = reader(data, { width, height }, 4, size)
+  return {
+    row,
+    read: (into: Float64Array, column: number) => {
+      seek(column)
+      for (let channel = 0; channel < 3; channel += 1) into[channel] = at(channel)
+    },
+  }
+}
+
+/** Changes light by that of the sensor at the same place, 0 to 255, as far as there is a table for it. */
+function relighter(relight: Table | undefined) {
+  if (!relight) return (into: Float64Array, light: Float64Array) => into.set(light)
+  const last = relight.size - 1
+  // One more than there are levels, to mix the last one with.
+  const places = Float32Array.from({ length: 257 }, (_, level) => shape(relight, level / 255) * last)
+  const placeOf = (code: number) => {
+    const low = code | 0
+    return places[low] + (places[low + 1] - places[low]) * (code - low)
+  }
+  return (into: Float64Array, light: Float64Array, code: Float64Array) => {
+    put(relight, into, 0, placeOf(code[0]), placeOf(code[1]), placeOf(code[2]))
+    for (let channel = 0; channel < 3; channel += 1) {
+      const changed = ((light[channel] + LEAST) * into[channel]) / 255 - LEAST
+      into[channel] = Math.min(Math.max(changed, 0), 1)
+    }
+  }
+}
+
 /** Leads from light to the places in a table, once it is brighter by a factor. */
 function placer(table: Table, exposure: number) {
   const last = table.size - 1
@@ -192,9 +242,11 @@ function masked({ layers, coverage }: MaskLayers, photo: Local, { brightness, ti
   const tinted = tints && reader(tints.cells, tints, TINT_CHANNELS, size)
   const rows = layers.map(({ color }) => color && rowsOf(color))
   const puts = layers.map(({ table, exposure }) => placer(table, exposure))
+  const relights = layers.map(({ relight }) => relighter(relight))
   const parts = new Float64Array(layers.length)
   const amounts: Amounts = { ...photo }
   const color = new Float64Array(3)
+  const changed = new Float64Array(3)
   let covers = false
   const within = (amount: number, most: number) => Math.min(Math.max(amount, -most), most)
   return {
@@ -242,12 +294,13 @@ function masked({ layers, coverage }: MaskLayers, photo: Local, { brightness, ti
       return amounts
     },
     /** Moves `result`, which the table of the photo made of the pixel, towards what those of the masks do. */
-    mix: (result: Float64Array, light: Float64Array, gain: number) => {
+    mix: (result: Float64Array, light: Float64Array, code: Float64Array, gain: number) => {
       if (!covers) return
       const [red, green, blue] = result
       for (const [index, part] of parts.entries()) {
         if (part === 0) continue
-        puts[index](color, 0, light, gain)
+        relights[index](changed, light, code)
+        puts[index](color, 0, changed, gain)
         result[0] += part * (color[0] - red)
         result[1] += part * (color[1] - green)
         result[2] += part * (color[2] - blue)
@@ -277,31 +330,44 @@ export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}, whole = 
     tints: needsTints(lut) ? (maps.tints ?? tintMap(picture)) : undefined,
   }
   const masks = lut.masks && masked(lut.masks, local, ranges, shown)
-  const place = placer(lut, local.exposure)
+  // The light of the sensor has what a darker photo shows.
+  const place = placer(lut, maps.sensor ? Math.max(local.exposure, 0) : local.exposure)
+  const relight = relighter(lut.relight)
+  const sensor = maps.sensor && coded(maps.sensor, shown)
   const lightAt = lightOf(picture)
   const light = new Float64Array(3)
+  const code = new Float64Array(3)
+  const changed = new Float64Array(3)
   const result = new Float64Array(3)
   let index = 0
   for (let row = 0; row < height; row += 1) {
     for (const layer of layers) layer.row(row)
     masks?.row(row)
+    sensor?.row(row)
     for (let column = 0; column < width; column += 1) {
       const luminance = lightAt(index)
-      const own = stops(luminance)
       light[0] = LEVELS[data[index]]
       light[1] = LEVELS[data[index + 1]]
       light[2] = LEVELS[data[index + 2]]
       const amounts = masks?.amountsAt(column, light, luminance) ?? local
-      let more = 0
-      for (const layer of layers) more += layer.step(column)(light, own, amounts)
-      const gain = 2 ** more
+      let gain = 1
+      if (layers.length > 0) {
+        const own = stops(luminance)
+        let more = 0
+        for (const layer of layers) more += layer.step(column)(light, own, amounts)
+        gain = 2 ** more
+      }
+      if (sensor) {
+        sensor.read(code, column)
+        relight(changed, light, code)
+      } else changed.set(light)
       if (masks) {
-        place(result, 0, light, gain)
-        masks.mix(result, light, gain)
+        place(result, 0, changed, gain)
+        masks.mix(result, light, code, gain)
         data[index] = result[0]
         data[index + 1] = result[1]
         data[index + 2] = result[2]
-      } else place(data, index, light, gain)
+      } else place(data, index, changed, gain)
       index += 4
     }
   }

@@ -627,6 +627,10 @@ export const uneditedPreviewUrl = (id: string, version?: string) =>
 export const uneditedWidePreviewUrl = (id: string, version: string) =>
   `${assetPath(id)}/unedited/preview?v=${encodeURIComponent(version)}`
 
+/** The light of the RAW behind the photo, as large as its preview without the edit; there once `/sensor-light` says so. */
+export const sensorLightUrl = (id: string, version: string) =>
+  `${assetPath(id)}/sensor-light/picture?v=${encodeURIComponent(version)}`
+
 /** The photo without its edit as a JPEG in full size, for a browser that cannot read its file; made when first asked for. */
 export const uneditedUrl = (id: string, version: string) => `${assetPath(id)}/unedited?v=${encodeURIComponent(version)}`
 

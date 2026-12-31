@@ -11,6 +11,7 @@ import type {
 } from '@/lib/api/schema.gen'
 
 import { isAdjustments, isNeutral, sameAdjustments, tidy, withoutDetail, withoutGaps } from './adjustments'
+import { RAW_PROCESS } from './base'
 import { sameStyle, tidyStyle } from './edit-style'
 import { activeMasks, areMasks, sameMasks, tidyMask } from './masks'
 import { affine, enlargement, pointOf, type Point, type Projection, projectionOf, followedBy } from './projection'
@@ -69,6 +70,8 @@ export interface Draft {
   /** The style that is in them. */
   style?: EditStyle
   masks: readonly Mask[]
+  /** Set when all of that starts from the light on the sensor. */
+  raw?: PhotoEdit['raw']
   /** In the photo as its file is, below everything else. */
   retouch: readonly RetouchSpot[]
   /** Red pupils that are darkened, in what the spots leave. */
@@ -313,6 +316,7 @@ export function settingsOf(draft: Draft, size: Size): PhotoEdit {
     ...(draft.masks.length > 0 && { masks: draft.masks.map(tidyMask) }),
     ...(draft.retouch.length > 0 && { retouch: draft.retouch.map(tidySpot) }),
     ...(draft.eyes.length > 0 && { eyes: draft.eyes.map(tidyEye) }),
+    ...(draft.raw && { raw: draft.raw }),
   }
 }
 
@@ -331,6 +335,7 @@ export function draftOf(edit: PhotoEdit, size: Size, style?: EditStyle | null): 
     adjustments: edit.adjustments ?? {},
     style: style ? tidyStyle(style) : undefined,
     masks: edit.masks ?? [],
+    raw: edit.raw || undefined,
     retouch: edit.retouch ?? NO_SPOTS,
     eyes: edit.eyes ?? NO_EYES,
   }
@@ -360,6 +365,7 @@ export const sameEdit = (a: PhotoEdit, b: PhotoEdit): boolean =>
   sameShape(a, b) &&
   sameAdjustments(a.adjustments, b.adjustments) &&
   sameMasks(a.masks, b.masks) &&
+  (a.raw ?? 0) === (b.raw ?? 0) &&
   sameSpots(a.retouch, b.retouch) &&
   sameEyes(a.eyes, b.eyes)
 
@@ -608,6 +614,7 @@ export const isKnown = ({
   masks = [],
   retouch = [],
   eyes = [],
+  raw = 0,
   ...edit
 }: PhotoEdit): boolean =>
   Object.keys(edit).every((field) => EDIT_FIELDS.has(field)) &&
@@ -615,7 +622,8 @@ export const isKnown = ({
   isAdjustments(adjustments) &&
   areMasks(masks) &&
   areSpots(retouch) &&
-  areEyes(eyes)
+  areEyes(eyes) &&
+  (raw === 0 || raw === RAW_PROCESS)
 
 /** How much two ratios may differ by rounding a preview to whole pixels. */
 const SAME_RATIO = 0.01

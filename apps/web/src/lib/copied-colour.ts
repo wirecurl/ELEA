@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react'
 
-import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, PhotoEdit } from '@/lib/api/schema.gen'
 
 import { isAdjustments, isEditStyle, tidy } from './adjustments'
+import { RAW_PROCESS } from './base'
 import { styleIn, tidyStyle } from './edit-style'
 
 export const COPIED_COLOUR_KEY = 'elea-copied-colour'
@@ -11,6 +12,8 @@ export interface CopiedColour {
   adjustments: Adjustments
   /** The style that is in them. */
   style?: EditStyle
+  /** That of the edit they are from, which says what their temperatures mean. */
+  raw?: PhotoEdit['raw']
 }
 
 function parsed(saved: string | null): CopiedColour | undefined {
@@ -20,8 +23,10 @@ function parsed(saved: string | null): CopiedColour | undefined {
     if (typeof value !== 'object' || value === null || !('adjustments' in value)) return undefined
     const { adjustments } = value
     const style = 'style' in value ? value.style : undefined
+    const raw = 'raw' in value ? value.raw : undefined
     if (!isAdjustments(adjustments) || (style !== undefined && !isEditStyle(style))) return undefined
-    return { adjustments, style }
+    if (raw !== undefined && raw !== RAW_PROCESS) return undefined
+    return { adjustments, style, raw }
   } catch {
     return undefined
   }
@@ -50,9 +55,9 @@ window.addEventListener('storage', ({ key, newValue }) => {
 })
 
 /** Keeps the light and colour of a photo for others, across reloads and tabs. */
-export function copyColour(adjustments: Adjustments, style?: EditStyle | null): void {
+export function copyColour(adjustments: Adjustments, style?: EditStyle | null, raw?: PhotoEdit['raw']): void {
   const found = styleIn(adjustments, style)
-  const colour = { adjustments: tidy(adjustments), style: found && tidyStyle(found) }
+  const colour = { adjustments: tidy(adjustments), style: found && tidyStyle(found), raw: raw || undefined }
   hold(colour)
   try {
     localStorage.setItem(COPIED_COLOUR_KEY, JSON.stringify(colour))

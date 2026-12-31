@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { type CorrectOptions, useUndoable } from '@/components/corrections/use-correction'
-import { serverInfoQuery } from '@/lib/api/endpoints'
+import { assetQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import type { CommandResult, EditStep, EditStyle, PhotoEdit, VersionNames, VersionRefusal } from '@/lib/api/schema.gen'
+import { RAW_SINCE } from '@/lib/base'
 import type { CopiedColour } from '@/lib/copied-colour'
 import { styleWords } from '@/lib/edit-words'
 import { formatCount } from '@/lib/format'
 import { type EditState, sameEdit, UNEDITED } from '@/lib/photo-edit'
+import { forgetLight } from '@/lib/relight/light'
 import { EYES_SINCE } from '@/lib/retouch/eyes'
 import { MAX_VERSIONS } from '@/lib/versions'
 import { m } from '@/paraglide/messages'
@@ -38,6 +40,7 @@ export function usePhotoEdits() {
     retouch: [],
     // An older one refuses what it does not know.
     ...(editing >= EYES_SINCE && { eyes: [] }),
+    ...(editing >= RAW_SINCE && { raw: 0 }),
     ...edit,
   })
   const { pending, correct } = useUndoable(
@@ -47,8 +50,8 @@ export function usePhotoEdits() {
   return {
     pending,
     /** Saves an edit with the steps that led to it, and keeps it as a version under a name of `keep`. */
-    set: (assetId: string, { edit, style }: EditState, steps: EditStep[], keep?: VersionNames) =>
-      correct(
+    set: async (assetId: string, { edit, style }: EditState, steps: EditStep[], keep?: VersionNames) => {
+      const isDone = await correct(
         [assetId],
         () => ({ type: 'setPhotoEdit', assetId, edit: told(edit), style, steps, keep }),
         (_, answers) => {
@@ -61,7 +64,12 @@ export function usePhotoEdits() {
             return refusal && REFUSALS[refusal]()
           },
         },
-      ),
+      )
+      // The server has it start from the picture where the light is of no use after all.
+      const kept = queryClient.getQueryData(assetQuery(assetId).queryKey)
+      if (isDone && edit.raw && kept && !kept.edit?.settings.raw) forgetLight(queryClient, assetId)
+      return isDone
+    },
     /** Goes to a state the photo had before; `name` is what that is called. */
     goTo: (assetId: string, { edit, style }: EditState, name: string) =>
       correct([assetId], () => ({ type: 'setPhotoEdit', assetId, edit: told(edit), style }), m.version_shown({ name })),
@@ -87,10 +95,10 @@ export function usePhotoEdits() {
       )
     },
     /** Gives photos the light and colour of another. */
-    paste: (ids: readonly string[], { adjustments, style }: CopiedColour) =>
+    paste: (ids: readonly string[], { adjustments, style, raw }: CopiedColour) =>
       correct(
         ids,
-        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments, strength: 100, mode: 'replace', style }),
+        (assetIds) => ({ type: 'adjustPhotos', assetIds, adjustments, strength: 100, mode: 'replace', style, raw }),
         changedWords,
         { description: style && styleWords(style) },
       ),

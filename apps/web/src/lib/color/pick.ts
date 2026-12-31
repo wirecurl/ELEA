@@ -1,3 +1,4 @@
+import { MAX_AMOUNT } from '@/lib/adjustments'
 import type { Adjustments, TintRange } from '@/lib/api/schema.gen'
 
 import { type Aim, oklab } from './color'
@@ -47,16 +48,19 @@ export function patchAround([x, y]: readonly number[], size: { width: number; he
 
 /**
  * The temperature and the tint, in whole steps, with which what lies in a patch of a photo becomes grey, or why there are
- * none. `pixels` are those of the patch, RGBA in `space`.
+ * none. `pixels` are those of the patch, RGBA in `space`, and the temperature may be `most`.
  */
 export function whiteOf(
   pixels: Uint8ClampedArray,
   space: Space,
+  most = MAX_AMOUNT,
 ): { temperature: number; tint: number } | { unpicked: Unpicked } {
   const color = colorOf(pixels, space, BLOWN)
   if (!color) return { unpicked: 'tooBright' }
   if (luminance(color) < DARK) return { unpicked: 'tooDark' }
-  const [temperature, tint] = balancing(color).map((amount) => away(Math.min(Math.max(amount, -100), 100)))
+  const within = (amount: number, end: number) => away(Math.min(Math.max(amount, -end), end))
+  const [warmer, redder] = balancing(color)
+  const [temperature, tint] = [within(warmer, most), within(redder, MAX_AMOUNT)]
   const [lightness, a, b] = oklab(balanced(color, temperature, tint))
   return Math.hypot(a, b) > LEFT * lightness ? { unpicked: 'tooColourful' } : { temperature, tint }
 }

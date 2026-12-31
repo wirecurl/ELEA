@@ -27,6 +27,7 @@ import {
   drawPicture,
   EDGE,
   HAZED,
+  LEAST,
   type Maps,
   needsBrightness,
   needsDetail,
@@ -38,7 +39,7 @@ import {
   TEXTURE,
   TINTED,
 } from './local'
-import { type Amounts, type Lut, type MaskLayers, SHAPER } from './lut'
+import { type Amounts, type Lut, type MaskLayers, SHAPER, type Table } from './lut'
 import { type MapKind, type PhotoMaps, requestMap } from './photo-maps'
 import { spaceOf } from './source-space'
 import { LUMINANCE, P3_TO_SRGB, type Space } from './space'
@@ -102,7 +103,7 @@ precision highp sampler2DArray;
 uniform sampler2D photo;
 // Where its first pixel is in the whole photo, and how large that is.
 uniform vec4 whole;
-// A row for the table of the photo and one for that of each mask.
+// A row for the table of the photo and one for that of each mask, then the same for what they change about its light.
 uniform sampler2D shaper;
 uniform sampler3D table;
 uniform sampler2D map;
@@ -117,6 +118,13 @@ uniform vec4 haze;
 uniform int masks;
 // The tables of the masks, two side by side.
 uniform sampler3D maskTables;
+// The coded light of the sensor, and what each channel of the photo is multiplied by for it, as with the tables above.
+uniform sampler2D sensor;
+uniform sampler3D relight;
+uniform sampler3D maskRelights;
+// Whether the light is there, and for which the photo and each mask have such a table.
+uniform bool isLit;
+uniform bool relit[${1 + MAX_MASKS}];
 uniform sampler2DArray coverage;
 uniform sampler2D brightness;
 // How red a pixel is by its light, and below that how yellow.
@@ -265,6 +273,12 @@ vec3 through(sampler3D table, int size, ivec3 origin, int row, vec3 color) {
     + texelFetch(table, start + 1, 0).rgb * parts.z;
 }
 
+// The light of the photo after what a table changes about that of the sensor, which has this code.
+vec3 changed(sampler3D table, int size, ivec3 origin, int row, vec3 light, vec3 code) {
+  vec3 change = through(table, size, origin, row, code);
+  return clamp((light + float(${LEAST})) * change - float(${LEAST}), 0.0, 1.0);
+}
+
 void main() {
   ivec2 at = ivec2(int(gl_FragCoord.x), textureSize(photo, 0).y - 1 - int(gl_FragCoord.y));
   vec3 pixel = texelFetch(photo, at, 0).rgb;
@@ -291,19 +305,26 @@ void main() {
     here = clamp(here, vec4(-1, -1, -1, -${MAX_EXPOSURE}), vec4(1, 1, 1, ${MAX_EXPOSURE}));
   }
   float more = 0.0;
-  bool changes = even > 0.0 || here.xyz != vec3(0);
-  if (changes) {
+  bool isLocal = even > 0.0 || here.xyz != vec3(0);
+  if (isLocal) {
     float own = log2(whole + float(${BLACK})) - float(${MIDDLE});
     if (here.xyz != vec3(0)) more += detailed(light, own, here.xyz, at);
     if (even > 0.0) more += evened(own, here.w, at);
   }
-  vec3 plain = through(table, textureSize(table, 0).x, ivec3(0), 0, changes ? lit(light, more, amounts.w) : pixel);
+  vec3 code = isLit ? cellAt(sensor, at).rgb : vec3(0);
+  float exposure = isLit ? max(amounts.w, 0.0) : amounts.w;
+  vec3 own = relit[0] ? changed(relight, textureSize(relight, 0).x, ivec3(0), ${1 + MAX_MASKS}, light, code) : light;
+  vec3 plain = through(table, textureSize(table, 0).x, ivec3(0), 0,
+    isLocal || relit[0] ? lit(own, more, exposure) : pixel);
   vec3 color = plain;
   int size = textureSize(maskTables, 0).x / 2;
   for (int index = 0; index < masks; index++) {
     if (parts[index] == 0.0) continue;
-    vec3 given = changes ? lit(light, more, amounts.w + added[index].w) : pixel;
     ivec3 origin = ivec3(index % 2, 0, index / 2) * size;
+    bool isRelit = relit[index + 1];
+    vec3 its = isRelit ? changed(maskRelights, size, origin, index + ${2 + MAX_MASKS}, light, code) : light;
+    float exposed = amounts.w + added[index].w;
+    vec3 given = isLocal || isRelit ? lit(its, more, isLit ? max(exposed, 0.0) : exposed) : pixel;
     color += parts[index] * (through(maskTables, size, origin, index + 1, given) - plain);
   }
   if (isWide) color = encode(clamp(SHOWN * decode(clamp(color, 0.0, 1.0)), 0.0, 1.0));
@@ -356,6 +377,9 @@ function hardPainter(image: Source): Painter | undefined {
     [7, 'coverage', gl.TEXTURE_2D_ARRAY],
     [8, 'brightness', gl.TEXTURE_2D],
     [9, 'tints', gl.TEXTURE_2D],
+    [10, 'sensor', gl.TEXTURE_2D],
+    [11, 'relight', gl.TEXTURE_3D],
+    [12, 'maskRelights', gl.TEXTURE_3D],
   ] as const) {
     gl.uniform1i(gl.getUniformLocation(program, name), unit)
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -376,17 +400,31 @@ function hardPainter(image: Source): Painter | undefined {
     addedPlace,
     isTintedPlace,
     tintedPlace,
-  ] = ['whole', 'even', 'amounts', 'haze', 'masks', 'ranges', 'inverted', 'added', 'isTinted', 'tinted'].map((name) =>
-    gl.getUniformLocation(program, name),
-  )
+    isLitPlace,
+    relitPlace,
+  ] = [
+    'whole',
+    'even',
+    'amounts',
+    'haze',
+    'masks',
+    'ranges',
+    'inverted',
+    'added',
+    'isTinted',
+    'tinted',
+    'isLit',
+    'relit',
+  ].map((name) => gl.getUniformLocation(program, name))
   const space = spaceOf(image)
   gl.uniform3fv(gl.getUniformLocation(program, 'luminance'), LUMINANCE[space])
   gl.uniform1i(gl.getUniformLocation(program, 'isWide'), space === 'srgb' ? 0 : 1)
   let taken: Source = image
+  let area = WHOLE
   let probe: ImageData | undefined
   let checked: string | undefined
-  const take = ({ picture, area }: Piece) => {
-    const whole = wholeAround(sizeOf(picture), area)
+  const take = ({ picture, area: place }: Piece) => {
+    const whole = wholeAround(sizeOf(picture), place)
     for (const each of [card, canvas]) Object.assign(each, sizeOf(picture))
     gl.viewport(0, 0, card.width, card.height)
     gl.activeTexture(gl.TEXTURE0)
@@ -398,6 +436,7 @@ function hardPainter(image: Source): Painter | undefined {
     }
     gl.uniform4f(wholePlace, whole.left, whole.top, whole.width, whole.height)
     taken = picture
+    area = place
     probe = undefined
     checked = undefined
   }
@@ -443,14 +482,33 @@ function hardPainter(image: Source): Painter | undefined {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, across, 2 * down, 0, gl.RGBA, gl.FLOAT, joined([half(0), half(1)]))
     hasTints = true
   }
-  const bringMasks = ({ layers, coverage: { width: across, height: down, planes } }: MaskLayers) => {
-    const { size } = layers[0].table
-    gl.activeTexture(gl.TEXTURE6)
+  let lit: Source | undefined
+  const bringSensor = (picture: Source) => {
+    gl.activeTexture(gl.TEXTURE10)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)
+    lit = picture
+  }
+  /** The tables of the masks, all in one texture. */
+  const bringTables = (tables: readonly (Table | undefined)[], size: number) => {
     // Not all of them in a row: some cards have no more than 256 steps along a side.
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, 2 * size, size, (size * MAX_MASKS) / 2, 0, gl.RGB, gl.FLOAT, null)
-    for (const [index, { table }] of layers.entries()) {
+    for (const [index, table] of tables.entries()) {
+      if (!table) continue
       const [left, front] = [size * (index % 2), size * Math.floor(index / 2)]
       gl.texSubImage3D(gl.TEXTURE_3D, 0, left, 0, front, size, size, size, gl.RGB, gl.FLOAT, table.values)
+    }
+  }
+  const bringMasks = ({ layers, coverage: { width: across, height: down, planes } }: MaskLayers) => {
+    const { size } = layers[0].table
+    const relights = layers.map(({ relight }) => relight)
+    gl.activeTexture(gl.TEXTURE6)
+    bringTables(
+      layers.map(({ table }) => table),
+      size,
+    )
+    if (relights.some(Boolean)) {
+      gl.activeTexture(gl.TEXTURE12)
+      bringTables(relights, size)
     }
     gl.activeTexture(gl.TEXTURE7)
     const array = gl.TEXTURE_2D_ARRAY
@@ -490,14 +548,14 @@ function hardPainter(image: Source): Painter | undefined {
     if (!probe || !drawn || !isBlack(drawn.data)) return false
     const { width: across, height: down } = probe
     const wanted = { data: new Uint8ClampedArray(probe.data), width: across, height: down }
-    drawPicture(lut, wanted)
+    drawPicture(lut, wanted, { sensor: sensorOf(lut, wholeAround(probe, area)) })
     return !isBlack(wanted.data, NEARLY_BLACK)
   }
   return {
     canvas,
     take,
     draw: (lut) => {
-      const { local, masks, size, shaper, values } = lut
+      const { local, masks, size, shaper, values, relight, light } = lut
       if (needsLight(lut) && !hasLight) bringLight()
       if (needsDetail(lut) && !hasDetail) bringDetail()
       if (needsBrightness(lut) && !hasBrightness) bringBrightness()
@@ -506,16 +564,38 @@ function hardPainter(image: Source): Painter | undefined {
       gl.uniform4fv(amountsPlace, local ? vectorOf(local, hasDetail) : [0, 0, 0, 0])
       if (masks) bringMasks(masks)
       gl.uniform1i(masksPlace, masks?.layers.length ?? 0)
-      const shapers = [shaper, ...(masks?.layers ?? []).map(({ table }) => table.shaper)]
+      if (light && lit !== light) bringSensor(light)
+      const layers = masks?.layers ?? []
+      const relights = Array.from({ length: 1 + MAX_MASKS }, (_, row) =>
+        row === 0 ? relight : layers[row - 1]?.relight,
+      )
+      gl.uniform1i(isLitPlace, light ? 1 : 0)
+      gl.uniform1iv(
+        relitPlace,
+        relights.map((table) => (table ? 1 : 0)),
+      )
+      const own = [shaper, ...layers.map(({ table }) => table.shaper)]
+      const level = new Float32Array(shaper.length)
+      const shapers = light
+        ? [
+            ...Array.from({ length: 1 + MAX_MASKS }, (_, row) => own[row] ?? level),
+            ...relights.map((table) => table?.shaper ?? level),
+          ]
+        : own
       gl.activeTexture(gl.TEXTURE1)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, shaper.length, shapers.length, 0, gl.RED, gl.FLOAT, joined(shapers))
       gl.activeTexture(gl.TEXTURE2)
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, size, size, size, 0, gl.RGB, gl.FLOAT, values)
+      if (relight) {
+        gl.activeTexture(gl.TEXTURE11)
+        const side = relight.size
+        gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, side, side, side, 0, gl.RGB, gl.FLOAT, relight.values)
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       context.drawImage(card, 0, 0)
       if (gl.isContextLost()) return false
       // Reading takes time, so it is only done when something other than the values has changed.
-      const kind = [size, hasLight, hasDetail, masks !== undefined].join()
+      const kind = [size, hasLight, hasDetail, masks !== undefined, light !== undefined].join()
       if (kind !== checked && failed(lut)) return false
       checked = kind
       return true
@@ -766,14 +846,32 @@ function paintedWhole(
   const canvas = scaled(source, source, Math.min(1, wanted))
   const picture = pixelsOfCanvas(canvas)
   if (!picture) return undefined
-  paint(canvas, picture, (drawn) => drawPicture(lut, drawn, mapsFor(source, lut)))
+  paint(canvas, picture, (drawn) => drawPicture(lut, drawn, mapsFor(source, lut, drawn)))
   return canvas
 }
 
-const mapsFor = (source: Source, lut: Lut): Maps => ({
+const mapsFor = (source: Source, lut: Lut, whole: Size = sizeOf(source)): Maps => ({
+  sensor: sensorOf(lut, whole),
   light: needsLight(lut) ? lightOf(source) : undefined,
   ...mapsOf(source),
 })
+
+/** Coded light in the sizes it was needed in. */
+const lights = new WeakMap<Source, Map<string, ImageData>>()
+
+/** The coded light that a table needs, no larger than a photo in so many pixels has use for. */
+export function sensorOf({ light }: Lut, whole: Size): ImageData | undefined {
+  if (!light) return undefined
+  const natural = sizeOf(light)
+  const scale = Math.min(1, whole.width / natural.width)
+  const size = { width: Math.round(natural.width * scale), height: Math.max(1, Math.round(natural.height * scale)) }
+  const known = lights.get(light) ?? new Map<string, ImageData>()
+  lights.set(light, known)
+  const key = `${size.width}`
+  const picture = known.get(key) ?? pictureIn(light, size)
+  if (picture) known.set(key, picture)
+  return picture
+}
 
 function lightOf(source: Source): LightMap | undefined {
   const picture = lightMaps.has(source) ? undefined : allOf(source)
@@ -806,7 +904,7 @@ function softPainter(image: Source): Painter | undefined {
     },
     draw: (lut) => {
       const { picture, whole } = taken ?? {}
-      if (picture) paint(canvas, picture, (drawn) => drawPicture(lut, drawn, mapsFor(image, lut), whole))
+      if (picture) paint(canvas, picture, (drawn) => drawPicture(lut, drawn, mapsFor(image, lut, whole), whole))
       return true
     },
     dispose: () => {},

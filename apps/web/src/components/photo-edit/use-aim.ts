@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 
-import type { Adjustments } from '@/lib/api/schema.gen'
+import type { Adjustments, PhotoEdit } from '@/lib/api/schema.gen'
 import { MAX_AMOUNT, withRange } from '@/lib/adjustments'
+import { actingOn } from '@/lib/base'
 import type { RangeName } from '@/lib/color/color'
 import { partOf, sizeOf, type Source } from '@/lib/color/painter'
 import { aimOf, patchAround } from '@/lib/color/pick'
@@ -40,11 +41,13 @@ export interface AimTool {
 export function useAim({
   photo,
   adjustments,
+  raw,
   onAdjust,
   onSettle,
 }: {
   photo: Source | undefined
   adjustments: Adjustments
+  raw: PhotoEdit['raw']
   onAdjust: (adjustments: Adjustments, subject: string) => void
   onSettle: () => void
 }): AimTool {
@@ -71,7 +74,7 @@ export function useAim({
       const patch = photo && patchAround(place, sizeOf(photo))
       const pixels = patch && partOf(photo, patch)
       if (!pixels) return false
-      const aim = aimOf(pixels.data, spaceOf(photo), adjustments)
+      const aim = aimOf(pixels.data, spaceOf(photo), actingOn(raw, adjustments))
       const hit = aim ? [{ range: aim.range, share: 1 }, ...(aim.beside ? [aim.beside] : [])] : []
       const from = (name: RangeName) => adjustments.ranges?.[name]?.[part] ?? 0
       held.current = { part, ranges: hit.map(({ range: name, share }) => ({ range: name, share, from: from(name) })) }

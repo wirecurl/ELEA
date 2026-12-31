@@ -197,6 +197,14 @@ describe('what an edit changed', () => {
     )
   })
 
+  it('names what looks different with the light of the sensor, whatever its number', () => {
+    const settings = { temperature: 20, exposure: -1, contrast: 5 }
+    const mask: Mask = { gradient: { from: [0, 0], to: [0, 1] }, adjustments: { tint: 10, contrast: 5 } }
+    expect(words(adjusted(settings), { ...adjusted(settings), raw: 1 })).toBe('Exposure -1, Temperature +20')
+    expect(words({ ...UNEDITED, raw: 1, masks: [mask] }, { ...UNEDITED, masks: [mask] })).toBe('Gradient 1: Tint +10')
+    expect(words({ ...adjusted(settings), raw: 1 }, { ...adjusted(settings), raw: 1 })).toBe('No change')
+  })
+
   it('has words for everything set back, and for nothing', () => {
     expect(words(adjusted({ exposure: 1 }), UNEDITED)).toBe('Reset')
     expect(words(UNEDITED, UNEDITED)).toBe('No change')

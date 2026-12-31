@@ -449,8 +449,10 @@ describe('an edit of a later version', () => {
     }
     expect(isKnown(known)).toBe(true)
     expect(isKnown(UNEDITED)).toBe(true)
+    expect(isKnown({ ...known, raw: 0 }) && isKnown({ ...known, raw: 1 })).toBe(true)
     const later: object[] = [
       { ...known, lens: 1 },
+      { ...known, raw: 2 },
       { ...known, perspective: { vertical: 5, turn: 1 } },
       { ...known, adjustments: { glow: 5 } },
       { ...known, adjustments: { vignette: { amount: 5, colour: 1 } } },
@@ -462,6 +464,14 @@ describe('an edit of a later version', () => {
       { ...known, eyes: Array.from({ length: 101 }, () => EYE) },
     ]
     expect(later.filter((edit) => isKnown({ ...UNEDITED, ...edit }))).toEqual([])
+  })
+
+  it('keeps that it starts from the light, which makes it another one', () => {
+    const lit = { ...UNEDITED, raw: 1, adjustments: { temperature: 20 } }
+    expect(settingsOf(draftOf(lit, LANDSCAPE), LANDSCAPE)).toEqual(lit)
+    expect(sameEdit(lit, { ...lit, raw: undefined })).toBe(false)
+    expect(sameEdit({ ...lit, raw: 0 }, { ...lit, raw: undefined })).toBe(true)
+    expect(settingsOf(draftOf({ ...lit, raw: 0 }, LANDSCAPE), LANDSCAPE)).not.toHaveProperty('raw')
   })
 })
 

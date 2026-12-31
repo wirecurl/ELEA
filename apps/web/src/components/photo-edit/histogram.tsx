@@ -7,6 +7,7 @@ import { lightMap } from '@/lib/color/even'
 import { BINS, histogram } from '@/lib/color/histogram'
 import { drawPicture, needsBrightness, needsDetail, needsLight, needsTints } from '@/lib/color/local'
 import type { Lut } from '@/lib/color/lut'
+import { sensorOf } from '@/lib/color/painter'
 import { tintMap } from '@/lib/color/tint'
 import { drawVignette } from '@/lib/color/vignette'
 import { m } from '@/paraglide/messages'
@@ -35,7 +36,7 @@ export function Histogram({
     if (!lut) return histogram(picture.data)
     const { width, height } = picture
     const data = new Uint8ClampedArray(picture.data)
-    drawPicture(lut, { data, width, height }, { light, detail, brightness, tints })
+    drawPicture(lut, { data, width, height }, { light, detail, brightness, tints, sensor: sensorOf(lut, picture) })
     if (vignette) drawVignette({ data, width, height }, vignette)
     return histogram(data)
   }, [picture, lut, vignette, light, detail, brightness, tints])

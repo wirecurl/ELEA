@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { styled } from '@/lib/adjustments'
 import { presetsQuery } from '@/lib/api/endpoints'
+import { laid } from '@/lib/base'
 import type { Adjustments, EditStyle, PhotoEdit, Preset } from '@/lib/api/schema.gen'
 import { laidExactlyOn, laidOn, ownOf, styleIn } from '@/lib/edit-style'
 import { UNEDITED } from '@/lib/photo-edit'
@@ -135,15 +136,15 @@ export function LookPicker({
   const lay = (next: Style): EditStyle | undefined => {
     const fitted = layFitted(next)
     if (fitted || !problem) return fitted
-    if (forMany) return laidOn(own, choiceOf(next, false), styled(next.settings, own))
+    if (forMany) return laidOn(own, choiceOf(next, false), styled(laid(edit?.raw, next.settings), own))
     // The correction is nothing but fitted.
-    return next.id === auto.id ? undefined : laidExactlyOn(own, choiceOf(next, true))
+    return next.id === auto.id ? undefined : laidExactlyOn(own, choiceOf(next, true), edit?.raw)
   }
   const pick = (id: string) => {
     const next = styles.find((offered) => offered.id === id)
-    const laid = next && lay(next)
-    setAwaited(next && !laid ? id : undefined)
-    if (laid || !next) onChange(laid)
+    const chooses = next && lay(next)
+    setAwaited(next && !chooses ? id : undefined)
+    if (chooses || !next) onChange(chooses)
   }
   const expected = styles.find(({ id }) => id === awaited)
   const hasArrived = expected !== undefined && lay(expected) !== undefined
@@ -161,7 +162,7 @@ export function LookPicker({
   /** Exchanges the chosen style for the same one laid on exactly or fitted, as strong as it was. */
   const changeFit = () => {
     if (!style) return
-    const next = isFitted ? laidExactlyOn(own, style) : again
+    const next = isFitted ? laidExactlyOn(own, style, edit?.raw) : again
     if (!next) return
     onChange({ ...next, strength: style.strength })
     const unfitted = forMany ? m.edit_look_unfitted_each() : m.edit_look_unfitted()
@@ -175,7 +176,7 @@ export function LookPicker({
     if (style && offered.id === chosen?.id) return style.fitted ?? {}
     const found = fitting.of(offered)
     if (found || !problem) return found
-    return agreed({ ...edit, adjustments: styled(offered.settings, own) }, own.process).adjustments
+    return agreed({ ...edit, adjustments: styled(laid(edit?.raw, offered.settings), own) }, own.process).adjustments
   }
   const place = tiles.findIndex((offered) => offered !== undefined && offered.id === chosen?.id)
   const strip = useRef<HTMLDivElement>(null)

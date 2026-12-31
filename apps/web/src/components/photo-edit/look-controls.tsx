@@ -3,6 +3,7 @@ import { type ComponentProps, useState } from 'react'
 
 import { ActionButton } from '@/components/selection/action-button'
 import { isNeutral } from '@/lib/adjustments'
+import { asPreset } from '@/lib/base'
 import { m } from '@/paraglide/messages'
 
 import { LookPicker } from './look-picker'
@@ -32,7 +33,7 @@ export function LookControls(
           />
         }
       />
-      <SavePresetDialog open={saving} onOpenChange={setSaving} adjustments={adjustments} />
+      <SavePresetDialog open={saving} onOpenChange={setSaving} adjustments={asPreset(edit?.raw, adjustments)} />
     </>
   )
 }

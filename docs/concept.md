@@ -774,7 +774,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   or lies on a mask. The built-in looks multiply. `process-cases.json` in `crates/protocol` holds examples.
 - **From the sensor data of a camera file**, white balance and a darker exposure change the light itself, so that what
   burnt out in the camera's picture gets its colour back. An edit says so with `"raw": 1`, from `editing` 13 of the server
-  on; no client offers it yet, and those show such a photo as the server draws it.
+  on. The web app begins to by itself; the other clients show such a photo as the server draws it.
   - The camera's picture stays the picture, with its sharpness, its size and what lies on it. The light only tells by how
     much each place of it changes: `raw.rs` in `crates/color` fits a matrix, one curve and a small table to what the
     camera made of the light, once for a photo, and compares what these make of it before and after. So nothing changes
@@ -796,6 +796,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
     that was developed, so that an edit looks the same whenever it is drawn, and goes back with a snapshot. That the data is of no use is kept as well.
   - The first editor that asks with `GET /api/assets/{id}/sensor-light` has the light made, for those who may edit the
     photo, and works as without it until then. The light lies in `unedited/` like the preview for editors, for a week.
+  - Light that comes while someone edits is used at once if nothing asks for other light yet. Otherwise it takes over once
+    no slider is held and no field is written in, as one step of the history with the temperature that does the same, and
+    an undo leads back. What was asked for in an edit from before stays with the picture.
   - Only an edit that asks for other light says so, and only one that did not ask for any before begins to: what was made
     of the picture stays with it until all of that is back at 0. Nobody is asked, as an edit that changes nothing looks
     the same either way.

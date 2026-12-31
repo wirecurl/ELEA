@@ -10,6 +10,8 @@ export interface Step<D = Draft> {
   subject?: string
   /** The step an undo leads to. */
   before: number
+  /** Set when the draft was saved before instead of made here. */
+  isRestored?: boolean
 }
 
 /**
@@ -36,10 +38,7 @@ export const begin = <D>(draft: D): Session<D> => ({ steps: [{ draft, before: 0 
 
 export const current = <D>({ steps, at }: Session<D>): Step<D> => steps[at] ?? steps[0]
 
-export interface Change<D = Draft> {
-  draft: D
-  subject?: string
-}
+export type Change<D = Draft> = Omit<Step<D>, 'before'>
 
 const isJoined = <D>(session: Session<D>, subject: string | undefined, now: number) =>
   subject !== undefined &&

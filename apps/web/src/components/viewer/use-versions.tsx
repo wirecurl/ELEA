@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookmarkIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
@@ -127,6 +127,7 @@ const NO_PICTURES: Pictures = new Map()
 
 /** The photo as this browser draws it in every state that was `wanted`, held for as long as there is an asset. */
 function usePictures(asset: Asset | undefined, wanted: ShownState | undefined): Pictures {
+  const queryClient = useQueryClient()
   const [pictures, setPictures] = useState(NO_PICTURES)
   const held = useRef<Map<string, DrawnEdit | 'failed'>>(undefined)
   const id = asset?.id
@@ -144,7 +145,7 @@ function usePictures(asset: Asset | undefined, wanted: ShownState | undefined): 
   }, [id])
 
   const draw = useEffectEvent(async () => {
-    const drawing = asset && wanted && (await drawEdit(asset, wanted.edit, false))
+    const drawing = asset && wanted && (await drawEdit(asset, wanted.edit, false, queryClient))
     return drawing && shownDrawing(drawing, wanted.edit)
   })
   useEffect(() => {

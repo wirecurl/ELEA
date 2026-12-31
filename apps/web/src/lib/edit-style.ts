@@ -1,6 +1,7 @@
-import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, PhotoEdit } from '@/lib/api/schema.gen'
 
 import { styled, tidy, towards, withChanges, withLook, withoutGaps } from './adjustments'
+import { laid } from './base'
 
 /*
  * The look or preset in the light and colour of a photo, as it is kept beside them. What its fields mean is defined in
@@ -33,9 +34,12 @@ export const resultOf = ({ own = {}, fitted = {}, strength }: EditStyle): Adjust
 export const laidOn = (own: Adjustments, choice: StyleChoice, fitted: Adjustments): EditStyle =>
   tidyStyle({ ...choice, strength: 100, own, fitted })
 
-/** All of a style laid on light and colour of the user exactly as it is. */
-export const laidExactlyOn = (own: Adjustments, { adjustments = {}, name }: StyleChoice): EditStyle =>
-  laidOn(own, { adjustments, name, exact: true }, styled(adjustments, own))
+/** All of a style laid on light and colour of the user exactly as it is, on an edit with this `raw`. */
+export const laidExactlyOn = (
+  own: Adjustments,
+  { adjustments = {}, name }: StyleChoice,
+  raw?: PhotoEdit['raw'],
+): EditStyle => laidOn(own, { adjustments, name, exact: true }, styled(laid(raw, adjustments), own))
 
 /**
  * The style after the user changed light and colour by hand, which it had made `before`, to `after`. What was changed is

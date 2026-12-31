@@ -1,4 +1,5 @@
 import type { Adjustments, Mask, PhotoEdit } from '@/lib/api/schema.gen'
+import { actingOn, asks } from '@/lib/base'
 import { activeMasks, withMask } from '@/lib/masks'
 
 import { cellsOfMask, coverageOf, coverageSize } from './coverage'
@@ -10,7 +11,23 @@ import { FAST_LUT_SIZE, type Lut, LUT_SIZE, type MaskLayer, sample, SMALL_LUT_SI
 import type { Space } from './space'
 
 /** What of an edit is light and colour. */
-export type Colours = Pick<PhotoEdit, 'adjustments' | 'masks'>
+export type Colours = Pick<PhotoEdit, 'adjustments' | 'masks' | 'raw'>
+
+/** Knows the light of the sensor behind a photo. */
+export interface Relighter {
+  /** What tells its photo from others. */
+  rendering: object
+  /** What settings that ask for other light change about it. */
+  table: (settings: Adjustments, size: number) => Table
+}
+
+/** Settings without what a {@link Relighter} does. Brighter light has nothing to show that the picture has not. */
+const besideLight = (settings: Adjustments): Adjustments => ({
+  ...settings,
+  exposure: Math.max(settings.exposure ?? 0, 0),
+  temperature: undefined,
+  tint: undefined,
+})
 
 /** How finely the tables of masks are made beside one of the photo: more coarsely, as there may be eight of them. */
 const maskSize = (size: number) => (size === LUT_SIZE ? FAST_LUT_SIZE : SMALL_LUT_SIZE)
@@ -36,26 +53,42 @@ function keeper<T>() {
 /**
  * Makes the tables of light and colour, and keeps those it made last: a slider or a handle that moves leaves most of
  * them as they are. They are for a photo in `photo` pixels, whose numbers are of `space`. `imported` is the table of its
- * look when that is an imported one; what is made is `undefined` when the look is unknown or its table missing.
+ * look when that is an imported one; what is made is `undefined` when the look is unknown or its table missing. An edit
+ * that starts from the light needs `relighter`. Without it, it is drawn as near to that as the picture allows.
  */
 export function tableMaker() {
   const tables = keeper<Table | undefined>()
   const places = keeper<Uint8Array>()
+  const relights = keeper<Table>()
   return (
-    { adjustments = {}, masks }: Colours,
+    { adjustments = {}, masks, raw }: Colours,
     size: number,
     photo: Cells,
     space: Space,
     imported?: Cube,
+    relighter?: Relighter,
   ): Lut | undefined => {
     tables.next()
     places.next()
-    const tableOf = (settings: Adjustments, steps: number) =>
+    relights.next()
+    const isLit = Boolean(raw) && relighter !== undefined
+    const tableOf = (given: Adjustments, steps: number) => {
+      const settings = isLit ? besideLight(given) : actingOn(raw, given)
       // A vignette and grain come later.
-      tables.of([{ ...settings, vignette: undefined, grain: undefined }, steps, space, imported !== undefined], () => {
-        const pixel = develop(settings, space, imported)
-        return pixel && sample(pixel, steps)
-      })
+      return tables.of(
+        [{ ...settings, vignette: undefined, grain: undefined }, steps, space, imported !== undefined],
+        () => {
+          const pixel = develop(settings, space, imported)
+          return pixel && sample(pixel, steps)
+        },
+      )
+    }
+    const relightOf = (settings: Adjustments, steps: number) => {
+      if (!isLit || !relighter || !asks(settings)) return undefined
+      const { temperature, tint, exposure = 0 } = settings
+      const light = { temperature, tint, exposure: Math.min(exposure, 0) }
+      return relights.of([light, steps, space, relighter.rendering], () => relighter.table(light, steps))
+    }
     const cellsFor = ({ gradient, circle, strokes, inverted, parts }: Mask) => {
       const place = { gradient, circle, strokes, inverted, parts }
       return places.of([place, photo], () => cellsOfMask(place, photo))
@@ -63,7 +96,10 @@ export function tableMaker() {
 
     const table = tableOf(adjustments, size)
     const active = activeMasks(masks)
-    if (!table || active.length === 0) return table && { ...table, local: localOf(adjustments) }
+    const relight = relightOf(adjustments, size)
+    if (!table || active.length === 0) {
+      return table && { ...table, local: relight ? amountsOf(adjustments) : localOf(adjustments), relight }
+    }
     const local = amountsOf(adjustments)
     const layers = active.flatMap((mask): MaskLayer[] => {
       const together = withMask(adjustments, mask)
@@ -75,8 +111,15 @@ export function tableMaker() {
         dehaze: dehaze - local.dehaze,
         exposure: exposure - local.exposure,
       }
-      return own ? [{ table: own, exposure, more, range: mask.brightness, color: mask.color }] : []
+      if (!own) return []
+      const table = {
+        table: own,
+        relight: relightOf(together, maskSize(size)),
+        exposure: isLit ? Math.max(exposure, 0) : exposure,
+      }
+      return [{ ...table, more, range: mask.brightness, color: mask.color }]
     })
-    return { ...table, local, masks: { layers, coverage: coverageOf(active.map(cellsFor), coverageSize(photo)) } }
+    const coverage = coverageOf(active.map(cellsFor), coverageSize(photo))
+    return { ...table, local, relight, masks: { layers, coverage } }
   }
 }

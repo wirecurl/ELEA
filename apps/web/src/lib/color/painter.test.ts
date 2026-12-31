@@ -45,7 +45,7 @@ function drawing(canvas: HTMLCanvasElement) {
     getUniformLocation: (_: unknown, name: string) => name,
     TEXTURE_2D: 'flat',
   }
-  for (const name of ['shaderSource', 'texImage2D', 'uniform1i', 'uniform2fv', 'uniform3fv']) {
+  for (const name of ['shaderSource', 'texImage2D', 'uniform1i', 'uniform1iv', 'uniform2fv', 'uniform3fv']) {
     known[name] = (...values: unknown[]) => given.push({ name, values })
   }
   return new Proxy(known, { get: (all, name) => (typeof name === 'string' && name in all ? all[name] : () => ({})) })
@@ -215,6 +215,42 @@ test('the graphics card is told which ranges are inverted once it has their maps
   expect(uniform('inverted')).toEqual([1, 0])
   painter?.draw(masked(undefined, { ...color, inverted: true }))
   expect(uniform('inverted')).toEqual([0, 1])
+})
+
+/** A photo that gets half as much light everywhere, and white where `isMasked`. */
+function relit(isMasked: boolean): Lut {
+  const table = plain(3)
+  const relight = { ...table, values: table.values.map(() => 0.5) }
+  const lut = masked()
+  const layers = lut.masks?.layers.map((layer) => ({ ...layer, relight })) ?? []
+  return { ...lut, relight, light: image(), masks: isMasked && lut.masks ? { ...lut.masks, layers } : undefined }
+}
+/** Half of the light of 150 as it is encoded. */
+const HALVED = 110
+
+test('the light of the sensor is used without the graphics card, too', () => {
+  const painter = painterFor(image(), true)
+  painter?.draw(relit(false))
+  expect(painter && Math.abs((greys.get(painter.canvas) ?? 0) - HALVED)).toBeLessThanOrEqual(1)
+  painter?.draw(relit(true))
+  expect(painter && Math.abs((greys.get(painter.canvas) ?? 0) - (HALVED + 255) / 2)).toBeLessThanOrEqual(2)
+})
+
+test('the graphics card gets the light once, and is told which tables are for it', () => {
+  const painter = painterFor(image(), false)
+  const pictures = () =>
+    given.filter(({ name, values }) => name === 'texImage2D' && values.at(-1) instanceof HTMLImageElement).length
+  painter?.draw(plain(3))
+  const [photoAlone, isLit] = [pictures(), () => given.findLast(({ values }) => values[0] === 'isLit')?.values[1]]
+  expect([isLit(), uniform('relit')]).toEqual([0, Array(9).fill(0)])
+  const lut = relit(true)
+  painter?.draw(lut)
+  painter?.draw(lut)
+  expect(pictures()).toBe(photoAlone + 1)
+  expect([isLit(), uniform('relit')]).toEqual([1, [1, 1, 0, 0, 0, 0, 0, 0, 0]])
+  painter?.draw({ ...relit(false), light: lut.light })
+  expect(uniform('relit')).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0])
+  expect(pictures()).toBe(photoAlone + 1)
 })
 
 test('a piece of the photo has the masks that are there', () => {
