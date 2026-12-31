@@ -360,6 +360,8 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
     assert!(video.expect("an address").starts_with("http://127.0.0.1:"));
     assert!(motion.expect("an address").is_some());
 
+    // The changes wait for the server, which otherwise refuses them, so that they are undone.
+    server.answers("POST", "/api/commands", ResponseTemplate::new(503));
     app.engine.set_favorite(vec![key], true).expect("favourite");
     assert!(app.engine.photos().expect("photos")[0].is_favorite);
     assert_eq!(app.engine.with_stacks(vec![key], None), Ok(vec![key]));
