@@ -16,7 +16,7 @@ pub const READER: &str = "rxing-0.9-v1";
 /// A preview takes 0.05 s on a desktop computer, and 0.2 s where processors are slow.
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// More than ten times what a preview takes.
-const SHARE: Share = Share { memory: Some(1024 * 1024 * 1024), nice: 19 };
+const SHARE: Share = Share { memory: Some(1024 * 1024 * 1024), nice: 19, first_to_go: false };
 
 /// A QR code in a photo, as it is stored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -86,7 +86,7 @@ impl Media {
             args: &[OsString::from(scale), raw.clone().into(), output.clone().into()],
             // Each thread's own arena takes 64 MiB of the address space.
             envs: &[("OMP_NUM_THREADS", self.limits.threads_per_job.to_string()), ("MALLOC_ARENA_MAX", "1".to_owned())],
-            share: Share { memory: Some(MEMORY), nice: 0 },
+            share: Share { memory: Some(MEMORY), ..Share::default() },
             timeout: TIMEOUT,
         };
         let developed = parse(&self.runner.run(run).await?)?;

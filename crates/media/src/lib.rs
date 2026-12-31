@@ -54,7 +54,7 @@ pub use facts::{Credit, Facts};
 pub use labels::Labels;
 pub use lettering::{NoTextLine, TextLine};
 pub use light::{Origin, SensorData};
-pub use limits::Limits;
+pub use limits::{Limits, memory_cgroup};
 pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, VideoFields, parse};
 pub use motion::{Clip, speaks_of_clip};
 pub use phash::PerceptualHash;

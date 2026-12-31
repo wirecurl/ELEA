@@ -22,7 +22,7 @@ use seccompiler::{
 };
 
 const USAGE: &str = "usage: elea-confine --check
-       elea-confine [--best-effort] [--memory <bytes>] [--nice <0 to 19>] [--read <path>]... [--work <dir>] -- <program> [<argument>...]";
+       elea-confine [--best-effort] [--memory <bytes>] [--nice <0 to 19>] [--first-to-go] [--read <path>]... [--work <dir>] -- <program> [<argument>...]";
 
 /// The first that can keep a file from being emptied, of Linux 6.2.
 const LANDLOCK: ABI = ABI::V3;
@@ -101,6 +101,8 @@ struct Run {
     memory: Option<u64>,
     /// How much it gives way to other programs.
     nice: u8,
+    /// Whether the kernel ends it before any other when memory runs out.
+    first_to_go: bool,
     read: Vec<PathBuf>,
     work: Option<PathBuf>,
     program: PathBuf,
@@ -130,6 +132,7 @@ impl Request {
                     let nice = value()?.to_str().and_then(|nice| nice.parse().ok()).filter(|nice| *nice < 20);
                     run.nice = nice.ok_or("--nice takes a number from 0 to 19")?;
                 }
+                Some("--first-to-go") => run.first_to_go = true,
                 Some("--read") => run.read.push(value()?.into()),
                 Some("--work") => run.work = Some(value()?.into()),
                 Some("--") => {
@@ -161,6 +164,10 @@ impl Run {
         }
         if self.nice > 0 {
             nice(self.nice.into())?;
+        }
+        if self.first_to_go {
+            // Without it the program works as well, and another one may be ended in its stead.
+            let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
         }
         let mut grants = Vec::new();
         for path in installation(&self.program)? {
@@ -306,6 +313,7 @@ mod tests {
             best_effort: true,
             memory: Some(1024),
             nice: 19,
+            first_to_go: true,
             read: vec!["/a b".into(), "--work".into()],
             work: Some("/w".into()),
             program: "/bin/x".into(),
@@ -317,6 +325,7 @@ mod tests {
             "1024",
             "--nice",
             "19",
+            "--first-to-go",
             "--read",
             "/a b",
             "--read",

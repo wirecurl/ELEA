@@ -1,6 +1,7 @@
 //! How much media work to run at once, from the memory and processors the process may use.
 
 use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 /// Memory kept for the server itself, SQLite and the page cache.
@@ -31,12 +32,8 @@ impl Limits {
     #[must_use]
     pub fn detect() -> Self {
         let cpus = std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
-        let read = |path: &str| std::fs::read_to_string(path).ok();
-        let cgroup_dir = read("/proc/self/cgroup").as_deref().and_then(cgroup_path).map(str::to_owned);
-        let cgroup = cgroup_dir
-            .and_then(|dir| read(&format!("/sys/fs/cgroup{dir}/memory.max")))
-            .or_else(|| read("/sys/fs/cgroup/memory.max"));
-        let meminfo = read("/proc/meminfo");
+        let cgroup = memory_cgroup().and_then(|dir| std::fs::read_to_string(dir.join("memory.max")).ok());
+        let meminfo = std::fs::read_to_string("/proc/meminfo").ok();
         Self::for_resources(memory_limit(cgroup.as_deref(), meminfo.as_deref()), cpus)
     }
 
@@ -50,6 +47,16 @@ impl Limits {
         let threads_awaited = cpus.min(AWAITED_THREADS).max(threads_per_job);
         Self { jobs, room_for_another: by_memory > jobs.get(), threads_per_job, threads_awaited }
     }
+}
+
+/// The directory of the cgroup v2 that limits the memory of this process, and in which the kernel says how much is taken.
+#[must_use]
+pub fn memory_cgroup() -> Option<PathBuf> {
+    let own = std::fs::read_to_string("/proc/self/cgroup").ok();
+    let own =
+        own.as_deref().and_then(cgroup_path).map(|path| Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/')));
+    // Inside a container it is where all of them are outside.
+    own.into_iter().chain([PathBuf::from("/sys/fs/cgroup")]).find(|dir| dir.join("memory.max").is_file())
 }
 
 /// The process's cgroup v2 path from `/proc/self/cgroup` (the `0::` line).

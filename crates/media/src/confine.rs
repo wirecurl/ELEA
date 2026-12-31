@@ -32,6 +32,8 @@ pub struct Share {
     pub memory: Option<u64>,
     /// How much it gives way to other programs, up to 19.
     pub nice: u8,
+    /// Whether the system ends it before any other program when memory runs out.
+    pub first_to_go: bool,
 }
 
 impl Confine {
@@ -70,6 +72,9 @@ impl Confine {
         if share.nice > 0 {
             command.arg("--nice").arg(share.nice.to_string());
         }
+        if share.first_to_go {
+            command.arg("--first-to-go");
+        }
         for path in reach.read {
             command.arg("--read").arg(path);
         }
@@ -97,6 +102,10 @@ fn find(program: &Path) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::process::Stdio;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
 
     /// With the helper cargo builds for the tests, beside the directory of the test binary.
@@ -125,6 +134,24 @@ pub(crate) mod tests {
         assert!(matches!(missing, Err(Error::ToolMissing { tool: Tool::Confine, .. })), "{missing:?}");
         let failing = Confine::new("false".into());
         assert!(matches!(failing, Err(Error::Failed { tool: Tool::Confine, .. })), "{failing:?}");
+    }
+
+    #[tokio::test]
+    async fn a_program_can_be_the_first_to_go_when_memory_runs_out() {
+        let own = std::fs::read_to_string("/proc/self/oom_score_adj").expect("read");
+        for (first_to_go, expected) in [(false, own.trim()), (true, "1000")] {
+            let share = Share { first_to_go, ..Share::default() };
+            let mut command = confine().command(Path::new("cat"), Reach::default(), share).expect("found");
+            let mut cat = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("started");
+            let (mut stdin, mut stdout) = (cat.stdin.take().expect("stdin"), cat.stdout.take().expect("stdout"));
+            // Once it answers it is `cat` and no longer the helper.
+            stdin.write_all(b"x").await.expect("written");
+            assert_eq!(stdout.read_u8().await.expect("read"), b'x');
+            let path = format!("/proc/{}/oom_score_adj", cat.id().expect("it runs"));
+            assert_eq!(std::fs::read_to_string(path).expect("read").trim(), expected);
+            drop(stdin);
+            assert!(cat.wait().await.expect("ended").success());
+        }
     }
 
     #[test]
