@@ -8,7 +8,12 @@ nonisolated final class FakeEngine: EngineProtocol {
         var account: Account?
         /// What the next request to the server fails with.
         var problem: Problem?
-        var photoCount: UInt32 = 0
+        var photos: [Photo] = []
+        var readings = 0
+        var pictures: [Int64: Picture] = [:]
+        var favorites: [Int64: Bool] = [:]
+        var trashed: [Int64] = []
+        var details: PhotoDetails?
         var unsent: UInt32 = 0
         var refreshes = 0
         var devices: [String] = []
@@ -37,7 +42,37 @@ nonisolated final class FakeEngine: EngineProtocol {
 
     func account() -> Account? { now.account }
     func refresh() { change { $0.refreshes += 1 } }
-    func photoCount() throws -> UInt32 { now.photoCount }
+    func photos() throws -> [Photo] {
+        change { $0.readings += 1 }
+        return now.photos
+    }
+    func keptPicture(key: Int64, size: PictureSize) throws -> Picture? { nil }
+    func setVideoCodecs(codecs: String) {}
+    func videoAddress(key: Int64) throws -> String { "http://127.0.0.1:9/video/\(key)" }
+    func motionAddress(key: Int64) throws -> String? { nil }
+
+    func picture(key: Int64, size: PictureSize) throws -> Picture {
+        try fail()
+        guard let picture = now.pictures[key] else { throw Problem.Failed(details: "no picture") }
+        return picture
+    }
+
+    func details(key: Int64) throws -> PhotoDetails {
+        try fail()
+        guard let details = now.details else { throw Problem.Failed(details: "no details") }
+        return details
+    }
+
+    func setFavorite(keys: [Int64], isFavorite: Bool) throws {
+        try fail()
+        change { answers in for key in keys { answers.favorites[key] = isFavorite } }
+    }
+
+    func trash(keys: [Int64]) throws {
+        try fail()
+        change { $0.trashed += keys }
+    }
+
     func unsentChanges() throws -> UInt32 { now.unsent }
     func checkServer(server: String) throws { try fail() }
     func cancelBrowserSignIn() { cancelled.signal() }

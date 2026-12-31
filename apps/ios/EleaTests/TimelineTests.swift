@@ -1,0 +1,46 @@
+import EleaEngine
+import Foundation
+import Testing
+
+@testable import Elea
+
+struct TimelineTests {
+    private func clock(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 0) throws -> Int64 {
+        let date = Calendar.clock.date(from: DateComponents(year: year, month: month, day: day, hour: hour))
+        return Int64(try #require(date).timeIntervalSince1970)
+    }
+
+    @Test func `parts the photos by the month on the clock where they were taken`() throws {
+        let taken = try [clock(2026, 2, 1), clock(2026, 1, 31, 23), clock(2026, 1, 1), clock(2025, 1, 15), clock(1969, 7, 20)]
+        let timeline = Timeline(taken.enumerated().map { .sample(Int64($0), taken: $1) })
+        #expect(timeline.months.map(\.photos) == [0..<1, 1..<3, 3..<4, 4..<5])
+        #expect(
+            try timeline.months.map { Int64($0.start.timeIntervalSince1970) } == [
+                clock(2026, 2, 1), clock(2026, 1, 1), clock(2025, 1, 1), clock(1969, 7, 1),
+            ]
+        )
+        #expect((0..<5).map(timeline.month) == [0, 1, 1, 2, 3])
+        #expect(Timeline().months.isEmpty)
+    }
+
+    @Test func `finds a photo by its key`() {
+        let timeline = Timeline([.sample(7), .sample(3)])
+        #expect(timeline.index(of: 3) == 1)
+        #expect(timeline.index(of: 4) == nil)
+    }
+
+    @Test func `tells what moves photos from what only changes them`() {
+        let timeline = Timeline([.sample(1), .sample(2)])
+        #expect(Timeline([.sample(1, isFavorite: true), .sample(2, version: 5)]).hasPlaces(of: timeline))
+        #expect(!Timeline([.sample(1)]).hasPlaces(of: timeline))
+        #expect(!Timeline([.sample(2), .sample(1)]).hasPlaces(of: timeline))
+        #expect(!Timeline([.sample(1, ratio: 1), .sample(2)]).hasPlaces(of: timeline))
+    }
+
+    @Test func `is there in time for a large library`() throws {
+        let photos = (0..<100_000).map { Photo.sample($0, taken: 1_798_137_000 - $0 * 5000) }
+        let time = ContinuousClock().measure { _ = Timeline(photos) }
+        // Far more than it takes, as tests are built without optimisation.
+        #expect(time < .seconds(2))
+    }
+}

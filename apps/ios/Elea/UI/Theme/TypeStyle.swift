@@ -25,6 +25,11 @@ nonisolated struct TypeStyle {
     var tracking: CGFloat = 0
     let relativeTo: Font.TextStyle
 
+    /// For UIKit, unscaled.
+    func font(_ weight: Weight? = nil) -> UIFont {
+        UIFont(name: (weight ?? self.weight).fontName, size: size) ?? .systemFont(ofSize: size)
+    }
+
     static let headlineLarge = TypeStyle(size: 34, line: 40, weight: .bold, tracking: -0.7, relativeTo: .largeTitle)
     static let headlineMedium = TypeStyle(size: 28, line: 34, weight: .bold, tracking: -0.6, relativeTo: .title)
     static let titleLarge = TypeStyle(size: 21, line: 27, weight: .semibold, tracking: -0.3, relativeTo: .title3)

@@ -17,12 +17,12 @@ struct SessionTests {
     }
 
     @Test func `starts with the account of before and brings its library up to date`() async {
-        let engine = FakeEngine(.init(account: FakeEngine.anna, photoCount: 7))
+        let engine = FakeEngine(.init(account: FakeEngine.anna, photos: [.sample(1), .sample(2)]))
         let session = session(engine)
         #expect(session.state == .starting)
         await session.start()
         #expect(session.state == .signedIn(FakeEngine.anna))
-        #expect(session.library.photoCount == 7)
+        #expect(session.library.timeline?.photos.count == 2)
         #expect(engine.now.refreshes == 1)
         await session.start()
         #expect(engine.now.refreshes == 1)
@@ -73,9 +73,9 @@ struct SessionTests {
 
         engine.tell(.refreshStarted)
         try await wait { session.library.isRefreshing }
-        engine.change { $0.photoCount = 3 }
+        engine.change { $0.photos = [.sample(1)] }
         engine.tell(.libraryChanged)
-        try await wait { session.library.photoCount == 3 }
+        try await wait { session.library.timeline?.photos.count == 1 }
         engine.tell(.refreshFailed(problem: .Unreachable))
         try await wait { session.library.problem == .Unreachable }
         #expect(!session.library.isRefreshing)
@@ -87,6 +87,18 @@ struct SessionTests {
         engine.change { [expired] in $0.account = expired }
         engine.tell(.accountChanged)
         try await wait { session.state == .expired(expired) }
+    }
+
+    @Test func `reads the photos fewer times than it is told of changes`() async throws {
+        let engine = FakeEngine(.init(account: FakeEngine.anna))
+        let session = session(engine)
+        await session.start()
+        for key in 1...200 {
+            engine.change { $0.photos.append(.sample(Int64(key))) }
+            engine.tell(.libraryChanged)
+        }
+        try await wait { session.library.timeline?.photos.count == 200 }
+        #expect(engine.now.readings < 200)
     }
 
     @Test func `asks before it loses changes`() async {

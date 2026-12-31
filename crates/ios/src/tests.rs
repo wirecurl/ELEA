@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::Cursor;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -173,7 +174,7 @@ fn signs_in_stays_signed_in_and_signs_out() {
     };
     assert_eq!(app.engine.account(), Some(account.clone()));
     assert_eq!(vault.kept.lock().expect("lock").values().collect::<Vec<_>>(), ["the token"]);
-    assert_eq!((app.engine.photo_count(), app.engine.unsent_changes()), (Ok(0), Ok(0)));
+    assert_eq!((app.engine.photos(), app.engine.unsent_changes()), (Ok(Vec::new()), Ok(0)));
     // The server knows no sync.
     app.wait_for(|event| matches!(event, Event::RefreshFailed { .. }));
 
@@ -192,6 +193,93 @@ fn signs_in_stays_signed_in_and_signs_out() {
     app.engine.sign_out().expect("sign out");
     assert_eq!(app.engine.account(), None);
     assert!(vault.kept.lock().expect("lock").is_empty());
+}
+
+const PHOTO: &str = "0197a5f2-7c1b-7000-8000-0000000000aa";
+
+/// Anna's library with one photo in it, taken in Munich.
+fn with_photo() -> Server {
+    let server = Server::of_anna();
+    let id = "0197a5f2-7c1b-7000-8000-000000000001";
+    let place = json!({
+        "id": 1, "city": "Munich", "region": "Bavaria", "countryCode": "DE", "latitude": 48.1, "longitude": 11.6, "de": { "city": "München", "region": "Bayern" },
+    });
+    let mut photo = json!({
+        "id": PHOTO, "libraryId": id, "contributorId": id, "kind": "image", "place": place,
+        "capture": { "local": "2026-12-24T18:30:00.000000000", "offsetSeconds": 3600, "source": "offset" },
+        "width": 400, "height": 200, "durationMs": null, "livePhoto": true, "cameraPhoto": true, "favourite": false,
+        "archived": false, "caption": null, "trashedAt": null, "trashedBy": null, "display": "processed",
+        "primaryResourceId": id, "stackId": null, "thumbhash": null, "createdAt": "2026-12-24T20:00:00Z",
+        "resources": [{
+            "id": id, "role": "photo", "sha256": "00", "size": 1234, "originalFilename": "IMG_1.HEIC",
+            "mimeType": "image/heic", "width": 400, "height": 200, "durationMs": null, "cameraRaw": false,
+            "createdAt": "2026-12-24T20:00:00Z",
+        }],
+    });
+    let sync = json!({
+        "users": [], "libraries": [{ "id": id, "kind": "personal", "name": null, "members": [] }], "stacks": [],
+        "assets": [photo], "albums": [], "albumAssets": [], "tombstones": [], "cursor": "1", "hasMore": false,
+        "trashDays": 30,
+    });
+    photo["contributor"] = json!({ "id": id, "name": "Anna" });
+    photo["camera"] = json!({ "make": "Apple", "model": "iPhone 18 Pro", "lens": null });
+    photo["keys"] = json!([]);
+    photo["faces"] = json!([]);
+    for (address, answer) in [
+        ("me/notices", json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false })),
+        ("me/notice-settings", json!({ "trashed": true })),
+        ("me/contribution-rules", json!({ "rules": [] })),
+        ("presets", json!([])),
+        ("libraries/shared/invitations", json!([])),
+        ("sync", sync),
+        (&format!("assets/{PHOTO}"), photo),
+    ] {
+        server.answers("GET", &format!("/api/{address}"), ResponseTemplate::new(200).set_body_json(answer));
+    }
+    server
+}
+
+#[test]
+fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
+    let server = with_photo();
+    let app = App::open(&Arc::default());
+    app.sign_in(&server.mock.uri()).expect("sign in");
+    app.wait_for(|event| match event {
+        Event::RefreshFailed { problem } => panic!("{problem}"),
+        event => *event == Event::RefreshFinished,
+    });
+    let photo = app.engine.photos().expect("photos").pop().expect("a photo");
+    let christmas = 1_798_137_000;
+    assert_eq!((photo.taken, photo.ratio, photo.is_live, photo.is_favorite), (christmas, 2.0, true, false));
+    let key = photo.key;
+
+    assert_eq!(app.engine.kept_picture(key, PictureSize::Tile), Ok(None));
+    assert!(matches!(app.engine.picture(key, PictureSize::Tile), Err(Problem::Failed { .. })));
+    let mut jpeg = Cursor::new(Vec::new());
+    image::RgbImage::new(8, 4).write_to(&mut jpeg, image::ImageFormat::Jpeg).expect("a picture");
+    let picture = ResponseTemplate::new(200).set_body_raw(jpeg.into_inner(), "image/jpeg");
+    server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), picture);
+    let picture = app.engine.picture(key, PictureSize::Tile).expect("the picture");
+    assert_eq!((picture.width, picture.height, picture.pixels.clone()), (8, 4, [0, 0, 0, 255].repeat(32)));
+    assert_eq!((picture.version, picture.stands_in), (photo.version, false));
+    assert_eq!(app.engine.kept_picture(key, PictureSize::Tile), Ok(Some(picture)));
+
+    let details = app.engine.details(key).expect("details");
+    assert_eq!((details.file_name.as_str(), details.file_size), ("IMG_1.HEIC", Some(1234)));
+    assert_eq!(details.camera.as_deref(), Some("Apple iPhone 18 Pro"));
+    assert_eq!(details.contributor, None);
+    let place = details.place.expect("a place");
+    assert_eq!((place.city.as_str(), place.german_city.as_deref()), ("Munich", Some("München")));
+
+    app.engine.set_video_codecs("h264,hevc".into());
+    let (video, motion) = (app.engine.video_address(key), app.engine.motion_address(key));
+    assert!(video.expect("an address").starts_with("http://127.0.0.1:"));
+    assert!(motion.expect("an address").is_some());
+
+    app.engine.set_favorite(vec![key], true).expect("favourite");
+    assert!(app.engine.photos().expect("photos")[0].is_favorite);
+    app.engine.trash(vec![key]).expect("trash");
+    assert_eq!(app.engine.photos(), Ok(Vec::new()));
 }
 
 #[test]

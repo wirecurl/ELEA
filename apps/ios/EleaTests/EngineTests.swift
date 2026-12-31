@@ -20,7 +20,7 @@ struct EngineTests {
             listener: Deaf()
         )
         #expect(engine.account() == nil)
-        #expect(try engine.photoCount() == 0)
+        #expect(try engine.photos().isEmpty)
         #expect(throws: Problem.AddressPlainHttp) { try engine.checkServer(server: "http://photos.example.com") }
         #expect(throws: Problem.UnreachableNearby) { try engine.checkServer(server: "http://127.0.0.1:9") }
     }

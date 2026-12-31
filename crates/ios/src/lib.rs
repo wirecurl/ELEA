@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 
-use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Scope, Secrets};
+use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Secrets};
 
+pub use photos::{Photo, PhotoDetails, PhotoPlace, Picture, PictureSize};
 pub use problem::Problem;
 
+mod photos;
 mod problem;
 
 uniffi::setup_scaffolding!();
@@ -154,12 +156,6 @@ impl Engine {
     /// How many changes the server has yet to hear of.
     pub fn unsent_changes(&self) -> Result<u32, Problem> {
         self.library.queue().map(|queue| queue.pending).map_err(|error| Problem::of(&error, ""))
-    }
-
-    /// How many photos and videos the timeline has.
-    pub fn photo_count(&self) -> Result<u32, Problem> {
-        let rows = self.library.timeline(&Scope::Library).map_err(|error| Problem::of(&error, ""))?;
-        Ok(u32::try_from(rows.len()).unwrap_or(u32::MAX))
     }
 }
 

@@ -22,6 +22,8 @@ final class Session {
     @ObservationIgnored private var engine: (any EngineProtocol)?
     @ObservationIgnored private let open: @Sendable (any Listener) throws -> any EngineProtocol
     @ObservationIgnored private let device: String
+    @ObservationIgnored private var isTimelineStale = false
+    @ObservationIgnored private var isReadingTimeline = false
 
     init(
         device: String = UIDevice.current.name,
@@ -43,10 +45,10 @@ final class Session {
             return
         }
         Task { [weak self] in
-            for await event in events { await self?.hear(event) }
+            for await event in events { self?.hear(event) }
         }
         readAccount()
-        await countPhotos()
+        await readTimeline()
         refresh()
     }
 
@@ -96,19 +98,20 @@ final class Session {
         return Int(try await blocking { try engine.unsentChanges() })
     }
 
-    private var opened: any EngineProtocol {
+    var opened: any EngineProtocol {
         get throws(Problem) {
             guard let engine else { throw .Failed(details: "the library is not open") }
             return engine
         }
     }
 
-    private func hear(_ event: Event) async {
+    private func hear(_ event: Event) {
         switch event {
         case .accountChanged:
             readAccount()
-            await countPhotos()
-        case .libraryChanged: await countPhotos()
+            Task { await readTimeline() }
+        // While much arrives this is told more often than all of it can be read.
+        case .libraryChanged: Task { await readTimeline() }
         case .refreshStarted: library.refreshStarted()
         case .refreshFinished: library.refreshEnded(problem: nil)
         case .refreshFailed(let problem): library.refreshEnded(problem: problem)
@@ -126,17 +129,26 @@ final class Session {
         if read != state { state = read }
     }
 
-    private func countPhotos() async {
-        guard let engine else { return }
-        // The count of before stands on where the store does not answer.
-        if let count = try? await blocking({ try engine.photoCount() }) { library.photoCount = Int(count) }
+    /// Reads the photos once more if that is asked for while they are being read, and not once for each time.
+    private func readTimeline() async {
+        isTimelineStale = true
+        guard let engine, !isReadingTimeline else { return }
+        isReadingTimeline = true
+        defer { isReadingTimeline = false }
+        while isTimelineStale {
+            isTimelineStale = false
+            // What was shown before stays where the store does not answer.
+            guard let timeline = try? await blocking({ Timeline(try engine.photos()) }) else { continue }
+            if timeline != library.timeline { library.timeline = timeline }
+        }
     }
 }
 
 /// What the library on this device has, and whether it is being brought up to date.
 @Observable
 final class LibraryState {
-    fileprivate(set) var photoCount: Int?
+    /// Nil until it was read for the first time.
+    fileprivate(set) var timeline: Timeline?
     private(set) var isRefreshing = false
     private(set) var problem: Problem?
 

@@ -24,7 +24,7 @@ nonisolated enum Palette {
     }
 }
 
-private nonisolated extension UIColor {
+nonisolated extension UIColor {
     convenience init(hex: UInt32) {
         self.init(
             red: CGFloat(hex >> 16 & 0xFF) / 255,

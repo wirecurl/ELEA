@@ -1,7 +1,7 @@
 # Elea for iOS
 
-A native SwiftUI app, GPL-3.0-only. It needs iOS 26 or newer. It is being built: signing in, the tabs and the settings
-are there, the photos not yet.
+A native SwiftUI app, GPL-3.0-only. It needs iOS 26 or newer. It is being built: signing in, the timeline and the
+settings are there; the view of single photos, backup, albums and search not yet.
 
 - `Elea`: the app. `Session` holds who is signed in, `Feature` the pages, `UI` the theme, the components and the tab bar.
 - `Engine`: the Swift package around the local library `crates/library`. `scripts/engine.sh` builds `crates/ios` into it

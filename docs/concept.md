@@ -1297,8 +1297,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   extension. An upload probe on an iPhone with iCloud Photos validated it in everyday use: overnight, with the app
   never opened, each new Live Photo (HEIC and paired MOV) arrived 45–72 s after capture; each transfer took under a
   second and the extension ran about 4 s.
-  - It is being built, in `apps/ios`: signing in, the pages to move between and the settings are there, the photos not
-    yet. It needs iOS 26.
+  - It is being built, in `apps/ios`: signing in, the timeline and the settings are there; the view of single photos,
+    backup, albums and search not yet. It needs iOS 26.
   - It runs on the same local library as the desktop app, `crates/library`, which reaches Swift through `crates/ios`.
     Its folders are left out of backups, since the server has all of it.
   - Signing in works as on the other devices, with the password or in the browser. The browser is the system's sheet

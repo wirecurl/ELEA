@@ -34,7 +34,6 @@ private struct TopLevelPage<Capsule: View>: ViewModifier {
     @State private var isTitleGone = false
     @ScaledMetric(lineOf: .headlineLarge) private var titleLine: CGFloat
     @Environment(\.statusBarHeight) private var statusBarHeight
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let gone = titleLine + 6
@@ -42,19 +41,38 @@ private struct TopLevelPage<Capsule: View>: ViewModifier {
             .onScrollGeometryChange(for: Bool.self) {
                 $0.contentOffset.y + $0.contentInsets.top > gone
             } action: { _, isGone in
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { isTitleGone = isGone }
+                isTitleGone = isGone
             }
             .ignoresSafeArea(.container, edges: .top)
             .contentMargins(.top, statusBarHeight, for: .scrollIndicators)
             .scrollEdgeEffectHidden(!isTitleGone, for: .top)
             .roomForFloatingBar()
+            .titleCapsule(isShown: isTitleGone) { capsule }
+            .background(Palette.page)
+            .toolbarVisibility(.hidden, for: .navigationBar)
+    }
+}
+
+extension View {
+    /// Shows `capsule` in glass at the top once the large title is gone.
+    func titleCapsule(isShown: Bool, @ViewBuilder capsule: () -> some View) -> some View {
+        modifier(CapsuleOverlay(isShown: isShown, capsule: capsule()))
+    }
+}
+
+private struct CapsuleOverlay<Capsule: View>: ViewModifier {
+    let isShown: Bool
+    let capsule: Capsule
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
             // Not in the navigation bar: over the large title an empty one takes the taps meant for that, and one that
             // comes and goes has SwiftUI draw the page further and further from where it reacts.
             .overlay(alignment: .top) {
-                if isTitleGone { capsule.glassEffect(.regular.interactive(), in: .capsule) }
+                if isShown { capsule.glassEffect(.regular.interactive(), in: .capsule) }
             }
-            .background(Palette.page)
-            .toolbarVisibility(.hidden, for: .navigationBar)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isShown)
     }
 }
 
