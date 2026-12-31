@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use elea_color::Base;
 use elea_protocol::{
     Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Collection, Command, CropArea, EditState,
     EditStyle, LeaveKeep, LibraryKind, PROCESS, PeopleMerge, Perspective, PhotoEdit, PhotoEditChange, PhotoTurn,
@@ -2267,7 +2268,7 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     let key = key_of(&library, &Scope::Library, asset);
     let mut editor = library.editor(key).expect("the editor");
     editor.set_amount(Setting::Shadows, 12.0);
-    library.create_preset(editor.adjustments(), " Lifted ", Some("Mine"), false).expect("a preset");
+    library.create_preset(editor.base(), editor.adjustments(), " Lifted ", Some("Mine"), false).expect("a preset");
     let offers = library.offers().expect("offers");
     let ids: Vec<String> = offers.iter().map(crate::Offer::id).collect();
     let lifted = ids.iter().rfind(|id| **id != swap.to_string()).expect("the new preset").clone();
@@ -2307,7 +2308,7 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     let auto = library.fitting(&offline, "auto").expect("offers").expect("the correction");
     assert_eq!(auto.style.expect("a style").fitted, there.correction, "the thumbnail was kept");
     assert_eq!(
-        library.create_preset(editor.adjustments(), "Two", None, true).expect_err("offline").kind(),
+        library.create_preset(editor.base(), editor.adjustments(), "Two", None, true).expect_err("offline").kind(),
         ErrorKind::Offline
     );
 
@@ -3265,7 +3266,8 @@ fn a_photo_with_more_colours_than_srgb_is_edited_as_the_server_draws_it() {
     editor.set_amount(Setting::Exposure, -0.8);
     editor.set_amount(Setting::Contrast, 40.0);
     editor.set_amount(Setting::Vibrance, 60.0);
-    let shown = |room: &Darkroom| room.drawn(&library.development(room, editor.adjustments(), &[], true));
+    let shown =
+        |room: &Darkroom| room.drawn(&library.development(room, Base::Picture, editor.adjustments(), &[], true));
     let (before, seen) = (shown(&narrow), shown(&room));
     library.save_edit(wide, &editor, None).expect("save");
     let here = library.image(wide, ImageSize::Full).expect("the photo").image;

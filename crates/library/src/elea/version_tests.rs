@@ -220,6 +220,7 @@ fn a_server_before_versions_gets_the_edit_alone() {
         knows_masks: true,
         knows_spots: true,
         knows_eyes: true,
+        knows_light: true,
     };
     let turned = |_: Option<&Settings>| (Settings::turned_by(None, 1), steps);
     library.inner.store.enqueue_kept(key, &names("Mine", None), turned).expect("queue");

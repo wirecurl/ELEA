@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use elea_color::Base;
 use elea_editing::{Darkroom, Fitting, FittingProblem, Ground, Image, Offer, Presets, Sitting, without_exposure};
 use elea_protocol::{Adjustments, EditStyle, PresetCreate};
 use serde_json::Value;
@@ -42,10 +43,19 @@ impl Library {
         });
     }
 
-    /// Keeps light and colour of a photo as a preset, with its exposure and white balance only if `whole`: they are
-    /// right for that one photo. Blocks; call it from a worker thread.
-    pub fn create_preset(&self, settings: &Adjustments, name: &str, group: Option<&str>, whole: bool) -> Result<()> {
-        let adjustments = if whole { settings.clone() } else { without_exposure(settings) };
+    /// Keeps light and colour of a photo, which start from `base`, as a preset, with its exposure and white balance only if
+    /// `whole`: they are right for that one photo. Blocks; call it from a worker thread.
+    pub fn create_preset(
+        &self,
+        base: Base,
+        settings: &Adjustments,
+        name: &str,
+        group: Option<&str>,
+        whole: bool,
+    ) -> Result<()> {
+        let mut adjustments = if whole { settings.clone() } else { without_exposure(settings) };
+        // That of a preset is always the one of a picture.
+        base.carry(Base::Picture, &mut adjustments, None, &mut []);
         let preset = PresetCreate {
             name: name.trim().to_owned(),
             group: group.map(|group| group.trim().to_owned()),
@@ -89,7 +99,7 @@ impl Library {
     /// The middle of what is shown of a photo as a square, with all of `style` or without any. `room` is that of the
     /// photo. Blocks; call it from a worker thread.
     pub fn tile(&self, room: &Darkroom, sitting: &Sitting, style: Option<&EditStyle>) -> Result<Image> {
-        Ok(sitting.tile(room, style, |adjustments| self.development(room, adjustments, &[], false))?)
+        Ok(sitting.tile(room, style, |adjustments| self.development(room, Base::Picture, adjustments, &[], false))?)
     }
 
     fn presets(&self) -> Result<Arc<Presets>> {

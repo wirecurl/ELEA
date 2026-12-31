@@ -63,7 +63,7 @@ pub use edits::{
 };
 pub use elea::browser::BrowserPages;
 pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
-pub use elea_color::{Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE, Space, swatch};
+pub use elea_color::{Base, Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE, Space, swatch};
 pub use elea_detail::Amounts;
 pub use elea_editing::{
     Area, Channel, ColorPart, Darkroom, Development, Editor, EditorState, Excerpt, EyeAnswer, EyeMark, EyeMarks,

@@ -139,13 +139,14 @@ impl Store {
             .optional()?)
     }
 
-    /// Shows the photos with `keys` by what `next` makes of the edit each has and queues that, in parts of at most
-    /// `most`. Videos and those gone or in the trash are left out; refused when nothing but videos is left.
+    /// Shows the photos with `keys` by what `next` makes of the edit each has and of whether it has a RAW, and queues that,
+    /// in parts of at most `most`. Videos and those gone or in the trash are left out; refused when nothing but videos is
+    /// left.
     pub fn enqueue_edits(
         &self,
         keys: &[i64],
         most: usize,
-        next: impl Fn(Option<&Settings>) -> (Option<Settings>, EditRequest),
+        next: impl Fn(Option<&Settings>, bool) -> (Option<Settings>, EditRequest),
     ) -> Result<Vec<EditUndo>> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
@@ -155,12 +156,14 @@ impl Store {
             let mut photos = Vec::new();
             let mut request = None;
             for &key in part {
-                let Some((is_video, before)) = editable(&transaction, key)? else { continue };
+                let Some(Editable { is_video, has_raw, photo: before }) = editable(&transaction, key)? else {
+                    continue;
+                };
                 if is_video {
                     has_videos = true;
                     continue;
                 }
-                let (after, asked) = next(before.edit.as_ref());
+                let (after, asked) = next(before.edit.as_ref(), has_raw);
                 photos.push((before, after));
                 request = Some(asked);
             }
@@ -186,7 +189,9 @@ impl Store {
     ) -> Result<Option<EditUndo>> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        let Some((false, before)) = editable(&transaction, key)? else { return Ok(None) };
+        let Some(Editable { is_video: false, photo: before, .. }) = editable(&transaction, key)? else {
+            return Ok(None);
+        };
         let (after, request) = next(before.edit.as_ref());
         let undo = insert_edits(&transaction, request, vec![(before, after)], Some(names))?;
         transaction.commit()?;
@@ -210,8 +215,10 @@ impl Store {
             let mut there = Vec::new();
             for MadeEdit { key, before, after } in part {
                 match editable(&transaction, *key)? {
-                    Some((false, now)) if now.edit == *before => there.push((now, after.clone())),
-                    Some((false, _)) => changed.push(*key),
+                    Some(Editable { is_video: false, photo, .. }) if photo.edit == *before => {
+                        there.push((photo, after.clone()));
+                    }
+                    Some(Editable { is_video: false, .. }) => changed.push(*key),
                     _ => {}
                 }
             }
@@ -233,8 +240,8 @@ impl Store {
         let mut found = Stylable::default();
         for &key in keys {
             match editable(&connection, key)? {
-                Some((true, _)) => found.videos += 1,
-                Some((_, photo)) if photo.edit.as_ref().is_some_and(Settings::is_of_a_later_version) => {
+                Some(Editable { is_video: true, .. }) => found.videos += 1,
+                Some(Editable { photo, .. }) if photo.edit.as_ref().is_some_and(Settings::is_of_a_later_version) => {
                     found.later += 1;
                 }
                 Some(_) => found.photos.push(key),
@@ -264,11 +271,23 @@ impl Store {
     }
 }
 
-/// Whether an asset is a video, and what it shows. `None` when it is gone or in the trash.
-pub(super) fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Option<(bool, EditedPhoto)>> {
+/// An asset that is there and not in the trash.
+pub(super) struct Editable {
+    pub is_video: bool,
+    pub has_raw: bool,
+    pub photo: EditedPhoto,
+}
+
+/// `None` when it is gone or in the trash.
+pub(super) fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Option<Editable>> {
     connection
-        .prepare_cached("SELECT id, edit, own_edit_at, is_video FROM assets WHERE key = ?1 AND is_trashed = 0")?
-        .query_row([key], |row| Ok((row.get(3)?, edited_photo(row)?)))
+        .prepare_cached(
+            "SELECT id, edit, own_edit_at, is_video, coalesce(traits & ?2, 0) != 0
+             FROM assets WHERE key = ?1 AND is_trashed = 0",
+        )?
+        .query_row([key, Trait::RAW.into()], |row| {
+            Ok(Editable { is_video: row.get(3)?, has_raw: row.get(4)?, photo: edited_photo(row)? })
+        })
         .optional()
 }
 
@@ -431,12 +450,14 @@ mod tests {
         }
 
         fn turn(&self, quarters: u8) -> Vec<EditUndo> {
-            let next = |edit: Option<&Settings>| (Settings::turned_by(edit, quarters), EditRequest::Turn { quarters });
+            let next = |edit: Option<&Settings>, _: bool| {
+                (Settings::turned_by(edit, quarters), EditRequest::Turn { quarters })
+            };
             self.home.store.enqueue_edits(&[self.key], 1000, next).expect("turn")
         }
 
         fn crop(&self) -> Vec<EditUndo> {
-            let next = |edit: Option<&Settings>| {
+            let next = |edit: Option<&Settings>, _: bool| {
                 let edit = Settings::with_geometry(edit, &cropped());
                 (
                     edit.clone(),
@@ -446,6 +467,7 @@ mod tests {
                         knows_masks: true,
                         knows_spots: true,
                         knows_eyes: true,
+                        knows_light: true,
                     },
                 )
             };
@@ -542,7 +564,8 @@ mod tests {
 
         // Only a crop that shows more needs the file, whose size the crop before told.
         album.home.refuse();
-        let next = |edit: Option<&Settings>| (Settings::with_geometry(edit, &PhotoEdit::none()), EditRequest::Reset);
+        let next =
+            |edit: Option<&Settings>, _: bool| (Settings::with_geometry(edit, &PhotoEdit::none()), EditRequest::Reset);
         album.home.store.enqueue_edits(&[album.key], 1000, next).expect("uncrop");
         assert!(matches!(album.picture(), Picture::Made(edit) if edit.adjustments().exposure > 0.0));
         assert!((album.ratio() - 400.0 / 300.0).abs() < 1e-6);
@@ -628,7 +651,8 @@ mod tests {
     fn a_photo_left_out_shows_as_on_the_server_and_the_others_keep_their_edit_and_its_undo() {
         let album = Album::new();
         let (gone, gone_key) = album.home.add(false, album.home.anna);
-        let turned = |edit: Option<&Settings>| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
+        let turned =
+            |edit: Option<&Settings>, _: bool| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
         let undo = album.home.store.enqueue_edits(&[album.key, gone_key], 1000, turned).expect("turn");
         let picture = |key| album.home.store.photo_source(key).expect("source").expect("the photo").edits.picture();
         let (id, _) = album.home.store.next_change().expect("next").expect("queued");
@@ -659,7 +683,7 @@ mod tests {
     fn taking_an_edit_away_shows_the_file_at_once() {
         let album = Album::new();
         album.sync("ready", &settings(), Some((Uuid::now_v7(), 200, 300)));
-        album.home.store.enqueue_edits(&[album.key], 1000, |_| (None, EditRequest::Reset)).expect("reset");
+        album.home.store.enqueue_edits(&[album.key], 1000, |_, _| (None, EditRequest::Reset)).expect("reset");
         assert_eq!((album.picture(), album.status()), (Picture::File, EditStatus::None));
         assert!((album.ratio() - 400.0 / 300.0).abs() < 1e-6);
         album.home.send();
@@ -675,7 +699,8 @@ mod tests {
         video["kind"] = json!("video");
         album.home.sync(&json!({ "assets": [video] }));
         let video = album.home.key(Uuid::parse_str(video["id"].as_str().expect("an id")).expect("an id"));
-        let turned = |edit: Option<&Settings>| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
+        let turned =
+            |edit: Option<&Settings>, _: bool| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
         assert!(matches!(album.home.store.enqueue_edits(&[video], 1000, turned), Err(Error::NotAPhoto)));
         let undo = album.home.store.enqueue_edits(&[video, album.key], 1000, turned).expect("turn");
         assert_eq!((undo[0].before.len(), album.picture()), (1, Picture::Turned(1)));
@@ -696,8 +721,8 @@ mod tests {
         album.home.send();
         let shows = |key| store.photo_source(key).expect("source").expect("the photo").edits.shown;
         let (before, copied) = (shows(album.key), [json!({ "contrast": 20.0 }), Value::Null]);
-        let pasted = |edit: Option<&Settings>| {
-            (Settings::made(edit, &Settings::geometry_of(edit), copied.clone()), EditRequest::Paste)
+        let pasted = |edit: Option<&Settings>, _: bool| {
+            (Settings::made(edit, &Settings::geometry_of(edit), copied.clone()), EditRequest::Paste { copied: None })
         };
         let keys: Vec<_> = [album.key].into_iter().chain(others).collect();
         let undo = store.enqueue_edits(&keys, 2, pasted).expect("paste");

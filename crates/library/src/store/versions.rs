@@ -3,7 +3,7 @@
 use elea_editing::Settings;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use super::edits::editable;
+use super::edits::{Editable, editable};
 use super::{Store, insert_change, lock};
 use crate::changes::{Change, Json, NamedStates, Naming, VersionChange, read_edit};
 use crate::error::{Error, Result};
@@ -55,7 +55,7 @@ impl Store {
     ) -> Result<Option<VersionChange>> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        let (is_video, photo) = editable(&transaction, key)?.ok_or(Error::Trashed)?;
+        let Editable { is_video, photo, .. } = editable(&transaction, key)?.ok_or(Error::Trashed)?;
         if is_video {
             return Err(Error::NotAPhoto);
         }
@@ -187,6 +187,7 @@ mod tests {
                 knows_masks: true,
                 knows_spots: true,
                 knows_eyes: true,
+                knows_light: true,
             };
             self.home.store.enqueue_kept(self.key, names, |_| (turned(quarters), request)).expect("save")
         }

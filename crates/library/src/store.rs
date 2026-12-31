@@ -2556,7 +2556,8 @@ mod tests {
         }
         let store = Store::open(&path).expect("migrate");
         let before = timeline(&store, &Scope::Library);
-        let turned = |edit: Option<&Settings>| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
+        let turned =
+            |edit: Option<&Settings>, _: bool| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
         store.enqueue_edits(&[before[0].key], 10, turned).expect("turn");
         assert_eq!(timeline(&store, &Scope::Library)[0].ratio.to_bits(), 0.5_f32.to_bits());
         store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");

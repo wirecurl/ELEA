@@ -548,7 +548,7 @@ mod tests {
 
     /// Turns photos as the user does, now.
     fn turn(home: &Household, keys: &[i64]) -> Vec<crate::changes::EditUndo> {
-        let next = |edit: Option<&elea_editing::Settings>| {
+        let next = |edit: Option<&elea_editing::Settings>, _: bool| {
             (elea_editing::Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 })
         };
         home.store.enqueue_edits(keys, 1000, next).expect("turn")
@@ -578,7 +578,7 @@ mod tests {
         home.sync(&json!({}));
         assert!(shown().contains(&never), "also when it is applied again over what the server has");
 
-        let reset = |_: Option<&elea_editing::Settings>| (None, EditRequest::Reset);
+        let reset = |_: Option<&elea_editing::Settings>, _: bool| (None, EditRequest::Reset);
         home.store.enqueue_edits(&[lately], 1000, reset).expect("reset");
         assert_eq!(shown(), [before, never], "shows its file again");
         home.store.undo_edits(first).expect("undo");
@@ -591,7 +591,7 @@ mod tests {
         let edit = json!({ "settings": turned(), "state": "pending", "rendering": null });
         let photos = [json!({ "edit": edit, "ownEditAt": moment(MIDNIGHT - 40 * 86_400) }), json!({})];
         let [same, other] = photos.map(|fields| home.tell(fields));
-        let alike = |_: Option<&elea_editing::Settings>| {
+        let alike = |_: Option<&elea_editing::Settings>, _: bool| {
             let shown = elea_editing::Settings::turned_by(None, 1);
             (shown, EditRequest::Turn { quarters: 1 })
         };

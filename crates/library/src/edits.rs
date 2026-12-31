@@ -85,12 +85,12 @@ impl Library {
     /// Turns photos clockwise by quarters, as they are shown. Videos are left out; alone they are refused with
     /// [`Error::NotAPhoto`].
     pub fn turn(&self, keys: &[i64], quarters: u8) -> Result<Edited> {
-        self.edit(keys, |edit| (Settings::turned_by(edit, quarters), EditRequest::Turn { quarters }))
+        self.edit(keys, |edit, _| (Settings::turned_by(edit, quarters), EditRequest::Turn { quarters }))
     }
 
     /// Shows photos as their files are, with their own light and colour.
     pub fn reset_edits(&self, keys: &[i64]) -> Result<Edited> {
-        self.edit(keys, |_| (None, EditRequest::Reset))
+        self.edit(keys, |_, _| (None, EditRequest::Reset))
     }
 
     /// Saves an edit and, with `names`, keeps the photo under them as [versions](Self::versions).
@@ -108,10 +108,11 @@ impl Library {
                     knows_masks: true,
                     knows_spots: true,
                     knows_eyes: true,
+                    knows_light: true,
                 },
             )
         };
-        let Some(names) = names else { return self.edit(&[key], next) };
+        let Some(names) = names else { return self.edit(&[key], |edit, _| next(edit)) };
         if !self.keeps_versions() {
             return Err(Error::Unsupported);
         }
@@ -153,7 +154,10 @@ impl Library {
     /// are left out; alone they are refused with [`Error::NotAPhoto`]. Changes nothing when nothing was copied.
     pub fn paste_colour_into(&self, keys: &[i64]) -> Result<Edited> {
         let Some(copied) = lock(&self.inner.copied).clone() else { return Ok(Edited::default()) };
-        self.edit(keys, |edit| (copied.laid_on(edit), EditRequest::Paste))
+        let (alone, has_light) = (copied.alone(), self.starts_from_light());
+        self.edit(keys, |edit, has_raw| {
+            (copied.laid_on(edit, has_raw && has_light), EditRequest::Paste { copied: alone.clone() })
+        })
     }
 
     pub fn undo_edits(&self, undo: &str) -> Result<()> {
@@ -245,23 +249,30 @@ impl Library {
         Ok(None)
     }
 
-    /// What light and colour and the masks make of the photo of `room`, coarsely unless `fine`, which takes several times
-    /// as long. An imported look has to be fetched. Blocks; call it from a worker thread.
+    /// What light and colour and the masks, which start from `base`, make of the photo of `room`, coarsely unless `fine`,
+    /// which takes several times as long. An imported look has to be fetched. Blocks; call it from a worker thread.
     #[must_use]
-    pub fn development(&self, room: &Darkroom, adjustments: &Adjustments, masks: &[Mask], fine: bool) -> Development {
+    pub fn development(
+        &self,
+        room: &Darkroom,
+        base: Base,
+        adjustments: &Adjustments,
+        masks: &[Mask],
+        fine: bool,
+    ) -> Development {
         if !masks.is_empty() {
             let make =
                 |adjustments: &Adjustments, steps| self.new_lut(adjustments, room.space(), steps, Source::Anywhere);
-            return room.development(Base::Picture, adjustments, masks, fine, make);
+            return room.development(base, adjustments, masks, fine, make);
         }
         let table = |adjustments: &Adjustments| {
             if fine {
-                self.lut(adjustments, room.space(), Source::Anywhere)
-            } else {
-                self.coarse_lut(adjustments, room.space())
+                return self.lut(adjustments, room.space(), Source::Anywhere);
             }
+            // What only changes the light behind the photo leaves the last fine one as it is.
+            self.known_lut(adjustments, room.space()).or_else(|| self.coarse_lut(adjustments, room.space()))
         };
-        Development::new(adjustments, Lighting::default(), table)
+        Development::new(adjustments, room.lighting(base, if fine { Lut::SIZE } else { COARSE }), table)
     }
 
     fn coarse_lut(&self, adjustments: &Adjustments, space: Space) -> Option<Arc<Lut>> {
@@ -405,6 +416,22 @@ impl Library {
                     Some(picture) => (picture, Space::DisplayP3),
                     None => (self.file_picture(source, photo, of)?, Space::Srgb),
                 };
+                let light = match of {
+                    ImageSize::Large | ImageSize::Full if colours && settings.base() == Base::Light => {
+                        self.kept_light_of(photo)
+                    }
+                    _ => None,
+                };
+                if let Some(light) = light.filter(|_| self.has_look(&adjustments, source)) {
+                    let scale = scale(&file, photo);
+                    let room = Darkroom::scaled(file, scale, space).lit(Some(light));
+                    let room = room.redone(&settings.retouching(), Amounts::from(&adjustments));
+                    let whole = room.drawn_whole(&self.finest(source, &room, settings));
+                    let cropped = draw::cropped(whole, &Settings::geometry_of(Some(settings)))?;
+                    let mut picture = bounded(cropped, longest_side(size))?;
+                    draw::finish(&mut picture, &adjustments);
+                    return Ok(picture);
+                }
                 retouch(&mut file, &settings.retouching());
                 if let Some(detail) = Detail::new(&Amounts::from(&adjustments), scale(&file, photo)) {
                     refine(&mut file, &detail);
@@ -488,6 +515,17 @@ impl Library {
         media::decode(&bytes, bound(size))
     }
 
+    /// All that an edit makes of the photo of `room`, whose look is to be had.
+    fn finest(&self, source: Source, room: &Darkroom, edit: &Settings) -> Development {
+        let make = |adjustments: &Adjustments, steps| self.new_lut(adjustments, room.space(), steps, source);
+        room.development(edit.base(), &edit.adjustments(), &edit.masks(), true, make)
+    }
+
+    fn has_look(&self, adjustments: &Adjustments, source: Source) -> bool {
+        let table = adjustments.look.as_ref().and_then(|look| look.lut.as_ref());
+        table.is_none_or(|sha256| self.look(sha256, source).is_ok())
+    }
+
     /// Gives a picture in `space` the light and colour of an edit but no vignette and no grain, or leaves it as it is when
     /// a look for that cannot be had, and shows it in sRGB. With masks it has to be the whole photo.
     fn develop(&self, source: Source, picture: &mut Image, edit: &Settings, space: Space) -> Result<()> {
@@ -503,11 +541,14 @@ impl Library {
             return Ok(());
         }
         let full = (picture.width, picture.height);
+        // Without the light behind the photo, as close to that as its picture comes.
+        let lighting = Lighting::of(edit.base());
         let layer = |mask: &Mask| {
-            let lut = self.new_lut(&mask.adjustments.on(&adjustments), space, Lut::SIZE, source)?;
+            let left = lighting.left(&mask.adjustments.on(&adjustments));
+            let lut = self.new_lut(&left, space, Lut::SIZE, source)?;
             Some(MaskLayer::new(mask, &adjustments, Arc::new(lut), Arc::new(Coverage::new(mask, full))))
         };
-        if let Some(lut) = self.lut(&adjustments, space, source)
+        if let Some(lut) = self.lut(&lighting.left(&adjustments), space, source)
             && let Some(layers) = masks.iter().map(layer).collect::<Option<Vec<_>>>()
         {
             let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &masks), space);
@@ -526,14 +567,19 @@ impl Library {
 
     /// `None` when a look is unknown here or cannot be fetched.
     fn lut(&self, adjustments: &Adjustments, space: Space, source: Source) -> Option<Arc<Lut>> {
-        if let Some((known, known_space, lut)) = &lock(&self.inner.developed).lut
-            && (known, *known_space) == (adjustments, space)
-        {
-            return Some(Arc::clone(lut));
+        if let Some(lut) = self.known_lut(adjustments, space) {
+            return Some(lut);
         }
         let lut = Arc::new(self.new_lut(adjustments, space, Lut::SIZE, source)?);
         lock(&self.inner.developed).lut = Some((adjustments.clone(), space, Arc::clone(&lut)));
         Some(lut)
+    }
+
+    /// The table of the last picture, if it is the one for these.
+    fn known_lut(&self, adjustments: &Adjustments, space: Space) -> Option<Arc<Lut>> {
+        let developed = lock(&self.inner.developed);
+        let (known, known_space, lut) = developed.lut.as_ref()?;
+        ((known, *known_space) == (adjustments, space)).then(|| Arc::clone(lut))
     }
 
     fn new_lut(&self, adjustments: &Adjustments, space: Space, size: usize, source: Source) -> Option<Lut> {
@@ -602,7 +648,7 @@ impl Library {
     fn edit(
         &self,
         keys: &[i64],
-        next: impl Fn(Option<&Settings>) -> (Option<Settings>, EditRequest),
+        next: impl Fn(Option<&Settings>, bool) -> (Option<Settings>, EditRequest),
     ) -> Result<Edited> {
         self.keep_decision(|| edited(&self.inner.store.enqueue_edits(keys, MAX_COMMAND_ASSETS, next)?))
     }

@@ -1,15 +1,16 @@
-//! The light on the sensor behind the RAW of a photo: got and kept.
+//! The light on the sensor behind the RAW of a photo: got, kept and drawn from.
 
+use elea_color::Base;
 use elea_editing::SensorLight;
-use elea_protocol::RAW_SINCE;
+use elea_protocol::{Mask, MaskAdjustments, MaskCircle, RAW_SINCE};
 use serde_json::{Value, json};
 use uuid::Uuid;
-use wiremock::matchers::path;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use super::server_tests::{ASSET, DEVICE, key_of, one_user};
-use super::testing::{MemorySecrets, PASSWORD, open, paths, wait_for};
-use crate::{Event, Library, LightBehind, Scope};
+use super::testing::{MemorySecrets, PASSWORD, open, paths, wait_for, wait_until};
+use crate::{Editor, Event, ImageSize, Library, LightBehind, Scope, Setting};
 
 /// Beside [`ASSET`], which has a RAW, one that has none.
 const PLAIN: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6e";
@@ -18,9 +19,10 @@ struct Home {
     runtime: tokio::runtime::Runtime,
     server: MockServer,
     library: Library,
+    events: std::sync::mpsc::Receiver<Event>,
     raw: i64,
     plain: i64,
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
 }
 
 /// A wall under a lamp, brighter by `more`.
@@ -96,7 +98,7 @@ impl Home {
         wait_for(&events, |event| *event == Event::RefreshFinished);
         let key = |id: &str| key_of(&library, &Scope::Library, id.parse().expect("an id"));
         let (raw, plain) = (key(ASSET), key(PLAIN));
-        Self { runtime, server, library, raw, plain, _directory: directory }
+        Self { runtime, server, library, events, raw, plain, directory }
     }
 
     /// What the library says of the light while the server answers so, and how often it fetches the picture for that.
@@ -116,6 +118,35 @@ impl Home {
         };
         light
     }
+
+    /// Saves an edit of the photo with the RAW and returns the command that the server gets of what `ask` queues.
+    fn sent(&self, ask: impl FnOnce(&Library)) -> Value {
+        let before = self.commands().len();
+        ask(&self.library);
+        self.library.refresh();
+        wait_until(&self.events, || self.commands().len() > before);
+        self.commands().swap_remove(before)["command"].clone()
+    }
+
+    fn commands(&self) -> Vec<Value> {
+        let requests = self.runtime.block_on(self.server.received_requests()).expect("recorded");
+        let is_command = |request: &&Request| request.url.path() == "/api/commands";
+        requests.iter().filter(is_command).map(|request| request.body_json().expect("JSON")).collect()
+    }
+}
+
+/// An edit in the light of a lamp with a cool circle in it.
+fn relit(library: &Library, key: i64, light: Option<&SensorLight>) -> Editor {
+    let mut editor = library.editor(key).expect("the editor");
+    if light.is_some() {
+        editor.start_from_light();
+    }
+    editor.set_amount(Setting::Temperature, -80.0);
+    editor.set_amount(Setting::Exposure, -1.0);
+    let circle = MaskCircle { centre: [0.3, 0.3], radii: [0.2, 0.2], angle: 0.0, feather: 50.0 };
+    let adjustments = MaskAdjustments { temperature: 30.0, ..MaskAdjustments::default() };
+    editor.add_mask(Mask { circle: Some(circle), adjustments, ..Mask::default() });
+    editor
 }
 
 #[test]
@@ -169,4 +200,101 @@ fn only_a_server_that_knows_of_light_is_asked_and_only_for_a_photo_with_a_raw() 
         let asked = home.runtime.block_on(home.server.received_requests()).expect("recorded");
         assert!(!asked.iter().any(|request| request.url.path().contains("sensor-light")), "{editing}");
     }
+}
+
+#[test]
+fn an_edit_from_the_light_is_drawn_here_as_the_editor_shows_it() {
+    let home = Home::new(RAW_SINCE);
+    let (library, raw) = (&home.library, home.raw);
+    let light = home.have_light();
+    let editor = relit(library, raw, Some(&light));
+    let room = library.darkroom(raw).expect("the photo").lit(Some(light));
+    let masks = editor.masks().to_vec();
+    let development = library.development(&room, editor.base(), editor.adjustments(), &masks, true);
+    let shown = room.drawn_whole(&development);
+    assert!(development.is_lit());
+
+    // The edit waits for the server.
+    let busy = Mock::given(path("/api/commands")).respond_with(problem(503, "busy")).with_priority(1);
+    home.runtime.block_on(busy.mount(&home.server));
+    library.save_edit(raw, &editor, None).expect("saved");
+    let drawn = |size| library.image(raw, size).expect("the photo").image;
+    assert_eq!(drawn(ImageSize::Full), shown);
+    assert_eq!(drawn(ImageSize::Large), shown, "it has fewer pixels than either");
+    std::fs::remove_dir_all(home.directory.path().join("cache/media/renderings")).expect("evicted");
+    let without = drawn(ImageSize::Full);
+    assert_ne!(without, shown, "only close to it");
+    let picture = library.darkroom(raw).expect("the photo");
+    let near = library.development(&picture, Base::Light, editor.adjustments(), &masks, true);
+    assert!(without == picture.drawn_whole(&near) && !near.is_lit());
+}
+
+#[test]
+fn the_server_is_told_what_an_edit_starts_from() {
+    let home = Home::new(RAW_SINCE);
+    let light = home.have_light();
+    let command = home.sent(|library| {
+        let editor = relit(library, home.raw, Some(&light));
+        library.save_edit(home.raw, &editor, None).expect("saved");
+    });
+    assert_eq!((&command["type"], &command["edit"]["raw"]), (&json!("setPhotoEdit"), &json!(1)));
+    let steps = command["steps"].as_array().expect("steps");
+    assert!(steps.len() > 1 && steps.iter().all(|step| step["edit"]["raw"] == 1), "{steps:?}");
+
+    let command = home.sent(|library| {
+        let mut editor = library.editor(home.raw).expect("the editor");
+        editor.turn(1);
+        library.save_edit(home.raw, &editor, None).expect("saved");
+    });
+    assert_eq!(command["edit"]["raw"], 0, "leaving it out would say nothing of it");
+
+    let old = Home::new(RAW_SINCE - 1);
+    let command = old.sent(|library| {
+        library.save_edit(old.raw, &relit(library, old.raw, None), None).expect("saved");
+    });
+    assert_eq!(command["edit"].get("raw"), None, "it refuses the word");
+}
+
+#[test]
+fn copied_light_does_the_same_to_photos_with_and_without_a_raw() {
+    let home = Home::new(RAW_SINCE);
+    let (library, both) = (&home.library, [home.plain, home.raw]);
+    let mut editor = library.editor(home.raw).expect("the editor");
+    editor.start_from_light();
+    editor.set_amount(Setting::Temperature, -80.0);
+    assert!(library.copy_colour(&editor));
+    let mut shown = Vec::new();
+    let command = home.sent(|library| {
+        assert_eq!(library.paste_colour_into(&both).expect("pasted").count, 2);
+        shown = both.map(|key| library.shown_state(key).expect("the photo").expect("an edit")).to_vec();
+    });
+    assert_eq!((&command["type"], &command["raw"]), (&json!("adjustPhotos"), &json!(1)));
+    assert_eq!(command["adjustments"], json!({ "temperature": -80.0 }), "on the scale it was copied on");
+
+    let there = |of: usize| (shown[of].base(), shown[of].adjustments().temperature);
+    assert_eq!(there(1), (Base::Light, -80.0));
+    let acting = Base::Light.acting(editor.adjustments()).temperature;
+    assert_eq!(there(0), (Base::Picture, acting.max(-100.0)));
+}
+
+#[test]
+fn a_preset_is_on_the_scale_of_a_picture() {
+    let home = Home::new(RAW_SINCE);
+    let created = Mock::given(method("POST")).and(path("/api/presets"));
+    home.runtime.block_on(created.respond_with(problem(400, "invalid_request")).with_priority(1).mount(&home.server));
+    let mut editor = home.library.editor(home.raw).expect("the editor");
+    editor.start_from_light();
+    for temperature in [40.0, 100.0] {
+        editor.set_amount(Setting::Temperature, temperature);
+        let made = home.library.create_preset(editor.base(), editor.adjustments(), "Warm", None, true);
+        assert!(made.is_err());
+    }
+    let requests = home.runtime.block_on(home.server.received_requests()).expect("recorded");
+    let asked = requests.iter().filter(|request| request.method == "POST" && request.url.path() == "/api/presets");
+    let asked = asked.map(|request| request.body_json::<Value>().expect("JSON")["adjustments"]["temperature"].clone());
+    let acting = |temperature: f64| {
+        let adjustments = elea_protocol::Adjustments { temperature, ..elea_protocol::Adjustments::default() };
+        json!(Base::Light.acting(&adjustments).temperature)
+    };
+    assert_eq!(asked.collect::<Vec<_>>(), [acting(40.0), json!(100.0)]);
 }

@@ -1,10 +1,12 @@
 //! Edits of photos. The server keeps the last one, so each change notes what its photos show then, however often it is
 //! applied and whatever the server has of it already.
 
+use elea_color::Base;
 use elea_editing::{EditorStep, Settings};
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, EYES_SINCE, MASKS_SINCE, MAX_AMOUNT,
-    PERSPECTIVE_SINCE, PhotoEdit, PhotoEditUndo, PhotoTurn, PhotosAdjustment, RETOUCH_SINCE, VERSIONS_SINCE,
+    PERSPECTIVE_SINCE, PhotoEdit, PhotoEditUndo, PhotoTurn, PhotosAdjustment, RAW_PROCESS, RAW_SINCE, RETOUCH_SINCE,
+    VERSIONS_SINCE,
 };
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
@@ -45,6 +47,9 @@ pub(crate) enum EditRequest {
         /// The same for red eyes.
         #[serde(default)]
         knows_eyes: bool,
+        /// The same for the light behind a RAW.
+        #[serde(default)]
+        knows_light: bool,
     },
     /// Queued by an earlier version, whose editor only turned and cropped.
     Save {
@@ -58,8 +63,12 @@ pub(crate) enum EditRequest {
         strength: f64,
         exact: bool,
     },
-    /// Gives the photos the light and colour copied from another, which all of them show then.
-    Paste,
+    /// Gives the photos the light and colour copied from another.
+    Paste {
+        /// An edit with nothing but those. An earlier version left it out, whose photos all have them as they were copied.
+        #[serde(default)]
+        copied: Option<Settings>,
+    },
     Undo {
         command: Uuid,
     },
@@ -105,20 +114,22 @@ impl EditChange {
                     raw: None,
                 }))
             }
-            EditRequest::Paste => return self.pasting(id, &ids()?),
+            EditRequest::Paste { copied } => return self.pasting(id, &ids()?, copied.as_ref()),
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
-            EditRequest::Edit { steps, knows_perspective, knows_masks, knows_spots, knows_eyes } => {
+            EditRequest::Edit { steps, knows_perspective, knows_masks, knows_spots, knows_eyes, knows_light } => {
                 let says_perspective = *knows_perspective && editing >= PERSPECTIVE_SINCE;
                 let says_masks = *knows_masks && editing >= MASKS_SINCE;
                 let says_spots = *knows_spots && editing >= RETOUCH_SINCE;
                 let says_eyes = *knows_eyes && editing >= EYES_SINCE;
+                let says_light = *knows_light && editing >= RAW_SINCE;
                 let keep = self.names.as_ref().filter(|_| editing >= VERSIONS_SINCE).and_then(Names::to_keep);
                 return self.saving(id, steps, keep, |edit| {
                     let edit = if says_perspective { Settings::with_perspective(edit) } else { edit };
                     let edit = if says_masks { Settings::telling_masks(edit) } else { edit };
                     let edit = if says_spots { Settings::telling_spots(edit) } else { edit };
-                    if says_eyes { Settings::telling_eyes(edit) } else { edit }
+                    let edit = if says_eyes { Settings::telling_eyes(edit) } else { edit };
+                    if says_light { Settings::telling_light(edit) } else { edit }
                 });
             }
             EditRequest::Save { steps } => {
@@ -131,12 +142,17 @@ impl EditChange {
     }
 
     /// As JSON for the same reason as [`Self::saving`].
-    fn pasting(&self, id: Uuid, asset_ids: &[Uuid]) -> Option<Request> {
-        let [adjustments, style] = self.photos.first()?.edit.as_ref()?.colour();
-        let command = json!({
+    fn pasting(&self, id: Uuid, asset_ids: &[Uuid], copied: Option<&Settings>) -> Option<Request> {
+        let copied = copied.or(self.photos.first()?.edit.as_ref())?;
+        let [adjustments, style] = copied.colour();
+        let mut command = json!({
             "type": "adjustPhotos", "assetIds": asset_ids, "adjustments": adjustments, "strength": MAX_AMOUNT,
             "mode": AdjustmentMode::Replace, "style": style,
         });
+        // An older server refuses the word.
+        if copied.base() == Base::Light {
+            command["raw"] = json!(RAW_PROCESS);
+        }
         Some(Request::Edit(json!({ "id": id, "command": command })))
     }
 
@@ -191,16 +207,24 @@ mod tests {
     }
 
     fn saved(steps: Vec<EditorStep>) -> EditRequest {
-        EditRequest::Edit { steps, knows_perspective: true, knows_masks: true, knows_spots: true, knows_eyes: true }
+        EditRequest::Edit {
+            steps,
+            knows_perspective: true,
+            knows_masks: true,
+            knows_spots: true,
+            knows_eyes: true,
+            knows_light: true,
+        }
     }
 
-    /// Without a perspective, masks, spots and eyes, which it says.
+    /// Without a perspective, masks, spots, eyes and the light behind a RAW, which it says.
     fn untilted() -> PhotoEdit {
         PhotoEdit {
             perspective: Some(Perspective::default()),
             masks: Some(Vec::new()),
             retouch: Some(Vec::new()),
             eyes: Some(Vec::new()),
+            raw: Some(0),
             ..PhotoEdit::none()
         }
     }
@@ -254,15 +278,22 @@ mod tests {
         assert_eq!((change.edit.masks, change.steps[0].edit.masks.clone()), (None, None));
         assert_eq!((change.edit.retouch, change.steps[0].edit.retouch.clone()), (None, None));
         assert_eq!((change.edit.eyes, change.steps[0].edit.eyes.clone()), (None, None));
+        assert_eq!((change.edit.raw, change.steps[0].edit.raw), (None, None));
     }
 
     #[test]
-    fn only_a_server_that_draws_masks_spots_and_eyes_is_told_of_none() {
+    fn only_a_server_that_draws_something_is_told_that_there_is_none() {
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
         let steps = vec![EditorStep { edit: None, preset: None }];
         let change = EditChange { request: saved(steps), photos: vec![photo], names: None };
-        for (field, since) in [("masks", MASKS_SINCE), ("retouch", RETOUCH_SINCE), ("eyes", EYES_SINCE)] {
-            for (editing, told) in [(since - 1, Value::Null), (since, json!([]))] {
+        let fields = [
+            ("masks", MASKS_SINCE, json!([])),
+            ("retouch", RETOUCH_SINCE, json!([])),
+            ("eyes", EYES_SINCE, json!([])),
+            ("raw", RAW_SINCE, json!(0)),
+        ];
+        for (field, since, none) in fields {
+            for (editing, told) in [(since - 1, Value::Null), (since, none)] {
                 let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), editing) else {
                     panic!("an edit as JSON")
                 };
@@ -310,7 +341,7 @@ mod tests {
         let copied = [json!({ "tint": 4.0, "haze": 3 }), style.clone()];
         let mut edited =
             photos.map(|id| edited(id, Settings::made(None, &PhotoEdit::none().turned_by(1), copied.clone())));
-        let change = EditChange { request: EditRequest::Paste, photos: edited.to_vec(), names: None };
+        let change = EditChange { request: EditRequest::Paste { copied: None }, photos: edited.to_vec(), names: None };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
         let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         assert_eq!((&sent["command"]["assetIds"], &sent["command"]["style"]), (&json!(photos), &style));
@@ -319,12 +350,30 @@ mod tests {
         for photo in &mut edited {
             photo.edit = edit(json!({ "tint": 4.0 }), json!(null));
         }
-        let change = EditChange { request: EditRequest::Paste, photos: edited.to_vec(), names: None };
+        let change = EditChange { request: EditRequest::Paste { copied: None }, photos: edited.to_vec(), names: None };
         let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         let command = serde_json::from_value::<CommandRequest>(sent).expect("the server takes it").command;
         let Command::AdjustPhotos(sent) = command else { panic!("light and colour") };
         assert_eq!((sent.asset_ids, sent.adjustments.tint, sent.style), (photos.to_vec(), 4.0, None));
         assert_eq!((sent.strength, sent.mode), (100.0, AdjustmentMode::Replace));
+
+        // As it was copied from the light behind a RAW, whatever became of it on the first photo.
+        let copied = Settings::of(json!({
+            "mirrored": false, "quarterTurns": 0, "straighten": 0.0, "adjustments": { "temperature": 60.0 }, "raw": 1,
+            "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+        }));
+        let change = EditChange { request: EditRequest::Paste { copied }, photos: edited.to_vec(), names: None };
+        let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
+        let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
+        assert_eq!(
+            (&sent["command"]["adjustments"], &sent["command"]["raw"]),
+            (&json!({ "temperature": 60.0 }), &json!(1))
+        );
+
+        let queued = json!({ "request": { "edit": "paste" }, "photos": edited });
+        let earlier: EditChange = serde_json::from_value(queued).expect("what an earlier version queued");
+        let Some(Request::Edit(sent)) = earlier.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
+        assert_eq!((&sent["command"]["adjustments"], sent["command"].get("raw")), (&json!({ "tint": 4.0 }), None));
     }
 
     #[test]

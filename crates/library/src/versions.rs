@@ -91,10 +91,11 @@ impl Library {
                 knows_masks: true,
                 knows_spots: true,
                 knows_eyes: true,
+                knows_light: true,
             },
             None => EditRequest::Reset,
         };
-        let next = |_: Option<&Settings>| (state.cloned(), request.clone());
+        let next = |_: Option<&Settings>, _: bool| (state.cloned(), request.clone());
         self.keep_decision(|| edited(&self.inner.store.enqueue_edits(&[key], MAX_COMMAND_ASSETS, next)?))
     }
 

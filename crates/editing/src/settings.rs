@@ -174,8 +174,9 @@ impl Settings {
         self.known().and_then(|edit| edit.masks).unwrap_or_default()
     }
 
+    /// What light and colour start from.
     #[must_use]
-    pub(crate) fn base(&self) -> Base {
+    pub fn base(&self) -> Base {
         self.known().map(|edit| Base::of(&edit)).unwrap_or_default()
     }
 
@@ -226,15 +227,9 @@ impl Settings {
         colour.settled(&masks, before).settings(this, &Self::geometry_of(this))
     }
 
-    /// Whether it does something this version does not know, beyond light and colour, or starts from the light, which only
-    /// the server and other apps draw so far.
+    /// Whether it does something this version does not know, beyond light and colour.
     #[must_use]
     pub fn is_of_a_later_version(&self) -> bool {
-        self.base() == Base::Light || self.has_unknown()
-    }
-
-    /// Whether it does something nobody has told this version of, beyond light and colour.
-    pub(crate) fn has_unknown(&self) -> bool {
         let has_crop_only = self.0.get("crop").and_then(Value::as_object).is_some_and(|crop| crop.len() == 4);
         let is_known = |(name, value): &(&str, &Value)| match *name {
             "adjustments" => true,
@@ -250,8 +245,7 @@ impl Settings {
     /// Whether this version knows all it does, and so can draw it.
     #[must_use]
     pub fn is_all_known(&self) -> bool {
-        // What starts from sensor data only the server draws so far.
-        self.strict().is_some_and(|(edit, _)| edit.raw.is_none())
+        self.strict().is_some_and(|(edit, _)| edit.raw.is_none_or(|process| process <= RAW_PROCESS))
     }
 
     /// Whether a photo is in the same state with both, as the server tells them apart. With what this version does not
@@ -377,13 +371,15 @@ pub(crate) mod tests {
         assert!(plain != padded && is_same(&plain, &padded));
         assert!(!is_same(&plain, &with(&json!({ "quarterTurns": 2 }))));
         assert!(!is_same(&plain, &None) && is_same(&None, &None));
-        assert!(plain.as_ref().is_some_and(Settings::is_all_known));
+        assert!([&plain, &with(&json!({ "raw": 1 }))].into_iter().flatten().all(Settings::is_all_known));
 
         let styled = plain.clone().and_then(|settings| {
             Settings::with_style(json!(settings), Some(json!({ "strength": 50.0, "name": "Mine" })))
         });
         assert!(styled.is_some() && !is_same(&plain, &styled));
-        for unknown in [json!({ "lens": 3 }), json!({ "adjustments": { "contrast": 5.0, "haze": 3 } })] {
+        for unknown in
+            [json!({ "lens": 3 }), json!({ "raw": 2 }), json!({ "adjustments": { "contrast": 5.0, "haze": 3 } })]
+        {
             let later = with(&unknown);
             assert!(!later.as_ref().is_some_and(Settings::is_all_known), "{unknown}");
             assert!(!is_same(&plain, &later) && is_same(&later, &later.clone()), "{unknown}");
@@ -590,9 +586,8 @@ pub(crate) mod tests {
         }
 
         let from_data = settings(&json!({ "raw": 1 }));
-        assert!(from_data.is_of_a_later_version() && !from_data.is_all_known(), "only the server draws it");
-        assert!(!from_data.has_unknown() && !settings(&json!({ "raw": 0 })).is_of_a_later_version());
-        assert!(settings(&json!({ "raw": 2 })).has_unknown());
+        assert!(!from_data.is_of_a_later_version() && !settings(&json!({ "raw": 0 })).is_of_a_later_version());
+        assert!(settings(&json!({ "raw": 2 })).is_of_a_later_version());
     }
 
     #[test]

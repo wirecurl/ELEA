@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use elea_library::masks::MaskName;
 use elea_library::{
-    AlbumCriteria, Amounts, FieldChange, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, Retouching,
+    AlbumCriteria, Amounts, Base, FieldChange, KeywordsMatch, Lut, MAX_TILT, Mask, MaskLayer, Projection, Retouching,
     SearchFilters, Space, Tilt,
 };
 
@@ -3042,6 +3042,7 @@ pub struct Library(elea_library::Library);
 pub struct Editor(elea_library::Editor);
 
 pub struct Light {
+    base: Base,
     adjustments: elea_library::Adjustments,
     /// Those that change something.
     masks: Vec<Mask>,
@@ -3736,7 +3737,7 @@ impl Library {
     }
 
     fn develop(&self, room: &Darkroom, light: &Light, fine: bool) -> Box<Development> {
-        Box::new(Development(self.0.development(&room.0, &light.adjustments, &light.masks, fine)))
+        Box::new(Development(self.0.development(&room.0, light.base, &light.adjustments, &light.masks, fine)))
     }
 
     fn style_offers(&self) -> elea_library::Result<Vec<ffi::StyleOffer>> {
@@ -3752,7 +3753,7 @@ impl Library {
     }
 
     fn create_preset(&self, light: &Light, name: &str, group: &str, whole: bool) -> ffi::Outcome {
-        outcome(self.0.create_preset(&light.adjustments, name, named(group), whole))
+        outcome(self.0.create_preset(light.base, &light.adjustments, name, named(group), whole))
     }
 
     fn laid_style(&self, editor: &Editor) -> ffi::LaidStyle {
@@ -4665,7 +4666,8 @@ impl Editor {
 
     fn light(&self) -> Box<Light> {
         let masks = self.0.masks().iter().filter(|mask| !mask.adjustments.is_neutral()).cloned().collect();
-        Box::new(Light { adjustments: self.0.adjustments().clone(), masks, retouching: self.0.retouching().clone() })
+        let (adjustments, retouching) = (self.0.adjustments().clone(), self.0.retouching().clone());
+        Box::new(Light { base: self.0.base(), adjustments, masks, retouching })
     }
 
     fn finish(&self) -> Box<Finish> {
@@ -4970,7 +4972,7 @@ impl Stage {
     }
 
     fn is_known(&self) -> bool {
-        self.0.is_known && !self.0.is_from_light()
+        self.0.is_known
     }
 }
 
@@ -5190,13 +5192,15 @@ impl Light {
     }
 
     fn without_retouching(&self) -> Box<Self> {
-        let Self { adjustments, masks, .. } = self;
-        Box::new(Self { adjustments: adjustments.clone(), masks: masks.clone(), retouching: Retouching::default() })
+        let Self { base, ref adjustments, ref masks, .. } = *self;
+        let (adjustments, masks) = (adjustments.clone(), masks.clone());
+        Box::new(Self { base, adjustments, masks, retouching: Retouching::default() })
     }
 
     fn develops_as(&self, other: &Self) -> bool {
         let grain = self.adjustments.grain;
-        self.masks == other.masks
+        self.base == other.base
+            && self.masks == other.masks
             && self.retouching == other.retouching
             && self.adjustments == elea_library::Adjustments { grain, ..other.adjustments.clone() }
     }
@@ -5204,7 +5208,8 @@ impl Light {
     fn colours_as(&self, other: &Self) -> bool {
         let elea_library::Adjustments { sharpness, noise, color_noise, .. } = self.adjustments;
         let adjustments = elea_library::Adjustments { sharpness, noise, color_noise, ..other.adjustments.clone() };
-        let other = Self { adjustments, masks: other.masks.clone(), retouching: other.retouching.clone() };
+        let (masks, retouching) = (other.masks.clone(), other.retouching.clone());
+        let other = Self { base: other.base, adjustments, masks, retouching };
         self.develops_as(&other)
     }
 }

@@ -1,5 +1,6 @@
 //! Editing one photo: every state it went through since it was opened, to go back and forth between.
 
+use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
 use elea_color::{Aim, Base, GrainPattern, Unpicked};
@@ -128,7 +129,7 @@ pub struct EditorStep {
     pub preset: Option<String>,
 }
 
-/// The light and colour of a photo, to be given to another one, from the picture.
+/// The light and colour of a photo, to be given to another one.
 #[derive(Debug, Clone)]
 pub struct CopiedColour(Colour);
 
@@ -140,13 +141,22 @@ impl CopiedColour {
     }
 
     fn from_colour(colour: &Colour) -> Option<Self> {
-        (!colour.adjustments.is_neutral()).then(|| Self(colour.clone().carried(Base::Picture, &mut [])))
+        (!colour.adjustments.is_neutral()).then(|| Self(colour.clone()))
     }
 
-    /// The edit of another photo, or none, with this light and colour and their style in the place of its own.
+    /// The edit of another photo, or none, with this light and colour and their style in the place of its own. It may start
+    /// from the light behind that photo only if it `has_light`.
     #[must_use]
-    pub fn laid_on(&self, edit: Option<&Settings>) -> Option<Settings> {
-        Settings::coloured(edit, self.0.clone().carried(Colour::of(edit).base, &mut []))
+    pub fn laid_on(&self, edit: Option<&Settings>, has_light: bool) -> Option<Settings> {
+        let (own, masks) = edit.map(|edit| (edit.base(), edit.masks())).unwrap_or_default();
+        let Ok(base) = own.after_copy(self.0.base, &masks, || Ok::<_, Infallible>(has_light));
+        Settings::coloured(edit, self.0.clone().carried(base, &mut []))
+    }
+
+    /// An edit with nothing else.
+    #[must_use]
+    pub fn alone(&self) -> Option<Settings> {
+        self.laid_on(None, true)
     }
 }
 
@@ -1621,7 +1631,7 @@ mod tests {
         assert_eq!(editor.masks(), std::slice::from_ref(&circle));
         let saved = Settings::with_masks(None, std::slice::from_ref(&circle));
         let edit = editor.result(saved.as_ref()).0;
-        assert_eq!(copied.laid_on(edit.as_ref()).map(|edit| edit.masks()), Some(vec![circle.clone()]));
+        assert_eq!(copied.laid_on(edit.as_ref(), false).map(|edit| edit.masks()), Some(vec![circle.clone()]));
         assert!(CopiedColour::of(saved.as_ref()).is_none());
 
         editor.reset();
@@ -1686,14 +1696,14 @@ mod tests {
         assert!(CopiedColour::of(None).is_none());
         assert!(CopiedColour::of(Settings::turned_by(None, 1).as_ref()).is_none(), "a turn is none");
 
-        assert_eq!(copy.laid_on(None).map(|edit| edit.colour()), Some(copied.clone()));
+        assert_eq!(copy.laid_on(None, false).map(|edit| edit.colour()), Some(copied.clone()));
         let own = json!({
             "mirrored": true, "quarterTurns": 1, "straighten": 0.0, "sparkle": 1,
             "crop": { "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 },
             "adjustments": { "contrast": 9.0 },
         });
         let own = Settings::with_style(own, Some(json!({ "strength": 40.0 }))).expect("an edit");
-        let laid = copy.laid_on(Some(&own)).expect("an edit");
+        let laid = copy.laid_on(Some(&own), false).expect("an edit");
         assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
         assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
         assert!(laid.is_of_a_later_version(), "what a later version set stays");
@@ -1778,7 +1788,7 @@ mod tests {
         editor.go_to(count);
         editor.leave_light();
         assert!((editor.adjustments().temperature - 80.0).abs() < 1e-9, "alike once more");
-        assert!(editor.stages().iter().all(|(_, stage)| !stage.is_from_light()));
+        assert!(editor.stages().iter().all(|(_, stage)| stage.colour().base == Base::Picture));
     }
 
     #[test]
@@ -1855,13 +1865,28 @@ mod tests {
         let lit = Settings::of(edit).expect("an edit");
         let copy = CopiedColour::of(Some(&lit)).expect("light and colour");
         let acting = Base::Light.acting(&lit.adjustments()).temperature;
-        let laid = copy.laid_on(None).expect("an edit");
+        let laid = copy.laid_on(None, false).expect("an edit");
         assert_eq!((laid.adjustments().temperature, json!(laid).get("raw")), (acting, None));
         let mut editor = Editor::new(SIZE, None, false);
         editor.paste_colour(&copy);
         assert_eq!(editor.adjustments().temperature, acting);
-        let back = copy.laid_on(Some(&lit)).expect("an edit");
-        assert!((back.adjustments().temperature - 60.0).abs() < 1e-9 && json!(back)["raw"] == 1);
+        for (edit, has_light) in [(Some(&lit), false), (None, true)] {
+            let there = copy.laid_on(edit, has_light).expect("an edit");
+            assert_eq!((there.adjustments().temperature, &json!(there)["raw"]), (60.0, &json!(1)), "to the last digit");
+        }
+        assert_eq!(copy.alone(), Some(lit));
+        let own = settings(&json!({ "adjustments": { "temperature": 20.0 } }));
+        let over = copy.laid_on(Some(&own), true).expect("an edit");
+        assert_eq!((over.base(), over.adjustments().temperature), (Base::Light, 60.0), "its own light goes");
+        let masked = Settings::with_masks(
+            None,
+            &[Mask {
+                adjustments: MaskAdjustments { temperature: 15.0, ..MaskAdjustments::default() },
+                ..new_circle(&PhotoEdit::none(), SIZE)
+            }],
+        );
+        let under = copy.laid_on(masked.as_ref(), true).expect("an edit");
+        assert_eq!((under.base(), under.adjustments().temperature), (Base::Picture, acting), "its mask stays");
     }
 
     fn exposed_edit(adjustments: &Value, masks: &[Mask]) -> Option<Settings> {
@@ -1935,9 +1960,9 @@ mod tests {
             let mut editor = Editor::new(SIZE, masked.clone(), false).drawn_by(PROCESS_SINCE);
             editor.paste_colour(&copy);
             assert_eq!((editor.amount(Setting::Exposure), process(&editor)), (-1.0, kept));
-            assert_eq!(editor.result(masked.as_ref()).0, copy.laid_on(masked.as_ref()));
+            assert_eq!(editor.result(masked.as_ref()).0, copy.laid_on(masked.as_ref(), false));
         }
-        assert_eq!(copy.laid_on(None).map(|edit| edit.adjustments().process), Some(Some(PROCESS)));
+        assert_eq!(copy.laid_on(None, false).map(|edit| edit.adjustments().process), Some(Some(PROCESS)));
     }
 
     #[test]

@@ -411,6 +411,12 @@ impl Darkroom {
         self.developed(self.small().clone(), development)
     }
 
+    /// The same with all its pixels.
+    #[must_use]
+    pub fn drawn_whole(&self, development: &Development) -> Image {
+        self.developed(Image::clone(&self.picture), development)
+    }
+
     pub(crate) fn small(&self) -> &Image {
         self.small.get_or_init(|| self.shrunk(PLAIN_SIDE))
     }

@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use elea_color::{Base, Lut};
+use elea_color::Lut;
 use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, MaskPart, Perspective, PhotoEdit};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -189,12 +189,6 @@ impl Stage {
         &self.retouching
     }
 
-    /// Whether it starts from the light on the sensor.
-    #[must_use]
-    pub fn is_from_light(&self) -> bool {
-        self.colour.base == Base::Light
-    }
-
     /// The middle of the photo as a square of `side` pixels, in the state it was in, close to it for one from the light.
     /// `room` is that of the photo, and `lut` makes tables as for [`Development::new`].
     pub fn tile(
@@ -231,7 +225,7 @@ impl Stage {
             colour: Colour::of(settings),
             masks: settings.map(Settings::masks).unwrap_or_default(),
             retouching: settings.map(Settings::retouching).unwrap_or_default(),
-            is_known: !settings.is_some_and(Settings::has_unknown),
+            is_known: !settings.is_some_and(Settings::is_of_a_later_version),
         }
     }
 
@@ -580,7 +574,7 @@ mod tests {
     use elea_protocol::{Exposing, PROCESS};
     use serde_json::json;
 
-    use elea_color::Space;
+    use elea_color::{Base, Space};
 
     use super::*;
     use crate::masks::{moved_to, new_circle, new_gradient, with_further, with_mask_amount};
@@ -749,7 +743,7 @@ mod tests {
         };
         let warm = adjusted(&json!({ "temperature": 20, "exposure": 1, "contrast": 4 })).with_masks(masks(5.0));
         let lit = Stage { colour: warm.colour.clone().starting_from(Base::Light), ..warm.clone() };
-        assert!(!warm.is_same(&lit) && lit.is_from_light());
+        assert!(!warm.is_same(&lit) && lit.colour.base == Base::Light);
         let circle = MaskName { kind: MaskKind::Circle, number: 1 };
         let told = [Phrase::Amount(Setting::Temperature, 20.0), Phrase::MaskAmount(circle, Setting::Temperature, 5.0)];
         assert_eq!(words(&warm, &lit), told);
