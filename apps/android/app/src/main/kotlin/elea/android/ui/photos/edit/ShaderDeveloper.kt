@@ -75,8 +75,9 @@ internal class ShaderDeveloper(
         val fineness = if (isExact) Fineness.FINE else Fineness.LIVE
         val drawn = if (masks.isEmpty()) null else PhotoMasks(masks, ground.places, brightness = null, tints = null)
         val development =
-            Development.of(colour.adjustments, photo.space, light = null, detail = null, table, fineness, drawn)
-                ?: return null
+            colour.run {
+                Development.of(adjustments, photo.space, light = null, detail = null, table, fineness, drawn, base)
+            } ?: return null
         return Developed(
             development.use { it.tables(1 + masks.size) },
             fineness,

@@ -15,6 +15,7 @@ import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
 import elea.android.ui.photos.versions.isAlike
+import elea.core.Mask
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Projection
@@ -54,6 +55,13 @@ internal class BitmapPainter(
         other: String,
     ): Boolean = isAlike(one, other)
 
+    override fun copied(
+        colour: String,
+        had: String,
+        masks: List<Mask>,
+        hasRaw: Boolean,
+    ): String = Colour.of(colour).copiedTo(Colour.of(had), masks, hasRaw).text
+
     override suspend fun isWide(file: PhoneFile): Boolean = PhoneImages.isWide(resolver, file) == true
 
     override suspend fun draw(
@@ -81,13 +89,16 @@ internal class BitmapPainter(
     ): ByteArray? =
         withContext(decoding) {
             val isChanged = light != null || !retouch.isEmpty
+            val colour = light?.let { Colour.of(it.colour) }
             unlessUnreadable { decode(source, edit, side, isChanged) }?.let { decoded ->
                 if (!retouch.isEmpty) decoded.retouch(retouch)
-                light?.let { decoded.refine(it.adjustments, scale = decoded.scaleTo(it.longest)) }
-                (if (light == null) decoded else lit(decoded, light))?.let { photo ->
+                if (light != null && colour != null) {
+                    decoded.refine(colour.adjustments, scale = decoded.scaleTo(light.longest))
+                }
+                (if (light == null || colour == null) decoded else lit(decoded, light, colour))?.let { photo ->
                     val jpeg = ByteArrayOutputStream()
                     val picture = paint(photo, edit, side)
-                    if (light != null) picture.finish(light.adjustments)
+                    colour?.let { picture.finish(it.adjustments) }
                     picture.compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
                     jpeg.toByteArray()
                 }
@@ -119,14 +130,15 @@ internal class BitmapPainter(
     }
 
     /**
-     * The whole photo, which what depends on a place goes by, in the light and colour of an edit; null when they cannot
+     * The whole photo, which what depends on a place goes by, in the [light] and [colour] of an edit; null when they cannot
      * be drawn. A vignette and grain come later.
      */
     private fun lit(
         photo: Bitmap,
         light: EditLight,
+        colour: Colour,
     ): Bitmap? {
-        val adjustments = light.adjustments
+        val adjustments = colour.adjustments
         val recipe = Recipe(masks = light.masks.filterNot { it.isNeutral })
         val open = ArrayList<AutoCloseable>()
 
@@ -144,7 +156,7 @@ internal class BitmapPainter(
                     PhotoMasks(it, MaskPlaces(photo.width, photo.height).closedLater(), brightness, tints)
                 }
             Development
-                .of(adjustments, photo.space, even, detail, look, masks = masks)
+                .of(adjustments, photo.space, even, detail, look, masks = masks, base = colour.base)
                 ?.use(photo::develop)
                 ?.let { photo }
         } finally {

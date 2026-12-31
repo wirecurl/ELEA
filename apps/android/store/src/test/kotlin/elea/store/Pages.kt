@@ -1,10 +1,12 @@
 package elea.store
 
+import elea.core.Mask
 import elea.core.PhotoEdit
 import elea.core.Retouch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockWebServer
 import java.io.File
@@ -173,9 +175,16 @@ internal object WritingPainter : EditPainter {
         other: String,
     ) = plain(one) == plain(other)
 
+    /** Says whether the light behind the photo could be had, for what would start from it. */
+    override fun copied(
+        colour: String,
+        had: String,
+        masks: List<Mask>,
+        hasRaw: Boolean,
+    ) = if (RAW in colour && !hasRaw) colour.replace(RAW, "\"was\":[${masks.size},$had]") else colour
+
     /** Without the word for what there is none of. */
-    private fun plain(state: String) =
-        Json.parseToJsonElement(state).jsonObject.filterValues { it != JsonArray(emptyList()) && it != NONE }
+    private fun plain(state: String) = Json.parseToJsonElement(state).jsonObject.filterValues { it !in NOTHING }
 
     override suspend fun draw(
         file: File,
@@ -200,15 +209,24 @@ internal object WritingPainter : EditPainter {
 
     private fun lit(light: EditLight?) =
         light
-            ?.let { " in ${it.adjustments}${it.table?.decodeToString()?.let { table -> " of $table" }.orEmpty()}" }
-            ?.plus(" for ${light.longest} pixels")
+            ?.let {
+                " in ${adjustmentsIn(it.colour)}${it.table?.decodeToString()?.let { table -> " of $table" }.orEmpty()}"
+            }?.plus(" for ${light.longest} pixels")
             .orEmpty()
 }
 
 private val NONE = JsonObject(emptyMap())
+private val NOTHING = setOf(NONE, JsonArray(emptyList()), JsonPrimitive(0))
 
-/** A queue that compares states as the [WritingPainter] does. */
-internal fun Changes(database: Database) = Changes(database, WritingPainter::isSame)
+/** What light and colour have that start from the light behind a RAW. */
+internal const val RAW = "\"raw\":1"
+
+/** Those of light and colour, `{}` for none. */
+internal fun adjustmentsIn(colour: String): String =
+    "${Json.parseToJsonElement(colour).jsonObject["adjustments"] ?: NONE}"
+
+/** A queue that knows of edits what the [WritingPainter] does. */
+internal fun Changes(database: Database) = Changes(database, WritingPainter)
 
 internal fun stack(
     number: Int,

@@ -396,7 +396,7 @@ private val Field.takesOne: Boolean
 /** The changes on their way to the server, in the order they were made. */
 internal class Changes(
     private val database: Database,
-    private val isSame: StateComparison,
+    private val rules: EditRules,
 ) {
     private var syncs = 0L
 
@@ -611,13 +611,13 @@ internal class Changes(
     fun enqueue(
         change: EditChange,
         keys: LongArray,
-    ): EditUndo? = database.write { enqueue(it, change, keys, isSame) }
+    ): EditUndo? = database.write { enqueue(it, change, keys, rules) }
 
     /** Makes a [change] to the versions of the photo with this [key] and queues it, see [elea.store.enqueue]. */
     fun enqueue(
         change: VersionChange,
         key: Long,
-    ): Boolean = database.write { enqueue(it, change, key, isSame) }
+    ): Boolean = database.write { enqueue(it, change, key, rules::isSame) }
 
     /** Shows [photos] with a [style] and queues that, see [elea.store.restyle]. */
     fun restyle(

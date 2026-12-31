@@ -12,6 +12,7 @@ import elea.core.Retouch
 import elea.core.RetouchPiece
 import elea.core.RetouchSpot
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
@@ -30,10 +31,11 @@ import org.junit.rules.TemporaryFolder
 /** Light and colour of the file. */
 private const val PLAIN = "{}"
 
-/** Beside other settings, that there are none. */
+/** Beside other settings, that they are not of the light behind a RAW, and that there are no more. */
+private const val NO_LIGHT = ""","raw":0"""
 private const val NO_EYES = ""","eyes":[]"""
 private const val NO_RETOUCHING = ""","retouch":[]$NO_EYES"""
-private const val NO_LISTS = ""","masks":[]$NO_RETOUCHING"""
+private const val NO_LISTS = "$NO_LIGHT,\"masks\":[]$NO_RETOUCHING"
 
 /** The edits of photos, as the queue shows them and against what the server says meanwhile. */
 class PhotoEditsTest {
@@ -124,7 +126,9 @@ class PhotoEditsTest {
 
     /** What is drawn here: the edit, whether that is of the file, and the light and colour it gets. */
     private fun redrawn(number: Int) =
-        database.look { readRedrawn(it, id(number)) }?.let { Triple(it.edit, it.isOfFile, it.light) }
+        database.look { readRedrawn(it, id(number)) }?.let {
+            Triple(it.edit, it.isOfFile, it.light?.let(::adjustmentsIn))
+        }
 
     private fun leftovers() =
         database.look { store ->
@@ -417,7 +421,7 @@ class PhotoEditsTest {
         assertFalse(asset(2).lacksLight)
         val drawn = checkNotNull(database.look { readRedrawn(it, id(2)) })
         assertEquals(sha256 to true, drawn.table to drawn.isOfFile)
-        assertEquals(json(colour), json("""{"adjustments":${drawn.light}}"""))
+        assertEquals(json(colour), json(checkNotNull(drawn.light)))
 
         sync(page(assets = listOf(photo(1, edit = edit("pending", settings = looks)))))
         assertEquals(true to false, asset(1).let { it.isRedrawn to it.lacksLight })
@@ -638,7 +642,10 @@ class PhotoEditsTest {
         assertTrue(asset(1).isRedrawn)
         assertEquals(Triple(PhotoEdit.NONE, true, "{}"), redrawn(1))
         assertEquals(masks, database.look { readRedrawn(it, id(1)) }?.masks)
-        assertEquals(json(setting(tilted("{}", more = masked(darkSky, stroke) + NO_RETOUCHING))), json(command()))
+        assertEquals(
+            json(setting(tilted("{}", more = NO_LIGHT + masked(darkSky, stroke) + NO_RETOUCHING))),
+            json(command()),
+        )
 
         changes.enqueue(checkNotNull(undo))
         assertNull(asset(1).edit)
@@ -775,11 +782,100 @@ class PhotoEditsTest {
         val some = json("""{"type":"setPhotoEdit","edit":${settings(more = masked(darkSky))},"steps":[]}""")
         assertEquals(some, some.jsonObject.knownTo(0))
         val none = json("""{"type":"setPhotoEdit","edit":${sentSettings()}}""").jsonObject
-        assertEquals(none, none.knownTo(11))
+        assertEquals(none, none.knownTo(13))
+        assertEquals(json(tilted("{}", more = ""","masks":[],"retouch":[],"eyes":[]""")), none.knownTo(12)["edit"])
         assertEquals(json(tilted("{}", more = ""","masks":[],"retouch":[]""")), none.knownTo(10)["edit"])
         assertEquals(json(tilted("{}", more = ""","masks":[]""")), none.knownTo(4)["edit"])
         assertEquals(json(tilted("{}")), none.knownTo(3)["edit"])
         assertEquals(json(settings()), none.knownTo(2)["edit"])
+    }
+
+    private val lamplight = ""","adjustments":{"temperature":-60.0},"raw":1"""
+
+    @Test
+    fun `an edit from the light behind a RAW is one, and says so also when it is none any more`() {
+        val warm = "{${lamplight.drop(1)}}"
+        changes.enqueue(EditChange.Set(half, warm), keys(1))
+        val edit = checkNotNull(asset(1).edit)
+        assertEquals(Triple(warm, true, true), Triple(edit.colour, edit.isKnown, edit.isAdjusted))
+        assertEquals("drawn as such", warm, database.look { readRedrawn(it, id(1)) }?.light)
+        val sent = json(command()).jsonObject.getValue("edit").jsonObject
+        assertEquals("1", sent["raw"].toString())
+        assertEquals(
+            "told to every server",
+            sent["raw"],
+            buildCommand(sent)
+                .knownTo(0)["edit"]
+                ?.jsonObject
+                ?.get("raw"),
+        )
+        sent()
+        changes.enqueue(EditChange.Set(half, warm.replace(""","raw":1""", "")), keys(1))
+        assertEquals(
+            "another light",
+            "0",
+            json(command())
+                .jsonObject["edit"]
+                ?.jsonObject
+                ?.get("raw")
+                .toString(),
+        )
+        assertEquals(warm.replace(""","raw":1""", ""), asset(1).edit?.colour)
+    }
+
+    private fun buildCommand(edit: JsonObject) = JsonObject(mapOf("edit" to edit))
+
+    @Test
+    fun `an edit from the light that the server has drawn is not drawn here, and stays when the photo is turned`() {
+        val lit = settings(more = lamplight)
+        sync(page(assets = listOf(photo(1, edit = edit(rendering = 0x900, settings = lit)))))
+        assertFalse(asset(1).isRedrawn)
+        assertNull(
+            "it shows already",
+            changes.enqueue(EditChange.Set(PhotoEdit.NONE, "{${lamplight.drop(1)}}"), keys(1)),
+        )
+        changes.enqueue(EditChange.Turn(1), keys(1))
+        assertEquals("turned from its picture", Triple(PhotoEdit(quarterTurns = 1), false, null), redrawn(1))
+        assertEquals("{${lamplight.drop(1)}}", asset(1).edit?.colour)
+    }
+
+    @Test
+    fun `light in a way that only a later app knows is not known here, and stays`() {
+        for (raw in listOf("2", "\"1\"", "{}")) {
+            sync(1, settings(more = ""","adjustments":{"tint":9.0},"raw":$raw"""))
+            assertEquals(raw, false, asset(1).edit?.isKnown)
+            val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(1)) }
+            assertEquals("unknown_edit", refusal.code)
+        }
+        sync(1, settings(more = ""","adjustments":{"tint":9.0},"raw":0"""))
+        assertEquals(true, asset(1).edit?.isKnown)
+    }
+
+    @Test
+    fun `light and colour are copied from the light only where a photo has a RAW`() {
+        val raw = resource(0x501, "alternatePhoto", raw = true, mimeType = "image/x-canon-cr2")
+        val unread = resource(0x502, "alternatePhoto", raw = true, mimeType = null)
+        sync(
+            page(
+                assets =
+                    listOf(
+                        asset(1, resources = listOf(resource(0x101), raw)),
+                        asset(2, resources = listOf(resource(0x102), unread)),
+                    ),
+            ),
+        )
+        val warm = "{${lamplight.drop(1)}}"
+        val undo = changes.enqueue(EditChange.Paste(warm), keys(1, 2))
+        assertEquals(warm, asset(1).edit?.colour)
+        assertEquals("what does the same there", """{"adjustments":{"temperature":-60.0}}""", asset(2).edit?.colour)
+        val sent = json(command()).jsonObject
+        assertEquals(
+            "the server does so itself",
+            listOf("1", "\"replace\""),
+            listOf("raw", "mode").map { "${sent[it]}" },
+        )
+        changes.enqueue(checkNotNull(undo))
+        assertNull(asset(1).edit)
     }
 
     private val dust = """{"radius":0.01,"pieces":[{"points":[[0.4,0.3]],"from":[0.05,0.0]}]}"""
@@ -797,7 +893,10 @@ class PhotoEditsTest {
         assertEquals(Triple(spots, true, false), Triple(edit.retouch.spots, edit.isKnown, edit.isAdjusted))
         assertEquals("they take no light", Triple(PhotoEdit.NONE, true, null), redrawn(1))
         assertEquals(spots, database.look { readRedrawn(it, id(1)) }?.retouch?.spots)
-        assertEquals(json(setting(tilted("{}", more = ""","masks":[]""" + retouched(dust) + NO_EYES))), json(command()))
+        assertEquals(
+            json(setting(tilted("{}", more = """$NO_LIGHT,"masks":[]""" + retouched(dust) + NO_EYES))),
+            json(command()),
+        )
 
         changes.enqueue(checkNotNull(undo))
         assertNull(asset(1).edit)
@@ -863,7 +962,7 @@ class PhotoEditsTest {
         assertEquals("they take no light", Triple(PhotoEdit.NONE, true, null), redrawn(1))
         assertEquals(dark, database.look { readRedrawn(it, id(1)) }?.retouch)
         assertEquals(
-            json(setting(tilted("{}", more = ""","masks":[],"retouch":[]""" + eyed(eyeText)))),
+            json(setting(tilted("{}", more = """$NO_LIGHT,"masks":[],"retouch":[]""" + eyed(eyeText)))),
             json(command()),
         )
 

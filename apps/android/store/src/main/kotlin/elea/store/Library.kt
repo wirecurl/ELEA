@@ -101,7 +101,7 @@ public class Library private constructor(
     public val shared: File,
 ) : AutoCloseable {
     private val mirror = Mirror(database)
-    private val changes = Changes(database, painter::isSame)
+    private val changes = Changes(database, painter)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Counts what changed in the store, for those who read from it. */
@@ -1579,7 +1579,7 @@ public class Library private constructor(
     }
 
     /**
-     * The change as a command this server reads: one that knows no perspective, masks, spots, eyes or versions refuses
+     * The change as a command this server reads: one that knows no perspective, masks, spots, eyes, light or versions refuses
      * an edit that mentions any. Null when nothing is left to say to it.
      */
     private suspend fun commandOf(next: QueuedChange): JsonObject? {
@@ -1587,7 +1587,7 @@ public class Library private constructor(
             if (next.tellsNames) {
                 VERSIONS_SINCE
             } else if (next.field == Field.PHOTO_EDIT) {
-                EYES_SINCE
+                RAW_SINCE
             } else {
                 0
             }

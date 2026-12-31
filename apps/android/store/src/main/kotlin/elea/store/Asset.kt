@@ -127,11 +127,12 @@ public data class Asset(
     /** Null from a server that knows none. */
     val labels: PhotoLabels? = null,
 ) {
-    /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
-    public val isRawPair: Boolean
-        get() =
-            processed != null &&
-                resources.any { it.isRaw && it.mimeType != null && it.role in setOf(Role.PHOTO, Role.ALTERNATE_PHOTO) }
+    /** Whether it has a RAW that the server could read, which it tells by its type. */
+    public val hasRaw: Boolean
+        get() = resources.any { it.isRaw && it.mimeType != null && it.role in RAW_ROLES }
+
+    /** Whether it can show either: a RAW or what the camera made of it. */
+    public val isRawPair: Boolean get() = processed != null && hasRaw
 
     /** The photo that is there next to a RAW, or instead of one. */
     public val processed: Resource?
@@ -166,6 +167,27 @@ public data class Asset(
                 resources.filter { it.role == role && !isVideo }.maxByOrNull { it.id }
             }
 }
+
+/** What a RAW that shows can be to its asset. */
+private val RAW_ROLES = setOf(Role.PHOTO, Role.ALTERNATE_PHOTO)
+
+/** [Asset.hasRaw] of the one with this [id]. */
+internal fun readHasRaw(
+    connection: SQLiteConnection,
+    id: String,
+): Boolean =
+    connection
+        .query(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM resources r JOIN assets a ON a.key = r.asset_key
+                WHERE a.id = ? AND r.camera_raw = 1 AND r.mime_type IS NOT NULL
+                    AND r.role IN (${RAW_ROLES.joinToString { "'${it.text}'" }})
+            )
+            """,
+            id,
+        ) { it.getLong(0) == 1L }
+        .single()
 
 /** What only the server knows of an asset, most of it from the metadata of its file. */
 @Serializable

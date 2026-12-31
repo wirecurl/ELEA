@@ -21,6 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -116,7 +117,10 @@ public data class AssetEdit(
     val isKnown: Boolean,
     /** Whether light or colour are changed too. */
     val isAdjusted: Boolean,
-    /** Light and colour: JSON with `adjustments` and `style` as the server has them, either left out when there is none. */
+    /**
+     * Light and colour: JSON with `adjustments` and `style` as the server has them, either left out when there is none, and
+     * `raw` where they start from the light behind a RAW.
+     */
     val colour: String,
     val masks: List<Mask>,
     val retouch: Retouch,
@@ -147,8 +151,8 @@ public class EditUndo internal constructor(
 
 /** What gives a photo its light and colour. */
 public class EditLight(
-    /** In the JSON of the server. */
-    public val adjustments: String,
+    /** As [AssetEdit.colour], without a style. */
+    public val colour: String,
     /** The table of the look among them, if it is an imported one. */
     public val table: ByteArray?,
     public val masks: List<Mask>,
@@ -156,16 +160,30 @@ public class EditLight(
     public val longest: Int,
 )
 
-/** Draws photos as they are edited, which the phone does itself until the server has. */
-public interface EditPainter {
-    /** Whether it knows the look in this [AssetEdit.colour]. Otherwise it draws photos without any of their light. */
-    public fun knows(colour: String): Boolean
-
+/** What the server knows of edits that this has to be told. */
+public interface EditRules {
     /** Whether two states, each as [PhotoState.text], are the same to the server, however they are written. */
     public fun isSame(
         one: String,
         other: String,
     ): Boolean
+
+    /**
+     * A [colour] as it is copied to a photo that [had] another one and keeps its [masks], both as [AssetEdit.colour]. It
+     * may start from the light behind that photo only if it [has a RAW][hasRaw].
+     */
+    public fun copied(
+        colour: String,
+        had: String,
+        masks: List<Mask>,
+        hasRaw: Boolean,
+    ): String
+}
+
+/** Draws photos as they are edited, which the phone does itself until the server has. */
+public interface EditPainter : EditRules {
+    /** Whether it knows the look in this [AssetEdit.colour]. Otherwise it draws photos without any of their light. */
+    public fun knows(colour: String): Boolean
 
     /** Whether a [file] of the phone has colours that a preview in sRGB lacks. */
     public suspend fun isWide(file: PhoneFile): Boolean
@@ -192,6 +210,9 @@ public interface EditPainter {
     ): ByteArray?
 }
 
+/** How the light behind a RAW becomes the picture of the camera, as this app knows it. */
+internal const val RAW_PROCESS = 1
+
 /**
  * The settings of an edit as the server has them, also those this app does not know, and among them the style that is in
  * the light and colour, which the server keeps beside them.
@@ -210,15 +231,19 @@ internal class EditSettings private constructor(
             json[EYES]?.let(RedEye::allKnown).orEmpty(),
         )
 
+    /** The way in which it starts from the light behind a RAW; 0 for one that starts from the picture. */
+    private val raw =
+        json[RAW]?.let { way -> (way as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: UNKNOWN_RAW } ?: 0
+
     /** What this app does not know: beside the settings, and in those that are made of several numbers. */
     private val others =
-        mapOf("" to json - KNOWN - COLOUR - knownLists()) +
+        mapOf("" to json - KNOWN - ADJUSTMENTS - STYLE - knownFields()) +
             PARTS.mapValues { (name, known) -> (json[name] as? JsonObject)?.minus(known).orEmpty() }
 
-    private fun knownLists() =
+    private fun knownFields() =
         mapOf(MASKS to masks, SPOTS to retouch.spots, EYES to retouch.eyes)
             .filter { (name, known) -> known.isNotEmpty() || json[name].isEmpty }
-            .keys
+            .keys + listOf(RAW).filter { raw in 0..RAW_PROCESS }
 
     /** Light and colour, as they came. */
     private val adjustments = json[ADJUSTMENTS]?.takeUnless { it == JsonObject(emptyMap()) }
@@ -228,16 +253,27 @@ internal class EditSettings private constructor(
     /** What only tells how the masks change light is no change of its own. */
     val isAdjusted: Boolean get() = adjustments != null && (adjustments as? JsonObject)?.keys != setOf(PROCESS)
 
-    /** Light and colour of the photo in the JSON of the server; null when neither they nor a mask change any. */
+    /** Light and colour of the photo as [EditLight.colour]; null when neither they nor a mask change any. */
     val light: String?
-        get() = adjustments?.toString() ?: if (masks.isEmpty()) null else "{}"
+        get() =
+            if (adjustments == null && masks.isEmpty()) {
+                null
+            } else {
+                JsonObject(
+                    listOfNotNull(
+                        adjustments?.let { ADJUSTMENTS to it },
+                        json[RAW]?.takeIf { raw != 0 }?.let { RAW to it },
+                    ).toMap(),
+                ).toString()
+            }
 
     /** The table that drawing them needs, by its SHA-256; null when it needs none. */
     val table: String? get() = (adjustments?.member(LOOK)?.get(LUT) as? JsonPrimitive)?.contentOrNull
 
     val text: String get() = json.toString()
 
-    val colour: String get() = JsonObject(json.filterKeys { it in COLOUR }).toString()
+    val colour: String
+        get() = JsonObject(json.filterKeys { it in COLOUR && (it != RAW || raw != 0) }).toString()
 
     /** The settings and the style as the server takes them. */
     val toSend: Pair<JsonObject, JsonElement?> get() = JsonObject(json - STYLE) to json[STYLE]
@@ -258,10 +294,11 @@ internal class EditSettings private constructor(
         return EditSettings(JsonObject(json - KNOWN + known + parts), edit)
     }
 
-    /** The same with this [colour] in place of its own. */
+    /** The same with this [colour] in place of its own. As with a perspective, it says so when that is of the picture. */
     fun with(colour: String): EditSettings {
         val fields = Json.parseToJsonElement(colour).jsonObject.filterKeys { it in COLOUR }
-        return EditSettings(JsonObject(json - COLOUR + fields), edit)
+        val none = if (RAW in fields) emptyMap() else mapOf(RAW to JsonPrimitive(0))
+        return EditSettings(JsonObject(json - COLOUR + fields + none), edit)
     }
 
     /** The same with the [colour] of another photo in place of its own, but for how its exposed masks change light. */
@@ -303,7 +340,8 @@ internal class EditSettings private constructor(
     fun turnsFrom(other: EditSettings): Int? =
         if (others == other.others && retouch == other.retouch) edit.turnsFrom(other.edit) else null
 
-    fun hasLightOf(other: EditSettings): Boolean = adjustments == other.adjustments && masks == other.masks
+    fun hasLightOf(other: EditSettings): Boolean =
+        adjustments == other.adjustments && masks == other.masks && raw == other.raw
 
     /** Whether all but how they are turned and cropped is the same in both. */
     fun hasPixelsOf(other: EditSettings): Boolean = hasLightOf(other) && retouch == other.retouch
@@ -323,12 +361,16 @@ internal class EditSettings private constructor(
         const val MASKS = "masks"
         const val SPOTS = "retouch"
         const val EYES = "eyes"
+        const val RAW = "raw"
+
+        /** One written in a form that it does not. */
+        private const val UNKNOWN_RAW = -1
         private const val ADJUSTMENTS = "adjustments"
         private const val STYLE = "style"
         private const val OWN = "own"
         private const val FITTED = "fitted"
         private const val PROCESS = "process"
-        private val COLOUR = setOf(ADJUSTMENTS, STYLE)
+        private val COLOUR = setOf(ADJUSTMENTS, STYLE, RAW)
         private const val LOOK = "look"
         private const val LUT = "lut"
         private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP, PERSPECTIVE)
@@ -354,8 +396,8 @@ internal class EditSettings private constructor(
             masks: List<Mask> = emptyList(),
             retouch: Retouch = Retouch.NONE,
         ): EditSettings {
-            val adjustments = light?.let { mapOf(ADJUSTMENTS to Json.parseToJsonElement(it)) }.orEmpty()
-            val plain = EditSettings(JsonObject(adjustments), edit).with(edit)
+            val fields = light?.let { Json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
+            val plain = EditSettings(fields, edit).with(edit)
             val masked = if (masks.isEmpty()) plain else plain.with(masks)
             return if (retouch.isEmpty) masked else masked.with(retouch)
         }
@@ -383,8 +425,13 @@ private fun EditSettings?.orNone() = this ?: EditSettings.of(PhotoEdit.NONE)
 
 private fun EditSettings.orNull() = takeUnless { it.isNone }
 
-/** No settings, and the word for each list that it is empty. */
-private fun nothing() = EditSettings.of(PhotoEdit.NONE).with(emptyList<Mask>()).with(Retouch.NONE)
+/** No settings, and the word for each that there is none of it. */
+private fun nothing() =
+    EditSettings
+        .of(PhotoEdit.NONE)
+        .with(colour = "{}")
+        .with(emptyList<Mask>())
+        .with(Retouch.NONE)
 
 /** What the phone draws of a photo itself while the server shows another picture than its edit asks for. */
 internal class Redrawn(
@@ -651,7 +698,7 @@ internal fun enqueue(
     connection: SQLiteConnection,
     change: EditChange,
     keys: LongArray,
-    isSame: StateComparison,
+    rules: EditRules,
 ): EditUndo? {
     val keep = (change as? EditChange.Set)?.keep
     val named = HashMap<String, List<Naming>>()
@@ -659,13 +706,14 @@ internal fun enqueue(
         photosAmong(connection, keys).mapNotNull { (_, id) ->
             val editing = readEditing(connection, id) ?: return@mapNotNull null
             val before = editing.wanted
-            val after = change.of(before)?.orNull()
+            val after = change.of(before, rules) { readHasRaw(connection, id) }?.orNull()
             // Saved again, an edit the server could not draw is tried once more.
             val again = change is EditChange.Set && !editing.isQueued && editing.state == EditState.FAILED
             if (after.orNone().isLike(before.orNone()) && !again && keep == null) return@mapNotNull null
-            val namings = keep?.let { namingsOf(connection, id, it, before.orNone(), after.orNone(), isSame) }.orEmpty()
+            val namings =
+                keep?.let { namingsOf(connection, id, it, before.orNone(), after.orNone(), rules::isSame) }.orEmpty()
             named[id] = namings
-            EditUndo.Replaced(id, before, after, undoing(connection, id, namings, isSame))
+            EditUndo.Replaced(id, before, after, undoing(connection, id, namings, rules::isSame))
         }
     return queue(connection, replaced, MAX_COMMAND_ASSETS) { photos ->
         val field = change.field(photos)
@@ -822,7 +870,11 @@ private fun photosAmong(
         }
     }
 
-private fun EditChange.of(before: EditSettings?): EditSettings? =
+private fun EditChange.of(
+    before: EditSettings?,
+    rules: EditRules,
+    hasRaw: () -> Boolean,
+): EditSettings? =
     when (this) {
         is EditChange.Set -> {
             if (before?.isKnown == false) throw Impossible("unknown_edit")
@@ -839,7 +891,8 @@ private fun EditChange.of(before: EditSettings?): EditSettings? =
         }
 
         is EditChange.Paste -> {
-            before.orNone().withCopied(colour)
+            val old = before.orNone()
+            old.withCopied(rules.copied(colour, old.colour, old.masks, hasRaw()))
         }
 
         EditChange.Reset -> {
@@ -962,6 +1015,9 @@ internal fun QueuedChange.editCommand(): JsonObject =
         }
     }
 
+/** How the server is told that there is none of something. */
+private val NONE = setOf(JsonObject(emptyMap()), JsonArray(emptyList()), JsonPrimitive(0))
+
 /** This command for a server of this [level], without the word that there is none of what it does not know. */
 internal fun JsonObject.knownTo(level: Int): JsonObject {
     val unknown =
@@ -970,12 +1026,13 @@ internal fun JsonObject.knownTo(level: Int): JsonObject {
             EditSettings.MASKS to MASKS_SINCE,
             EditSettings.SPOTS to RETOUCH_SINCE,
             EditSettings.EYES to EYES_SINCE,
+            EditSettings.RAW to RAW_SINCE,
         ).filterValues { it > level }
             .keys
 
     fun plain(holder: JsonObject): JsonObject {
         val edit = holder.getValue("edit").jsonObject
-        val gone = unknown.filter { edit[it] == JsonObject(emptyMap()) || edit[it] == JsonArray(emptyList()) }
+        val gone = unknown.filter { edit[it] in NONE }
         return if (gone.isEmpty()) holder else JsonObject(holder + ("edit" to JsonObject(edit - gone.toSet())))
     }
     val told = plain(if (level < VERSIONS_SINCE) JsonObject(this - "keep") else this)

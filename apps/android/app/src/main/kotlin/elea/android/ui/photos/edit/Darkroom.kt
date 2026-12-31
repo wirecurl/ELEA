@@ -470,7 +470,9 @@ internal class PixelDeveloper(
         val tints = if (recipe.hasTints) ground.tints else null
         val masks = recipe.masks.ifEmpty { null }?.let { PhotoMasks(it, ground.places, brightness, tints) }
         val development =
-            Development.of(recipe.colour.adjustments, photo.space, even, detail, table, fineness, masks) ?: return null
+            recipe.colour.run {
+                Development.of(adjustments, photo.space, even, detail, table, fineness, masks, base)
+            } ?: return null
         val picture = if (isExact) whole(development) else quick(development)
         keep(development)
         return Picture(picture, ::develop)
