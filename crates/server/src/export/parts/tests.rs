@@ -334,6 +334,59 @@ async fn the_table_of_a_look_is_once_in_the_export_and_stays_when_its_first_phot
     assert_eq!(kept, [&table(&looks[0])], "the second photo uses it, and nobody the other");
 }
 
+/// The same picture in two files has one map.
+#[tokio::test]
+async fn a_map_of_a_subject_is_once_in_a_part_and_goes_with_the_last_photo_that_has_it() {
+    let house = household().await;
+    let (app, anna) = (&house.app, &house.anna);
+    let mut photos = Vec::new();
+    for seed in 1..=3 {
+        photos.push(house.photo(anna, seed, "IMG.JPG", &format!("2024:01:0{seed} 08:00:00")).await.0);
+    }
+    app.sql("UPDATE resources SET width = 4, height = 3, metadata = '{}'", []).await;
+    let masked = &photos[..2];
+    for asset in masked.iter().copied() {
+        let map = app
+            .store()
+            .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, "m", &Sha256::of(b"file"), Some(b"a map"))?));
+        let map = map.await.expect("kept").expect("a map");
+        let edit = json!({
+            "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
+            "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+            "masks": [{ "subject": { "map": map }, "adjustments": { "exposure": 1.0 } }],
+        });
+        let change = json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit });
+        assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
+    }
+    let name = format!("Elea-library-of-anna/subjects/{}.png", Sha256::of(b"a map"));
+
+    let export = house.export(anna, 1).await;
+    assert_eq!(export.parts.len(), 3);
+    for part in &export.parts[..2] {
+        let archive = house.fetch(anna, export.id, part.number).await.body;
+        assert_eq!(checked(&archive)[&name], b"a map", "each part is complete");
+        assert_eq!(u64::try_from(archive.len()).expect("small"), part.size, "the size is known before");
+    }
+
+    let whole = house.export(anna, 1 << 30).await;
+    let archive = house.fetch(anna, whole.id, 1).await.body;
+    assert_eq!(u64::try_from(archive.len()).expect("small"), whole.parts[0].size, "the size is known before");
+    let names = ZipArchive::new(Cursor::new(&archive)).expect("an archive").len();
+    assert_eq!(
+        (names, checked(&archive)[&name].as_slice()),
+        (8, b"a map".as_slice()),
+        "three photos, the map and the checksums"
+    );
+    for (gone, is_kept) in masked.iter().zip([true, false]) {
+        for kind in ["trash", "deletePermanently"] {
+            let change = json!({ "type": kind, "assetIds": [gone] });
+            assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
+        }
+        let files = checked(&house.fetch(anna, whole.id, 1).await.body);
+        assert_eq!(files.contains_key(&name), is_kept);
+    }
+}
+
 #[tokio::test]
 async fn all_files_of_a_photo_are_in_one_part_even_when_they_are_larger_than_it() {
     let house = household().await;

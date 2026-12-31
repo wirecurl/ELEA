@@ -21,7 +21,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::picture::{self, Picture};
-use super::{Asset, LOOKS, PAGE, month, place, sidecar, size_of, tables_of};
+use super::{Asset, LOOKS, PAGE, SUBJECTS, SubjectMap, month, place, sidecar, size_of, tables_of};
 use crate::DISPLAY_NAME;
 use crate::db;
 use crate::downloads::zip::{self, DosTime, Entry};
@@ -117,6 +117,9 @@ struct Planned {
     files: Vec<PlannedFile>,
     /// The picture of its edit, or the part of a trimmed video.
     picture: Option<PlannedFile>,
+    /// The maps of the subjects that its masks are of, which others may have as well. Earlier versions had none.
+    #[serde(default)]
+    subjects: Vec<PlannedFile>,
     sidecar: PlannedText,
 }
 
@@ -182,6 +185,10 @@ fn plan_path(dir: &Path, number: u32) -> PathBuf {
 
 fn table_path(dir: &Path, lut: &str) -> PathBuf {
     dir.join(LOOKS).join(format!("{lut}.cube"))
+}
+
+fn subject_path(dir: &Path, sha256: &str) -> PathBuf {
+    dir.join(SUBJECTS).join(format!("{sha256}.png"))
 }
 
 /// Where the picture of an edit or the part of a video is kept, whatever its format.
@@ -288,7 +295,7 @@ fn stored(root: &Path) -> Result<Vec<(PathBuf, Ready)>, Error> {
 /// of that library once it is ready.
 pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Result<Export, Error> {
     let ExportCreate { library_id: library, include_hidden: includes_hidden, .. } = order;
-    let (photos, states, tables, pictures) = state
+    let (photos, states, tables, subjects, pictures) = state
         .store()
         .read(move |conn| {
             if !db::libraries::is_member(conn, library, user)? {
@@ -297,12 +304,13 @@ pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Resul
             // A `usize` always fits in a `u64` on the platforms the server builds for.
             let photos = super::assets(conn, library, left_out(user, includes_hidden))?.len() as u64;
             let states = db::edits::history::states_in(conn, library)? + db::trims::states_in(conn, library)?;
-            Ok((photos, states, db::luts::size_in(conn, library)?, picture::total_size(conn, library)?))
+            let (tables, subjects) = (db::luts::size_in(conn, library)?, db::subjects::size_in(conn, library)?);
+            Ok((photos, states, tables, subjects, picture::total_size(conn, library)?))
         })
         .await?;
     let needed = [(photos, NOTES_PER_ASSET), (states, NOTES_PER_STATE), (tables, TEXT_PER_BYTE)]
         .into_iter()
-        .fold(pictures, |sum, (count, size)| sum.saturating_add(count.saturating_mul(size)));
+        .fold(pictures.saturating_add(subjects), |sum, (count, size)| sum.saturating_add(count.saturating_mul(size)));
     if !state.space().fits_derived(needed).await {
         return Err(Error::InsufficientStorage);
     }
@@ -506,13 +514,24 @@ impl Planner {
             sha256: sha256.to_string(),
             size,
         });
+        let subjects = asset.subjects.iter().map(|map| self.keep_subject(map)).collect::<Result<_, _>>()?;
         Ok(Planned {
             id: asset.id,
             captured: asset.capture.as_ref().map(|capture| capture.seconds),
             files,
             picture,
+            subjects,
             sidecar: PlannedText { path: format!("{dir}/{}", placed.sidecar), text },
         })
+    }
+
+    /// Writes the map of a subject beside the plan.
+    fn keep_subject(&self, map: &SubjectMap) -> Result<PlannedFile, Error> {
+        fs::create_dir_all(self.dir.path().join(SUBJECTS)).map_err(Error::internal)?;
+        fs::write(subject_path(self.dir.path(), &map.sha256), &map.png).map_err(Error::internal)?;
+        let path = format!("{}/{}", self.ready.name, map.path());
+        // A `usize` always fits in a `u64` on the platforms the server builds for.
+        Ok(PlannedFile { path, sha256: map.sha256.clone(), size: map.png.len() as u64 })
     }
 
     fn close(&mut self) -> Result<(), Error> {
@@ -556,7 +575,7 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Error> {
 }
 
 /// What an archive of the export in `dir` holds of `asset`, with the hash of each: its files that are whole, in their
-/// order, the picture of its edit and the sidecar.
+/// order, the picture of its edit, the sidecar and the maps of its subjects.
 fn members(
     storage: &Storage,
     dir: &Path,
@@ -576,6 +595,12 @@ fn members(
     }
     let PlannedText { path, text } = asset.sidecar.clone();
     members.push((Sha256::of(text.as_bytes()), Member::text(path, text, modified)));
+    for PlannedFile { path, sha256, size } in &asset.subjects {
+        let stored = subject_path(dir, sha256);
+        let sha256: Sha256 = sha256.parse().map_err(Error::internal)?;
+        let entry = Entry { name: path.clone(), size: *size, modified };
+        members.push((sha256, Member { source: Source::Stored { path: stored, sha256 }, entry }));
+    }
     Ok(members)
 }
 
@@ -604,9 +629,13 @@ fn lay_out(
         hashes.extend([&sha256.to_string(), "  ", path.trim_start_matches('/'), "\n"]);
         files.push(member);
     };
+    let mut names = HashSet::new();
     for asset in &plan.assets {
         for (sha256, member) in members(asset)? {
-            add(sha256, member);
+            // Only a map of a subject is in several photos.
+            if names.insert(member.entry.name.clone()) {
+                add(sha256, member);
+            }
         }
     }
     for table in &plan.tables {

@@ -64,6 +64,16 @@ pub fn has(conn: &Connection, asset: Uuid, sha256: &str) -> rusqlite::Result<boo
     )
 }
 
+/// How many bytes the maps of the photos in `library` take.
+pub fn size_in(conn: &Connection, library: Uuid) -> rusqlite::Result<u64> {
+    conn.query_row(
+        "SELECT ifnull(sum(length(m.content)), 0) FROM subject_maps m JOIN assets a ON a.id = m.asset_id \
+         WHERE a.library_id = ?1",
+        [library.to_string()],
+        |row| super::unsigned(0, row.get(0)?),
+    )
+}
+
 /// Gives `other` the maps of `asset`, for the edits that come along, and what was found, unless it has a finding.
 pub(super) fn copy(conn: &Connection, asset: Uuid, other: Uuid) -> rusqlite::Result<()> {
     let ids = (asset.to_string(), other.to_string());

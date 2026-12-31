@@ -2232,18 +2232,19 @@ Choices made when building stage 1, with the reason for each.
   together. The sidecar `<file>.json` holds capture time with offset and source, caption, favourite, stars, keywords,
   archive state, location, camera, contributor, the settings of an edit with its history, whether time and place were
   corrected, the names of the people in the photo, without where their faces are and without embeddings, and each file's
-  role and SHA-256; the tables of imported looks the edits use are in `looks/<sha256>.cube`; the export of a personal
-  library also names the albums that hold the asset, the owner's and those shared with them; the shared library belongs
-  to several people, who do not know each other's albums, so its export names none. The full-size picture of an edit,
-  light and colour included, is copied beside the original as `<stem>.edited.jpg` and named in the sidecar with its
-  SHA-256; the sidecar says `pending` or `failed` instead when it is not drawn. The copy gets capture time with offset,
-  position and camera as the library shows them, corrected ones included, and nothing else of the original; the server's
-  own picture has none of it, since album links hand it out. Where they cannot be written the picture goes out without,
-  and the sidecar says `metadataFailed`. A rerun replaces it when the edit or one of these changed and removes it with
-  the edit, unless somebody changed the file. A manifest in the target makes reruns copy only what is new and move what
-  changed month; the export never overwrites or deletes a file it did not write, and leaves the files of assets that
-  left the library or went to the trash. `--link` hard-links instead of copying when the target is on the same file
-  system and makes the originals read-only, since a linked file is the original.
+  role and SHA-256; the tables of imported looks the edits use are in `looks/<sha256>.cube` and the maps of the subjects
+  their masks are of in `subjects/<sha256>.png`; the export of a personal library also names the albums that hold the
+  asset, the owner's and those shared with them; the shared library belongs to several people, who do not know each
+  other's albums, so its export names none. The full-size picture of an edit, light and colour included, is copied beside
+  the original as `<stem>.edited.jpg` and named in the sidecar with its SHA-256; the sidecar says `pending` or
+  `failed` instead when it is not drawn. The copy gets capture time with offset, position and camera as the library
+  shows them, corrected ones included, and nothing else of the original; the server's own picture has none of it,
+  since album links hand it out. Where they cannot be written the picture goes out without, and the sidecar says
+  `metadataFailed`. A rerun replaces it when the edit or one of these changed and removes it with the edit, unless
+  somebody changed the file. A manifest in the target makes reruns copy only what is new and move what changed month;
+  the export never overwrites or deletes a file it did not write, and leaves the files of assets that left the library
+  or went to the trash. `--link` hard-links instead of copying when the target is on the same file system and makes
+  the originals read-only, since a linked file is the original.
 - **Export in parts:** `POST /api/exports` prepares one library of the user in parts of 100 MB to 100 GB. Preparing
   writes down below `exports/` in the derived directory which files and sidecars each part holds; the parts are never
   stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the

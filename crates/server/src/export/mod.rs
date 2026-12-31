@@ -8,7 +8,7 @@
 //! gave and moves the files of an asset whose capture month changed. The picture of an edit goes or is replaced with
 //! the edit, and the part of a video with its trim. Without the manifest, a file already in place with the same bytes
 //! is taken over instead of copied again. The tables of imported looks that edits use are in `looks/`, named by the
-//! hash the sidecars give. Files of assets that left the library or went to the trash stay where they are.
+//! hash the sidecars give, and the maps of the subjects that masks are of in `subjects/`. Files of assets that left the library or went to the trash stay where they are.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -21,7 +21,8 @@ use std::str::FromStr;
 use elea_color::Cube;
 use elea_media::{CopyFormat, Media};
 use elea_protocol::{
-    AssetTrim, Camera, Coordinates, EditHistoryEntry, EditState, PhotoEdit, ResourceRole, TrimHistoryEntry, VideoTrim,
+    AssetTrim, Camera, Coordinates, EditHistoryEntry, EditState, Mask, PhotoEdit, ResourceRole, TrimHistoryEntry,
+    VideoTrim,
 };
 use jiff::Timestamp;
 use jiff::civil::DateTime;
@@ -55,6 +56,7 @@ const MANIFEST: &str = ".elea-export.json";
 const MANIFEST_VERSION: u32 = 1;
 const UNDATED: &str = "undated";
 const LOOKS: &str = "looks";
+const SUBJECTS: &str = "subjects";
 const TEMP_PREFIX: &str = ".elea-export-";
 /// Assets read from the database at a time.
 const PAGE: usize = 500;
@@ -271,6 +273,8 @@ struct Asset {
     trims: Vec<TrimHistoryEntry>,
     /// The hashes of the tables that looks in the history use.
     tables: Vec<String>,
+    /// The maps of the subjects that masks in the history are of.
+    subjects: Vec<SubjectMap>,
     /// Whether a user corrected the capture time, or the location, which may mean that there is none.
     capture_corrected: bool,
     location_corrected: bool,
@@ -287,6 +291,20 @@ impl Asset {
     fn made(&self) -> Option<Made<'_>> {
         let drawn = self.edit.as_ref().and_then(|edit| edit.drawn.as_ref()).map(Made::Picture);
         drawn.or_else(|| self.trim.as_ref()?.made.as_ref().map(Made::Part))
+    }
+}
+
+/// A map of the subject of a photo, which the sidecar names by its hash.
+#[derive(Debug, Clone)]
+struct SubjectMap {
+    sha256: String,
+    png: Vec<u8>,
+}
+
+impl SubjectMap {
+    /// Where it is in an export.
+    fn path(&self) -> String {
+        format!("{SUBJECTS}/{}.png", self.sha256)
     }
 }
 
@@ -405,6 +423,7 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
         asset.trim = trim(conn, asset.id)?;
         asset.trims = db::trims::history(conn, asset.id)?.entries;
         asset.tables = db::luts::of_asset(conn, asset.id)?;
+        asset.subjects = subjects(conn, &asset)?;
         asset.albums = albums.remove(&asset.id).unwrap_or_default().into_iter().collect();
         asset.people = people.query_map([asset.id.to_string()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
         asset.resources = resources
@@ -427,6 +446,21 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
 /// The hashes of the tables that `assets` use, each once.
 fn tables_of(assets: &[Asset]) -> BTreeSet<String> {
     assets.iter().flat_map(|asset| &asset.tables).cloned().collect()
+}
+
+/// Each map that the edit of the photo or one in its history names, once.
+fn subjects(conn: &Connection, asset: &Asset) -> rusqlite::Result<Vec<SubjectMap>> {
+    let past = asset.history.iter().flat_map(|entry| entry.steps.iter().map(|step| &step.edit).chain(&entry.edit));
+    let edits = past.chain(asset.edit.as_ref().map(|edit| &edit.settings));
+    let named: BTreeSet<&str> =
+        edits.filter_map(|edit| Mask::subject_of(edit.masks())).map(|subject| subject.map.as_str()).collect();
+    let mut found = Vec::with_capacity(named.len());
+    for sha256 in named {
+        if let Some(png) = db::subjects::map(conn, asset.id, sha256)? {
+            found.push(SubjectMap { sha256: sha256.to_owned(), png });
+        }
+    }
+    Ok(found)
 }
 
 fn edit(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Edit>> {
@@ -471,6 +505,7 @@ fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
         trim: None,
         trims: Vec::new(),
         tables: Vec::new(),
+        subjects: Vec::new(),
         capture_corrected: row.get(17)?,
         location_corrected: row.get(16)?,
         albums: Vec::new(),
@@ -641,6 +676,9 @@ impl Writer {
         }
         let earlier_sidecar = previous.as_ref().map(|entry| self.target.join(&entry.dir).join(&entry.sidecar));
         self.put_sidecar(&dir_name, &names, asset, picture.as_ref(), earlier_sidecar)?;
+        for map in &asset.subjects {
+            self.put_beside(&self.target.join(map.path()), &map.png)?;
+        }
 
         if let Some(entry) = &previous
             && entry.dir != dir_name
@@ -920,13 +958,20 @@ impl Writer {
     }
 
     fn write_table(&self, sha256: &str, cube: &Cube) -> Result<(), ExportError> {
-        let (dir, path) = (self.target.join(LOOKS), self.table_path(sha256));
-        std::fs::create_dir_all(&dir).at(&dir)?;
-        let text = cube.to_text(sha256);
-        self.check_space(&path, text.len() as u64)?;
-        let mut temp = temp_in(&dir)?;
-        io::Write::write_all(temp.as_file_mut(), text.as_bytes()).at(&path)?;
-        temp.persist_noclobber(&path).map_err(|error| ExportError::Io { path, error: error.error })?;
+        self.put_beside(&self.table_path(sha256), cube.to_text(sha256).as_bytes())
+    }
+
+    /// Writes a file that is named by a hash, unless it is there.
+    fn put_beside(&self, path: &Path, content: &[u8]) -> Result<(), ExportError> {
+        if path.exists() {
+            return Ok(());
+        }
+        let dir = path.parent().unwrap_or(&self.target);
+        std::fs::create_dir_all(dir).at(dir)?;
+        self.check_space(path, content.len() as u64)?;
+        let mut temp = temp_in(dir)?;
+        io::Write::write_all(temp.as_file_mut(), content).at(path)?;
+        temp.persist_noclobber(path).map_err(|error| ExportError::Io { path: path.to_owned(), error: error.error })?;
         Ok(())
     }
 

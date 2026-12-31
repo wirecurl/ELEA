@@ -905,6 +905,47 @@ async fn the_tables_of_imported_looks_go_out_with_the_photos_that_have_or_had_th
 }
 
 #[tokio::test]
+async fn the_maps_of_subjects_go_out_with_the_photos_whose_masks_are_or_were_of_them() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
+    let size = "UPDATE resources SET width = 4, height = 3, metadata = '{}'";
+    house.app.sql(size, []).await;
+    let find = async |map: &'static [u8]| {
+        let file = Sha256::of(b"file");
+        let kept =
+            house.app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, "m", &file, Some(map))?));
+        kept.await.expect("kept").expect("a map")
+    };
+    let (first, second) = (find(b"first").await, find(b"second").await);
+    find(b"never used").await;
+    let edit = |map: &str| {
+        json!({
+            "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
+            "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+            "masks": [{ "subject": { "map": map }, "adjustments": { "exposure": 1.0 } }],
+        })
+    };
+    let change = json!({
+        "type": "setPhotoEdit", "assetId": asset, "edit": edit(&second),
+        "steps": [{ "edit": edit(&first) }, { "edit": edit(&second) }],
+    });
+    assert_eq!(command(&house.app, &house.anna, &change).await.status, StatusCode::OK);
+    let reset = json!({ "type": "resetPhotoEdit", "assetIds": [asset] });
+    assert_eq!(command(&house.app, &house.anna, &reset).await.status, StatusCode::OK);
+
+    house.export("personal:anna").await.expect("export");
+
+    let of = |map: &str| format!("subjects/{map}.png");
+    let mut expected = vec![of(&first), of(&second), "undated/IMG_0001.JPG".into(), "undated/IMG_0001.JPG.json".into()];
+    expected.sort_unstable();
+    assert_eq!(files(house.target.path()), expected);
+    assert_eq!((house.read(&of(&first)), house.read(&of(&second))), (b"first".to_vec(), b"second".to_vec()));
+    let written = std::fs::metadata(house.path(&of(&first))).expect("metadata").ino();
+    house.export("personal:anna").await.expect("export");
+    assert_eq!(std::fs::metadata(house.path(&of(&first))).expect("metadata").ino(), written);
+}
+
+#[tokio::test]
 async fn a_trimmed_video_goes_out_whole_with_its_part_beside_it() {
     let house = household().await;
     let file = fixtures::colours(house.media.path(), "a.mp4", 0);

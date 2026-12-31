@@ -287,8 +287,9 @@ nothing else is configured, `docker run --rm -v elea_data:/data ghcr.io/wirecurl
 Under *Take everything with me* on the account page everybody downloads their own library, and the shared one as a
 member: the unchanged originals in folders by year and month, with a small JSON file beside each photo. A photo
 edited in Elea comes as its original and as Elea shows it, with crop, light and colour: `IMG_1234.edited.jpg` beside
-`IMG_1234.HEIC`. The JSON file holds the settings of the edit with their history, and imported looks are in the
-folder `looks` as `.cube` files. A video trimmed in Elea comes the same way: whole, and beside it as
+`IMG_1234.HEIC`. The JSON file holds the settings of the edit with their history; imported looks are in the
+folder `looks` as `.cube` files, and where the subject of a photo is, if a mask is of it, in `subjects` as a picture in
+grey. A video trimmed in Elea comes the same way: whole, and beside it as
 `MVI_1234.trimmed.mp4` the part that Elea shows, in the quality it was recorded in. The JSON file also says when
 there is no edited picture or trimmed video, because it is still to be drawn (`pending`) or could not be (`failed`).
 The edited picture carries the time, place and camera that Elea shows, corrections included; if they could not be
