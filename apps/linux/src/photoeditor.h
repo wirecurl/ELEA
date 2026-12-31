@@ -161,6 +161,8 @@ public:
     void setResult(elea::bridge::OpenedEditor opened);
     // Goes on with what the library has of the photo in more colours. Without it nothing changes.
     void setWide(elea::bridge::WideRoom wide);
+    // Goes on with what the server has of the light behind the photo.
+    void setLight(elea::bridge::LightBehind behind);
     const elea::bridge::Editor &settings() const;
     static Picked toPicked(elea::bridge::Pick pick);
     // Changes the settings and tells of it.
@@ -193,6 +195,9 @@ private:
     void develop();
     void setState();
     void askForWide();
+    void askForLight();
+    // Has the edits start from the light behind the photo, or no longer, as soon as the darkroom does.
+    void followLight();
 
     QPointer<PhotoLibrary> m_library;
     qint64 m_key = -1;
@@ -205,6 +210,10 @@ private:
     Darkroom m_darkroom;
     QTimer m_askForWide;
     int m_wideTries = 0;
+    QTimer m_askForLight;
+    int m_lightTries = 0;
+    // How often the server was out of reach since the photo was opened.
+    size_t m_lightFailures = 0;
     rust::Box<elea::bridge::Editor> m_editor;
     elea::bridge::EditorState m_state;
 };

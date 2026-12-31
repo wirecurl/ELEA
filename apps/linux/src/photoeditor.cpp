@@ -5,13 +5,19 @@
 #include <QThreadPool>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <memory>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace {
 
 using elea::bridge::CropRatio;
+
+// How long to wait before a server that was out of reach is asked for the light behind a photo again.
+constexpr std::array<std::chrono::milliseconds, 3> kLightPauses{2s, 10s, 30s};
 
 PhotoEditor::Ratio toRatio(CropRatio ratio)
 {
@@ -87,6 +93,9 @@ PhotoEditor::PhotoEditor(QObject *parent)
     connect(&m_darkroom, &Darkroom::retouched, this, &PhotoEditor::changed);
     m_askForWide.setSingleShot(true);
     connect(&m_askForWide, &QTimer::timeout, this, &PhotoEditor::askForWide);
+    m_askForLight.setSingleShot(true);
+    connect(&m_askForLight, &QTimer::timeout, this, &PhotoEditor::askForLight);
+    connect(&m_darkroom, &Darkroom::relit, this, &PhotoEditor::followLight);
 }
 
 PhotoLibrary *PhotoEditor::library() const
@@ -112,6 +121,9 @@ void PhotoEditor::setKey(qint64 key)
     m_darkroom.close();
     m_askForWide.stop();
     m_wideTries = 0;
+    m_askForLight.stop();
+    m_lightTries = 0;
+    m_lightFailures = 0;
     emit opened();
     setState();
     if (m_status == Status::Closed)
@@ -142,6 +154,8 @@ void PhotoEditor::setResult(elea::bridge::OpenedEditor opened)
         if (m_key >= 0 && !opened.room->is_wide())
             askForWide();
         m_darkroom.open(m_library, std::move(opened.room), m_editor->light());
+        if (m_key >= 0)
+            askForLight();
     }
     // The photo first, so nothing shows it as it was before.
     setState();
@@ -174,6 +188,56 @@ void PhotoEditor::setWide(elea::bridge::WideRoom wide)
         if (const auto wait = FullPicture::waitAfter(++m_wideTries))
             m_askForWide.start(*wait);
     }
+}
+
+void PhotoEditor::askForLight()
+{
+    const auto room = m_darkroom.room();
+    if (!m_library || !room)
+        return;
+    const elea::bridge::Library *bridge = &m_library->bridge();
+    PhotoLibrary *library = m_library;
+    library->pictureWorker().start([bridge, library, self = QPointer(this), key = m_key, isHeld = (*room)->has_light(),
+                                    generation = m_generation] {
+        auto behind = std::make_shared<elea::bridge::LightBehind>(bridge->light_behind(key, isHeld));
+        // The library outlives its workers; this object may not.
+        QMetaObject::invokeMethod(
+            library, [self, behind, generation] {
+                if (self && self->m_generation == generation)
+                    self->setLight(std::move(*behind));
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void PhotoEditor::setLight(elea::bridge::LightBehind behind)
+{
+    switch (behind.state) {
+    case elea::bridge::LightState::Ready:
+    case elea::bridge::LightState::Refused:
+        m_darkroom.relight(std::move(behind.light));
+        break;
+    case elea::bridge::LightState::Making:
+        if (const auto wait = FullPicture::waitAfter(++m_lightTries))
+            m_askForLight.start(*wait);
+        break;
+    case elea::bridge::LightState::Unknown:
+        if (m_lightFailures < kLightPauses.size())
+            m_askForLight.start(kLightPauses[m_lightFailures++]);
+        break;
+    default:
+        break;
+    }
+}
+
+void PhotoEditor::followLight()
+{
+    const auto room = m_darkroom.room();
+    if ((*room)->has_light())
+        m_editor->start_from_light();
+    else
+        m_editor->leave_light();
+    setState();
 }
 
 void PhotoEditor::setState()

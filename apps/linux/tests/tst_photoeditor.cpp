@@ -8,6 +8,7 @@
 #include "masktool.h"
 #include "photoeditor.h"
 #include "photoversions.h"
+#include "sensorlight.h"
 #include "spottool.h"
 
 #include <QColorSpace>
@@ -155,6 +156,11 @@ elea::bridge::WideRoom wide(quint32 width, quint32 height)
             pixels.push_back(std::uint8_t(channel));
     }
     return {elea::bridge::WideState::Ready, elea::bridge::new_darkroom(width, height, std::move(pixels), true)};
+}
+
+elea::bridge::LightBehind behind()
+{
+    return {elea::bridge::LightState::Ready, sensorLight(300, 200)};
 }
 
 elea::bridge::OpenedEditor refusal(elea::bridge::ErrorKind error)
@@ -2484,6 +2490,125 @@ private slots:
         QVERIFY(!editor()->darkroom()->photo() && !editor()->darkroom()->room());
     }
 
+    void whatAsksForNothingStartsFromTheLightAtOnce()
+    {
+        show(photo(600, 400));
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Contrast, 0, 20); });
+        editor()->settle();
+        QVERIFY(!isLit());
+        editor()->setLight(behind());
+        QTRY_VERIFY(isLit());
+        editor()->undo();
+        QVERIFY(!editor()->canUndo());
+
+        // From now on what asks for other light gets it from there.
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Exposure, 0, -1); });
+        QTRY_VERIFY(isRelit());
+        QCOMPARE(value(LightSetting::Exposure), -1.0);
+    }
+
+    void whatWasDoneGoesOverToTheLightInOneStep()
+    {
+        show(photo(600, 400));
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Temperature, 0, 60); });
+        editor()->settle();
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Contrast, 0, 20); });
+        editor()->settle();
+        // One right after the other, as after a photo was opened.
+        editor()->setWide(wide(600, 400));
+        editor()->setLight(behind());
+        QTRY_VERIFY(isLit());
+        QVERIFY(editor()->isWide());
+        // The slider reaches further there.
+        const qreal carried = value(LightSetting::Temperature);
+        QVERIFY(carried > 0 && carried < 60);
+        QTRY_VERIFY(isRelit());
+
+        editor()->undo();
+        QCOMPARE(value(LightSetting::Temperature), 60.0);
+        QCOMPARE(value(LightSetting::Contrast), 20.0);
+        QTRY_VERIFY(!isLit());
+        editor()->redo();
+        QCOMPARE(value(LightSetting::Temperature), carried);
+        QTRY_VERIFY(isLit());
+
+        // The server has it anew, which is no step.
+        editor()->setLight(behind());
+        QSignalSpy relit(editor()->darkroom(), &Darkroom::relit);
+        QTRY_COMPARE(relit.count(), 1);
+        QVERIFY(isLit() && !editor()->canRedo());
+        editor()->undo();
+        QCOMPARE(value(LightSetting::Temperature), 60.0);
+    }
+
+    void theLightWaitsForWhatIsHeld()
+    {
+        show(photo(600, 400));
+        open(Part::Colour);
+        QTRY_VERIFY(editor()->darkroom()->photo());
+        const QPoint start = middleOf(find(amount(Setting::Temperature), u"slider"_s));
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, start);
+        editor()->setLight(behind());
+        QTest::mouseMove(m_window.get(), start + QPoint(20, 0));
+        QTest::qWait(500);
+        QVERIFY(!isLit());
+        const qreal temperature = value(LightSetting::Temperature);
+        QVERIFY(temperature > 0);
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, start + QPoint(20, 0));
+        QTRY_VERIFY(isLit());
+        QVERIFY(value(LightSetting::Temperature) < temperature);
+        editor()->undo();
+        QCOMPARE(value(LightSetting::Temperature), temperature);
+    }
+
+    void theLightWaitsForANumberThatIsTyped()
+    {
+        show(photo(600, 400));
+        open(Part::Colour);
+        QTRY_VERIFY(editor()->darkroom()->photo());
+        auto *field = find(amount(Setting::Temperature), u"field"_s);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(field));
+        QTest::keyClick(m_window.get(), Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_6);
+        editor()->setLight(behind());
+        QTest::qWait(500);
+        QVERIFY(!isLit());
+        QTest::keyClick(m_window.get(), Qt::Key_0);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(value(LightSetting::Temperature), 60.0);
+        QTRY_VERIFY(isLit());
+        QVERIFY(value(LightSetting::Temperature) < 60.0);
+    }
+
+    void withoutTheLightWhatStartedFromItGoesOnFromThePicture()
+    {
+        show(photo(600, 400));
+        editor()->setLight(behind());
+        QTRY_VERIFY(isLit());
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Temperature, 0, 40); });
+        QTRY_VERIFY(isRelit());
+        // What the server cannot tell, or has not made yet, changes nothing.
+        for (const auto state : {elea::bridge::LightState::Unknown, elea::bridge::LightState::Making,
+                                 elea::bridge::LightState::Same})
+            editor()->setLight({state, noLight()});
+        QTest::qWait(300);
+        QVERIFY(isLit());
+        QCOMPARE(value(LightSetting::Temperature), 40.0);
+
+        editor()->setLight({elea::bridge::LightState::Refused, noLight()});
+        QTRY_VERIFY(!isLit());
+        QVERIFY(!(*editor()->darkroom()->room())->has_light());
+        QVERIFY(value(LightSetting::Temperature) > 40);
+        editor()->undo();
+        QVERIFY(!editor()->canUndo() && !isLit());
+
+        // That of a photo that was left belongs to nothing.
+        editor()->setKey(-1);
+        editor()->setLight(behind());
+        QTest::qWait(100);
+        QVERIFY(!editor()->darkroom()->photo() && !editor()->darkroom()->room());
+    }
+
     void theMenuLeadsBackToTheOriginal()
     {
         show(photo(3000, 2000));
@@ -2896,6 +3021,20 @@ private:
                 return found;
         }
         return nullptr;
+    }
+
+    // Whether the photo is drawn from the light behind it.
+    bool isLit()
+    {
+        const auto photo = editor()->darkroom()->photo();
+        return photo && (*photo->development)->is_lit();
+    }
+
+    // Whether that is changed as well.
+    bool isRelit()
+    {
+        const auto photo = editor()->darkroom()->photo();
+        return isLit() && (*photo->development)->relight_size() > 0;
     }
 
     static QPoint middleOf(const QQuickItem *item)

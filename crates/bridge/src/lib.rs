@@ -3,6 +3,7 @@
 
 use std::iter;
 use std::path::PathBuf;
+use std::ptr;
 
 use elea_library::masks::MaskName;
 use elea_library::{
@@ -1322,6 +1323,24 @@ mod ffi {
         room: Box<Darkroom>,
     }
 
+    enum LightState {
+        Ready,
+        /// To be asked for again in a moment.
+        Making,
+        /// What there was of it still is.
+        Same,
+        /// There is none any more, also for an edit that started from it.
+        Refused,
+        /// The server was out of reach.
+        Unknown,
+    }
+
+    /// `light` is something only when `state` is `Ready`.
+    struct LightBehind {
+        state: LightState,
+        light: Box<SensorLight>,
+    }
+
     /// What a preset sets that is not drawn as the program it is from would.
     enum PresetNoteKind {
         Profile,
@@ -2485,6 +2504,10 @@ mod ffi {
         /// Whether something was copied.
         fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
         fn light(self: &Editor) -> Box<Light>;
+        /// Once the light behind the photo is there. Takes a step where that changes what was done. Nothing may be held.
+        fn start_from_light(self: &mut Editor);
+        /// Once there is none any more.
+        fn leave_light(self: &mut Editor);
         fn masks(self: &Editor) -> Vec<MaskSummary>;
         /// How many a photo can have.
         fn most_masks() -> usize;
@@ -2704,6 +2727,17 @@ mod ffi {
         /// The table of the photo and then those of its masks that change something: each its shaper and then its
         /// samples, red changing first and blue last.
         fn tables(self: &Development) -> Texels;
+        /// Whether these are the tables of another development.
+        fn has_tables_of(self: &Development, other: &Development) -> bool;
+        /// Whether it starts from the light behind the photo, whose `codes` it then takes.
+        fn is_lit(self: &Development) -> bool;
+        /// What the light of the photo is multiplied with by the code behind it, one below the other as `tables` has them:
+        /// only what differs from 1.
+        fn relights(self: &Development) -> Texels;
+        /// How many samples each of those has along each side; 0 without any.
+        fn relight_size(self: &Development) -> u32;
+        /// Which of those is that of the photo and which the one of each mask of `tables`, from 1 on, or 0 for none.
+        fn relight_places(self: &Development) -> Vec<f32>;
         /// What each of these masks adds to texture, clarity, dehazing and exposure.
         fn mask_amounts(self: &Development) -> Vec<f32>;
         /// The brightness each of them begins and ends at, 0 to 1.
@@ -2731,6 +2765,21 @@ mod ffi {
         /// A photo that was opened in sRGB, in all the colours the server draws its edit from but without its retouching,
         /// noise reduction and sharpening. Blocks on the network.
         fn wide_room(self: &Library, key: i64) -> WideRoom;
+        type SensorLight;
+        /// The light behind a photo as the server has it by now; `is_held` when the room of the photo has some. Blocks on the
+        /// network.
+        fn light_behind(self: &Library, key: i64, is_held: bool) -> LightBehind;
+        /// From elsewhere: a picture of its codes, RGBA, and the JSON of its rendering. None when one of them is no use.
+        fn new_sensor_light(width: u32, height: u32, codes: Vec<u8>, rendering: &str) -> Box<SensorLight>;
+        /// The same photo with this light behind it, or without any.
+        fn lit(self: &Darkroom, light: &SensorLight) -> Box<Darkroom>;
+        /// The same with the light that is behind the photo of another room.
+        fn lit_as(self: &Darkroom, other: &Darkroom) -> Box<Darkroom>;
+        fn has_light(self: &Darkroom) -> bool;
+        /// The codes of that light, a picture of the whole photo in a size of its own; nothing without light.
+        fn codes(self: &Darkroom) -> &[u8];
+        fn codes_width(self: &Darkroom) -> u32;
+        fn codes_height(self: &Darkroom) -> u32;
         fn width(self: &Darkroom) -> u32;
         fn height(self: &Darkroom) -> u32;
         /// Whether it shows the retouching that goes with this light and colour.
@@ -3107,6 +3156,8 @@ impl CopyOrder {
 pub struct Darkroom(elea_library::Darkroom);
 
 pub struct Development(elea_library::Development);
+
+pub struct SensorLight(Option<elea_library::SensorLight>);
 
 /// `None` of a part that is not in its photo.
 pub struct Excerpt(Option<elea_library::Excerpt>);
@@ -3649,12 +3700,18 @@ impl Library {
 
     fn open_editor(&self, key: i64) -> ffi::OpenedEditor {
         match self.0.editor(key).and_then(|editor| Ok((editor, self.0.darkroom(key)?))) {
-            Ok((editor, room)) => ffi::OpenedEditor {
-                error: ffi::ErrorKind::None,
-                message: String::new(),
-                editor: Box::new(Editor(editor)),
-                room: Box::new(Darkroom(room)),
-            },
+            Ok((mut editor, mut room)) => {
+                if let Some(light) = self.0.kept_light(key) {
+                    room = room.lit(Some(light));
+                    editor.start_from_light();
+                }
+                ffi::OpenedEditor {
+                    error: ffi::ErrorKind::None,
+                    message: String::new(),
+                    editor: Box::new(Editor(editor)),
+                    room: Box::new(Darkroom(room)),
+                }
+            }
             Err(error) => ffi::OpenedEditor {
                 error: error_kind(error.kind()),
                 message: error.to_string(),
@@ -3673,6 +3730,18 @@ impl Library {
             elea_library::WideRoom::Making => of(ffi::WideState::Making),
             elea_library::WideRoom::None => of(ffi::WideState::None),
         }
+    }
+
+    fn light_behind(&self, key: i64, is_held: bool) -> ffi::LightBehind {
+        use elea_library::LightBehind;
+        let (state, light) = match self.0.light_behind(key, is_held) {
+            LightBehind::Ready(light) => (ffi::LightState::Ready, Some(light)),
+            LightBehind::Making => (ffi::LightState::Making, None),
+            LightBehind::Same => (ffi::LightState::Same, None),
+            LightBehind::Refused => (ffi::LightState::Refused, None),
+            LightBehind::Unknown => (ffi::LightState::Unknown, None),
+        };
+        ffi::LightBehind { state, light: Box::new(SensorLight(light)) }
     }
 
     fn edit_history(&self, key: i64, width: u32, height: u32) -> ffi::OpenedHistory {
@@ -4670,6 +4739,14 @@ impl Editor {
         Box::new(Light { base: self.0.base(), adjustments, masks, retouching })
     }
 
+    fn start_from_light(&mut self) {
+        self.0.start_from_light();
+    }
+
+    fn leave_light(&mut self) {
+        self.0.leave_light();
+    }
+
     fn finish(&self) -> Box<Finish> {
         Box::new(Finish(self.0.finish()))
     }
@@ -4806,6 +4883,13 @@ fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>, is_wide: bool) -> Box<
     Box::new(Darkroom(elea_library::Darkroom::scaled(picture, 1.0, space(is_wide))))
 }
 
+fn new_sensor_light(width: u32, height: u32, codes: Vec<u8>, rendering: &str) -> Box<SensorLight> {
+    let is_whole = !codes.is_empty() && u64::from(width) * u64::from(height) * 4 == codes.len() as u64;
+    let codes = is_whole.then_some(elea_library::Image { width, height, pixels: codes });
+    let light = codes.and_then(|codes| elea_library::SensorLight::told(codes, rendering.as_bytes()).ok());
+    Box::new(SensorLight(light))
+}
+
 const fn opaque([red, green, blue]: [f32; 3]) -> [f32; 4] {
     [red, green, blue, 1.0]
 }
@@ -4844,6 +4928,30 @@ impl Darkroom {
     #[expect(clippy::cast_possible_truncation, reason = "a graphics card counts in f32")]
     fn luminance(&self) -> [f32; 3] {
         self.0.space().luminance().map(|part| part as f32)
+    }
+
+    fn lit(&self, light: &SensorLight) -> Box<Self> {
+        Box::new(Self(self.0.lit(light.0.clone())))
+    }
+
+    fn lit_as(&self, other: &Self) -> Box<Self> {
+        Box::new(Self(self.0.lit(other.0.light().cloned())))
+    }
+
+    fn has_light(&self) -> bool {
+        self.0.light().is_some()
+    }
+
+    fn codes(&self) -> &[u8] {
+        self.0.codes().map_or(&[], |codes| &codes.pixels)
+    }
+
+    fn codes_width(&self) -> u32 {
+        self.0.codes().map_or(0, |codes| codes.width)
+    }
+
+    fn codes_height(&self) -> u32 {
+        self.0.codes().map_or(0, |codes| codes.height)
     }
 
     fn has_retouching_of(&self, light: &Light) -> bool {
@@ -5237,12 +5345,28 @@ impl Development {
     }
 
     fn tables(&self) -> ffi::Texels {
-        let table = |lut: &Lut| {
-            let shaper = lut.shaper().iter().map(|place| [*place as f32; 3]);
-            shaper.chain(lut.values().iter().copied()).map(opaque).collect::<Vec<_>>()
-        };
-        let masks = self.0.masks().iter().map(MaskLayer::lut);
-        texels(TABLE_ROW, iter::once(self.0.lut()).chain(masks).flat_map(table))
+        tables(self.luts())
+    }
+
+    fn has_tables_of(&self, other: &Self) -> bool {
+        self.luts().map(ptr::from_ref).eq(other.luts().map(ptr::from_ref))
+    }
+
+    fn is_lit(&self) -> bool {
+        self.0.is_lit()
+    }
+
+    fn relights(&self) -> ffi::Texels {
+        tables(self.relights_of_all().flatten())
+    }
+
+    fn relight_size(&self) -> u32 {
+        self.relights_of_all().flatten().next().map_or(0, |lut| lut.size() as u32)
+    }
+
+    fn relight_places(&self) -> Vec<f32> {
+        let mut places = (1..=u8::MAX).map(f32::from);
+        self.relights_of_all().map(|relight| relight.and_then(|_| places.next()).unwrap_or_default()).collect()
     }
 
     fn needs_detail(&self) -> bool {
@@ -5256,6 +5380,26 @@ impl Development {
     fn needs_tints(&self) -> bool {
         self.0.needs().tints
     }
+}
+
+impl Development {
+    fn luts(&self) -> impl Iterator<Item = &Lut> {
+        iter::once(self.0.lut()).chain(self.0.masks().iter().map(MaskLayer::lut))
+    }
+
+    fn relights_of_all(&self) -> impl Iterator<Item = Option<&Lut>> {
+        iter::once(self.0.relight()).chain(self.0.masks().iter().map(MaskLayer::relight))
+    }
+}
+
+/// Each its shaper and then its samples.
+#[expect(clippy::cast_possible_truncation, reason = "a graphics card counts in f32")]
+fn tables<'a>(luts: impl Iterator<Item = &'a Lut>) -> ffi::Texels {
+    let table = |lut: &'a Lut| {
+        let shaper = lut.shaper().iter().map(|place| [*place as f32; 3]);
+        shaper.chain(lut.values().iter().copied()).map(opaque)
+    };
+    texels(TABLE_ROW, luts.flat_map(table))
 }
 
 impl From<ffi::CropRatio> for elea_library::Ratio {

@@ -1,7 +1,8 @@
 #include "helddown.h"
 
-#include <QCoreApplication>
 #include <QEvent>
+#include <QGuiApplication>
+#include <QInputMethodQueryEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 
@@ -13,17 +14,29 @@ quint32 nameOf(const QKeyEvent &event)
     return event.nativeScanCode() ? event.nativeScanCode() : quint32(event.key());
 }
 
+bool isField(QObject *item)
+{
+    QInputMethodQueryEvent query(Qt::ImEnabled);
+    return item && QCoreApplication::sendEvent(item, &query) && query.value(Qt::ImEnabled).toBool();
+}
+
 } // namespace
 
 HeldDown::HeldDown(QObject *parent)
     : QObject(parent)
+    , m_written(isField(QGuiApplication::focusObject()))
 {
     QCoreApplication::instance()->installEventFilter(this);
+    connect(qGuiApp, &QGuiApplication::focusObjectChanged, this, [this](QObject *item) {
+        const bool wasAny = isAny();
+        m_written = isField(item);
+        tellIfLetGo(wasAny);
+    });
 }
 
 bool HeldDown::isAny() const
 {
-    return !m_keys.isEmpty() || m_buttons != Qt::NoButton || m_touched;
+    return !m_keys.isEmpty() || m_buttons != Qt::NoButton || m_touched || m_written;
 }
 
 bool HeldDown::eventFilter(QObject *watched, QEvent *event)
@@ -62,7 +75,12 @@ bool HeldDown::eventFilter(QObject *watched, QEvent *event)
     default:
         break;
     }
+    tellIfLetGo(wasAny);
+    return QObject::eventFilter(watched, event);
+}
+
+void HeldDown::tellIfLetGo(bool wasAny)
+{
     if (wasAny && !isAny())
         QMetaObject::invokeMethod(this, &HeldDown::letGo, Qt::QueuedConnection);
-    return QObject::eventFilter(watched, event);
 }

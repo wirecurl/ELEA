@@ -2,6 +2,7 @@
 #include "fullpicture.h"
 #include "grainlayer.h"
 #include "photopreview.h"
+#include "sensorlight.h"
 #include "spottool.h"
 
 #include <QColorSpace>
@@ -75,6 +76,12 @@ rust::Box<elea::bridge::Darkroom> room(bool isWide = false)
         }
     }
     return elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels), isWide);
+}
+
+// Some behind the photo of room(), in a size of its own.
+rust::Box<elea::bridge::SensorLight> light()
+{
+    return sensorLight(kWidth / 2 - 7, kHeight / 2 + 9);
 }
 
 void add(elea::bridge::Editor &settings, const Masked &masked)
@@ -259,6 +266,98 @@ private slots:
             QVERIFY(!QTest::currentTestFailed());
         }
         compareWithTheEngine(*settings);
+    }
+
+    void theGraphicsCardDrawsTheLightBehindAPhotoAsTheEngineDoes_data()
+    {
+        QTest::addColumn<QList<Amount>>("amounts");
+        QTest::addColumn<QList<Masked>>("masks");
+        const QList<Amount> cold{{LightSetting::Temperature, 0, -80}, {LightSetting::Contrast, 0, 20}};
+        const QList<Amount> dark{{LightSetting::Exposure, 0, -1.5}};
+        QTest::newRow("nothing of it") << QList<Amount>{{LightSetting::Exposure, 0, 0.8}} << QList<Masked>{};
+        QTest::newRow("colder") << cold << QList<Masked>{};
+        QTest::newRow("warmer and brighter")
+            << QList<Amount>{{LightSetting::Temperature, 0, 60}, {LightSetting::Tint, 0, -20}, {LightSetting::Exposure, 0, 1}}
+            << QList<Masked>{};
+        QTest::newRow("darker") << dark << QList<Masked>{};
+        QTest::newRow("darker and all of it")
+            << QList<Amount>{{LightSetting::Exposure, 0, -1}, {LightSetting::EvenLight, 0, 60}, {LightSetting::Clarity, 0, 40},
+                             {LightSetting::Dehaze, 0, 40}, {LightSetting::Vibrance, 0, 30}}
+            << QList<Masked>{};
+        QTest::newRow("in a mask alone")
+            << QList<Amount>{{LightSetting::Contrast, 0, 10}}
+            << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Shadows, 0, 40}}},
+                             {MaskKind::Circle, {{LightSetting::Temperature, 0, 70}}, true}};
+        QTest::newRow("in all but a mask")
+            << cold << QList<Masked>{{MaskKind::Circle, {{LightSetting::Temperature, 0, 80}}, true},
+                                     {MaskKind::Gradient, {{LightSetting::Clarity, 0, 60}}}};
+        QTest::newRow("in a mask that is darker where the photo is brighter")
+            << QList<Amount>{{LightSetting::Exposure, 0, 1}}
+            << QList<Masked>{{MaskKind::Circle, {{LightSetting::Exposure, 0, -2.5}}, true}};
+        QTest::newRow("in as many masks as there may be")
+            << dark << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, -1}}},
+                                     {MaskKind::Circle, {{LightSetting::Tint, 0, 50}}},
+                                     {MaskKind::Brush, {{LightSetting::Blacks, 0, 40}}},
+                                     {MaskKind::Circle, {{LightSetting::Exposure, 0, 1.5}}, true},
+                                     {MaskKind::Gradient, {{LightSetting::Clarity, 0, 70}}, true},
+                                     {MaskKind::Circle, {{LightSetting::Temperature, 0, 60}}, false, 30, 60},
+                                     {MaskKind::Brush, {{LightSetting::Dehaze, 0, -40}}, true},
+                                     {MaskKind::Circle, {{LightSetting::Temperature, 0, -50}}}};
+    }
+
+    void theGraphicsCardDrawsTheLightBehindAPhotoAsTheEngineDoes()
+    {
+        QFETCH(const QList<Amount>, amounts);
+        QFETCH(const QList<Masked>, masks);
+        rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
+        settings->start_from_light();
+        for (const auto &[setting, index, value] : amounts)
+            settings->set_amount(setting, index, value);
+        for (const Masked &masked : masks) {
+            add(*settings, masked);
+            QVERIFY(!QTest::currentTestFailed());
+        }
+        QVERIFY(room()->lit(*light())->has_light());
+        compareWithTheEngine(*settings, true);
+    }
+
+    void theLightBehindAPhotoFollowsASlider()
+    {
+        PhotoEditor editor;
+        PhotoPreview preview;
+        preview.setSize(QSizeF(kWidth, kHeight));
+        preview.setEditor(&editor);
+        preview.setParentItem(m_window->contentItem());
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        const auto lit = room()->lit(*light());
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(kWidth, kHeight), lit->lit_as(*lit)});
+        editor.change([](elea::bridge::Editor &settings) { settings.start_from_light(); });
+        const Darkroom *darkroom = editor.darkroom();
+        const auto isLit = [&] { return darkroom->photo() && !darkroom->photo()->codes.isNull(); };
+        QTRY_VERIFY(isLit());
+        const auto compareWith = [&](const rust::Box<elea::bridge::Darkroom> &room) {
+            Darkroom engine;
+            engine.setDrawing(true);
+            engine.open(m_library.get(), room->lit_as(*room), editor.settings().light());
+            QTRY_VERIFY(engine.photo());
+            QTRY_VERIFY(matches(rendered(), engine.photo()->drawn));
+        };
+        compareWith(lit);
+        const QImage tables = darkroom->photo()->tables;
+        for (const qreal temperature : {30.0, -60.0, 0.0}) {
+            editor.change([&](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Temperature, 0, temperature); });
+            QTRY_COMPARE(darkroom->photo()->relights.isNull(), temperature == 0);
+            compareWith(lit);
+            QVERIFY(!QTest::currentTestFailed());
+            // Only what changes is made and brought again.
+            QCOMPARE(darkroom->photo()->tables.constBits(), tables.constBits());
+        }
+        // Without the light, as close to it as the picture comes.
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Temperature, 0, 50); });
+        editor.setLight({elea::bridge::LightState::Refused, noLight()});
+        QTRY_VERIFY(!isLit());
+        QVERIFY(darkroom->photo()->relights.isNull());
+        compareWith(room());
     }
 
     void aPhotoLiesAsTheEngineLaysIt_data()
@@ -731,23 +830,24 @@ private slots:
     }
 
 private:
-    void compareWithTheEngine(const elea::bridge::Editor &settings)
+    void compareWithTheEngine(const elea::bridge::Editor &settings, bool isLit = false)
     {
         QImage narrow;
         for (const bool isWide : {false, true}) {
-            compareWithTheEngine(settings, isWide, narrow);
+            compareWithTheEngine(settings, isWide, isLit, narrow);
             if (QTest::currentTestFailed())
                 QFAIL(isWide ? "in Display P3" : "in sRGB");
         }
     }
 
     // `other` is what was drawn last, of the same numbers in the other space.
-    void compareWithTheEngine(const elea::bridge::Editor &settings, bool isWide, QImage &other)
+    void compareWithTheEngine(const elea::bridge::Editor &settings, bool isWide, bool isLit, QImage &other)
     {
+        const auto room = [&] { return isLit ? ::room(isWide)->lit(*light()) : ::room(isWide); };
         // The engine alone.
         Darkroom engine;
         engine.setDrawing(true);
-        engine.open(m_library.get(), room(isWide), settings.light());
+        engine.open(m_library.get(), room(), settings.light());
         QTRY_VERIFY(engine.photo());
         QVERIFY(engine.photo()->drawn != other);
         other = engine.photo()->drawn;
@@ -758,7 +858,7 @@ private:
         preview.setEditor(&editor);
         preview.setParentItem(m_window->contentItem());
         QVERIFY(!preview.isReady());
-        editor.darkroom()->open(m_library.get(), room(isWide), settings.light());
+        editor.darkroom()->open(m_library.get(), room(), settings.light());
         QTRY_VERIFY(preview.isReady());
         QVERIFY(editor.darkroom()->photo()->drawn.isNull());
         QCOMPARE(preview.pixels(), QSize(kWidth, kHeight));
@@ -769,10 +869,11 @@ private:
             compare(actual, expected);
             return;
         }
-        // The engine has whole steps in Display P3, and half a one in a bright channel is a few of sRGB in a dark one.
+        // The engine has whole steps in Display P3, and half a one in a bright channel is a few of sRGB in a dark one, or
+        // more next to black, where other light takes some.
         const qsizetype more = apartByMore(actual, expected, 1);
-        QVERIFY2(more <= actual.sizeInBytes() / 1000, qPrintable(u"%1 values apart"_s.arg(more)));
-        QCOMPARE(apartByMore(actual, expected, 3), 0);
+        QVERIFY2(more <= actual.sizeInBytes() / (isLit ? 500 : 1000), qPrintable(u"%1 values apart"_s.arg(more)));
+        QVERIFY(apartByMore(actual, expected, 3) <= (isLit ? actual.sizeInBytes() / 5000 : 0));
     }
 
     QImage rendered()

@@ -20,11 +20,11 @@ using namespace Qt::StringLiterals;
 namespace {
 
 // In the order of their bindings in develop.frag, which begin with 1.
-enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints, PictureCount };
+enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints, Codes, Relights, PictureCount };
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
-constexpr int kUniformSize = 576;
+constexpr int kUniformSize = 624;
 // As many masks as the shader has room for: a channel of a texel for each.
 constexpr size_t kChannels = 4;
 constexpr size_t kMostMasks = 8;
@@ -74,6 +74,11 @@ public:
     std::array<float, kMostMasks * 4> more{};
     // For every four masks the first number of each, then the second.
     std::array<float, kMostMasks * kTintNumbers> tinted{};
+    bool isLit = false;
+    float relightSize = 0;
+    // That of the photo and then of each mask, from 1 on or 0 for none.
+    float relight = 0;
+    std::array<float, kMostMasks> maskRelights{};
 };
 
 class DevelopShader final : public QSGMaterialShader
@@ -97,9 +102,11 @@ public:
         const std::array numbers{state.opacity(), material->tableSize, material->evenLight, material->exposure,
                                  texture, clarity, dehaze, material->planes, red, green, blue, lost,
                                  redLight, greenLight, blueLight, material->isWide ? 1.0f : 0.0f};
+        const std::array sensed{material->isLit ? 1.0f : 0.0f, material->relightSize, material->relight, 0.0f};
         static_assert(kMatrixSize + sizeof(numbers) + sizeof(material->low) + sizeof(material->high)
                           + sizeof(material->invertedRanges) + sizeof(material->invertedTints)
-                          + sizeof(material->more) + sizeof(material->tinted)
+                          + sizeof(material->more) + sizeof(material->tinted) + sizeof(sensed)
+                          + sizeof(material->maskRelights)
                       == kUniformSize);
         buffer += kMatrixSize;
         const auto write = [&buffer](const auto &values) {
@@ -113,6 +120,8 @@ public:
         write(material->invertedTints);
         write(material->more);
         write(material->tinted);
+        write(sensed);
+        write(material->maskRelights);
         return true;
     }
 
@@ -201,6 +210,13 @@ private:
             bring(Brightness, photo.brightness.isNull() ? nothing() : photo.brightness);
             bring(Tints, photo.tints.isNull() ? nothing() : photo.tints);
             bring(Coverage, photo.coverage.isNull() ? nothing() : photo.coverage);
+            // As with the photo.
+            if (photo.codes.isNull() || !m_shown || !material->textures[Codes]
+                || m_shown->codes.constBits() != photo.codes.constBits())
+                bring(Codes, photo.codes.isNull() ? nothing() : photo.codes);
+            bring(Relights, photo.relights.isNull() ? nothing() : photo.relights);
+            material->isLit = !photo.codes.isNull();
+            material->relightSize = float(photo.relightSize);
             material->tableSize = float(photo.tableSize);
             material->evenLight = photo.evenLight;
             material->detail = photo.detail;
@@ -221,6 +237,12 @@ private:
             }
             std::copy_n(photo.maskAmounts.begin(), std::min(photo.maskAmounts.size(), material->more.size()),
                         material->more.begin());
+            const auto relight = [&photo](size_t place) {
+                return place < photo.relightPlaces.size() ? photo.relightPlaces[place] : 0.0f;
+            };
+            material->relight = relight(0);
+            for (size_t mask = 0; mask < kMostMasks; ++mask)
+                material->maskRelights[mask] = relight(mask + 1);
             m_developed->markDirty(QSGNode::DirtyMaterial);
         }
         QSGGeometry::updateTexturedRectGeometry(m_developed->geometry(), rect, QRectF(0, 0, 1, 1));

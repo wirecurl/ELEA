@@ -28,6 +28,12 @@ struct DevelopedPhoto
     // Four numbers a texel: the tables of the photo and its masks, as Development::tables has them.
     QImage tables;
     int tableSize = 0;
+    // The codes of the light behind the photo; null unless it is drawn from that.
+    QImage codes;
+    // As Development::relights and relight_places have them; null and empty without any.
+    QImage relights;
+    int relightSize = 0;
+    std::vector<float> relightPlaces;
     // 0 to 1, and in stops.
     float evenLight = 0;
     float exposure = 0;
@@ -73,6 +79,8 @@ public:
     // Puts the same photo in other colours in the place of the one that is open: once it is developed and nothing is held,
     // for what a slider moves must not change by itself.
     void exchange(rust::Box<elea::bridge::Darkroom> room);
+    // Puts this light behind the photo that is open, or none, at the same time as above.
+    void relight(rust::Box<elea::bridge::SensorLight> light);
     void close();
     void setLight(rust::Box<elea::bridge::Light> light);
     // Has what is needed for a change of detail ready before the first one, which would wait for it.
@@ -92,8 +100,18 @@ signals:
     void developed();
     // The room has other spots now.
     void retouched();
+    // It has the light that it was given, and nothing is held.
+    void relit();
 
 private:
+    // What takes the place of what the room has; null for what stays.
+    struct Next
+    {
+        std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> room;
+        std::shared_ptr<const rust::Box<elea::bridge::SensorLight>> light;
+    };
+
+    void exchangeFor(Next next);
     void surveyDetail();
     void develop(bool fine);
 
@@ -101,8 +119,7 @@ private:
     // Skips what was made of a photo that was closed since.
     quint64 m_generation = 0;
     std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_room;
-    // What takes its place.
-    std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_next;
+    std::shared_ptr<const Next> m_next;
     HeldDown m_held;
     std::shared_ptr<const rust::Box<elea::bridge::Light>> m_light;
     bool m_drawing = false;

@@ -774,7 +774,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   or lies on a mask. The built-in looks multiply. `process-cases.json` in `crates/protocol` holds examples.
 - **From the sensor data of a camera file**, white balance and a darker exposure change the light itself, so that what
   burnt out in the camera's picture gets its colour back. An edit says so with `"raw": 1`, from `editing` 13 of the server
-  on. The web and the Android app begin to by themselves; the desktop shows such a photo as the server draws it.
+  on. The web, the Android app and the desktop begin to by themselves.
   - The camera's picture stays the picture, with its sharpness, its size and what lies on it. The light only tells by how
     much each place of it changes: `raw.rs` in `crates/color` fits a matrix, one curve and a small table to what the
     camera made of the light, once for a photo, and compares what these make of it before and after. So nothing changes

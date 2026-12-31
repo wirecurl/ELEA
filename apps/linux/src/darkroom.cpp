@@ -28,13 +28,14 @@ QImage toImage(elea::bridge::Texels texels)
             QImage::Format_RGBA32FPx4_Premultiplied, drop<Values>, values};
 }
 
-// Of what the room has of its photo.
-QImage picture(const std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> &room, rust::Slice<const uint8_t> pixels)
+// Of what the room has of its photo, in the size of that unless it has another.
+QImage picture(const std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> &room, rust::Slice<const uint8_t> pixels,
+               QSize size = {})
 {
     using Room = std::shared_ptr<const rust::Box<elea::bridge::Darkroom>>;
-    const auto &darkroom = **room;
-    const int width = int(darkroom.width());
-    return {pixels.data(), width, int(darkroom.height()), width * qsizetype(4), QImage::Format_RGBX8888, drop<Room>,
+    if (size.isEmpty())
+        size = {int((*room)->width()), int((*room)->height())};
+    return {pixels.data(), size.width(), size.height(), size.width() * qsizetype(4), QImage::Format_RGBX8888, drop<Room>,
             new Room(room)};
 }
 
@@ -86,9 +87,21 @@ void Darkroom::open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> roo
 
 void Darkroom::exchange(rust::Box<elea::bridge::Darkroom> room)
 {
+    exchangeFor({std::make_shared<const rust::Box<elea::bridge::Darkroom>>(std::move(room)),
+                 m_next ? m_next->light : nullptr});
+}
+
+void Darkroom::relight(rust::Box<elea::bridge::SensorLight> light)
+{
+    exchangeFor({m_next ? m_next->room : nullptr,
+                 std::make_shared<const rust::Box<elea::bridge::SensorLight>>(std::move(light))});
+}
+
+void Darkroom::exchangeFor(Next next)
+{
     if (!m_room)
         return;
-    m_next = std::make_shared<const rust::Box<elea::bridge::Darkroom>>(std::move(room));
+    m_next = std::make_shared<const Next>(std::move(next));
     if (!m_held.isAny())
         develop(true);
 }
@@ -175,12 +188,17 @@ void Darkroom::develop(bool fine)
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
     QPointer<Darkroom> self(this);
-    library->workers().start([bridge, library, self, room = next ? next : m_room, light = m_light, fine,
-                              drawing = m_drawing, known = next ? nullptr : m_photo, isNext = bool(next),
-                              generation = m_generation] {
+    library->workers().start([bridge, library, self, before = m_room, next, light = m_light, fine,
+                              drawing = m_drawing, known = next ? nullptr : m_photo, generation = m_generation] {
+        using Room = const rust::Box<elea::bridge::Darkroom>;
+        auto room = next && next->room ? next->room : before;
+        if (next && next->light)
+            room = std::make_shared<Room>((*room)->lit(**next->light));
+        else if (next)
+            room = std::make_shared<Room>((*room)->lit_as(**before));
         auto shown = room;
         if (!(*room)->is_as(**light))
-            shown = std::make_shared<const rust::Box<elea::bridge::Darkroom>>((*room)->redone(**light));
+            shown = std::make_shared<Room>((*room)->redone(**light));
         auto photo = std::make_shared<DevelopedPhoto>();
         photo->development =
             std::make_shared<const rust::Box<elea::bridge::Development>>(bridge->develop(**shown, **light, fine));
@@ -194,8 +212,20 @@ void Darkroom::develop(bool fine)
         if (drawing) {
             photo->drawn = toQImage((*shown)->drawn(*development));
         } else {
-            photo->tables = toImage(development->tables());
+            // The light behind a photo is changed beside them.
+            photo->tables = known && !known->tables.isNull() && development->has_tables_of(**known->development)
+                ? known->tables
+                : toImage(development->tables());
             photo->tableSize = int(development->table_size());
+            if (development->is_lit()) {
+                photo->codes = picture(shown, (*shown)->codes(),
+                                       {int((*shown)->codes_width()), int((*shown)->codes_height())});
+            }
+            photo->relightSize = int(development->relight_size());
+            if (photo->relightSize > 0)
+                photo->relights = toImage(development->relights());
+            const rust::Vec<float> places = development->relight_places();
+            photo->relightPlaces.assign(places.begin(), places.end());
             photo->evenLight = development->even_light();
             photo->exposure = development->exposure();
             // The maps are the same for as long as the photo is.
@@ -239,25 +269,29 @@ void Darkroom::develop(bool fine)
         }
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
-            library, [self, shown, photo, isNext, generation, retouched = !(*room)->has_retouching_of(**light)] {
+            library, [self, shown, photo, next, generation, retouched = !(*room)->has_retouching_of(**light)] {
                 if (!self || self->m_generation != generation)
                     return;
                 self->m_busy = false;
-                if (isNext && self->m_held.isAny()) {
+                if (next && self->m_held.isAny()) {
                     // Taken hold of meanwhile, so it has to wait.
                     self->develop(false);
                     return;
                 }
                 self->m_photo = photo;
                 self->m_room = shown;
-                if (isNext) {
-                    self->m_next.reset();
+                if (next) {
+                    // Something else may have come meanwhile.
+                    if (self->m_next == next)
+                        self->m_next.reset();
                     if (self->m_detailExpected)
                         self->surveyDetail();
                 }
                 emit self->developed();
                 if (retouched)
                     emit self->retouched();
+                if (next && next->light)
+                    emit self->relit();
                 if (self->m_stale)
                     self->develop(false);
             },

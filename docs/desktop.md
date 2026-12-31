@@ -441,6 +441,11 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   keeps it, so it is there offline too, and the picture of a queued edit is drawn from it. The photo, the tiles of looks
   and of the history and the magnifier are shown in sRGB. With an older server, and offline if it was never loaded, the
   photo stays with sRGB.
+- **The light behind a RAW** ([concept](concept.md#light-and-colour)) lies beside the photo in the editor and is changed
+  by tables of its own, so the graphics card gets nothing but those anew while the temperature moves. It is asked for
+  whenever the editor opens, a server out of reach a few times more, and takes over once nothing is held and no number is
+  typed. The cache keeps it, so it is there offline too, and the picture of a queued edit is drawn from it. Without it
+  such an edit is drawn as close to it as the picture comes.
 - **The vignette** is a layer of its own over the crop, so it follows the frame while that is dragged and is the same
   with and without a graphics card.
 - **The perspective** has two sliders behind an icon beside the angle, which act on the photo as it is seen. The graphics

@@ -34,6 +34,11 @@ layout(std140, binding = 0) uniform buf {
     // What takes a tint to where the colours of their ranges are within 1 of the middle: for every four masks the first
     // number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
     vec4 tinted[12];
+    // 1 when the photo is drawn from the light behind it, how many samples the tables have that change that, and which of
+    // them is the one of the photo, from 1 on or 0 for none.
+    vec4 sensed;
+    // The same for each mask.
+    vec4 relit[2];
 };
 
 layout(binding = 1) uniform highp sampler2D photo;
@@ -47,6 +52,9 @@ layout(binding = 6) uniform highp sampler2D brightness;
 layout(binding = 7) uniform highp sampler2D coverage;
 // How red a pixel is, and as many rows again for how yellow; a single one while no mask has a range of colours.
 layout(binding = 8) uniform highp sampler2D tints;
+// The light behind the whole photo in codes, and what the light of the photo is multiplied with by those: as the tables.
+layout(binding = 9) uniform highp sampler2D codes;
+layout(binding = 10) uniform highp sampler2D relights;
 
 const int SHAPER = 256;
 // Of the light of Display P3 to that of sRGB, column by column.
@@ -75,25 +83,25 @@ const float REPAID = 0.6;
 const float HAZED = 0.3;
 const float FADING = 0.2;
 const float MAX_EXPOSURE = 5.0;
+const float LEAST = 0.002;
 
-vec3 texel(int index)
+vec3 texel(highp sampler2D from, int index)
 {
-    int width = textureSize(tables, 0).x;
-    return texelFetch(tables, ivec2(index % width, index / width), 0).rgb;
+    int width = textureSize(from, 0).x;
+    return texelFetch(from, ivec2(index % width, index / width), 0).rgb;
 }
 
-// Of the table that begins at a texel.
-vec3 colorAt(ivec3 cell, int first)
+// Of the table with so many samples that begins at a texel.
+vec3 colorAt(highp sampler2D from, int samples, ivec3 cell, int first)
 {
-    int size = int(tableSize);
-    return texel(first + SHAPER + 1 + cell.r + size * (cell.g + size * cell.b));
+    return texel(from, first + SHAPER + 1 + cell.r + samples * (cell.g + samples * cell.b));
 }
 
-float shape(float channel, int first)
+float shape(highp sampler2D from, float channel, int first)
 {
     float place = channel * float(SHAPER);
     int index = min(int(place), SHAPER - 1);
-    return mix(texel(first + index).r, texel(first + index + 1).r, place - float(index));
+    return mix(texel(from, first + index).r, texel(from, first + index + 1).r, place - float(index));
 }
 
 vec3 decode(vec3 color)
@@ -194,10 +202,11 @@ vec4 leftIn(int plane, vec2 tint)
 }
 
 // Between the four corners of the tetrahedron of a cell that a colour lies in.
-vec3 lookedUp(vec3 color, int first)
+vec3 lookedUp(highp sampler2D from, int samples, vec3 color, int first)
 {
-    vec3 place = vec3(shape(color.r, first), shape(color.g, first), shape(color.b, first)) * (tableSize - 1.0);
-    ivec3 start = min(ivec3(place), ivec3(int(tableSize) - 2));
+    vec3 place = vec3(shape(from, color.r, first), shape(from, color.g, first), shape(from, color.b, first))
+        * float(samples - 1);
+    ivec3 start = min(ivec3(place), ivec3(samples - 2));
     vec3 p = place - vec3(start);
     ivec3 one;
     ivec3 two;
@@ -229,8 +238,30 @@ vec3 lookedUp(vec3 color, int first)
         two = ivec3(0, 1, 1);
         parts = p.bgr;
     }
-    return colorAt(start, first) * (1.0 - parts.x) + colorAt(start + one, first) * (parts.x - parts.y)
-        + colorAt(start + two, first) * (parts.y - parts.z) + colorAt(start + 1, first) * parts.z;
+    return colorAt(from, samples, start, first) * (1.0 - parts.x)
+        + colorAt(from, samples, start + one, first) * (parts.x - parts.y)
+        + colorAt(from, samples, start + two, first) * (parts.y - parts.z)
+        + colorAt(from, samples, start + 1, first) * parts.z;
+}
+
+// How many texels a table takes.
+int lengthOf(int samples)
+{
+    return SHAPER + 1 + samples * samples * samples;
+}
+
+// What the tables have of so many stops: a darker exposure is one of the light behind the photo where there is that.
+float exposed(float stops)
+{
+    return sensed.x > 0.0 ? max(stops, 0.0) : stops;
+}
+
+// The light of the photo after what one of the tables, from 1 on, changes in that behind it.
+vec3 changed(vec3 light, float relight, vec3 code)
+{
+    int samples = int(sensed.y);
+    vec3 change = lookedUp(relights, samples, code, (int(relight) - 1) * lengthOf(samples));
+    return clamp((light + LEAST) * change - LEAST, 0.0, 1.0);
 }
 
 void main()
@@ -273,16 +304,23 @@ void main()
         if (evenLight > 0.0)
             stops += evened(own, here.w, between(map, pixel).rgb);
     }
-    vec3 plain = lookedUp(changes ? lit(light, stops, exposure) : color, 0);
-    vec3 drawn = plain;
+    // In whole steps, as the crate has it: where little light was behind a place, half a one changes a lot.
+    vec3 code = sensed.x > 0.0 ? floor(between(codes, pixel).rgb * 255.0 + 0.5) / 255.0 : vec3(0.0);
+    bool isRelit = sensed.z > 0.0;
+    vec3 own = isRelit ? changed(light, sensed.z, code) : light;
     int samples = int(tableSize);
-    int length = SHAPER + 1 + samples * samples * samples;
+    vec3 plain = lookedUp(tables, samples, changes || isRelit ? lit(own, stops, exposed(exposure)) : color, 0);
+    vec3 drawn = plain;
     for (int plane = 0; plane < planeCount; ++plane) {
         for (int index = 0; index < 4; ++index) {
             float part = parts[plane][index];
             if (part > 0.0) {
-                vec3 given = changes ? lit(light, stops, exposure + more[plane][index].w) : color;
-                drawn += part * (lookedUp(given, (1 + 4 * plane + index) * length) - plain);
+                float relight = relit[plane][index];
+                vec3 there = relight > 0.0 ? changed(light, relight, code) : light;
+                vec3 given = changes || relight > 0.0
+                    ? lit(there, stops, exposed(exposure + more[plane][index].w))
+                    : color;
+                drawn += part * (lookedUp(tables, samples, given, (1 + 4 * plane + index) * lengthOf(samples)) - plain);
             }
         }
     }
