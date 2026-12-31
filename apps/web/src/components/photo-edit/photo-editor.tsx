@@ -35,7 +35,7 @@ import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
-import { assetQuery, serverInfoQuery } from '@/lib/api/endpoints'
+import { assetQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
 import type { Adjustments, EditStyle, VersionNames } from '@/lib/api/schema.gen'
 import { baseAfter, carried, mostActing, settledBase, slider } from '@/lib/base'
 import { findMap, smallPicture } from '@/lib/color/painter'
@@ -56,7 +56,7 @@ import {
   undone,
   wentTo,
 } from '@/lib/edit-steps'
-import { hasShape } from '@/lib/masks'
+import { hasShape, mapsOfSubjects } from '@/lib/masks'
 import {
   type Draft,
   draftOf,
@@ -111,6 +111,7 @@ import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 import { useSensorLight } from './use-sensor-light'
 import { useSpots } from './use-spots'
+import { useSubject } from './use-subject'
 import { useWidePreview } from './use-wide-preview'
 import { useWithRetouch } from './use-with-retouch'
 import { SaveVersionDialog } from './version-dialog'
@@ -349,16 +350,22 @@ function Editor({
     onEyes: (next) => change((held) => ({ ...held, eyes: next })),
     onSettle: settle,
   })
+  const subject = useSubject(assetId, tool)
+  const { subjects = false, editing = 0 } = server.data ?? {}
+  const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
+  const canFind = subjects || mapsOfSubjects(tool.masks).length > 0
   const hush = () => {
     spots.hush()
     eyes.hush()
+    subject.hush()
   }
-  const isSearching = spots.waiting.length > 0 || eyes.waiting.length > 0
+  // A mask that has yet to come changes nothing, a shape of one that is there may.
+  const isSearching = spots.waiting.length > 0 || eyes.waiting.length > 0 || subject.search?.joining !== undefined
   /** What is only being looked for goes first. */
   const undo = () => {
     letGo()
     const [first, second] = isOnEyes ? [eyes, spots] : [spots, eyes]
-    if (!first.drop() && !second.drop() && now) update(undone(now))
+    if (!subject.drop() && !first.drop() && !second.drop() && now) update(undone(now))
   }
   const redo = () => {
     letGo()
@@ -541,7 +548,7 @@ function Editor({
           label={m.edit_undo()}
           shortcut={EDITOR_KEYS.undo}
           icon={Undo2Icon}
-          inactive={!now || !(isSearching || canUndo(now))}
+          inactive={!now || !(isSearching || subject.search || canUndo(now))}
           onClick={undo}
         />
         <ActionButton
@@ -762,8 +769,10 @@ function Editor({
                 size={size}
                 tool={masks}
                 tint={(server.data?.editing ?? 0) >= MASK_COLOURS ? tint : undefined}
-                joins={(server.data?.editing ?? 0) >= MASK_SHAPES}
+                joins={editing >= MASK_SHAPES}
+                subject={editing < MASK_SUBJECTS ? undefined : canFind ? subject : isAdmin ? 'off' : undefined}
                 onSettle={settle}
+                onGone={() => ref.current?.focus()}
               />
             </TabsContent>
             <TabsContent value="retouch" className={PANEL}>
@@ -801,6 +810,8 @@ const SHARPENING = 6
 const MASK_COLOURS = 8
 /** From which on a mask can have further shapes, and all but a range. */
 const MASK_SHAPES = 10
+/** From which on a mask can be of the subject of the photo. */
+const MASK_SUBJECTS = 14
 /** How much a key makes the brush larger. */
 const SIZE_STEP = 5
 // The part that is left goes at once, or both would share the height for a moment and the new one scroll.

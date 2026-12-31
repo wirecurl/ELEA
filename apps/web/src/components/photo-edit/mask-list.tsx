@@ -45,8 +45,10 @@ import { m } from '@/paraglide/messages'
 
 import { MaskPicture } from './mask-picture'
 import type { MaskTool } from './use-masks'
+import type { SubjectTool } from './use-subject'
 
 const KINDS = ['gradient', 'circle', 'brush'] as const
+const SUBJECTS = ['subject', 'background'] as const
 const KIND_ICONS: Record<MaskKind, LucideIcon> = {
   gradient: SquareSplitVerticalIcon,
   circle: CircleDashedIcon,
@@ -64,7 +66,16 @@ const JOINING_ICONS: Record<Joining, LucideIcon> = {
  * Adds a mask, or where it `joins` them a shape of the chosen one. What that is to do comes first and then its kind, in
  * the same menu: one beside it would lie over its entries on a narrow screen.
  */
-export function AddMask({ tool, joins }: { tool: MaskTool; joins: boolean }) {
+export function AddMask({
+  tool,
+  joins,
+  subject,
+}: {
+  tool: MaskTool
+  joins: boolean
+  /** Finds the subject of the photo. `off` tells those who can turn it on that it is, and everyone else nothing. */
+  subject: SubjectTool | 'off' | undefined
+}) {
   const [joining, setJoining] = useState<Joining>()
   const canJoin = joins && tool.mask !== undefined && tool.begins !== 'mask'
   const content = useRef<HTMLDivElement>(null)
@@ -73,27 +84,30 @@ export function AddMask({ tool, joins }: { tool: MaskTool; joins: boolean }) {
     flushSync(() => setJoining(to))
     content.current?.querySelector<HTMLElement>(`[data-entry=${entry}]`)?.focus()
   }
+  const full = tool.full[joining ? 'shape' : 'mask']
+  const blocked = full && fullWords(full)
   const kinds = (
     <DropdownMenuGroup>
       {canJoin && !joining && <DropdownMenuLabel>{m.edit_mask_new()}</DropdownMenuLabel>}
-      {KINDS.map((kind) => {
-        const blocked = tool.full[joining ? 'shape' : 'mask']
-        const Icon = KIND_ICONS[kind]
-        return (
-          <DropdownMenuItem
+      {KINDS.map((kind) => (
+        <KindItem
+          key={kind}
+          kind={kind}
+          blocked={blocked}
+          onChoose={() => (kind === 'brush' ? tool.beginBrush(joining) : tool.add(kind, joining))}
+        />
+      ))}
+      {subject === 'off' && !joining && <KindItem kind="subject" blocked={m.edit_subject_off()} />}
+      {typeof subject === 'object' &&
+        // Taking away the background is keeping only the subject, and the other way round.
+        SUBJECTS.filter((kind) => kind === 'subject' || !joining || joining === 'add').map((kind) => (
+          <KindItem
             key={kind}
-            data-entry={kind}
-            disabled={blocked !== undefined}
-            onClick={() => (kind === 'brush' ? tool.beginBrush(joining) : tool.add(kind, joining))}
-          >
-            <Icon />
-            <span className="flex min-w-0 flex-col">
-              {MASK_NAMES[kind]()}
-              {blocked && <span className="text-xs font-normal text-pretty">{fullWords(blocked)}</span>}
-            </span>
-          </DropdownMenuItem>
-        )
-      })}
+            kind={kind}
+            blocked={blocked}
+            onChoose={() => subject.add({ isBackground: kind === 'background', joining })}
+          />
+        ))}
     </DropdownMenuGroup>
   )
   return (
@@ -139,6 +153,20 @@ export function AddMask({ tool, joins }: { tool: MaskTool; joins: boolean }) {
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** What to add, and what is in the way of that. */
+function KindItem({ kind, blocked, onChoose }: { kind: MaskKind; blocked?: string; onChoose?: () => void }) {
+  const Icon = KIND_ICONS[kind]
+  return (
+    <DropdownMenuItem data-entry={kind} disabled={blocked !== undefined} onClick={onChoose}>
+      <Icon />
+      <span className="flex min-w-0 flex-col">
+        {MASK_NAMES[kind]()}
+        {blocked && <span className="text-xs font-normal text-pretty">{blocked}</span>}
+      </span>
+    </DropdownMenuItem>
   )
 }
 

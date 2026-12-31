@@ -5,7 +5,7 @@ import { IconButton } from '@/components/icon-button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { EntryGroups } from '@/lib/entries'
-import { fullWords, JOINING_NAMES, maskAmountName, maskName, shapeNames } from '@/lib/mask-names'
+import { fullWords, JOINING_NAMES, kindOf, maskAmountName, maskName, shapeNames } from '@/lib/mask-names'
 import { hasShape, joinedAs, JOININGS, joiningOf, MASK_AMOUNTS } from '@/lib/masks'
 import type { Draft, Size } from '@/lib/photo-edit'
 import { type Brush, BRUSH_SIZES, NEW_BRUSH } from '@/lib/stroke'
@@ -16,9 +16,11 @@ import { BrightnessSlider } from './brightness-slider'
 import { EDITOR_KEYS } from './editor-shortcuts'
 import { AddMask, MaskList } from './mask-list'
 import { EXPOSURE_RANGE, TRACKS } from './slider-ranges'
+import { SubjectState } from './subject-state'
 import { TintControls } from './tint-controls'
 import type { MaskTool } from './use-masks'
 import type { Picker } from './use-picker'
+import type { SubjectTool } from './use-subject'
 
 /** The masks of a photo, and what the chosen one of them changes. */
 export function MaskControls({
@@ -28,7 +30,9 @@ export function MaskControls({
   tool,
   tint,
   joins,
+  subject,
   onSettle,
+  onGone,
 }: {
   assetId: string
   draft: Draft | undefined
@@ -38,7 +42,11 @@ export function MaskControls({
   tint: Pick<Picker, 'isOn' | 'toggle'> | undefined
   /** Whether the server knows masks of several shapes, and all but a range. */
   joins: boolean
+  /** Finds the subject of the photo, where the server does. */
+  subject: SubjectTool | 'off' | undefined
   onSettle: () => void
+  /** Hears when what has the focus goes. */
+  onGone: () => void
 }) {
   const { mask, shape, brush } = tool
   const isEmpty = tool.masks.length === 0 && !tool.begins
@@ -53,8 +61,9 @@ export function MaskControls({
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium">{m.edit_masks()}</h3>
-        <AddMask tool={tool} joins={joins} />
+        <AddMask tool={tool} joins={joins} subject={subject} />
       </div>
+      {typeof subject === 'object' && <SubjectState tool={subject} onGone={onGone} />}
       {isEmpty && (
         <Empty className="p-6">
           <EmptyHeader>
@@ -95,7 +104,8 @@ export function MaskControls({
             )}
             <IconButton
               label={m.edit_mask_invert()}
-              aria-pressed={mask.inverted ?? false}
+              // The name of a background says it already.
+              aria-pressed={mask.inverted === true && kindOf(mask) !== 'background'}
               className="aria-pressed:bg-muted"
               onClick={tool.invert}
             >

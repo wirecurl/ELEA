@@ -970,7 +970,13 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   within them, then their kind. The list shows the shapes of the chosen mask once it has several. The photo has handles
   only for the chosen one and thin outlines of the others. Delete removes the chosen shape, and with the first one the
   whole mask, as the others are only something in relation to it.
-- **The brush** in the web app begins a mask with its first stroke, or paints and erases on a gradient or circle. It has
+- **The subject in the web app** comes from the same plus, and so does the background, which is all but the subject. The
+  server is asked once for a photo, whose further masks take the same map. Looking for it can be given up, by undoing as
+  well, and nothing is added while a slider is held or a field is written in. A shape that is looked for is dropped when
+  another mask is chosen, and holds saving, as the mask may do something already; a mask that is looked for does not.
+  Neither has handles; the brush and all else about a mask work as on other shapes. Where admins have not turned this on,
+  only they see where to do that. If the map cannot be loaded, the editor says so in place of drawing anything else.
+- **The brush** in the web app begins a mask with its first stroke, or paints and erases on any other shape. It has
   a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
   and shown in red; light and colour follow when it ends. It keeps no more points than tell where it went, to 3 % of its
   radius, and is dropped when it was only the first of two fingers. Undo takes it back. In every app painting adds to

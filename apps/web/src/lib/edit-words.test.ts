@@ -188,6 +188,12 @@ describe('what an edit changed', () => {
     )
     expect(words(joined({ circle }, within), joined({ circle }))).toBe('Gradient 1: Circle removed')
     expect(words(joined({ circle }), joined({ circle, subtracts: true }))).toBe('Gradient 1 changed')
+    const subject = { map: 'ab'.repeat(32) }
+    const background = { subject, inverted: true }
+    expect(words(UNEDITED, masked({ subject }))).toBe('Subject 1 added')
+    expect(words(masked({ subject }), masked({ subject }, background))).toBe('Background 1 added')
+    expect(words(masked(line), joined({ subject, subtracts: true }))).toBe('Gradient 1: Subject subtracted')
+    expect(words(masked(line), joined(background))).toBe('Gradient 1: Background added')
     // Going back to the photo as it was is said as such.
     expect(words(masked(line), UNEDITED)).toBe('Reset')
     overwriteGetLocale(() => 'de')

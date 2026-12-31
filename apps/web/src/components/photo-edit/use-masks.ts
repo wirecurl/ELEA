@@ -8,6 +8,7 @@ import {
   invertedMask,
   joinedAs,
   type Joining,
+  type MaskShape,
   MAX_MASKS,
   MAX_PARTS,
   MAX_SHAPES,
@@ -66,6 +67,8 @@ export interface MaskTool {
   setShape: (shape: MaskPart, subject?: string) => void
   /** With `joining` a further shape of the chosen mask, else a mask. */
   add: (kind: 'gradient' | 'circle', joining?: Joining) => void
+  /** The subject in a map, or all but that. */
+  addSubject: (map: string, isBackground: boolean, joining?: Joining) => void
   beginBrush: (joining?: Joining) => void
   addStroke: (stroke: BrushStroke) => void
   invert: () => void
@@ -136,6 +139,13 @@ export function useMasks({
     choose(masks.length)
     setShowsArea(true)
   }
+  const place = (added: MaskShape, joining?: Joining) => {
+    if (!joining) return append(added)
+    if (!mask) return
+    put(withShape(mask, count(chosen), joining === 'add' ? added : joinedAs(added, joining)))
+    choose(chosen, count(chosen))
+    setShowsArea(true)
+  }
   const removeMask = () => {
     onMasks(masks.toSpliced(chosen, 1))
     choose(Math.max(chosen - 1, 0))
@@ -167,14 +177,10 @@ export function useMasks({
     change: (next, subject) => mask && put({ ...mask, ...next }, subject),
     setShape,
     add: (kind, joining) => {
-      if (!draft || !size) return
-      const added = newShape(kind, draft, size)
-      if (!joining) return append(added)
-      if (!mask) return
-      put(withShape(mask, count(chosen), joinedAs(added, joining)))
-      choose(chosen, count(chosen))
-      setShowsArea(true)
+      if (draft && size) place(newShape(kind, draft, size), joining)
     },
+    addSubject: (map, isBackground, joining) =>
+      place({ subject: { map }, ...(isBackground && { inverted: true }) }, joining),
     beginBrush: (joining) => {
       if (!draft) return
       const place = joining ? { mask: chosen, shape: count(chosen) } : { mask: masks.length, shape: 0 }

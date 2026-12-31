@@ -8,7 +8,8 @@
 //! gave and moves the files of an asset whose capture month changed. The picture of an edit goes or is replaced with
 //! the edit, and the part of a video with its trim. Without the manifest, a file already in place with the same bytes
 //! is taken over instead of copied again. The tables of imported looks that edits use are in `looks/`, named by the
-//! hash the sidecars give, and the maps of the subjects that masks are of in `subjects/`. Files of assets that left the library or went to the trash stay where they are.
+//! hash the sidecars give, and the maps of the subjects that masks are of in `subjects/`. Files of assets that left the
+//! library or went to the trash stay where they are.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
