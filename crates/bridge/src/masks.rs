@@ -1,5 +1,6 @@
 //! Masks of a photo in the editor. C++ names them by their places and points in pixels of the frame of the crop.
 
+use std::iter;
 use std::sync::Arc;
 
 use elea_library::masks::{
@@ -7,11 +8,11 @@ use elea_library::masks::{
 };
 use elea_library::stroke::{Brush, room_in};
 use elea_library::{
-    BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold,
-    NEW_TOLERANCE, Setting, TintRange,
+    BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, MaskSubject,
+    NEW_TOLERANCE, Setting, SubjectMap, TintRange,
 };
 
-use crate::{Darkroom, Development, Editor, at, empty_image, ffi, of_index, picked, place};
+use crate::{Darkroom, Development, Editor, FoundSubject, at, empty_image, ffi, of_index, picked, place, texels};
 
 /// How many masks share a picture: one in each of its channels.
 const CHANNELS: usize = 4;
@@ -161,12 +162,28 @@ impl Editor {
         masks.iter().enumerate().filter_map(summary).collect()
     }
 
-    /// None for a brush, which begins with its first stroke.
+    fn subject(&self) -> Option<&MaskSubject> {
+        // All masks of a photo are of one.
+        Mask::subject_of(self.0.masks()).or(self.1.as_ref())
+    }
+
+    pub(crate) fn use_subject(&mut self, found: &FoundSubject) {
+        self.1 = found.0.as_ref().map(|found| found.subject.clone());
+    }
+
+    pub(crate) fn has_subject(&self) -> bool {
+        self.subject().is_some()
+    }
+
+    /// None for a brush, which begins with its first stroke, and for a subject that is still to be found.
     fn new_shape(&self, kind: ffi::MaskKind) -> Option<Mask> {
         let (geometry, size) = (self.0.geometry(), self.0.size());
         match kind {
             ffi::MaskKind::Gradient => Some(masks::new_gradient(&geometry, size)),
             ffi::MaskKind::Circle => Some(masks::new_circle(&geometry, size)),
+            ffi::MaskKind::Subject | ffi::MaskKind::Background => {
+                Some(masks::new_subject(self.subject()?.clone(), kind == ffi::MaskKind::Background))
+            }
             _ => None,
         }
     }
@@ -419,18 +436,34 @@ impl Development {
             && ours.iter().zip(theirs).all(|(one, other)| is_same((one.coverage(), other.coverage())))
     }
 
+    fn subject(&self) -> Option<&SubjectMap> {
+        self.0.masks().iter().find_map(|mask| mask.coverage().subject()).map(Arc::as_ref)
+    }
+
+    pub(crate) fn has_subject(&self) -> bool {
+        self.subject().is_some()
+    }
+
+    pub(crate) fn subject_map(&self) -> ffi::Texels {
+        self.subject()
+            .map_or_else(|| texels(1, iter::once([0.0; 4])), |map| texels(map.size().0, map.texels().iter().copied()))
+    }
+
     pub(crate) fn coverage(&self) -> ffi::Image {
         let masks = self.0.masks();
         let Some(first) = masks.first() else { return empty_image() };
         let (width, height) = first.coverage().size();
-        let count = width * height;
-        let mut pixels = vec![0; count * CHANNELS * masks.len().div_ceil(CHANNELS)];
+        let (count, planes) = (width * height, masks.len().div_ceil(CHANNELS));
+        let ends = if self.has_subject() { 2 } else { 1 };
+        let mut pixels = vec![0; count * CHANNELS * planes * ends];
         for (index, layer) in masks.iter().enumerate() {
-            let plane = &mut pixels[index / CHANNELS * count * CHANNELS..][..count * CHANNELS];
-            for (pixel, cell) in plane.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(layer.coverage().cells().iter()) {
-                pixel[index % CHANNELS] = *cell;
+            for (end, cells) in layer.coverage().ends().into_iter().take(ends).enumerate() {
+                let plane = &mut pixels[(end * planes + index / CHANNELS) * count * CHANNELS..][..count * CHANNELS];
+                for (pixel, cell) in plane.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(cells) {
+                    pixel[index % CHANNELS] = *cell;
+                }
             }
         }
-        cells((width, height * masks.len().div_ceil(CHANNELS)), pixels)
+        cells((width, height * planes * ends), pixels)
     }
 }

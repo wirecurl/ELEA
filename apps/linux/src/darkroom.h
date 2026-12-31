@@ -51,6 +51,8 @@ struct DevelopedPhoto
     QImage tints;
     // As Development::coverage, mask_ranges, mask_inversions, mask_tints and mask_amounts have the masks; empty without any.
     QImage coverage;
+    // As Development::subject_map has it; null unless a mask is of the subject.
+    QImage subject;
     std::vector<float> maskRanges;
     std::vector<float> maskInversions;
     std::vector<float> maskTints;
@@ -82,6 +84,8 @@ public:
     // Puts this light behind the photo that is open, or none, at the same time as above.
     void relight(rust::Box<elea::bridge::SensorLight> light);
     void close();
+    // Lets masks be of what the server found in the photo that is open.
+    void learnSubject(const elea::bridge::FoundSubject &found);
     void setLight(rust::Box<elea::bridge::Light> light);
     // Has what is needed for a change of detail ready before the first one, which would wait for it.
     void expectDetail();

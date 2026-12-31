@@ -1,4 +1,5 @@
 #include "closeup.h"
+#include "foundsubject.h"
 #include "fullpicture.h"
 #include "grainlayer.h"
 #include "photopreview.h"
@@ -29,6 +30,7 @@ Q_IMPORT_QML_PLUGIN(EleaPlugin)
 
 using namespace Qt::StringLiterals;
 using elea::bridge::LightSetting;
+using elea::bridge::MaskJoining;
 using elea::bridge::MaskKind;
 
 namespace {
@@ -57,6 +59,7 @@ struct Masked
     // Whether it is left everywhere but in its ranges.
     bool butRange = false;
     bool butTint = false;
+    QList<std::pair<MaskKind, MaskJoining>> further = {};
 };
 
 // Every hue from dark to bright, beside a dark area with something in it and one without.
@@ -75,7 +78,9 @@ rust::Box<elea::bridge::Darkroom> room(bool isWide = false)
             pixels.push_back(255);
         }
     }
-    return elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels), isWide);
+    auto room = elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels), isWide);
+    room->learn_subject(*foundSubject());
+    return room;
 }
 
 // Some behind the photo of room(), in a size of its own.
@@ -86,6 +91,7 @@ rust::Box<elea::bridge::SensorLight> light()
 
 void add(elea::bridge::Editor &settings, const Masked &masked)
 {
+    settings.use_subject(*foundSubject());
     std::int32_t place = -1;
     if (masked.kind == MaskKind::Brush) {
         const std::uint32_t next = std::uint32_t(settings.masks().size());
@@ -98,6 +104,8 @@ void add(elea::bridge::Editor &settings, const Masked &masked)
     }
     QVERIFY(place >= 0);
     const std::uint32_t index = std::uint32_t(place);
+    for (const auto &[kind, joining] : masked.further)
+        QVERIFY(settings.add_shape(index, kind, joining) >= 0);
     for (const auto &[setting, part, value] : masked.amounts)
         settings.set_mask_amount(index, setting, value);
     if (masked.inverted)
@@ -242,6 +250,22 @@ private slots:
                              {MaskKind::Circle, {{LightSetting::Contrast, 0, -40}}, false, 30, 60},
                              {MaskKind::Brush, {{LightSetting::Temperature, 0, 90}}, true, 20, 70, QPointF(280, 100), 80, true},
                              {MaskKind::Gradient, {{LightSetting::Whites, 0, -50}}, false, 40, 100, std::nullopt, 0, true}};
+        QTest::newRow("the subject") << QList<Amount>{}
+                                     << QList<Masked>{{MaskKind::Subject, {{LightSetting::Exposure, 0, 1.5}}}};
+        QTest::newRow("a dark and dull background")
+            << QList<Amount>{{LightSetting::Contrast, 0, 20}}
+            << QList<Masked>{{MaskKind::Background, {{LightSetting::Exposure, 0, -2}, {LightSetting::Saturation, 0, -70}}}};
+        QTest::newRow("the subject with others, in ranges and in shapes")
+            << QList<Amount>{{LightSetting::EvenLight, 0, 40}}
+            << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, 1}}, false, 0, 100, std::nullopt, 0, false, false,
+                              {{MaskKind::Subject, MaskJoining::Within}}},
+                             {MaskKind::Subject, {{LightSetting::Saturation, 0, -80}}, true, 0, 100, QPointF(250, 60), 60},
+                             {MaskKind::Circle, {{LightSetting::Clarity, 0, 80}}},
+                             {MaskKind::Background, {{LightSetting::Tint, 0, 60}}, false, 20, 70},
+                             {MaskKind::Subject, {{LightSetting::Temperature, 0, 60}}, false, 0, 100, std::nullopt, 0, false,
+                              false, {{MaskKind::Circle, MaskJoining::Subtract}}},
+                             {MaskKind::Circle, {{LightSetting::Blacks, 0, 60}}, false, 0, 100, std::nullopt, 0, false, false,
+                              {{MaskKind::Background, MaskJoining::Add}}}};
         QTest::newRow("as many as there may be")
             << QList<Amount>{{LightSetting::Exposure, 0, 0.4}}
             << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, -2}}},
@@ -288,6 +312,8 @@ private slots:
             << QList<Amount>{{LightSetting::Contrast, 0, 10}}
             << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Shadows, 0, 40}}},
                              {MaskKind::Circle, {{LightSetting::Temperature, 0, 70}}, true}};
+        QTest::newRow("in the subject alone")
+            << cold << QList<Masked>{{MaskKind::Subject, {{LightSetting::Temperature, 0, 80}}}};
         QTest::newRow("in all but a mask")
             << cold << QList<Masked>{{MaskKind::Circle, {{LightSetting::Temperature, 0, 80}}, true},
                                      {MaskKind::Gradient, {{LightSetting::Clarity, 0, 60}}}};
@@ -810,6 +836,48 @@ private slots:
         darkroom.setLight(settings->light());
         QTRY_VERIFY(shows(0, 0));
         QVERIFY(darkroom.photo()->coverage.isNull());
+    }
+
+    void theSubjectStaysWhileSlidersMoveAndFollowsTheRetouching()
+    {
+        PhotoEditor editor;
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(kWidth, kHeight), room()});
+        const auto photo = [&editor] { return editor.darkroom()->photo(); };
+        editor.change([](elea::bridge::Editor &settings) {
+            add(settings, {MaskKind::Subject, {{LightSetting::Exposure, 0, 1}}});
+        });
+        QVERIFY(!QTest::currentTestFailed());
+        QTRY_VERIFY(photo() && !photo()->subject.isNull());
+        const QImage subject = photo()->subject;
+        // Without anything of the subject, and below with all of it.
+        QCOMPARE(photo()->coverage.height() % 2, 0);
+
+        editor.change([](elea::bridge::Editor &settings) { settings.set_mask_amount(0, LightSetting::Exposure, 2); });
+        QTRY_COMPARE(photo()->maskAmounts[3], 2.0f);
+        QCOMPARE(photo()->subject.cacheKey(), subject.cacheKey());
+
+        // What is hidden no longer tells the subject from what is around it.
+        SpotTool tool;
+        tool.setEditor(&editor);
+        tool.setScaling(1);
+        tool.setActive(true);
+        QVERIFY(tool.press({110, 60}));
+        tool.release(true);
+        QTRY_COMPARE(tool.marks().size(), 1);
+        QTRY_VERIFY(photo()->subject != subject);
+        while (!tool.marks().isEmpty())
+            editor.undo();
+        QTRY_COMPARE(photo()->subject, subject);
+
+        // Another room of the photo, which nobody told of the subject.
+        editor.darkroom()->exchange(roomOf(photo()->photo.copy(), true));
+        QTRY_VERIFY(photo()->isWide);
+        QVERIFY(!photo()->subject.isNull());
+
+        editor.change([](elea::bridge::Editor &settings) { settings.remove_mask(0); });
+        QTRY_VERIFY(photo()->maskRanges.empty());
+        QVERIFY(photo()->subject.isNull());
     }
 
     void detailIsExpectedWithAndWithoutAPhoto()

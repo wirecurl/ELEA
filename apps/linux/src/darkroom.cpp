@@ -119,6 +119,14 @@ void Darkroom::close()
         emit developed();
 }
 
+void Darkroom::learnSubject(const elea::bridge::FoundSubject &found)
+{
+    if (m_room)
+        (*m_room)->learn_subject(found);
+    if (m_next && m_next->room)
+        (*m_next->room)->learn_subject(found);
+}
+
 void Darkroom::setLight(rust::Box<elea::bridge::Light> light)
 {
     if (!m_room || light->develops_as(**m_light))
@@ -192,6 +200,8 @@ void Darkroom::develop(bool fine)
                               drawing = m_drawing, known = next ? nullptr : m_photo, generation = m_generation] {
         using Room = const rust::Box<elea::bridge::Darkroom>;
         auto room = next && next->room ? next->room : before;
+        if (room != before)
+            (*room)->learn_subjects_of(**before);
         if (next && next->light)
             room = std::make_shared<Room>((*room)->lit(**next->light));
         else if (next)
@@ -253,10 +263,13 @@ void Darkroom::develop(bool fine)
             // Of a slider only the numbers change.
             if (known && !known->coverage.isNull() && development->covers_as(**known->development)) {
                 photo->coverage = known->coverage;
+                photo->subject = known->subject;
             } else {
                 photo->coverage = toQImage(development->coverage());
                 // The alpha is a mask like the other channels, by which none of them may be multiplied.
                 photo->coverage.reinterpretAsFormat(QImage::Format_RGBA8888_Premultiplied);
+                if (development->has_subject())
+                    photo->subject = toImage(development->subject_map());
             }
             const rust::Vec<float> ranges = development->mask_ranges();
             photo->maskRanges.assign(ranges.begin(), ranges.end());

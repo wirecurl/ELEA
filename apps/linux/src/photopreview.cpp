@@ -20,7 +20,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 // In the order of their bindings in develop.frag, which begin with 1.
-enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints, Codes, Relights, PictureCount };
+enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints, Codes, Relights, Subject, PictureCount };
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
@@ -79,6 +79,7 @@ public:
     // That of the photo and then of each mask, from 1 on or 0 for none.
     float relight = 0;
     std::array<float, kMostMasks> maskRelights{};
+    bool hasSubject = false;
 };
 
 class DevelopShader final : public QSGMaterialShader
@@ -102,7 +103,8 @@ public:
         const std::array numbers{state.opacity(), material->tableSize, material->evenLight, material->exposure,
                                  texture, clarity, dehaze, material->planes, red, green, blue, lost,
                                  redLight, greenLight, blueLight, material->isWide ? 1.0f : 0.0f};
-        const std::array sensed{material->isLit ? 1.0f : 0.0f, material->relightSize, material->relight, 0.0f};
+        const std::array sensed{material->isLit ? 1.0f : 0.0f, material->relightSize, material->relight,
+                                material->hasSubject ? 1.0f : 0.0f};
         static_assert(kMatrixSize + sizeof(numbers) + sizeof(material->low) + sizeof(material->high)
                           + sizeof(material->invertedRanges) + sizeof(material->invertedTints)
                           + sizeof(material->more) + sizeof(material->tinted) + sizeof(sensed)
@@ -210,6 +212,8 @@ private:
             bring(Brightness, photo.brightness.isNull() ? nothing() : photo.brightness);
             bring(Tints, photo.tints.isNull() ? nothing() : photo.tints);
             bring(Coverage, photo.coverage.isNull() ? nothing() : photo.coverage);
+            bring(Subject, photo.subject.isNull() ? nothing() : photo.subject);
+            material->hasSubject = !photo.subject.isNull();
             // As with the photo.
             if (photo.codes.isNull() || !m_shown || !material->textures[Codes]
                 || m_shown->codes.constBits() != photo.codes.constBits())

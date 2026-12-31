@@ -34,8 +34,8 @@ layout(std140, binding = 0) uniform buf {
     // What takes a tint to where the colours of their ranges are within 1 of the middle: for every four masks the first
     // number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
     vec4 tinted[12];
-    // 1 when the photo is drawn from the light behind it, how many samples the tables have that change that, and which of
-    // them is the one of the photo, from 1 on or 0 for none.
+    // 1 when the photo is drawn from the light behind it, how many samples the tables have that change that, which of them is
+    // the one of the photo, from 1 on or 0 for none, and 1 when a mask is of the subject.
     vec4 sensed;
     // The same for each mask.
     vec4 relit[2];
@@ -48,13 +48,16 @@ layout(binding = 3) uniform highp sampler2D map;
 layout(binding = 4) uniform highp sampler2D areas;
 layout(binding = 5) uniform highp sampler2D fine;
 layout(binding = 6) uniform highp sampler2D brightness;
-// Four masks in the channels, and the next ones below them.
+// Four masks in the channels, and the next ones below them. With one of the subject that is without anything of that, and
+// below follows the same with all of it.
 layout(binding = 7) uniform highp sampler2D coverage;
 // How red a pixel is, and as many rows again for how yellow; a single one while no mask has a range of colours.
 layout(binding = 8) uniform highp sampler2D tints;
 // The light behind the whole photo in codes, and what the light of the photo is multiplied with by those: as the tables.
 layout(binding = 9) uniform highp sampler2D codes;
 layout(binding = 10) uniform highp sampler2D relights;
+// What tells by the colour of a pixel how far it is of the subject; a single one while no mask is.
+layout(binding = 11) uniform highp sampler2D subject;
 
 const int SHAPER = 256;
 // Of the light of Display P3 to that of sRGB, column by column.
@@ -84,6 +87,7 @@ const float HAZED = 0.3;
 const float FADING = 0.2;
 const float MAX_EXPOSURE = 5.0;
 const float LEAST = 0.002;
+const float NEARLY = 0.1;
 
 vec3 texel(highp sampler2D from, int index)
 {
@@ -181,6 +185,12 @@ vec3 lit(vec3 light, float stops, float exposure)
     float gain = exp2(stops);
     float most = min(max(light.r, max(light.g, light.b)) * exp2(exposure), 1.0);
     return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
+}
+
+// How far a pixel is of the subject.
+float partOf(ivec2 pixel, vec3 light)
+{
+    return clamp((dot(between(subject, pixel), vec4(sqrt(light), 1.0)) - NEARLY) / (1.0 - 2.0 * NEARLY), 0.0, 1.0);
 }
 
 // How much of four masks there is where the photo is so bright.
@@ -283,8 +293,14 @@ void main()
             vec4 roots = vec4(sqrt(light), 1.0);
             tint = vec2(dot(between(tints, pixel, 0, 2), roots), dot(between(tints, pixel, 1, 2), roots));
         }
+        bool hasSubject = sensed.w > 0.0;
+        int sheets = hasSubject ? 2 * planeCount : planeCount;
+        float part = hasSubject ? partOf(pixel, light) : 0.0;
         for (int plane = 0; plane < planeCount; ++plane) {
-            parts[plane] = between(coverage, pixel, plane, planeCount) * left(plane, bright);
+            vec4 there = between(coverage, pixel, plane, sheets);
+            if (hasSubject)
+                there = mix(there, between(coverage, pixel, planeCount + plane, sheets), part);
+            parts[plane] = there * left(plane, bright);
             if (hasTints)
                 parts[plane] *= leftIn(plane, tint);
             here += more[plane] * parts[plane];

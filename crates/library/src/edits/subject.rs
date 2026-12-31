@@ -30,6 +30,11 @@ pub struct FoundSubject {
 }
 
 impl FoundSubject {
+    #[must_use]
+    pub fn new(subject: MaskSubject, place: Subject) -> Self {
+        Self { subject, place }
+    }
+
     pub fn teach(&self, room: &Darkroom) {
         room.learn_subject(&self.subject.map, self.place.clone());
     }
@@ -92,13 +97,14 @@ impl Library {
                 Some(place) => place?,
             },
         };
-        Ok(SubjectAnswer::Found(FoundSubject { subject: MaskSubject { map }, place }))
+        Ok(SubjectAnswer::Found(FoundSubject::new(MaskSubject { map }, place)))
     }
 
-    /// Lets the masks of a photo be drawn in a room of it. Blocks; call it from a worker thread.
+    /// Lets the masks of a photo be drawn in a room of it. Refused with [`Error::SubjectNotKept`] where the map is neither here
+    /// nor to be had now. Blocks; call it from a worker thread.
     pub fn learn_subject(&self, key: i64, room: &Darkroom, masks: &[Mask]) -> Result<()> {
         if Mask::subject_of(masks).is_some_and(|subject| !room.knows_subject(&subject.map))
-            && let Some(found) = self.subject_in(Source::Anywhere, &self.photo_source(key)?, masks)?
+            && let Some(found) = self.subject_in(Source::Anywhere, &self.photo_source(key)?, masks).map_err(missing)?
         {
             found.teach(room);
         }
@@ -121,7 +127,7 @@ impl Library {
                 self.inner.runtime.block_on(self.fetched(&session, photo, &subject.map))?
             }
         };
-        Ok(Some(FoundSubject { subject: subject.clone(), place }))
+        Ok(Some(FoundSubject::new(subject.clone(), place)))
     }
 
     fn kept_subject(&self, photo: &PhotoSource, map: &str) -> Result<Option<Subject>> {

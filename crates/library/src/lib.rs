@@ -69,7 +69,7 @@ pub use edits::{
 };
 pub use elea::browser::BrowserPages;
 pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
-pub use elea_color::{Base, Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE, Space, swatch};
+pub use elea_color::{Base, Coverage, GrainPattern, Lut, MaskLayer, NEW_TOLERANCE, Space, Subject, SubjectMap, swatch};
 pub use elea_detail::Amounts;
 pub use elea_editing::{
     Area, Channel, ColorPart, Darkroom, Development, Editor, EditorState, Excerpt, EyeAnswer, EyeMark, EyeMarks,
@@ -83,10 +83,10 @@ pub use elea_protocol::{
     Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, BrightnessRange, BrushStroke,
     Change as FieldChange, Collection as PhotoCollection, CollectionProgress, Destination, EditStyle, FacePlace,
     FoundIn, FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, Keyword, KeywordsMatch, LinkAccess,
-    MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MAX_TILT, Mask, MaskShape, PeopleMatch, PhotoContent, PhotoPoint,
-    PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
-    RedEye, ResourceRole, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, ServerInfo, SpanUnit,
-    TimelineScope, TintRange, TrimAction, TrimHistoryEntry, VideoTrim,
+    MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MAX_TILT, Mask, MaskShape, MaskSubject, PeopleMatch, PhotoContent,
+    PhotoPoint, PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition,
+    RecognitionState, RedEye, ResourceRole, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear,
+    ServerInfo, SpanUnit, TimelineScope, TintRange, TrimAction, TrimHistoryEntry, VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use guests::GuestDecision;

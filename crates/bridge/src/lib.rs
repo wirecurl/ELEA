@@ -108,6 +108,8 @@ mod ffi {
         makes_copies: bool,
         /// The same of several versions of a photo.
         copies_versions: bool,
+        /// Whether it finds the subject of a photo for masks of that.
+        finds_subjects: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -1344,6 +1346,21 @@ mod ffi {
         light: Box<SensorLight>,
     }
 
+    enum SubjectState {
+        Found,
+        /// Nothing in the photo stands out from the rest.
+        NothingClear,
+        Stopped,
+        Failed,
+    }
+
+    /// `subject` is something only when `state` is `Found`, and `error` when it is `Failed`.
+    struct SubjectAnswer {
+        state: SubjectState,
+        error: ErrorKind,
+        subject: Box<FoundSubject>,
+    }
+
     /// What a preset sets that is not drawn as the program it is from would.
     enum PresetNoteKind {
         Profile,
@@ -2523,6 +2540,10 @@ mod ffi {
         fn most_masks() -> usize;
         /// Adds a gradient or a circle that changes nothing yet to the middle of what the crop leaves; its place, -1 when
         /// there is no room for one.
+        /// From now on masks may be of this subject.
+        fn use_subject(self: &mut Editor, found: &FoundSubject);
+        /// Whether they may be of one, which is known by the masks there are or since then.
+        fn has_subject(self: &Editor) -> bool;
         fn add_mask(self: &mut Editor, kind: MaskKind) -> i32;
         /// The place of the copy, as `add_mask`.
         fn duplicate_mask(self: &mut Editor, index: u32) -> i32;
@@ -2763,8 +2784,14 @@ mod ffi {
         fn needs_tints(self: &Development) -> bool;
         /// Whether these masks lie where those of another development of the photo do.
         fn covers_as(self: &Development, other: &Development) -> bool;
-        /// How much of them is where: four in the channels of a picture, and the next four below it.
+        /// How much of them is where: four in the channels of a picture, and the next four below it. With a subject in one
+        /// of them that is where nothing is of the subject, and below all of that follows the same where everything is.
         fn coverage(self: &Development) -> Image;
+        /// Whether one of them is of the subject of the photo.
+        fn has_subject(self: &Development) -> bool;
+        /// What tells how far a pixel is of the subject: the roots of its light times the first three numbers plus the
+        /// fourth, before that is made steeper. The same for as long as `covers_as`.
+        fn subject_map(self: &Development) -> Texels;
         /// For a picture from elsewhere, in Display P3 if it `is_wide` and otherwise in sRGB; a single black pixel when it
         /// has not that many `pixels`.
         fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>, is_wide: bool) -> Box<Darkroom>;
@@ -2781,10 +2808,28 @@ mod ffi {
         fn light_behind(self: &Library, key: i64, is_held: bool) -> LightBehind;
         /// From elsewhere: a picture of its codes, RGBA, and the JSON of its rendering. None when one of them is no use.
         fn new_sensor_light(width: u32, height: u32, codes: Vec<u8>, rendering: &str) -> Box<SensorLight>;
+        type SubjectSearch;
+        fn new_subject_search() -> Box<SubjectSearch>;
+        /// As `elea_library::SubjectSearch::stop`.
+        fn stop(self: &SubjectSearch);
+        type FoundSubject;
+        /// Has the server look for the subject of a photo until it is stopped, which may take minutes. Blocks on the network.
+        fn find_subject(self: &Library, key: i64, search: &SubjectSearch) -> SubjectAnswer;
+        /// From elsewhere: how much of the subject is in the cells of its `map`, and the name of that. Nothing when there are
+        /// not that many `cells`.
+        fn new_found_subject(map: &str, width: u32, height: u32, cells: Vec<u8>) -> Box<FoundSubject>;
+        /// Lets masks in this room of its photo and in those made of it be of this subject.
+        fn learn_subject(self: &Darkroom, found: &FoundSubject);
+        /// Whether masks of the subject are drawn there as they were in this state of the photo.
+        fn knows_subject_of(self: &Darkroom, stage: &Stage) -> bool;
+        /// Makes them so with the map of that subject. Blocks on the network without it.
+        fn learn_subject_of(self: &Library, key: i64, room: &Darkroom, stage: &Stage) -> ErrorKind;
         /// The same photo with this light behind it, or without any.
         fn lit(self: &Darkroom, light: &SensorLight) -> Box<Darkroom>;
         /// The same with the light that is behind the photo of another room.
         fn lit_as(self: &Darkroom, other: &Darkroom) -> Box<Darkroom>;
+        /// Lets masks be of the subjects that another room of the photo knows.
+        fn learn_subjects_of(self: &Darkroom, other: &Darkroom);
         fn has_light(self: &Darkroom) -> bool;
         /// The codes of that light, a picture of the whole photo in a size of its own; nothing without light.
         fn codes(self: &Darkroom) -> &[u8];
@@ -3098,7 +3143,11 @@ unsafe impl Sync for ffi::EventSink {}
 
 pub struct Library(elea_library::Library);
 
-pub struct Editor(elea_library::Editor);
+pub struct Editor(
+    elea_library::Editor,
+    /// What the server found in the photo since it was opened, for masks of that.
+    Option<elea_library::MaskSubject>,
+);
 
 pub struct Light {
     base: Base,
@@ -3169,6 +3218,20 @@ pub struct Development(elea_library::Development);
 
 pub struct SensorLight(Option<elea_library::SensorLight>);
 
+pub struct FoundSubject(Option<elea_library::FoundSubject>);
+
+pub struct SubjectSearch(elea_library::SubjectSearch);
+
+fn new_subject_search() -> Box<SubjectSearch> {
+    Box::new(SubjectSearch(elea_library::SubjectSearch::default()))
+}
+
+impl SubjectSearch {
+    fn stop(&self) {
+        self.0.stop();
+    }
+}
+
 /// `None` of a part that is not in its photo.
 pub struct Excerpt(Option<elea_library::Excerpt>);
 
@@ -3238,7 +3301,8 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
         let count = if let elea_library::Event::LeftOut(count) = &event { *count } else { 0 };
         sink.deliver(kind, error, message, u32::try_from(count).unwrap_or(u32::MAX), read);
     });
-    let library = elea_library::Library::open(paths, Box::new(elea_library::SystemSecrets), events)?;
+    let library =
+        elea_library::Library::open_for(paths, Box::new(elea_library::SystemSecrets), events, Subjects::Drawn)?;
     Ok(Box::new(Library(library)))
 }
 
@@ -3718,7 +3782,7 @@ impl Library {
                 ffi::OpenedEditor {
                     error: ffi::ErrorKind::None,
                     message: String::new(),
-                    editor: Box::new(Editor(editor)),
+                    editor: Box::new(Editor(editor, None)),
                     room: Box::new(Darkroom(room)),
                 }
             }
@@ -3752,6 +3816,22 @@ impl Library {
             LightBehind::Unknown => (ffi::LightState::Unknown, None),
         };
         ffi::LightBehind { state, light: Box::new(SensorLight(light)) }
+    }
+
+    fn find_subject(&self, key: i64, search: &SubjectSearch) -> ffi::SubjectAnswer {
+        use elea_library::SubjectAnswer;
+        let (state, error, found) = match self.0.find_subject(key, &search.0) {
+            Ok(SubjectAnswer::Found(found)) => (ffi::SubjectState::Found, ffi::ErrorKind::None, Some(found)),
+            Ok(SubjectAnswer::NothingClear) => (ffi::SubjectState::NothingClear, ffi::ErrorKind::None, None),
+            Ok(SubjectAnswer::Stopped) => (ffi::SubjectState::Stopped, ffi::ErrorKind::None, None),
+            Err(error) => (ffi::SubjectState::Failed, error_kind(error.kind()), None),
+        };
+        ffi::SubjectAnswer { state, error, subject: Box::new(FoundSubject(found)) }
+    }
+
+    fn learn_subject_of(&self, key: i64, room: &Darkroom, stage: &Stage) -> ffi::ErrorKind {
+        let learnt = self.0.learn_subject(key, &room.0, stage.0.masks());
+        learnt.err().map_or(ffi::ErrorKind::None, |error| error_kind(error.kind()))
     }
 
     fn edit_history(&self, key: i64, width: u32, height: u32) -> ffi::OpenedHistory {
@@ -4542,7 +4622,7 @@ fn matrix(map: &Projection) -> [f64; 9] {
 }
 
 fn new_editor(width: u32, height: u32) -> Box<Editor> {
-    Box::new(Editor(elea_library::Editor::of((width, height))))
+    Box::new(Editor(elea_library::Editor::of((width, height)), None))
 }
 
 impl Editor {
@@ -4900,6 +4980,12 @@ fn new_sensor_light(width: u32, height: u32, codes: Vec<u8>, rendering: &str) ->
     Box::new(SensorLight(light))
 }
 
+fn new_found_subject(map: &str, width: u32, height: u32, cells: Vec<u8>) -> Box<FoundSubject> {
+    let subject = elea_library::MaskSubject { map: map.to_owned() };
+    let place = elea_library::Subject::new((width, height), cells);
+    Box::new(FoundSubject(place.map(|place| elea_library::FoundSubject::new(subject, place))))
+}
+
 const fn opaque([red, green, blue]: [f32; 3]) -> [f32; 4] {
     [red, green, blue, 1.0]
 }
@@ -4946,6 +5032,20 @@ impl Darkroom {
 
     fn lit_as(&self, other: &Self) -> Box<Self> {
         Box::new(Self(self.0.lit(other.0.light().cloned())))
+    }
+
+    fn learn_subject(&self, found: &FoundSubject) {
+        if let Some(found) = &found.0 {
+            found.teach(&self.0);
+        }
+    }
+
+    fn knows_subject_of(&self, stage: &Stage) -> bool {
+        Mask::subject_of(stage.0.masks()).is_none_or(|subject| self.0.knows_subject(&subject.map))
+    }
+
+    fn learn_subjects_of(&self, other: &Self) {
+        self.0.learn_subjects_of(&other.0);
     }
 
     fn has_light(&self) -> bool {
@@ -5095,7 +5195,7 @@ impl Stage {
 }
 
 fn history_of(entries: &str, width: u32, height: u32) -> Box<History> {
-    Box::new(History(elea_library::history_of(entries, (width, height), Subjects::Unknown)))
+    Box::new(History(elea_library::history_of(entries, (width, height), Subjects::Drawn)))
 }
 
 fn original_stage() -> Box<Stage> {
@@ -5705,6 +5805,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             chooses_link_files: account.chooses_link_files(),
             makes_copies: account.makes_copies(),
             copies_versions: account.copies_versions(),
+            finds_subjects: account.finds_subjects(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -5742,6 +5843,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             chooses_link_files: false,
             makes_copies: false,
             copies_versions: false,
+            finds_subjects: false,
             expired: false,
         },
     }
