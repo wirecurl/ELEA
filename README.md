@@ -51,7 +51,7 @@ mise run openapi      # regenerate openapi.json and the web app's API types afte
 mise run test:immich  # Immich client, desktop library and import against a throwaway Immich in Docker
 mise run test:desktop # tests of the desktop app and its library
 mise run test:raw     # what becomes of real camera files, compared with fixed values (see below)
-mise run test:ml      # the real search, face and text models on your photos, with measurements (see below)
+mise run test:ml      # the real search, face, text and subject models on your photos, with measurements (see below)
 ```
 
 `scripts/test-immich.sh up` starts a throwaway Immich to try the desktop app against.
@@ -67,13 +67,16 @@ refused may have become readable, but no picture may change: edits already made 
 it.
 
 `mise run ml:runtime` puts ONNX Runtime, which `elea-ml` loads, into `.cache/onnxruntime`; the check runs it, and a
-server started without it cannot search by what photos show, find faces or read text. The tests use tiny models checked into `crates/ml/testdata`,
-built by `scripts/ml-test-model.py`. `mise run test:ml` runs the real ones: build the files of the search model into
-`.cache/siglip2/out` with `scripts/siglip2-model.py` (its docstring says how) and put photos into
-`.cache/test-photos`, each named after what it shows, such as `dogbeach-1.jpg`. Unpack InsightFace's `buffalo_l.zip`
-into `.cache/buffalo_l` and put photos into `.cache/test-faces`, in a directory for each person they show. Put the
-three files of `PP_OCR` in `crates/server/src/text/mod.rs` into `.cache/pp-ocrv6` under the names given there, and JPEGs
-into `.cache/test-texts`, beside `letter.jpg` a `letter.txt` with the words in it and nothing beside those without text.
+server started without it cannot search by what photos show, find faces, read text or find subjects. The tests use tiny
+models checked into `crates/ml/testdata`, built by `scripts/ml-test-model.py`. `mise run test:ml` runs the real ones:
+build the files of the search model into `.cache/siglip2/out` with `scripts/siglip2-model.py` (its docstring says how)
+and put photos into `.cache/test-photos`, each named after what it shows, such as `dogbeach-1.jpg`. Unpack InsightFace's
+`buffalo_l.zip` into `.cache/buffalo_l` and put photos into `.cache/test-faces`, in a directory for each person they
+show. Put the three files of `PP_OCR` in `crates/server/src/text/mod.rs` into `.cache/pp-ocrv6` under the names given
+there, and JPEGs into `.cache/test-texts`, beside `letter.jpg` a `letter.txt` with the words in it and nothing beside
+those without text. Build the subject model into `.cache/birefnet-lite` with `scripts/subject-model.py` under the name
+of `BIREFNET_LITE` in `crates/server/src/subjects/mod.rs`, and put upright JPEGs of up to 2048 px into
+`.cache/test-subjects`, with names that start with `nothing` for those without a subject.
 
 ## Running with Docker
 

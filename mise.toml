@@ -128,11 +128,11 @@ run = "cargo test --release --locked -p elea-media --test raw -- --ignored"
 env = { ELEA_TEST_RAWS = "{{config_root}}/.cache/test-raws" }
 
 [tasks."test:ml"]
-description = "Run the real models of search, faces and text end to end on your photos and measure them"
+description = "Run the real models of search, faces, text and subjects end to end on your photos and measure them"
 depends = ["ml:runtime"]
 run = [
   "cargo build --release --locked -p elea-ml -p elea-media",
-  "cargo test --release --locked -p elea-server -- --ignored --nocapture --test-threads 1 search:: faces::real:: text::real::",
+  "cargo test --release --locked -p elea-server -- --ignored --nocapture --test-threads 1 search:: faces::real:: text::real:: subjects::real::",
 ]
 
 [tasks."test:ml".env]
@@ -142,6 +142,8 @@ ELEA_TEST_FACE_MODELS = "{{config_root}}/.cache/buffalo_l"
 ELEA_TEST_FACES = "{{config_root}}/.cache/test-faces"
 ELEA_TEST_TEXT_MODELS = "{{config_root}}/.cache/pp-ocrv6"
 ELEA_TEST_TEXTS = "{{config_root}}/.cache/test-texts"
+ELEA_TEST_SUBJECT_MODEL = "{{config_root}}/.cache/birefnet-lite"
+ELEA_TEST_SUBJECTS = "{{config_root}}/.cache/test-subjects"
 
 [tasks."docker:build"]
 description = "Build the Docker image elea:dev for this machine's platform"

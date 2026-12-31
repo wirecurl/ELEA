@@ -255,6 +255,9 @@ pub const TINY: SubjectSet = SubjectSet {
 };
 
 #[cfg(test)]
+mod real;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
