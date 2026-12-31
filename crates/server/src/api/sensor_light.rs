@@ -57,7 +57,7 @@ pub(super) async fn show(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "A photo")),
     responses(
-        (status = OK, description = "The light that the sensor saw, as a JPEG that lies under `GET /api/assets/{id}/unedited/preview` or, where there is none, `GET /api/assets/{id}/preview?unedited=true`, and is as large. Its numbers are no colours but the light of the three channels, coded as the crate `elea-color` says. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored", content_type = "image/jpeg"),
+        (status = OK, description = "The light that the sensor saw, as a PNG that lies under `GET /api/assets/{id}/unedited/preview` or, where there is none, `GET /api/assets/{id}/preview?unedited=true`, and is as large. Its numbers are no colours but the light of the three channels, coded as the crate `elea-color` says. It is made when it is asked for and kept for a week. Revalidate with `If-None-Match`, or ask with the id of the file in a parameter of its own, such as `v`, which is ignored", content_type = "image/png"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "As for `GET /api/assets/{id}/sensor-light`, and `rendition_unavailable` when that refuses", body = ErrorBody),

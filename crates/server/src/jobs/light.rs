@@ -61,7 +61,7 @@ pub(super) async fn behind(
         known
     } else {
         let unused = tempfile::tempdir_in(state.derived().tmp_dir())?;
-        make(state, pair, &source.metadata, None, &unused.path().join("light.jpg")).await?
+        make(state, pair, &source.metadata, None, &unused.path().join("light.png")).await?
     };
     let Ok(origin) = known else { return Ok(None) };
     Ok(Some((edit::intact(state, raw).await?, origin)))

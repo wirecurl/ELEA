@@ -787,8 +787,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   - The temperature is that of any picture up to 25. Beyond, its steps get longer, and 100 is as much as 180 would be, so
     that a photo taken with the white of daylight under a light bulb is right at about 75. The tint is the same.
   - The data is developed in half its size and laid under the picture by `light.rs` in `crates/media`. Of the light around
-    a place that counts which fits what the picture shows there, or edges would get fringes. An editor gets it as a JPEG
-    as large as the preview, whose numbers are the logarithm of light; a pattern of one step hides that they are few.
+    a place that counts which fits what the picture shows there, or edges would get fringes. An editor gets it as a PNG
+    as large as the preview, whose numbers are the logarithm of light; a pattern of one step hides that they are few,
+    which a JPEG would round away.
   - Cameras that brighten areas on their own, as phones do, cannot be followed: their skies get spots. How far the areas of
     the fitted picture are from the camera's tells, and beyond a limit the photo is not edited from its data.
   - What was found for a photo stays in the table `light_origins`, by the hashes of the RAW and the picture and how

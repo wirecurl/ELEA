@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
 
-use elea_color::uncoded;
+use elea_color::{Relight, Space, uncoded};
 use elea_media::{
     Confine, EditedFiles, Error, Limits, Media, Origin, RawProcess, Refusal, Renditions, SensorData, Start, Tools,
     Workplaces,
@@ -57,7 +57,7 @@ impl Bench {
 
     async fn light(&self, raw: &Path, known: Option<Origin>) -> Result<(Origin, PathBuf), Error> {
         let metadata = self.media.read(&self.picture).await.expect("metadata");
-        let out = self.dir.path().join("light.jpg");
+        let out = self.dir.path().join("light.png");
         let origin = self.media.render_light(&self.picture, &metadata, self.process, raw, known, &out).await?;
         Ok((origin, out))
     }
@@ -114,6 +114,14 @@ impl Pixels {
         }
         sums.map(|sum| sum / 25)
     }
+}
+
+fn linear(channel: f64) -> f64 {
+    if channel <= 0.04045 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
+}
+
+fn encoded(light: f64) -> f64 {
+    if light <= 0.003_130_8 { light * 12.92 } else { 1.055 * light.powf(1.0 / 2.4) - 0.055 }
 }
 
 fn off(one: [i32; 3], other: [i32; 3]) -> i32 {
@@ -194,6 +202,37 @@ async fn a_burnt_out_sun_gets_its_colour_back() {
     assert!(red - blue < 12 && green - blue < 12, "without the light it is grey: {red} {green} {blue}");
     let [red, green, blue] = bench.draw(&darker, Some(&origin)).await.around(sun);
     assert!(red > green + 20 && green > blue + 20, "{red} {green} {blue}");
+}
+
+/// An editor has the light in 8 bits, whose steps are widest close to white.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_editor_shows_what_is_close_to_white_as_it_is_drawn() {
+    const LEAST: f64 = 0.002;
+    let bench = plain();
+    let (origin, file) = bench.light(&bench.raw, None).await.expect("light");
+    let (picture, codes) = (Pixels::read(&bench.picture), Pixels::read(&file));
+    let cooler = json!({ "adjustments": { "temperature": -60.0 } });
+    let drawn = bench.draw(&cooler, Some(&origin)).await;
+    let settings = serde_json::from_value(cooler["adjustments"].clone()).expect("settings");
+    let change = Relight::new(origin.rendering(), Space::Srgb, &settings).expect("other light");
+    let change = change.function();
+    let rgb = picture.rgb.iter().zip(&codes.rgb).map(|(color, code)| {
+        let change = change(code.map(|code| f64::from(code) / 255.0));
+        [0, 1, 2].map(|channel| {
+            let light = linear(f64::from(color[channel]) / 255.0);
+            (encoded(((light + LEAST) * change[channel] - LEAST).clamp(0.0, 1.0)) * 255.0).round() as u8
+        })
+    });
+    let edited = Pixels { size: picture.size, rgb: rgb.collect() };
+    let mut offs: Vec<_> = (3..PICTURE.0 - 3)
+        .step_by(5)
+        .flat_map(|x| (3..PICTURE.1 - 3).step_by(5).map(move |y| (x, y)))
+        .filter(|place| picture.around(*place).iter().all(|channel| *channel > 240))
+        .map(|place| off(edited.around(place), drawn.around(place)))
+        .collect();
+    offs.sort_unstable();
+    let [most, all] = [99, 100].map(|part| offs[(offs.len() - 1) * part / 100]);
+    assert!(offs.len() > 2000 && most <= 1 && all <= 3, "{} places, {most} and {all}", offs.len());
 }
 
 /// Its curve comes from the photo itself and not from a camera.

@@ -32,8 +32,9 @@ use crate::raw::{Developed, Refusal, Scale};
 use crate::raw_picture::RawProcess;
 use crate::render::PREVIEW;
 
-/// Of the light for clients, whose noise and colours are not to get lost.
-const PREVIEW_QUALITY: u8 = 97;
+/// How the light for clients is saved, which has to lose nothing. Close to white one step of it is seven of the picture, and
+/// a JPEG rounds away the noise that hides these.
+const PREVIEW_OPTIONS: &str = "[filter=all,keep=none]";
 /// The areas of a photo along its longer side that a rendering is learned from.
 const AREAS: usize = 400;
 /// How far the picture may be from what the rendering makes of the light in its areas, as [`elea_color::Miss`] has it.
@@ -102,9 +103,8 @@ impl Media {
         steps.run("thumbnail", &["--size=down", &PREVIEW.edge.to_string()]).await?;
         steps.bring_into_known_space().await?;
         let light = steps.light_of(&half, &origin, Depth::Eight).await?;
-        let preview = work.path().join("light.jpg");
-        let options = format!("[Q={PREVIEW_QUALITY},subsample_mode=off,keep=none]");
-        Steps::on(self, light, work.path()).save_as("copy", &[], &preview, &options).await?;
+        let preview = work.path().join("light.png");
+        Steps::on(self, light, work.path()).save_as("copy", &[], &preview, PREVIEW_OPTIONS).await?;
         persist(&preview, out, private()).await?;
         Ok(origin)
     }
@@ -421,6 +421,27 @@ mod tests {
             let back = sight.seen_at(shown);
             assert!((back[0] - 25.0).abs() < 0.02 && (back[1] - 5.0).abs() < 0.02, "{orientation:?}: {back:?}");
         }
+    }
+
+    #[test]
+    fn light_for_clients_loses_nothing() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let [written, light, read] = ["written.v", "light.png", "read.v"].map(|name| dir.path().join(name));
+        let vips = |from: &Path, to: &str| {
+            let copied = std::process::Command::new("vips").arg("copy").arg(from).arg(to).status();
+            assert!(copied.expect("these tests need vips").success());
+        };
+        // Every step there is, and half of the way between the last of them.
+        let steps = (0..256 * 64_u32).flat_map(|at| {
+            let (column, row) = (at % 256, at / 256);
+            let near = 236.0 + column as f32 / 16.0;
+            [column, 255 - column, (near + noise(column, row)) as u32].map(|code| code as u8)
+        });
+        let steps: Vec<u8> = steps.collect();
+        stored(&written, (256, 64), Depth::Eight, &steps);
+        vips(&written, &format!("{}{PREVIEW_OPTIONS}", light.display()));
+        vips(&light, &read.display().to_string());
+        assert!(std::fs::read(&read).expect("readable")[HEADER as usize..].starts_with(&steps));
     }
 
     #[test]

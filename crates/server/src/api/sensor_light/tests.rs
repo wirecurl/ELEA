@@ -1,8 +1,6 @@
 //! What editors get of the sensor data of a RAW: who gets it, that it is made once, and what they hear where it is of no
 //! use.
 
-use std::path::Path;
-
 use axum::http::{Method, StatusCode, header};
 use elea_media::{RawProcess, Refusal};
 use elea_protocol::ResourceRole;
@@ -65,8 +63,10 @@ fn made(app: &TestApp) -> usize {
     std::fs::read_dir(app.state().derived().unedited_dir()).map_or(0, Iterator::count)
 }
 
-fn size(picture: &Path) -> (u32, u32) {
-    image::image_dimensions(picture).expect("a picture")
+/// The width and height, which a PNG tells first.
+fn size(png: &[u8]) -> [u32; 2] {
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    [16, 20].map(|at| u32::from_be_bytes(png[at..at + 4].try_into().expect("four bytes")))
 }
 
 #[tokio::test]
@@ -89,12 +89,9 @@ async fn is_made_once_and_the_same_when_it_is_made_again() {
     assert_eq!((&told["state"], &told["process"]), (&json!("ready"), &json!(1)));
     let rendering: elea_color::Rendering = serde_json::from_value(told["rendering"].clone()).expect("a rendering");
     let first = get(&app, &anna, &picture).await;
-    assert_eq!((first.status, &first.headers[header::CONTENT_TYPE]), (StatusCode::OK, &"image/jpeg".parse().unwrap()));
+    assert_eq!((first.status, &first.headers[header::CONTENT_TYPE]), (StatusCode::OK, &"image/png".parse().unwrap()));
     assert_eq!(first.headers[header::CACHE_CONTROL], "private, no-cache");
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let file = dir.path().join("light.jpg");
-    std::fs::write(&file, &first.body).expect("written");
-    assert_eq!(size(&file), (1160, 1560));
+    assert_eq!(size(&first.body), [1160, 1560]);
     let known = request(Method::GET, &picture)
         .session(&anna)
         .header(header::IF_NONE_MATCH, first.headers[header::ETAG].to_str().expect("ASCII"))

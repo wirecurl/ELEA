@@ -302,7 +302,7 @@ impl Derived {
     #[must_use]
     pub fn light_path(&self, asset: Uuid, resource: Uuid, process: RawProcess, raw: Sha256) -> PathBuf {
         let process = raw_suffix(process);
-        self.unedited_dir().join(format!("{asset}_{resource}{process}{LIGHT_SUFFIX}{raw}.jpg"))
+        self.unedited_dir().join(format!("{asset}_{resource}{process}{LIGHT_SUFFIX}{raw}.png"))
     }
 
     /// Removes the photos made without their edits that `which` picks by their asset and the time they were made. Blocks.
@@ -416,8 +416,11 @@ fn raw_suffix(raw: RawProcess) -> &'static str {
 /// The asset of a file named as [`Derived::unedited_path`], [`Derived::wide_preview_path`] or [`Derived::light_path`]
 /// does.
 fn unedited_asset(name: &str) -> Option<Uuid> {
-    let (asset, resource) = name.strip_suffix(".jpg")?.split_once('_')?;
-    let resource = match resource.split_once(LIGHT_SUFFIX) {
+    let (stem, extension) = name.rsplit_once('.')?;
+    let (asset, resource) = stem.split_once('_')?;
+    let light = resource.split_once(LIGHT_SUFFIX);
+    (extension == if light.is_some() { "png" } else { "jpg" }).then_some(())?;
+    let resource = match light {
         Some((resource, raw)) => raw.parse::<Sha256>().is_ok().then_some(resource)?,
         None => resource.strip_suffix(WIDE_PREVIEW_SUFFIX).unwrap_or(resource),
     };
