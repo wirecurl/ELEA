@@ -348,9 +348,9 @@ Hugging Face, or from `ELEA_MODELS_URL`, and checks by SHA-256:
   licence. **Its author does not say which pictures it was trained with.**
 
 A server that found subjects before there was the sky downloads them only when an admin says so there, and finds
-subjects as before until then. The web app offers the sky, the other apps do not yet and show such photos as the server
-draws them. Without internet, `elea-server import-models` takes both files at once, which are to have these names, as on
-a mirror:
+subjects as before until then. The web app and the Android app offer the sky, the other apps do not yet and show such
+photos as the server draws them. Without internet, `elea-server import-models` takes both files at once, which are to
+have these names, as on a mirror:
 
 | File | From `https://huggingface.co/` |
 |---|---|
