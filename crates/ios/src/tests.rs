@@ -390,8 +390,12 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
 
 /// As a small picture on the server.
 fn drawn(colour: [u8; 3]) -> ResponseTemplate {
+    pictured((8, 4), colour)
+}
+
+fn pictured((width, height): (u32, u32), colour: [u8; 3]) -> ResponseTemplate {
     let mut jpeg = Cursor::new(Vec::new());
-    let picture = image::RgbImage::from_pixel(8, 4, image::Rgb(colour));
+    let picture = image::RgbImage::from_pixel(width, height, image::Rgb(colour));
     picture.write_to(&mut jpeg, image::ImageFormat::Jpeg).expect("a picture");
     ResponseTemplate::new(200).set_body_raw(jpeg.into_inner(), "image/jpeg")
 }

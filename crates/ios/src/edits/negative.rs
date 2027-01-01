@@ -1,0 +1,182 @@
+use std::sync::Arc;
+
+use elea_library::{Darkroom, Development as Developed, GrainPattern, Lut, Projection, Space};
+use elea_protocol::{Grain, PhotoEdit, Vignette};
+use half::f16;
+
+use crate::Picture;
+
+/// A photo without the light and colour of its edit, and what the graphics chip has to know of it to draw them.
+#[derive(Debug, uniffi::Object)]
+pub struct Negative {
+    pub(super) room: Arc<Darkroom>,
+}
+
+/// A map of a photo in rows, each cell four halves: red, green, blue and alpha of a texture.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Texels {
+    pub width: u32,
+    pub height: u32,
+    pub halves: Vec<u8>,
+}
+
+/// What is where in a photo, for its texture, its clarity and its haze.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Detail {
+    pub areas: Texels,
+    /// Of `fine_width` by `fine_height` cells, each a byte of texture and one of skin.
+    pub fine: Vec<u8>,
+    pub fine_width: u32,
+    pub fine_height: u32,
+    /// The light in the haze, red, green and blue, and how many stops the photo gets darker without it.
+    pub haze: Vec<f32>,
+}
+
+/// Light and colour, ready to be drawn with.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Development {
+    /// How many samples the table has along each side.
+    pub size: u32,
+    /// The places along a side for even steps of a channel, as floats.
+    pub shaper: Vec<u8>,
+    /// Its samples, red going fastest, each four floats: in halves, Display P3 comes out steps away from the core.
+    pub table: Vec<u8>,
+    /// 0 to 1.
+    pub even_light: f32,
+    /// -1 to 1.
+    pub texture: f32,
+    pub clarity: f32,
+    pub dehaze: f32,
+    /// In stops.
+    pub exposure: f32,
+}
+
+/// What an edit shows of a photo.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Framing {
+    /// In pixels of the picture of the negative.
+    pub width: u32,
+    pub height: u32,
+    /// From a place in what is shown to the one in the photo, both 0 to 1 across and down: the rows of the matrix.
+    pub rows: Vec<f32>,
+}
+
+/// The corners of an edit: a pixel that is `x` and `y` from the middle, 1 at the edges, is
+/// `(across * |x|^power + down * |y|^power)^(1 / power)` far from it.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct Corners {
+    pub across: f32,
+    pub down: f32,
+    pub power: f32,
+    /// Where the change starts and where it is whole.
+    pub from: f32,
+    pub to: f32,
+    /// How much of a pixel goes at most, or of what it lacks to white comes to it when that is below 0.
+    pub depth: f32,
+}
+
+impl Negative {
+    pub(super) fn new(room: Arc<Darkroom>) -> Self {
+        Self { room }
+    }
+}
+
+#[uniffi::export]
+impl Negative {
+    pub fn picture(&self) -> Picture {
+        let image = self.room.picture();
+        Picture { width: image.width, height: image.height, pixels: image.pixels.clone(), version: 0, stands_in: false }
+    }
+
+    /// Whether its numbers are in Display P3 and not in sRGB.
+    pub fn is_wide(&self) -> bool {
+        self.room.space() == Space::DisplayP3
+    }
+
+    /// What is where in the photo, for evening out its light. The first call takes a while.
+    pub fn light(&self) -> Texels {
+        let map = self.room.map();
+        texels(map.size(), map.cells().iter().map(|[slope, offset, open]| [*slope, *offset, *open, 1.0]))
+    }
+
+    /// The same for its detail.
+    pub fn detail(&self) -> Detail {
+        let map = self.room.detail();
+        let ([red, green, blue], lost) = map.haze();
+        let fine = map.fine();
+        Detail {
+            areas: texels(map.size(), map.cells().iter().copied()),
+            fine: fine.cells.as_flattened().to_vec(),
+            fine_width: count(fine.size.0),
+            fine_height: count(fine.size.1),
+            haze: vec![red, green, blue, lost],
+        }
+    }
+}
+
+fn texels((width, height): (usize, usize), cells: impl Iterator<Item = [f32; 4]>) -> Texels {
+    Texels { width: count(width), height: count(height), halves: halves(cells) }
+}
+
+fn halves(cells: impl Iterator<Item = [f32; 4]>) -> Vec<u8> {
+    cells.flatten().flat_map(|value| f16::from_f32(value).to_ne_bytes()).collect()
+}
+
+fn count(cells: usize) -> u32 {
+    u32::try_from(cells).unwrap_or(u32::MAX)
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
+impl From<&Developed> for Development {
+    fn from(developed: &Developed) -> Self {
+        let lut: &Lut = developed.lut();
+        let [texture, clarity, dehaze] = developed.detail().map(|amount| amount as f32);
+        Self {
+            size: count(lut.size()),
+            shaper: lut.shaper().iter().flat_map(|place| (*place as f32).to_ne_bytes()).collect(),
+            table: lut
+                .values()
+                .iter()
+                .flat_map(|[red, green, blue]| [*red, *green, *blue, 1.0])
+                .flat_map(f32::to_ne_bytes)
+                .collect(),
+            even_light: developed.even_light() as f32,
+            texture,
+            clarity,
+            dehaze,
+            exposure: developed.exposure() as f32,
+        }
+    }
+}
+
+impl Framing {
+    /// Of a photo whose picture is `size` pixels across and down.
+    #[expect(clippy::cast_possible_truncation, reason = "a graphics chip counts in f32")]
+    pub(super) fn of(edit: &PhotoEdit, size: (u32, u32)) -> Self {
+        let turned = edit.turned(size.0, size.1);
+        let crop = edit.crop_of(turned.0, turned.1);
+        let [width, height] = [size.0, size.1].map(f64::from);
+        let [across, down, left, top] = [crop.width, crop.height, crop.left, crop.top].map(f64::from);
+        let map = Projection::affine([across, 0.0, left], [0.0, down, top])
+            .then(&edit.source(width, height))
+            .then(&Projection::affine([width.recip(), 0.0, 0.0], [0.0, height.recip(), 0.0]));
+        let rows = map.rows().as_flattened().iter().map(|number| *number as f32).collect();
+        Self { width: crop.width, height: crop.height, rows }
+    }
+}
+
+/// The corners of a picture that is `width` to `height`; `None` when nothing changes there.
+pub(super) fn corners(vignette: &Vignette, width: u32, height: u32) -> Option<Corners> {
+    if vignette.amount == 0.0 {
+        return None;
+    }
+    #[expect(clippy::cast_precision_loss, reason = "only what they are to each other counts")]
+    let shape = elea_color::Shape::new(vignette, width as f32, height as f32);
+    let elea_color::Shape { across, down, power, from, to, depth } = shape;
+    Some(Corners { across, down, power, from, to, depth })
+}
+
+/// See [`super::PhotoEditor::grain`].
+pub(super) fn grain(grain: &Grain, width: u32, height: u32) -> Option<Vec<u8>> {
+    Some(GrainPattern::new(grain, (width, height))?.texels().to_vec())
+}

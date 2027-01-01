@@ -1,4 +1,10 @@
+mod editor;
+mod negative;
+
 use elea_library::EditStatus as Status;
+
+pub use editor::{Drawing, EditLock, EditState, GrainShape, Opening, PhotoEditor, Widening};
+pub use negative::{Corners, Detail, Development, Framing, Negative, Texels};
 
 use crate::{Engine, Problem};
 

@@ -34,6 +34,9 @@ fn an_edit_goes_and_comes_back_whole_whatever_is_in_it() {
         let server = with_edited(&edit(&further, "pending"));
         let app = refreshed(&server);
         let key = only_photo(&app);
+        let shown = || app.engine.library.shown_state(key).expect("the edit");
+        let before = shown();
+        assert!(before.is_some());
 
         let reset = app.engine.reset_edits(vec![key]).expect("reset");
         assert_eq!((reset.count, status(&app)), (1, EditStatus::None), "{further}");
@@ -41,7 +44,7 @@ fn an_edit_goes_and_comes_back_whole_whatever_is_in_it() {
         assert_eq!(again, Edited { count: 0, undo: String::new() }, "there is nothing left to reset");
 
         app.engine.undo_edits(reset.undo).expect("undone");
-        assert_eq!(status(&app), EditStatus::Pending, "{further}");
+        assert_eq!((status(&app), shown()), (EditStatus::Pending, before), "{further}");
     }
 }
 
@@ -50,4 +53,182 @@ fn what_is_no_undo_is_refused() {
     let server = with_photo();
     let app = refreshed(&server);
     assert!(app.engine.undo_edits("nothing of the kind".into()).is_err());
+}
+
+/// The server with one photo that has such an edit, and its file as a picture.
+fn with_pictures(further: &Value) -> Server {
+    let server = with_edited(&edit(further, "pending"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
+    server
+}
+
+fn opened(app: &App) -> Arc<PhotoEditor> {
+    match app.engine.open_editor(only_photo(app)).expect("an answer") {
+        Opening::Ready { editor } => editor,
+        Opening::Locked { lock } => panic!("{lock:?}"),
+    }
+}
+
+fn lock_in(app: &App) -> Option<EditLock> {
+    match app.engine.open_editor(only_photo(app)).expect("an answer") {
+        Opening::Ready { .. } => None,
+        Opening::Locked { lock } => Some(lock),
+    }
+}
+
+#[test]
+fn a_photo_that_cannot_be_edited_here_says_why() {
+    let mask = json!({ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": 1 } });
+    for (further, lock) in [
+        (json!({ "masks": [mask] }), EditLock::NotYet),
+        (json!({ "adjustments": { "haze": 3 } }), EditLock::Later),
+        // The server of the test has no table of it.
+        (
+            json!({ "adjustments": { "look": { "name": "Film", "lut": "0a".repeat(32), "strength": 100 } } }),
+            EditLock::LookAway,
+        ),
+    ] {
+        let server = with_pictures(&further);
+        assert_eq!(lock_in(&refreshed(&server)), Some(lock), "{further}");
+    }
+}
+
+#[test]
+fn what_another_device_did_while_a_photo_opened_counts() {
+    let server = with_edited(&edit(&json!({}), "pending"));
+    let slow = drawn([120; 3]).set_delay(Duration::from_millis(300));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), slow);
+    let app = refreshed(&server);
+    let (key, engine) = (only_photo(&app), &app.engine);
+    let opening = std::thread::scope(|scope| {
+        let opening = scope.spawn(|| engine.open_editor(key));
+        std::thread::sleep(Duration::from_millis(100));
+        let mask = json!({ "gradient": { "from": [2, 0], "to": [3, 0] }, "adjustments": { "exposure": 1 } });
+        let masked = elea_library::Settings::of(edit(&json!({ "masks": [mask] }), "")["settings"].clone());
+        engine.library.show_state(key, masked.as_ref()).expect("edited");
+        opening.join().expect("an end")
+    });
+    assert!(matches!(opening, Ok(Opening::Locked { lock: EditLock::NotYet })), "{opening:?}");
+}
+
+#[test]
+fn a_photo_without_its_picture_does_not_open() {
+    let server = with_photo();
+    let app = refreshed(&server);
+    assert!(app.engine.open_editor(only_photo(&app)).is_err());
+    assert!(app.engine.open_editor(-1).is_err(), "there is no such photo");
+}
+
+#[test]
+fn an_edit_is_changed_and_saved_offline() {
+    let server = with_pictures(&json!({ "adjustments": { "exposure": 1 } }));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let untouched = EditState {
+        can_undo: false,
+        can_redo: false,
+        is_changed: false,
+        is_worth_saving: false,
+        is_plain: false,
+        has_colour: true,
+    };
+    assert_eq!(editor.state(), untouched);
+
+    editor.reset();
+    let reset = EditState {
+        can_undo: true,
+        is_changed: true,
+        is_worth_saving: true,
+        is_plain: true,
+        has_colour: false,
+        ..untouched
+    };
+    assert_eq!(editor.state(), reset);
+    editor.undo();
+    assert_eq!(editor.state(), EditState { can_redo: true, ..untouched });
+    editor.redo();
+    assert_eq!(status(&app), EditStatus::Pending, "nothing happens before it is saved");
+
+    server.runtime.block_on(server.mock.reset());
+    let saved = editor.save().expect("saved");
+    assert_eq!((saved.count, status(&app)), (1, EditStatus::None));
+    app.engine.undo_edits(saved.undo).expect("undone");
+    assert_eq!(status(&app), EditStatus::Pending);
+}
+
+#[test]
+fn what_the_server_could_not_draw_can_be_saved_again() {
+    let server = with_edited(&edit(&json!({ "adjustments": { "exposure": 1 } }), "failed"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let EditState { is_changed, is_worth_saving, .. } = editor.state();
+    assert_eq!((is_changed, is_worth_saving), (false, true), "closing loses nothing");
+    editor.save().expect("saved");
+    assert_eq!(status(&app), EditStatus::Pending);
+}
+
+#[test]
+fn a_drawing_tells_all_of_an_edit() {
+    let adjustments = json!({
+        "exposure": 1, "clarity": 50, "sharpness": { "amount": 40 }, "vignette": { "amount": -50 }, "grain": { "amount": 30, "size": 60 },
+    });
+    let crop = json!({ "left": 0, "top": 0, "width": 0.5, "height": 1 });
+    let server = with_pictures(&json!({ "adjustments": adjustments, "crop": crop }));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    assert_eq!(editor.drawing(false).development.size, 33, "while something moves");
+    let drawing = editor.drawing(true);
+    let Development { size, exposure, clarity, even_light, .. } = drawing.development;
+    assert_eq!((size, exposure, clarity, even_light), (65, 1.0, 0.5, 0.0));
+    assert_eq!((drawing.framing.width, drawing.framing.height), (4, 4), "half of eight by four");
+    assert!(drawing.corners.is_some_and(|corners| corners.depth > 0.0));
+    let shape = GrainShape { size: 60.0, roughness: 50.0 };
+    assert_eq!((drawing.grain, drawing.grain_amount, drawing.needs_negative), (Some(shape), 0.3, false));
+    assert_eq!(editor.grain(shape, 4, 4).expect("a pattern").len(), 4 * 4 * 4);
+
+    let plain = editor.plain_drawing();
+    assert_eq!((plain.framing, plain.corners, plain.grain), (drawing.framing, None, None));
+    assert!(plain.development.exposure == 0.0 && !plain.needs_negative);
+
+    editor.reset();
+    assert!(editor.drawing(true).needs_negative, "it is to be as sharp as its file again");
+    editor.negative();
+    assert!(!editor.drawing(true).needs_negative);
+}
+
+#[test]
+fn a_photo_gets_all_its_colours_when_the_server_has_them() {
+    let server = with_pictures(&json!({ "adjustments": { "sharpness": { "amount": 40 } } }));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let wide = format!("/api/assets/{PHOTO}/unedited/preview");
+    let making = json!({ "error": "not_ready", "message": "" });
+    let once =
+        Mock::given(method("GET")).and(path(&wide)).respond_with(ResponseTemplate::new(409).set_body_json(making));
+    server.runtime.block_on(once.up_to_n_times(1).mount(&server.mock));
+    server.answers("GET", &wide, drawn([90; 3]));
+    assert_eq!((editor.widen(), editor.negative().is_wide()), (Widening::Making, false));
+    assert_eq!((editor.widen(), editor.negative().is_wide()), (Widening::Widened, true));
+    assert_eq!(editor.widen(), Widening::Done);
+    assert!(!editor.drawing(false).needs_negative, "it is as sharp as the edit wants");
+}
+
+#[test]
+fn a_photo_keeps_all_its_colours_while_it_is_sharpened() {
+    let server =
+        with_edited(&edit(&json!({ "adjustments": { "sharpness": { "amount": 40 }, "noise": 40 } }), "pending"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), pictured((1600, 1200), [120; 3]));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/unedited/preview"), drawn([90; 3]));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    editor.reset();
+    editor.negative();
+    editor.undo();
+    std::thread::scope(|scope| {
+        scope.spawn(|| editor.negative());
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(editor.widen(), Widening::Widened);
+    });
+    assert!(editor.negative().is_wide());
 }

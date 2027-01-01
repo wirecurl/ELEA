@@ -20,9 +20,11 @@ required-features = ["bindings"]
 bindings = ["uniffi/cli"]
 
 [dependencies]
+elea-color.workspace = true
 elea-immich.workspace = true
 elea-library.workspace = true
 elea-protocol.workspace = true
+half.workspace = true
 thiserror.workspace = true
 time.workspace = true
 uniffi.workspace = true
@@ -46,3 +48,5 @@ module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 # What crosses to Swift is owned.
 needless_pass_by_value = "allow"
+# Swift warns of every result that is not used.
+must_use_candidate = "allow"

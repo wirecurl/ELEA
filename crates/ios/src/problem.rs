@@ -57,6 +57,9 @@ pub enum Problem {
     PlaceTaken,
     #[error("the photo takes no more frames")]
     TooManyFaces,
+    /// Someone moved the photo there, which wins over edits.
+    #[error("the photo is in the trash")]
+    InTrash,
     #[error("{details}")]
     Failed { details: String },
 }
@@ -102,6 +105,7 @@ impl Problem {
             ErrorKind::PictureChanged => Self::PictureChanged,
             ErrorKind::PlaceTaken => Self::PlaceTaken,
             ErrorKind::TooManyFaces => Self::TooManyFaces,
+            ErrorKind::AssetTrashed => Self::InTrash,
             _ => Self::Failed { details },
         }
     }

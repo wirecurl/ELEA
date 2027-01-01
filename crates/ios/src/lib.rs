@@ -10,7 +10,10 @@ pub use backup::{
     Answer, BackupSettings, BackupStatus, FailedFile, FileRole, PhoneAsset, PhoneBackup, PhoneFile, ReadFile, Upload,
     Verdict, WaitingAsset, Wish,
 };
-pub use edits::{EditStatus, Edited};
+pub use edits::{
+    Corners, Detail, Development, Drawing, EditLock, EditState, EditStatus, Edited, Framing, GrainShape, Negative,
+    Opening, PhotoEditor, Texels, Widening,
+};
 pub use people::{
     AlikePeople, Face, Faces, Frame, Guess, PeopleQuestions, PeopleStatus, Person, PhotoFaces, Somebody, SuggestedFaces,
 };

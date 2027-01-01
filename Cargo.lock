@@ -1310,9 +1310,11 @@ dependencies = [
 name = "elea-ios"
 version = "0.1.0"
 dependencies = [
+ "elea-color",
  "elea-immich",
  "elea-library",
  "elea-protocol",
+ "half",
  "image",
  "serde_json",
  "tempfile",

@@ -46,6 +46,8 @@ nonisolated final class FakeEngine: EngineProtocol {
         var said: [String] = []
         /// How far the edits are, of the photos that have one.
         var edits: [Int64: EditStatus] = [:]
+        /// What comes of opening a photo in the editor.
+        var openings: [Int64: Opening] = [:]
         /// Of the page to sign in on; the sign-in waits until it is cancelled.
         var page: String?
     }
@@ -235,6 +237,12 @@ nonisolated final class FakeEngine: EngineProtocol {
     func undoEdits(undo: String) throws {
         try fail()
         change { $0.undone.append(undo) }
+    }
+
+    func openEditor(key: Int64) throws -> Opening {
+        try fail()
+        guard let opening = now.openings[key] else { throw Problem.Unreachable }
+        return opening
     }
 
     private func say(_ said: String, _ act: (inout [Person]) -> Void = { _ in }) throws -> String {

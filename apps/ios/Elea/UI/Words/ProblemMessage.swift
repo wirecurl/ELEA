@@ -29,6 +29,7 @@ extension Problem {
         case .PictureChanged: String(localized: .refusedPictureChanged)
         case .PlaceTaken: String(localized: .refusedPlaceTaken)
         case .TooManyFaces: String(localized: .refusedTooManyFaces)
+        case .InTrash: String(localized: .refusedTrashed)
         case .Failed: String(localized: .problemOther)
         }
     }
