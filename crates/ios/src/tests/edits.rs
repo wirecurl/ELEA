@@ -1,4 +1,5 @@
 use super::*;
+use elea_library::{PresetNote, PresetNoteKind};
 
 /// As the sync has an edit with these settings beside a whole photo that lies as its file does.
 fn edit(further: &Value, state: &str) -> Value {
@@ -231,4 +232,128 @@ fn a_photo_keeps_all_its_colours_while_it_is_sharpened() {
         assert_eq!(editor.widen(), Widening::Widened);
     });
     assert!(editor.negative().is_wide());
+}
+
+fn offers(app: &App) -> Vec<LookOffer> {
+    app.engine.look_offers().expect("offers").offers
+}
+
+/// What an offer becomes on the photo, with nothing in the way.
+fn fitted(editor: &PhotoEditor, offer: &str) -> Arc<FittedLook> {
+    let Fitted { look, tile, problem } = editor.fit(offer.into(), 2).expect("an answer").expect("the offer");
+    let tile = tile.expect("a tile");
+    assert_eq!((problem, tile.width, tile.height), (None, 2, 2));
+    look.expect("a look")
+}
+
+/// The server of [`with_pictures`] with the small picture looks are fitted by.
+fn with_looks(further: &Value) -> Server {
+    let server = with_pictures(further);
+    server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), drawn([120; 3]));
+    server
+}
+
+#[test]
+fn a_look_takes_the_place_of_the_one_before_and_leaves_the_rest() {
+    let crop = json!({ "left": 0, "top": 0, "width": 0.5, "height": 1 });
+    let server = with_looks(&json!({ "adjustments": { "exposure": 1 }, "crop": crop }));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let (before, framing) = (editor.drawing(true).development.table, editor.drawing(true).framing);
+    assert_eq!(editor.look(), None);
+
+    let (clear, golden) = (fitted(&editor, "look:clear"), fitted(&editor, "look:golden"));
+    assert!(editor.lay(&clear, 100.0) && editor.fits(&golden), "a look changes nothing of what others are laid on");
+    assert!(editor.lay(&golden, 100.0));
+    editor.set_strength(40.0);
+    editor.set_strength(30.0);
+    editor.let_go();
+    let look = editor.look().expect("the look");
+    assert_eq!((look.offer.as_deref(), look.strength), (Some("look:golden"), 30.0));
+    assert!(look.is_mixable && !look.is_exact);
+    editor.lay_exactly();
+    assert!(editor.look().is_some_and(|look| look.is_exact));
+    editor.undo();
+
+    editor.save().expect("saved");
+    let again = opened(&app);
+    assert_eq!(again.look(), Some(look));
+    assert_eq!(again.drawing(true).framing, framing);
+    assert_ne!(again.drawing(true).development.table, before);
+    again.remove_look();
+    assert_eq!((again.look(), again.drawing(true).development.table), (None, before), "its own light is as it was");
+
+    editor.undo();
+    assert_eq!(editor.look().map(|look| look.strength), Some(100.0), "a drag is one step");
+    editor.undo();
+    assert_eq!(editor.look().and_then(|look| look.offer).as_deref(), Some("look:clear"));
+    editor.reset();
+    assert!(!editor.fits(&golden) && !editor.lay(&golden, 100.0) && editor.look().is_none());
+}
+
+#[test]
+fn a_look_is_laid_on_as_it_is_until_it_can_be_fitted() {
+    let server = with_pictures(&json!({}));
+    let app = refreshed(&server);
+    let editor = opened(&app);
+    let Fitted { look, tile, problem } = editor.fit("look:clear".into(), 2).expect("an answer").expect("the offer");
+    assert!(look.is_some() && tile.is_some() && problem.is_some());
+    assert!(look.is_some_and(|look| editor.lay(&look, 100.0)) && editor.look().is_some_and(|look| look.is_exact));
+    let Fitted { look, tile, .. } = editor.fit("auto".into(), 2).expect("an answer").expect("the offer");
+    assert!(look.is_none() && tile.is_none(), "the correction is nothing but fitted");
+    assert!(editor.fit("look:gone".into(), 2).expect("an answer").is_none());
+    assert_eq!(editor.plain_tile(3).expect("a tile").width, 3);
+}
+
+#[test]
+fn presets_are_told_kept_and_made() {
+    let server = with_looks(&json!({ "adjustments": { "exposure": 1, "contrast": 20 } }));
+    let app = refreshed(&server);
+    let built_in = offers(&app);
+    assert_eq!(built_in[0], LookOffer { id: "auto".into(), kind: LookKind::Correction });
+    assert!(built_in.iter().skip(1).all(|offer| matches!(offer.kind, LookKind::BuiltIn { .. })));
+
+    let id = "0197a5f2-7c1b-7000-8000-0000000000bb";
+    let preset = json!({
+        "id": id, "name": "Evening", "group": "Film", "adjustments": { "contrast": 20 },
+        "notes": [{ "kind": "profile", "detail": "Camera" }], "createdAt": "2026-12-24T18:30:00Z",
+    });
+    let later = json!({ "id": PHOTO, "name": "Later", "group": null, "adjustments": { "haze": 3 }, "notes": [] });
+    let presets = ResponseTemplate::new(200).set_body_json(json!([preset, later]));
+    // Before the none there are at first.
+    let presets = Mock::given(method("GET")).and(path("/api/presets")).respond_with(presets).with_priority(1);
+    server.runtime.block_on(presets.mount(&server.mock));
+    server.answers("POST", "/api/presets", ResponseTemplate::new(201).set_body_json(&preset));
+    let editor = opened(&app);
+    editor.create_preset(" Evening ".into(), Some("Film".into()), false).expect("made");
+    app.wait_for(|event| *event == Event::PresetsChanged);
+    let LookOffers { offers, later } = app.engine.look_offers().expect("offers");
+    let notes = vec![PresetNote { kind: PresetNoteKind::Profile, detail: Some("Camera".into()) }];
+    let kind = LookKind::Preset { name: "Evening".into(), group: Some("Film".into()), notes };
+    assert_eq!((offers.last(), later), (Some(&LookOffer { id: id.into(), kind }), 1));
+    let sent = server.runtime.block_on(server.mock.received_requests()).expect("requests");
+    let sent = sent.iter().find(|request| request.method == "POST" && request.url.path() == "/api/presets");
+    let sent: Value = sent.expect("a request").body_json().expect("a preset");
+    assert_eq!(sent, json!({ "name": "Evening", "group": "Film", "adjustments": { "contrast": 20.0 } }));
+
+    assert!(editor.lay(&fitted(&editor, id), 100.0));
+    assert_eq!(editor.look().and_then(|look| look.name).as_deref(), Some("Evening"));
+    server.runtime.block_on(server.mock.reset());
+    let full = json!({ "error": "too_many_presets", "message": "" });
+    server.answers("POST", "/api/presets", ResponseTemplate::new(409).set_body_json(full));
+    assert_eq!(editor.create_preset("Night".into(), None, true), Err(Problem::TooManyPresets));
+    server.runtime.block_on(server.mock.reset());
+    server.answers("POST", "/api/presets", ResponseTemplate::new(503));
+    assert_eq!(editor.create_preset("Night".into(), None, true), Err(Problem::UnreachableNearby));
+}
+
+#[test]
+fn a_preset_of_exposure_alone_has_to_be_whole() {
+    for (adjustments, has_more) in [
+        (json!({ "exposure": 1, "temperature": 10, "process": 2 }), false),
+        (json!({ "exposure": 1, "contrast": 5 }), true),
+    ] {
+        let server = with_pictures(&json!({ "adjustments": adjustments }));
+        assert_eq!(opened(&refreshed(&server)).has_more_than_exposure(), has_more, "{adjustments}");
+    }
 }

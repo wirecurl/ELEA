@@ -136,6 +136,8 @@ final class Session {
             search?.refreshEnded()
             if !library.isComplete { Task { await timeline.again() } }
         case .refreshFailed(let problem): library.refreshEnded(problem: problem)
+        // Nothing shows them yet.
+        case .presetsChanged: break
         }
     }
 

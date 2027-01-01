@@ -5384,6 +5384,23 @@
         }
       }
     },
+    "refused_too_many_presets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehr Presets gehen nicht. Lösche zuerst einige."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have as many presets as there may be. Delete some first."
+          }
+        }
+      }
+    },
     "refused_trashed" : {
       "extractionState" : "manual",
       "localizations" : {

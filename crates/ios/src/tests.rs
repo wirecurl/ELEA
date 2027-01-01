@@ -570,7 +570,7 @@ fn a_sign_in_with_the_browser_can_be_cancelled() {
 
 #[test]
 fn what_the_app_shows_nothing_for_is_not_told() {
-    assert_eq!(told(LibraryEvent::PresetsChanged), None);
+    assert_eq!(told(LibraryEvent::GuestsChanged), None);
     let failed = LibraryEvent::RefreshFailed(elea_library::ErrorKind::SignedOut, String::new());
     assert_eq!(told(failed), Some(Event::RefreshFailed { problem: Problem::Expired }));
 }

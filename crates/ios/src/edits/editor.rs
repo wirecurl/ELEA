@@ -4,6 +4,7 @@ use elea_library::{Amounts, Base, Darkroom, Editor, Library, Settings, Subjects,
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT};
 
 use super::Edited;
+use super::looks::Seated;
 use super::negative::{Corners, Development, Framing, Negative, corners, grain};
 use crate::{Engine, Problem};
 
@@ -76,12 +77,13 @@ pub enum Widening {
 /// A photo that is being edited. Nothing of it reaches the library before [`Self::save`].
 #[derive(Debug, uniffi::Object)]
 pub struct PhotoEditor {
-    library: Arc<Library>,
-    key: i64,
-    editor: Mutex<Editor>,
-    negative: Mutex<Arc<Negative>>,
+    pub(super) library: Arc<Library>,
+    pub(super) key: i64,
+    pub(super) editor: Mutex<Editor>,
+    pub(super) negative: Mutex<Arc<Negative>>,
     /// Held while one negative is made from another, so that none is lost to one that took longer.
     making: Mutex<()>,
+    pub(super) seated: Mutex<Option<Arc<Seated>>>,
 }
 
 /// The one place that decides what opens here: only what comes out of a [`Drawing`] as the server draws it.
@@ -94,7 +96,7 @@ fn lock_of(edit: &Settings) -> Option<EditLock> {
     (!is_drawn).then_some(EditLock::NotYet)
 }
 
-fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     // Each change of what is held is complete by itself.
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -120,7 +122,7 @@ impl Engine {
         let negative = Arc::new(Negative::new(Arc::new(room)));
         let library = Arc::clone(&self.library);
         let (editor, negative) = (Mutex::new(editor), Mutex::new(negative));
-        let editor = PhotoEditor { library, key, editor, negative, making: Mutex::default() };
+        let editor = PhotoEditor { library, key, editor, negative, making: Mutex::default(), seated: Mutex::default() };
         Ok(Opening::Ready { editor: Arc::new(editor) })
     }
 }

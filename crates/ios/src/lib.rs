@@ -11,8 +11,8 @@ pub use backup::{
     Verdict, WaitingAsset, Wish,
 };
 pub use edits::{
-    Corners, Detail, Development, Drawing, EditLock, EditState, EditStatus, Edited, Framing, GrainShape, Negative,
-    Opening, PhotoEditor, Texels, Widening,
+    Corners, Detail, Development, Drawing, EditLock, EditState, EditStatus, Edited, FitProblem, Fitted, FittedLook,
+    Framing, GrainShape, LaidLook, LookKind, LookOffer, LookOffers, Negative, Opening, PhotoEditor, Texels, Widening,
 };
 pub use people::{
     AlikePeople, Face, Faces, Frame, Guess, PeopleQuestions, PeopleStatus, Person, PhotoFaces, Somebody, SuggestedFaces,
@@ -81,6 +81,8 @@ pub enum Event {
         album: String,
         problem: Option<Problem>,
     },
+    /// The presets of the user are others than before.
+    PresetsChanged,
 }
 
 /// Shows the page to sign in on.
@@ -206,6 +208,7 @@ fn told(event: LibraryEvent) -> Option<Event> {
             album,
             problem: problem.map(|(kind, details)| Problem::of_kind(kind, details, "")),
         }),
+        LibraryEvent::PresetsChanged => Some(Event::PresetsChanged),
         _ => None,
     }
 }
