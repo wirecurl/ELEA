@@ -9,6 +9,7 @@
 mod clip;
 mod codes;
 mod faces;
+mod map;
 mod memory;
 mod models;
 mod photo;
