@@ -5098,6 +5098,116 @@
         ]
       }
     },
+    "/api/assets/{id}/persons": {
+      "post": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "find_persons",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A photo",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on and remembers it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoPersons"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`; `not_ready` while the preview of the photo is being made, ask again later; `rendition_unavailable` when it cannot be made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the models for the sky are downloaded, one of which finds persons as well",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_subjects`: too many photos wait, of the user or of all",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`not_enough_memory` when the server has too little free for the model now, or `subject_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/preview": {
       "get": {
         "tags": [
@@ -5557,7 +5667,7 @@
           {
             "name": "kind",
             "in": "query",
-            "description": "What to look for. Left out for what the photo is of.",
+            "description": "What to look for. Left out for what the photo is of. Not `person`: those have a request of their own.",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/SubjectKind"
@@ -5676,7 +5786,7 @@
           {
             "name": "map",
             "in": "path",
-            "description": "The `map` of its subject or sky, or of a mask of one of its edits",
+            "description": "The `map` of its subject, its sky or a person, or of a mask of one of its edits",
             "required": true,
             "schema": {
               "type": "string"
@@ -5685,7 +5795,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Where the subject or the sky is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo",
+            "description": "Where the subject, the sky or the person is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo",
             "content": {
               "image/png": {}
             }
@@ -27444,7 +27554,7 @@
       },
       "MaskSubject": {
         "type": "object",
-        "description": "What a photo is of or its sky, as the server found it.\n\n`POST /api/assets/{id}/subject` tells the map of what it is of, a picture in 8-bit grey of the shape of the photo with\n255 where it is all subject. The crate `elea-color` defines how that is drawn to the edges of the photo. A mask is of one\nsubject at most, and all masks of a photo together of two.",
+        "description": "What a photo is of, its sky or a person in it, as the server found it.\n\n`POST /api/assets/{id}/subject` tells the map of what it is of, a picture in 8-bit grey of the shape of the photo with\n255 where it is all subject. The crate `elea-color` defines how that is drawn to the edges of the photo. A mask is of one\nsubject at most, and all masks of a photo together of two.",
         "required": [
           "map"
         ],
@@ -28967,6 +29077,56 @@
           }
         },
         "additionalProperties": false
+      },
+      "PhotoPerson": {
+        "type": "object",
+        "description": "Somebody in a photo, with the frame around them as parts of the photo as its file is displayed, before any turn or\ncrop.",
+        "required": [
+          "map",
+          "left",
+          "top",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "left": {
+            "type": "number",
+            "format": "double"
+          },
+          "map": {
+            "type": "string",
+            "description": "The SHA-256 of the map as lowercase hex, which names it.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "top": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "PhotoPersons": {
+        "type": "object",
+        "description": "The persons the server told apart in a photo: where somebody is, never who. Faces and names have no part in it.",
+        "required": [
+          "persons"
+        ],
+        "properties": {
+          "persons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoPerson"
+            },
+            "description": "From left to right, and always in the same order; at most 10, the largest. Empty for a photo without a clear one."
+          }
+        }
       },
       "PhotoPoint": {
         "type": "object",
@@ -30579,7 +30739,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor\ndata of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,\nfrom 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,\nfrom 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are\ninverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor\ndata of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects,\nfrom 16 on those of a person in it.",
             "minimum": 0
           },
           "linking": {
@@ -30595,6 +30755,10 @@
           "passkeys": {
             "type": "boolean",
             "description": "Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address."
+          },
+          "persons": {
+            "type": "boolean",
+            "description": "The same for the persons in it, each with a mask of their own."
           },
           "searching": {
             "type": "integer",
@@ -31359,7 +31523,8 @@
         "description": "What of a photo a map shows.",
         "enum": [
           "subject",
-          "sky"
+          "sky",
+          "person"
         ]
       },
       "SubjectMap": {
@@ -31381,7 +31546,7 @@
       },
       "SubjectSelection": {
         "type": "object",
-        "description": "Finding the subjects of photos and their sky, as admins see it.",
+        "description": "Finding the subjects of photos, their sky and the persons in them, as admins see it.",
         "required": [
           "enabled",
           "model",
@@ -31405,7 +31570,7 @@
           },
           "sky": {
             "$ref": "#/components/schemas/ModelState",
-            "description": "The models that find the sky. Without them the subject is found all the same. They are not downloaded by themselves\nwhere this was turned on before there were any."
+            "description": "The models that find the sky, and with one of them persons. Without them the subject is found all the same. They\nare not downloaded by themselves where this was turned on before there were any."
           },
           "skySize": {
             "type": "integer",

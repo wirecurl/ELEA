@@ -90,6 +90,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0059_doubted_faces"),
     migration!("0060_subject_maps"),
     migration!("0061_subject_kinds"),
+    migration!("0062_persons_of_photos"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down.
@@ -368,6 +369,54 @@ mod tests {
         let findings =
             "SELECT group_concat(asset_id || ifnull(map_sha256 + 0, ''), ' ' ORDER BY asset_id) FROM subject_findings";
         assert_eq!(conn.query_row(findings, [], |row| row.get::<_, String>(0)).expect("findings"), "a2 b");
+    }
+
+    #[test]
+    fn a_photo_keeps_what_was_found_when_persons_come_and_their_maps_when_they_go() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_persons_of_photos")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2); \
+             INSERT INTO subject_maps (asset_id, kind, sha256, content) \
+               VALUES ('a', 'subject', printf('%064d', 1), x'01'), ('a', 'sky', printf('%064d', 2), x'02'); \
+             INSERT INTO subject_findings (asset_id, kind, model, source_sha256, map_sha256) \
+               VALUES ('a', 'subject', 'm', 's', printf('%064d', 1)), ('a', 'sky', 'm', 's', NULL);",
+        )
+        .expect("a photo with maps");
+        let before = rows(&conn, after - 1);
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
+        let map = "INSERT INTO subject_maps (asset_id, kind, sha256, content) VALUES ('a', 'person', printf('%064d', ?1), x'03')";
+        for number in [1, 3] {
+            conn.execute(map, [number]).expect("a map of a person");
+        }
+        let finding = "INSERT INTO subject_findings (asset_id, kind, model, source_sha256, map_sha256) \
+            VALUES ('a', 'person', 'm', 's', iif(?1, printf('%064d', 3), NULL))";
+        let person = "INSERT INTO found_persons (asset_id, place, map_sha256, frame_left, frame_top, frame_width, frame_height) \
+            VALUES ('a', ?1, printf('%064d', ?2), 0, 0, 1, 1)";
+        conn.execute(person, [0, 3]).expect_err("nobody looked");
+        conn.execute(finding, [true]).expect_err("a photo may have several");
+        conn.execute(finding, [false]).expect("looked");
+        conn.execute(person, [0, 3]).expect("found");
+        conn.execute(person, [1, 2]).expect_err("that is the sky");
+        conn.execute("DELETE FROM subject_findings WHERE kind = 'person'", []).expect("forgotten");
+        assert_eq!(conn.query_row("SELECT count(*) FROM found_persons", [], |row| row.get(0)), Ok(0));
+        conn.execute(finding, [false]).expect("looked");
+        conn.execute(person, [0, 3]).expect("found");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        let maps = "SELECT group_concat(kind || (sha256 + 0), ' ' ORDER BY sha256) FROM subject_maps";
+        assert_eq!(conn.query_row(maps, [], |row| row.get::<_, String>(0)).expect("maps"), "subject1 sky2 subject3");
+        let findings = "SELECT group_concat(kind, ' ' ORDER BY kind) FROM subject_findings";
+        assert_eq!(conn.query_row(findings, [], |row| row.get::<_, String>(0)).expect("findings"), "sky subject");
     }
 
     #[test]

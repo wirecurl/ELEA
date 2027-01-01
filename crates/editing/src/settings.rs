@@ -3,6 +3,7 @@
 use elea_color::Base;
 use elea_protocol::{
     Adjustments, CropArea, EditStyle, MAX_SUBJECTS, Mask, Perspective, PhotoEdit, RAW_PROCESS, RedEye, RetouchSpot,
+    SubjectKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -27,7 +28,7 @@ pub enum Subjects {
     /// It leaves edits with them to the server, as those of a later version.
     #[default]
     Unknown,
-    /// It draws all that masks can be of.
+    /// It draws the subject and the sky, two of them in one photo as well.
     All,
 }
 
@@ -35,7 +36,10 @@ impl Subjects {
     fn draws(self, masks: &[Mask]) -> bool {
         match (self, &Mask::subjects_of(masks)[..]) {
             (_, []) => true,
-            (Self::All, subjects) => subjects.len() <= MAX_SUBJECTS,
+            // No app has words for a person yet, so it could not tell what such a mask is of.
+            (Self::All, subjects) => {
+                subjects.len() <= MAX_SUBJECTS && subjects.iter().all(|subject| subject.kind != SubjectKind::Person)
+            }
             (Self::Unknown, _) => false,
         }
     }
@@ -669,6 +673,8 @@ pub(crate) mod tests {
             (json!([of("5b", "sky")]), true),
             (json!([subject, of("5b", "sky")]), true),
             (json!([subject, { "subject": { "map": "5b".repeat(32) } }]), true),
+            (json!([of("5b", "person")]), false),
+            (json!([subject, of("5b", "person")]), false),
             (json!([of("5b", "moon")]), false),
             (third, false),
         ] {

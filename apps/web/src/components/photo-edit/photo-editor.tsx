@@ -36,7 +36,7 @@ import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
 import { assetQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
-import type { Adjustments, EditStyle, SubjectKind, VersionNames } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, VersionNames } from '@/lib/api/schema.gen'
 import { baseAfter, carried, mostActing, settledBase, slider } from '@/lib/base'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { rangeOf, whiteOf } from '@/lib/color/pick'
@@ -56,7 +56,7 @@ import {
   undone,
   wentTo,
 } from '@/lib/edit-steps'
-import { hasShape, subjectOfKind } from '@/lib/masks'
+import { hasShape, type SingleKind, subjectOfKind } from '@/lib/masks'
 import {
   type Draft,
   draftOf,
@@ -354,7 +354,7 @@ function Editor({
   const subject = useSubject(assetId, tool)
   const { subjects = false, sky = false, editing = 0 } = server.data ?? {}
   const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
-  const offerOf = (kind: SubjectKind, isFound: boolean, tells: boolean) =>
+  const offerOf = (kind: SingleKind, isFound: boolean, tells: boolean) =>
     isFound || subjectOfKind(tool.masks, kind) ? 'found' : tells ? 'off' : undefined
   const offers: Offers = {
     subject: editing >= MASK_SUBJECTS ? offerOf('subject', subjects, isAdmin) : undefined,

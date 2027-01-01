@@ -1,6 +1,6 @@
 //! The real models end to end. `mise run test:ml` runs them with their files in `ELEA_TEST_SUBJECT_MODEL` and
-//! `ELEA_TEST_SKY_MODELS` on the JPEGs in `ELEA_TEST_SUBJECTS` and `ELEA_TEST_SKIES`, upright and up to 2048 px long;
-//! the name of one without what is looked for starts with `nothing`.
+//! `ELEA_TEST_SKY_MODELS` on the JPEGs in `ELEA_TEST_SUBJECTS`, `ELEA_TEST_SKIES` and `ELEA_TEST_GROUPS`, upright and up
+//! to 2048 px long; the name of one without what is looked for, or without several persons, starts with `nothing`.
 
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use elea_media::Share;
 use elea_protocol::SubjectKind;
 
-use super::{BIREFNET_LITE, EOMT_SKYSEG, Subjects};
+use super::{BIREFNET_LITE, EOMT_SKYSEG, Seen, Subjects};
 use crate::ml::Worker;
 use crate::testing::{elea_ml, measured_dir, media, peak_memory};
 
@@ -24,7 +24,7 @@ struct Measured {
 async fn measured(kind: SubjectKind, models: &str, photos: &str) -> Measured {
     let dir = tempfile::tempdir().expect("temporary directory");
     let sets = [&BIREFNET_LITE, &EOMT_SKYSEG];
-    let set = if kind == SubjectKind::Sky { &EOMT_SKYSEG } else { &BIREFNET_LITE };
+    let set = if kind == SubjectKind::Subject { &BIREFNET_LITE } else { &EOMT_SKYSEG };
     for name in set.packages.iter().flat_map(|package| package.files).map(|spec| spec.name) {
         std::fs::copy(measured_dir(models).join(name), dir.path().join(name)).expect("model file");
     }
@@ -44,7 +44,10 @@ async fn measured(kind: SubjectKind, models: &str, photos: &str) -> Measured {
         let photo = dir.path().join("photo.jpg");
         std::fs::copy(&path, &photo).expect("photo");
         let started = Instant::now();
-        let found = subjects.find(kind, photo).await.expect("an answer").is_some();
+        let found = match subjects.find(kind, photo).await.expect("an answer") {
+            Seen::Map(map) => map.is_some(),
+            Seen::Persons(persons) => persons.len() > 1,
+        };
         println!("{name}: {} in {:.1?}", if found { "a map" } else { "nothing" }, started.elapsed());
         took += started.elapsed();
         right += usize::from(found != name.starts_with("nothing"));
@@ -70,4 +73,12 @@ async fn the_real_models_find_the_sky_of_photos() {
     let Measured { right, all, peak } = measured(SubjectKind::Sky, "ELEA_TEST_SKY_MODELS", "ELEA_TEST_SKIES").await;
     assert!(all > 0 && right * 100 >= all * 95, "the models find too little or too much");
     assert!(peak < 600, "they take more than they make sure of");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real models and photos: mise run test:ml"]
+async fn the_real_model_tells_the_persons_of_photos_apart() {
+    let Measured { right, all, peak } = measured(SubjectKind::Person, "ELEA_TEST_SKY_MODELS", "ELEA_TEST_GROUPS").await;
+    assert!(all > 0 && right * 100 >= all * 95, "the model finds too little or too much");
+    assert!(peak < 600, "it takes more than it makes sure of");
 }

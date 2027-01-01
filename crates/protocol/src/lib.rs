@@ -86,7 +86,8 @@ pub struct ServerInfo {
     /// from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
     /// from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
     /// inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
-    /// data of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects.
+    /// data of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects,
+    /// from 16 on those of a person in it.
     #[serde(default)]
     pub editing: u32,
     /// What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -107,6 +108,9 @@ pub struct ServerInfo {
     /// Whether the server finds the sky of a photo for a mask: that this is on and its models are ready.
     #[serde(default)]
     pub sky: bool,
+    /// The same for the persons in it, each with a mask of their own.
+    #[serde(default)]
+    pub persons: bool,
 }
 
 /// What this version has for [`ServerInfo::copying`].
@@ -122,7 +126,7 @@ pub const LINKING: u32 = 1;
 pub const SEARCHING: u32 = 1;
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 15;
+pub const EDITING: u32 = 16;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;
@@ -826,15 +830,15 @@ pub struct TextRecognitionUpdate {
     pub enabled: bool,
 }
 
-/// Finding the subjects of photos and their sky, as admins see it.
+/// Finding the subjects of photos, their sky and the persons in them, as admins see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SubjectSelection {
     pub enabled: bool,
     /// The model that finds the subject.
     pub model: ModelState,
-    /// The models that find the sky. Without them the subject is found all the same. They are not downloaded by themselves
-    /// where this was turned on before there were any.
+    /// The models that find the sky, and with one of them persons. Without them the subject is found all the same. They
+    /// are not downloaded by themselves where this was turned on before there were any.
     pub sky: ModelState,
     /// How many bytes downloading the models for the sky takes.
     pub sky_size: u64,
@@ -856,6 +860,28 @@ pub struct SubjectMap {
     /// The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear one.
     #[schema(required, pattern = "^[0-9a-f]{64}$")]
     pub map: Option<String>,
+}
+
+/// The persons the server told apart in a photo: where somebody is, never who. Faces and names have no part in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoPersons {
+    /// From left to right, and always in the same order; at most 10, the largest. Empty for a photo without a clear one.
+    pub persons: Vec<PhotoPerson>,
+}
+
+/// Somebody in a photo, with the frame around them as parts of the photo as its file is displayed, before any turn or
+/// crop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoPerson {
+    /// The SHA-256 of the map as lowercase hex, which names it.
+    #[schema(pattern = "^[0-9a-f]{64}$")]
+    pub map: String,
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// Finding faces and grouping them into people, as admins see it.

@@ -1867,6 +1867,39 @@ async fn the_maps_of_subjects_are_those_of_then_and_those_found_since() {
     assert_eq!(app.query_text(findings).await, "now above then", "what was found last stays");
 }
 
+#[tokio::test]
+async fn the_persons_of_a_photo_are_those_of_one_finding() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let mut photos = Vec::new();
+    for _ in 0..3 {
+        photos.push(app.upload(&anna, "photo", &camera.shoot()).await);
+    }
+    let keep = async |asset: Uuid, file: &'static [u8], maps: &'static [&'static [u8]]| {
+        let persons: Vec<_> = maps.iter().map(|map| (map.to_vec(), [0.0, 0.0, 0.5, 1.0])).collect();
+        let file = Sha256::of(file);
+        let kept =
+            app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep_persons(tx, asset, "m", &file, &persons)?));
+        kept.await.expect("kept");
+    };
+    for &asset in &photos {
+        keep(asset, b"then", &[b"left", b"right"]).await;
+    }
+    let name = snapshot(&app).await;
+    keep(photos[0], b"since", &[b"alone"]).await;
+    keep(photos[1], b"since", &[]).await;
+    app.sql("DELETE FROM subject_findings WHERE asset_id = ?1", [photos[2].to_string()]).await;
+    app.sql("DELETE FROM subject_maps WHERE asset_id = ?1", [photos[2].to_string()]).await;
+
+    go_back(&app, &anna, &name).await;
+
+    let found = "SELECT group_concat(ifnull((SELECT group_concat(CAST(content AS TEXT), ' ' ORDER BY place) \
+           FROM found_persons p JOIN subject_maps m ON (m.asset_id, m.kind, m.sha256) = (p.asset_id, p.kind, p.map_sha256) \
+           WHERE p.asset_id = a.id), 'nobody'), ', ' ORDER BY a.id) FROM assets a";
+    assert_eq!(app.query_text(found).await, "alone, nobody, left right");
+}
+
 /// Going back has to say for every table whose word counts. Whoever adds one decides that here and in the module.
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "one line for each table")]
@@ -1898,6 +1931,7 @@ async fn every_table_is_decided_about() {
         "face_rejections",
         "face_scans",
         "faces",
+        "found_persons",
         "hidden_assets",
         "immich_album_assets",
         "immich_albums",

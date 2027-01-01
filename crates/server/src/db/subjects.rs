@@ -1,9 +1,9 @@
-//! Where the subject of a photo and its sky are, as models found them. A map is named by the hash of its PNG and stays
-//! as long as the photo, since edits and their history name it. What was found last is kept beside the maps, so nobody
-//! waits for a model to look at a file it saw already.
+//! Where the subject of a photo, its sky and the persons in it are, as models found them. A map is named by the hash of
+//! its PNG and stays as long as the photo, since edits and their history name it. What was found last is kept beside the
+//! maps, so nobody waits for a model to look at a file it saw already.
 
-use elea_protocol::SubjectKind;
-use rusqlite::{Connection, OptionalExtension};
+use elea_protocol::{PhotoPerson, SubjectKind};
+use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use crate::storage::Sha256;
@@ -15,6 +15,7 @@ fn name_of(kind: SubjectKind) -> &'static str {
     match kind {
         SubjectKind::Subject => "subject",
         SubjectKind::Sky => "sky",
+        SubjectKind::Person => "person",
     }
 }
 
@@ -44,21 +45,81 @@ pub fn keep(
     source: &Sha256,
     map: Option<&[u8]>,
 ) -> rusqlite::Result<Finding> {
-    let (id, kind) = (asset.to_string(), name_of(kind));
-    let finding = map.map(|png| Sha256::of(png).to_string());
-    if let (Some(sha256), Some(png)) = (&finding, map) {
-        conn.execute(
-            "INSERT INTO subject_maps (asset_id, kind, sha256, content) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
-            (&id, kind, sha256, png),
-        )?;
+    let finding = map.map(|png| keep_map(conn, asset, kind, png)).transpose()?;
+    keep_finding(conn, asset, kind, model, source, finding.as_deref())?;
+    Ok(finding)
+}
+
+/// The persons that `model` found in the file `source` of a photo, unless it is yet to look at it.
+pub fn persons(
+    conn: &Connection,
+    asset: Uuid,
+    model: &str,
+    source: &Sha256,
+) -> rusqlite::Result<Option<Vec<PhotoPerson>>> {
+    if found(conn, asset, SubjectKind::Person, model, source)?.is_none() {
+        return Ok(None);
     }
+    let mut statement = conn.prepare(
+        "SELECT map_sha256, frame_left, frame_top, frame_width, frame_height FROM found_persons \
+         WHERE asset_id = ?1 ORDER BY place",
+    )?;
+    let person = |row: &Row<'_>| {
+        let [left, top, width, height] = [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?];
+        Ok(PhotoPerson { map: row.get(0)?, left, top, width, height })
+    };
+    statement.query_map([asset.to_string()], person)?.collect::<rusqlite::Result<_>>().map(Some)
+}
+
+/// Keeps the persons that `model` found in the file `source` of a photo: the PNG of the map of each and the left, the top,
+/// the width and the height of the frame around them.
+pub fn keep_persons(
+    conn: &Connection,
+    asset: Uuid,
+    model: &str,
+    source: &Sha256,
+    persons: &[(Vec<u8>, [f64; 4])],
+) -> rusqlite::Result<Vec<PhotoPerson>> {
+    let id = asset.to_string();
+    conn.execute("DELETE FROM found_persons WHERE asset_id = ?1", [&id])?;
+    keep_finding(conn, asset, SubjectKind::Person, model, source, None)?;
+    let keep = |(place, (png, frame)): (u32, &(Vec<u8>, [f64; 4]))| {
+        let map = keep_map(conn, asset, SubjectKind::Person, png)?;
+        let [left, top, width, height] = *frame;
+        conn.execute(
+            "INSERT INTO found_persons (asset_id, place, map_sha256, frame_left, frame_top, frame_width, frame_height) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            (&id, place, &map, left, top, width, height),
+        )?;
+        Ok(PhotoPerson { map, left, top, width, height })
+    };
+    (0..).zip(persons).map(keep).collect()
+}
+
+fn keep_map(conn: &Connection, asset: Uuid, kind: SubjectKind, png: &[u8]) -> rusqlite::Result<String> {
+    let sha256 = Sha256::of(png).to_string();
+    conn.execute(
+        "INSERT INTO subject_maps (asset_id, kind, sha256, content) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+        (asset.to_string(), name_of(kind), &sha256, png),
+    )?;
+    Ok(sha256)
+}
+
+fn keep_finding(
+    conn: &Connection,
+    asset: Uuid,
+    kind: SubjectKind,
+    model: &str,
+    source: &Sha256,
+    map: Option<&str>,
+) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO subject_findings (asset_id, kind, model, source_sha256, map_sha256) VALUES (?1, ?2, ?3, ?4, ?5) \
          ON CONFLICT (asset_id, kind) DO UPDATE SET model = excluded.model, source_sha256 = excluded.source_sha256, \
            map_sha256 = excluded.map_sha256",
-        (&id, kind, model, source.to_string(), &finding),
+        (asset.to_string(), name_of(kind), model, source.to_string(), map),
     )?;
-    Ok(finding)
+    Ok(())
 }
 
 /// The PNG of a map of the photo.
@@ -104,12 +165,22 @@ pub(super) fn copy(conn: &Connection, asset: Uuid, other: Uuid) -> rusqlite::Res
          SELECT ?2, kind, model, source_sha256, map_sha256 FROM subject_findings WHERE asset_id = ?1 ON CONFLICT DO NOTHING",
         (&ids.0, &ids.1),
     )?;
+    // Only those of the finding that is there now: one of its own may say that there is nobody.
+    conn.execute(
+        "INSERT INTO found_persons (asset_id, place, map_sha256, frame_left, frame_top, frame_width, frame_height) \
+         SELECT own.asset_id, p.place, p.map_sha256, p.frame_left, p.frame_top, p.frame_width, p.frame_height \
+         FROM found_persons p JOIN subject_findings f USING (asset_id, kind) \
+           JOIN subject_findings own ON own.asset_id = ?2 AND own.kind = f.kind AND own.model = f.model \
+             AND own.source_sha256 = f.source_sha256 \
+         WHERE p.asset_id = ?1 ON CONFLICT DO NOTHING",
+        (&ids.0, &ids.1),
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use SubjectKind::{Sky, Subject};
+    use SubjectKind::{Person, Sky, Subject};
 
     use super::*;
     use crate::error::Error;
@@ -161,5 +232,47 @@ mod tests {
             Ok::<_, Error>(())
         });
         checked.await.expect("written");
+    }
+
+    #[tokio::test]
+    async fn persons_keep_their_order_and_a_new_look_replaces_them_but_not_their_maps() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let mut assets = Vec::new();
+        for index in 0..3 {
+            let file = fixtures::picture(dir.path(), &format!("{index}.jpg"), index);
+            assets.push(app.upload(&anna, "photo", &file).await);
+        }
+        let [asset, other, third] = assets[..] else { panic!("three photos") };
+
+        let checked = app.store().write(move |tx| {
+            let (file, newer) = (Sha256::of(b"file"), Sha256::of(b"newer"));
+            let person = |map: &[u8], left: f64| (map.to_vec(), [left, 0.25, 0.125, 0.5]);
+            let all = [person(b"z", 0.0), person(b"a", 0.5), person(b"m", 0.75)];
+            assert_eq!(persons(tx, asset, "m", &file)?, None, "nobody asked yet");
+            let kept = keep_persons(tx, asset, "m", &file, &all)?;
+            assert_eq!(kept.iter().map(|person| person.left).collect::<Vec<_>>(), [0.0, 0.5, 0.75]);
+            assert_eq!(persons(tx, asset, "m", &file)?, Some(kept.clone()));
+            assert_eq!((persons(tx, asset, "n", &file)?, persons(tx, asset, "m", &newer)?), (None, None));
+            assert!(has(tx, asset, Person, &kept[2].map)? && !has(tx, asset, Subject, &kept[2].map)?);
+
+            keep_persons(tx, other, "m", &file, &[])?;
+            keep_persons(tx, third, "m", &newer, &[])?;
+            assert_eq!(persons(tx, other, "m", &file)?, Some(Vec::new()), "nobody is an answer as well");
+            copy(tx, asset, third)?;
+            assert_eq!(persons(tx, third, "m", &newer)?, Some(Vec::new()), "its own finding stays");
+            assert!(has(tx, third, Person, &kept[0].map)?, "an edit may name it");
+            tx.execute("DELETE FROM subject_findings WHERE asset_id = ?1", [other.to_string()])?;
+            copy(tx, asset, other)?;
+            assert_eq!(persons(tx, other, "m", &file)?, Some(kept.clone()));
+
+            let fewer = keep_persons(tx, asset, "m", &newer, &all[1..2])?;
+            assert_eq!(persons(tx, asset, "m", &newer)?, Some(fewer.clone()));
+            assert_eq!(fewer, kept[1..2]);
+            assert!(has(tx, asset, Person, &kept[0].map)?, "an edit may name it still");
+            Ok::<_, Error>(())
+        });
+        checked.await.expect("checked");
     }
 }

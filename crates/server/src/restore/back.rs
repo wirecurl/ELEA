@@ -614,6 +614,13 @@ fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
     for table in ["subject_maps", "subject_findings"] {
         copy(conn, table, "s.asset_id IN (SELECT id FROM main.assets)")?;
     }
+    // Those of a finding from then are not among those of one since.
+    copy(
+        conn,
+        "found_persons",
+        "EXISTS (SELECT 1 FROM snapshot.subject_findings t JOIN main.subject_findings m USING (asset_id, kind, model, \
+           source_sha256) WHERE t.asset_id = s.asset_id AND t.kind = s.kind)",
+    )?;
     let changed = ids(
         conn,
         "SELECT a.id FROM snapshot.assets a JOIN main.assets m ON m.id = a.id \

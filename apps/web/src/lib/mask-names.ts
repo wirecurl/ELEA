@@ -21,6 +21,8 @@ export const MASK_NAMES: Record<MaskKind, () => string> = {
 export const SUBJECT_MASKS = {
   subject: ['subject', 'background'],
   sky: ['sky', 'aroundSky'],
+  // Edits with a mask of a person are left to the server, so none is ever named.
+  person: ['subject', 'background'],
 } as const satisfies Record<SubjectKind, readonly [MaskKind, MaskKind]>
 
 export const maskAmountName = (name: MaskAmount): string => AMOUNT_NAMES[name]()

@@ -605,7 +605,7 @@ impl Client {
         let request = self.request(Method::POST, &format!("assets/{asset}/subject"));
         let request = match kind {
             SubjectKind::Subject => request,
-            SubjectKind::Sky => request.query(&[("kind", kind)]),
+            SubjectKind::Sky | SubjectKind::Person => request.query(&[("kind", kind)]),
         };
         json(self.send(request).await?).await.map(|SubjectMap { map }| map)
     }

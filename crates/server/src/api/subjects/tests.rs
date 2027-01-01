@@ -67,6 +67,28 @@ fn outside(dir: &Path, name: &str) -> std::path::PathBuf {
     path
 }
 
+async fn find_persons(app: &TestApp, session: &Session, asset: Uuid) -> TestResponse {
+    app.send(request(Method::POST, &format!("/api/assets/{asset}/persons")).session(session).empty()).await
+}
+
+async fn persons(app: &TestApp, session: &Session, asset: Uuid) -> Vec<Value> {
+    let response = find_persons(app, session, asset).await;
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    response.json()["persons"].as_array().expect("persons").clone()
+}
+
+/// A photo of two persons to the tiny model, the one on the right surer and larger.
+fn couple(dir: &Path, name: &str) -> std::path::PathBuf {
+    let path = dir.join(name);
+    let colour = |x: u32, y: u32| match (x, y) {
+        (60..180, 100..400) => [255, 0, 255],
+        (300..540, 40..400) => [255, 0, 0],
+        _ => [0; 3],
+    };
+    image::RgbImage::from_fn(600, 400, |x, y| image::Rgb(colour(x, y))).save(&path).expect("saved");
+    path
+}
+
 async fn map(app: &TestApp, session: &Session, asset: Uuid, map: &Value) -> TestResponse {
     let uri = format!("/api/assets/{asset}/subject/{}", map.as_str().expect("a map"));
     app.send(request(Method::GET, &uri).session(session).empty()).await
@@ -394,5 +416,83 @@ async fn without_the_models_for_the_sky_the_subject_is_found_as_before() {
 
     app.sql("UPDATE settings SET subjects_enabled = 0", []).await;
     assert_eq!(outcome(&find_sky(&app, &anna, asset).await), expected(StatusCode::CONFLICT, "subjects_disabled"));
+    assert_eq!(offered().await, false);
+}
+
+#[tokio::test]
+async fn the_persons_of_a_photo_are_found_together_once_and_from_left_to_right() {
+    let app = TestApp::new();
+    app.turn_sky_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &couple(dir.path(), "a.jpg")).await;
+    let empty = photo(&app, &anna, &square(dir.path(), "b.jpg", 100)).await;
+
+    let (found, sky) = tokio::join!(persons(&app, &anna, asset), find_sky(&app, &anna, asset));
+    assert_eq!(sky.json()["map"], Value::Null, "looked for beside them");
+    let frames = [[0.1, 0.25, 0.2, 0.75], [0.5, 0.1, 0.4, 0.9]];
+    assert_eq!(found.len(), frames.len(), "{found:?}");
+    for (person, frame) in found.iter().zip(frames) {
+        for (side, expected) in ["left", "top", "width", "height"].into_iter().zip(frame) {
+            let side = person[side].as_f64().expect("a number");
+            assert!((side - expected).abs() < 0.015, "{person} {expected}");
+        }
+        let picture = map(&app, &anna, asset, &person["map"]).await;
+        assert_eq!(picture.body[16..26], [0, 0, 2, 0, 0, 0, 1, 85, 8, 0], "512 x 341 in 8-bit grey");
+        let keys: Vec<_> = person.as_object().expect("an object").keys().collect();
+        assert_eq!(keys, ["height", "left", "map", "top", "width"], "nothing says who it is");
+    }
+    assert_ne!(found[0]["map"], found[1]["map"]);
+    assert_eq!(persons(&app, &anna, empty).await, Vec::<Value>::new());
+
+    // Without the model only what is remembered is left.
+    std::fs::remove_dir_all(app.state().derived().models_dir()).expect("removed");
+    app.state().subjects().finder(SubjectKind::Person).check().expect("checked");
+    assert_eq!(persons(&app, &anna, asset).await, found);
+    assert_eq!(persons(&app, &anna, empty).await, Vec::<Value>::new(), "that there is nobody as well");
+    let one = request(Method::POST, &format!("/api/assets/{asset}/subject?kind=person")).session(&anna).empty();
+    assert_eq!(outcome(&app.send(one).await), expected(StatusCode::BAD_REQUEST, "invalid_request"));
+}
+
+#[tokio::test]
+async fn who_may_not_edit_a_photo_learns_nothing_of_the_persons_in_it() {
+    let app = TestApp::new();
+    app.turn_sky_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &couple(dir.path(), "a.jpg")).await;
+    persons(&app, &anna, asset).await;
+
+    assert_eq!(outcome(&find_persons(&app, &ben, asset).await), expected(StatusCode::NOT_FOUND, "asset_not_found"));
+    let nobody = request(Method::POST, &format!("/api/assets/{asset}/persons")).empty();
+    assert_eq!(app.send(nobody).await.status, StatusCode::UNAUTHORIZED);
+    let video = app.upload(&anna, "video", &fixtures::video(dir.path(), "a.mp4")).await;
+    assert_eq!(outcome(&find_persons(&app, &anna, video).await), expected(StatusCode::CONFLICT, "not_a_photo"));
+}
+
+#[tokio::test]
+async fn persons_are_offered_with_the_sky_and_need_one_of_its_models() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &couple(dir.path(), "a.jpg")).await;
+    app.sql("DELETE FROM jobs", []).await;
+    let offered = async || app.send(request(Method::GET, "/api/server").empty()).await.json()["persons"].clone();
+
+    let not_ready = expected(StatusCode::CONFLICT, "model_not_ready");
+    assert_eq!(outcome(&find_persons(&app, &anna, asset).await), not_ready);
+    assert_eq!(offered().await, false);
+    app.turn_sky_on().await;
+    assert_eq!(offered().await, true);
+    std::fs::write(app.state().derived().models_dir().join("sky-finder.onnx"), vec![0; 3229]).expect("damaged");
+    assert_eq!(outcome(&find_persons(&app, &anna, asset).await), not_ready);
+    assert_eq!(app.query_text("SELECT kind FROM jobs").await, "download_sky_models");
+    app.turn_sky_on().await;
+    assert_eq!(persons(&app, &anna, asset).await.len(), 2);
+
+    app.sql("UPDATE settings SET subjects_enabled = 0", []).await;
+    assert_eq!(outcome(&find_persons(&app, &anna, asset).await), expected(StatusCode::CONFLICT, "subjects_disabled"));
     assert_eq!(offered().await, false);
 }

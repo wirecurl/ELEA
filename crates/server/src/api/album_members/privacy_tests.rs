@@ -638,7 +638,9 @@ pub(crate) fn written(house: &House, named: &Named, method: &str, path: &str) ->
             json!({ "edit": { "mirrored": true, "quarterTurns": 0, "straighten": 0.0,
                 "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 } } })
         }),
-        "/api/assets/{id}/subject" => about(&[house.inside, house.outside], |_| Value::Null),
+        "/api/assets/{id}/persons" | "/api/assets/{id}/subject" => {
+            about(&[house.inside, house.outside], |_| Value::Null)
+        }
         "/api/duplicates/{id}/dismiss" => about(&[house.duplicates], |_| Value::Null),
         "/api/guest-files/accept"
         | "/api/guest-files/delete"

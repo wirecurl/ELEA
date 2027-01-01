@@ -4,9 +4,9 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { isApiError, isTransient } from '@/lib/api/client'
 import { findSubjectMap, serverInfoQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
-import type { MaskSubject, SubjectKind } from '@/lib/api/schema.gen'
+import type { MaskSubject } from '@/lib/api/schema.gen'
 import { fullWords, MASK_NAMES, SUBJECT_MASKS } from '@/lib/mask-names'
-import { type Joining, MAX_SUBJECTS, subjectOfKind, subjectsOf } from '@/lib/masks'
+import { type Joining, MAX_SUBJECTS, type SingleKind, subjectOfKind, subjectsOf } from '@/lib/masks'
 import { m } from '@/paraglide/messages'
 
 import { watchHands } from './hands'
@@ -14,7 +14,7 @@ import type { MaskTool } from './use-masks'
 
 /** What is to be found, and what it is to become. */
 interface Wanted {
-  kind: SubjectKind
+  kind: SingleKind
   isBackground: boolean
   /** For a further shape of the mask that was chosen, else for a mask. */
   joining?: Joining
@@ -59,7 +59,7 @@ function noticeOf(error: unknown, wanted: Search): SubjectNotice {
 export function useSubject(assetId: string, tool: MaskTool) {
   const queryClient = useQueryClient()
   const { mutateAsync: find } = useMutation({
-    mutationFn: ({ kind, signal }: { kind: SubjectKind; signal: AbortSignal }) => findSubjectMap(assetId, kind, signal),
+    mutationFn: ({ kind, signal }: { kind: SingleKind; signal: AbortSignal }) => findSubjectMap(assetId, kind, signal),
   })
   const [held, setSearch] = useState<Search>()
   const [heldNotice, setNotice] = useState<SubjectNotice>()
@@ -89,14 +89,14 @@ export function useSubject(assetId: string, tool: MaskTool) {
   /** The only subject a further shape of the chosen mask can be of, if it has one. */
   const ownOf = (joins: boolean): MaskSubject | undefined =>
     joins && tool.mask ? subjectsOf([tool.mask])[0] : undefined
-  const isOf = (subject: MaskSubject, kind: SubjectKind) => (subject.kind ?? 'subject') === kind
+  const isOf = (subject: MaskSubject, kind: SingleKind) => (subject.kind ?? 'subject') === kind
   /** What was found for one mask is that of the others, too. */
   const knownFor = ({ kind, joining }: Wanted): MaskSubject | undefined => {
     const own = ownOf(joining !== undefined)
     return own && isOf(own, kind) ? own : subjectOfKind(tool.masks, kind)
   }
   /** Why no mask can be of this kind, or no further shape of the chosen one. */
-  const blocked = (kind: SubjectKind, joins: boolean): string | undefined => {
+  const blocked = (kind: SingleKind, joins: boolean): string | undefined => {
     const own = ownOf(joins)
     if (own) return isOf(own, kind) ? undefined : m.edit_subject_other()
     const isFull = !subjectOfKind(tool.masks, kind) && subjectsOf(tool.masks).length >= MAX_SUBJECTS

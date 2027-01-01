@@ -1,5 +1,5 @@
-//! The subjects of photos and their sky: models find where they are, for edits that change only them or only what is
-//! around them.
+//! The subjects of photos, their sky and the persons in them: models find where they are, for edits that change only
+//! them or only what is around them.
 
 mod finder;
 
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use base64ct::{Base64, Encoding};
 use elea_ml_protocol::{Call, MAP_SIDE};
-use elea_protocol::SubjectKind;
+use elea_protocol::{PhotoPerson, SubjectKind};
 use tokio::sync::watch;
 use url::Url;
 use uuid::Uuid;
@@ -95,14 +95,30 @@ pub struct SubjectSet {
     pub packages: &'static [Package],
 }
 
+/// What the persons found with `EoMT` small alone are kept with. Other limits in `elea-ml` need another one.
+const PERSONS: &str = "eomt-small-persons-v1";
+
 /// How long finding a subject may take, the photo that `elea-ml` is at and loading the model included.
 const TIMEOUT: Duration = Duration::from_secs(180);
 /// How many photos a user may have the server look at at once, and all together. They take turns.
 const MOST_OF_USER: usize = 3;
 const MOST: usize = 12;
 
-/// What came of looking for the subject of a photo: the hash of its map, or `None` without a clear subject.
-pub type Answer = Result<Finding, Trouble>;
+/// What came of looking at a photo.
+pub type Answer = Result<Found, Trouble>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Found {
+    /// The hash of the map of its subject or sky, or `None` without a clear one.
+    Map(Finding),
+    Persons(Vec<PhotoPerson>),
+}
+
+/// The same before it is kept: PNGs of maps, those of persons with the frame around them.
+enum Seen {
+    Map(Option<Vec<u8>>),
+    Persons(Vec<(Vec<u8>, [f64; 4])>),
+}
 
 /// Why a photo could not be looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,8 +187,13 @@ impl Subjects {
     pub fn finder(&self, kind: SubjectKind) -> &Finder {
         match kind {
             SubjectKind::Subject => &self.subject,
-            SubjectKind::Sky => &self.sky,
+            SubjectKind::Sky | SubjectKind::Person => &self.sky,
         }
+    }
+
+    /// What is kept with what was found, so that others look again.
+    pub fn model_of(&self, kind: SubjectKind) -> &'static str {
+        if kind == SubjectKind::Person { PERSONS } else { self.finder(kind).id() }
     }
 
     /// Why `elea-ml` last failed, until it works again.
@@ -199,15 +220,22 @@ impl Subjects {
         Ok((answer, Some(Place { wanted, asked: Arc::clone(&self.asked), sender, answer: Err(Trouble::Failed) })))
     }
 
-    /// The map of what is looked for in the upright JPEG at `image`, or `None` when there is no clear one.
-    async fn find(&self, kind: SubjectKind, image: PathBuf) -> Result<Option<Vec<u8>>, Failure> {
+    /// What is looked for in the upright JPEG at `image`.
+    async fn find(&self, kind: SubjectKind, image: PathBuf) -> Result<Seen, Failure> {
         let call = match kind {
             SubjectKind::Subject => Call::FindSubject { model: self.subject.model(0), image },
             SubjectKind::Sky => Call::FindSky { finder: self.sky.model(0), drawer: self.sky.model(1), image },
+            SubjectKind::Person => {
+                let call = Call::FindPersons { finder: self.sky.model(0), image };
+                let persons = self.worker.find_persons(call, TIMEOUT).await?.into_iter().map(|person| {
+                    let frame = [person.left, person.top, person.width, person.height].map(f64::from);
+                    Ok((png_of(&person.map)?, frame))
+                });
+                return Ok(Seen::Persons(persons.collect::<Result<_, Failure>>()?));
+            }
         };
-        let Some(map) = self.worker.find_subject(call, TIMEOUT).await? else { return Ok(None) };
-        let png = Base64::decode_vec(&map).ok().filter(|png| is_map(png));
-        Ok(Some(png.ok_or_else(|| Failure::Runtime("it answered with something else than a map".to_owned()))?))
+        let map = self.worker.find_subject(call, TIMEOUT).await?;
+        Ok(Seen::Map(map.as_deref().map(png_of).transpose()?))
     }
 
     /// How many photos wait or are looked at.
@@ -238,8 +266,8 @@ pub async fn look(state: AppState, mut place: Place) {
 async fn find(state: &AppState, (asset, kind): Wanted) -> Result<Answer, Error> {
     let (subjects, preview) = (state.subjects(), state.derived().path(asset, Rendition::Preview));
     let Some(source) = file_hash(&preview).await? else { return Ok(Err(Trouble::PreviewMissing)) };
-    let map = match subjects.find(kind, preview.clone()).await {
-        Ok(map) => map,
+    let seen = match subjects.find(kind, preview.clone()).await {
+        Ok(seen) => seen,
         Err(failure) => {
             tracing::warn!(%asset, error = %failure, "no subject could be looked for");
             return Ok(Err(match failure {
@@ -258,14 +286,19 @@ async fn find(state: &AppState, (asset, kind): Wanted) -> Result<Answer, Error> 
         // It was drawn anew meanwhile, and nobody knows which one the model saw.
         return Ok(Err(Trouble::Failed));
     }
-    let model = subjects.finder(kind).id();
+    let model = subjects.model_of(kind);
     state
         .store()
         .write(move |tx| {
             if !db::assets::exists(tx, asset)? {
                 return Ok(Err(Trouble::Gone));
             }
-            Ok::<_, Error>(Ok(db::subjects::keep(tx, asset, kind, model, &source, map.as_deref())?))
+            Ok::<_, Error>(Ok(match seen {
+                Seen::Map(map) => Found::Map(db::subjects::keep(tx, asset, kind, model, &source, map.as_deref())?),
+                Seen::Persons(persons) => {
+                    Found::Persons(db::subjects::keep_persons(tx, asset, model, &source, &persons)?)
+                }
+            }))
         })
         .await
 }
@@ -274,7 +307,7 @@ async fn find(state: &AppState, (asset, kind): Wanted) -> Result<Answer, Error> 
 pub fn download_of(kind: SubjectKind) -> Job {
     match kind {
         SubjectKind::Subject => Job::DownloadSubjectModel,
-        SubjectKind::Sky => Job::DownloadSkyModels,
+        SubjectKind::Sky | SubjectKind::Person => Job::DownloadSkyModels,
     }
 }
 
@@ -285,6 +318,12 @@ pub async fn file_hash(path: &Path) -> Result<Option<Sha256>, Error> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(Error::internal(error)),
     }
+}
+
+/// The PNG of a map that `elea-ml` answered with as base64.
+fn png_of(map: &str) -> Result<Vec<u8>, Failure> {
+    let png = Base64::decode_vec(map).ok().filter(|png| is_map(png));
+    png.ok_or_else(|| Failure::Runtime("it answered with something else than a map".to_owned()))
 }
 
 /// Whether `png` begins like a PNG in 8-bit grey of the size of a map.
@@ -313,7 +352,7 @@ pub const TINY: SubjectSet = SubjectSet {
     }])],
 };
 
-/// The same for the sky, which is what is blue.
+/// The same for the sky, which is what is blue, and for persons: one is what is red and another what is magenta.
 #[cfg(test)]
 pub const TINY_SKY: SubjectSet = SubjectSet {
     id: "tiny-sky-v1",

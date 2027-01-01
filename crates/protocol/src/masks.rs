@@ -142,7 +142,7 @@ pub struct MaskCircle {
     pub feather: f64,
 }
 
-/// What a photo is of or its sky, as the server found it.
+/// What a photo is of, its sky or a person in it, as the server found it.
 ///
 /// `POST /api/assets/{id}/subject` tells the map of what it is of, a picture in 8-bit grey of the shape of the photo with
 /// 255 where it is all subject. The crate `elea-color` defines how that is drawn to the edges of the photo. A mask is of one
@@ -219,6 +219,8 @@ pub enum SubjectKind {
     #[default]
     Subject,
     Sky,
+    /// One of the persons in it: where somebody is, not who. `POST /api/assets/{id}/persons` tells their maps.
+    Person,
 }
 
 impl SubjectKind {
@@ -882,9 +884,10 @@ mod tests {
         let kind = |mask: &Value| read(mask).map(|mask| mask.subject.expect("a subject").kind).ok();
         assert_eq!(kind(&plain), Some(SubjectKind::Subject));
         assert_eq!(kind(&of(json!("sky"))), Some(SubjectKind::Sky));
+        assert_eq!(kind(&of(json!("person"))), Some(SubjectKind::Person));
         let named = read(&of(json!("subject"))).expect("a mask");
         assert_eq!(serde_json::to_value(named).expect("JSON"), plain, "it is never written");
-        for later in [json!("person"), json!("Sky"), json!(""), json!(1), json!(["sky"]), Value::Null] {
+        for later in [json!("face"), json!("Sky"), json!(""), json!(1), json!(["sky"]), Value::Null] {
             assert_eq!(kind(&of(later.clone())), None, "{later}");
             let told = serde_json::from_value::<Mask>(of(later.clone()));
             assert!(told.is_ok_and(|mask| mask.subject.is_some()), "{later} leaves the rest readable");
@@ -910,6 +913,10 @@ mod tests {
         assert!(Mask::are_valid(&both(&one, &one)) && Mask::are_valid(&both(&one, &other)));
         assert!(Mask::are_valid(&[both(&one, &other), both(&other, &one)].concat()));
         assert!(!Mask::are_valid(&[both(&one, &other).as_slice(), &[mask(&third)]].concat()), "three maps");
+        let [somebody, another] = ["3c", "4d"].map(|map| of(&map.repeat(32), SubjectKind::Person));
+        assert!(Mask::are_valid(&both(&somebody, &another)) && Mask::are_valid(&both(&somebody, &other)));
+        assert!(!Mask::are_valid(&[both(&somebody, &another).as_slice(), &[mask(&other)]].concat()), "three maps");
+        assert!(!Mask { parts: vec![part(&another)], ..mask(&somebody) }.is_valid(), "two in one mask");
         for second in [&other, &third, &of(&one.map, SubjectKind::Sky)] {
             assert!(!Mask { parts: vec![part(second)], ..mask(&one) }.is_valid());
             assert!(!Mask { parts: vec![part(&one), part(second)], ..round.clone() }.is_valid());

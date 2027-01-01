@@ -4,8 +4,8 @@
 //! something unreadable is killed; every request it had open fails, and the next one starts a new process, after a
 //! pause that grows with each crash in a row. A process left idle is stopped, which gives its memory back.
 //!
-//! Finding a subject or the sky takes far more memory than the rest. When the process ends over one, the other requests
-//! it had open are not to blame: they are told so, and there is no pause.
+//! Finding a subject, the sky or persons takes far more memory than the rest. When the process ends over one, the other
+//! requests it had open are not to blame: they are told so, and there is no pause.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use elea_media::{Confine, Reach, Share, memory_cgroup};
-use elea_ml_protocol::{Call, Code, Face, Outcome, PREFIX, Request, Response, TextLine};
+use elea_ml_protocol::{Call, Code, Face, Outcome, PREFIX, Person, Request, Response, TextLine};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{Notify, oneshot};
@@ -83,7 +83,7 @@ type Answer = Result<Outcome, Failure>;
 /// A caller waiting for an answer.
 #[derive(Debug)]
 struct Waiting {
-    /// Whether it asked for a subject or the sky.
+    /// Whether it asked for a subject, the sky or persons.
     subject: bool,
     answer: oneshot::Sender<Answer>,
 }
@@ -177,6 +177,15 @@ impl Worker {
         .await
     }
 
+    /// Runs `call` and returns the persons of a photo, failing after `timeout`.
+    pub(crate) async fn find_persons(&self, call: Call, timeout: Duration) -> Result<Vec<Person>, Failure> {
+        self.answer(call, timeout, |outcome| match outcome {
+            Outcome::Persons { persons } => Some(persons),
+            _ => None,
+        })
+        .await
+    }
+
     /// Runs `call`, takes from its outcome what `expected` finds there, and remembers a failure.
     async fn answer<T>(
         &self,
@@ -200,7 +209,8 @@ impl Worker {
     }
 
     async fn run(&self, call: Call, timeout: Duration) -> Result<Outcome, Failure> {
-        let (process, id, answer) = self.register(matches!(call, Call::FindSubject { .. } | Call::FindSky { .. }))?;
+        let subject = matches!(call, Call::FindSubject { .. } | Call::FindSky { .. } | Call::FindPersons { .. });
+        let (process, id, answer) = self.register(subject)?;
         let frame = elea_ml_protocol::encode(&Request { id, call })
             .map_err(|error| Failure::Runtime(format!("cannot encode the request: {error}")))?;
         let written = async {

@@ -804,6 +804,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/persons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["find_persons"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/preview": {
         parameters: {
             query?: never;
@@ -6317,7 +6333,7 @@ export interface components {
             subtracts?: boolean;
         };
         /**
-         * @description What a photo is of or its sky, as the server found it.
+         * @description What a photo is of, its sky or a person in it, as the server found it.
          *
          *     `POST /api/assets/{id}/subject` tells the map of what it is of, a picture in 8-bit grey of the shape of the photo with
          *     255 where it is all subject. The crate `elea-color` defines how that is drawn to the edges of the photo. A mask is of one
@@ -6941,6 +6957,27 @@ export interface components {
              */
             commandId: string;
         };
+        /**
+         * @description Somebody in a photo, with the frame around them as parts of the photo as its file is displayed, before any turn or
+         *     crop.
+         */
+        PhotoPerson: {
+            /** Format: double */
+            height: number;
+            /** Format: double */
+            left: number;
+            /** @description The SHA-256 of the map as lowercase hex, which names it. */
+            map: string;
+            /** Format: double */
+            top: number;
+            /** Format: double */
+            width: number;
+        };
+        /** @description The persons the server told apart in a photo: where somebody is, never who. Faces and names have no part in it. */
+        PhotoPersons: {
+            /** @description From left to right, and always in the same order; at most 10, the largest. Empty for a photo without a clear one. */
+            persons: components["schemas"]["PhotoPerson"][];
+        };
         /** @description A point of a photo in fractions of its width and height as displayed. It may lie a little outside. */
         PhotoPoint: {
             /** Format: double */
@@ -7512,7 +7549,8 @@ export interface components {
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
              *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
              *     inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
-             *     data of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects.
+             *     data of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects,
+             *     from 16 on those of a person in it.
              */
             editing?: number;
             /**
@@ -7525,6 +7563,8 @@ export interface components {
             needsSetup: boolean;
             /** @description Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address. */
             passkeys: boolean;
+            /** @description The same for the persons in it, each with a mask of their own. */
+            persons?: boolean;
             /**
              * Format: int32
              * @description What a search knows beside what it does on every server, which 0 stands for: from 1 on stars, keywords and
@@ -7883,13 +7923,13 @@ export interface components {
          * @description What of a photo a map shows.
          * @enum {string}
          */
-        SubjectKind: "subject" | "sky";
+        SubjectKind: "subject" | "sky" | "person";
         /** @description What the server found when it looked for the subject of a photo or its sky. */
         SubjectMap: {
             /** @description The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear one. */
             map: string | null;
         };
-        /** @description Finding the subjects of photos and their sky, as admins see it. */
+        /** @description Finding the subjects of photos, their sky and the persons in them, as admins see it. */
         SubjectSelection: {
             enabled: boolean;
             /** @description The model that finds the subject. */
@@ -7897,8 +7937,8 @@ export interface components {
             /** @description Why the process that runs the models last failed, until it works again. English, for admins. */
             runtimeError?: string | null;
             /**
-             * @description The models that find the sky. Without them the subject is found all the same. They are not downloaded by themselves
-             *     where this was turned on before there were any.
+             * @description The models that find the sky, and with one of them persons. Without them the subject is found all the same. They
+             *     are not downloaded by themselves where this was turned on before there were any.
              */
             sky: components["schemas"]["ModelState"];
             /**
@@ -8777,6 +8817,8 @@ export type PhotoContent = components['schemas']['PhotoContent'];
 export type PhotoEdit = components['schemas']['PhotoEdit'];
 export type PhotoEditChange = components['schemas']['PhotoEditChange'];
 export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
+export type PhotoPerson = components['schemas']['PhotoPerson'];
+export type PhotoPersons = components['schemas']['PhotoPersons'];
 export type PhotoPoint = components['schemas']['PhotoPoint'];
 export type PhotoToHide = components['schemas']['PhotoToHide'];
 export type PhotoTurn = components['schemas']['PhotoTurn'];
@@ -12722,6 +12764,92 @@ export interface operations {
             };
         };
     };
+    find_persons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A photo */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The persons in the photo, each with the map for `subject` of a mask of a `person`. They are told apart and not recognised: this knows no faces and no names. What is known comes at once, else it takes some seconds. Whoever gives up may ask again: the server goes on and remembers it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoPersons"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`; `not_ready` while the preview of the photo is being made, ask again later; `rendition_unavailable` when it cannot be made */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the models for the sky are downloaded, one of which finds persons as well */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_subjects`: too many photos wait, of the user or of all */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_enough_memory` when the server has too little free for the model now, or `subject_failed` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     asset_preview: {
         parameters: {
             query?: {
@@ -13059,7 +13187,7 @@ export interface operations {
     find_subject: {
         parameters: {
             query?: {
-                /** @description What to look for. Left out for what the photo is of. */
+                /** @description What to look for. Left out for what the photo is of. Not `person`: those have a request of their own. */
                 kind?: components["schemas"]["SubjectKind"];
             };
             header?: never;
@@ -13152,14 +13280,14 @@ export interface operations {
             path: {
                 /** @description A photo */
                 id: string;
-                /** @description The `map` of its subject or sky, or of a mask of one of its edits */
+                /** @description The `map` of its subject, its sky or a person, or of a mask of one of its edits */
                 map: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Where the subject or the sky is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo */
+            /** @description Where the subject, the sky or the person is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo */
             200: {
                 headers: {
                     [name: string]: unknown;

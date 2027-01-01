@@ -390,12 +390,13 @@ impl TestServer {
             .expect("solved");
     }
 
-    /// Has the server find the subject in the left half of a photo that is as wide as four to three, and the sky in the
-    /// upper one.
+    /// Has the server find the subject or a person in the left half of a photo that is as wide as four to three, and the
+    /// sky in the upper one.
     pub fn find_subject(&self, asset: Uuid, kind: SubjectKind) -> MaskSubject {
         let (name, png) = match kind {
             SubjectKind::Subject => ("subject", left_half()),
             SubjectKind::Sky => ("sky", upper_half()),
+            SubjectKind::Person => ("person", left_half()),
         };
         let map = named(&png);
         self.database()

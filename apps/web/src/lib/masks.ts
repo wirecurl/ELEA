@@ -131,6 +131,9 @@ export const shapesOf = (masks: readonly Mask[]): MaskShape[] => masks.flatMap((
 export const sameSubject = (a: MaskSubject, b: MaskSubject): boolean =>
   a.map === b.map && (a.kind ?? 'subject') === (b.kind ?? 'subject')
 
+/** What a photo has one of at most, so that its kind tells which map is meant. */
+export type SingleKind = Exclude<SubjectKind, 'person'>
+
 /** The subjects that masks are of, each once. */
 export function subjectsOf(masks: readonly Mask[]): MaskSubject[] {
   const subjects = shapesOf(masks).flatMap(({ subject }) => subject ?? [])
@@ -138,7 +141,7 @@ export function subjectsOf(masks: readonly Mask[]): MaskSubject[] {
 }
 
 /** The subject of this kind that masks are of, if any is. */
-export const subjectOfKind = (masks: readonly Mask[], wanted: SubjectKind): MaskSubject | undefined =>
+export const subjectOfKind = (masks: readonly Mask[], wanted: SingleKind): MaskSubject | undefined =>
   subjectsOf(masks).find(({ kind = 'subject' }) => kind === wanted)
 
 /** One shape of a mask: its own is the first, those of its parts follow. */

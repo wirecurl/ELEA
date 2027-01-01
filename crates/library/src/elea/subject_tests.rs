@@ -167,6 +167,25 @@ fn a_photo_is_never_shown_without_a_mask_whose_map_is_missing() {
     quit(library, &events);
 }
 
+#[test]
+fn a_mask_of_one_person_is_left_to_the_server() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    edit_there(&server, &anna, asset, dark_around(vec![server.find_subject(asset, SubjectKind::Person)]));
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::All);
+    library.sign_in_elea(&server.url, &anna.username, PASSWORD, DEVICE).expect("sign in");
+    wait_until(&events, || library.timeline(&Scope::Library).expect("timeline").len() == 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+
+    let (shown, _) = quarters(&library, key);
+    assert_eq!(shown.map(|quarter| quarter.into_iter().all(|channel| channel < 60)), [false, true, false, true]);
+    assert_eq!(library.editor(key).map(drop).expect_err("no editor").kind(), ErrorKind::LaterEdit);
+    quit(library, &events);
+}
+
 struct Home {
     runtime: tokio::runtime::Runtime,
     server: MockServer,

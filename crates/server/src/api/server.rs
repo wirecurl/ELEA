@@ -25,6 +25,7 @@ pub(super) async fn health(State(state): State<AppState>) -> Json<Health> {
 pub(super) async fn info(State(state): State<AppState>) -> Result<Json<ServerInfo>, Error> {
     let read = |conn: &Connection| Ok::<_, Error>((db::users::any(conn)?, db::settings::subjects_enabled(conn)?));
     let (any_user, subjects) = state.store().read(read).await?;
+    let sky = subjects && state.subjects().finder(SubjectKind::Sky).ready();
     Ok(Json(ServerInfo {
         version: state.version().to_owned(),
         needs_setup: !any_user,
@@ -34,7 +35,9 @@ pub(super) async fn info(State(state): State<AppState>) -> Result<Json<ServerInf
         copying: COPYING,
         linking: LINKING,
         subjects,
-        sky: subjects && state.subjects().finder(SubjectKind::Sky).ready(),
+        sky,
+        // One of the models for the sky finds them.
+        persons: sky,
     }))
 }
 
@@ -64,7 +67,7 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 15, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false })
+            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 16, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false, "persons": false })
         );
 
         app.store()
@@ -81,7 +84,7 @@ mod tests {
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 15, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false })
+            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 16, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false, "persons": false })
         );
         app.sql("UPDATE settings SET subjects_enabled = 1", []).await;
         let response = app.send(request(Method::GET, "/api/server").empty()).await;

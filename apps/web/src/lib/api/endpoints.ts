@@ -50,12 +50,12 @@ import type {
   SessionCreate,
   SettingsUpdate,
   SmartSearchUpdate,
-  SubjectKind,
   SubjectSelectionUpdate,
   TextRecognitionUpdate,
   TimelineScope,
   UserUpdate,
 } from './schema.gen'
+import type { SingleKind } from '@/lib/masks'
 import type { MemoryOf } from '@/lib/memories'
 import { isUnfinished } from '@/lib/recognition'
 import { isRestoring } from '@/lib/snapshots'
@@ -646,7 +646,7 @@ export const sensorLightUrl = (id: string, version: string) =>
   `${assetPath(id)}/sensor-light/picture?v=${encodeURIComponent(version)}`
 
 /** Has the server find the subject of a photo or its sky, which may take a minute. It goes on when nobody waits any more. */
-export const findSubjectMap = (id: string, kind: SubjectKind, signal: AbortSignal) =>
+export const findSubjectMap = (id: string, kind: SingleKind, signal: AbortSignal) =>
   request('post', '/api/assets/{id}/subject', {
     params: { id },
     // A server that finds no sky knows no kinds.

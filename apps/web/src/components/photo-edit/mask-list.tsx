@@ -29,7 +29,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { Mask, SubjectKind } from '@/lib/api/schema.gen'
+import type { Mask } from '@/lib/api/schema.gen'
 import {
   fullWords,
   JOINING_NAMES,
@@ -42,7 +42,7 @@ import {
   shapeNote,
   SUBJECT_MASKS,
 } from '@/lib/mask-names'
-import { type Joining, JOININGS, joiningOf, shapesOf } from '@/lib/masks'
+import { type Joining, JOININGS, joiningOf, shapesOf, type SingleKind } from '@/lib/masks'
 import type { Draft, Size } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
@@ -68,9 +68,9 @@ const JOINING_ICONS: Record<Joining, LucideIcon> = {
 }
 
 /** What the server finds in the photo. `off` tells those who can change it that it does not, and everyone else nothing. */
-export type Offers = Partial<Record<SubjectKind, 'found' | 'off'>>
+export type Offers = Partial<Record<SingleKind, 'found' | 'off'>>
 
-const OFF: Record<SubjectKind, () => string> = { subject: m.edit_subject_off, sky: m.edit_sky_off }
+const OFF: Record<SingleKind, () => string> = { subject: m.edit_subject_off, sky: m.edit_sky_off }
 
 /**
  * Adds a mask, or where it `joins` them a shape of the chosen one. What that is to do comes first and then its kind, in

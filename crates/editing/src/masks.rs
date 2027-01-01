@@ -210,8 +210,9 @@ fn kind_of_shape(shape: &MaskShape<'_>, is_around: bool) -> MaskKind {
         (Some(_), ..) => MaskKind::Gradient,
         (_, Some(_), _) => MaskKind::Circle,
         (_, _, Some(subject)) => match (subject.kind, is_around) {
-            (SubjectKind::Subject, false) => MaskKind::Subject,
-            (SubjectKind::Subject, true) => MaskKind::Background,
+            // Edits with a mask of a person are left to the server, so none is ever named.
+            (SubjectKind::Subject | SubjectKind::Person, false) => MaskKind::Subject,
+            (SubjectKind::Subject | SubjectKind::Person, true) => MaskKind::Background,
             (SubjectKind::Sky, false) => MaskKind::Sky,
             (SubjectKind::Sky, true) => MaskKind::AroundSky,
         },
