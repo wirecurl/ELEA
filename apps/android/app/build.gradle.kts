@@ -6,7 +6,12 @@ plugins {
 
 android {
     namespace = "elea.android"
-    compileSdk = 37
+    compileSdk {
+        version =
+            release(37) {
+                minorApiLevel = 1
+            }
+    }
 
     defaultConfig {
         // Without the name of the product: that may still change, the id cannot once the app is published.
