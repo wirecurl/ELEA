@@ -4,19 +4,16 @@
 
 use elea_ml_protocol::Outcome;
 use image::RgbImage;
-use image::imageops::{FilterType, crop_imm, resize};
+use image::imageops::{FilterType, resize};
 use ort::session::Session;
 use ort::value::Tensor;
 
+use crate::eomt;
 use crate::map::{self, Shares};
 use crate::models::{Failed, runtime};
 use crate::photo;
 
-/// `EoMT` takes a square of this side with the photo in its top left corner, and answers with a quarter of it.
-const SIDE: u32 = 640;
-const CELLS: u32 = SIDE / 4;
-/// How many things something may be to it, and which of them are a tree and the sky: the classes of COCO, and none.
-const CLASSES: usize = 134;
+/// Which classes of `EoMT` are a tree and the sky.
 const TREE: usize = 116;
 const SKY: usize = 119;
 /// The other model takes a square of this side, whatever the shape of the photo.
@@ -36,41 +33,10 @@ pub struct Guess {
 
 /// Where the sky may be, or `None` where there is none.
 pub fn guess(session: &mut Session, photo: &RgbImage) -> Result<Option<Guess>, Failed> {
-    let (width, height) = map::fitted(photo.dimensions(), SIDE);
-    let small = resize(photo, width, height, FilterType::Triangle);
-    let side = SIDE as usize;
-    let mut values = vec![0.0; 3 * side * side];
-    for (row, line) in map::planes(small.as_raw()).chunks_exact(width as usize).enumerate() {
-        let (channel, row) = (row / height as usize, row % height as usize);
-        let start = (channel * side + row) * side;
-        values[start..start + line.len()].copy_from_slice(line);
-    }
-    let input = Tensor::from_array(([1, 3, side, side], values)).map_err(runtime)?;
-    let outputs = session.run(ort::inputs!["photo" => input]).map_err(runtime)?;
-    let numbers = |name: &str| {
-        let output = outputs.get(name).ok_or_else(|| runtime(format!("the model has no {name}")))?;
-        output.try_extract_tensor::<f32>().map(|(_, values)| values).map_err(runtime)
-    };
-    let (classes, masks) = (numbers("classes")?.as_chunks::<CLASSES>().0, numbers("masks")?);
-    let cells = (CELLS * CELLS) as usize;
-    if masks.is_empty() || masks.len() != classes.len() * cells {
-        return Err(runtime("the model answered without a map"));
-    }
-    let (mut sky, mut trees) = (vec![0.0; cells], vec![0.0; cells]);
-    for (classes, mask) in classes.iter().zip(masks.chunks_exact(cells)) {
-        for (sum, share) in [(&mut sky, classes[SKY]), (&mut trees, classes[TREE])] {
-            for (sum, &value) in sum.iter_mut().zip(mask) {
-                *sum += share / (1.0 + (-value).exp());
-            }
-        }
-    }
     let whole = map::size(photo.dimensions());
-    let (width, height) = map::fitted((width, height), CELLS);
-    let within = |values: Vec<f32>| {
-        let square = map::shares((CELLS, CELLS), values)?;
-        Ok::<_, Failed>(map::scaled(&crop_imm(&square, 0, 0, width, height).to_image(), whole))
-    };
-    let guess = Guess { sky: within(sky)?, trees: within(trees)? };
+    let guess = eomt::look(session, photo, |seen| {
+        Ok(Guess { sky: map::scaled(&seen.whole(SKY)?, whole), trees: map::scaled(&seen.whole(TREE)?, whole) })
+    })?;
     Ok(guess.sky.iter().any(|&share| share > LEAST).then_some(guess))
 }
 

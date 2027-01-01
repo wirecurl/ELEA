@@ -8,6 +8,7 @@
 
 mod clip;
 mod codes;
+mod eomt;
 mod faces;
 mod map;
 mod memory;
