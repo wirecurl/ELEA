@@ -271,16 +271,25 @@ nonisolated final class FakeSender: FileSender {
 
     let events: AsyncStream<SenderEvent>
     private let told: AsyncStream<SenderEvent>.Continuation
-    private let state = Mutex<(all: [Sent], alive: [String], cancelled: [[String]?])>(([], [], []))
+    private let state = Mutex<(all: [Sent], alive: [String], cancelled: [[String]?], isAsked: Bool)>(([], [], [], false))
+    private let gate: Task<Void, Never>?
 
-    init(alive: String...) {
+    /// Before `gate` is done it does not say what is on its way.
+    init(alive: String..., gate: Task<Void, Never>? = nil) {
         (events, told) = AsyncStream.makeStream()
+        self.gate = gate
         state.withLock { $0.alive = alive }
     }
 
     var all: [Sent] { state.withLock { $0.all } }
     var cancelled: [[String]?] { state.withLock { $0.cancelled } }
-    func sending() async -> [String] { state.withLock { $0.alive } }
+    /// Whether somebody wanted to know what is on its way.
+    var isAsked: Bool { state.withLock { $0.isAsked } }
+    func sending() async -> [String] {
+        state.withLock { $0.isAsked = true }
+        await gate?.value
+        return state.withLock { $0.alive }
+    }
 
     func send(_ upload: Upload, body: URL, mayCost: Bool) {
         let bytes = (try? Data(contentsOf: body)) ?? Data()

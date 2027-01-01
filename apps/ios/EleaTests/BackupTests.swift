@@ -275,6 +275,7 @@ struct BackupTests {
         let proposal = BackupProposal(account: FakeEngine.anna, photos: 1, videos: 0)
 
         try await the.session.signOut()
+        try await wait { the.backup.state == .unknown }
         // As the library forgets it with the account.
         the.engine.change {
             $0 = .init(
@@ -297,6 +298,35 @@ struct BackupTests {
         #expect(another.account.server == server && another.account.username == "ben")
         await the.backup.turnOn(another)
         try await wait { the.sender.all.count == 3 && courier.now.errand != nil }
+    }
+
+    @Test func `ends even the first run with the account it is for`() async throws {
+        let (opened, open) = AsyncStream<Void>.makeStream()
+        let sender = FakeSender(gate: Task { for await _ in opened { return } })
+        let the = await setup(FakePhotos("a"), sender: sender)
+        try await wait { sender.isAsked }
+        try await the.session.signOut()
+        try await wait { the.session.state == .signedOut }
+        open.yield()
+        try await wait { sender.cancelled == [nil] && the.backup.state == .unknown && !the.backup.isBusy }
+        #expect(await sender.sending().isEmpty)
+    }
+
+    @Test func `parts from an account another takes the place of at once`() async throws {
+        let courier = FakeCourier()
+        let the = await setup(FakePhotos("a"), courier: courier)
+        try await wait { the.sender.all.count == 1 && courier.now.errand != nil && !the.backup.isBusy }
+        the.engine.change {
+            $0 = .init(
+                settings: .init(isOn: false, photosOverMobile: false, videosOverMobile: false, onlyWhileCharging: false, screenshots: true)
+            )
+        }
+        the.account.change { $0.account = Account(server: "https://photos.example.com/", name: "Ben", username: "ben", isExpired: false) }
+        the.account.tell(.accountChanged)
+        try await wait { the.backup.state == .off }
+        #expect(courier.now.errand == nil)
+        #expect(the.sender.cancelled == [nil])
+        #expect(await the.sender.sending().isEmpty)
     }
 
     @Test func `says why it cannot tell what there is to back up`() async throws {

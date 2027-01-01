@@ -49,6 +49,8 @@ final class Backup {
     @ObservationIgnored private let open: (any EngineProtocol) -> any PhoneBackupProtocol
     @ObservationIgnored private var engine: (any PhoneBackupProtocol)?
     @ObservationIgnored private var account = Session.State.starting
+    /// Whose photos it was last told to back up.
+    @ObservationIgnored private var owner: Account?
     @ObservationIgnored private var taking: Task<Void, Never>?
     @ObservationIgnored private var isPrepared = false
     @ObservationIgnored private var isListening = false
@@ -188,19 +190,26 @@ final class Backup {
     private func take(_ account: Session.State) async {
         switch account {
         case .starting: return
-        case .signedIn:
+        case .signedIn(let account):
+            // Who signs in right after somebody signed out may be all that is seen of it.
+            if let owner, owner.server != account.server || owner.username != account.username { await leave() }
+            owner = account
             engine = (try? session.opened).map(open)
             await readState()
             await instruct()
             wake()
-        case .broken, .signedOut, .expired:
-            engine = nil
-            isPrepared = false
-            // The token of before is good for nothing any more.
-            if isListening { await stop() }
-            state = .unknown
-            await instruct()
+        case .broken, .signedOut, .expired: await leave()
         }
+    }
+
+    /// Drops what is under way for the account before, whose token is good for nothing any more.
+    private func leave() async {
+        owner = nil
+        engine = nil
+        isPrepared = false
+        if isListening || work != nil { await stop() }
+        state = .unknown
+        await instruct()
     }
 
     /// Finds what the system has from an earlier launch, and hears from now on what comes of it.
