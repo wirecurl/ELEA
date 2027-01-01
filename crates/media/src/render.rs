@@ -109,11 +109,10 @@ impl Media {
         // A second in, past fades from black, but within very short clips.
         let seek = probe.duration.map_or(0.0, |duration| (duration.as_secs_f64() / 2.0).min(1.0));
         match self.poster(&source, probe, work.path(), seek).await {
-            Err(Error::Failed { .. }) if seek > 0.0 => self.poster(&source, probe, work.path(), 0.0).await?,
+            Err(Error::Failed { .. } | Error::Output { .. }) if seek > 0.0 => {
+                self.poster(&source, probe, work.path(), 0.0).await?;
+            }
             result => result?,
-        }
-        if tokio::fs::metadata(&poster).await.map_or(0, |file| file.len()) == 0 {
-            return Err(Error::Output { tool: Tool::Ffmpeg, message: "no frame was decoded".into() });
         }
         self.render_from(&poster, out).await
     }
@@ -288,8 +287,14 @@ impl Media {
             args.extend(strings(&["-threads", "1"]));
         }
         args.extend(strings(&["-q:v", "2", "-update", "1", "-y", "-f", "image2"]));
-        args.push(ffmpeg_file(&work.join(POSTER)));
-        self.ffmpeg(&args, source, work, POSTER_TIMEOUT).await
+        let poster = work.join(POSTER);
+        args.push(ffmpeg_file(&poster));
+        self.ffmpeg(&args, source, work, POSTER_TIMEOUT).await?;
+        // Past the last frame, ffmpeg may write nothing and still call it a success.
+        if tokio::fs::metadata(&poster).await.map_or(0, |file| file.len()) == 0 {
+            return Err(Error::Output { tool: Tool::Ffmpeg, message: "no frame was decoded".into() });
+        }
+        Ok(())
     }
 }
 

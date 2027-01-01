@@ -368,6 +368,25 @@ async fn a_rotated_video_is_probed_rendered_and_transcoded() {
     assert_eq!((&result.video_codec, &result.audio_codec), (&VideoCodec::H264, &Some(AudioCodec::Aac)));
 }
 
+#[tokio::test]
+async fn a_clip_whose_last_frame_is_held_past_its_middle_has_a_poster() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("short.mov");
+    // Two frames, at 0 and 20 ms, in a clip of 67 ms. In full range ffmpeg ends well without having written a picture.
+    let args = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=50", "-frames:v", "2"];
+    let full_range = ["-vf", "scale=out_range=full,format=yuvj420p", "-c:v", "libx264"];
+    let held = ["-bsf:v", "setts=duration='if(eq(N,1),0.0467/TB,DURATION)'"];
+    tool("ffmpeg", args.iter().chain(&full_range).chain(&held).map(OsStr::new).chain([path.as_os_str()]));
+    let media = media();
+    let probe = media.probe(&path, None).await.expect("probes");
+    let out = Out::new();
+
+    media.render_video(&path, &probe, out.renditions()).await.expect("renders");
+
+    assert_eq!(size(&media, &out.preview).await, (Some(320), Some(240)));
+    assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+}
+
 /// The key frames of a video, in seconds from its start.
 fn key_frames(path: &Path) -> Vec<f64> {
     let output = Command::new("ffprobe")
