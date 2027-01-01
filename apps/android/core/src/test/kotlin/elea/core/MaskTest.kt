@@ -86,6 +86,12 @@ class MaskTest {
     }
 
     @Test
+    fun `a mask of the sky is left to a later version`() {
+        assertNull(known("""{"subject":{"map":"$map","kind":"sky"}}"""))
+        assertNull("in a part", known("""$gradient,"parts":[{"subject":{"map":"$map","kind":"sky"}}]}"""))
+    }
+
+    @Test
     fun `the opposite of a mask takes away what was added and the other way round`() {
         val gradient = Gradient(Place(0.5, 0.1), Place(0.5, 0.4))
         val within = MaskPart(subtracts = true, inverted = true, gradient = gradient)
