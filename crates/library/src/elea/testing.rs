@@ -395,7 +395,7 @@ impl TestServer {
         let map = left_half();
         let sha256 = named(&map);
         self.database()
-            .execute("INSERT INTO subject_maps VALUES (?1, ?2, ?3)", (asset.to_string(), &sha256, map))
+            .execute("INSERT INTO subject_maps VALUES (?1, 'subject', ?2, ?3)", (asset.to_string(), &sha256, map))
             .expect("a map");
         sha256
     }

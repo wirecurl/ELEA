@@ -205,6 +205,14 @@ pub struct TintRange {
     pub inverted: bool,
 }
 
+/// What of a photo a map shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SubjectKind {
+    /// What the photo is of.
+    Subject,
+    Sky,
+}
+
 /// What a mask adds to the light and colour of the photo. Neither gets past the end of a slider together. Everything is
 /// neutral at 0 and left out then, and all amounts go from -100 to 100 unless they say otherwise.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, ToSchema)]

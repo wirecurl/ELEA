@@ -3,7 +3,7 @@
 use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use elea_protocol::{ErrorBody, SubjectMap};
+use elea_protocol::{ErrorBody, SubjectKind, SubjectMap};
 use rusqlite::Connection;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -65,7 +65,9 @@ async fn find(
         return Err(missing_preview(&state, asset).await?);
     };
     let model = subjects.set().id;
-    let known = move |conn: &Connection| Ok::<_, Error>(db::subjects::found(conn, asset, model, &source)?);
+    let known = move |conn: &Connection| {
+        Ok::<_, Error>(db::subjects::found(conn, asset, SubjectKind::Subject, model, &source)?)
+    };
     if let Some(map) = state.store().read(known).await? {
         return Ok(axum::Json(SubjectMap { map }));
     }

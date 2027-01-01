@@ -350,7 +350,7 @@ pub(crate) async fn secret(app: &TestApp, session: &Session, dir: &Path, colour:
     )
     .await;
     app.sql(
-        "INSERT INTO subject_maps (asset_id, sha256, content) VALUES (?1, ?2, CAST('Secret map' AS BLOB))",
+        "INSERT INTO subject_maps (asset_id, kind, sha256, content) VALUES (?1, 'subject', ?2, CAST('Secret map' AS BLOB))",
         [id.clone(), MAP.to_owned()],
     )
     .await;

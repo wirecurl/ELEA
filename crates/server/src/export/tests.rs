@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode};
 use elea_media::{Gps, Metadata};
-use elea_protocol::ResourceRole;
+use elea_protocol::{ResourceRole, SubjectKind};
 use jiff::tz::Offset;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -912,8 +912,9 @@ async fn the_maps_of_subjects_go_out_with_the_photos_whose_masks_are_or_were_of_
     house.app.sql(size, []).await;
     let find = async |map: &'static [u8]| {
         let file = Sha256::of(b"file");
-        let kept =
-            house.app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, "m", &file, Some(map))?));
+        let kept = house.app.store().write(move |tx| {
+            Ok::<_, Error>(db::subjects::keep(tx, asset, SubjectKind::Subject, "m", &file, Some(map))?)
+        });
         kept.await.expect("kept").expect("a map")
     };
     let (first, second) = (find(b"first").await, find(b"second").await);

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use base64ct::{Base64, Encoding};
 use elea_ml_protocol::{Call, MAP_SIDE};
+use elea_protocol::SubjectKind;
 use tokio::sync::watch;
 use url::Url;
 use uuid::Uuid;
@@ -210,7 +211,7 @@ async fn find(state: &AppState, asset: Uuid) -> Result<Answer, Error> {
             if !db::assets::exists(tx, asset)? {
                 return Ok(Err(Trouble::Gone));
             }
-            Ok::<_, Error>(Ok(db::subjects::keep(tx, asset, model, &source, map.as_deref())?))
+            Ok::<_, Error>(Ok(db::subjects::keep(tx, asset, SubjectKind::Subject, model, &source, map.as_deref())?))
         })
         .await
 }

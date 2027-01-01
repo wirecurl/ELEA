@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::http::{Method, StatusCode, header};
-use elea_protocol::{Export, ExportCreate, ExportState, ResourceRole};
+use elea_protocol::{Export, ExportCreate, ExportState, ResourceRole, SubjectKind};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -346,9 +346,16 @@ async fn a_map_of_a_subject_is_once_in_a_part_and_goes_with_the_last_photo_that_
     app.sql("UPDATE resources SET width = 4, height = 3, metadata = '{}'", []).await;
     let masked = &photos[..2];
     for asset in masked.iter().copied() {
-        let map = app
-            .store()
-            .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, "m", &Sha256::of(b"file"), Some(b"a map"))?));
+        let map = app.store().write(move |tx| {
+            Ok::<_, Error>(db::subjects::keep(
+                tx,
+                asset,
+                SubjectKind::Subject,
+                "m",
+                &Sha256::of(b"file"),
+                Some(b"a map"),
+            )?)
+        });
         let map = map.await.expect("kept").expect("a map");
         let edit = json!({
             "mirrored": false, "quarterTurns": 0, "straighten": 0.0,

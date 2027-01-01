@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::http::{Method, StatusCode};
-use elea_protocol::{Restore, RestoreState, SnapshotChanges};
+use elea_protocol::{Restore, RestoreState, SnapshotChanges, SubjectKind};
 use rusqlite::{Connection, TransactionBehavior};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1844,26 +1844,27 @@ async fn the_maps_of_subjects_are_those_of_then_and_those_found_since() {
     let mut camera = Camera::new();
     let (photo, gone) =
         (app.upload(&anna, "photo", &camera.shoot()).await, app.upload(&anna, "photo", &camera.shoot()).await);
-    let keep = async |asset: Uuid, model: &'static str, map: Option<&'static [u8]>| {
+    let keep = async |asset: Uuid, kind: SubjectKind, model: &'static str, map: Option<&'static [u8]>| {
         let kept = app
             .store()
-            .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, model, &Sha256::of(b"file"), map)?));
+            .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, kind, model, &Sha256::of(b"file"), map)?));
         kept.await.expect("kept")
     };
-    keep(photo, "then", Some(b"then")).await;
-    keep(gone, "then", Some(b"then")).await;
+    keep(photo, SubjectKind::Subject, "then", Some(b"then")).await;
+    keep(photo, SubjectKind::Sky, "above", Some(b"above")).await;
+    keep(gone, SubjectKind::Subject, "then", Some(b"then")).await;
     let name = snapshot(&app).await;
     app.sql("DELETE FROM subject_findings", []).await;
     app.sql("DELETE FROM subject_maps", []).await;
-    keep(photo, "now", Some(b"now")).await;
+    keep(photo, SubjectKind::Subject, "now", Some(b"now")).await;
 
     go_back(&app, &anna, &name).await;
 
-    let maps = "SELECT group_concat(CAST(content AS TEXT), ' ' ORDER BY content) FROM subject_maps WHERE asset_id = \
+    let maps = "SELECT group_concat(kind || ' ' || CAST(content AS TEXT), ', ' ORDER BY content) FROM subject_maps WHERE asset_id = \
         (SELECT min(id) FROM assets)";
-    assert_eq!(app.query_text(maps).await, "now then");
-    let findings = "SELECT group_concat(model, ' ' ORDER BY asset_id) FROM subject_findings";
-    assert_eq!(app.query_text(findings).await, "now then", "what was found last stays");
+    assert_eq!(app.query_text(maps).await, "sky above, subject now, subject then");
+    let findings = "SELECT group_concat(model, ' ' ORDER BY asset_id, kind DESC) FROM subject_findings";
+    assert_eq!(app.query_text(findings).await, "now above then", "what was found last stays");
 }
 
 /// Going back has to say for every table whose word counts. Whoever adds one decides that here and in the module.

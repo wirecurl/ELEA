@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode, header};
+use elea_protocol::SubjectKind::{self, Sky, Subject};
 use image::GenericImageView;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -1356,32 +1357,40 @@ async fn the_maps_of_subjects_go_with_copies_and_merges_and_end_with_the_photo()
     let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
     shared_with(&app, &anna, &[&ben]).await;
     let file = Sha256::of(b"file");
-    let keep = async |asset: Uuid, map: &'static [u8]| {
-        let kept = app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, "m", &file, Some(map))?));
+    let keep = async |asset: Uuid, kind: SubjectKind, map: &'static [u8]| {
+        let kept =
+            app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, kind, "m", &file, Some(map))?));
         kept.await.expect("kept").expect("a map")
     };
-    let has = async |asset: Uuid, map: &str| {
+    let has = async |asset: Uuid, kind: SubjectKind, map: &str| {
         let map = map.to_owned();
-        app.store().read(move |conn| Ok::<_, Error>(db::subjects::has(conn, asset, &map)?)).await.expect("read")
+        app.store().read(move |conn| Ok::<_, Error>(db::subjects::has(conn, asset, kind, &map)?)).await.expect("read")
     };
 
     let asset = photo(&app, &anna, 0).await;
-    let (first, second) = (keep(asset, b"first").await, keep(asset, b"second").await);
+    let (first, second) = (keep(asset, Subject, b"first").await, keep(asset, Subject, b"second").await);
+    let above = keep(asset, Sky, b"above").await;
     move_to(&app, &anna, &[asset], "shared").await;
     leave(&app, &ben, "everything").await;
     let copies = get(&app, &ben, "/api/sync").await.json()["assets"].clone();
     let copy = copies[0]["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).expect("a copy");
-    assert!(has(copy, &first).await && has(copy, &second).await, "its history may name either");
-    let found = app.store().read(move |conn| Ok::<_, Error>(db::subjects::found(conn, copy, "m", &file)?)).await;
-    assert_eq!(found.expect("read"), Some(Some(second)));
+    assert!(has(copy, Subject, &first).await && has(copy, Subject, &second).await, "its history may name either");
+    assert!(has(copy, Sky, &above).await && !has(copy, Subject, &above).await, "a sky stays one");
+    for (kind, map) in [(Subject, second), (Sky, above)] {
+        let found =
+            app.store().read(move |conn| Ok::<_, Error>(db::subjects::found(conn, copy, kind, "m", &file)?)).await;
+        assert_eq!(found.expect("read"), Some(Some(map)));
+    }
 
     let (kept, other) = (photo(&app, &anna, 1).await, photo(&app, &anna, 2).await);
-    let (own, taken) = (keep(kept, b"own").await, keep(other, b"taken").await);
+    let (own, taken) = (keep(kept, Subject, b"own").await, keep(other, Subject, b"taken").await);
+    let above = keep(other, Sky, b"above").await;
     applied(&app, &anna, &set(other, &turned(3))).await;
     let group = group(&app, "similar", &[kept, other]).await;
     let merge = json!({ "type": "mergeDuplicates", "groupId": group, "assetIds": [kept, other], "keepAssetId": kept });
     applied(&app, &anna, &merge).await;
-    assert!(has(kept, &own).await && has(kept, &taken).await, "the edit it took over may name it");
+    assert!(has(kept, Subject, &own).await && has(kept, Subject, &taken).await, "the edit it took over may name it");
+    assert!(has(kept, Sky, &above).await);
 
     applied(&app, &anna, &json!({ "type": "trash", "assetIds": [kept] })).await;
     applied(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [kept] })).await;

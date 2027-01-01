@@ -1,6 +1,7 @@
 //! Masks of the subject of a photo through the API: only a map found in the photo is taken, and none is drawn without it.
 
 use axum::http::StatusCode;
+use elea_protocol::SubjectKind;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -29,7 +30,9 @@ pub(in crate::api) fn left() -> Vec<u8> {
 /// Has a model find a subject in the photo, and returns the name of the map.
 pub(in crate::api) async fn find(app: &TestApp, asset: Uuid, map: Vec<u8>) -> String {
     let file = Sha256::of(b"file");
-    let found = app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, "m", &file, Some(&map))?));
+    let found = app
+        .store()
+        .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, SubjectKind::Subject, "m", &file, Some(&map))?));
     found.await.expect("kept").expect("a map")
 }
 
