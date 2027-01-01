@@ -952,6 +952,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   as the other. A mask is of one subject at most, as its two workings lie between nothing and all of one, and the masks
   of a photo together are of two. Several masks may share a map. All apps offer it but the one for iOS, which leaves such
   an edit, or one of two maps, to the server.
+- **One person of several** is a subject as well, with `kind: "person"`. Two persons of a photo are two maps, so a mask is
+  of one of them, and what tells them apart is the map. Nothing says who it is. Apps that do not know it leave such an
+  edit to the server.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.
@@ -967,7 +970,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   changed.
 - **What an app does not know of a mask** it never draws or changes: it shows the picture of the server and turns or
   resets the photo at most. A server knows further shapes and inverted ranges from `editing` 10 on, subjects from 14 on,
-  and the sky and a second map from 15 on; an older one refuses them.
+  the sky and a second map from 15 on, and persons from 16 on; an older one refuses them.
 - **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
   photo in red, which also shows while the shape or what narrows it changes and goes as soon as a slider changes
@@ -2635,6 +2638,21 @@ Choices made when building stage 1, with the reason for each.
   - **Nobody downloads it unasked:** turning the setting on fetches all models. Where it was on before, the page for
     admins says what is missing and how large it is, and one click fetches it. `sky` of `GET /api/server` tells apps
     whether the models are there, so none offers what would fail.
+- **Persons:** the first of the sky models, EoMT small, also tells the persons of a photo apart, each with a map of its
+  own, so this needs no further download and no setting of its own. It says where somebody is and never who: it has
+  nothing to do with finding faces, keeps no feature of anybody and works where that is off.
+  - **Who counts:** at least 0.5 % of the photo, a tenth of its longer side, and a model that is 85 % sure. Of two
+    findings that share more than 60 % of the smaller one, the surer one stays. At most 10 are kept, the largest, in the
+    order from left to right. A pixel goes to whom the model gives the larger share, which keeps heads apart that touch.
+  - **Limits:** the map is rough at curls before a bright wall, which shows as a seam with strong light, and the legs of
+    small persons may be missing. Whether a child on an arm is told apart from whoever carries it was not measured.
+  - **One request for all:** `POST /api/assets/{id}/persons` answers with the map and the frame of each. What is kept,
+    who may ask and how many may wait is as for the subject, and maps go only with the photo, chosen or not: a photo has
+    10 of them at most for each picture that was looked at, of some 10 KB.
+  - **Cost:** in a container with two processors a photo takes 1 to 2 s and `elea-ml` 430 MB at most; it does not begin
+    with less than 600 MB free. The subject, the sky and the persons of a photo asked for at once take turns, in 11 to 17 s
+    and no more memory than the subject alone.
+  - `persons` of `GET /api/server` tells apps whether they can be found.
 - **Finding faces:** a job looks at the 2048 px previews of photos the current model has not seen, the newest first,
   16 a run, after the search index has caught up, since `elea-ml` holds one image model at a time. Videos are left out:
   their poster frame seldom shows a face well. Every photo of a stack is looked at, but a person counts and shows a

@@ -78,7 +78,8 @@ those without text. Build the subject model into `.cache/birefnet-lite` with `sc
 of `BIREFNET_LITE` in `crates/server/src/subjects/mod.rs`, and put upright JPEGs of up to 2048 px into
 `.cache/test-subjects`, with names that start with `nothing` for those without a subject. For the sky it is the same with
 `scripts/sky-model.py` and `skyseg.onnx` in `.cache/sky`, under the names of `EOMT_SKYSEG`, and with photos in
-`.cache/test-skies`.
+`.cache/test-skies`. Photos with several persons go into `.cache/test-groups`, and those with fewer under names that
+start with `nothing`.
 
 ## Running with Docker
 
