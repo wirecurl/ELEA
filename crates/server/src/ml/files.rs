@@ -175,24 +175,22 @@ impl Package {
         Ok(())
     }
 
-    /// Whether `source`, a directory, holds something of the package under its published name. Blocks.
+    /// Whether `source`, a directory, holds something [`Self::import`] takes. Blocks.
     pub fn found_in(&self, source: &Path) -> io::Result<bool> {
-        for spec in self.published() {
-            if source.join(spec.name).try_exists()? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(holds_any(source, self.published())? || holds_any(source, self.files)?)
     }
 
-    /// Copies the files into `dir` from `source`, a directory with them, or with what they are published as, under the
-    /// published names, checking each before it is moved into place. Blocks.
+    /// Copies the files into `dir` from `source`, a directory with what they are published as or with themselves, under
+    /// the names of each, checking each before it is moved into place. Blocks.
     pub fn import(&self, source: &Path, dir: &Path) -> Result<(), Failure> {
         std::fs::create_dir_all(dir)?;
         if let Some(wrapper) = self.wrapper() {
             let path = source.join(wrapper.name);
-            check_file(&path, wrapper)?;
-            return self.unwrap(&path, dir);
+            // Without either, the one that can be downloaded is missed.
+            if path.try_exists()? || !holds_any(source, self.files)? {
+                check_file(&path, wrapper)?;
+                return self.unwrap(&path, dir);
+            }
         }
         for spec in self.files {
             let mut input = match File::open(source.join(spec.name)) {
@@ -427,6 +425,15 @@ impl ModelFiles {
         // The state is replaced whole, so one left by a panicking thread is still consistent.
         self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+fn holds_any(source: &Path, specs: &[Spec]) -> io::Result<bool> {
+    for spec in specs {
+        if source.join(spec.name).try_exists()? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Copies `input` to its place in `dir` once it proved to be the published file; otherwise nothing is left of it.
@@ -744,6 +751,24 @@ mod tests {
         assert!(package.found_in(published.path()).expect("looked"));
         package.import(published.path(), &target).expect("imported");
         assert_eq!(files(offline.path()), ["textual.onnx", "visual.onnx"]);
+    }
+
+    #[test]
+    fn imports_the_files_of_an_archive_without_it() {
+        let (offline, source) = (tempfile::tempdir().expect("directory"), tempfile::tempdir().expect("source"));
+        let package = archived(1, "unused");
+        let target = offline.path().join("models");
+        std::fs::copy(test_model("textual.onnx"), source.path().join("textual.onnx")).expect("copy");
+        assert!(package.found_in(source.path()).expect("looked"));
+        assert!(matches!(package.import(source.path(), &target), Err(Failure::NotFound { name: "visual.onnx" })));
+
+        std::fs::copy(test_model("visual.onnx"), source.path().join("visual.onnx")).expect("copy");
+        package.import(source.path(), &target).expect("imported");
+        assert_eq!(files(offline.path()), ["textual.onnx", "visual.onnx"]);
+
+        std::fs::write(source.path().join("pack.zip"), b"cut short").expect("written");
+        let refused = package.import(source.path(), &target);
+        assert!(matches!(refused, Err(Failure::Size { name: "pack.zip", .. })), "a damaged archive is told of");
     }
 
     #[tokio::test]
