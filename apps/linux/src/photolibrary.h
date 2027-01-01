@@ -84,8 +84,12 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool makesCopies READ makesCopies NOTIFY accountChanged)
     // The same of several versions of a photo.
     Q_PROPERTY(bool copiesVersions READ copiesVersions NOTIFY accountChanged)
-    // Whether it finds the subject of a photo for masks of that.
+    // Whether it finds the subject of a photo for masks of that, and its sky.
     Q_PROPERTY(bool findsSubjects READ findsSubjects NOTIFY accountChanged)
+    Q_PROPERTY(bool findsSky READ findsSky NOTIFY accountChanged)
+    // Whether it does not though the user could have it do so.
+    Q_PROPERTY(bool missesSubjects READ missesSubjects NOTIFY accountChanged)
+    Q_PROPERTY(bool missesSky READ missesSky NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -364,6 +368,9 @@ public:
     bool makesCopies() const;
     bool copiesVersions() const;
     bool findsSubjects() const;
+    bool findsSky() const;
+    bool missesSubjects() const;
+    bool missesSky() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;

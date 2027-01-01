@@ -23,8 +23,12 @@ FocusScope {
     property bool masking: Library.drawsMasks
     property bool maskColours: Library.drawsMaskColours
     property bool maskShapes: Library.drawsMaskShapes
-    // Whether the server is there to find the subject of a photo for masks.
-    property bool subjects: Library.findsSubjects && Library.problem !== Library.Problem.Offline
+    // Whether the server finds the subject of a photo and its sky for masks, or the user could have it do so. What it said
+    // last counts while it is out of reach.
+    property bool subjects: Library.findsSubjects
+    property bool sky: Library.findsSky
+    property bool missesSubjects: Library.missesSubjects
+    property bool missesSky: Library.missesSky
     property bool retouching: Library.drawsSpots
     property bool eyes: Library.drawsEyes
     property bool naming: Library.keepsVersions
@@ -957,6 +961,9 @@ FocusScope {
                     colours: root.maskColours
                     joins: root.maskShapes
                     finds: root.subjects || maskTool.knowsSubject
+                    findsSky: root.sky || maskTool.knowsSky
+                    missesSubject: root.missesSubjects
+                    missesSky: root.missesSky
                     tinting: root.tinting
                     onTintingToggled: root.tinting = !root.tinting
                     onTold: text => root.Accessible.announce(text)

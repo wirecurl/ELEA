@@ -6,8 +6,8 @@
 #include <cmath>
 #include <string>
 
-// A round subject in the middle of the left of a photo, with an edge that is soft on one side.
-inline rust::Box<elea::bridge::FoundSubject> foundSubject()
+// A round subject in the middle of the left of a photo, with an edge that is soft on one side. Its map is named by a letter.
+inline rust::Box<elea::bridge::FoundSubject> foundSubject(char name = 'a')
 {
     constexpr int kAcross = 64;
     constexpr int kDown = 40;
@@ -20,7 +20,7 @@ inline rust::Box<elea::bridge::FoundSubject> foundSubject()
             cells.push_back(std::uint8_t(std::lround(255 * std::clamp(0.5 - away / soft, 0.0, 1.0))));
         }
     }
-    return elea::bridge::new_found_subject(std::string(64, 'a'), elea::bridge::SubjectKind::Subject, kAcross, kDown,
+    return elea::bridge::new_found_subject(std::string(64, name), elea::bridge::SubjectKind::Subject, kAcross, kDown,
                                            std::move(cells));
 }
 

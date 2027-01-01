@@ -1040,6 +1040,177 @@ private slots:
         QTRY_COMPARE(tool()->search(), MaskTool::Search::Failed);
     }
 
+    void aMaskIsOfTheSkyOnceThatIsFound()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("sky", true));
+        QSignalSpy told(part("maskControls"), SIGNAL(told(QString)));
+        pick("addMask", "addMaskMenu", "addSky");
+        QCOMPARE(part("searchText")->property("text").toString(), u"Looking for the sky …"_s);
+        tool()->setAnswer(foundTheSky());
+        QTRY_COMPARE(chips(), QStringList{u"Sky 1"_s});
+        QCOMPARE(tool()->kind(), MaskTool::Kind::Sky);
+        QCOMPARE(told.takeLast().front().toString(), u"The sky was found."_s);
+        const auto covered = [&](qreal y) {
+            const QImage picture = qobject_cast<MaskAreaLayer *>(part("maskArea"))->picture();
+            return picture.isNull() ? -1 : qAlpha(picture.pixel(picture.width() / 2, int(y * picture.height())));
+        };
+        QTRY_VERIFY(covered(0.1) > 100 && covered(0.9) == 0);
+
+        // From now on it is known, and the subject is not.
+        QVERIFY(m_view->setProperty("sky", false));
+        QVERIFY(tool()->knowsSky() && !tool()->knowsSubject());
+        pick("addMask", "addMaskMenu", "addAroundSky");
+        QCOMPARE(chips(), (QStringList{u"Sky 1"_s, u"Everything but the sky 1"_s}));
+        QTRY_VERIFY(covered(0.1) == 0 && covered(0.9) > 100);
+        QVERIFY(tool()->isInverted() && !part("invert")->property("on").toBool());
+        pick("addMask", "addMaskMenu", "addCircle");
+        pickShape("uniteMenu", "uniteAroundSky");
+        pickShape("withinMenu", "withinSky");
+        QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Add: Everything but the sky"_s, u"Only within: Sky"_s}));
+        settleLayout();
+        QCOMPARE(part("shape1")->property("note").toString(), QString());
+        choose("showHistory");
+        QCOMPARE(titles().mid(0, 2), (QStringList{u"Circle 1: only within (Sky)"_s, u"Circle 1: Everything but the sky added"_s}));
+    }
+
+    void aMaskIsOfTheSubjectOrOfTheSky()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("subjects", true)
+                && m_view->setProperty("sky", true));
+        tool()->add(MaskTool::Kind::Subject);
+        tool()->setAnswer(found());
+        QTRY_COMPARE(chips(), QStringList{u"Subject 1"_s});
+        const QString other = u"A mask is of either the subject or the sky. Add a mask of its own for this."_s;
+        QCOMPARE(rows("uniteMenu", {"uniteSubject", "uniteBackground", "uniteSubjectProblem", "uniteSky", "uniteAroundSky",
+                                    "uniteSkyProblem"}),
+                 (QStringList{u"Subject"_s, u"Background"_s, u"(Sky)"_s, u"(Everything but the sky)"_s, other}));
+        QCOMPARE(rows("subtractMenu", {"subtractSubject", "subtractBackground", "subtractSky", "subtractAroundSky"}),
+                 (QStringList{u"Subject"_s, u"(Sky)"_s}));
+        // Nobody is asked for what cannot be.
+        tool()->addShape(MaskTool::Kind::Sky, MaskTool::Joining::Add);
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+
+        // For a mask of its own it is looked for.
+        tool()->add(MaskTool::Kind::Sky);
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        tool()->setAnswer(foundTheSky());
+        QTRY_COMPARE(chips(), (QStringList{u"Subject 1"_s, u"Sky 1"_s}));
+        QCOMPARE(rows("uniteMenu", {"uniteSubject", "uniteSubjectProblem", "uniteSky", "uniteSkyProblem"}),
+                 (QStringList{u"(Subject)"_s, other, u"Sky"_s}));
+        QCOMPARE(rows("addMaskMenu", {"addSubject", "addSky", "addAroundSky", "subjectProblem", "skyProblem"}),
+                 (QStringList{u"Subject"_s, u"Sky"_s, u"Everything but the sky"_s}));
+    }
+
+    // Meanwhile the mask it was looked for became one of the subject.
+    void whatIsFoundTooLateIsTold()
+    {
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true));
+        editor()->change([](elea::bridge::Editor &editor) { editor.use_subject(*foundSubject()); });
+        tool()->add(MaskTool::Kind::Circle);
+        tool()->addShape(MaskTool::Kind::Sky, MaskTool::Joining::Add);
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        tool()->addShape(MaskTool::Kind::Subject, MaskTool::Joining::Add);
+        QCOMPARE(tool()->search(), MaskTool::Search::Running);
+        tool()->setAnswer(foundTheSky());
+        QTRY_COMPARE(tool()->search(), MaskTool::Search::NoRoom);
+        QCOMPARE(part("searchText")->property("text").toString(),
+                 u"A mask is of either the subject or the sky. Add a mask of its own for this."_s);
+        QCOMPARE(shapes(), (QStringList{u"Circle"_s, u"Add: Subject"_s}));
+        tool()->stopSearch();
+        QCOMPARE(tool()->searchFull(), MaskTool::Full::Nothing);
+        // For a mask of its own it is there at once.
+        tool()->add(MaskTool::Kind::Sky);
+        QCOMPARE(chips(), (QStringList{u"Circle 1"_s, u"Sky 1"_s}));
+    }
+
+    void masksAreOfTwoMapsAtMost()
+    {
+        show(photo(300, 200));
+        openStates(R"([{"subject":{"map":"A"},"adjustments":{"exposure":1}},{"subject":{"map":"C"},"adjustments":{"exposure":1}}])",
+                   {u"Subject 1 added, Subject 2 added"_s});
+        // With one of them alone it is not gone back to.
+        editor()->darkroom()->learnSubject(*foundSubject('a'));
+        settleLayout();
+        click("state1");
+        QTRY_VERIFY(!m_view->property("told").toString().isEmpty());
+        QVERIFY(tool()->names().isEmpty());
+        editor()->darkroom()->learnSubject(*foundSubject('c'));
+        click("state1");
+        QTRY_COMPARE(tool()->names().size(), 2);
+        choose("showHistory");
+        openMasks();
+        QVERIFY(m_view->setProperty("maskShapes", true) && m_view->setProperty("sky", true));
+        QCOMPARE(rows("addMaskMenu", {"addSubject", "subjectProblem", "addSky", "addAroundSky", "skyProblem"}),
+                 (QStringList{u"Subject"_s, u"(Sky)"_s, u"(Everything but the sky)"_s,
+                              u"The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first."_s}));
+        tool()->add(MaskTool::Kind::Sky);
+        QCOMPARE(tool()->search(), MaskTool::Search::None);
+    }
+
+    void whatTheServerFindsIsOffered_data()
+    {
+        QTest::addColumn<QStringList>("is");
+        QTest::addColumn<QStringList>("rows");
+        const QString missing = u"Not set up yet. In the browser, the administration says what is missing under “Subject selection”."_s;
+        QTest::newRow("nothing") << QStringList{} << QStringList{};
+        QTest::newRow("an older server") << QStringList{u"subjects"_s} << QStringList{u"Subject"_s, u"Background"_s};
+        QTest::newRow("both") << QStringList{u"subjects"_s, u"sky"_s}
+                              << QStringList{u"Subject"_s, u"Background"_s, u"Sky"_s, u"Everything but the sky"_s};
+        QTest::newRow("nothing, for admins") << QStringList{u"missesSubjects"_s} << QStringList{u"(Subject)"_s, missing};
+        QTest::newRow("no sky, for admins") << QStringList{u"subjects"_s, u"missesSky"_s}
+                                            << QStringList{u"Subject"_s, u"Background"_s, u"(Sky)"_s, missing};
+    }
+
+    void whatTheServerFindsIsOffered()
+    {
+        QFETCH(const QStringList, is);
+        QFETCH(const QStringList, rows);
+        show(photo(300, 200));
+        openMasks();
+        for (const QString &name : is)
+            QVERIFY(m_view->setProperty(name.toLatin1().constData(), true));
+        QCOMPARE(this->rows("addMaskMenu", {"addSubject", "addBackground", "subjectProblem", "addSky", "addAroundSky", "skyProblem"}),
+                 rows);
+    }
+
+    void whyThereIsNoSkyIsTold_data()
+    {
+        using elea::bridge::ErrorKind;
+        QTest::addColumn<ErrorKind>("error");
+        QTest::addColumn<QString>("told");
+        QTest::newRow("none") << ErrorKind::None << u"No sky was found in this photo. If that is wrong, you can paint over it with the brush instead."_s;
+        QTest::newRow("disabled") << ErrorKind::SubjectsDisabled << u"Finding the sky is turned off on this server."_s;
+        QTest::newRow("no model") << ErrorKind::SubjectsNotReady << u"The models that find the sky are not on the server yet. Try again later."_s;
+        QTest::newRow("busy") << ErrorKind::TooManySubjects << u"Too many photos are waiting to have their sky found. Try again in a moment."_s;
+        QTest::newRow("memory") << ErrorKind::ServerMemoryLow << u"The server has too little free memory to find the sky right now. Try again later."_s;
+        QTest::newRow("failed") << ErrorKind::SubjectFailed << u"The sky of the photo could not be looked for. Try again."_s;
+        QTest::newRow("offline") << ErrorKind::Offline << PhotoLibrary::describeLive(PhotoLibrary::Problem::Offline);
+    }
+
+    void whyThereIsNoSkyIsTold()
+    {
+        QFETCH(const elea::bridge::ErrorKind, error);
+        QFETCH(const QString, told);
+        const HeldWorkers held(m_library->subjectWorker());
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Sky);
+        const bool isFailure = error != elea::bridge::ErrorKind::None;
+        tool()->setAnswer(answered(isFailure ? elea::bridge::SubjectState::Failed : elea::bridge::SubjectState::NothingClear, error));
+        QTRY_VERIFY(tool()->search() != MaskTool::Search::Running);
+        QCOMPARE(part("searchText")->property("text").toString(), told);
+        QVERIFY(chips().isEmpty());
+    }
+
     void aStateWithoutTheMapOfItsSubjectIsNotGoneBackTo()
     {
         show(photo(300, 200));
@@ -3013,6 +3184,12 @@ private:
         return answered(elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None);
     }
 
+    static PhotoLibrary::SubjectAnswer foundTheSky()
+    {
+        return std::make_shared<const elea::bridge::SubjectAnswer>(
+            elea::bridge::SubjectAnswer{elea::bridge::SubjectState::Found, elea::bridge::ErrorKind::None, foundSky()});
+    }
+
     // Which only a server that draws them lets one change.
     void openMasks()
     {
@@ -3020,21 +3197,23 @@ private:
         open(Part::Masks);
     }
 
-    // The history with a state that has a mask of a subject, the map of which is not there.
-    void openStates()
+    // The history with a state that has masks of a subject, the map of which is not there. A letter names a map.
+    void openStates(const char *masks = R"([{"subject":{"map":"A"},"adjustments":{"exposure":1}}])",
+                    const QString &title = u"Subject 1 added"_s)
     {
         choose("showHistory");
         auto *history = m_view->findChild<EditHistory *>(u"history"_s);
         QTRY_VERIFY(!history->isLoading());
         const QByteArray plain = R"({"mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1})";
-        const QByteArray masked = plain
-            + QByteArray(R"(,"masks":[{"subject":{"map":"MAP"},"adjustments":{"exposure":1}}]})").replace("MAP", QByteArray(64, 'a'));
+        const QByteArray masked = plain + R"(,"masks":)"
+            + QByteArray(masks).replace(R"("A")", '"' + QByteArray(64, 'a') + '"').replace(R"("C")", '"' + QByteArray(64, 'c') + '"')
+            + '}';
         const QByteArray entries = R"([{"id":1,"action":"edited","author":null,"createdAt":"2026-12-01T10:00:00Z","edit":)"
             + masked + R"(,"steps":[],"undone":true},{"id":2,"action":"undone","author":null,"createdAt":"2026-12-02T10:00:00Z",)"
             + R"("edit":null,"steps":[],"undone":false}])";
         history->setResult({elea::bridge::ErrorKind::None, {},
                             elea::bridge::history_of({entries.constData(), size_t(entries.size())}, 300, 200)});
-        QCOMPARE(titles(), (QStringList{u"Undone"_s, u"Subject 1 added"_s, u"Original"_s}));
+        QCOMPARE(titles(), (QStringList{u"Undone"_s, title, u"Original"_s}));
     }
 
     void openRetouch()
@@ -3128,6 +3307,34 @@ private:
         if (!found)
             qFatal("no %s", name);
         return found;
+    }
+
+    // What of these there is in the menu of the plus or in one that it leads to: the words of each, in brackets where it
+    // cannot be chosen.
+    QStringList rows(const char *menuName, std::initializer_list<const char *> names)
+    {
+        settleLayout();
+        click("addMask");
+        auto *all = m_view->findChild<QObject *>(u"addMaskMenu"_s);
+        auto *menu = m_view->findChild<QObject *>(QString::fromLatin1(menuName));
+        const auto isOpened = [](const QObject *menu) { return menu->property("opened").toBool(); };
+        if (!all || !menu || !QTest::qWaitFor([&] { return isOpened(all); }))
+            return {u"no menu"_s};
+        if (menu != all)
+            QMetaObject::invokeMethod(menu, "open");
+        if (!QTest::qWaitFor([&] { return isOpened(menu); }))
+            return {u"no menu"_s};
+        QStringList rows;
+        for (const char *name : names) {
+            const QQuickItem *row = item(name);
+            const QString text = row->property("text").toString();
+            if (row->isVisible())
+                rows.append(row->isEnabled() ? text : u"(%1)"_s.arg(text));
+        }
+        QMetaObject::invokeMethod(all, "close");
+        if (!QTest::qWaitFor([all] { return !all->property("visible").toBool(); }))
+            return {u"still open"_s};
+        return rows;
     }
 
     // From a menu within that of the plus.

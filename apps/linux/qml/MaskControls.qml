@@ -17,8 +17,12 @@ ColumnLayout {
     required property bool tinting
     // Whether it knows masks of several shapes, and all but a range.
     required property bool joins
-    // Whether masks can be of the subject of the photo: it is known, or there is a server to find it.
+    // Whether masks can be of the subject of the photo and of its sky: it is known, or there is a server to find it.
     required property bool finds
+    required property bool findsSky
+    // Whether the user could have the server find it, and is to hear of that.
+    required property bool missesSubject
+    required property bool missesSky
     readonly property bool has: root.tool.chosen >= 0 && !root.tool.begins
     readonly property bool canJoin: root.joins && root.has
     readonly property bool several: root.has && root.tool.shapes.length > 1
@@ -107,19 +111,53 @@ ColumnLayout {
             return qsTr("A mask has at most %n shapes.", "", root.tool.mostOfMask)
         case MaskTool.Full.Shapes:
             return qsTr("The masks of a photo have at most %n shapes together.", "", root.tool.mostShapes)
+        case MaskTool.Full.Subjects:
+            return qsTr("The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first.")
+        case MaskTool.Full.OtherSubject:
+            return qsTr("A mask is of either the subject or the sky. Add a mask of its own for this.")
         default:
             return ""
         }
     }
 
+    // Why there can be no mask, or no further shape, of what is found in the photo. What is in the way of all of them is said
+    // below all of them.
+    function whyNot(finds: bool, misses: bool, full: int, ownFull: int): string {
+        if (!finds)
+            return misses ? qsTr("Not set up yet. In the browser, the administration says what is missing under “Subject selection”.") : ""
+        return full === MaskTool.Full.Nothing ? root.problem(ownFull) : ""
+    }
+
+    // Why the server found no sky.
+    function skyProblem(problem: int): string {
+        switch (problem) {
+        case Library.Problem.SubjectsDisabled:
+            return qsTr("Finding the sky is turned off on this server.")
+        case Library.Problem.SubjectsNotReady:
+            return qsTr("The models that find the sky are not on the server yet. Try again later.")
+        case Library.Problem.TooManySubjects:
+            return qsTr("Too many photos are waiting to have their sky found. Try again in a moment.")
+        case Library.Problem.ServerMemoryLow:
+            return qsTr("The server has too little free memory to find the sky right now. Try again later.")
+        case Library.Problem.SubjectFailed:
+            return qsTr("The sky of the photo could not be looked for. Try again.")
+        default:
+            return Library.describeLive(problem)
+        }
+    }
+
     readonly property string searchText: {
+        const ofSky = root.tool.sought === MaskTool.Kind.Sky
         switch (root.tool.search) {
         case MaskTool.Search.Running:
-            return qsTr("Looking for the subject …")
+            return ofSky ? qsTr("Looking for the sky …") : qsTr("Looking for the subject …")
         case MaskTool.Search.NothingClear:
-            return qsTr("No clear subject was found in this photo. You can paint over it with the brush instead.")
+            return ofSky ? qsTr("No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.")
+                         : qsTr("No clear subject was found in this photo. You can paint over it with the brush instead.")
         case MaskTool.Search.Failed:
-            return Library.describeLive(root.tool.searchProblem)
+            return ofSky ? root.skyProblem(root.tool.searchProblem) : Library.describeLive(root.tool.searchProblem)
+        case MaskTool.Search.NoRoom:
+            return root.problem(root.tool.searchFull)
         default:
             return ""
         }
@@ -131,7 +169,9 @@ ColumnLayout {
 
     Connections {
         target: root.tool
-        function onSubjectAdded() { root.told(qsTr("The subject was found.")) }
+        function onSubjectAdded() {
+            root.told(root.tool.sought === MaskTool.Kind.Sky ? qsTr("The sky was found.") : qsTr("The subject was found."))
+        }
     }
 
     component Tool: IconButton {
@@ -151,6 +191,21 @@ ColumnLayout {
         wrapMode: Text.Wrap
         color: Theme.secondaryText
         font.pixelSize: 13
+    }
+
+    // A mask of something that is found in the photo.
+    component FoundItem: AppMenuItem {
+        id: foundItem
+
+        required property int place
+        required property int full
+        readonly property var kind: root.kinds[foundItem.place]
+
+        objectName: "add" + foundItem.kind.name
+        enabled: foundItem.full === MaskTool.Full.Nothing
+        iconName: foundItem.kind.icon
+        text: foundItem.kind.label
+        onTriggered: root.tool.add(foundItem.kind.value)
     }
 
     // What a further shape may do to those before it.
@@ -250,21 +305,39 @@ ColumnLayout {
                     text: root.kinds[2].label
                     onTriggered: root.tool.beginBrush()
                 }
-                AppMenuItem {
-                    objectName: "addSubject"
-                    visible: root.finds
-                    enabled: root.tool.canAdd
-                    iconName: root.kinds[3].icon
-                    text: root.kinds[3].label
-                    onTriggered: root.tool.add(MaskTool.Kind.Subject)
+                FoundItem {
+                    place: 3
+                    full: root.tool.subjectFull
+                    visible: root.finds || root.missesSubject
+                    enabled: root.finds && full === MaskTool.Full.Nothing
                 }
-                AppMenuItem {
-                    objectName: "addBackground"
+                FoundItem {
+                    place: 4
+                    full: root.tool.subjectFull
                     visible: root.finds
-                    enabled: root.tool.canAdd
-                    iconName: root.kinds[4].icon
-                    text: root.kinds[4].label
-                    onTriggered: root.tool.add(MaskTool.Kind.Background)
+                }
+                MenuNote {
+                    objectName: "subjectProblem"
+                    width: addMenu.availableWidth
+                    leftPadding: 42
+                    text: root.whyNot(root.finds, root.missesSubject, root.tool.full, root.tool.subjectFull)
+                }
+                FoundItem {
+                    place: 5
+                    full: root.tool.skyFull
+                    visible: root.findsSky || root.missesSky
+                    enabled: root.findsSky && full === MaskTool.Full.Nothing
+                }
+                FoundItem {
+                    place: 6
+                    full: root.tool.skyFull
+                    visible: root.findsSky
+                }
+                MenuNote {
+                    objectName: "skyProblem"
+                    width: addMenu.availableWidth
+                    leftPadding: 42
+                    text: root.whyNot(root.findsSky, root.missesSky, root.tool.full, root.tool.skyFull)
                 }
                 MenuNote {
                     objectName: "masksProblem"
@@ -288,6 +361,9 @@ ColumnLayout {
                     joining: root.joinings[0].value
                     kinds: root.kinds
                     finds: root.finds
+                    findsSky: root.findsSky
+                    subjectProblem: root.whyNot(root.finds, false, root.tool.shapesFull, root.tool.subjectShapesFull)
+                    skyProblem: root.whyNot(root.findsSky, false, root.tool.shapesFull, root.tool.skyShapesFull)
                     prefix: "unite"
                 }
                 MaskShapeMenu {
@@ -299,6 +375,9 @@ ColumnLayout {
                     joining: root.joinings[1].value
                     kinds: root.kinds
                     finds: root.finds
+                    findsSky: root.findsSky
+                    subjectProblem: root.whyNot(root.finds, false, root.tool.shapesFull, root.tool.subjectShapesFull)
+                    skyProblem: root.whyNot(root.findsSky, false, root.tool.shapesFull, root.tool.skyShapesFull)
                     prefix: "subtract"
                 }
                 MaskShapeMenu {
@@ -310,6 +389,9 @@ ColumnLayout {
                     joining: root.joinings[2].value
                     kinds: root.kinds
                     finds: root.finds
+                    findsSky: root.findsSky
+                    subjectProblem: root.whyNot(root.finds, false, root.tool.shapesFull, root.tool.subjectShapesFull)
+                    skyProblem: root.whyNot(root.findsSky, false, root.tool.shapesFull, root.tool.skyShapesFull)
                     prefix: "within"
                 }
                 MenuNote {

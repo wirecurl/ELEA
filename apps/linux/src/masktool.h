@@ -38,14 +38,23 @@ class MaskTool : public QObject
     Q_PROPERTY(Full full READ full NOTIFY changed)
     Q_PROPERTY(Full shapesFull READ shapesFull NOTIFY changed)
     Q_PROPERTY(Full copyFull READ copyFull NOTIFY changed)
+    // The first two for one of the subject, and for one of the sky.
+    Q_PROPERTY(Full subjectFull READ subjectFull NOTIFY changed)
+    Q_PROPERTY(Full subjectShapesFull READ subjectShapesFull NOTIFY changed)
+    Q_PROPERTY(Full skyFull READ skyFull NOTIFY changed)
+    Q_PROPERTY(Full skyShapesFull READ skyShapesFull NOTIFY changed)
     Q_PROPERTY(int most READ most CONSTANT)
     Q_PROPERTY(int mostOfMask READ mostOfMask CONSTANT)
     Q_PROPERTY(int mostShapes READ mostShapes CONSTANT)
-    // Whether masks can be of the subject of the photo at once, as that was found already.
+    // Whether masks can be of the subject of the photo or of its sky at once, as that was found already.
     Q_PROPERTY(bool knowsSubject READ knowsSubject NOTIFY changed)
-    // How the search for it went, and why it did not; meaningful when it Failed.
+    Q_PROPERTY(bool knowsSky READ knowsSky NOTIFY changed)
+    // How the search for one of them went, for the Sky or else for the Subject, and why it did not; meaningful when it
+    // Failed or found no Room.
     Q_PROPERTY(Search search READ search NOTIFY searchChanged)
+    Q_PROPERTY(Kind sought READ sought NOTIFY searchChanged)
     Q_PROPERTY(PhotoLibrary::Problem searchProblem READ searchProblem NOTIFY searchChanged)
+    Q_PROPERTY(Full searchFull READ searchFull NOTIFY searchChanged)
     // {kind, joining, number, around} of each shape of the chosen mask, also of one that has yet to begin. The first has
     // nothing to join, and a number of 0 is none.
     Q_PROPERTY(QVariantList shapes READ shapes NOTIFY changed)
@@ -96,14 +105,14 @@ public:
     enum class Joining { Add, Subtract, Within };
     Q_ENUM(Joining)
 
-    enum class Full { Nothing, Masks, Parts, Shapes };
+    enum class Full { Nothing, Masks, Parts, Shapes, Subjects, OtherSubject };
     Q_ENUM(Full)
 
     enum class Grip { None, Whole, From, To, Width, Height, Edge, Turn };
     Q_ENUM(Grip)
 
-    // None once something was found.
-    enum class Search { None, Running, NothingClear, Failed };
+    // None once something was found, but NoRoom when nothing can be of that any more.
+    enum class Search { None, Running, NothingClear, Failed, NoRoom };
     Q_ENUM(Search)
 
     explicit MaskTool(QObject *parent = nullptr);
@@ -120,12 +129,19 @@ public:
     Full full() const;
     Full shapesFull() const;
     Full copyFull() const;
+    Full subjectFull() const;
+    Full subjectShapesFull() const;
+    Full skyFull() const;
+    Full skyShapesFull() const;
     static int most();
     static int mostOfMask();
     static int mostShapes();
     bool knowsSubject() const;
+    bool knowsSky() const;
     Search search() const;
+    Kind sought() const;
     PhotoLibrary::Problem searchProblem() const;
+    Full searchFull() const;
     QVariantList shapes() const;
     int shape() const;
     bool beginsShape() const;
@@ -168,7 +184,7 @@ public:
     // Null when it is not to be seen.
     std::shared_ptr<const rust::Box<elea::bridge::MaskArea>> area() const;
 
-    // One of the subject comes once that is found.
+    // One of the subject or the sky comes once that is found.
     Q_INVOKABLE void add(MaskTool::Kind kind);
     // Has the next stroke begin a mask.
     Q_INVOKABLE void beginBrush();
@@ -236,11 +252,15 @@ private:
     void follow();
     void forget();
     void letGo();
+    // What is in the way of it.
+    Full fullFor(const Wanted &wanted) const;
+    // Adds it or looks first for what it is of, unless something is in the way.
+    void begin(const Wanted &wanted);
     // Whether it has to be looked for first, which is begun then.
     bool looksFor(const Wanted &wanted);
-    void setSearch(Search search, PhotoLibrary::Problem problem = PhotoLibrary::Problem::None);
+    void setSearch(Search search, PhotoLibrary::Problem problem = PhotoLibrary::Problem::None, Full full = Full::Nothing);
     void take();
-    bool addWanted(const Wanted &wanted);
+    void addWanted(const Wanted &wanted);
     void goOnWith(int index, int shape = 0);
     elea::bridge::ShapePlace place() const;
     const elea::bridge::MaskSummary *summary() const;
@@ -273,7 +293,9 @@ private:
     std::optional<rust::Box<elea::bridge::Stroke>> m_stroke;
     HeldDown m_down;
     Search m_search = Search::None;
+    Kind m_sought = Kind::Subject;
     PhotoLibrary::Problem m_searchProblem = PhotoLibrary::Problem::None;
+    Full m_searchFull = Full::Nothing;
     PhotoLibrary::SubjectSearch m_running;
     std::optional<Wanted> m_wanted;
     // Until nothing is held.

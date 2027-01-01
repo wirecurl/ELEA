@@ -5,9 +5,9 @@ use std::f64::consts::TAU;
 use std::iter;
 
 use elea_protocol::{
-    BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MIN_GRADIENT,
-    Mask, MaskAdjustments, MaskCircle, MaskGradient, MaskPart, MaskShape, MaskSubject, PhotoEdit, Projection,
-    SubjectKind,
+    BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MAX_SUBJECTS,
+    MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle, MaskGradient, MaskPart, MaskShape, MaskSubject, PhotoEdit,
+    Projection, SubjectKind,
 };
 
 use crate::colour::Setting;
@@ -93,6 +93,10 @@ pub enum Full {
     Parts,
     /// All masks together have as many as they can.
     Shapes,
+    /// The masks are of as many subjects and skies as they can, and of none of this kind.
+    Subjects,
+    /// The mask is of the subject and this is the sky, or the other way round.
+    OtherSubject,
 }
 
 /// The two ends of a gradient.
@@ -320,6 +324,17 @@ pub fn full_for_mask(masks: &[Mask], shapes: usize) -> Option<Full> {
 #[must_use]
 pub fn full_for_shape(masks: &[Mask], mask: &Mask) -> Option<Full> {
     if mask.parts.len() >= MAX_PARTS { Some(Full::Parts) } else { full_for(masks, 1) }
+}
+
+/// What is in the way of a further mask because it is of this `kind`, or of such a shape of `mask`.
+#[must_use]
+pub fn full_for_subject(masks: &[Mask], kind: SubjectKind, mask: Option<&Mask>) -> Option<Full> {
+    if let Some(own) = mask.and_then(Mask::subject) {
+        return (own.kind != kind).then_some(Full::OtherSubject);
+    }
+    let subjects = Mask::subjects_of(masks);
+    let is_new = subjects.iter().all(|subject| subject.kind != kind);
+    (is_new && subjects.len() >= MAX_SUBJECTS).then_some(Full::Subjects)
 }
 
 fn full_for(masks: &[Mask], more: usize) -> Option<Full> {
@@ -969,5 +984,30 @@ mod tests {
             (Some(Full::Shapes), Some(Full::Shapes))
         );
         assert_eq!(full_for_mask(&vec![gradient(); MAX_MASKS], 1), Some(Full::Masks));
+    }
+
+    #[test]
+    fn a_mask_is_of_one_subject_and_a_photo_of_two() {
+        let of = |map: &str, kind| new_subject(MaskSubject { map: map.repeat(32), kind }, false);
+        let [subject, sky, other] = [("0a", SubjectKind::Subject), ("5b", SubjectKind::Sky), ("77", SubjectKind::Sky)]
+            .map(|(map, kind)| of(map, kind));
+        let painted = with_further(gradient(), sky.clone(), Joining::Within);
+        let both = [subject.clone(), sky.clone()];
+        let skies = [sky.clone(), other.clone()];
+        for (masks, kind, mask, full) in [
+            (&[][..], SubjectKind::Sky, None, None),
+            (&both[..1], SubjectKind::Sky, None, None),
+            (&both[..], SubjectKind::Sky, None, None),
+            (&both[..], SubjectKind::Subject, Some(&gradient()), None),
+            (&skies[..], SubjectKind::Sky, None, None),
+            (&skies[..], SubjectKind::Subject, None, Some(Full::Subjects)),
+            (&skies[..], SubjectKind::Subject, Some(&gradient()), Some(Full::Subjects)),
+            (&skies[..], SubjectKind::Subject, Some(&other), Some(Full::OtherSubject)),
+            (&both[..], SubjectKind::Sky, Some(&sky), None),
+            (&both[..], SubjectKind::Sky, Some(&subject), Some(Full::OtherSubject)),
+            (&both[..], SubjectKind::Subject, Some(&painted), Some(Full::OtherSubject)),
+        ] {
+            assert_eq!(full_for_subject(masks, kind, mask), full, "{kind:?} for {mask:?} of {masks:?}");
+        }
     }
 }

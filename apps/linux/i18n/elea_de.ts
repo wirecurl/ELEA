@@ -4326,8 +4326,48 @@
         <translation>Alles außer Himmel</translation>
     </message>
     <message>
+        <source>The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first.</source>
+        <translation>Die Masken eines Fotos können höchstens zwei verschiedene Auswahlen von Motiv und Himmel enthalten. Lösche zuerst eine dieser Masken.</translation>
+    </message>
+    <message>
+        <source>A mask is of either the subject or the sky. Add a mask of its own for this.</source>
+        <translation>Eine Maske enthält entweder das Motiv oder den Himmel. Lege dafür eine eigene Maske an.</translation>
+    </message>
+    <message>
+        <source>Not set up yet. In the browser, the administration says what is missing under “Subject selection”.</source>
+        <translation>Noch nicht eingerichtet. Was fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“.</translation>
+    </message>
+    <message>
+        <source>Finding the sky is turned off on this server.</source>
+        <translation>Die Himmelauswahl ist auf diesem Server ausgeschaltet.</translation>
+    </message>
+    <message>
+        <source>The models that find the sky are not on the server yet. Try again later.</source>
+        <translation>Die Modelle für den Himmel sind noch nicht auf dem Server. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>Too many photos are waiting to have their sky found. Try again in a moment.</source>
+        <translation>Es warten schon zu viele Fotos auf ihren Himmel. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>The server has too little free memory to find the sky right now. Try again later.</source>
+        <translation>Der Server hat gerade zu wenig freien Arbeitsspeicher, um den Himmel zu finden. Versuche es später noch einmal.</translation>
+    </message>
+    <message>
+        <source>The sky of the photo could not be looked for. Try again.</source>
+        <translation>Der Himmel des Fotos konnte nicht gesucht werden. Versuche es noch einmal.</translation>
+    </message>
+    <message>
         <source>Looking for the subject …</source>
         <translation>Motiv wird gesucht …</translation>
+    </message>
+    <message>
+        <source>Looking for the sky …</source>
+        <translation>Himmel wird gesucht …</translation>
+    </message>
+    <message>
+        <source>No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.</source>
+        <translation>In diesem Foto ist kein Himmel zu erkennen. Falls das nicht stimmt, kannst du ihn stattdessen mit dem Pinsel ausmalen.</translation>
     </message>
     <message>
         <source>No clear subject was found in this photo. You can paint over it with the brush instead.</source>
@@ -4336,6 +4376,10 @@
     <message>
         <source>The subject was found.</source>
         <translation>Das Motiv wurde gefunden.</translation>
+    </message>
+    <message>
+        <source>The sky was found.</source>
+        <translation>Der Himmel wurde gefunden.</translation>
     </message>
     <message>
         <source>New mask</source>

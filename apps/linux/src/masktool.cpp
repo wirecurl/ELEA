@@ -117,6 +117,10 @@ MaskTool::Full toFull(MaskFull full)
         return MaskTool::Full::Parts;
     case MaskFull::Shapes:
         return MaskTool::Full::Shapes;
+    case MaskFull::Subjects:
+        return MaskTool::Full::Subjects;
+    case MaskFull::OtherSubject:
+        return MaskTool::Full::OtherSubject;
     default:
         return MaskTool::Full::Nothing;
     }
@@ -375,6 +379,26 @@ MaskTool::Full MaskTool::copyFull() const
     return toFull(m_room.copy);
 }
 
+MaskTool::Full MaskTool::subjectFull() const
+{
+    return toFull(m_room.subject);
+}
+
+MaskTool::Full MaskTool::subjectShapesFull() const
+{
+    return toFull(m_room.shape_of_subject);
+}
+
+MaskTool::Full MaskTool::skyFull() const
+{
+    return toFull(m_room.sky);
+}
+
+MaskTool::Full MaskTool::skyShapesFull() const
+{
+    return toFull(m_room.shape_of_sky);
+}
+
 int MaskTool::most()
 {
     return int(elea::bridge::most_masks());
@@ -599,9 +623,19 @@ bool MaskTool::knowsSubject() const
     return m_editor && m_editor->settings().has_subject(SubjectKind::Subject);
 }
 
+bool MaskTool::knowsSky() const
+{
+    return m_editor && m_editor->settings().has_subject(SubjectKind::Sky);
+}
+
 MaskTool::Search MaskTool::search() const
 {
     return m_search;
+}
+
+MaskTool::Kind MaskTool::sought() const
+{
+    return m_sought;
 }
 
 PhotoLibrary::Problem MaskTool::searchProblem() const
@@ -609,12 +643,18 @@ PhotoLibrary::Problem MaskTool::searchProblem() const
     return m_searchProblem;
 }
 
-void MaskTool::setSearch(Search search, PhotoLibrary::Problem problem)
+MaskTool::Full MaskTool::searchFull() const
 {
-    if (m_search == search && m_searchProblem == problem)
+    return m_searchFull;
+}
+
+void MaskTool::setSearch(Search search, PhotoLibrary::Problem problem, Full full)
+{
+    if (m_search == search && m_searchProblem == problem && m_searchFull == full)
         return;
     m_search = search;
     m_searchProblem = problem;
+    m_searchFull = full;
     emit searchChanged();
 }
 
@@ -627,6 +667,23 @@ void MaskTool::stopSearch()
     setSearch(Search::None);
 }
 
+MaskTool::Full MaskTool::fullFor(const Wanted &wanted) const
+{
+    const elea::bridge::MaskRoom room = m_editor->settings().mask_room(std::uint32_t(wanted.mask));
+    const auto kind = foundFor(wanted.kind);
+    if (!kind)
+        return toFull(wanted.joining ? room.shape : room.mask);
+    if (*kind == SubjectKind::Sky)
+        return toFull(wanted.joining ? room.shape_of_sky : room.sky);
+    return toFull(wanted.joining ? room.shape_of_subject : room.subject);
+}
+
+void MaskTool::begin(const Wanted &wanted)
+{
+    if (fullFor(wanted) == Full::Nothing && !looksFor(wanted))
+        addWanted(wanted);
+}
+
 bool MaskTool::looksFor(const Wanted &wanted)
 {
     const auto kind = foundFor(wanted.kind);
@@ -634,6 +691,7 @@ bool MaskTool::looksFor(const Wanted &wanted)
         return false;
     stopSearch();
     m_wanted = wanted;
+    m_sought = *kind == SubjectKind::Sky ? Kind::Sky : Kind::Subject;
     // Tells the answers apart: one that nobody waits for any more comes, too.
     const auto asked = std::make_shared<PhotoLibrary::SubjectSearch>();
     *asked = m_editor->library()->findSubject(
@@ -664,10 +722,14 @@ void MaskTool::take()
     case elea::bridge::SubjectState::Found: {
         m_editor->darkroom()->learnSubject(*answer->subject);
         m_editor->change([&answer](elea::bridge::Editor &editor) { editor.use_subject(*answer->subject); });
-        const bool isThere = addWanted(wanted);
+        // Others may have come since it was asked for.
+        if (const Full full = fullFor(wanted); full != Full::Nothing) {
+            setSearch(Search::NoRoom, PhotoLibrary::Problem::None, full);
+            break;
+        }
+        addWanted(wanted);
         setSearch(Search::None);
-        if (isThere)
-            emit subjectAdded();
+        emit subjectAdded();
         break;
     }
     case elea::bridge::SubjectState::NothingClear:
@@ -682,7 +744,7 @@ void MaskTool::take()
     }
 }
 
-bool MaskTool::addWanted(const Wanted &wanted)
+void MaskTool::addWanted(const Wanted &wanted)
 {
     const auto [mask, shape] = m_editor->change([&wanted](elea::bridge::Editor &editor) {
         const MaskKind kind = toBridge(wanted.kind);
@@ -691,18 +753,16 @@ bool MaskTool::addWanted(const Wanted &wanted)
             : std::pair{editor.add_mask(kind), 0};
     });
     if (mask < 0 || shape < 0)
-        return false;
+        return;
     goOnWith(mask, shape);
     m_showsArea = true;
     follow();
-    return true;
 }
 
 void MaskTool::add(Kind kind)
 {
-    const Wanted wanted{kind, 0, std::nullopt};
-    if (m_editor && canAdd() && !looksFor(wanted))
-        addWanted(wanted);
+    if (m_editor)
+        begin({kind, 0, std::nullopt});
 }
 
 void MaskTool::beginBrush()
@@ -717,9 +777,8 @@ void MaskTool::beginBrush()
 
 void MaskTool::addShape(Kind kind, Joining joining)
 {
-    const Wanted wanted{kind, chosen(), joining};
-    if (has() && !looksFor(wanted))
-        addWanted(wanted);
+    if (has())
+        begin({kind, chosen(), joining});
 }
 
 void MaskTool::beginShape(Joining joining)

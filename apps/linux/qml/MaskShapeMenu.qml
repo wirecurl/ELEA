@@ -10,8 +10,11 @@ AppMenu {
     required property int joining
     // As MaskControls has them.
     required property var kinds
-    // Whether a shape can be of the subject.
+    // Whether a shape can be of the subject and of the sky, and why it still cannot; empty when it can.
     required property bool finds
+    required property bool findsSky
+    required property string subjectProblem
+    required property string skyProblem
     // The object names of its rows begin with it.
     required property string prefix
 
@@ -39,10 +42,34 @@ AppMenu {
     KindItem {
         place: 3
         visible: root.finds
+        enabled: root.tool.subjectShapesFull === MaskTool.Full.Nothing
     }
     // Taken from a mask or cut out of it, all around the subject is what the subject is the other way.
     KindItem {
         place: 4
         visible: root.finds && root.joining === MaskTool.Joining.Add
+        enabled: root.tool.subjectShapesFull === MaskTool.Full.Nothing
+    }
+    MenuNote {
+        objectName: root.prefix + "SubjectProblem"
+        width: root.availableWidth
+        leftPadding: 42
+        text: root.subjectProblem
+    }
+    KindItem {
+        place: 5
+        visible: root.findsSky
+        enabled: root.tool.skyShapesFull === MaskTool.Full.Nothing
+    }
+    KindItem {
+        place: 6
+        visible: root.findsSky && root.joining === MaskTool.Joining.Add
+        enabled: root.tool.skyShapesFull === MaskTool.Full.Nothing
+    }
+    MenuNote {
+        objectName: root.prefix + "SkyProblem"
+        width: root.availableWidth
+        leftPadding: 42
+        text: root.skyProblem
     }
 }

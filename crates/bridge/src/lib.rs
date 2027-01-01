@@ -110,8 +110,12 @@ mod ffi {
         makes_copies: bool,
         /// The same of several versions of a photo.
         copies_versions: bool,
-        /// Whether it finds the subject of a photo for masks of that.
+        /// Whether it finds the subject of a photo for masks of that, and its sky.
         finds_subjects: bool,
+        finds_sky: bool,
+        /// Whether it does not though the user could have it do so.
+        misses_subjects: bool,
+        misses_sky: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -1104,18 +1108,25 @@ mod ffi {
     }
 
     /// What is in the way of a further mask or shape: nothing, that there are as many masks as can be, that this one has
-    /// as many shapes as it can, or that all of them together have.
+    /// as many shapes as it can, or that all of them together have. For one of the subject or the sky also that the masks
+    /// are of as many of these as they can and of none of its kind, or that this one is of the other.
     enum MaskFull {
         Nothing,
         Masks,
         Parts,
         Shapes,
+        Subjects,
+        OtherSubject,
     }
 
     struct MaskRoom {
         mask: MaskFull,
+        subject: MaskFull,
+        sky: MaskFull,
         /// For a further shape of the mask that was asked about.
         shape: MaskFull,
+        shape_of_subject: MaskFull,
+        shape_of_sky: MaskFull,
         /// For a copy of it.
         copy: MaskFull,
     }
@@ -5828,6 +5839,9 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             makes_copies: account.makes_copies(),
             copies_versions: account.copies_versions(),
             finds_subjects: account.finds_subjects(),
+            finds_sky: account.finds_sky(),
+            misses_subjects: account.misses_subjects(),
+            misses_sky: account.misses_sky(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -5866,6 +5880,9 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             makes_copies: false,
             copies_versions: false,
             finds_subjects: false,
+            finds_sky: false,
+            misses_subjects: false,
+            misses_sky: false,
             expired: false,
         },
     }

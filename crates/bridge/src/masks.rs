@@ -83,6 +83,8 @@ impl From<Option<Full>> for ffi::MaskFull {
             Some(Full::Masks) => Self::Masks,
             Some(Full::Parts) => Self::Parts,
             Some(Full::Shapes) => Self::Shapes,
+            Some(Full::Subjects) => Self::Subjects,
+            Some(Full::OtherSubject) => Self::OtherSubject,
         }
     }
 }
@@ -221,9 +223,16 @@ impl Editor {
 
     pub(crate) fn mask_room(&self, index: u32) -> ffi::MaskRoom {
         let (all, mask) = (self.0.masks(), self.mask(index));
+        let further = masks::full_for_mask(all, 1);
+        let shape = mask.and_then(|mask| masks::full_for_shape(all, mask));
+        let of = |full: Option<Full>, kind, mask| full.or_else(|| masks::full_for_subject(all, kind, mask)).into();
         ffi::MaskRoom {
-            mask: masks::full_for_mask(all, 1).into(),
-            shape: mask.and_then(|mask| masks::full_for_shape(all, mask)).into(),
+            mask: further.into(),
+            subject: of(further, SubjectKind::Subject, None),
+            sky: of(further, SubjectKind::Sky, None),
+            shape: shape.into(),
+            shape_of_subject: of(shape, SubjectKind::Subject, mask),
+            shape_of_sky: of(shape, SubjectKind::Sky, mask),
             copy: mask.and_then(|mask| masks::full_for_mask(all, mask.shapes().count())).into(),
         }
     }

@@ -810,6 +810,21 @@ bool PhotoLibrary::findsSubjects() const
     return m_account.finds_subjects;
 }
 
+bool PhotoLibrary::findsSky() const
+{
+    return m_account.finds_sky;
+}
+
+bool PhotoLibrary::missesSubjects() const
+{
+    return m_account.misses_subjects;
+}
+
+bool PhotoLibrary::missesSky() const
+{
+    return m_account.misses_sky;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);
@@ -2023,7 +2038,8 @@ void PhotoLibrary::setAccount(const elea::bridge::Account &account)
         && account.editing == m_account.editing && account.filters_labels == m_account.filters_labels
         && account.chooses_link_files == m_account.chooses_link_files
         && account.makes_copies == m_account.makes_copies && account.copies_versions == m_account.copies_versions
-        && account.finds_subjects == m_account.finds_subjects;
+        && account.finds_subjects == m_account.finds_subjects && account.finds_sky == m_account.finds_sky
+        && account.misses_subjects == m_account.misses_subjects && account.misses_sky == m_account.misses_sky;
     m_account = account;
     if (!same)
         emit accountChanged();

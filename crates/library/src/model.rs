@@ -1124,6 +1124,18 @@ impl Account {
         self.sky && self.draws_sky()
     }
 
+    /// Whether the user, who looks after the server, can have it find subjects, which it does not.
+    #[must_use]
+    pub fn misses_subjects(&self) -> bool {
+        self.is_admin && self.draws_subjects() && !self.subjects
+    }
+
+    /// The same for the sky, which it finds only beside them.
+    #[must_use]
+    pub fn misses_sky(&self) -> bool {
+        self.is_admin && self.draws_sky() && self.subjects && !self.sky
+    }
+
     /// Whether the server keeps states of a photo under names.
     #[must_use]
     pub fn keeps_versions(&self) -> bool {

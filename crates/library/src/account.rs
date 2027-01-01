@@ -330,7 +330,21 @@ mod tests {
             let draws = (account.draws_subjects(), account.draws_sky());
             assert_eq!((draws, account.finds_sky()), ((true, editing == 15), editing == 15 && sky));
         }
-        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), is_admin: true, ..me.clone() }, &server));
-        assert!(file.account().is_admin);
+        let admin = Me { name: "Ada L.".to_owned(), is_admin: true, ..me.clone() };
+        for (editing, subjects, sky, misses) in [
+            (13, false, false, (false, false)),
+            (14, false, false, (true, false)),
+            (14, true, false, (false, false)),
+            (15, false, false, (true, false)),
+            (15, true, false, (false, true)),
+            (15, true, true, (false, false)),
+        ] {
+            (server.editing, server.subjects, server.sky) = (editing, subjects, sky);
+            for (who, misses) in [(&me, (false, false)), (&admin, misses)] {
+                file.update_elea(who.clone(), &server);
+                let account = file.account();
+                assert_eq!((account.misses_subjects(), account.misses_sky()), misses, "{editing} {subjects} {sky}");
+            }
+        }
     }
 }
