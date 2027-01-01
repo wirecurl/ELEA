@@ -21,6 +21,8 @@ public data class ServerInfo(
     val linking: Int = 0,
     /** Whether the server finds the subjects of photos, which admins turn on. */
     val subjects: Boolean = false,
+    /** Whether it finds their sky as well, for which it needs further models. */
+    val sky: Boolean = false,
 )
 
 /** The signed-in user: `GET api/me`. */

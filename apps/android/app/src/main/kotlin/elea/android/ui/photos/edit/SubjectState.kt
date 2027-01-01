@@ -1,5 +1,6 @@
 package elea.android.ui.photos.edit
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,28 +29,45 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.announced
 import elea.android.ui.photos.Labels
+import elea.core.SubjectKind
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
 
 /** Long enough to be read out, and gone before it may no longer be true. */
 private val READ_OUT = 5.seconds
 
-/** That a subject is looked for, or why there is none. A screen reader hears that, and what was added. */
+private val SubjectKind.searching: Int
+    @StringRes
+    get() =
+        when (this) {
+            SubjectKind.SUBJECT -> R.string.edit_subject_searching
+            SubjectKind.SKY -> R.string.edit_sky_searching
+        }
+
+private val SubjectKind.cancel: Int
+    @StringRes
+    get() =
+        when (this) {
+            SubjectKind.SUBJECT -> R.string.edit_subject_cancel
+            SubjectKind.SKY -> R.string.edit_sky_cancel
+        }
+
+/** That a subject or the sky is looked for, or why there is none. A screen reader hears that, and what was added. */
 @Composable
 internal fun SubjectState(
     search: SubjectSearch,
     tool: MaskTool,
     labels: Labels,
 ) {
-    val notice = search.notice
+    val (notice, searching) = search.notice to search.searching
     LaunchedEffect(search.added) {
         delay(READ_OUT)
         search.forgetAdded()
     }
     val told =
         when {
-            search.isSearching -> stringResource(R.string.edit_subject_searching)
-            notice is SubjectSearch.Notice.Problem -> stringResource(notice.what.text)
+            searching != null -> stringResource(searching.searching)
+            notice is SubjectSearch.Notice.Problem -> stringResource(notice.what.textOf(notice.wanted.finds))
             notice is SubjectSearch.Notice.NoRoom -> notice.full.told(labels)
             else -> search.added?.let { stringResource(R.string.history_mask_added, stringResource(it.label)) }
         }
@@ -64,7 +82,7 @@ internal fun SubjectState(
         when {
             told == null -> {}
 
-            search.isSearching -> {
+            searching != null -> {
                 StateRow({ CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }) {
                     Column(Modifier.weight(1f).clearAndSetSemantics {}) {
                         Text(told, style = MaterialTheme.typography.bodyMedium)
@@ -74,7 +92,7 @@ internal fun SubjectState(
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    val cancel = stringResource(R.string.edit_subject_cancel)
+                    val cancel = stringResource(searching.cancel)
                     TextButton({ search.drop() }, Modifier.semantics { contentDescription = cancel }) {
                         Text(stringResource(R.string.cancel), Modifier.clearAndSetSemantics {})
                     }

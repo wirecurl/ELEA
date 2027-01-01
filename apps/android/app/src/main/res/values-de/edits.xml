@@ -136,6 +136,17 @@
     <string name="edit_subject_not_ready">Der Server bereitet dieses Foto noch vor. Versuche es gleich noch einmal.</string>
     <string name="edit_subject_no_memory">Der Server hat gerade zu wenig freien Arbeitsspeicher, um das Motiv zu finden. Versuche es später noch einmal.</string>
     <string name="edit_subject_failed">Das Motiv des Fotos konnte nicht gesucht werden. Versuche es noch einmal.</string>
+    <string name="edit_subject_other">Eine Maske enthält entweder das Motiv oder den Himmel. Lege dafür eine eigene Maske an.</string>
+    <string name="edit_subjects_most">Die Masken eines Fotos können höchstens zwei verschiedene Auswahlen von Motiv und Himmel enthalten. Lösche zuerst eine dieser Masken.</string>
+    <string name="edit_sky_searching">Himmel wird gesucht …</string>
+    <string name="edit_sky_cancel">Himmelsuche abbrechen</string>
+    <string name="edit_sky_none">In diesem Foto ist kein Himmel zu erkennen. Falls das nicht stimmt, kannst du ihn stattdessen mit dem Pinsel ausmalen.</string>
+    <string name="edit_sky_off">Noch nicht eingerichtet. Was fehlt, steht im Browser in der Verwaltung unter „Motivauswahl“.</string>
+    <string name="edit_sky_disabled">Die Himmelauswahl ist auf diesem Server ausgeschaltet.</string>
+    <string name="edit_sky_no_model">Die Modelle für den Himmel sind noch nicht auf dem Server. Versuche es später noch einmal.</string>
+    <string name="edit_sky_busy">Es warten schon zu viele Fotos auf ihren Himmel. Versuche es gleich noch einmal.</string>
+    <string name="edit_sky_no_memory">Der Server hat gerade zu wenig freien Arbeitsspeicher, um den Himmel zu finden. Versuche es später noch einmal.</string>
+    <string name="edit_sky_failed">Der Himmel des Fotos konnte nicht gesucht werden. Versuche es noch einmal.</string>
     <string name="edit_brush">Pinsel</string>
     <string name="edit_brush_about">Male über den Teil des Fotos, der sich ändern soll.</string>
     <string name="edit_brush_paint">Malen</string>

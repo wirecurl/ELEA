@@ -21,6 +21,12 @@ public enum class Full {
 
     /** All masks together have as many as they can. */
     SHAPES,
+
+    /** The masks of the photo are of as many subjects as can be. */
+    SUBJECTS,
+
+    /** The mask is of a subject of another kind, and can be of no second one. */
+    OTHER_SUBJECT,
 }
 
 public val MaskPart.joining: Joining
@@ -104,3 +110,22 @@ public fun List<Mask>.fullForMask(shapes: Int = 1): Full? = if (size >= MOST_MAS
 public fun List<Mask>.fullForShape(mask: Mask): Full? = if (mask.parts.size >= MOST_PARTS) Full.PARTS else fullFor(1)
 
 private fun List<Mask>.fullFor(shapes: Int) = Full.SHAPES.takeIf { sumOf { 1 + it.parts.size } + shapes > MOST_SHAPES }
+
+/** What of this [kind] a further mask is of, or a further shape of [one] of these; null while the server has to find it. */
+public fun List<Mask>.subjectOf(
+    kind: SubjectKind,
+    one: Mask? = null,
+): Subject? = one?.anySubject?.takeIf { it.kind == kind } ?: subjects.firstOrNull { it.kind == kind }
+
+/** What is in the way of a further mask that is of this [kind], or of such a shape of [one] of these. */
+public fun List<Mask>.fullForSubject(
+    kind: SubjectKind,
+    one: Mask? = null,
+): Full? {
+    val own = one?.anySubject
+    return when {
+        own != null -> Full.OTHER_SUBJECT.takeIf { own.kind != kind }
+        subjectOf(kind) == null && subjects.size >= MOST_SUBJECTS -> Full.SUBJECTS
+        else -> null
+    }
+}

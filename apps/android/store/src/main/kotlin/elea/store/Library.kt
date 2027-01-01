@@ -205,9 +205,15 @@ public class Library private constructor(
     /** What links to albums can do on the server. */
     public val serverLinking: ServerLevel = ServerLevel(api, directory.resolve("linking"), ServerInfo::linking)
 
-    /** Whether it finds the subjects of photos: from 1 on. */
+    /** What it finds in photos. */
     public val serverFinding: ServerLevel =
-        ServerLevel(api, directory.resolve("finding")) { if (it.subjects) 1 else 0 }
+        ServerLevel(api, directory.resolve("finding")) {
+            when {
+                !it.subjects -> 0
+                it.sky -> FINDS_SKY
+                else -> FINDS_SUBJECTS
+            }
+        }
 
     init {
         scope.launch { send() }

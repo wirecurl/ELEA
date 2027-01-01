@@ -124,4 +124,27 @@ class ShapesTest {
         val mask = line.withFurther(sky.opposite(), Joining.ADD).withFurther(sky, Joining.WITHIN)
         assertEquals(listOf(MaskKind.GRADIENT, MaskKind.AROUND_SKY, MaskKind.SKY), mask.shapeNames.map { it.kind })
     }
+
+    @Test
+    fun `what is found already is used again, and a third subject has no room`() {
+        fun of(
+            map: String,
+            kind: SubjectKind = SubjectKind.SUBJECT,
+        ) = Mask(subject = Subject(map.repeat(32), kind))
+        val (cat, dog, sky) = listOf(of("0a"), of("0b"), of("0c", SubjectKind.SKY))
+        val one = listOf(line, cat)
+        assertEquals(cat.subject to null, one.subjectOf(SubjectKind.SUBJECT) to one.subjectOf(SubjectKind.SKY))
+        assertEquals(List(2) { null }, SubjectKind.entries.map { one.fullForSubject(it) })
+        assertEquals(
+            "a further shape of one that is of something",
+            listOf(null, Full.OTHER_SUBJECT),
+            SubjectKind.entries.map { one.fullForSubject(it, cat) },
+        )
+        assertEquals(List(2) { null }, SubjectKind.entries.map { one.fullForSubject(it, line) })
+        val two = listOf(line, cat, dog)
+        assertEquals("its own", dog.subject, two.subjectOf(SubjectKind.SUBJECT, dog))
+        assertEquals("the first one", cat.subject, two.subjectOf(SubjectKind.SUBJECT, line))
+        assertEquals(listOf(null, Full.SUBJECTS), SubjectKind.entries.map { two.fullForSubject(it) })
+        assertEquals(List(2) { null }, SubjectKind.entries.map { listOf(cat, sky).fullForSubject(it) })
+    }
 }

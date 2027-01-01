@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.SubjectKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -21,15 +22,20 @@ public class SubjectMaps internal constructor(
     private val database: Database,
 ) {
     /**
-     * Has the server find the subject of the photo with this [key] and names the map of it; null when the photo has no
-     * clear one. That takes from some seconds to minutes. The server goes on when this is cancelled, so asking again takes
-     * up where it is. Fails with an [ApiException].
+     * Has the server find what is of this [kind] in the photo with this [key] and names the map of it; null when the
+     * photo has no clear one. That takes from some seconds to minutes. The server goes on when this is cancelled, so
+     * asking again takes up where it is. Fails with an [ApiException].
      */
-    public suspend fun find(key: Long): String? {
+    public suspend fun find(
+        key: Long,
+        kind: SubjectKind = SubjectKind.SUBJECT,
+    ): String? {
         val id =
             withContext(Dispatchers.IO) { database.look { photoOf(it, key) } }
                 ?: throw ApiException.Refused(404, ASSETS_NOT_FOUND, emptyList(), null, "the photo is gone")
-        return requests.answered { api.ask<Found>("POST", "api/assets/$id/subject", LONGEST_SEARCH) }.map
+        // A server that finds only subjects knows no kinds.
+        val query = if (kind == SubjectKind.SKY) mapOf("kind" to "sky") else emptyMap()
+        return requests.answered { api.ask<Found>("POST", "api/assets/$id/subject", LONGEST_SEARCH, query) }.map
     }
 
     /**

@@ -19,10 +19,11 @@ import elea.core.SubjectKind
 import elea.core.TintRange
 import elea.core.fullForMask
 import elea.core.fullForShape
+import elea.core.fullForSubject
 import elea.core.joinedAs
 import elea.core.shapeAt
 import elea.core.shapeNames
-import elea.core.subjects
+import elea.core.subjectOf
 import elea.core.withFurther
 import elea.core.withShape
 import elea.core.withoutPart
@@ -212,21 +213,31 @@ internal class MaskTool(
         view = view.copy(showsArea = true)
     }
 
-    /** The name of the map of what the photo is of, if its masks are of that. */
-    val subject: String? get() = masks.subjects.firstOrNull { it.kind == SubjectKind.SUBJECT }?.map
+    /** What is found of this [kind] for a further mask, or if it [joins] for a further shape of the chosen one. */
+    fun subjectOf(
+        kind: SubjectKind,
+        joins: Boolean,
+    ): Subject? = masks.subjectOf(kind, mask.takeIf { joins })
+
+    /** What is in the way of such a one. */
+    fun fullFor(
+        kind: SubjectKind,
+        joins: Boolean,
+    ): Full? = (if (joins) fullOfShapes else full) ?: masks.fullForSubject(kind, mask.takeIf { joins })
+
     val count: Int get() = masks.size
 
     /**
-     * The same with the subject that is in this [map], or with the background. Says what is in the way of that, and else
+     * The same with this [subject], or with what [is around][isAround] it. Says what is in the way of that, and else
      * nothing.
      */
     fun addSubject(
-        map: String,
-        isBackground: Boolean,
+        subject: Subject,
+        isAround: Boolean,
         joining: Joining? = null,
     ): Full? {
-        val full = if (joining == null) full else fullOfShapes
-        if (full == null) addShape(Mask(subject = Subject(map), inverted = isBackground), joining)
+        val full = fullFor(subject.kind, joining != null)
+        if (full == null) addShape(Mask(subject = subject, inverted = isAround), joining)
         return full
     }
 

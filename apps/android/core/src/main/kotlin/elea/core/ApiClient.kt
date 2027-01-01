@@ -78,14 +78,16 @@ public class ApiClient(
         method: String,
         path: String,
         silence: Duration,
-    ): T = ask(method, path, silence, serializer<T>())
+        query: Map<String, String> = emptyMap(),
+    ): T = ask(method, path, silence, query, serializer<T>())
 
     public suspend fun <T> ask(
         method: String,
         path: String,
         silence: Duration,
+        query: Map<String, String>,
         answer: DeserializationStrategy<T>,
-    ): T = json(request(method, path, null), answer, silence)
+    ): T = json(request(method, path, null, query), answer, silence)
 
     /** Sends [body] as JSON to be answered without a body. */
     public suspend inline fun <reified B> tell(
@@ -149,11 +151,12 @@ public class ApiClient(
         method: String,
         path: String,
         body: RequestBody?,
+        query: Map<String, String> = emptyMap(),
     ): Request {
         val sent = body ?: if (method in METHODS_WITH_BODY) ByteArray(0).toRequestBody() else null
         return Request
             .Builder()
-            .url(url(path))
+            .url(url(path, query))
             .method(method, sent)
             .build()
     }

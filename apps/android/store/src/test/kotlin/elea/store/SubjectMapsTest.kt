@@ -151,6 +151,14 @@ class SubjectMapsTest {
         }
 
     @Test
+    fun `only the sky is asked for by its kind, which an older server does not know`() =
+        test { library ->
+            answers["POST $path"] = 200 to """{"map":"$name"}"""
+            for (kind in SubjectKind.entries) assertEquals(name, library.subjectMaps.find(library.key(), kind))
+            assertEquals(listOf("POST $path", "POST $path?kind=sky"), asked)
+        }
+
+    @Test
     fun `a map is fetched once, and only as what its name says`() =
         test { library ->
             val key = library.key()
@@ -296,14 +304,19 @@ class SubjectMapsTest {
 
     @Test
     fun `what the server says of finding subjects is there without it, too`() {
-        answers["GET /api/server"] = 200 to """{"version":"0","needsSetup":false,"passkeys":false,"subjects":true}"""
+        fun says(more: String) {
+            answers["GET /api/server"] = 200 to """{"version":"0","needsSetup":false,"passkeys":false$more}"""
+        }
+        says(""","subjects":true""")
         test { library ->
             assertEquals(0, library.serverFinding.level.value)
             library.serverFinding.refresh()
-            assertEquals(1, library.serverFinding.level.value)
+            assertEquals(FINDS_SUBJECTS, library.serverFinding.level.value)
+            says(""","subjects":true,"sky":true""")
+            library.serverFinding.refresh()
         }
-        test { assertEquals(1, it.serverFinding.level.value) }
-        answers["GET /api/server"] = 200 to """{"version":"0","needsSetup":false,"passkeys":false}"""
+        test { assertEquals(FINDS_SKY, it.serverFinding.level.value) }
+        says("")
         test { library ->
             library.serverFinding.refresh()
             assertEquals("an older one", 0, library.serverFinding.level.value)

@@ -41,6 +41,15 @@ public const val RAW_SINCE: Int = 13
 /** From which on it draws masks of the subject of a photo. */
 public const val SUBJECTS_SINCE: Int = 14
 
+/** From which on it draws masks of the sky, and of two subjects in a photo. */
+public const val SKY_SINCE: Int = 15
+
+/** From which level of [Library.serverFinding] on a server finds the subjects of photos. */
+public const val FINDS_SUBJECTS: Int = 1
+
+/** From which on it finds their sky as well. */
+public const val FINDS_SKY: Int = 2
+
 /**
  * From which level of [Library.serverSearching] on a server narrows a search by stars and keywords, and knows a smart
  * album of what has no stars or all of several keywords.

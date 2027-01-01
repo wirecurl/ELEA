@@ -113,7 +113,6 @@ import elea.store.MASK_SHAPES_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.RETOUCH_SINCE
 import elea.store.Resource
-import elea.store.SUBJECTS_SINCE
 import elea.store.VERSIONS_SINCE
 import elea.store.VersionNames
 import kotlinx.coroutines.flow.collectLatest
@@ -188,7 +187,7 @@ internal fun PhotoEditor(
                 val finding by library.serverFinding.level.collectAsStateWithLifecycle()
                 val isHeld = { state.isMoving || masks.isSizing || spots.isSizing }
                 val search = rememberSubjectSearch(library, asset.key, state, masks) { state.isTouched || isHeld() }
-                val subjects = SubjectOffer(search, isOn = finding > 0 || masks.subject != null)
+                val offered = offeredBy(editing, finding, state.masks, LocalIsAdmin.current)
                 val desk =
                     Desk(
                         EditorTab.entries.filter { editing >= it.since },
@@ -196,7 +195,7 @@ internal fun PhotoEditor(
                         editing >= PERSPECTIVE_SINCE,
                         editing >= MASK_COLOURS_SINCE,
                         editing >= MASK_SHAPES_SINCE,
-                        subjects.takeIf { editing >= SUBJECTS_SINCE && (it.isOn || LocalIsAdmin.current) },
+                        SubjectOffer(search, offered).takeIf { offered.isNotEmpty() },
                         photo,
                         state,
                         masks,
@@ -451,7 +450,7 @@ private fun Editor(
         val waited = desk.isSearching
         snapshotFlow { desk.isSearching }.first { !it }
         waits = false
-        // The user has to see that a spot, an eye or the subject is not there.
+        // The user has to see that a spot, an eye, the subject or the sky is not there.
         val notices =
             listOf(desk.spots.notice?.takeIf { it.isMissing }, desk.eyes?.notice, desk.subjects?.search?.notice)
         val isMissing = waited && notices.any { it != null }

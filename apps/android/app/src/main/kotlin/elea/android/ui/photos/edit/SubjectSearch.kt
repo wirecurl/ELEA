@@ -17,8 +17,16 @@ import elea.android.R
 import elea.core.ApiException
 import elea.core.Full
 import elea.core.Joining
+import elea.core.Mask
 import elea.core.MaskKind
+import elea.core.Subject
+import elea.core.SubjectKind
+import elea.core.subjectOf
+import elea.store.FINDS_SKY
+import elea.store.FINDS_SUBJECTS
 import elea.store.Library
+import elea.store.SKY_SINCE
+import elea.store.SUBJECTS_SINCE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,24 +38,32 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Why no subject was found, which asking again may change if it [passes]. */
+/** Why no subject or no sky was found, which asking again may change if it [passes]. */
 internal enum class SubjectProblem(
-    @StringRes val text: Int,
+    @StringRes private val ofSubject: Int,
+    @StringRes private val ofSky: Int = ofSubject,
     val passes: Boolean = false,
 ) {
     /** The photo has no clear one. */
-    NONE(R.string.edit_subject_none),
-    DISABLED(R.string.edit_subject_disabled),
-    NO_MODEL(R.string.edit_subject_no_model, passes = true),
-    BUSY(R.string.edit_subject_busy, passes = true),
+    NONE(R.string.edit_subject_none, R.string.edit_sky_none),
+    DISABLED(R.string.edit_subject_disabled, R.string.edit_sky_disabled),
+    NO_MODEL(R.string.edit_subject_no_model, R.string.edit_sky_no_model, passes = true),
+    BUSY(R.string.edit_subject_busy, R.string.edit_sky_busy, passes = true),
     NOT_READY(R.string.edit_subject_not_ready, passes = true),
 
     /** Trying again right away would find as little of it. */
-    NO_MEMORY(R.string.edit_subject_no_memory),
+    NO_MEMORY(R.string.edit_subject_no_memory, R.string.edit_sky_no_memory),
     AWAY(R.string.problem_originals_away, passes = true),
     OFFLINE(R.string.household_offline, passes = true),
-    FAILED(R.string.edit_subject_failed, passes = true),
+    FAILED(R.string.edit_subject_failed, R.string.edit_sky_failed, passes = true),
     ;
+
+    @StringRes
+    fun textOf(kind: SubjectKind): Int =
+        when (kind) {
+            SubjectKind.SUBJECT -> ofSubject
+            SubjectKind.SKY -> ofSky
+        }
 
     companion object {
         fun of(failure: ApiException): SubjectProblem =
@@ -76,27 +92,28 @@ internal enum class SubjectProblem(
 }
 
 /**
- * Has the server find the subject of one photo, for a mask or for a further shape of the chosen one. It outlasts a
- * rotation, but not the editor. What comes back too late for what it was for is dropped.
+ * Has the server find the subject of one photo or its sky, for a mask or for a further shape of the chosen one. It
+ * outlasts a rotation, but not the editor. What comes back too late for what it was for is dropped.
  */
 @Stable
 internal class SubjectSearch(
-    /** Names the map of the subject; null when the photo has no clear one. */
-    private val find: suspend () -> String?,
-    /** Hears that the server does not find any more. */
-    private val onDisabled: suspend () -> Unit,
+    /** Names the map of what is of this kind; null when the photo has no clear one. */
+    private val find: suspend (SubjectKind) -> String?,
+    /** Hears that the server does not find what it was said to. */
+    private val onGone: suspend () -> Unit,
     private val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
 ) : RetainObserver {
-    /** What a subject is to become: a mask of its own, or for a [joining] a further shape of the mask at [index]. */
+    /** What is to come of it: a mask of this [kind], or for a [joining] a further shape of the mask at [index]. */
     data class Wanted(
-        val isBackground: Boolean,
+        val kind: MaskKind,
+        val finds: SubjectKind,
         val joining: Joining?,
         val index: Int,
         /** How many masks there were when it was asked for. */
         val count: Int,
     )
 
-    /** Why there is no mask of the subject. */
+    /** Why there is no such mask. */
     sealed interface Notice {
         data class Problem(
             val what: SubjectProblem,
@@ -112,7 +129,7 @@ internal class SubjectSearch(
 
     private data class Found(
         val wanted: Wanted,
-        val map: String,
+        val subject: Subject,
     )
 
     private var wanted: Wanted? by mutableStateOf(null)
@@ -126,6 +143,8 @@ internal class SubjectSearch(
     var added: MaskKind? by mutableStateOf(null)
         private set
 
+    /** What is looked for; null for nothing. */
+    val searching: SubjectKind? get() = wanted?.finds
     val isSearching: Boolean get() = wanted != null
 
     /** Whether it is for a mask that is there already, which looks different without it. */
@@ -145,30 +164,37 @@ internal class SubjectSearch(
         isSeen = false
     }
 
-    /** Adds the subject or the background to the masks of [tool], at once if they have one of the subject already. */
+    /** Adds a mask of a [kind] that the server finds to those of [tool], at once if it is found already. */
     fun add(
         tool: MaskTool,
-        isBackground: Boolean,
+        kind: MaskKind,
         joining: Joining? = null,
-    ) = add(tool, Wanted(isBackground, joining, tool.index, tool.count))
+    ) {
+        val finds = requireNotNull(kind.finds) { "this one is made by hand" }
+        add(tool, Wanted(kind, finds, joining, tool.index, tool.count))
+    }
 
     private fun add(
         tool: MaskTool,
         wanted: Wanted,
     ) {
         drop()
-        val known = tool.subject
+        val known = tool.subjectOf(wanted.finds, wanted.joining != null)
         if (known != null) return end(tool, Found(wanted, known))
         this.wanted = wanted
         asking =
             work.launch {
                 try {
-                    val map = ask()
-                    if (map == null) fail(wanted, SubjectProblem.NONE) else found = Found(wanted, map)
+                    val map = ask(wanted.finds)
+                    if (map == null) {
+                        fail(wanted, SubjectProblem.NONE)
+                    } else {
+                        found = Found(wanted, Subject(map, wanted.finds))
+                    }
                 } catch (e: ApiException) {
                     val problem = SubjectProblem.of(e)
                     fail(wanted, problem)
-                    if (problem == SubjectProblem.DISABLED) onDisabled()
+                    if (problem == SubjectProblem.DISABLED || problem == SubjectProblem.NO_MODEL) onGone()
                 }
             }
     }
@@ -177,11 +203,11 @@ internal class SubjectSearch(
      * Asks again when the connection broke while nobody saw the app, for which Android cuts it off, and at most once for
      * each time that the user comes back. The server takes up where it is.
      */
-    private suspend fun ask(): String? {
+    private suspend fun ask(kind: SubjectKind): String? {
         while (true) {
             val before = returns.value
             try {
-                return find()
+                return find(kind)
             } catch (e: ApiException.Unreachable) {
                 if (isSeen && returns.value == before) throw e
                 returns.first { it > before }
@@ -250,13 +276,14 @@ internal class SubjectSearch(
         tool: MaskTool,
         found: Found,
     ) {
-        val (isBackground, joining) = found.wanted
+        val (kind, finds, joining) = found.wanted
         this.found = null
         wanted = null
         // Another one may have come of an undo or a version meanwhile.
-        val full = tool.addSubject(tool.subject ?: found.map, isBackground, joining)
+        val subject = tool.subjectOf(finds, joining != null) ?: found.subject
+        val full = tool.addSubject(subject, kind.isAround, joining)
         if (full == null) {
-            added = if (isBackground) MaskKind.BACKGROUND else MaskKind.SUBJECT
+            added = kind
         } else {
             notice = Notice.NoRoom(full)
         }
@@ -276,13 +303,39 @@ internal class SubjectSearch(
 /** Whether the user can turn on what the server finds. */
 internal val LocalIsAdmin = staticCompositionLocalOf { false }
 
-/** The [search] for the subject of a photo as the editor offers it, where the server draws what comes of it. */
+/** The [search] in a photo as the editor offers it, where the server draws what comes of it. */
 @Immutable
 internal class SubjectOffer(
     val search: SubjectSearch,
-    /** Whether it can be asked for. Where it cannot, that is worth a word to who can turn it on. */
-    val isOn: Boolean,
+    /** Whether each can be asked for. Where it cannot, that is worth a word to who can turn it on. */
+    val kinds: Map<SubjectKind, Boolean>,
 )
+
+/**
+ * What there is to offer with a server that draws and finds so much, in a photo whose [masks] may be of something
+ * already. What is missing is told an [admin][isAdmin] only, and of the sky not while the server finds nothing at all,
+ * as one switch turns on both.
+ */
+internal fun offeredBy(
+    editing: Int,
+    finding: Int,
+    masks: List<Mask>,
+    isAdmin: Boolean,
+): Map<SubjectKind, Boolean> =
+    buildMap {
+        fun offer(
+            kind: SubjectKind,
+            isFound: Boolean,
+            isTold: Boolean,
+        ) {
+            val isOn = isFound || masks.subjectOf(kind) != null
+            if (isOn || isTold) put(kind, isOn)
+        }
+        if (editing >= SUBJECTS_SINCE) offer(SubjectKind.SUBJECT, finding >= FINDS_SUBJECTS, isAdmin)
+        if (editing >= SKY_SINCE) {
+            offer(SubjectKind.SKY, finding >= FINDS_SKY, isAdmin && finding >= FINDS_SUBJECTS)
+        }
+    }
 
 /** For the photo with this [key], whose masks in [state] the [tool] changes. */
 @Composable
@@ -297,8 +350,8 @@ internal fun rememberSubjectSearch(
         retain(library, key) {
             SubjectSearch(
                 // The map comes first: a mask without it could not be drawn.
-                find = { library.subjectMaps.find(key)?.also { library.subjectMaps.map(key, it) } },
-                onDisabled = { unlessRefused { library.serverFinding.refresh() } },
+                find = { kind -> library.subjectMaps.find(key, kind)?.also { library.subjectMaps.map(key, it) } },
+                onGone = { unlessRefused { library.serverFinding.refresh() } },
             )
         }
     LifecycleStartEffect(search) {

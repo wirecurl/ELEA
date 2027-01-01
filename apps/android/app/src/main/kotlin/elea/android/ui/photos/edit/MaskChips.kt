@@ -55,6 +55,7 @@ import elea.core.MOST_SHAPES
 import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.ShapeName
+import elea.core.SubjectKind
 import elea.engine.MaskName
 
 private val MaskKind.icon: Int
@@ -113,6 +114,8 @@ internal fun Full.told(labels: Labels) =
         Full.MASKS -> stringResource(R.string.edit_masks_most, labels.number(MOST_MASKS))
         Full.PARTS -> stringResource(R.string.edit_shapes_most, labels.number(MOST_PARTS + 1))
         Full.SHAPES -> stringResource(R.string.edit_shapes_most_all, labels.number(MOST_SHAPES))
+        Full.SUBJECTS -> stringResource(R.string.edit_subjects_most)
+        Full.OTHER_SUBJECT -> stringResource(R.string.edit_subject_other)
     }
 
 @Composable
@@ -263,14 +266,13 @@ private fun AddMask(
     var joining: Joining? by remember { mutableStateOf(null) }
     val full = tool.full
     val canAdd = full == null || (joins && tool.fullOfShapes == null)
+    val search = subjects?.search
     val add: (MaskKind) -> Unit = { kind ->
         isOpen = false
         when (kind) {
             MaskKind.GRADIENT, MaskKind.CIRCLE -> tool.add(kind, joining)
             MaskKind.BRUSH -> tool.beginBrush(joining)
-            MaskKind.SUBJECT -> subjects?.search?.add(tool, isBackground = false, joining)
-            MaskKind.BACKGROUND -> subjects?.search?.add(tool, isBackground = true, joining)
-            MaskKind.SKY, MaskKind.AROUND_SKY -> Unit
+            MaskKind.SUBJECT, MaskKind.BACKGROUND, MaskKind.SKY, MaskKind.AROUND_SKY -> search?.add(tool, kind, joining)
         }
     }
     Box {
@@ -290,12 +292,11 @@ private fun AddMask(
                     told = stringResource(R.string.edit_shape_back, title),
                 ) { joining = null }
                 HorizontalDivider()
-                Kinds(isEnabled = true, subjects?.isOn == true, chosen, add)
+                Kinds(tool, isEnabled = true, subjects, chosen, labels, add)
                 return@DropdownMenu
             }
             if (joins) MenuTitle(full?.told(labels) ?: stringResource(R.string.edit_mask_new))
-            Kinds(isEnabled = full == null, subjects?.isOn == true, joining = null, add)
-            if (subjects?.isOn == false) SubjectsOff()
+            Kinds(tool, isEnabled = full == null, subjects, joining = null, labels, add)
             if (!joins) return@DropdownMenu
             HorizontalDivider()
             MenuTitle(tool.fullOfShapes?.told(labels) ?: stringResource(R.string.edit_mask_this))
@@ -312,34 +313,52 @@ private fun AddMask(
 /** What a mask can be, or for a [joining] a further shape of one. */
 @Composable
 private fun Kinds(
+    tool: MaskTool,
     isEnabled: Boolean,
-    hasSubjects: Boolean,
+    subjects: SubjectOffer?,
     joining: Joining?,
+    labels: Labels,
     onChoose: (MaskKind) -> Unit,
-) = MaskKind.entries
-    .filter {
-        when (it) {
-            MaskKind.GRADIENT, MaskKind.CIRCLE, MaskKind.BRUSH -> true
+) = MaskKind.entries.forEach { kind ->
+    val finds = kind.finds
+    val isOn = finds == null || (subjects?.kinds?.get(finds) ?: return@forEach)
+    when {
+        // Taking away what is around something is keeping only that, and the other way round.
+        kind.isAround && joining != null && joining != Joining.ADD -> {}
 
-            MaskKind.SUBJECT -> hasSubjects
-
-            // Taking away the background is keeping only the subject, and the other way round.
-            MaskKind.BACKGROUND -> hasSubjects && (joining == null || joining == Joining.ADD)
-
-            // Only other apps can add these yet.
-            MaskKind.SKY, MaskKind.AROUND_SKY -> false
+        // Said once for both.
+        finds != null && !isOn -> {
+            if (joining == null && !kind.isAround) Blocked(kind, stringResource(finds.off))
         }
-    }.forEach { kind -> Entry(stringResource(kind.label), kind.icon, enabled = isEnabled) { onChoose(kind) } }
 
-/** Tells who can turn it on that the server finds no subjects. */
+        else -> {
+            val full = finds?.takeIf { isEnabled }?.let { tool.fullFor(it, joining != null) }
+            if (full != null) return@forEach Blocked(kind, full.told(labels))
+            Entry(stringResource(kind.label), kind.icon, enabled = isEnabled) { onChoose(kind) }
+        }
+    }
+}
+
+/** What to tell who can turn it on. */
+private val SubjectKind.off: Int
+    @StringRes
+    get() =
+        when (this) {
+            SubjectKind.SUBJECT -> R.string.edit_subject_off
+            SubjectKind.SKY -> R.string.edit_sky_off
+        }
+
+/** One that there cannot be, and why. */
 @Composable
-private fun SubjectsOff() =
-    DropdownMenuItem(
-        text = { ItemText(stringResource(MaskKind.SUBJECT.label), stringResource(R.string.edit_subject_off)) },
-        onClick = {},
-        leadingIcon = { EleaIcon(MaskKind.SUBJECT.icon, null, size = 20.dp) },
-        enabled = false,
-    )
+private fun Blocked(
+    kind: MaskKind,
+    reason: String,
+) = DropdownMenuItem(
+    text = { ItemText(stringResource(kind.label), reason) },
+    onClick = {},
+    leadingIcon = { EleaIcon(kind.icon, null, size = 20.dp) },
+    enabled = false,
+)
 
 @Composable
 private fun MoreOfMask(

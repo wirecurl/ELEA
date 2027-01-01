@@ -136,6 +136,17 @@
     <string name="edit_subject_not_ready">The server is still preparing this photo. Try again in a moment.</string>
     <string name="edit_subject_no_memory">The server has too little free memory to find the subject right now. Try again later.</string>
     <string name="edit_subject_failed">The subject of the photo could not be looked for. Try again.</string>
+    <string name="edit_subject_other">A mask is of either the subject or the sky. Add a mask of its own for this.</string>
+    <string name="edit_subjects_most">The masks of a photo can be of two selections of subject and sky at most. Delete one of these masks first.</string>
+    <string name="edit_sky_searching">Looking for the sky …</string>
+    <string name="edit_sky_cancel">Cancel the search for the sky</string>
+    <string name="edit_sky_none">No sky was found in this photo. If that is wrong, you can paint over it with the brush instead.</string>
+    <string name="edit_sky_off">Not set up yet. In the browser, the administration says what is missing under “Subject selection”.</string>
+    <string name="edit_sky_disabled">Finding the sky is turned off on this server.</string>
+    <string name="edit_sky_no_model">The models that find the sky are not on the server yet. Try again later.</string>
+    <string name="edit_sky_busy">Too many photos are waiting to have their sky found. Try again in a moment.</string>
+    <string name="edit_sky_no_memory">The server has too little free memory to find the sky right now. Try again later.</string>
+    <string name="edit_sky_failed">The sky of the photo could not be looked for. Try again.</string>
     <string name="edit_brush">Brush</string>
     <string name="edit_brush_about">Paint over the part of the photo that is to change.</string>
     <string name="edit_brush_paint">Paint</string>
