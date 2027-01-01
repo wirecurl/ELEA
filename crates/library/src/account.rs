@@ -35,6 +35,9 @@ pub(crate) struct AccountFile {
     pub avatar_color: String,
     #[serde(default)]
     pub picture: Option<String>,
+    /// Whether the user looks after an Elea server.
+    #[serde(default)]
+    pub is_admin: bool,
     /// Until the server says it does, trashing counts as deleting for good.
     #[serde(default)]
     pub keeps_trash: bool,
@@ -53,6 +56,9 @@ pub(crate) struct AccountFile {
     /// Whether an Elea server looks for the subjects of photos now.
     #[serde(default)]
     pub subjects: bool,
+    /// Whether it also looks for the sky.
+    #[serde(default)]
+    pub sky: bool,
     /// How the user wanted copies last.
     #[serde(default)]
     pub copies: LastCopies,
@@ -75,12 +81,14 @@ impl AccountFile {
             read_only,
             avatar_color: user.avatar_color,
             picture: user.picture,
+            is_admin: false,
             keeps_trash: features.trash,
             editing: 0,
             searching: 0,
             linking: 0,
             copying: 0,
             subjects: false,
+            sky: false,
             copies: LastCopies::default(),
             device_id: None,
             expired: false,
@@ -97,12 +105,14 @@ impl AccountFile {
             read_only: false,
             avatar_color: String::new(),
             picture: None,
+            is_admin: me.is_admin,
             keeps_trash: true,
             editing: 0,
             searching: 0,
             linking: 0,
             copying: 0,
             subjects: false,
+            sky: false,
             copies: LastCopies::default(),
             device_id: Some(device_id),
             expired: false,
@@ -125,11 +135,13 @@ impl AccountFile {
         let before = self.clone();
         self.user_name = me.name;
         self.login = me.username;
+        self.is_admin = me.is_admin;
         self.editing = server.editing;
         self.searching = server.searching;
         self.linking = server.linking;
         self.copying = server.copying;
         self.subjects = server.subjects;
+        self.sky = server.sky;
         *self != before
     }
 
@@ -147,12 +159,14 @@ impl AccountFile {
             read_only: self.read_only,
             avatar_color: self.avatar_color.clone(),
             picture: self.picture.clone(),
+            is_admin: self.is_admin,
             keeps_trash: self.keeps_trash,
             editing: self.editing,
             searching: self.searching,
             linking: self.linking,
             copying: self.copying,
             subjects: self.subjects,
+            sky: self.sky,
             expired: self.expired,
         }
     }
@@ -248,7 +262,8 @@ mod tests {
         assert_eq!(file.account().editing, 0, "nor is it known what the server draws");
         assert!(!file.account().filters_labels(), "nor what it searches by");
         assert!(!file.account().chooses_link_files(), "nor what its links give");
-        assert!(!file.account().finds_subjects(), "nor that it finds anything");
+        assert!(!file.account().finds_subjects() && !file.account().finds_sky(), "nor that it finds anything");
+        assert!(!file.account().is_admin, "nor who looks after it");
         assert_eq!(file.kind, ServerKind::Immich, "files from before Elea servers are Immich accounts");
         assert_eq!(file.login, "ada@example.com");
         assert!(!file.expired);
@@ -308,5 +323,14 @@ mod tests {
             assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
             assert_eq!(file.account().finds_subjects(), editing == 14 && subjects);
         }
+        for (editing, sky) in [(14, true), (15, false), (15, true)] {
+            (server.editing, server.sky) = (editing, sky);
+            assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
+            let account = file.account();
+            let draws = (account.draws_subjects(), account.draws_sky());
+            assert_eq!((draws, account.finds_sky()), ((true, editing == 15), editing == 15 && sky));
+        }
+        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), is_admin: true, ..me.clone() }, &server));
+        assert!(file.account().is_admin);
     }
 }

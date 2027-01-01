@@ -4,8 +4,8 @@ use elea_editing::Image;
 use elea_protocol::{
     COPY_VERSIONS_SINCE, Change as FieldChange, Collection as PhotoCollection, Destination, EYES_SINCE, FacePlace,
     FoundPart, FoundRow, GuestDuplicate, GuestFileFilter, GuestFileState, LinkAccess, MASK_COLORS_SINCE,
-    MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, SUBJECTS_SINCE,
-    TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
+    MASK_SHAPES_SINCE, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch, PlaceNames, RETOUCH_SINCE, SKY_SINCE,
+    SUBJECTS_SINCE, TRIMMING_SINCE, TimelineScope, VERSIONS_SINCE,
 };
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
@@ -1037,6 +1037,8 @@ pub struct Account {
     pub avatar_color: String,
     /// Changes whenever the profile picture does; `None` without one.
     pub picture: Option<String>,
+    /// Whether the user looks after the Elea server.
+    pub is_admin: bool,
     /// Whether trashed assets can be restored. Without a trash the server deletes them for good.
     pub keeps_trash: bool,
     /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette, from 2 on
@@ -1050,6 +1052,8 @@ pub struct Account {
     pub copying: u32,
     /// Whether an Elea server looks for the subjects of photos now.
     pub subjects: bool,
+    /// Whether it also looks for the sky.
+    pub sky: bool,
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.
     pub expired: bool,
@@ -1098,11 +1102,26 @@ impl Account {
         self.editing >= EYES_SINCE
     }
 
-    /// Whether the server finds the subject of a photo and draws masks of it. It draws those there are also while it finds
-    /// no new ones.
+    /// The same for masks of the subject of a photo, also while the server finds no new ones.
+    #[must_use]
+    pub fn draws_subjects(&self) -> bool {
+        self.editing >= SUBJECTS_SINCE
+    }
+
     #[must_use]
     pub fn finds_subjects(&self) -> bool {
-        self.subjects && self.editing >= SUBJECTS_SINCE
+        self.subjects && self.draws_subjects()
+    }
+
+    /// The same as [`Self::draws_subjects`] for masks of the sky.
+    #[must_use]
+    pub fn draws_sky(&self) -> bool {
+        self.editing >= SKY_SINCE
+    }
+
+    #[must_use]
+    pub fn finds_sky(&self) -> bool {
+        self.sky && self.draws_sky()
     }
 
     /// Whether the server keeps states of a photo under names.

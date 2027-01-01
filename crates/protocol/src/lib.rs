@@ -154,6 +154,9 @@ pub const RAW_SINCE: u32 = 13;
 /// The same as [`PERSPECTIVE_SINCE`] for masks of the subject.
 pub const SUBJECTS_SINCE: u32 = 14;
 
+/// The same for masks of the sky.
+pub const SKY_SINCE: u32 = 15;
+
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

@@ -3819,7 +3819,7 @@ impl Library {
 
     fn find_subject(&self, key: i64, search: &SubjectSearch) -> ffi::SubjectAnswer {
         use elea_library::SubjectAnswer;
-        let (state, error, found) = match self.0.find_subject(key, &search.0) {
+        let (state, error, found) = match self.0.find_subject(key, elea_library::SubjectKind::Subject, &search.0) {
             Ok(SubjectAnswer::Found(found)) => (ffi::SubjectState::Found, ffi::ErrorKind::None, Some(found)),
             Ok(SubjectAnswer::NothingClear) => (ffi::SubjectState::NothingClear, ffi::ErrorKind::None, None),
             Ok(SubjectAnswer::Stopped) => (ffi::SubjectState::Stopped, ffi::ErrorKind::None, None),

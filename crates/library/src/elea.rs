@@ -12,8 +12,8 @@ use elea_protocol::{
     DeviceUse, ErrorBody, GuestFileFilter, GuestFileIds, GuestFilePage, HiddenPage, HidingPreview, LeaveKeep, Library,
     LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PasswordConfirmation, PeopleList, PeopleSuggestions,
     Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SensorLight, ServerInfo, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SubjectMap, TimelineAsset, TimelineScope,
-    TrimHistory, TrimHistoryEntry, UploadCheck, UploadCheckResult, UploadChecked,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SubjectKind, SubjectMap, TimelineAsset,
+    TimelineScope, TrimHistory, TrimHistoryEntry, UploadCheck, UploadCheckResult, UploadChecked,
 };
 use flate2::read::GzDecoder;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, LOCATION, RANGE};
@@ -599,11 +599,15 @@ impl Client {
         Ok(self.send(request).await?.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
-    /// Has the server look for the subject of a photo and returns the name of its map; `None` when nothing in it stands
-    /// out. The server may say nothing for minutes, which only a [`patient`](Self::patient) client waits for.
-    pub async fn find_subject(&self, asset: Uuid) -> Result<Option<String>> {
-        let answer = self.send(self.request(Method::POST, &format!("assets/{asset}/subject"))).await?;
-        json(answer).await.map(|SubjectMap { map }| map)
+    /// Has the server look for the subject of a photo or for its sky and returns the name of the map; `None` when there is
+    /// none to tell. The server may say nothing for minutes, which only a [`patient`](Self::patient) client waits for.
+    pub async fn find_subject(&self, asset: Uuid, kind: SubjectKind) -> Result<Option<String>> {
+        let request = self.request(Method::POST, &format!("assets/{asset}/subject"));
+        let request = match kind {
+            SubjectKind::Subject => request,
+            SubjectKind::Sky => request.query(&[("kind", kind)]),
+        };
+        json(self.send(request).await?).await.map(|SubjectMap { map }| map)
     }
 
     /// The map of a subject as PNG.

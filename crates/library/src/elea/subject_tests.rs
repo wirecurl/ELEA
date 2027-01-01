@@ -1,6 +1,7 @@
 //! Masks of the subject of a photo in an app that draws them: the map of it, and having the server look for it.
 
 use std::path::Path;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use elea_protocol::{
@@ -8,7 +9,7 @@ use elea_protocol::{
 };
 use serde_json::json;
 use uuid::Uuid;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{ASSET, DEVICE, drawn, key_of, one_user, quarters, quit, sent, signed_in, stand_in};
@@ -145,6 +146,7 @@ struct Home {
     runtime: tokio::runtime::Runtime,
     server: MockServer,
     library: Library,
+    events: Receiver<Event>,
     key: i64,
     directory: tempfile::TempDir,
 }
@@ -154,25 +156,22 @@ impl Home {
         let runtime = tokio::runtime::Runtime::new().expect("runtime");
         let server = runtime.block_on(async {
             let server = one_user().await;
-            let info = json!({
-                "version": "0.1.0", "needsSetup": false, "passkeys": true, "editing": 14, "subjects": true,
-            });
-            let told = ResponseTemplate::new(200).set_body_json(info);
-            Mock::given(path("/api/server")).respond_with(told).with_priority(1).mount(&server).await;
+            Mock::given(path("/api/server")).respond_with(finding(true)).with_priority(2).mount(&server).await;
             server
         });
         let directory = tempfile::tempdir().expect("temp dir");
         let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::Drawn);
         library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
         wait_for(&events, |event| *event == Event::RefreshFinished);
-        assert!(library.account().expect("an account").finds_subjects());
+        assert!(library.account().is_some_and(|account| account.finds_subjects() && account.finds_sky()));
         let key = key_of(&library, &Scope::Library, ASSET.parse().expect("an id"));
-        Self { runtime, server, library, key, directory }
+        Self { runtime, server, library, events, key, directory }
     }
 
-    /// Has the server answer a search so, `times` before what it answered until then.
+    /// Has the server answer a search for the subject so, `times` before what it answered until then.
     fn answer(&self, answer: ResponseTemplate, times: u64) {
         let asked = Mock::given(method("POST")).and(path(format!("/api/assets/{ASSET}/subject")));
+        let asked = asked.and(query_param_is_missing("kind"));
         let given = asked.respond_with(answer).up_to_n_times(times).with_priority(1);
         self.runtime.block_on(given.mount(&self.server));
     }
@@ -183,13 +182,20 @@ impl Home {
     }
 
     fn find(&self) -> crate::Result<SubjectAnswer> {
-        self.library.find_subject(self.key, &SubjectSearch::default())
+        self.library.find_subject(self.key, SubjectKind::Subject, &SubjectSearch::default())
     }
 
     fn searches(&self) -> usize {
         let requests = self.runtime.block_on(self.server.received_requests()).expect("recorded");
         requests.iter().filter(|request| request.method == "POST" && request.url.path().ends_with("/subject")).count()
     }
+}
+
+/// What the server says of itself while it finds the subject and the sky, or neither.
+fn finding(finds: bool) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "version": "0.1.0", "needsSetup": false, "passkeys": true, "editing": 15, "subjects": finds, "sky": finds,
+    }))
 }
 
 fn room() -> Darkroom {
@@ -225,6 +231,39 @@ fn a_subject_is_found_once_the_server_has_a_picture_and_its_map_is_fetched_once(
 
     home.answer(ResponseTemplate::new(200).set_body_json(json!({ "map": null })), 1);
     assert!(matches!(home.find(), Ok(SubjectAnswer::NothingClear)));
+}
+
+#[test]
+fn the_sky_is_asked_for_by_name_and_its_map_says_so() {
+    let home = Home::new();
+    let map = named(&left_half());
+    home.give_map(&map, png(left_half()), 1);
+    home.answer(ResponseTemplate::new(200).set_body_json(json!({ "map": null })), 1);
+    let asked = Mock::given(method("POST")).and(path(format!("/api/assets/{ASSET}/subject")));
+    let given = asked.and(query_param("kind", "sky")).respond_with(found(&map)).expect(1);
+    home.runtime.block_on(given.mount(&home.server));
+    assert!(matches!(home.find(), Ok(SubjectAnswer::NothingClear)), "the subject is something else");
+    let answer = home.library.find_subject(home.key, SubjectKind::Sky, &SubjectSearch::default());
+    let Ok(SubjectAnswer::Found(sky)) = answer else { panic!("a sky") };
+    assert_eq!(sky.subject, MaskSubject { map, kind: SubjectKind::Sky });
+}
+
+#[test]
+fn a_server_that_finds_nothing_any_more_is_asked_what_it_does() {
+    for code in ["subjects_disabled", "model_not_ready"] {
+        let home = Home::new();
+        home.runtime.block_on(async {
+            Mock::given(path("/api/server")).respond_with(finding(false)).with_priority(1).mount(&home.server).await;
+        });
+        home.answer(problem(429, "too_many_subjects"), 1);
+        home.find().map(drop).expect_err("no subject");
+        assert!(home.library.account().is_some_and(|account| account.finds_subjects()), "that passes");
+        home.answer(problem(409, code), 1);
+        home.find().map(drop).expect_err("no subject");
+        wait_until(&home.events, || {
+            home.library.account().is_some_and(|account| !account.finds_subjects() && !account.finds_sky())
+        });
+    }
 }
 
 #[test]
@@ -279,13 +318,13 @@ fn a_search_ends_at_once_when_it_is_stopped() {
     let home = Home::new();
     let begun = SubjectSearch::default();
     begun.stop();
-    assert!(matches!(home.library.find_subject(home.key, &begun), Ok(SubjectAnswer::Stopped)));
+    assert!(matches!(home.library.find_subject(home.key, SubjectKind::Subject, &begun), Ok(SubjectAnswer::Stopped)));
     assert_eq!(home.searches(), 0);
 
     home.answer(found(&named(&left_half())).set_delay(Duration::from_secs(60)), 1);
     let (search, started) = (SubjectSearch::default(), Instant::now());
     std::thread::scope(|scope| {
-        let answer = scope.spawn(|| home.library.find_subject(home.key, &search));
+        let answer = scope.spawn(|| home.library.find_subject(home.key, SubjectKind::Subject, &search));
         while home.searches() == 0 {
             assert!(started.elapsed() < Duration::from_secs(20), "the server is asked");
             std::thread::sleep(Duration::from_millis(10));
