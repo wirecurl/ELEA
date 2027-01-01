@@ -46,3 +46,17 @@ nonisolated extension Album {
         )
     }
 }
+
+nonisolated extension Person {
+    static func sample(_ id: String, name: String = "Ada", isShared: Bool = false) -> Person {
+        Person(id: id, name: name, isShared: isShared, count: 1, face: nil)
+    }
+}
+
+nonisolated extension SearchPlace {
+    static let basel = SearchPlace(
+        id: 7,
+        place: PhotoPlace(city: "Basel", germanCity: nil, region: "Basel-City", germanRegion: "Basel-Stadt", country: "CH"),
+        count: 3
+    )
+}

@@ -28,6 +28,14 @@ nonisolated final class FakeEngine: EngineProtocol {
         var undone: [String] = []
         /// What the stacks have besides.
         var stacked: [Int64] = []
+        /// What every search finds.
+        var found: [Photo] = []
+        var results = SearchResults(total: 0, texts: [], pictures: .searched)
+        var unknown: UInt32 = 0
+        /// How many results the server was asked for each time.
+        var wanted: [UInt32] = []
+        var offers = SearchOffers(hasSharedLibrary: false, hasCollections: true, hasContents: true, hasLabels: true)
+        var people: [Person] = []
         /// Of the page to sign in on; the sign-in waits until it is cancelled.
         var page: String?
     }
@@ -55,9 +63,13 @@ nonisolated final class FakeEngine: EngineProtocol {
     /// The tests of the backup bring one of their own.
     func backup() -> PhoneBackup { PhoneBackup(noHandle: .init()) }
     func refresh() { change { $0.refreshes += 1 } }
-    func photos() throws -> [Photo] {
+    func photos(scope: PhotoScope) throws -> [Photo] {
         change { $0.readings += 1 }
-        return now.photos
+        switch scope {
+        case .library: return now.photos
+        case .album(let id): return now.albumPhotos[id] ?? []
+        case .search: return now.found
+        }
     }
     func keptPicture(key: Int64, size: PictureSize) throws -> Picture? { nil }
     func setVideoCodecs(codecs: String) {}
@@ -89,10 +101,6 @@ nonisolated final class FakeEngine: EngineProtocol {
     func albums() throws -> [Album] {
         change { $0.albumReadings += 1 }
         return now.albums
-    }
-    func albumPhotos(album: String) throws -> [Photo] {
-        change { $0.readings += 1 }
-        return now.albumPhotos[album] ?? []
     }
     func openAlbum(album: String) {
         change {
@@ -152,7 +160,20 @@ nonisolated final class FakeEngine: EngineProtocol {
             }
         }
     }
-    func withStacks(keys: [Int64], album: String?) throws -> [Int64] { keys + now.stacked }
+    func withStacks(keys: [Int64], scope: PhotoScope) throws -> [Int64] { keys + now.stacked }
+
+    func searchId(search: Search) throws -> String { String(describing: search) }
+    func search(id: String, wanted: UInt32) throws -> SearchResults {
+        change { $0.wanted.append(wanted) }
+        try fail()
+        return now.results
+    }
+    func unknownResults(id: String) throws -> UInt32 { now.unknown }
+    func searchOffers() throws -> SearchOffers { now.offers }
+    func people(library: LibraryPart) throws -> [Person] { now.people }
+    func face(id: String) throws -> Picture { throw Problem.Failed(details: "no face") }
+    func places(library: LibraryPart) throws -> [SearchPlace] { [] }
+    func keywords() throws -> [String] { [] }
 
     func unsentChanges() throws -> UInt32 { now.unsent }
     func checkServer(server: String) throws { try fail() }

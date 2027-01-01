@@ -10,13 +10,18 @@ pub use backup::{
     Answer, BackupSettings, BackupStatus, FailedFile, FileRole, PhoneAsset, PhoneBackup, PhoneFile, ReadFile, Upload,
     Verdict, WaitingAsset, Wish,
 };
-pub use photos::{Photo, PhotoDetails, PhotoPlace, Picture, PictureSize};
+pub use photos::{Photo, PhotoDetails, PhotoPlace, PhotoScope, Picture, PictureSize};
 pub use problem::Problem;
+pub use search::{
+    FoundText, LibraryPart, MediaKind, Person, PictureSearch, Search, SearchOffers, SearchPlace, SearchResults,
+    TextPart, TextSource,
+};
 
 mod albums;
 mod backup;
 mod photos;
 mod problem;
+mod search;
 
 uniffi::setup_scaffolding!();
 

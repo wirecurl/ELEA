@@ -2,6 +2,27 @@ use elea_library::{AlbumEntry, AssetRow, Details, ImageSize, Library, Rendition,
 
 use crate::{Engine, Problem};
 
+/// Where photos are shown together.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PhotoScope {
+    /// The timeline, the latest first.
+    Library,
+    /// An album, in its order.
+    Album { id: String },
+    /// What a search found, by its [`Engine::search_id`]: the best match first, and without a text the newest.
+    Search { id: String },
+}
+
+impl From<PhotoScope> for Scope {
+    fn from(scope: PhotoScope) -> Self {
+        match scope {
+            PhotoScope::Library => Self::Library,
+            PhotoScope::Album { id } => Self::Album(id),
+            PhotoScope::Search { id } => Self::Search(id),
+        }
+    }
+}
+
 /// One photo or video, as much of it as the timeline needs.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts of the photo")]
@@ -171,9 +192,9 @@ impl Engine {
 
 #[uniffi::export]
 impl Engine {
-    /// The photos and videos of the timeline, the latest first.
-    pub fn photos(&self) -> Result<Vec<Photo>, Problem> {
-        let rows = self.ask(|library| library.timeline(&Scope::Library))?;
+    /// The photos and videos there, in their order.
+    pub fn photos(&self, scope: PhotoScope) -> Result<Vec<Photo>, Problem> {
+        let rows = self.ask(|library| library.timeline(&scope.into()))?;
         Ok(rows.into_iter().map(Photo::from).collect())
     }
 
@@ -224,9 +245,9 @@ impl Engine {
         self.ask(|library| library.set_favorite(&keys, is_favorite))
     }
 
-    /// These photos and what else their stacks have where they are shown, in the timeline or an `album`.
-    pub fn with_stacks(&self, keys: Vec<i64>, album: Option<String>) -> Result<Vec<i64>, Problem> {
-        self.ask(|library| library.with_stacks(&album.map_or(Scope::Library, Scope::Album), &keys))
+    /// These photos and what else their stacks have where they are shown.
+    pub fn with_stacks(&self, keys: Vec<i64>, scope: PhotoScope) -> Result<Vec<i64>, Problem> {
+        self.ask(|library| library.with_stacks(&scope.into(), &keys))
     }
 
     /// Moves photos to the trash, from where they can be brought back. Shows at once and reaches the server when it can.

@@ -31,10 +31,10 @@ extension Session {
         try await blocking { try engine.trash(keys: keys) }
     }
 
-    /// The same, with all that their stacks have in `album` or else in the timeline.
-    func trash(_ keys: [Int64], stacksIn album: String?) async throws(Problem) {
+    /// The same, with all that their stacks have there.
+    func trash(_ keys: [Int64], stacksIn scope: PhotoScope) async throws(Problem) {
         let engine = try opened
-        try await blocking { try engine.trash(keys: try engine.withStacks(keys: keys, album: album)) }
+        try await blocking { try engine.trash(keys: try engine.withStacks(keys: keys, scope: scope)) }
     }
 }
 

@@ -23,7 +23,9 @@ bindings = ["uniffi/cli"]
 elea-immich.workspace = true
 elea-library.workspace = true
 thiserror.workspace = true
+time.workspace = true
 uniffi.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 image = { workspace = true, features = ["jpeg"] }

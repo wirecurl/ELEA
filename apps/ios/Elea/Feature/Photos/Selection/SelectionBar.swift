@@ -32,7 +32,7 @@ struct SelectionBar: View {
         .sensoryFeedback(.selection, trigger: selection.keys.count)
         .sheet(isPresented: $isAdding) { AddToAlbumSheet(keys: picked.keys, session: session, onAdd: selection.end) }
         .trashQuestion(isPresented: $isAsking, count: picked.count, isShared: picked.hasShared) {
-            act { () throws(Problem) in try await session.trash(picked.keys, stacksIn: photos.album) }
+            act { () throws(Problem) in try await session.trash(picked.keys, stacksIn: photos.scope) }
         }
         .onChange(of: photos.timeline) { _, timeline in if let timeline { selection.keep(in: timeline) } }
     }

@@ -21,6 +21,9 @@ extension Problem {
         case .TimedOut: String(localized: .problemTimedOut)
         case .Expired: String(localized: .problemExpired)
         case .NotStored: String(localized: .problemNotStored)
+        case .SearchDisabled: String(localized: .searchDisabledTitle)
+        case .SearchNotReady: String(localized: .searchNotReadyTitle)
+        case .SearchUnavailable: String(localized: .searchUnavailableTitle)
         case .Failed: String(localized: .problemOther)
         }
     }

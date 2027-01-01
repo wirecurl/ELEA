@@ -174,7 +174,7 @@ fn signs_in_stays_signed_in_and_signs_out() {
     };
     assert_eq!(app.engine.account(), Some(account.clone()));
     assert_eq!(vault.kept.lock().expect("lock").values().collect::<Vec<_>>(), ["the token"]);
-    assert_eq!((app.engine.photos(), app.engine.unsent_changes()), (Ok(Vec::new()), Ok(0)));
+    assert_eq!((app.engine.photos(PhotoScope::Library), app.engine.unsent_changes()), (Ok(Vec::new()), Ok(0)));
     // The server knows no sync.
     app.wait_for(|event| matches!(event, Event::RefreshFailed { .. }));
 
@@ -337,7 +337,7 @@ fn refreshed(server: &Server) -> App {
 fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
     let server = with_photo();
     let app = refreshed(&server);
-    let photo = app.engine.photos().expect("photos").pop().expect("a photo");
+    let photo = app.engine.photos(PhotoScope::Library).expect("photos").pop().expect("a photo");
     let christmas = 1_798_137_000;
     assert_eq!((photo.taken, photo.ratio, photo.is_live, photo.is_favorite), (christmas, 2.0, true, false));
     let key = photo.key;
@@ -363,11 +363,14 @@ fn a_photo_shows_with_its_picture_and_what_is_known_of_it() {
     assert!(motion.expect("an address").is_some());
 
     app.engine.set_favorite(vec![key], true).expect("favourite");
-    assert!(app.engine.photos().expect("photos")[0].is_favorite);
-    assert_eq!(app.engine.with_stacks(vec![key], None), Ok(vec![key]));
-    assert_eq!(app.engine.with_stacks(vec![key], Some("0197a5f2-7c1b-7000-8000-0000000000bb".into())), Ok(vec![key]));
+    assert!(app.engine.photos(PhotoScope::Library).expect("photos")[0].is_favorite);
+    assert_eq!(app.engine.with_stacks(vec![key], PhotoScope::Library), Ok(vec![key]));
+    assert_eq!(
+        app.engine.with_stacks(vec![key], PhotoScope::Album { id: "0197a5f2-7c1b-7000-8000-0000000000bb".into() }),
+        Ok(vec![key])
+    );
     app.engine.trash(vec![key]).expect("trash");
-    assert_eq!(app.engine.photos(), Ok(Vec::new()));
+    assert_eq!(app.engine.photos(PhotoScope::Library), Ok(Vec::new()));
 }
 
 /// As a small picture on the server.
@@ -395,7 +398,7 @@ fn a_photo_with_a_mask_of_its_subject_shows_as_the_server_has_it() {
         let server = with_edited(&edit(mask));
         server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), drawn([100; 3]));
         let app = refreshed(&server);
-        let key = app.engine.photos().expect("photos").pop().expect("a photo").key;
+        let key = app.engine.photos(PhotoScope::Library).expect("photos").pop().expect("a photo").key;
         app.engine.picture(key, PictureSize::Tile).expect("the picture").pixels[0]
     };
     assert!(shown(subject).abs_diff(100) < 3);
@@ -406,7 +409,7 @@ fn a_photo_with_a_mask_of_its_subject_shows_as_the_server_has_it() {
 fn an_album_is_made_filled_and_deleted() {
     let server = with_photo();
     let app = refreshed(&server);
-    let key = app.engine.photos().expect("photos")[0].key;
+    let key = app.engine.photos(PhotoScope::Library).expect("photos")[0].key;
     let id = app.engine.create_album("Lake".into()).expect("create");
     let album = || app.engine.albums().expect("albums").into_iter().find(|album| album.id == id).expect("the album");
     let made = Album {
@@ -428,7 +431,7 @@ fn an_album_is_made_filled_and_deleted() {
     assert_eq!(added.count, 1);
     assert_eq!(app.engine.add_to_album(id.clone(), vec![key]).expect("add").count, 0, "it is there already");
     assert_eq!((album().count, album().cover), (1, Some(key)));
-    let photos = app.engine.album_photos(id.clone()).expect("photos");
+    let photos = app.engine.photos(PhotoScope::Album { id: id.clone() }).expect("photos");
     assert_eq!((photos[0].key, photos[0].is_removable, photos[0].is_album_only), (key, true, false));
     app.engine.set_album_cover(id.clone(), Some(key)).expect("cover");
     assert!(album().is_cover_chosen);
@@ -436,10 +439,10 @@ fn an_album_is_made_filled_and_deleted() {
     assert!(!album().is_cover_chosen);
 
     assert_eq!(app.engine.remove_from_album(id.clone(), vec![key]).expect("remove").count, 1);
-    assert_eq!(app.engine.album_photos(id.clone()), Ok(Vec::new()));
-    assert_eq!(app.engine.photos().expect("photos").len(), 1, "it stays in the library");
+    assert_eq!(app.engine.photos(PhotoScope::Album { id: id.clone() }), Ok(Vec::new()));
+    assert_eq!(app.engine.photos(PhotoScope::Library).expect("photos").len(), 1, "it stays in the library");
     app.engine.undo_in_album(added.undo).expect("undo");
-    assert_eq!(app.engine.album_photos(id.clone()), Ok(Vec::new()));
+    assert_eq!(app.engine.photos(PhotoScope::Album { id: id.clone() }), Ok(Vec::new()));
 
     assert_eq!(app.engine.album_order(id.clone()), Ok(AlbumOrder::Oldest));
     for order in [AlbumOrder::Newest, AlbumOrder::Added, AlbumOrder::Oldest] {
@@ -485,7 +488,7 @@ fn an_album_of_somebody_else_shows_what_is_only_there() {
     let page = json!({ "items": [item], "hasMore": false });
     server.answers("GET", &format!("/api/albums/{id}/assets"), ResponseTemplate::new(200).set_body_json(page));
     read(true);
-    let photo = app.engine.album_photos(id.into()).expect("photos").pop().expect("a photo");
+    let photo = app.engine.photos(PhotoScope::Album { id: id.into() }).expect("photos").pop().expect("a photo");
     assert_eq!((photo.is_album_only, photo.is_removable), (true, false));
     let seen = PhotoDetails {
         width: Some(400),
@@ -551,4 +554,125 @@ fn what_the_app_shows_nothing_for_is_not_told() {
     assert_eq!(told(LibraryEvent::PresetsChanged), None);
     let failed = LibraryEvent::RefreshFailed(elea_library::ErrorKind::SignedOut, String::new());
     assert_eq!(told(failed), Some(Event::RefreshFailed { problem: Problem::Expired }));
+}
+
+fn searching(text: &str) -> Search {
+    Search {
+        text: text.into(),
+        library: LibraryPart::All,
+        is_archived: false,
+        is_favorite: false,
+        kind: None,
+        place: None,
+        people: Vec::new(),
+        from: None,
+        to: None,
+        collection: None,
+        stars: None,
+        is_unrated: false,
+        keywords: Vec::new(),
+        is_any_keyword: false,
+    }
+}
+
+#[test]
+fn a_search_shows_what_the_server_found_and_says_why() {
+    let server = with_photo();
+    let app = refreshed(&server);
+    let id = app.engine.search_id(searching("sea")).expect("an id");
+    let found = |id: &str| {
+        json!({
+            "id": id, "libraryId": PHOTO, "contributorId": PHOTO, "kind": "image", "aspectRatio": 1.0, "thumbhash": null,
+            "capture": null, "durationMs": null, "favourite": false, "livePhoto": false, "raw": false, "stack": null,
+        })
+    };
+    let part = |text: &str, found: bool| json!({ "text": text, "found": found });
+    let answer = json!({
+        "assets": [found("0197a5f2-7c1b-7000-8000-0000000000ab"), found(PHOTO)], "total": 2, "pictures": "notReady",
+        "texts": [{
+            "assetId": PHOTO, "keyword": [part("Seaside", true)],
+            "rows": [{ "source": "photo", "parts": [part("the ", false), part("sea", true)] }],
+        }],
+    });
+    server.answers("POST", "/api/search", ResponseTemplate::new(200).set_body_json(answer));
+    let results = app.engine.search(id.clone(), 100).expect("results");
+    let shown = app.engine.photos(PhotoScope::Search { id: id.clone() }).expect("photos");
+    let key = app.engine.photos(PhotoScope::Library).expect("photos")[0].key;
+    assert_eq!(shown.iter().map(|photo| photo.key).collect::<Vec<_>>(), [key]);
+    let part = |text: &str, is_found| TextPart { text: text.into(), is_found };
+    let texts = vec![
+        FoundText { key, source: TextSource::Photo, parts: vec![part("the ", false), part("sea", true)] },
+        FoundText { key, source: TextSource::Keyword, parts: vec![part("Seaside", true)] },
+    ];
+    assert_eq!(results, SearchResults { total: 2, texts, pictures: PictureSearch::NotReady });
+    assert_eq!(app.engine.unknown_results(id.clone()), Ok(1));
+    assert_eq!(app.engine.with_stacks(vec![key], PhotoScope::Search { id }), Ok(vec![key]));
+}
+
+#[test]
+fn why_smart_search_finds_nothing_is_told_apart() {
+    for (code, problem) in [
+        ("search_disabled", Problem::SearchDisabled),
+        ("search_not_ready", Problem::SearchNotReady),
+        ("search_unavailable", Problem::SearchUnavailable),
+    ] {
+        let server = with_photo();
+        let app = refreshed(&server);
+        let refusal = ResponseTemplate::new(409).set_body_json(json!({ "error": code, "message": "" }));
+        server.answers("POST", "/api/search", refusal);
+        let id = app.engine.search_id(searching("sea")).expect("an id");
+        assert_eq!(app.engine.search(id, 100), Err(problem));
+    }
+}
+
+#[test]
+fn filters_alone_are_answered_here() {
+    let server = with_photo();
+    let app = refreshed(&server);
+    let count = |search: Search| {
+        let id = app.engine.search_id(search).expect("an id");
+        app.engine.photos(PhotoScope::Search { id }).expect("photos").len()
+    };
+    let munich = app.engine.places(LibraryPart::All).expect("places").remove(0);
+    assert_eq!((munich.place.city.as_str(), munich.place.german_city.as_deref()), ("Munich", Some("München")));
+    assert_eq!((munich.place.country.as_deref(), munich.count), (Some("DE"), 1));
+    assert_eq!(app.engine.places(LibraryPart::Shared), Ok(Vec::new()));
+    // 24 December 2026.
+    let christmas = 20_811;
+    for (search, expected) in [
+        (searching(""), 0),
+        (Search { place: Some(munich.id), ..searching("") }, 1),
+        (Search { place: Some(munich.id + 1), ..searching("") }, 0),
+        (Search { kind: Some(MediaKind::Photo), library: LibraryPart::Personal, ..searching("") }, 1),
+        (Search { kind: Some(MediaKind::Video), ..searching("") }, 0),
+        (Search { is_favorite: true, ..searching("") }, 0),
+        (Search { is_archived: true, ..searching("") }, 0),
+        (Search { from: Some(christmas), to: Some(christmas), ..searching("") }, 1),
+        (Search { from: Some(christmas + 1), ..searching("") }, 0),
+        (Search { to: Some(christmas - 1), ..searching("") }, 0),
+        (Search { is_unrated: true, stars: Some(3), ..searching("") }, 1),
+        (Search { stars: Some(3), ..searching("") }, 0),
+        (Search { keywords: vec!["Zoo".into()], is_any_keyword: true, ..searching("") }, 0),
+    ] {
+        assert_eq!(count(search.clone()), expected, "{search:?}");
+    }
+    assert!(matches!(
+        app.engine.search_id(Search { people: vec!["nobody".into()], ..searching("") }),
+        Err(Problem::Failed { .. })
+    ));
+    assert!(matches!(
+        app.engine.search_id(Search { to: Some(i32::MAX), ..searching("") }),
+        Err(Problem::Failed { .. })
+    ));
+}
+
+#[test]
+fn only_filters_that_work_are_offered() {
+    let server = with_photo();
+    let app = refreshed(&server);
+    let offers =
+        SearchOffers { has_shared_library: false, has_collections: false, has_contents: false, has_labels: false };
+    assert_eq!(app.engine.search_offers(), Ok(offers));
+    assert_eq!(app.engine.people(LibraryPart::All), Ok(Vec::new()));
+    assert_eq!(app.engine.keywords(), Ok(Vec::new()));
 }

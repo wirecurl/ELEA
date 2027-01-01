@@ -17,12 +17,12 @@ struct ViewerTopBar: View {
             }
             .floatingActions()
             if model.failsToPlay {
-                ViewerNote(text: Text(model.photo.isVideo ? .videoFailed : .liveFailed)) {
+                FloatingNote(text: Text(model.photo.isVideo ? .videoFailed : .liveFailed)) {
                     model.photo.isVideo ? model.begin() : model.playMotion()
                 }
             }
-            if model.isPreview { ViewerNote(text: Text(.previewOnly)) }
-            if let problem = model.problem { ViewerNote(text: Text(verbatim: problem.message)) }
+            if model.isPreview { FloatingNote(text: Text(.previewOnly)) }
+            if let problem = model.problem { FloatingNote(text: Text(verbatim: problem.message)) }
         }
     }
 }
@@ -46,23 +46,6 @@ private struct PhotoTitle: View {
     }
 }
 
-private struct ViewerNote: View {
-    let text: Text
-    var onRetry: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            text.type(.bodyMedium).foregroundStyle(Palette.text)
-            if let onRetry {
-                Button(action: onRetry) { Text(.retry).type(.labelLarge).foregroundStyle(Palette.accent) }.buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-    }
-}
-
 /// What can be done with the photo, and over it how far a video is.
 struct ViewerBottomBar: View {
     let model: ViewerModel
@@ -74,6 +57,7 @@ struct ViewerBottomBar: View {
     var body: some View {
         VStack(spacing: 8) {
             NoticePill(notices: model.session.notices)
+            FoundTexts(texts: model.photos.texts(of: model.photo.key))
             if model.photo.isVideo, let playback = model.playback, playback.phase == .ready {
                 PlaybackBar(playback: playback, onMute: model.mute)
             }

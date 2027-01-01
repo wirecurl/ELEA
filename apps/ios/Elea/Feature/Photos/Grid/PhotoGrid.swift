@@ -13,6 +13,8 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
     @Binding var isHeaderGone: Bool
     let onOpen: (Int64, PhotoGridController) -> Void
     let onRefresh: () -> Void
+    /// The photos up to this place are on the screen or were.
+    var onReach: (Int) -> Void = { _ in }
     @ViewBuilder let header: Header
 
     func makeUIViewController(context: Context) -> PhotoGridController {
@@ -24,6 +26,7 @@ struct PhotoGrid<Header: View>: UIViewControllerRepresentable {
         grid.onHeader = { isHeaderGone = $0 }
         grid.onOpen = { [weak grid] key in if let grid { onOpen(key, grid) } }
         grid.onRefresh = onRefresh
+        grid.onReach = onReach
         grid.bars = bars
         grid.isStill = context.environment.accessibilityReduceMotion
         grid.onPick = { selection.begin() }
@@ -56,6 +59,7 @@ final class PhotoGridController: UIViewController {
     /// These are the ones picked now.
     var onChoose: (Set<Int64>) -> Void = { _ in }
     var onRefresh: () -> Void = {}
+    var onReach: (Int) -> Void = { _ in }
     var bars = PhotoGridBars() { didSet { if bars != oldValue { view.setNeedsLayout() } } }
     /// Whether the person asked for less motion.
     var isStill = false
@@ -72,6 +76,8 @@ final class PhotoGridController: UIViewController {
     private var laidOut: (metrics: GridMetrics, header: CGFloat)?
     private var isZooming = false
     private var isHeaderGone = false
+    /// How far the photos on the screen go.
+    private var reached = 0
     private var chosen: Set<Int64> = []
     private(set) lazy var sweeper = Sweeper(over: photos)
     private var sweep: Sweep?
@@ -104,6 +110,7 @@ final class PhotoGridController: UIViewController {
         photos.contentInsetAdjustmentBehavior = .never
         photos.showsVerticalScrollIndicator = false
         photos.alwaysBounceVertical = true
+        photos.keyboardDismissMode = .onDrag
         // The shade does that, all the way under a bar.
         photos.topEdgeEffect.isHidden = true
         photos.register(PhotoCell.self, forCellWithReuseIdentifier: PhotoCell.identifier)
@@ -329,6 +336,11 @@ final class PhotoGridController: UIViewController {
         let shown = grid.photos(from: top, to: top + height)
         let around = grid.photos(from: top - height / 2, to: top + 1.5 * height)
         let wanted = Array(shown) + (shown.upperBound..<around.upperBound) + (around.lowerBound..<shown.lowerBound).reversed()
+        if shown.upperBound != reached {
+            reached = shown.upperBound
+            // Not while SwiftUI is at its layout, which this may be part of.
+            Task { onReach(reached) }
+        }
         let pixels = grid.metrics.cell * traitCollection.displayScale
         loader.want(wanted.lazy.map { [timeline] in timeline.photos[$0] }, size: pixels <= 64 ? .tiny : .tile, fetches: !pace.isFar)
     }

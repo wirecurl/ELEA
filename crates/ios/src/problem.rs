@@ -39,6 +39,12 @@ pub enum Problem {
     Expired,
     #[error("the keychain failed")]
     NotStored,
+    #[error("smart search is turned off")]
+    SearchDisabled,
+    #[error("smart search is being set up")]
+    SearchNotReady,
+    #[error("smart search cannot run")]
+    SearchUnavailable,
     #[error("{details}")]
     Failed { details: String },
 }
@@ -76,6 +82,9 @@ impl Problem {
             ErrorKind::TimedOut => Self::TimedOut,
             ErrorKind::SignedOut => Self::Expired,
             ErrorKind::Keyring => Self::NotStored,
+            ErrorKind::SearchDisabled => Self::SearchDisabled,
+            ErrorKind::SearchNotReady => Self::SearchNotReady,
+            ErrorKind::SearchUnavailable => Self::SearchUnavailable,
             _ => Self::Failed { details },
         }
     }

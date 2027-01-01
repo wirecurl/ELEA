@@ -90,7 +90,7 @@ struct SelectionTests {
 
     @Test func `moves whole stacks to the trash`() async throws {
         let (session, engine) = await session(.init(stacked: [7, 8]))
-        try await session.trash([1], stacksIn: nil)
+        try await session.trash([1], stacksIn: .library)
         #expect(engine.now.trashed == [1, 7, 8])
     }
 

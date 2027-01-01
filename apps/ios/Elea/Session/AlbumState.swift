@@ -1,12 +1,20 @@
 import EleaEngine
 import Observation
 
-/// Photos that are shown in one grid and one by one: those of the library, or what is in an album.
+/// Photos that are shown in one grid and one by one: those of the library, what is in an album or what was found.
 protocol PhotoSet: AnyObject, Observable {
     /// Nil until it was read for the first time.
     var timeline: Timeline? { get }
+    var scope: PhotoScope { get }
+    /// Where a search found the photo with this key, if that is in a text.
+    func texts(of key: Int64) -> [FoundText]
+}
+
+extension PhotoSet {
     /// The album they are in, for what depends on it.
-    var album: String? { get }
+    var album: String? { if case .album(let id) = scope { id } else { nil } }
+
+    func texts(of key: Int64) -> [FoundText] { [] }
 }
 
 /// The albums of who is signed in, once a page asked for them.
@@ -27,7 +35,7 @@ final class OpenAlbum: PhotoSet {
     private(set) var isAsked = false
     private(set) var problem: Problem?
 
-    var album: String? { id }
+    var scope: PhotoScope { .album(id: id) }
 
     @ObservationIgnored private let engine: any EngineProtocol
     @ObservationIgnored private lazy var rereading = Rereading { [weak self] in await self?.read() }
@@ -64,7 +72,7 @@ final class OpenAlbum: PhotoSet {
         let (engine, id) = (engine, id)
         let read = try? await blocking {
             let order = try engine.albumOrder(album: id)
-            return (order, Timeline(try engine.albumPhotos(album: id), hasMonths: order != .added))
+            return (order, Timeline(try engine.photos(scope: .album(id: id)), hasMonths: order != .added))
         }
         // What was shown before stays where the store does not answer.
         guard let (order, timeline) = read else { return }

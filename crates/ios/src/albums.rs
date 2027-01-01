@@ -1,6 +1,6 @@
-use elea_library::{AlbumChanged, AlbumSummary, Scope};
+use elea_library::{AlbumChanged, AlbumSummary};
 
-use crate::{Engine, Photo, Problem};
+use crate::{Engine, Problem};
 
 /// What the user is in an album.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -116,12 +116,6 @@ impl Engine {
     pub fn albums(&self) -> Result<Vec<Album>, Problem> {
         let albums = self.ask(elea_library::Library::albums)?;
         Ok(albums.into_iter().map(Album::from).collect())
-    }
-
-    /// What is in an album, in its order.
-    pub fn album_photos(&self, album: String) -> Result<Vec<Photo>, Problem> {
-        let rows = self.ask(|library| library.timeline(&Scope::Album(album)))?;
-        Ok(rows.into_iter().map(Photo::from).collect())
     }
 
     /// Reads what is in an album from the server and keeps it up to date until [`Engine::close_album`].

@@ -19,19 +19,23 @@ final class Session {
     private(set) var state = State.starting
     let library = LibraryState()
     let notices = Notices()
+    let recentSearches: RecentSearches
     @ObservationIgnored private(set) lazy var albums = Albums { [weak self] in self?.engine }
 
     @ObservationIgnored private var engine: (any EngineProtocol)?
     @ObservationIgnored private let open: @Sendable (any Listener) throws -> any EngineProtocol
     @ObservationIgnored private let device: String
     @ObservationIgnored private var starting: Task<Void, Never>?
+    @ObservationIgnored private weak var search: OpenSearch?
     @ObservationIgnored private lazy var timeline = Rereading { [weak self] in await self?.readTimeline() }
 
     init(
         device: String = UIDevice.current.name,
+        recentSearches: RecentSearches = RecentSearches(),
         open: @escaping @Sendable (any Listener) throws -> any EngineProtocol = openEngine
     ) {
         self.device = device
+        self.recentSearches = recentSearches
         self.open = open
     }
 
@@ -127,6 +131,7 @@ final class Session {
         case .refreshStarted: library.refreshStarted()
         case .refreshFinished:
             library.refreshEnded(problem: nil)
+            search?.refreshEnded()
             if !library.isComplete { Task { await timeline.again() } }
         case .refreshFailed(let problem): library.refreshEnded(problem: problem)
         }
@@ -134,8 +139,10 @@ final class Session {
 
     private func readAccount() {
         guard let engine else { return }
+        let account = engine.account()
+        recentSearches.belong(to: account)
         let read: State =
-            switch engine.account() {
+            switch account {
             case nil: .signedOut
             case let account? where account.isExpired: .expired(account)
             case let account?: .signedIn(account)
@@ -149,12 +156,21 @@ final class Session {
     private func reread() {
         Task { await timeline.again() }
         Task { await albums.reread() }
+        if let search { Task { await search.reread() } }
+    }
+
+    /// A search to look for photos with, one at a time.
+    func openSearch() throws(Problem) -> OpenSearch {
+        let search = OpenSearch(engine: try opened)
+        self.search = search
+        Task { await search.reread() }
+        return search
     }
 
     private func readTimeline() async {
         let isSynced = library.isSynced
         // What was shown before stays where the store does not answer.
-        guard let engine, let timeline = try? await blocking({ Timeline(try engine.photos()) }) else { return }
+        guard let engine, let timeline = try? await blocking({ Timeline(try engine.photos(scope: .library)) }) else { return }
         if timeline != library.timeline { library.timeline = timeline }
         if isSynced, !library.isComplete { library.isComplete = true }
     }
@@ -164,7 +180,7 @@ final class Session {
 @Observable
 final class LibraryState: PhotoSet {
     fileprivate(set) var timeline: Timeline?
-    var album: String? { nil }
+    var scope: PhotoScope { .library }
     private(set) var isRefreshing = false
     /// Why the last attempt failed, until one succeeds.
     private(set) var problem: Problem?

@@ -10,6 +10,7 @@ struct MainScreen: View {
 
     @State private var tab = AppTab.photos
     @State private var selection = Selection()
+    @State private var selectionOfFound = Selection()
     @State private var albumRoute: [String] = []
     @State private var libraryRoute: [LibraryRoute] = []
     /// Counts taps on the tab that is already open: they lead back to the top of its page.
@@ -19,7 +20,7 @@ struct MainScreen: View {
     private var showsBar: Bool {
         switch tab {
         case .photos: !selection.isActive
-        case .search: true
+        case .search: !selectionOfFound.isActive
         case .albums: albumRoute.isEmpty
         case .library: libraryRoute.isEmpty
         }
@@ -65,7 +66,7 @@ struct MainScreen: View {
         switch tab {
         case .photos: PhotosScreen(session: session, selection: selection, returns: returns)
         case .albums: AlbumsScreen(session: session, route: $albumRoute, returns: returns)
-        case .search: UnbuiltScreen(tab: tab, returns: returns)
+        case .search: SearchScreen(session: session, selection: selectionOfFound, returns: returns)
         case .library:
             LibraryScreen(
                 session: session,

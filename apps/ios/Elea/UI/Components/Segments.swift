@@ -36,3 +36,21 @@ struct Segments<Content: View>: View {
         }
     }
 }
+
+/// The same for as many rows as there may be: only those on the screen are made.
+struct LazySegments<Item, ID: Hashable, Row: View>: View {
+    let items: [Item]
+    let id: KeyPath<Item, ID>
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        LazyVStack(spacing: Metrics.segmentGap) {
+            ForEach(items, id: id) { item in
+                let place = item[keyPath: id]
+                row(item)
+                    .background(Palette.card)
+                    .clipShape(SegmentShape(isFirst: place == items.first?[keyPath: id], isLast: place == items.last?[keyPath: id]))
+            }
+        }
+    }
+}
