@@ -3,7 +3,9 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleDashedIcon,
+  CloudIcon,
   type LucideIcon,
+  MountainIcon,
   PlusIcon,
   SquaresIntersectIcon,
   SquaresSubtractIcon,
@@ -55,6 +57,8 @@ const KIND_ICONS: Record<MaskKind, LucideIcon> = {
   brush: BrushIcon,
   subject: SquareUserIcon,
   background: WallpaperIcon,
+  sky: CloudIcon,
+  aroundSky: MountainIcon,
 }
 const JOINING_ICONS: Record<Joining, LucideIcon> = {
   add: SquaresUniteIcon,
@@ -99,6 +103,7 @@ export function AddMask({
       ))}
       {subject === 'off' && !joining && <KindItem kind="subject" blocked={m.edit_subject_off()} />}
       {typeof subject === 'object' &&
+        subject.fits(joining !== undefined) &&
         // Taking away the background is keeping only the subject, and the other way round.
         SUBJECTS.filter((kind) => kind === 'subject' || !joining || joining === 'add').map((kind) => (
           <KindItem

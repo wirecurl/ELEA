@@ -21,6 +21,7 @@ import {
 const circle = { centre: [0.5, 0.3], radii: [0.2, 0.1], feather: 50 }
 const gradient = { from: [0, 0], to: [0, 0.5] }
 const subject = { map: '0a'.repeat(32) }
+const sky = { map: '5b'.repeat(32), kind: 'sky' } as const
 const stroke = { radius: 0.05, softness: 50, points: [[0.1, 0.1]] }
 
 describe('a mask', () => {
@@ -46,6 +47,8 @@ describe('a mask', () => {
     expect(sameMasks(masks, written)).toBe(true)
     expect(sameMasks(undefined, [])).toBe(true)
     expect(sameMasks([{ subject }], [{ subject: { map: '0b'.repeat(32) } }])).toBe(false)
+    expect(sameMasks([{ subject }], [{ subject: { ...subject, kind: 'subject' } }])).toBe(true)
+    expect(sameMasks([{ subject }], [{ subject: { ...subject, kind: 'sky' } }])).toBe(false)
     expect(sameMasks(masks, masks.toReversed())).toBe(false)
     expect(sameMasks(masks, masks.slice(0, 1))).toBe(false)
     expect(sameMasks([{ gradient }], [{ gradient, brightness: { low: 0, high: 50 } }])).toBe(false)
@@ -141,6 +144,8 @@ describe('masks this version knows', () => {
         { gradient, parts: [{ subject, subtracts: true }] },
       ]),
     ).toBe(true)
+    expect(areMasks([{ subject }, { circle, parts: [{ subject: sky, inverted: true }] }, { subject: sky }])).toBe(true)
+    expect(areMasks([{ subject }, { subject: { map: '0b'.repeat(32) } }])).toBe(true)
     expect(areMasks(Array.from({ length: MAX_MASKS }, () => full))).toBe(true)
   })
 
@@ -155,7 +160,9 @@ describe('masks this version knows', () => {
     ['a subject without a map', [{ subject: {} }]],
     ['a map with another name', [{ subject: { map: '0A'.repeat(32) } }]],
     ['a field more in a subject', [{ subject: { ...subject, kind: 'dog' } }]],
-    ['two maps', [{ subject }, { circle, parts: [{ subject: { map: '0b'.repeat(32) } }] }]],
+    ['three maps', [{ subject }, { subject: sky }, { subject: { map: '0b'.repeat(32) } }]],
+    ['two subjects in one mask', [{ subject, parts: [{ subject: sky }] }]],
+    ['one map as two subjects in one mask', [{ subject, parts: [{ subject: { ...subject, kind: 'sky' } }] }]],
     ['a field more', [{ ...full, name: 'Sky' }]],
     ['a field more in a circle', [{ circle: { ...circle, corners: 4 } }]],
     ['an amount more', [{ gradient, adjustments: { grain: 5 } }]],

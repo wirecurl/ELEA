@@ -2497,6 +2497,8 @@
   "edit_mask_brush": "Pinsel",
   "edit_mask_subject": "Motiv",
   "edit_mask_background": "Hintergrund",
+  "edit_mask_sky": "Himmel",
+  "edit_mask_around_sky": "Alles außer Himmel",
   "edit_brush": "Pinsel",
   "edit_brush_about": "Male über den Teil des Fotos, der sich ändern soll.",
   "edit_brush_switch": "Malen oder radieren",

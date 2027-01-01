@@ -4,8 +4,8 @@ import { m } from '@/paraglide/messages'
 import { isAround, type Joining, joiningOf, type MaskAmount, MAX_MASKS, MAX_PARTS, MAX_SHAPES, shapesOf } from './masks'
 import { AMOUNT_NAMES } from './setting-names'
 
-/** What a shape is; the background is all but the subject. */
-export type MaskKind = 'gradient' | 'circle' | 'brush' | 'subject' | 'background'
+/** What a shape is; the background is all but the subject of the photo. */
+export type MaskKind = 'gradient' | 'circle' | 'brush' | 'subject' | 'background' | 'sky' | 'aroundSky'
 
 export const MASK_NAMES: Record<MaskKind, () => string> = {
   gradient: m.edit_mask_gradient,
@@ -13,6 +13,8 @@ export const MASK_NAMES: Record<MaskKind, () => string> = {
   brush: m.edit_mask_brush,
   subject: m.edit_mask_subject,
   background: m.edit_mask_background,
+  sky: m.edit_mask_sky,
+  aroundSky: m.edit_mask_around_sky,
 }
 
 export const maskAmountName = (name: MaskAmount): string => AMOUNT_NAMES[name]()
@@ -24,6 +26,7 @@ export const JOINING_NAMES: Record<Joining, () => string> = {
 }
 
 export function kindOf(shape: MaskPart): MaskKind {
+  if (shape.subject?.kind === 'sky') return isAround(shape) ? 'aroundSky' : 'sky'
   if (shape.subject) return isAround(shape) ? 'background' : 'subject'
   return shape.gradient ? 'gradient' : shape.circle ? 'circle' : 'brush'
 }
@@ -48,7 +51,7 @@ export function shapeNames(mask: Mask): string[] {
   )
 }
 
-/** What is to be said of a shape beside its name, which tells already that it is the background. */
+/** What is to be said of a shape beside its name, which tells already that it is all but a subject. */
 export const shapeNote = (shape: MaskPart): string | undefined =>
   isAround(shape) && !shape.subject ? m.edit_shape_inverted() : undefined
 

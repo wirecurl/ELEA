@@ -65,10 +65,23 @@ export const needsBrightness = ({ masks }: Lut): boolean =>
 
 export const needsTints = ({ masks }: Lut): boolean => masks?.layers.some(({ color }) => color !== undefined) ?? false
 
-/** Where the subject is that masks of a table are of. Nothing else may be drawn in its place. */
-export function subjectFor({ masks, subject }: Lut): SubjectMap | undefined {
-  if (masks?.subject !== undefined && !subject) throw new Error('the map of the subject is missing')
-  return masks?.subject === undefined ? undefined : subject
+/** The maps of the subjects that masks of a table are of, each once. */
+export const subjectsIn = ({ masks }: Lut): string[] => [
+  ...new Set(masks?.layers.flatMap(({ subject }) => subject ?? [])),
+]
+
+/** Where each of {@link subjectsIn} is. Nothing else may be drawn in the place of one. */
+export const subjectsFor = (lut: Lut): SubjectMap[] =>
+  subjectsIn(lut).map((map) => {
+    const subject = lut.subjects?.get(map)
+    if (!subject) throw new Error('the map of a subject is missing')
+    return subject
+  })
+
+/** Which of {@link subjectsIn} each mask is of, -1 for none. */
+export const subjectPlaces = (lut: Lut): number[] => {
+  const maps = subjectsIn(lut)
+  return lut.masks?.layers.map(({ subject }) => (subject === undefined ? -1 : maps.indexOf(subject))) ?? []
 }
 
 export interface Maps {
@@ -247,12 +260,15 @@ function masked(
   { layers, coverage }: MaskLayers,
   photo: Local,
   { brightness, tints }: Maps,
-  subject: SubjectMap | undefined,
+  subjects: readonly SubjectMap[],
+  /** Which of `subjects` each mask is of. */
+  places: readonly number[],
   size: Shown,
 ) {
   const planes = coverage.planes.map((cells) => reader(cells, coverage, PER_PLANE, size))
   const wholes = (coverage.ofSubject ?? []).map((cells) => reader(cells, coverage, PER_PLANE, size))
-  const found = subject && reader(subject.cells, subject, FOLLOWED, size)
+  const found = subjects.map((subject) => reader(subject.cells, subject, FOLLOWED, size))
+  const shares = new Float64Array(subjects.length)
   const bright = brightness && reader(brightness.cells, brightness, 2, size)
   const tinted = tints && reader(tints.cells, tints, TINT_CHANNELS, size)
   const rows = layers.map(({ color }) => color && rowsOf(color))
@@ -268,7 +284,7 @@ function masked(
     row: (row: number) => {
       for (const plane of planes) plane.row(row)
       for (const plane of wholes) plane.row(row)
-      found?.row(row)
+      for (const subject of found) subject.row(row)
       bright?.row(row)
       tinted?.row(row)
     },
@@ -276,13 +292,15 @@ function masked(
     amountsAt: (column: number, light: Float64Array, luminance: number): Amounts => {
       for (const plane of planes) plane.column(column)
       for (const plane of wholes) plane.column(column)
-      found?.column(column)
       bright?.column(column)
       tinted?.column(column)
       covers = false
-      let [red, yellow, there] = [0, 0, 0]
+      let [red, yellow] = [0, 0]
       const [r, g, b] = [Math.sqrt(light[0]), Math.sqrt(light[1]), Math.sqrt(light[2])]
-      if (found) there = partOf(found.at(0) * r + found.at(1) * g + found.at(2) * b + found.at(3))
+      for (const [index, subject] of found.entries()) {
+        subject.column(column)
+        shares[index] = partOf(subject.at(0) * r + subject.at(1) * g + subject.at(2) * b + subject.at(3))
+      }
       if (tinted) {
         red = tinted.at(0) * r + tinted.at(1) * g + tinted.at(2) * b + tinted.at(3)
         yellow = tinted.at(4) * r + tinted.at(5) * g + tinted.at(6) * b + tinted.at(7)
@@ -290,6 +308,7 @@ function masked(
       for (const [index, { range, color: colors }] of layers.entries()) {
         const [plane, channel] = [Math.floor(index / PER_PLANE), index % PER_PLANE]
         const none = planes[plane].at(channel)
+        const there = places[index] < 0 ? 0 : shares[places[index]]
         let part = (there > 0 ? none + there * (wholes[plane].at(channel) - none) : none) / 255
         if (range && bright && part > 0) part *= leaves(range, bright.at(0) * Math.sqrt(luminance) + bright.at(1))
         const own = rows[index]
@@ -351,7 +370,7 @@ export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}, whole = 
     brightness: needsBrightness(lut) ? (maps.brightness ?? brightnessMap(picture)) : undefined,
     tints: needsTints(lut) ? (maps.tints ?? tintMap(picture)) : undefined,
   }
-  const masks = lut.masks && masked(lut.masks, local, ranges, subjectFor(lut), shown)
+  const masks = lut.masks && masked(lut.masks, local, ranges, subjectsFor(lut), subjectPlaces(lut), shown)
   // The light of the sensor has what a darker photo shows.
   const place = placer(lut, maps.sensor ? Math.max(local.exposure, 0) : local.exposure)
   const relight = relighter(lut.relight)

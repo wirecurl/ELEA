@@ -125,11 +125,11 @@ export function tableMaker() {
         relight: relightOf(together, maskSize(size)),
         exposure: isLit ? Math.max(exposure, 0) : exposure,
       }
-      return [{ ...table, more, range: mask.brightness, color: mask.color }]
+      return [{ ...table, more, range: mask.brightness, color: mask.color, subject: subjectOf(mask) }]
     })
-    const [subject] = active.flatMap((mask) => subjectOf(mask) ?? [])
+    const isOfSubject = active.some((mask) => subjectOf(mask) !== undefined)
     const cells = (ofSubject: boolean) => active.map((mask) => cellsFor(mask, ofSubject))
-    const coverage = coverageOf(cells(false), coverageSize(photo), subject === undefined ? undefined : cells(true))
-    return { ...table, local, relight, masks: { layers, coverage, subject } }
+    const coverage = coverageOf(cells(false), coverageSize(photo), isOfSubject ? cells(true) : undefined)
+    return { ...table, local, relight, masks: { layers, coverage } }
   }
 }

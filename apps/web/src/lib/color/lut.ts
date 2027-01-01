@@ -51,14 +51,14 @@ export interface MaskLayer {
   more: Amounts
   range?: BrightnessRange
   color?: TintRange
+  /** The map of the subject it is of. */
+  subject?: string
 }
 
 export interface MaskLayers {
   /** Their tables are all of one size. */
   layers: MaskLayer[]
   coverage: Coverage
-  /** The map of the subject that some of them are of. */
-  subject?: string
 }
 
 /** The table of a photo, and what else its settings need. */
@@ -74,8 +74,8 @@ export interface Lut extends Table {
   relight?: Table
   /** The coded light, of the whole photo in any size. Set when this or a mask changes something about it. */
   light?: Source
-  /** Where that subject is in the photo. Without it such masks cannot be drawn. */
-  subject?: SubjectMap
+  /** Where the subjects of masks are in the photo, by their maps. A mask cannot be drawn without its own. */
+  subjects?: ReadonlyMap<string, SubjectMap>
 }
 
 export function sample(develop: Develop, size: number): Table {

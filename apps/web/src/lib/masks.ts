@@ -5,6 +5,7 @@ import type {
   MaskAdjustments,
   MaskCircle,
   MaskPart,
+  MaskSubject,
   TintRange,
 } from '@/lib/api/schema.gen'
 
@@ -37,6 +38,8 @@ export const MAX_MASKS = 8
 /** The most parts of a mask beside its own shape, and the most shapes of all masks together. */
 export const MAX_PARTS = 7
 export const MAX_SHAPES = 24
+/** The most subjects that all masks of a photo are of together. */
+export const MAX_SUBJECTS = 2
 export const MAX_STROKES = 100
 export const MAX_POINTS = 3000
 export const MIN_GRADIENT = 0.001
@@ -58,13 +61,15 @@ const tidyCircle = ({ centre, radii, angle, feather }: MaskCircle): MaskCircle =
   feather,
 })
 
+const tidySubject = ({ map, kind }: MaskSubject): MaskSubject => ({ map, ...(kind === 'sky' && { kind }) })
+
 /** What a mask and each of its parts has: a gradient, a circle, the subject or none of them, with strokes on it. */
 export type MaskShape = Omit<MaskPart, 'subtracts'>
 
 const tidyShape = ({ gradient, circle, subject, strokes, inverted }: MaskShape): MaskShape => ({
   ...(gradient && { gradient: { from: gradient.from, to: gradient.to } }),
   ...(circle && { circle: tidyCircle(circle) }),
-  ...(subject && { subject: { map: subject.map } }),
+  ...(subject && { subject: tidySubject(subject) }),
   ...(strokes?.length && {
     strokes: strokes.map(({ radius, softness, erases, points }) => ({
       radius,
@@ -122,10 +127,18 @@ export const invertedMask = (mask: Mask): Mask => ({
 /** The own shapes of masks and those of their parts. */
 export const shapesOf = (masks: readonly Mask[]): MaskShape[] => masks.flatMap((mask) => [mask, ...(mask.parts ?? [])])
 
-/** The maps of the subjects that masks are of; those of one photo have at most one. */
-export const mapsOfSubjects = (masks: readonly Mask[]): string[] => [
-  ...new Set(shapesOf(masks).flatMap(({ subject }) => subject?.map ?? [])),
-]
+export const sameSubject = (a: MaskSubject, b: MaskSubject): boolean =>
+  a.map === b.map && (a.kind ?? 'subject') === (b.kind ?? 'subject')
+
+/** The subjects that masks are of, each once. */
+export function subjectsOf(masks: readonly Mask[]): MaskSubject[] {
+  const subjects = shapesOf(masks).flatMap(({ subject }) => subject ?? [])
+  return subjects.filter((subject, index) => subjects.findIndex((other) => sameSubject(subject, other)) === index)
+}
+
+/** What the photo is of, where one of its masks is of that. */
+export const mainSubject = (masks: readonly Mask[]): MaskSubject | undefined =>
+  subjectsOf(masks).find(({ kind = 'subject' }) => kind === 'subject')
 
 /** One shape of a mask: its own is the first, those of its parts follow. */
 export const shapeAt = (mask: Mask, index: number): MaskPart | undefined => shapesOf([mask])[index]
@@ -188,7 +201,7 @@ const shapeFields: Record<string, Check> = {
     'radii',
     'feather',
   ]),
-  subject: fields({ map: isMap }, ['map']),
+  subject: fields({ map: isMap, kind: (value) => value === 'subject' || value === 'sky' }, ['map']),
   strokes: (value) =>
     Array.isArray(value) &&
     value.length <= MAX_STROKES &&
@@ -227,7 +240,8 @@ export const areMasks = (masks: readonly Mask[]): boolean =>
       [gradient, circle, subject].filter(Boolean).length <= 1 &&
       Boolean(gradient ?? circle ?? subject ?? strokes?.length),
   ) &&
-  mapsOfSubjects(masks).length <= 1 &&
+  masks.every((mask) => subjectsOf([mask]).length <= 1) &&
+  subjectsOf(masks).length <= MAX_SUBJECTS &&
   shapesOf(masks)
     .flatMap(({ strokes = [] }) => strokes)
     .reduce((count, { points }) => count + points.length, 0) <= MAX_POINTS

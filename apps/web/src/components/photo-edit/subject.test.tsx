@@ -243,6 +243,38 @@ describe('the subject of a photo in the editor', () => {
     expect(searches(calls)).toHaveLength(0)
   })
 
+  it('leaves the sky of a photo as it is and offers none', async () => {
+    const sky = { subject: { map: '5b'.repeat(32), kind: 'sky' as const } }
+    const calls = api(withMasks(sky, { ...sky, inverted: true }), { ...able, [SEARCH]: () => json(200, { map }) })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    const ofSky = [named(m.edit_mask_sky(), 1), named(m.edit_mask_around_sky(), 1)]
+    expect(names(editor)).toEqual(ofSky)
+    await openMenu(user, editor)
+    expect([entry(m.edit_mask_sky()), entry(m.edit_mask_around_sky())]).toEqual([null, null])
+    await user.keyboard('{Escape}')
+    // A mask is of one subject.
+    await openMenu(user, editor, m.edit_shape_add())
+    expect([entry(SUBJECT), entry(BACKGROUND)]).toEqual([null, null])
+    await user.keyboard('{Escape}')
+    await addMask(user, editor, SUBJECT)
+    await waitFor(() => expect(names(editor)).toEqual([...ofSky, named(SUBJECT, 1)]))
+    expect((await saved(user, editor, calls)).edit.masks).toMatchObject([
+      sky,
+      { ...sky, inverted: true },
+      { subject: { map } },
+    ])
+  })
+
+  it('has no room beside two others', async () => {
+    const other = (name: string): Mask => ({ subject: { map: name.repeat(32), kind: 'sky' } })
+    api(withMasks(other('5b'), other('5c')), able)
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await openMenu(user, editor)
+    expect([entry(SUBJECT), entry(BACKGROUND)]).toEqual([null, null])
+  })
+
   it('waits until nothing is held that is about another mask', async () => {
     const { handlers, answer } = heldSearch()
     api(withMasks(line), handlers)

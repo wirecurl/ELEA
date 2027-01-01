@@ -194,6 +194,9 @@ describe('what an edit changed', () => {
     expect(words(masked({ subject }), masked({ subject }, background))).toBe('Background 1 added')
     expect(words(masked(line), joined({ subject, subtracts: true }))).toBe('Gradient 1: Subject subtracted')
     expect(words(masked(line), joined(background))).toBe('Gradient 1: Background added')
+    const sky = { subject: { ...subject, kind: 'sky' as const } }
+    expect(words(masked({ subject }), masked({ subject }, sky))).toBe('Sky 1 added')
+    expect(words(masked(sky), masked(sky, { ...sky, inverted: true }))).toBe('Everything but the sky 1 added')
     // Going back to the photo as it was is said as such.
     expect(words(masked(line), UNEDITED)).toBe('Reset')
     overwriteGetLocale(() => 'de')

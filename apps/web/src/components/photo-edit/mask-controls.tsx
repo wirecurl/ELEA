@@ -5,7 +5,7 @@ import { IconButton } from '@/components/icon-button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { EntryGroups } from '@/lib/entries'
-import { fullWords, JOINING_NAMES, kindOf, maskAmountName, maskName, shapeNames } from '@/lib/mask-names'
+import { fullWords, JOINING_NAMES, maskAmountName, maskName, shapeNames } from '@/lib/mask-names'
 import { hasShape, joinedAs, JOININGS, joiningOf, MASK_AMOUNTS } from '@/lib/masks'
 import type { Draft, Size } from '@/lib/photo-edit'
 import { type Brush, BRUSH_SIZES, NEW_BRUSH } from '@/lib/stroke'
@@ -104,8 +104,8 @@ export function MaskControls({
             )}
             <IconButton
               label={m.edit_mask_invert()}
-              // The name of a background says it already.
-              aria-pressed={mask.inverted === true && kindOf(mask) !== 'background'}
+              // The name of all but a subject says it already.
+              aria-pressed={mask.inverted === true && !mask.subject}
               className="aria-pressed:bg-muted"
               onClick={tool.invert}
             >

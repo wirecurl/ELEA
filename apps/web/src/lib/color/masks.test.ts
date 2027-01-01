@@ -4,19 +4,22 @@ import type { Mask } from '@/lib/api/schema.gen'
 import { invertedMask, shapeAt, tidyMask, withShape } from '@/lib/masks'
 import { apart, colorAt, lutOf, pictureOf, subjectOf } from '@/test/scene'
 
-import { masks as cases, scene, subject } from '../../../../../crates/color/mask-cases.json'
+import { masks as cases, scene, skies, sky, subject } from '../../../../../crates/color/mask-cases.json'
 import { brightnessMap, leaves } from './brightness'
 import { cellsOfMask, cellsShown, coverageOf, coverageSize, openStroke } from './coverage'
-import { drawPicture, needsBrightness, needsDetail, needsTints } from './local'
+import { drawPicture, needsBrightness, needsDetail, needsTints, subjectsIn } from './local'
 import { type Subject, subjectIn, subjectMap } from './subject'
 import { leavesTint, rowsOf, tintMap } from './tint'
 
 describe('masks', () => {
   const photo = pictureOf(scene)
   const maps = { brightness: brightnessMap(photo), tints: tintMap(photo) }
-  const found = subjectMap(photo, subjectOf(subject))
+  const found = {
+    ['0a'.repeat(32)]: subjectMap(photo, subjectOf(subject)),
+    ['5b'.repeat(32)]: subjectMap(photo, subjectOf(sky)),
+  }
 
-  it.each(cases)('draw $adjustments with $masks like the server', ({ adjustments, masks, pixels }) => {
+  it.each([...cases, ...skies])('draw $adjustments with $masks like the server', ({ adjustments, masks, pixels }) => {
     const drawn = { ...photo, data: photo.data.slice() }
     drawPicture(lutOf(adjustments, masks, photo, 'srgb', found), drawn, maps)
     for (const [place, expected] of pixels) {
@@ -87,11 +90,23 @@ describe('masks', () => {
     const drawn = pictureOf(scene)
     const map = '0a'.repeat(32)
     const lut = lutOf({}, [{ gradient: all, parts: [{ subject: { map } }], adjustments: { exposure: 1 } }], photo)
-    expect(lut.masks?.subject).toBe(map)
+    expect(subjectsIn(lut)).toEqual([map])
     expect(() => drawPicture(lut, drawn, maps)).toThrow('subject')
     expect(drawn.data).toEqual(photo.data)
     // One that changes nothing needs none.
     drawPicture(lutOf({}, [{ subject: { map } }], photo), drawn, maps)
+  })
+
+  it('of two subjects are not drawn without either map', () => {
+    const drawn = pictureOf(scene)
+    const masks: Mask[] = Object.keys(found).map((map) => ({ subject: { map }, adjustments: { exposure: 1 } }))
+    for (const [map, one] of Object.entries(found)) {
+      const lut = lutOf({}, masks, photo, 'srgb', { [map]: one })
+      expect(() => drawPicture(lut, drawn, maps)).toThrow('subject')
+    }
+    expect(drawn.data).toEqual(photo.data)
+    drawPicture(lutOf({}, masks, photo, 'srgb', found), drawn, maps)
+    expect(drawn.data).not.toEqual(photo.data)
   })
 
   it('that change nothing are not drawn', () => {

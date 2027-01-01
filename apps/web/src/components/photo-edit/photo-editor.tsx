@@ -56,7 +56,7 @@ import {
   undone,
   wentTo,
 } from '@/lib/edit-steps'
-import { hasShape, mapsOfSubjects } from '@/lib/masks'
+import { hasShape, mainSubject } from '@/lib/masks'
 import {
   type Draft,
   draftOf,
@@ -353,7 +353,7 @@ function Editor({
   const subject = useSubject(assetId, tool)
   const { subjects = false, editing = 0 } = server.data ?? {}
   const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
-  const canFind = subjects || mapsOfSubjects(tool.masks).length > 0
+  const canFind = subjects || mainSubject(tool.masks) !== undefined
   const hush = () => {
     spots.hush()
     eyes.hush()

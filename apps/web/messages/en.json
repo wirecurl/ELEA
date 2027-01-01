@@ -2488,6 +2488,8 @@
   "edit_mask_brush": "Brush",
   "edit_mask_subject": "Subject",
   "edit_mask_background": "Background",
+  "edit_mask_sky": "Sky",
+  "edit_mask_around_sky": "Everything but the sky",
   "edit_brush": "Brush",
   "edit_brush_about": "Paint over the part of the photo that is to change.",
   "edit_brush_switch": "Paint or erase",

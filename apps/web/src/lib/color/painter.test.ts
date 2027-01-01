@@ -45,7 +45,15 @@ function drawing(canvas: HTMLCanvasElement) {
     getUniformLocation: (_: unknown, name: string) => name,
     TEXTURE_2D: 'flat',
   }
-  for (const name of ['shaderSource', 'texImage2D', 'uniform1i', 'uniform1iv', 'uniform2fv', 'uniform3fv']) {
+  for (const name of [
+    'shaderSource',
+    'texImage2D',
+    'uniform1i',
+    'uniform1iv',
+    'uniform2fv',
+    'uniform3fv',
+    'uniform4fv',
+  ]) {
     known[name] = (...values: unknown[]) => given.push({ name, values })
   }
   return new Proxy(known, { get: (all, name) => (typeof name === 'string' && name in all ? all[name] : () => ({})) })
@@ -208,21 +216,53 @@ test('a photo is drawn without the graphics card where its shaders do not work, 
 function ofSubject(map = '0a'.repeat(32)): Lut {
   const lut = masked()
   const ofSubject = [Uint8Array.of(255, 0, 0, 0)]
-  return { ...lut, masks: lut.masks && { ...lut.masks, subject: map, coverage: { ...lut.masks.coverage, ofSubject } } }
+  const masks = lut.masks && {
+    layers: lut.masks.layers.map((layer) => ({ ...layer, subject: map })),
+    coverage: { ...lut.masks.coverage, ofSubject },
+  }
+  return { ...lut, masks }
 }
-const everywhere = { width: 1, height: 1, cells: Float32Array.of(0, 0, 0, 1), parts: Uint8Array.of(255) }
+const mapOf = (share: number) => ({
+  width: 1,
+  height: 1,
+  cells: Float32Array.of(0, 0, 0, share),
+  parts: Uint8Array.of(255 * share),
+})
+const everywhere = new Map([['0a'.repeat(32), mapOf(1)]])
 
 test('what is of a subject is there with or without the graphics card, and nothing in place of its map', () => {
   const painter = painterFor(image(), true)
-  painter?.draw({ ...ofSubject(), subject: everywhere })
+  painter?.draw({ ...ofSubject(), subjects: everywhere })
   expect(painter && greys.get(painter.canvas)).toBe(255)
   const planes = () => given.findLast(({ values }) => values[0] === 'ofSubject')?.values[1]
   const card = painterFor(image(), false)
-  card?.draw({ ...ofSubject(), subject: everywhere })
+  card?.draw({ ...ofSubject(), subjects: everywhere })
   expect(planes()).toBe(1)
   card?.draw(masked())
   expect(planes()).toBe(0)
   for (const each of [painter, card]) expect(() => each?.draw(ofSubject())).toThrow('subject')
+})
+
+test('the graphics card gets both maps of a photo and is told whose each mask is', () => {
+  const [one, other] = ['0a', '5b'].map((name) => name.repeat(32))
+  const lut = ofSubject(one)
+  const [layer] = lut.masks?.layers ?? []
+  const layers = [layer, { ...layer, subject: undefined }, { ...layer, subject: other }, layer]
+  const two = { ...lut, masks: lut.masks && { ...lut.masks, layers } }
+  const maps = new Map([
+    [one, mapOf(1)],
+    [other, mapOf(0)],
+  ])
+  const card = painterFor(image(), false)
+  card?.draw({ ...two, subjects: maps })
+  expect(uniform('subjectCount')).toBe(2)
+  expect(uniform('ofSecond')).toEqual([0, 0, 1, 0, 0, 0, 0, 0])
+  card?.draw({ ...ofSubject(other), subjects: maps })
+  expect(uniform('subjectCount')).toBe(1)
+  expect(uniform('ofSecond')).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+  maps.delete(other)
+  for (const soft of [true, false])
+    expect(() => painterFor(image(), soft)?.draw({ ...two, subjects: maps })).toThrow('subject')
 })
 
 test('a map of a subject that does not load is no reason to draw something else, and is asked for again', async () => {
@@ -235,9 +275,10 @@ test('a map of a subject that does not load is no reason to draw something else,
   })
   await expect(withMaps(photograph, ofSubject(), 'a')).rejects.toThrow('404')
   works = true
-  const [{ subject }, again] = await Promise.all([1, 2].map(() => withMaps(photograph, ofSubject(), 'a')))
+  const [{ subjects }, again] = await Promise.all([1, 2].map(() => withMaps(photograph, ofSubject(), 'a')))
+  const subject = subjects?.get('0a'.repeat(32))
   expect(subject).toMatchObject({ width: 40, height: 30 })
-  expect(again.subject).toBe(subject)
+  expect(again.subjects?.get('0a'.repeat(32))).toBe(subject)
   expect(asked.map((url) => new URL(url).pathname)).toEqual(
     [1, 2].map(() => `/api/assets/a/subject/${'0a'.repeat(32)}`),
   )

@@ -68,9 +68,9 @@ export function lutOf(
   masks: Mask[] = [],
   photo: Cells = { width: 1, height: 1 },
   space: Space = 'srgb',
-  subject?: SubjectMap,
+  subjects?: Record<string, SubjectMap>,
 ): Lut {
   const lut = tableMaker()({ adjustments, masks }, LUT_SIZE, photo, space)
   if (!lut) throw new Error('there is no look')
-  return subject ? { ...lut, subject } : lut
+  return subjects ? { ...lut, subjects: new Map(Object.entries(subjects)) } : lut
 }

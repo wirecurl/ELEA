@@ -38,7 +38,9 @@ import {
   REPAID,
   SMOOTHED,
   SPARED,
-  subjectFor,
+  subjectPlaces,
+  subjectsFor,
+  subjectsIn,
   TEXTURE,
   TINTED,
 } from './local'
@@ -130,8 +132,12 @@ uniform sampler3D maskRelights;
 uniform bool isLit;
 uniform bool relit[${1 + MAX_MASKS}];
 uniform sampler2DArray coverage;
-// What its roots of light are multiplied with to tell how much of the subject a pixel is, and what is added.
-uniform sampler2D subject;
+// What its roots of light are multiplied with to tell how much of a subject a pixel is, and what is added. A second
+// subject is below the first one.
+uniform sampler2D subjects;
+uniform int subjectCount;
+// 1 for the masks that are of the second one.
+uniform vec4 ofSecond[${MAX_MASKS / PER_PLANE}];
 // From which plane on the masks have all of the subject everywhere, 0 where none is of one.
 uniform int ofSubject;
 uniform sampler2D brightness;
@@ -178,12 +184,19 @@ vec2 between(ivec2 at, ivec2 cells, out ivec2 first, out ivec2 second) {
   return place - vec2(first);
 }
 
-vec4 cellAt(sampler2D map, ivec2 at) {
+// From a map of so many cells that starts at a row of a texture.
+vec4 cellIn(sampler2D map, ivec2 cells, int row, ivec2 at) {
   ivec2 first, second;
-  vec2 part = between(at, textureSize(map, 0), first, second);
+  vec2 part = between(at, cells, first, second);
+  first.y += row;
+  second.y += row;
   vec4 above = mix(texelFetch(map, first, 0), texelFetch(map, ivec2(second.x, first.y), 0), part.x);
   vec4 below = mix(texelFetch(map, ivec2(first.x, second.y), 0), texelFetch(map, second, 0), part.x);
   return mix(above, below, part.y);
+}
+
+vec4 cellAt(sampler2D map, ivec2 at) {
+  return cellIn(map, textureSize(map, 0), 0, at);
 }
 
 vec4 coveredAt(int plane, ivec2 at) {
@@ -212,8 +225,10 @@ vec3 tintAt(ivec2 at, vec3 roots) {
   return tint;
 }
 
-float subjectAt(ivec2 at, vec3 roots) {
-  return clamp((dot(cellAt(subject, at), vec4(roots, 1)) - float(${NEARLY})) / float(${1 - 2 * NEARLY}), 0.0, 1.0);
+float subjectAt(int index, ivec2 at, vec3 roots) {
+  ivec2 cells = textureSize(subjects, 0) / ivec2(1, subjectCount);
+  float made = dot(cellIn(subjects, cells, index * cells.y, at), vec4(roots, 1));
+  return clamp((made - float(${NEARLY})) / float(${1 - 2 * NEARLY}), 0.0, 1.0);
 }
 
 vec4 clear(vec4 light, vec4 air, float more) {
@@ -302,12 +317,15 @@ void main() {
     vec2 cell = cellAt(brightness, at).xy;
     float bright = clamp(cell.x * sqrt(whole) + cell.y, 0.0, 1.0);
     vec3 tint = isTinted ? tintAt(at, sqrt(light)) : vec3(0);
-    float there = ofSubject > 0 ? subjectAt(at, sqrt(light)) : 0.0;
+    vec2 there = vec2(subjectCount > 0 ? subjectAt(0, at, sqrt(light)) : 0.0,
+      subjectCount > 1 ? subjectAt(1, at, sqrt(light)) : 0.0);
     vec4 plane;
     for (int index = 0; index < masks; index++) {
       if (index % ${PER_PLANE} == 0) {
-        plane = coveredAt(index / ${PER_PLANE}, at);
-        if (there > 0.0) plane = mix(plane, coveredAt(ofSubject + index / ${PER_PLANE}, at), there);
+        int group = index / ${PER_PLANE};
+        plane = coveredAt(group, at);
+        if (there != vec2(0))
+          plane = mix(plane, coveredAt(ofSubject + group, at), mix(vec4(there.x), vec4(there.y), ofSecond[group]));
       }
       vec2 ends = ranges[index];
       float left = smoothstep(0.0, 1.0, 1.0 + (bright - ends.x) / float(${RANGE_FADE}))
@@ -386,7 +404,7 @@ const TEXTURES = [
   ['sensor', 'TEXTURE_2D'],
   ['relight', 'TEXTURE_3D'],
   ['maskRelights', 'TEXTURE_3D'],
-  ['subject', 'TEXTURE_2D'],
+  ['subjects', 'TEXTURE_2D'],
 ] as const
 
 /** On the graphics card; `undefined` where there is no WebGL 2 or something is too large or too many for it. */
@@ -425,6 +443,8 @@ function hardPainter(image: Source): Painter | undefined {
     isLitPlace,
     relitPlace,
     ofSubjectPlace,
+    subjectCountPlace,
+    ofSecondPlace,
   ] = [
     'whole',
     'even',
@@ -439,6 +459,8 @@ function hardPainter(image: Source): Painter | undefined {
     'isLit',
     'relit',
     'ofSubject',
+    'subjectCount',
+    'ofSecond',
   ].map((name) => gl.getUniformLocation(program, name))
   const space = spaceOf(image)
   gl.uniform3fv(gl.getUniformLocation(program, 'luminance'), LUMINANCE[space])
@@ -506,11 +528,14 @@ function hardPainter(image: Source): Painter | undefined {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, across, 2 * down, 0, gl.RGBA, gl.FLOAT, joined([half(0), half(1)]))
     hasTints = true
   }
-  let broughtSubject: SubjectMap | undefined
-  const bringSubject = (map: SubjectMap) => {
+  let brought: readonly SubjectMap[] = []
+  const bringSubjects = (maps: readonly SubjectMap[]) => {
+    // They are of the same picture, so they have the same size.
+    const [{ width: across, height: down }] = maps
+    const cells = joined(maps.map((map) => map.cells))
     gl.activeTexture(gl.TEXTURE13)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, map.width, map.height, 0, gl.RGBA, gl.FLOAT, map.cells)
-    broughtSubject = map
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, across, maps.length * down, 0, gl.RGBA, gl.FLOAT, cells)
+    brought = maps
   }
   let lit: Source | undefined
   const bringSensor = (picture: Source) => {
@@ -591,8 +616,13 @@ function hardPainter(image: Source): Painter | undefined {
       gl.uniform1f(evenPlace, hasLight && local ? local.even : 0)
       gl.uniform4fv(amountsPlace, local ? vectorOf(local, hasDetail) : [0, 0, 0, 0])
       if (masks) bringMasks(masks)
-      const subject = subjectFor(lut)
-      if (subject && subject !== broughtSubject) bringSubject(subject)
+      const subjects = subjectsFor(lut)
+      const isBrought = subjects.length === brought.length && subjects.every((map, index) => map === brought[index])
+      if (subjects.length > 0 && !isBrought) bringSubjects(subjects)
+      gl.uniform1i(subjectCountPlace, subjects.length)
+      const places = subjectPlaces(lut)
+      const ofSecond = Array.from({ length: MAX_MASKS }, (_, index) => (places[index] === 1 ? 1 : 0))
+      gl.uniform4fv(ofSecondPlace, ofSecond)
       gl.uniform1i(masksPlace, masks?.layers.length ?? 0)
       if (light && lit !== light) bringSensor(light)
       const layers = masks?.layers ?? []
@@ -625,7 +655,7 @@ function hardPainter(image: Source): Painter | undefined {
       context.drawImage(card, 0, 0)
       if (gl.isContextLost()) return false
       // Reading takes time, so it is only done when something other than the values has changed.
-      const kind = [size, hasLight, hasDetail, masks !== undefined, light !== undefined, subject !== undefined].join()
+      const kind = [size, hasLight, hasDetail, masks !== undefined, light !== undefined, subjects.length].join()
       if (kind !== checked && failed(lut)) return false
       checked = kind
       return true
@@ -849,16 +879,15 @@ export function findSubject(source: Source, assetId: string, map: string): Promi
   return finding
 }
 
-/** The table with what it needs of a picture of the photo. Fails when the map of its subject cannot be loaded. */
+/** The table with what it needs of a picture of the photo. Fails when the map of a subject cannot be loaded. */
 export async function withMaps(source: Source, lut: Lut, assetId: string): Promise<Lut> {
-  const map = lut.masks?.subject
-  const [subject] = await Promise.all([
-    map === undefined ? undefined : findSubject(source, assetId, map),
+  const [subjects] = await Promise.all([
+    Promise.all(subjectsIn(lut).map(async (map) => [map, await findSubject(source, assetId, map)] as const)),
     needsDetail(lut) && findMap(source, 'detail'),
     needsBrightness(lut) && findMap(source, 'brightness'),
     needsTints(lut) && findMap(source, 'tints'),
   ])
-  return subject ? { ...lut, subject } : lut
+  return subjects.length > 0 ? { ...lut, subjects: new Map(subjects) } : lut
 }
 
 /** The light of what photos and previews are drawn from. */

@@ -5,7 +5,7 @@ import { isApiError, isTransient } from '@/lib/api/client'
 import { findSubjectMap, serverInfoQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import { fullWords, MASK_NAMES } from '@/lib/mask-names'
-import { type Joining, mapsOfSubjects } from '@/lib/masks'
+import { type Joining, mainSubject, MAX_SUBJECTS, sameSubject, subjectsOf } from '@/lib/masks'
 import { m } from '@/paraglide/messages'
 
 import { watchHands } from './hands'
@@ -71,8 +71,9 @@ export function useSubject(assetId: string, tool: MaskTool) {
     setNotice(undefined)
     setAdded(undefined)
   }
-  // All masks of a photo are of the same map.
-  const [known] = mapsOfSubjects(tool.masks)
+  // What was found for one mask is that of the others, too.
+  const main = mainSubject(tool.masks)
+  const known = main?.map
   const add = (map: string, { isBackground, joining }: Wanted) => {
     const full = tool.full[joining ? 'shape' : 'mask']
     if (full) return setNotice({ words: fullWords(full) })
@@ -111,6 +112,12 @@ export function useSubject(assetId: string, tool: MaskTool) {
       hush()
       if (known) add(known, wanted)
       else setSearch({ ...wanted, assetId, chosen: tool.chosen, count: tool.masks.length })
+    },
+    /** Whether there may be a mask of the subject, or a shape of it in the chosen mask, which is of no other then. */
+    fits: (joins: boolean): boolean => {
+      const [own] = joins && tool.mask ? subjectsOf([tool.mask]) : []
+      if (own) return main !== undefined && sameSubject(own, main)
+      return main !== undefined || subjectsOf(tool.masks).length < MAX_SUBJECTS
     },
     hush,
     /** Gives up what is looked for. Whether there was something. */

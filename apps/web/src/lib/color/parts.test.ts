@@ -78,7 +78,7 @@ it.each([
     { subject: { map }, adjustments: { exposure: -2 } },
     { subject: { map }, inverted: true, brightness: { low: 30, high: 100 }, adjustments: { exposure: 1 } },
   ]
-  const lut = lutOf({}, masks, photo, 'srgb', subjectMap(photo, subject))
+  const lut = lutOf({}, masks, photo, 'srgb', { [map]: subjectMap(photo, subject) })
   const maps = { brightness: brightnessMap(photo) }
   const [drawn, part] = [copy(photo), cutFrom(photo)]
   drawPicture(lut, drawn, maps)
