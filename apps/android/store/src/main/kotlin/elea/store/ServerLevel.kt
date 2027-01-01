@@ -38,6 +38,9 @@ public const val EYES_SINCE: Int = 11
 /** From which on edits may start from the light behind a RAW. */
 public const val RAW_SINCE: Int = 13
 
+/** From which on it draws masks of the subject of a photo. */
+public const val SUBJECTS_SINCE: Int = 14
+
 /**
  * From which level of [Library.serverSearching] on a server narrows a search by stars and keywords, and knows a smart
  * album of what has no stars or all of several keywords.

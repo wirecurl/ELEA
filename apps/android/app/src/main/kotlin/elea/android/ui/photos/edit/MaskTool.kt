@@ -14,12 +14,14 @@ import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.PhotoDraft
 import elea.core.ShapeName
+import elea.core.Subject
 import elea.core.TintRange
 import elea.core.fullForMask
 import elea.core.fullForShape
 import elea.core.joinedAs
 import elea.core.shapeAt
 import elea.core.shapeNames
+import elea.core.subject
 import elea.core.withFurther
 import elea.core.withShape
 import elea.core.withoutPart
@@ -194,13 +196,37 @@ internal class MaskTool(
         joining: Joining? = null,
     ) {
         val (width, height) = state.draft.size
-        val new = newMask(kind, state.draft.geometry, width, height)
+        addShape(newMask(kind, state.draft.geometry, width, height), joining)
+    }
+
+    private fun addShape(
+        new: Mask,
+        joining: Joining?,
+    ) {
         if (joining == null) return add(new)
         val mask = mask ?: return
         if (fullOfShapes != null) return
         state.change(with(mask.withFurther(new, joining)))
         choose(index, mask.parts.size + 1)
         view = view.copy(showsArea = true)
+    }
+
+    /** The name of the map that the masks of the photo are of, which is the same for all of them. */
+    val subject: String? get() = masks.subject?.map
+    val count: Int get() = masks.size
+
+    /**
+     * The same with the subject that is in this [map], or with the background. Says what is in the way of that, and else
+     * nothing.
+     */
+    fun addSubject(
+        map: String,
+        isBackground: Boolean,
+        joining: Joining? = null,
+    ): Full? {
+        val full = if (joining == null) full else fullOfShapes
+        if (full == null) addShape(Mask(subject = Subject(map), inverted = isBackground), joining)
+        return full
     }
 
     private fun add(mask: Mask) {

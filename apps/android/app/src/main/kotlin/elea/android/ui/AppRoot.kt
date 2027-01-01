@@ -83,6 +83,7 @@ import elea.android.ui.photos.CollectionPage
 import elea.android.ui.photos.MemoryPage
 import elea.android.ui.photos.PhotosTab
 import elea.android.ui.photos.StoreTrouble
+import elea.android.ui.photos.edit.LocalIsAdmin
 import elea.android.ui.photos.rememberPhotos
 import elea.android.ui.photos.rememberShownLibraries
 import elea.android.ui.places.PlacePage
@@ -273,6 +274,7 @@ private fun SignedInApp(
                         nav.openSearch()
                     }.takeIf { canFilterLabels(library) },
                 LocalReminders provides app.reminders,
+                LocalIsAdmin provides account.me.isAdmin,
             ) {
                 PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
                     composable<PhotosRoute> { PhotosTab(photos, shown, nav, onCover = { covered = it }) }

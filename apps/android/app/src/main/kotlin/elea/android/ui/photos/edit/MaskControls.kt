@@ -180,7 +180,8 @@ private fun dialOf(
 
 /**
  * The masks of a photo, and what the chosen one of them changes. By [tint] the user picks what colour it is left in, which
- * is null where the server does not draw that, nor further shapes and all but a range unless it [does][joins].
+ * is null where the server does not draw that, nor further shapes and all but a range unless it [does][joins]. The
+ * [subjects] are null as well where there is nothing to say of them.
  */
 @Composable
 internal fun MaskControls(
@@ -188,6 +189,7 @@ internal fun MaskControls(
     tool: MaskTool,
     tint: PhotoPicker<TintRange>?,
     joins: Boolean,
+    subjects: SubjectOffer?,
     labels: Labels,
     space: ToolSpace,
     modifier: Modifier = Modifier,
@@ -198,10 +200,13 @@ internal fun MaskControls(
         Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
             if (space == ToolSpace.NARROW) {
                 MaskChoice(tool, labels)
-                Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp)) { MaskActions(tool, joins, labels) }
+                Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp)) {
+                    MaskActions(tool, joins, subjects, labels)
+                }
             } else {
-                MaskRow(tool, joins, labels) { MaskChoice(tool, labels, it) }
+                MaskRow(tool, joins, subjects, labels) { MaskChoice(tool, labels, it) }
             }
+            if (subjects != null) SubjectState(subjects.search, tool, labels)
             when {
                 tool.paints -> BrushControls(tool, labels, isInLine = space == ToolSpace.BESIDE && fitsInLine())
                 mask == null -> About()
@@ -223,11 +228,12 @@ internal fun MaskControls(
             }
         }
         if (mask != null && !tool.paints) PartChips(tool, labels)
+        if (subjects != null) SubjectState(subjects.search, tool, labels)
         if (space == ToolSpace.LOW) {
-            MaskRow(tool, joins, labels) { MaskChoice(tool, labels, it) }
+            MaskRow(tool, joins, subjects, labels) { MaskChoice(tool, labels, it) }
         } else {
             if (tool.shapeNames.size > 1) ShapeChips(tool, labels)
-            MaskRow(tool, joins, labels) { MaskChips(tool, labels, it) }
+            MaskRow(tool, joins, subjects, labels) { MaskChips(tool, labels, it) }
         }
     }
 }

@@ -123,6 +123,17 @@
     <string name="edit_mask_subject">Subject</string>
     <string name="edit_mask_background">Background</string>
     <string name="edit_subject_missing">The subject of the masks can’t be loaded, so light and colour are not shown here.</string>
+    <string name="edit_subject_searching">Looking for the subject …</string>
+    <string name="edit_subject_searching_about">This may take some seconds.</string>
+    <string name="edit_subject_cancel">Cancel the search for the subject</string>
+    <string name="edit_subject_none">No clear subject was found in this photo. You can paint over it with the brush instead.</string>
+    <string name="edit_subject_off">Turned off. Turn it on in the browser, in the administration under “Subject selection”.</string>
+    <string name="edit_subject_disabled">Finding subjects is turned off on this server.</string>
+    <string name="edit_subject_no_model">The model for finding subjects is still being downloaded to the server. Try again later.</string>
+    <string name="edit_subject_busy">Too many photos are waiting for their subject. Try again in a moment.</string>
+    <string name="edit_subject_not_ready">The server is still preparing this photo. Try again in a moment.</string>
+    <string name="edit_subject_no_memory">The server has too little free memory to find the subject right now. Try again later.</string>
+    <string name="edit_subject_failed">The subject of the photo could not be looked for. Try again.</string>
     <string name="edit_brush">Brush</string>
     <string name="edit_brush_about">Paint over the part of the photo that is to change.</string>
     <string name="edit_brush_paint">Paint</string>

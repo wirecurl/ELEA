@@ -45,6 +45,7 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.IconSwitch
 import elea.android.ui.components.Named
+import elea.android.ui.photos.ItemText
 import elea.android.ui.photos.Labels
 import elea.core.Full
 import elea.core.Joining
@@ -105,7 +106,7 @@ private fun ShapeName.told(labels: Labels): String {
 
 /** Why there can be no more. */
 @Composable
-private fun Full.told(labels: Labels) =
+internal fun Full.told(labels: Labels) =
     when (this) {
         Full.MASKS -> stringResource(R.string.edit_masks_most, labels.number(MOST_MASKS))
         Full.PARTS -> stringResource(R.string.edit_shapes_most, labels.number(MOST_PARTS + 1))
@@ -116,11 +117,12 @@ private fun Full.told(labels: Labels) =
 internal fun MaskRow(
     tool: MaskTool,
     joins: Boolean,
+    subjects: SubjectOffer?,
     labels: Labels,
     chips: @Composable (Modifier) -> Unit,
 ) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     chips(Modifier.weight(1f))
-    MaskActions(tool, joins, labels)
+    MaskActions(tool, joins, subjects, labels)
 }
 
 /**
@@ -232,6 +234,7 @@ internal fun IconChip(
 internal fun RowScope.MaskActions(
     tool: MaskTool,
     joins: Boolean,
+    subjects: SubjectOffer?,
     labels: Labels,
 ) {
     val mask = tool.mask
@@ -240,7 +243,7 @@ internal fun RowScope.MaskActions(
         IconSwitch(R.drawable.lucide_brush, stringResource(R.string.edit_brush), tool.paints) { tool.paint(it) }
         MoreOfMask(tool, mask, labels)
     }
-    AddMask(tool, joins && mask != null, labels)
+    AddMask(tool, joins && mask != null, subjects, labels)
 }
 
 /**
@@ -251,15 +254,21 @@ internal fun RowScope.MaskActions(
 private fun AddMask(
     tool: MaskTool,
     joins: Boolean,
+    subjects: SubjectOffer?,
     labels: Labels,
 ) {
     var isOpen by remember { mutableStateOf(false) }
     var joining: Joining? by remember { mutableStateOf(null) }
     val full = tool.full
     val canAdd = full == null || (joins && tool.fullOfShapes == null)
-    val add = { kind: MaskKind ->
+    val add: (MaskKind) -> Unit = { kind ->
         isOpen = false
-        if (kind == MaskKind.BRUSH) tool.beginBrush(joining) else tool.add(kind, joining)
+        when (kind) {
+            MaskKind.GRADIENT, MaskKind.CIRCLE -> tool.add(kind, joining)
+            MaskKind.BRUSH -> tool.beginBrush(joining)
+            MaskKind.SUBJECT -> subjects?.search?.add(tool, isBackground = false, joining)
+            MaskKind.BACKGROUND -> subjects?.search?.add(tool, isBackground = true, joining)
+        }
     }
     Box {
         val name = if (canAdd) stringResource(R.string.edit_mask_add) else checkNotNull(full).told(labels)
@@ -278,11 +287,12 @@ private fun AddMask(
                     told = stringResource(R.string.edit_shape_back, title),
                 ) { joining = null }
                 HorizontalDivider()
-                Kinds(isEnabled = true, add)
+                Kinds(isEnabled = true, subjects?.isOn == true, chosen, add)
                 return@DropdownMenu
             }
             if (joins) MenuTitle(full?.told(labels) ?: stringResource(R.string.edit_mask_new))
-            Kinds(isEnabled = full == null, add)
+            Kinds(isEnabled = full == null, subjects?.isOn == true, joining = null, add)
+            if (subjects?.isOn == false) SubjectsOff()
             if (!joins) return@DropdownMenu
             HorizontalDivider()
             MenuTitle(tool.fullOfShapes?.told(labels) ?: stringResource(R.string.edit_mask_this))
@@ -296,13 +306,34 @@ private fun AddMask(
     }
 }
 
+/** What a mask can be, or for a [joining] a further shape of one. */
 @Composable
 private fun Kinds(
     isEnabled: Boolean,
+    hasSubjects: Boolean,
+    joining: Joining?,
     onChoose: (MaskKind) -> Unit,
-) = listOf(MaskKind.GRADIENT, MaskKind.CIRCLE, MaskKind.BRUSH).forEach { kind ->
-    Entry(stringResource(kind.label), kind.icon, enabled = isEnabled) { onChoose(kind) }
-}
+) = MaskKind.entries
+    .filter {
+        when (it) {
+            MaskKind.GRADIENT, MaskKind.CIRCLE, MaskKind.BRUSH -> true
+
+            MaskKind.SUBJECT -> hasSubjects
+
+            // Taking away the background is keeping only the subject, and the other way round.
+            MaskKind.BACKGROUND -> hasSubjects && (joining == null || joining == Joining.ADD)
+        }
+    }.forEach { kind -> Entry(stringResource(kind.label), kind.icon, enabled = isEnabled) { onChoose(kind) } }
+
+/** Tells who can turn it on that the server finds no subjects. */
+@Composable
+private fun SubjectsOff() =
+    DropdownMenuItem(
+        text = { ItemText(stringResource(MaskKind.SUBJECT.label), stringResource(R.string.edit_subject_off)) },
+        onClick = {},
+        leadingIcon = { EleaIcon(MaskKind.SUBJECT.icon, null, size = 20.dp) },
+        enabled = false,
+    )
 
 @Composable
 private fun MoreOfMask(

@@ -113,6 +113,7 @@ import elea.store.MASK_SHAPES_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.RETOUCH_SINCE
 import elea.store.Resource
+import elea.store.SUBJECTS_SINCE
 import elea.store.VERSIONS_SINCE
 import elea.store.VersionNames
 import kotlinx.coroutines.flow.collectLatest
@@ -179,8 +180,15 @@ internal fun PhotoEditor(
                         EditHistory(state, LibraryHistory(library, asset.key), small) { photo.image.toPixels() }
                     }
                 DisposableEffect(history) { onDispose(history::close) }
-                LaunchedEffect(library) { unlessRefused { library.serverEditing.refresh() } }
+                LaunchedEffect(library) {
+                    unlessRefused { library.serverEditing.refresh() }
+                    unlessRefused { library.serverFinding.refresh() }
+                }
                 val editing by library.serverEditing.level.collectAsStateWithLifecycle()
+                val finding by library.serverFinding.level.collectAsStateWithLifecycle()
+                val isHeld = { state.isMoving || masks.isSizing || spots.isSizing }
+                val search = rememberSubjectSearch(library, asset.key, state, masks) { state.isTouched || isHeld() }
+                val subjects = SubjectOffer(search, isOn = finding > 0 || masks.subject != null)
                 val desk =
                     Desk(
                         EditorTab.entries.filter { editing >= it.since },
@@ -188,6 +196,7 @@ internal fun PhotoEditor(
                         editing >= PERSPECTIVE_SINCE,
                         editing >= MASK_COLOURS_SINCE,
                         editing >= MASK_SHAPES_SINCE,
+                        subjects.takeIf { editing >= SUBJECTS_SINCE && (it.isOn || LocalIsAdmin.current) },
                         photo,
                         state,
                         masks,
@@ -204,7 +213,6 @@ internal fun PhotoEditor(
                         KeptVersions(asset, edits).takeIf { editing >= VERSIONS_SINCE },
                         labels,
                     )
-                val isHeld = { state.isMoving || masks.isSizing || spots.isSizing }
                 FollowPhoto(asset, library, photo, state, zoom, magnifier, eyes, isHeld)
                 FollowLight(asset, library, photo, state) { state.isTouched || isHeld() }
                 Editor(
@@ -372,6 +380,8 @@ internal class Desk(
     val tilts: Boolean,
     val tints: Boolean,
     val shapes: Boolean,
+    /** Null where there is nothing to say of it. */
+    val subjects: SubjectOffer?,
     val photo: Source.Ready,
     val state: EditorState,
     val masks: MaskTool,
@@ -395,7 +405,8 @@ internal class Desk(
     val openEyes: EyeTool? get() = eyes?.takeIf { it.isOn }
 
     /** Whether something is being looked for that is to be part of the edit. */
-    val isSearching: Boolean get() = spots.isSearching || eyes?.isSearching == true
+    val isSearching: Boolean
+        get() = spots.isSearching || eyes?.isSearching == true || subjects?.search?.isAwaited == true
 
     /** The settings and sections on a [tab], of which the user [chose] one; null when it has other controls. */
     fun offered(
@@ -440,8 +451,10 @@ private fun Editor(
         val waited = desk.isSearching
         snapshotFlow { desk.isSearching }.first { !it }
         waits = false
-        // The user has to see that a spot or an eye is not there.
-        val isMissing = waited && (desk.spots.notice?.isMissing == true || desk.eyes?.notice != null)
+        // The user has to see that a spot, an eye or the subject is not there.
+        val notices =
+            listOf(desk.spots.notice?.takeIf { it.isMissing }, desk.eyes?.notice, desk.subjects?.search?.notice)
+        val isMissing = waited && notices.any { it != null }
         if (!isMissing) save(names?.let { (own, earlier) -> VersionNames(own, earlier) })
     }
     val canSave = !saves && (isChanged || saved == EditState.FAILED)
@@ -720,7 +733,7 @@ private fun Tools(
             tab == EditorTab.MASKS -> {
                 val tint = desk.tint.takeIf { desk.tints }
                 val whole = if (isBeside) Modifier.fillMaxSize() else low
-                MaskControls(state, desk.masks, tint, desk.shapes, labels, space, whole)
+                MaskControls(state, desk.masks, tint, desk.shapes, desk.subjects, labels, space, whole)
             }
 
             tab == EditorTab.RETOUCH -> {
@@ -851,10 +864,11 @@ private fun Bar(
             IconAction(
                 R.drawable.lucide_undo_2,
                 stringResource(R.string.undo),
-                enabled = state.canUndo || desk.isSearching,
+                enabled = state.canUndo || desk.isSearching || desk.subjects?.search?.isSearching == true,
             ) {
                 // What was set last is no step before it shows something.
-                if (desk.eyes?.dropLast() != true && !desk.spots.dropLast()) state.undo()
+                val isDropped = desk.subjects?.search?.drop() == true || desk.eyes?.dropLast() == true
+                if (!isDropped && !desk.spots.dropLast()) state.undo()
             }
             IconAction(
                 R.drawable.lucide_redo_2,

@@ -1921,6 +1921,13 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   and moves it with actions. A mask of several shapes has a row of them above that of the masks, whose icons say whether
   each adds, takes away or leaves the mask only within it. Where height is short, one row has either: the shapes of the
   chosen mask, beside a chip back to the masks. The other shapes are thin lines on the photo.
+- **The subject and the background** come from the plus of the masks as [in the web app](#masks), with the same rules for
+  what is looked for. A row above the masks shows that, with a button that gives it up. The search outlasts a turn of the
+  screen and ends with the editor. Android cuts off an app that nobody sees: if the connection breaks meanwhile, the app
+  asks once more when the user comes back, and the server takes up where it is. The map comes before the mask is added
+  and stays on the phone as long as an edit, a waiting change or a version names it, so such a photo is drawn offline as
+  well. Without the map the phone never draws the photo without the mask: the grid and the viewer keep the server's
+  picture, and the editor shows the photo without light and colour and says why.
 - **[Retouching](#retouching)** takes all that one finger does on the photo. It takes hold of what is closest within
   20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
   top of the photo beside it, with no other mark than a line around the brush, the spot or the source it drags. A screen

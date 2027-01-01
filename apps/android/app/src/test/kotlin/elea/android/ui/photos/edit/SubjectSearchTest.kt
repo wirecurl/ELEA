@@ -1,0 +1,247 @@
+package elea.android.ui.photos.edit
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import elea.core.ApiException
+import elea.core.Full
+import elea.core.Joining
+import elea.core.MOST_MASKS
+import elea.core.Mask
+import elea.core.MaskKind
+import elea.core.PhotoDraft
+import elea.core.PhotoSize
+import elea.core.Subject
+import elea.core.shapeAt
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+private const val MAP = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SubjectSearchTest {
+    private val state = EditorState(Step(PhotoDraft(PhotoSize(400, 300))))
+    private val tool = MaskTool(state)
+
+    /** What the server answers, one after the other. */
+    private var answer = CompletableDeferred<String?>()
+    private var asked = 0
+    private var disabled = 0
+    private var isHeld by mutableStateOf(false)
+    private val broken = ApiException.Unreachable(IOException("cut off"))
+
+    private fun TestScope.search(): SubjectSearch {
+        val work = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val find =
+            suspend {
+                asked += 1
+                answer.await()
+            }
+        val search = SubjectSearch(find, { disabled += 1 }, work)
+        search.show()
+        backgroundScope.launch { search.follow(tool) { isHeld || state.isMoving } }
+        backgroundScope.launch { search.watch(tool) }
+        settle()
+        return search
+    }
+
+    private fun TestScope.settle() {
+        repeat(3) {
+            Snapshot.sendApplyNotifications()
+            runCurrent()
+        }
+    }
+
+    private fun refused(code: String) = ApiException.Refused(409, code, emptyList(), null, "")
+
+    private fun TestScope.fail(with: Exception) {
+        val last = answer
+        answer = CompletableDeferred()
+        last.completeExceptionally(with)
+        settle()
+    }
+
+    private val SubjectSearch.problem get() = (notice as? SubjectSearch.Notice.Problem)?.what
+
+    @Test
+    fun `what is found becomes a mask that is chosen and shows where it is`() =
+        runTest {
+            val search = search()
+            search.add(tool, isBackground = false)
+            settle()
+            assertTrue(search.isSearching)
+            assertFalse("the photo looks no different for it", search.isAwaited)
+            assertFalse(state.isChanged)
+            answer.complete(MAP)
+            settle()
+            assertFalse(search.isSearching)
+            assertEquals(listOf(Mask(subject = Subject(MAP))), state.masks)
+            assertEquals(0 to true, tool.index to tool.showsArea)
+            assertEquals(MaskKind.SUBJECT, search.added)
+
+            search.add(tool, isBackground = true)
+            assertEquals("at once, as it is known", MaskKind.BACKGROUND, state.masks.last().kind)
+            assertEquals(MaskKind.BACKGROUND, search.added)
+            assertEquals(1, asked)
+        }
+
+    @Test
+    fun `it waits for the finger, whose way would end`() =
+        runTest {
+            val search = search()
+            search.add(tool, isBackground = true)
+            isHeld = true
+            state.begin()
+            answer.complete(MAP)
+            settle()
+            assertTrue(search.isSearching)
+            assertEquals(emptyList<Mask>(), state.masks)
+            isHeld = false
+            state.end()
+            settle()
+            assertEquals(MaskKind.BACKGROUND, state.masks.single().kind)
+        }
+
+    @Test
+    fun `a further shape is for the mask that was chosen, and for no other`() =
+        runTest {
+            val search = search()
+            tool.add(MaskKind.CIRCLE)
+            search.add(tool, isBackground = false, Joining.WITHIN)
+            settle()
+            assertTrue("saving waits for it", search.isAwaited)
+            answer.complete(MAP)
+            settle()
+            assertEquals(
+                MAP,
+                tool.mask
+                    ?.shapeAt(1)
+                    ?.subject
+                    ?.map,
+            )
+            assertEquals(1 to 1, state.masks.size to tool.shape)
+
+            state.undo()
+            answer = CompletableDeferred()
+            tool.add(MaskKind.GRADIENT)
+            search.add(tool, isBackground = false, Joining.SUBTRACT)
+            settle()
+            tool.choose(0)
+            settle()
+            assertFalse(search.isSearching)
+            answer.complete(MAP)
+            settle()
+            assertTrue(state.masks.all { it.parts.isEmpty() })
+        }
+
+    @Test
+    fun `given up, it leaves nothing behind`() =
+        runTest {
+            val search = search()
+            search.add(tool, isBackground = false)
+            settle()
+            assertTrue(search.drop())
+            assertFalse("there is nothing any more", search.drop())
+            answer.complete(MAP)
+            settle()
+            assertFalse(state.isChanged)
+            assertNull(search.notice)
+        }
+
+    @Test
+    fun `why there is none is said, with what may help`() =
+        runTest {
+            val search = search()
+            search.add(tool, isBackground = false)
+            answer.complete(null)
+            settle()
+            assertEquals(SubjectProblem.NONE, search.problem)
+            answer = CompletableDeferred()
+            for ((code, problem) in listOf(
+                "model_not_ready" to SubjectProblem.NO_MODEL,
+                "too_many_subjects" to SubjectProblem.BUSY,
+                "not_ready" to SubjectProblem.NOT_READY,
+                "not_enough_memory" to SubjectProblem.NO_MEMORY,
+                "originals_unavailable" to SubjectProblem.AWAY,
+                "a_later_code" to SubjectProblem.FAILED,
+            )) {
+                search.retry(tool)
+                settle()
+                assertTrue(search.isSearching)
+                fail(refused(code))
+                assertEquals(code, problem, search.problem)
+            }
+            assertEquals(0, disabled)
+            search.retry(tool)
+            settle()
+            fail(refused("subjects_disabled"))
+            assertEquals(SubjectProblem.DISABLED to 1, search.problem to disabled)
+            search.goOn()
+            assertNull(search.notice)
+        }
+
+    @Test
+    fun `a connection that breaks in front of the user is a problem`() =
+        runTest {
+            val search = search()
+            search.add(tool, isBackground = false)
+            settle()
+            fail(broken)
+            assertEquals(SubjectProblem.OFFLINE, search.problem)
+            assertEquals(1, asked)
+        }
+
+    @Test
+    fun `one that breaks behind another app is asked for again once for each return`() =
+        runTest {
+            val search = search()
+            search.add(tool, isBackground = false)
+            settle()
+            search.hide()
+            fail(broken)
+            assertEquals("nobody sees it", 1, asked)
+            assertTrue(search.isSearching)
+            search.show()
+            settle()
+            assertEquals(2, asked)
+            fail(broken)
+            assertEquals("the return was used up", SubjectProblem.OFFLINE to 2, search.problem to asked)
+
+            search.retry(tool)
+            settle()
+            search.hide()
+            search.show()
+            fail(broken)
+            assertEquals("it broke while the app was away, and says so only now", 4, asked)
+            answer.complete(MAP)
+            settle()
+            assertEquals(1, state.masks.size)
+        }
+
+    @Test
+    fun `a photo that takes no more masks meanwhile says so`() =
+        runTest {
+            val search = search()
+            search.add(tool, isBackground = false)
+            settle()
+            repeat(MOST_MASKS) { tool.add(MaskKind.CIRCLE) }
+            answer.complete(MAP)
+            settle()
+            assertEquals(SubjectSearch.Notice.NoRoom(Full.MASKS), search.notice)
+            assertEquals(MOST_MASKS, state.masks.size)
+        }
+}
