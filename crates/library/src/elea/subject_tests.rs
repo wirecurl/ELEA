@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use elea_protocol::{Adjustments, Command, Mask, MaskAdjustments, MaskSubject, PhotoEdit, PhotoEditChange};
+use elea_protocol::{
+    Adjustments, Command, Mask, MaskAdjustments, MaskSubject, PhotoEdit, PhotoEditChange, SubjectKind,
+};
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -21,7 +23,8 @@ use crate::{
 
 fn dark_background(map: &str) -> Vec<Mask> {
     let adjustments = MaskAdjustments { exposure: -5.0, ..MaskAdjustments::default() };
-    vec![Mask { adjustments, ..masks::new_subject(MaskSubject { map: map.to_owned() }, true) }]
+    let subject = MaskSubject { map: map.to_owned(), kind: SubjectKind::Subject };
+    vec![Mask { adjustments, ..masks::new_subject(subject, true) }]
 }
 
 fn edit_there(server: &TestServer, user: &User, asset_id: Uuid, masks: Vec<Mask>) {
@@ -72,7 +75,7 @@ fn a_mask_of_the_subject_is_drawn_here_as_on_the_server_even_when_the_cache_over
     let (library, events) = open_for(&paths(&directory), &secrets, Subjects::Drawn);
     let mut editor = library.editor(key).expect("the editor opens");
     let room = library.darkroom(key).expect("the photo");
-    assert!(room.knows_subject(&Mask::subject_of(editor.masks()).expect("a subject").map));
+    assert!(room.knows_subject(&editor.masks()[0].subject().expect("a subject").map));
     let history = library.edit_history(key, (320, 240)).expect("the history");
     let latest = &history.last().expect("an edit").stage;
     assert!(latest.is_known);

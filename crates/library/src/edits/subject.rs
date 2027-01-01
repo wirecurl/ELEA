@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use elea_color::{Subject, SubjectMap};
 use elea_editing::{Darkroom, Image, draw};
-use elea_protocol::{Mask, MaskSubject};
+use elea_protocol::{Mask, MaskSubject, SubjectKind};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -97,28 +97,31 @@ impl Library {
                 Some(place) => place?,
             },
         };
-        Ok(SubjectAnswer::Found(FoundSubject::new(MaskSubject { map }, place)))
+        Ok(SubjectAnswer::Found(FoundSubject::new(MaskSubject { map, kind: SubjectKind::Subject }, place)))
     }
 
     /// Lets the masks of a photo be drawn in a room of it. Refused with [`Error::SubjectNotKept`] where the map is neither here
     /// nor to be had now. Blocks; call it from a worker thread.
     pub fn learn_subject(&self, key: i64, room: &Darkroom, masks: &[Mask]) -> Result<()> {
-        if Mask::subject_of(masks).is_some_and(|subject| !room.knows_subject(&subject.map))
-            && let Some(found) = self.subject_in(Source::Anywhere, &self.photo_source(key)?, masks).map_err(missing)?
-        {
-            found.teach(room);
+        for subject in Mask::subjects_of(masks) {
+            if !room.knows_subject(&subject.map) {
+                self.place_of(Source::Anywhere, &self.photo_source(key)?, subject).map_err(missing)?.teach(room);
+            }
         }
         Ok(())
     }
 
-    /// The subject some masks of a photo are of, if any is.
+    /// The subject some masks of a photo are of, if any is. An edit with more than one is not drawn here.
     pub(super) fn subject_in(
         &self,
         source: Source,
         photo: &PhotoSource,
         masks: &[Mask],
     ) -> Result<Option<FoundSubject>> {
-        let Some(subject) = Mask::subject_of(masks) else { return Ok(None) };
+        Mask::subjects_of(masks).first().map(|subject| self.place_of(source, photo, subject)).transpose()
+    }
+
+    fn place_of(&self, source: Source, photo: &PhotoSource, subject: &MaskSubject) -> Result<FoundSubject> {
         let place = match (self.kept_subject(photo, &subject.map)?, source) {
             (Some(place), _) => place,
             (None, Source::Cache) => return Err(Error::NotKept),
@@ -127,7 +130,7 @@ impl Library {
                 self.inner.runtime.block_on(self.fetched(&session, photo, &subject.map))?
             }
         };
-        Ok(Some(FoundSubject::new(subject.clone(), place)))
+        Ok(FoundSubject::new(subject.clone(), place))
     }
 
     fn kept_subject(&self, photo: &PhotoSource, map: &str) -> Result<Option<Subject>> {

@@ -1,6 +1,6 @@
 //! Masks: parts of a photo with light and colour of their own.
 
-use std::iter;
+use std::{iter, slice};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
@@ -15,6 +15,8 @@ pub const MAX_SHAPES: usize = 24;
 /// The most strokes of a shape, and the most points all strokes of a photo have together.
 pub const MAX_STROKES: usize = 100;
 pub const MAX_STROKE_POINTS: usize = 3000;
+/// The most subjects of a photo that its masks are of, each of which is in any of them.
+pub const MAX_SUBJECTS: usize = 2;
 /// The least distance from where a gradient is whole to where it ends.
 pub const MIN_GRADIENT: f64 = 0.001;
 /// The least and the largest half axis of a circle.
@@ -43,7 +45,7 @@ pub const MASK_REACH: f64 = 3.0;
 /// A mask with a subject goes through the first four steps twice, with nothing of the subject anywhere, `n`, and with all of
 /// it everywhere, `a`, and has `n + s (a - n)` of itself where there is `s` of the subject. For a subject that is in it once
 /// that is what the steps give with `s`. One that is in it several times is the same in all of them, also where it fades:
-/// with itself it is itself, and without itself nothing.
+/// with itself it is itself, and without itself nothing. All shapes of a mask are of the same subject.
 ///
 /// What a mask does to a pixel is defined in the crate `elea-color`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -140,17 +142,21 @@ pub struct MaskCircle {
     pub feather: f64,
 }
 
-/// What a photo is of, as the server found it.
+/// What a photo is of or its sky, as the server found it.
 ///
-/// `POST /api/assets/{id}/subject` tells the map, a picture in 8-bit grey of the shape of the photo with 255 where it is all
-/// subject. The crate `elea-color` defines how that is drawn to the edges of the photo. All subjects in the masks of a photo
-/// are of the same map.
+/// `POST /api/assets/{id}/subject` tells the map of what it is of, a picture in 8-bit grey of the shape of the photo with
+/// 255 where it is all subject. The crate `elea-color` defines how that is drawn to the edges of the photo. A mask is of one
+/// subject at most, and all masks of a photo together of two.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MaskSubject {
-    /// The SHA-256 of the map, a PNG, in lower case. Only one of this photo is accepted.
+    /// The SHA-256 of the map, a PNG, in lower case. Only one that was found in this photo as this kind is accepted.
     #[schema(pattern = "^[0-9a-f]{64}$")]
     pub map: String,
+    /// What the map shows. Left out for what the photo is of.
+    #[serde(default, skip_serializing_if = "SubjectKind::is_subject", deserialize_with = "SubjectKind::if_known")]
+    #[schema(nullable = false)]
+    pub kind: SubjectKind,
 }
 
 /// A line drawn with a round brush. A stroke that crosses itself is no stronger there.
@@ -206,11 +212,26 @@ pub struct TintRange {
 }
 
 /// What of a photo a map shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub enum SubjectKind {
     /// What the photo is of.
+    #[default]
     Subject,
     Sky,
+}
+
+impl SubjectKind {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+    fn is_subject(&self) -> bool {
+        *self == Self::Subject
+    }
+
+    /// One of a later version does not keep a client from reading the rest of an edit. [`strict`] refuses it.
+    fn if_known<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let kind = serde_json::Value::deserialize(deserializer)?;
+        Ok(Self::deserialize(kind).unwrap_or_default())
+    }
 }
 
 /// What a mask adds to the light and colour of the photo. Neither gets past the end of a slider together. Everything is
@@ -264,10 +285,11 @@ fn is_within(value: f64, [least, most]: [f64; 2]) -> bool {
 }
 
 impl Mask {
-    /// Whether its numbers are in their ranges and it covers a part at all.
+    /// Whether its numbers are in their ranges, it covers a part at all and is of one subject at most.
     #[must_use]
     pub fn is_valid(&self) -> bool {
         self.parts.len() <= MAX_PARTS
+            && Self::subjects_of(slice::from_ref(self)).len() <= 1
             && self.shapes().all(MaskShape::is_valid)
             && self.brightness.is_none_or(BrightnessRange::is_valid)
             && self.color.is_none_or(TintRange::is_valid)
@@ -298,10 +320,16 @@ impl Mask {
         self.shapes().find_map(|shape| shape.subject)
     }
 
-    /// The subject in the masks of a photo, all of which are of one map.
+    /// The subjects that the masks of a photo are of, each once.
     #[must_use]
-    pub fn subject_of(masks: &[Self]) -> Option<&MaskSubject> {
-        masks.iter().flat_map(Self::shapes).find_map(|shape| shape.subject)
+    pub fn subjects_of(masks: &[Self]) -> Vec<&MaskSubject> {
+        let mut subjects = Vec::new();
+        for subject in masks.iter().flat_map(Self::shapes).filter_map(|shape| shape.subject) {
+            if !subjects.contains(&subject) {
+                subjects.push(subject);
+            }
+        }
+        subjects
     }
 
     /// Whether these may be the masks of a photo.
@@ -309,9 +337,8 @@ impl Mask {
     pub fn are_valid(masks: &[Self]) -> bool {
         let shapes = || masks.iter().flat_map(Self::shapes);
         let points: usize = shapes().flat_map(|shape| shape.strokes).map(|stroke| stroke.points.len()).sum();
-        let subject = Self::subject_of(masks);
         masks.len() <= MAX_MASKS
-            && shapes().all(|shape| shape.subject.is_none() || shape.subject == subject)
+            && Self::subjects_of(masks).len() <= MAX_SUBJECTS
             && shapes().count() <= MAX_SHAPES
             && points <= MAX_STROKE_POINTS
             && masks.iter().all(Self::is_valid)
@@ -546,11 +573,13 @@ impl From<StrictCircle> for MaskCircle {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StrictSubject {
     map: String,
+    #[serde(default)]
+    kind: SubjectKind,
 }
 
 impl From<StrictSubject> for MaskSubject {
-    fn from(StrictSubject { map }: StrictSubject) -> Self {
-        Self { map }
+    fn from(StrictSubject { map, kind }: StrictSubject) -> Self {
+        Self { map, kind }
     }
 }
 
@@ -632,8 +661,6 @@ struct StrictAdjustments {
 
 #[cfg(test)]
 mod tests {
-    use std::slice;
-
     use serde_json::{Value, json};
 
     use super::*;
@@ -697,9 +724,20 @@ mod tests {
         })
     }
 
+    fn sky() -> Value {
+        let map = "fedcba9876543210".repeat(4);
+        json!({
+            "circle": circle()["circle"],
+            "parts": [
+                { "subject": { "map": map, "kind": "sky" } },
+                { "subtracts": true, "inverted": true, "subject": { "map": map, "kind": "sky" } },
+            ],
+        })
+    }
+
     #[test]
     fn a_mask_is_written_as_it_was_read_and_leaves_out_what_it_has_not() {
-        for mask in [full(), circle(), combined(), subject()] {
+        for mask in [full(), circle(), combined(), subject(), sky()] {
             let known = read(&mask).expect("known fields only");
             assert!(known.is_valid());
             assert_eq!(serde_json::to_value(&known).expect("JSON"), mask);
@@ -726,6 +764,7 @@ mod tests {
             (combined(), "/parts/1/strokes/0"),
             (subject(), "/subject"),
             (subject(), "/parts/0/subject"),
+            (sky(), "/parts/1/subject"),
         ] {
             let mut later = mask;
             later.pointer_mut(path).expect("a place")["later"] = json!(1);
@@ -833,11 +872,33 @@ mod tests {
     }
 
     #[test]
-    fn a_subject_names_one_map_for_all_masks_of_a_photo() {
-        let of = |map: &str| MaskSubject { map: map.to_owned() };
-        let (one, other) = (of(&"0a".repeat(32)), of(&"f9".repeat(32)));
+    fn a_subject_is_what_the_photo_is_of_unless_it_says_so() {
+        let plain = subject();
+        let of = |kind: Value| {
+            let mut mask = plain.clone();
+            mask["subject"]["kind"] = kind;
+            mask
+        };
+        let kind = |mask: &Value| read(mask).map(|mask| mask.subject.expect("a subject").kind).ok();
+        assert_eq!(kind(&plain), Some(SubjectKind::Subject));
+        assert_eq!(kind(&of(json!("sky"))), Some(SubjectKind::Sky));
+        let named = read(&of(json!("subject"))).expect("a mask");
+        assert_eq!(serde_json::to_value(named).expect("JSON"), plain, "it is never written");
+        for later in [json!("person"), json!("Sky"), json!(""), json!(1), json!(["sky"]), Value::Null] {
+            assert_eq!(kind(&of(later.clone())), None, "{later}");
+            let told = serde_json::from_value::<Mask>(of(later.clone()));
+            assert!(told.is_ok_and(|mask| mask.subject.is_some()), "{later} leaves the rest readable");
+        }
+    }
+
+    #[test]
+    fn a_mask_is_of_one_subject_and_a_photo_has_two() {
+        let of = |map: &str, kind: SubjectKind| MaskSubject { map: map.to_owned(), kind };
+        let (one, other) = (of(&"0a".repeat(32), SubjectKind::Subject), of(&"f9".repeat(32), SubjectKind::Sky));
+        let third = of(&"77".repeat(32), SubjectKind::Sky);
         for map in ["", "0a", &"0A".repeat(32), &"0g".repeat(32), &"0a".repeat(33), &"é".repeat(32)] {
-            assert!(!Mask { subject: Some(of(map)), ..Mask::default() }.is_valid(), "{map}");
+            let subject = Some(of(map, SubjectKind::Sky));
+            assert!(!Mask { subject, ..Mask::default() }.is_valid(), "{map}");
         }
         let mask = |subject: &MaskSubject| Mask { subject: Some(subject.clone()), ..Mask::default() };
         let part = |subject: &MaskSubject| MaskPart { subject: Some(subject.clone()), ..MaskPart::default() };
@@ -846,11 +907,17 @@ mod tests {
         let both = |first: &MaskSubject, second: &MaskSubject| {
             [Mask { parts: vec![part(first)], ..round.clone() }, mask(second)]
         };
-        assert!(Mask::are_valid(&both(&one, &one)) && !Mask::are_valid(&both(&one, &other)));
-        assert!(!Mask::are_valid(&[Mask { parts: vec![part(&other)], ..mask(&one) }]));
-        assert_eq!(Mask::subject_of(&both(&other, &one)), Some(&other));
+        assert!(Mask::are_valid(&both(&one, &one)) && Mask::are_valid(&both(&one, &other)));
+        assert!(Mask::are_valid(&[both(&one, &other), both(&other, &one)].concat()));
+        assert!(!Mask::are_valid(&[both(&one, &other).as_slice(), &[mask(&third)]].concat()), "three maps");
+        for second in [&other, &third, &of(&one.map, SubjectKind::Sky)] {
+            assert!(!Mask { parts: vec![part(second)], ..mask(&one) }.is_valid());
+            assert!(!Mask { parts: vec![part(&one), part(second)], ..round.clone() }.is_valid());
+        }
+        assert_eq!(Mask::subjects_of(&both(&other, &one)), [&other, &one]);
+        assert_eq!(Mask::subjects_of(&both(&one, &one)), [&one]);
         assert_eq!(both(&other, &one)[0].subject(), Some(&other));
-        assert_eq!((Mask::subject_of(slice::from_ref(&round)), round.subject()), (None, None));
+        assert_eq!((Mask::subjects_of(slice::from_ref(&round)), round.subject()), (Vec::new(), None));
     }
 
     #[test]

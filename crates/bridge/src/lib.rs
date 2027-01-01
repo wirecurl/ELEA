@@ -4980,7 +4980,7 @@ fn new_sensor_light(width: u32, height: u32, codes: Vec<u8>, rendering: &str) ->
 }
 
 fn new_found_subject(map: &str, width: u32, height: u32, cells: Vec<u8>) -> Box<FoundSubject> {
-    let subject = elea_library::MaskSubject { map: map.to_owned() };
+    let subject = elea_library::MaskSubject { map: map.to_owned(), kind: elea_library::SubjectKind::Subject };
     let place = elea_library::Subject::new((width, height), cells);
     Box::new(FoundSubject(place.map(|place| elea_library::FoundSubject::new(subject, place))))
 }
@@ -5040,7 +5040,7 @@ impl Darkroom {
     }
 
     fn knows_subject_of(&self, stage: &Stage) -> bool {
-        Mask::subject_of(stage.0.masks()).is_none_or(|subject| self.0.knows_subject(&subject.map))
+        Mask::subjects_of(stage.0.masks()).iter().all(|subject| self.0.knows_subject(&subject.map))
     }
 
     fn learn_subjects_of(&self, other: &Self) {

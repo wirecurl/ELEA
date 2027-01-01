@@ -260,7 +260,7 @@ exported! { "elea.engine.Native"
         let stage = read_stage(env, &stage)?;
         let subject = SUBJECTS.get(subject)?;
         // It would be drawn without the mask.
-        if Mask::subject_of(stage.masks()).is_some_and(|found| !subject.room.knows_subject(&found.map)) {
+        if Mask::subjects_of(stage.masks()).iter().any(|found| !subject.room.knows_subject(&found.map)) {
             return Err(MissingSubject.into());
         }
         let tile = stage.tile(&subject.room, side, |adjustments| tile_lut(adjustments, table));

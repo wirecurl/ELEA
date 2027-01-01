@@ -6163,7 +6163,7 @@ export interface components {
          *     A mask with a subject goes through the first four steps twice, with nothing of the subject anywhere, `n`, and with all of
          *     it everywhere, `a`, and has `n + s (a - n)` of itself where there is `s` of the subject. For a subject that is in it once
          *     that is what the steps give with `s`. One that is in it several times is the same in all of them, also where it fades:
-         *     with itself it is itself, and without itself nothing.
+         *     with itself it is itself, and without itself nothing. All shapes of a mask are of the same subject.
          *
          *     What a mask does to a pixel is defined in the crate `elea-color`.
          */
@@ -6317,14 +6317,16 @@ export interface components {
             subtracts?: boolean;
         };
         /**
-         * @description What a photo is of, as the server found it.
+         * @description What a photo is of or its sky, as the server found it.
          *
-         *     `POST /api/assets/{id}/subject` tells the map, a picture in 8-bit grey of the shape of the photo with 255 where it is all
-         *     subject. The crate `elea-color` defines how that is drawn to the edges of the photo. All subjects in the masks of a photo
-         *     are of the same map.
+         *     `POST /api/assets/{id}/subject` tells the map of what it is of, a picture in 8-bit grey of the shape of the photo with
+         *     255 where it is all subject. The crate `elea-color` defines how that is drawn to the edges of the photo. A mask is of one
+         *     subject at most, and all masks of a photo together of two.
          */
         MaskSubject: {
-            /** @description The SHA-256 of the map, a PNG, in lower case. Only one of this photo is accepted. */
+            /** @description What the map shows. Left out for what the photo is of. */
+            kind?: components["schemas"]["SubjectKind"];
+            /** @description The SHA-256 of the map, a PNG, in lower case. Only one that was found in this photo as this kind is accepted. */
             map: string;
         };
         /** @description The signed-in user. */
@@ -7510,7 +7512,7 @@ export interface components {
              *     from 5 on spots of retouching, from 6 on sharpness, noise and noise in colour. From 7 on it trims videos,
              *     from 8 on it draws the colour ranges of masks. From 10 on it knows masks of several parts and ranges that are
              *     inverted, from 11 on red eyes, from 12 on the `process` of an exposure, from 13 on edits that start from the sensor
-             *     data of a RAW, from 14 on masks of the subject of a photo.
+             *     data of a RAW, from 14 on masks of the subject of a photo, from 15 on those of its sky and of two subjects.
              */
             editing?: number;
             /**
@@ -7875,6 +7877,11 @@ export interface components {
             /** @description At most 50 of the user's presets. */
             presetIds?: string[];
         };
+        /**
+         * @description What of a photo a map shows.
+         * @enum {string}
+         */
+        SubjectKind: "subject" | "sky";
         /** @description What the server found when it looked for the subject of a photo. */
         SubjectMap: {
             /** @description The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear subject. */
@@ -8835,6 +8842,7 @@ export type StorageReport = components['schemas']['StorageReport'];
 export type StorageUsage = components['schemas']['StorageUsage'];
 export type StorageVolume = components['schemas']['StorageVolume'];
 export type StylesToFit = components['schemas']['StylesToFit'];
+export type SubjectKind = components['schemas']['SubjectKind'];
 export type SubjectMap = components['schemas']['SubjectMap'];
 export type SubjectSelection = components['schemas']['SubjectSelection'];
 export type SubjectSelectionUpdate = components['schemas']['SubjectSelectionUpdate'];

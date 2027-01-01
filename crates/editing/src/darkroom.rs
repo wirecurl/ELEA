@@ -34,7 +34,7 @@ const BINS: usize = 64;
 const SHAPES: usize = 2 * MAX_MASKS;
 /// How many samples along each side the tables of a photo with masks have while something moves.
 const QUICK: usize = 17;
-/// How many maps of a subject are kept at hand: all masks of an edit are of one, but another state may be of another.
+/// How many maps of a subject are kept at hand: all masks of an edit drawn here are of one, but another state may be of another.
 const SUBJECTS: usize = 2;
 /// The table of a photo and those of its masks.
 const TABLES: usize = MAX_MASKS + 1;
@@ -665,7 +665,9 @@ mod tests {
     use std::cell::RefCell;
 
     use elea_color::Relight;
-    use elea_protocol::{BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, MaskSubject, Vignette};
+    use elea_protocol::{
+        BrightnessRange, CropArea, Look, MaskCircle, MaskGradient, MaskSubject, SubjectKind, Vignette,
+    };
 
     use super::*;
     use crate::draw::tests::{LitCase, LitCases};
@@ -1159,7 +1161,7 @@ mod tests {
     }
 
     fn of_subject(inverted: bool) -> Mask {
-        let subject = Some(MaskSubject { map: MAP.to_owned() });
+        let subject = Some(MaskSubject { map: MAP.to_owned(), kind: SubjectKind::Subject });
         exposed(Mask { subject, inverted, ..Mask::default() }, -3.0)
     }
 

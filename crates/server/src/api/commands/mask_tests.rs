@@ -218,15 +218,20 @@ async fn a_subject_the_server_does_not_have_is_refused() {
     let asset = photo(&app, &anna, 0).await;
     let circle = json!({ "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 0 });
     let subject = json!({ "map": "0a".repeat(32) });
+    let of = |map: &str, kind: &str| json!({ "subject": { "map": map.repeat(32), "kind": kind } });
     for (code, masks) in [
         ("unknown_subject", json!([{ "subject": subject }])),
         ("unknown_subject", json!([{ "circle": circle, "parts": [{ "subject": subject }] }])),
         ("invalid_edit", json!([{ "subject": { "map": "0a" } }])),
         ("invalid_edit", json!([{ "subject": { "map": "0A".repeat(32) } }])),
         ("invalid_edit", json!([{ "subject": subject, "circle": circle }])),
-        ("invalid_edit", json!([{ "subject": subject }, { "subject": { "map": "0b".repeat(32) } }])),
+        ("unknown_subject", json!([{ "subject": subject }, { "subject": { "map": "0b".repeat(32) } }])),
+        ("invalid_edit", json!([of("0a", "sky"), { "subject": subject }, of("0b", "sky")])),
+        ("invalid_edit", json!([{ "subject": subject, "parts": [of("0b", "sky")] }])),
         ("invalid_request", json!([{ "subject": null }])),
         ("invalid_request", json!([{ "subject": {} }])),
+        ("invalid_request", json!([of("0a", "moon")])),
+        ("invalid_request", json!([{ "subject": { "map": "0a".repeat(32), "kind": null } }])),
         ("invalid_request", json!([{ "subject": { "map": "0a".repeat(32), "of": "sky" } }])),
     ] {
         let mut edit = turned(0);

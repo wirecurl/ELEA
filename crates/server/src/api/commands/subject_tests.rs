@@ -18,21 +18,33 @@ use crate::testing::{Session, TestApp};
 
 /// The PNG of a map with the subject in the left half, about.
 pub(in crate::api) fn left() -> Vec<u8> {
+    grey(|column, _| if column < 33 { 255 } else { 0 })
+}
+
+fn grey(cell: impl Fn(u32, u32) -> u8) -> Vec<u8> {
     let mut map = Vec::new();
     let mut encoder = png::Encoder::new(&mut map, 64, 48);
     encoder.set_color(png::ColorType::Grayscale);
     encoder.set_depth(png::BitDepth::Eight);
-    let cells: Vec<u8> = (0..48).flat_map(|_| (0..64).map(|column| if column < 33 { 255 } else { 0 })).collect();
+    let cells: Vec<u8> = (0..48 * 64).map(|index| cell(index % 64, index / 64)).collect();
     encoder.write_header().expect("a header").write_image_data(&cells).expect("a picture");
     map
 }
 
+/// The PNG of a map with the sky in the upper half, about.
+fn upper() -> Vec<u8> {
+    grey(|_, row| if row < 25 { 255 } else { 0 })
+}
+
 /// Has a model find a subject in the photo, and returns the name of the map.
 pub(in crate::api) async fn find(app: &TestApp, asset: Uuid, map: Vec<u8>) -> String {
+    find_kind(app, asset, SubjectKind::Subject, map).await
+}
+
+async fn find_kind(app: &TestApp, asset: Uuid, kind: SubjectKind, map: Vec<u8>) -> String {
     let file = Sha256::of(b"file");
-    let found = app
-        .store()
-        .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, SubjectKind::Subject, "m", &file, Some(&map))?));
+    let found =
+        app.store().write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, kind, "m", &file, Some(&map))?));
     found.await.expect("kept").expect("a map")
 }
 
@@ -43,6 +55,16 @@ pub(in crate::api) fn dark_around(map: &str, quarter_turns: u8) -> Value {
         { "subject": { "map": map }, "inverted": true, "adjustments": { "exposure": -5.0 } },
         { "gradient": { "from": [0.0, 2.0], "to": [0.0, 3.0] }, "parts": [{ "subtracts": true, "subject": { "map": map } }],
             "adjustments": { "exposure": -0.5 } },
+    ]);
+    edit
+}
+
+/// The subject is dark, and so is all below the sky.
+fn dark_subject_and_ground(subject: &str, sky: &str) -> Value {
+    let mut edit = turned(0);
+    edit["masks"] = json!([
+        { "subject": { "map": subject }, "adjustments": { "exposure": -5.0 } },
+        { "subject": { "map": sky, "kind": "sky" }, "inverted": true, "adjustments": { "exposure": -5.0 } },
     ]);
     edit
 }
@@ -145,4 +167,118 @@ async fn a_subject_is_drawn_in_copies_and_in_the_kept_duplicate() {
     draw(&app, copy).await;
     assert_eq!(preview(&app, &ben, copy).await, LOWER);
     applied(&app, &ben, &set(copy, &edit)).await;
+}
+
+#[tokio::test]
+async fn the_sky_and_the_subject_of_a_photo_are_each_drawn_where_they_were_found() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (asset, other) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    let subject = find(&app, asset, left()).await;
+    let sky = find_kind(&app, asset, SubjectKind::Sky, upper()).await;
+
+    let edit = dark_subject_and_ground(&subject, &sky);
+    applied(&app, &anna, &set(asset, &edit)).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["settings"], edit);
+    draw(&app, asset).await;
+    assert_eq!(preview(&app, &anna, asset).await, [true, false, true, true]);
+
+    let mut within = turned(0);
+    within["masks"] = json!([
+        { "gradient": { "from": [2.0, 0.0], "to": [3.0, 0.0] }, "adjustments": { "exposure": -5.0 },
+            "parts": [{ "subtracts": true, "inverted": true, "subject": { "map": sky, "kind": "sky" } }] },
+        { "subject": { "map": sky, "kind": "sky" }, "adjustments": { "contrast": 10.0 } },
+    ]);
+    applied(&app, &anna, &set(asset, &within)).await;
+    draw(&app, asset).await;
+    assert_eq!(preview(&app, &anna, asset).await, [true, true, false, false], "only within the sky");
+
+    let pasted = adjust(&[asset, other], &json!({ "contrast": 5.0 }), "replace");
+    applied(&app, &anna, &pasted).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["settings"]["masks"], within["masks"]);
+    assert_eq!(shown(&app, &anna, other).await["edit"]["settings"].get("masks"), None, "masks are of their photo");
+}
+
+#[tokio::test]
+async fn a_map_is_taken_only_as_what_it_shows() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let subject = find(&app, asset, left()).await;
+    let sky = find_kind(&app, asset, SubjectKind::Sky, upper()).await;
+    for edit in
+        [dark_subject_and_ground(&sky, &subject), dark_subject_and_ground(&subject, &subject), dark_around(&sky, 0)]
+    {
+        let response = command(&app, &anna, &set(asset, &edit)).await;
+        let refused = (response.status, response.error());
+        assert_eq!(refused, (StatusCode::BAD_REQUEST, "unknown_subject".to_owned()), "{edit}");
+    }
+    assert_eq!(shown(&app, &anna, asset).await["edit"], Value::Null);
+
+    let same = find_kind(&app, asset, SubjectKind::Sky, left()).await;
+    assert_eq!(same, subject);
+    applied(&app, &anna, &set(asset, &dark_subject_and_ground(&subject, &same))).await;
+    draw(&app, asset).await;
+    assert_eq!(preview(&app, &anna, asset).await, [true; 4], "one map may be both");
+}
+
+#[tokio::test]
+async fn with_one_of_two_maps_a_photo_shows_what_it_did_before() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let subject = find(&app, asset, left()).await;
+    let sky = find_kind(&app, asset, SubjectKind::Sky, upper()).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    let drawn = shown(&app, &anna, asset).await["edit"]["rendering"].clone();
+
+    let edit = dark_subject_and_ground(&subject, &sky);
+    applied(&app, &anna, &set(asset, &edit)).await;
+    app.sql("DELETE FROM jobs", []).await;
+    for (kind, map) in [("sky", upper()), ("subject", left())] {
+        app.sql("DELETE FROM subject_findings", []).await;
+        app.sql("DELETE FROM subject_maps WHERE kind = ?1", [kind.to_owned()]).await;
+        assert!(run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.is_err(), "without the {kind}");
+        let now = shown(&app, &anna, asset).await["edit"].clone();
+        assert_eq!((&now["state"], &now["rendering"], &now["settings"]), (&json!("failed"), &drawn, &edit));
+        let kind = if kind == "sky" { SubjectKind::Sky } else { SubjectKind::Subject };
+        find_kind(&app, asset, kind, map).await;
+    }
+    run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+    assert_eq!(preview(&app, &anna, asset).await, [true, false, true, true]);
+}
+
+#[tokio::test]
+async fn versions_copies_and_the_kept_duplicate_keep_the_sky() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let (kept, other) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    let subject = find(&app, other, left()).await;
+    let sky = find_kind(&app, other, SubjectKind::Sky, upper()).await;
+    let edit = dark_subject_and_ground(&subject, &sky);
+    applied(&app, &anna, &set(other, &edit)).await;
+    let group = group(&app, "similar", &[kept, other]).await;
+    let merge = json!({ "type": "mergeDuplicates", "groupId": group, "assetIds": [kept, other], "keepAssetId": kept });
+    applied(&app, &anna, &merge).await;
+    draw(&app, kept).await;
+    assert_eq!(preview(&app, &anna, kept).await, [true, false, true, true]);
+
+    let mut plain = turned(1);
+    plain["masks"] = json!([]);
+    let mut saved = set(kept, &plain);
+    saved["keep"] = json!({ "name": "Turned", "earlier": "With sky" });
+    applied(&app, &anna, &saved).await;
+
+    move_to(&app, &anna, &[kept], "shared").await;
+    assert_eq!(leave(&app, &ben, "everything").await.status, StatusCode::NO_CONTENT);
+    let copies = get(&app, &ben, "/api/sync").await.json()["assets"].clone();
+    let copy: Uuid = copies[0]["id"].as_str().and_then(|id| id.parse().ok()).expect("a copy");
+    let versions = copies[0]["versions"].as_array().expect("versions").clone();
+    let with_sky = versions.iter().find(|version| version["name"] == "With sky").expect("the version");
+    assert_eq!(with_sky["edit"], edit);
+    applied(&app, &ben, &set(copy, &with_sky["edit"])).await;
+    draw(&app, copy).await;
+    assert_eq!(preview(&app, &ben, copy).await, [true, false, true, true]);
 }

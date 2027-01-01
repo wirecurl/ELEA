@@ -346,32 +346,34 @@ async fn a_map_of_a_subject_is_once_in_a_part_and_goes_with_the_last_photo_that_
     app.sql("UPDATE resources SET width = 4, height = 3, metadata = '{}'", []).await;
     let masked = &photos[..2];
     for asset in masked.iter().copied() {
-        let map = app.store().write(move |tx| {
-            Ok::<_, Error>(db::subjects::keep(
-                tx,
-                asset,
-                SubjectKind::Subject,
-                "m",
-                &Sha256::of(b"file"),
-                Some(b"a map"),
-            )?)
-        });
-        let map = map.await.expect("kept").expect("a map");
+        let keep = async |kind: SubjectKind, map: &'static [u8]| {
+            let file = Sha256::of(b"file");
+            let kept = app
+                .store()
+                .write(move |tx| Ok::<_, Error>(db::subjects::keep(tx, asset, kind, "m", &file, Some(map))?));
+            kept.await.expect("kept").expect("a map")
+        };
+        let map = keep(SubjectKind::Subject, b"a map").await;
+        let sky = keep(SubjectKind::Sky, b"a sky").await;
         let edit = json!({
             "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
             "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
-            "masks": [{ "subject": { "map": map }, "adjustments": { "exposure": 1.0 } }],
+            "masks": [
+                { "subject": { "map": map }, "adjustments": { "exposure": 1.0 } },
+                { "subject": { "map": sky, "kind": "sky" }, "adjustments": { "exposure": -1.0 } },
+            ],
         });
         let change = json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit });
         assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
     }
-    let name = format!("Elea-library-of-anna/subjects/{}.png", Sha256::of(b"a map"));
+    let [name, sky] = [b"a map", b"a sky"].map(|map| format!("Elea-library-of-anna/subjects/{}.png", Sha256::of(map)));
 
     let export = house.export(anna, 1).await;
     assert_eq!(export.parts.len(), 3);
     for part in &export.parts[..2] {
         let archive = house.fetch(anna, export.id, part.number).await.body;
-        assert_eq!(checked(&archive)[&name], b"a map", "each part is complete");
+        let files = checked(&archive);
+        assert_eq!([&files[&name], &files[&sky]], [b"a map", b"a sky"], "each part is complete");
         assert_eq!(u64::try_from(archive.len()).expect("small"), part.size, "the size is known before");
     }
 
@@ -381,8 +383,8 @@ async fn a_map_of_a_subject_is_once_in_a_part_and_goes_with_the_last_photo_that_
     let names = ZipArchive::new(Cursor::new(&archive)).expect("an archive").len();
     assert_eq!(
         (names, checked(&archive)[&name].as_slice()),
-        (8, b"a map".as_slice()),
-        "three photos, the map and the checksums"
+        (9, b"a map".as_slice()),
+        "three photos, the maps and the checksums"
     );
     for (gone, is_kept) in masked.iter().zip([true, false]) {
         for kind in ["trash", "deletePermanently"] {
@@ -390,7 +392,7 @@ async fn a_map_of_a_subject_is_once_in_a_part_and_goes_with_the_last_photo_that_
             assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
         }
         let files = checked(&house.fetch(anna, whole.id, 1).await.body);
-        assert_eq!(files.contains_key(&name), is_kept);
+        assert_eq!([&name, &sky].map(|name| files.contains_key(name)), [is_kept; 2]);
     }
 }
 

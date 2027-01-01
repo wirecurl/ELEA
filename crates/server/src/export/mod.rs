@@ -454,7 +454,7 @@ fn subjects(conn: &Connection, asset: &Asset) -> rusqlite::Result<Vec<SubjectMap
     let past = asset.history.iter().flat_map(|entry| entry.steps.iter().map(|step| &step.edit).chain(&entry.edit));
     let edits = past.chain(asset.edit.as_ref().map(|edit| &edit.settings));
     let named: BTreeSet<&str> =
-        edits.filter_map(|edit| Mask::subject_of(edit.masks())).map(|subject| subject.map.as_str()).collect();
+        edits.flat_map(|edit| Mask::subjects_of(edit.masks())).map(|subject| subject.map.as_str()).collect();
     let mut found = Vec::with_capacity(named.len());
     for sha256 in named {
         if let Some(png) = db::subjects::map(conn, asset.id, sha256)? {

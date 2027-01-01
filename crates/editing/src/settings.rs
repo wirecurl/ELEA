@@ -1,7 +1,9 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
 use elea_color::Base;
-use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RAW_PROCESS, RedEye, RetouchSpot};
+use elea_protocol::{
+    Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RAW_PROCESS, RedEye, RetouchSpot, SubjectKind,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -29,8 +31,13 @@ pub enum Subjects {
 }
 
 impl Subjects {
+    /// No app draws the sky yet, nor two maps in one photo.
     fn draws(self, masks: &[Mask]) -> bool {
-        self == Self::Drawn || Mask::subject_of(masks).is_none()
+        match Mask::subjects_of(masks)[..] {
+            [] => true,
+            [subject] => self == Self::Drawn && subject.kind == SubjectKind::Subject,
+            _ => false,
+        }
     }
 }
 
@@ -650,6 +657,23 @@ pub(crate) mod tests {
                 assert!(after != later && after.is_of_a_later_version(Subjects::Unknown), "{after:?}");
                 assert_eq!(Settings::telling_masks(Settings::to_send(Some(&after)).0)["masks"], masks);
             }
+        }
+    }
+
+    #[test]
+    fn the_sky_and_a_second_subject_are_left_to_the_server_and_stay() {
+        let of = |map: &str, kind: &str| json!({ "subject": { "map": map.repeat(32), "kind": kind } });
+        let subject = json!({ "subject": { "map": "0a".repeat(32) } });
+        for masks in [
+            json!([of("5b", "sky")]),
+            json!([subject, of("5b", "sky")]),
+            json!([subject, { "subject": { "map": "5b".repeat(32) } }]),
+            json!([of("5b", "moon")]),
+        ] {
+            let later = settings(&json!({ "adjustments": { "contrast": 5.0 }, "masks": masks }));
+            assert!(later.is_of_a_later_version(Subjects::Drawn) && !later.is_all_known(Subjects::Drawn), "{masks}");
+            let after = Settings::turned_by(Some(&later), 1).expect("an edit");
+            assert_eq!(Settings::to_send(Some(&after)).0["masks"], masks);
         }
     }
 

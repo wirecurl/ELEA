@@ -576,7 +576,7 @@ pub(crate) fn within_reach(place: [f64; 2]) -> [f64; 2] {
 #[cfg(test)]
 mod tests {
     use elea_color::Coverage;
-    use elea_protocol::{BrushStroke, MAX_PARTS, Perspective, TintRange};
+    use elea_protocol::{BrushStroke, MAX_PARTS, Perspective, SubjectKind, TintRange};
 
     use super::*;
 
@@ -900,7 +900,7 @@ mod tests {
 
     #[test]
     fn a_subject_is_called_the_background_only_where_that_is_what_it_adds() {
-        let map = MaskSubject { map: "0a".repeat(32) };
+        let map = MaskSubject { map: "0a".repeat(32), kind: SubjectKind::Subject };
         let [subject, background] = [false, true].map(|is_around| new_subject(map.clone(), is_around));
         assert_eq!((kind_of(&subject), kind_of(&background)), (MaskKind::Subject, MaskKind::Background));
         assert_eq!((kind_of(&inverted(subject.clone())), kind_of(&inverted(background.clone()))), {
@@ -929,7 +929,7 @@ mod tests {
 
     #[test]
     fn a_subject_has_nothing_to_be_dragged_by() {
-        let subject = new_subject(MaskSubject { map: "0a".repeat(32) }, false);
+        let subject = new_subject(MaskSubject { map: "0a".repeat(32), kind: SubjectKind::Subject }, false);
         assert_eq!(outline(&subject, &map(&PhotoEdit::none()), 100.0), MaskOutline::default());
         assert_eq!(dragged(subject.clone(), MaskGrip::Whole, [0.1, 0.1]), subject);
         assert_eq!(with_feather(subject.clone(), 10.0), subject);

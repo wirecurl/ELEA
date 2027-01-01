@@ -163,8 +163,8 @@ impl Editor {
     }
 
     fn subject(&self) -> Option<&MaskSubject> {
-        // All masks of a photo are of one.
-        Mask::subject_of(self.0.masks()).or(self.1.as_ref())
+        // All masks of a photo that is edited here are of one.
+        Mask::subjects_of(self.0.masks()).first().copied().or(self.1.as_ref())
     }
 
     pub(crate) fn use_subject(&mut self, found: &FoundSubject) {

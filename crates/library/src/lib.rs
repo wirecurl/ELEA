@@ -86,7 +86,7 @@ pub use elea_protocol::{
     MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MAX_TILT, Mask, MaskShape, MaskSubject, PeopleMatch, PhotoContent,
     PhotoPoint, PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition,
     RecognitionState, RedEye, ResourceRole, RetouchSpot, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear,
-    ServerInfo, SpanUnit, TimelineScope, TintRange, TrimAction, TrimHistoryEntry, VideoTrim,
+    ServerInfo, SpanUnit, SubjectKind, TimelineScope, TintRange, TrimAction, TrimHistoryEntry, VideoTrim,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use guests::GuestDecision;

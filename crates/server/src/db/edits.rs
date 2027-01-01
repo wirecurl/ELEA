@@ -11,7 +11,7 @@ use elea_color::{Base, asks_for_light, leave_light};
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EDITING, EditAction, EditRendering, EditState,
     EditStep, EditStyle, Exposing, Look, Mask, MaskSubject, PhotoEdit, PhotosAdjustment, RAW_PROCESS, ResourceRole,
-    SubjectKind, VersionNames, VersionRefusal, newest_process, settle,
+    VersionNames, VersionRefusal, newest_process, settle,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -200,10 +200,13 @@ pub fn check_edits<'a>(
         if !size.is_some_and(|(width, height)| edit.is_valid(width, height)) {
             return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
         }
-        if let Some(MaskSubject { map }) = Mask::subject_of(edit.masks())
-            && !super::subjects::has(conn, asset, SubjectKind::Subject, map)?
-        {
-            return Err(Error::bad_request("unknown_subject", "the server does not have this subject of the photo"));
+        for MaskSubject { map, kind } in Mask::subjects_of(edit.masks()) {
+            if !super::subjects::has(conn, asset, *kind, map)? {
+                return Err(Error::bad_request(
+                    "unknown_subject",
+                    "the server does not have this subject of the photo",
+                ));
+            }
         }
         check_look(conn, user, &edit.adjustments)?;
     }
