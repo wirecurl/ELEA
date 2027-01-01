@@ -98,7 +98,8 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.
   The icon in the field narrows it to a collection, stars and keywords, which show as chips below, and each search with
   its filters keeps its own results. What the user changes meanwhile leaves them where it no longer fits. Without a text
-  the store answers alone, offline as well, tested against the server with `label-cases.json` beside the protocol.
+  the store answers alone, offline as well, tested against the server with `search-cases.json` and
+  `label-cases.json` beside the protocol.
   Stars and keywords are offered once the server says that it searches by them.
 - **People** and their faces come with the sync into the store, so the list, a person's photos and who is in a photo need
   no server; only a face never shown before does. Those with a name come first, then those in more photos; the hidden

@@ -297,19 +297,23 @@ pub(super) fn condition(
     Some(format!("{condition} {}", once(filter, &shown(scope, "s", now)?)))
 }
 
-/// What the `filters` of a search leave of both libraries, which it always covers.
+/// What the `filters` of a search leave, whichever libraries the timeline shows.
 fn searched(filters: &SearchFilters, once: impl Fn(LibraryFilter, &str) -> String, now: i64) -> String {
-    let fits = |x| format!("{}{}", visible(x), passes(filters, x, now));
-    format!("{} {}", fits("a"), once(LibraryFilter::All, &fits("s")))
+    let fits = |x| {
+        let view = if filters.archived { format!("{x}.is_trashed = 0") } else { visible(x) };
+        format!("{view}{}", passes(filters, x, now))
+    };
+    format!("{} {}", fits("a"), once(filters.library, &fits("s")))
 }
 
-/// The condition of the `filters` on the asset `x`, each part of which begins with AND, with their [`wanted`].
+/// The condition of the `filters` but the library on the asset `x`, each part of which begins with AND, with their
+/// [`wanted`].
 pub(super) fn passes(filters: &SearchFilters, x: &str, now: i64) -> String {
     let within = filters
         .collection
         .map(|collection| format!(" AND ({})", collections::fits(collection, x, now)))
         .unwrap_or_default();
-    format!("{within}{}", filters.labels(x))
+    format!("{}{within}{}", filters.facts(x), filters.labels(x))
 }
 
 pub(super) fn wanted(filters: &SearchFilters) -> Option<(&'static str, Cow<'static, str>)> {

@@ -163,6 +163,14 @@ impl Store {
         Ok(Collections { all, is_told, tells_contents, is_complete })
     }
 
+    /// Whether it is known of every asset to which collections it belongs, and if so, whether the server recognises what
+    /// photos show, as far as it has told.
+    pub fn knows_collections(&self) -> Result<Option<bool>> {
+        let connection = lock(&self.reader);
+        let sql = format!("SELECT iif({UNTOLD}, NULL, tells_contents) FROM sync_state");
+        Ok(connection.query_row(&sql, [], |row| row.get(0))?)
+    }
+
     /// Whether there are assets a resync would tell more of, if the server does, and none is under way.
     pub fn lacks_traits(&self) -> Result<bool> {
         let connection = lock(&self.reader);

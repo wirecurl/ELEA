@@ -1,0 +1,72 @@
+{
+  "people": [
+    { "name": "Ada", "library": "personal" },
+    { "name": "Bo", "library": "personal" },
+    { "name": "Cleo", "library": "shared" }
+  ],
+  "assets": [
+    { "name": "after the day", "taken": "2024-05-02T00:00:00", "offset": 0, "file": 1, "place": "Lisbon" },
+    { "name": "end of the day", "taken": "2024-05-01T23:59:59", "offset": -36000, "file": 2, "kind": "video", "favourite": true },
+    { "name": "arrived that day", "arrived": "2024-05-01T15:00:00Z", "file": 3 },
+    { "name": "in no zone", "taken": "2024-05-01T12:00:00", "file": 4, "place": "Basel", "people": ["Bo"] },
+    { "name": "start of the day", "taken": "2024-05-01T00:00:00", "offset": 50400, "file": 5, "place": "Basel", "people": ["Ada", "Bo"] },
+    { "name": "before the day", "taken": "2024-04-30T23:59:59", "offset": 7200, "file": 6, "kind": "video", "people": ["Ada"] },
+
+    { "name": "archived", "taken": "2024-04-20T12:00:00", "file": 7, "place": "Basel", "people": ["Ada"], "archived": true },
+    { "name": "archived favourite", "taken": "2024-04-19T12:00:00", "file": 8, "kind": "video", "archived": true, "favourite": true },
+    { "name": "trashed", "taken": "2024-04-18T12:00:00", "file": 9, "place": "Basel", "people": ["Ada", "Bo"], "favourite": true, "trashed": true },
+    { "name": "hidden", "taken": "2024-04-17T12:00:00", "file": 10, "place": "Basel", "people": ["Ada", "Bo"], "favourite": true, "hidden": true },
+
+    { "name": "key of a stack", "taken": "2024-04-12T12:00:01", "file": 11, "stack": "burst" },
+    { "name": "first of it", "taken": "2024-04-12T12:00:00", "file": 12, "stack": "burst", "place": "Lisbon", "people": ["Ada"] },
+    { "name": "last of it", "taken": "2024-04-12T12:00:02", "file": 13, "stack": "burst", "people": ["Ada", "Bo"], "favourite": true },
+
+    { "name": "own copy", "taken": "2024-04-10T12:00:00", "file": 14, "place": "Lisbon", "favourite": true },
+    { "name": "shared copy", "taken": "2024-04-10T12:00:00", "file": 14, "place": "Lisbon", "library": "shared", "people": ["Cleo"] },
+    { "name": "own copy of a hidden one", "taken": "2024-04-09T12:00:00", "file": 15, "place": "Lisbon" },
+    { "name": "hidden copy", "taken": "2024-04-09T12:00:00", "file": 15, "place": "Lisbon", "library": "shared", "hidden": true },
+
+    { "name": "of ben", "taken": "2024-04-08T12:00:00", "file": 16, "place": "Basel", "library": "shared", "by": "ben", "people": ["Cleo"], "favourite": true },
+    { "name": "of ben alone", "taken": "2024-04-08T11:00:00", "file": 17, "place": "Basel", "by": "ben", "favourite": true },
+    { "name": "of a stranger", "taken": "2024-04-08T10:00:00", "file": 18, "place": "Basel", "by": "carl", "favourite": true }
+  ],
+  "stacks": [{ "name": "burst", "key": "key of a stack" }],
+  "shown": [
+    { "from": "2024-05-01", "to": "2024-05-01", "assets": ["end of the day", "arrived that day", "in no zone", "start of the day"] },
+    { "from": "2024-05-02", "assets": ["after the day"] },
+    { "from": "2024-05-03", "assets": [] },
+    { "from": "2024-04-30", "to": "2024-04-30", "assets": ["before the day"] },
+    { "to": "2024-04-09", "assets": ["own copy of a hidden one", "of ben"] },
+    { "from": "2024-04-01", "to": "2024-04-30", "archived": true, "assets": ["archived", "archived favourite"] },
+
+    { "kind": "video", "assets": ["end of the day", "before the day"] },
+    { "kind": "video", "from": "2024-05-01", "assets": ["end of the day"] },
+    { "kind": "video", "archived": true, "assets": ["archived favourite"] },
+    { "kind": "image", "from": "2024-04-18", "assets": ["after the day", "arrived that day", "in no zone", "start of the day"] },
+
+    { "favourites": true, "assets": ["end of the day", "last of it", "own copy", "of ben"] },
+    { "favourites": true, "scope": "shared", "assets": ["of ben"] },
+    { "favourites": true, "archived": true, "assets": ["archived favourite"] },
+
+    { "place": "Basel", "assets": ["in no zone", "start of the day", "of ben"] },
+    { "place": "Basel", "scope": "personal", "assets": ["in no zone", "start of the day"] },
+    { "place": "Basel", "archived": true, "assets": ["archived"] },
+    { "place": "Lisbon", "assets": ["after the day", "first of it", "shared copy", "own copy of a hidden one"] },
+    { "place": "Lisbon", "scope": "personal", "assets": ["after the day", "first of it", "own copy", "own copy of a hidden one"] },
+    { "place": "Lisbon", "scope": "shared", "assets": ["shared copy"] },
+    { "place": "Chur", "assets": [] },
+
+    { "people": ["Ada"], "assets": ["start of the day", "before the day", "first of it"] },
+    { "people": ["Bo"], "assets": ["in no zone", "start of the day", "last of it"] },
+    { "people": ["Ada", "Bo"], "assets": ["start of the day", "last of it"] },
+    { "people": ["Ada"], "archived": true, "assets": ["archived"] },
+    { "people": ["Cleo"], "assets": ["shared copy", "of ben"] },
+    { "people": ["Cleo"], "scope": "personal", "assets": [] },
+    { "people": ["Ada", "Cleo"], "assets": [] },
+
+    { "people": ["Ada"], "place": "Basel", "assets": ["start of the day"] },
+    { "people": ["Ada"], "favourites": true, "assets": ["last of it"] },
+    { "people": ["Ada"], "kind": "video", "to": "2024-04-30", "assets": ["before the day"] },
+    { "people": ["Bo"], "place": "Basel", "kind": "image", "from": "2024-05-01", "to": "2024-05-01", "scope": "personal", "assets": ["in no zone", "start of the day"] }
+  ]
+}

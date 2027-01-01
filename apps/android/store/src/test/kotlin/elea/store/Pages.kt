@@ -84,6 +84,7 @@ internal fun asset(
     keywords: List<String>? = emptyList(),
     trim: String? = null,
     versions: List<String> = emptyList(),
+    offsetSeconds: Int? = 7200,
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
@@ -91,7 +92,9 @@ internal fun asset(
      "caption":${quoted(caption)},"thumbhash":${quoted(thumbhash)},
      "width":${size?.first},"height":${size?.second},"durationMs":$durationMs,${live?.let { """"livePhoto":$it,""" }.orEmpty()}
      "stackId":${quoted(stack?.let(::id))},
-     "capture":${taken?.let { """{"local":"$it","offsetSeconds":7200,"source":"offset"}""" }},
+     "capture":${taken?.let {
+    """{"local":"$it","offsetSeconds":$offsetSeconds,"source":"${if (offsetSeconds == null) "local" else "offset"}"}"""
+}},
      "place":${city?.let {
     """{"id":${placeOf(it)},"city":"$it","countryCode":"DE","latitude":1,"longitude":2,
         "region":${if (german == null) null else "\"Region of $it\""},

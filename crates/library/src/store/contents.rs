@@ -368,12 +368,13 @@ mod tests {
         let home = Household::new();
         let tells = || home.store.collections(LibraryFilter::All, 0).expect("collections").tells_contents;
         let key = home.tell(json!({ "traits": { "selfie": true, "panorama": false, "screenshot": false } }));
-        assert_eq!((home.store.contents(key).expect("contents"), tells()), (None, false));
+        let knows = || home.store.knows_collections().expect("collections");
+        assert_eq!((home.store.contents(key).expect("contents"), tells(), knows()), (None, false, Some(false)));
         home.tell(showing(&[]));
-        assert!(tells());
+        assert_eq!((tells(), knows()), (true, Some(true)));
         assert_eq!(home.shows(key), [], "a server that tells it sends anew what it finds something in");
         home.sync(&json!({ "assets": [home.asset(home.id(key), false, home.anna)] }));
-        assert_eq!(home.store.contents(key).expect("contents"), None);
+        assert_eq!((home.store.contents(key).expect("contents"), knows()), (None, None));
         assert_eq!(home.store.recognise(key, &[Receipt]).expect("recognise"), Vec::<Said>::new());
 
         home.store.clear().expect("clear");

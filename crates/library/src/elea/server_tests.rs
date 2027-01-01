@@ -1024,7 +1024,7 @@ fn what_arrives_after_someone_else_signed_in_is_not_kept() {
             Err(Error::SignedOut)
         }),
         ("/api/search".to_owned(), ResponseTemplate::new(200).set_body_json(found), |library| {
-            library.search("snow", "en").map(drop)
+            library.search("snow", "en", 10).map(drop)
         }),
     ];
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
@@ -1527,15 +1527,15 @@ fn turns_trash_notices_off_and_on_for_every_client_of_the_user() {
 }
 
 #[test]
-fn reports_smart_search_unavailable_while_the_server_has_no_model() {
+fn reports_smart_search_as_not_ready_while_the_server_has_no_model() {
     let server = TestServer::start();
     let anna = server.admin().clone();
     server.upload(&anna, 1);
     let (library, _events, _directory, _secrets) = signed_in(&server, &anna, 1);
 
     let query = "a dog on the beach";
-    let failed = library.search(query, "en").expect_err("no model");
-    assert_eq!(failed.kind(), ErrorKind::SearchUnavailable);
+    let failed = library.search(query, "en", 10).expect_err("no model");
+    assert_eq!(failed.kind(), ErrorKind::SearchNotReady);
     assert_eq!(shown(&library, &Scope::Search(query.to_owned())), HashSet::new());
 }
 

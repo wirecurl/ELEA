@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::criteria::{CriteriaAnswer, PreviewAnswer};
 use crate::map::Tile;
-use crate::search::PhotoSearch;
+use crate::search::{PhotoSearch, SearchFilters};
 use crate::store::ToldTrip;
 use sync::SyncedPage;
 
@@ -471,24 +471,39 @@ impl Client {
         json(self.send(self.request(Method::GET, &format!("assets/{id}/nearby"))).await?).await
     }
 
-    /// The best matches of a description in both libraries, the best first.
-    pub async fn search(&self, PhotoSearch { text, filters }: PhotoSearch, limit: u32) -> Result<SearchResults> {
+    /// The results of a search from the one at `offset` on, the best first.
+    pub async fn search(&self, search: &PhotoSearch, offset: u32, limit: u32) -> Result<SearchResults> {
+        let SearchFilters {
+            library,
+            archived,
+            favorites,
+            kind,
+            place,
+            people,
+            from,
+            to,
+            collection,
+            rating,
+            unrated,
+            keywords,
+            keywords_match,
+        } = search.filters.clone();
         let body = SearchQuery {
-            text,
-            scope: TimelineScope::All,
-            kind: None,
-            favourites: false,
-            archived: false,
-            place: None,
-            people: Vec::new(),
-            from: None,
-            to: None,
-            collection: filters.collection,
-            rating: filters.rating,
-            unrated: filters.unrated,
-            keywords: filters.keywords,
-            keywords_match: filters.keywords_match,
-            offset: None,
+            text: search.text.clone(),
+            scope: library.into(),
+            kind,
+            favourites: favorites,
+            archived,
+            place,
+            people,
+            from,
+            to,
+            collection,
+            rating,
+            unrated,
+            keywords,
+            keywords_match,
+            offset: (offset > 0).then_some(offset),
             limit: Some(limit),
         };
         json(self.send(self.request(Method::POST, "search").json(&body)).await?).await

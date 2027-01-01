@@ -2971,8 +2971,8 @@ Choices made when building stage 1, with the reason for each.
   above them and asks for a sync. The pages go by offset, so each begins with the last result of the one before: when
   another stands there, the library changed meanwhile and the app asks again from the start. The last 20 texts are
   kept in the store and go with it.
-  Without a text the store answers by the filters alone, offline as well; `label-cases.json` beside the protocol tests it
-  against the server for stars and keywords. The app offers these two once the server says that it knows them
+  Without a text the store answers by the filters alone, offline as well; `search-cases.json` and `label-cases.json`
+  beside the protocol test it against the server. The app offers these two once the server says that it knows them
   (`searching`), so that a filter does not have to go when somebody adds a text. Beside a text what the user changed
   since the answer leaves the results, as with the other filters.
 - **Android lock:** the question is Android's own `BiometricPrompt`, which our oldest version has, with the screen lock

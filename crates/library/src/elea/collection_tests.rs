@@ -320,7 +320,7 @@ fn a_search_within_a_collection_keeps_its_results_apart() {
     let within = PhotoSearch { filters, ..everywhere.clone() };
     for (search, photo) in [(&everywhere, first), (&within, second)] {
         assert_eq!(&PhotoSearch::with_id(&search.id()), search);
-        library.search(&search.id(), "en").expect("search");
+        library.search(&search.id(), "en", 10).expect("search");
         let rows = library.timeline(&Scope::Search(search.id())).expect("results");
         let ids: Vec<String> = rows.iter().map(|row| library.asset_id(row.key).expect("id")).collect();
         assert_eq!(ids, [photo.to_string()]);

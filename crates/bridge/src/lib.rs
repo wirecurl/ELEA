@@ -4049,7 +4049,7 @@ impl Library {
     }
 
     fn search(&self, id: &str, language: &str) -> ffi::SearchResult {
-        match self.0.search(id, language) {
+        match self.0.search(id, language, SEARCH_RESULTS) {
             Ok(found) => ffi::SearchResult {
                 error: ffi::ErrorKind::None,
                 message: String::new(),
@@ -4955,6 +4955,9 @@ impl From<ffi::LightSection> for elea_library::Section {
     }
 }
 
+/// How many of the best matches a search keeps.
+const SEARCH_RESULTS: u32 = 250;
+
 /// How many texels a row of a table has.
 const TABLE_ROW: usize = 512;
 
@@ -5772,6 +5775,7 @@ fn search_id(search: &ffi::PhotoSearch) -> String {
         unrated: search.unrated,
         keywords: search.keywords.clone(),
         keywords_match: if search.any_keyword { KeywordsMatch::Any } else { KeywordsMatch::All },
+        ..SearchFilters::default()
     };
     elea_library::PhotoSearch { text: search.text.clone(), filters }.id()
 }
@@ -6170,7 +6174,9 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
         elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,
-        elea_library::ErrorKind::SearchUnavailable => ffi::ErrorKind::SearchUnavailable,
+        elea_library::ErrorKind::SearchDisabled
+        | elea_library::ErrorKind::SearchNotReady
+        | elea_library::ErrorKind::SearchUnavailable => ffi::ErrorKind::SearchUnavailable,
         elea_library::ErrorKind::AlbumGone => ffi::ErrorKind::AlbumGone,
         elea_library::ErrorKind::TripGone => ffi::ErrorKind::TripGone,
         elea_library::ErrorKind::AlbumForbidden => ffi::ErrorKind::AlbumForbidden,

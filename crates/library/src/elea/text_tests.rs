@@ -226,7 +226,7 @@ fn a_search_tells_by_which_text_it_found_what() {
             let answer = ResponseTemplate::new(200).set_body_json(body);
             Mock::given(path("/api/search")).respond_with(answer).up_to_n_times(1).mount(&home.server).await;
         });
-        home.library.search("milch", "de").expect("found")
+        home.library.search("milch", "de", 10).expect("found")
     };
     let texts = json!([{ "assetId": ASSET, "rows": [row], "keyword": [{ "text": "Milch", "found": true }] }, { "assetId": unknown, "rows": [row] }]);
 
@@ -240,7 +240,8 @@ fn a_search_tells_by_which_text_it_found_what() {
     assert_eq!(found.pictures, PictureSearch::NotReady);
 
     let older = search(json!({ "assets": [asset(ASSET)], "total": 1 }));
-    assert_eq!(older, crate::Found::default(), "a server from before texts were read");
+    let found = crate::Found { total: 1, ..crate::Found::default() };
+    assert_eq!(older, found, "a server from before texts were read");
 }
 
 /// An asset as a search answers with it.

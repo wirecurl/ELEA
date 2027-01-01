@@ -99,9 +99,9 @@ pub use model::{
     FavoritesSummary, Found, FoundNote, FoundPlace, GuestBatch, GuestFile, GuestList, GuestNotice, GuestSummary,
     HidingFacts, Household, ImageSize, Invitation, LabelShares, Labels, LibraryFilter, Member, MemoryKind,
     MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus, PeopleSuggestions, Person,
-    PersonSummary, PhotoFaces, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum,
-    SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose, collection_key,
-    collection_with, flags,
+    PersonSummary, PhotoFaces, Pin, PlaceSummary, Queue, Rendition, RulePlace, Scope, SearchPlace, ServerKind,
+    SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Trip, Whereabouts, Whose,
+    collection_key, collection_with, flags,
 };
 
 pub use copies::{CopyControl, CopyOrder, CopyTarget, CopyWish, CopyingProgress, LastCopies, SavedCopies};
@@ -136,8 +136,6 @@ const MAX_COMMAND_ASSETS: usize = 1000;
 
 /// The codecs a player decodes, as the Elea API names them, until the app names its own.
 const DEFAULT_CODECS: &str = "h264,aac";
-/// How many matches a search on an Elea server keeps; the server answers at most 500.
-const SEARCH_RESULTS: u32 = 250;
 
 const OPENSTREETMAP_TILES: &str = "https://tile.openstreetmap.org/";
 
@@ -789,6 +787,22 @@ impl Library {
         self.inner.store.places(*lock(&self.inner.filter))
     }
 
+    /// The places a search of the libraries `filter` lets through can ask for.
+    pub fn search_places(&self, filter: LibraryFilter) -> Result<Vec<SearchPlace>> {
+        self.inner.store.search_places(filter)
+    }
+
+    /// Whether the server recognises what photos show, as far as it has told; `None` while it is not known of every
+    /// asset to which collections it belongs. Far quicker than [`Library::collections`].
+    pub fn knows_collections(&self) -> Result<Option<bool>> {
+        self.inner.store.knows_collections()
+    }
+
+    /// How many assets [`Library::search`] found for this [`PhotoSearch::id`] are not here yet; a refresh brings them.
+    pub fn unknown_results(&self, id: &str) -> Result<u32> {
+        self.inner.store.unknown_results(id)
+    }
+
     /// The favourites from the libraries [`Library::set_library_filter`] chose.
     pub fn favorites(&self) -> Result<FavoritesSummary> {
         self.inner.store.favorites(self.library_filter())
@@ -1072,22 +1086,23 @@ impl Library {
         })
     }
 
-    /// Asks the server for the assets of the [`PhotoSearch`] with an `id` and keeps which they are for
-    /// [`Scope::Search`]. `language` is the ISO 639-1 code of its text. Blocks; call it from a
-    /// worker thread.
-    pub fn search(&self, id: &str, language: &str) -> Result<Found> {
+    /// Asks the server for the `wanted` best assets of the [`PhotoSearch`] with an `id` and keeps which they are for
+    /// [`Scope::Search`], in place of those it found before. `language` is the ISO 639-1 code of its text. Blocks; call
+    /// it from a worker thread.
+    pub fn search(&self, id: &str, language: &str, wanted: u32) -> Result<Found> {
         let search = PhotoSearch::with_id(id);
         let session = self.live_session()?;
-        let (ids, texts, pictures) = match &session.backend {
+        let (ids, total, texts, pictures) = match &session.backend {
             Backend::Immich(client) => {
                 let ids = self.inner.runtime.block_on(client.smart_search(&search.text, language))?;
-                (ids, Vec::new(), PictureSearch::Searched)
+                (ids, None, Vec::new(), PictureSearch::Searched)
             }
             // The server's model reads the query in any language.
             Backend::Elea(client) => {
-                let found = self.inner.runtime.block_on(client.search(search, SEARCH_RESULTS))?;
+                let ask = async |offset, limit| client.search(&search, offset, limit).await;
+                let found = self.inner.runtime.block_on(search::gather(wanted, ask))?;
                 let ids: Vec<String> = found.assets.into_iter().map(|asset| asset.id.to_string()).collect();
-                (ids, found.texts, found.pictures)
+                (ids, Some(found.total), found.texts, found.pictures)
             }
         };
         let now = jiff::Timestamp::now().as_second();
@@ -1097,7 +1112,9 @@ impl Library {
             let key = *keys.get(&text.asset_id.to_string())?;
             Some(FoundNote { key, rows: text.rows, keyword: text.keyword })
         });
-        Ok(Found { notes: notes.collect(), pictures })
+        // An Immich server says only which there are.
+        let total = total.unwrap_or_else(|| u32::try_from(ids.len()).unwrap_or(u32::MAX));
+        Ok(Found { total, notes: notes.collect(), pictures })
     }
 
     /// Where a media player streams the video of an asset from: the light version, which starts at once, unless there is

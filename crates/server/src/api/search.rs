@@ -361,7 +361,8 @@ mod tests {
     use std::collections::HashMap;
 
     use axum::http::{Method, StatusCode};
-    use jiff::civil::Date;
+    use jiff::Timestamp;
+    use jiff::civil::{Date, DateTime};
     use serde::Deserialize;
     use serde_json::{Value, json};
     use uuid::Uuid;
@@ -634,6 +635,171 @@ mod tests {
 
         for Shown { assets, filters } in cases.shown {
             let expected: Vec<Uuid> = assets.iter().map(|name| ids[name]).collect();
+            assert_eq!(found(&app, &users["anna"], "", &filters).await, expected, "{filters}");
+        }
+    }
+
+    /// See `SearchFilters` in `crates/library`.
+    #[derive(Deserialize)]
+    struct SearchCases {
+        people: Vec<CasePerson>,
+        assets: Vec<SearchedAsset>,
+        stacks: Vec<CaseStack>,
+        shown: Vec<Shown>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CasePerson {
+        name: String,
+        library: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    #[expect(clippy::struct_excessive_bools, reason = "independent facts of the photo")]
+    struct SearchedAsset {
+        name: String,
+        taken: Option<String>,
+        offset: Option<i32>,
+        arrived: Option<String>,
+        file: u32,
+        library: String,
+        by: String,
+        kind: String,
+        place: Option<String>,
+        people: Vec<String>,
+        favourite: bool,
+        archived: bool,
+        trashed: bool,
+        hidden: bool,
+        stack: Option<String>,
+    }
+
+    impl Default for SearchedAsset {
+        fn default() -> Self {
+            Self {
+                name: String::new(),
+                taken: None,
+                offset: None,
+                arrived: None,
+                file: 0,
+                library: "personal".to_owned(),
+                by: "anna".to_owned(),
+                kind: "image".to_owned(),
+                place: None,
+                people: Vec::new(),
+                favourite: false,
+                archived: false,
+                trashed: false,
+                hidden: false,
+                stack: None,
+            }
+        }
+    }
+
+    const PLACES: [(u32, &str); 3] = [(1, "Basel"), (2, "Lisbon"), (3, "Chur")];
+
+    fn place_id(name: &str) -> u32 {
+        PLACES.into_iter().find_map(|(id, city)| (city == name).then_some(id)).expect("a place")
+    }
+
+    async fn add_case(app: &TestApp, by: &Session, asset: &SearchedAsset, people: &HashMap<String, Uuid>) -> Uuid {
+        let taken = asset.taken.as_deref().map(|taken| {
+            let taken: DateTime = taken.parse().expect("a time");
+            taken.duration_since(DateTime::constant(1970, 1, 1, 0, 0, 0, 0)).as_secs()
+        });
+        let arrived = asset.arrived.as_deref().map(|arrived| {
+            let arrived: Timestamp = arrived.parse().expect("a time");
+            arrived.as_second()
+        });
+        let id = add(app, by, &asset.library, asset.file, taken).await;
+        app.sql(
+            "UPDATE assets SET kind = ?2, captured_offset = ?3, place_id = ?4, place_checked = 1, favourite = ?5, \
+               archived = ?6, trashed_at = CASE WHEN ?7 THEN 1 END, trashed_by = CASE WHEN ?7 THEN contributor_id END, \
+               created_at = coalesce(?8, created_at), \
+               capture_source = CASE WHEN ?3 IS NULL AND captured_local IS NOT NULL THEN 'local' ELSE capture_source END \
+             WHERE id = ?1",
+            (
+                id.to_string(),
+                asset.kind.clone(),
+                asset.offset,
+                asset.place.as_deref().map(place_id),
+                asset.favourite,
+                asset.archived,
+                asset.trashed,
+                arrived,
+            ),
+        )
+        .await;
+        if asset.hidden {
+            app.sql(
+                "INSERT INTO hidden_assets (user_id, asset_id, command_id, hidden_at, seq) VALUES (?1, ?2, ?2, 0, 1)",
+                [by.id.clone(), id.to_string()],
+            )
+            .await;
+        }
+        for name in &asset.people {
+            app.sql(
+                "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, \
+                   model, person_id, created_at, seq) \
+                 SELECT ?1, id, library_id, 0, 0, 1, 1, 1, 1, 1, 'm', ?2, 0, 1 FROM assets WHERE id = ?3",
+                [Uuid::now_v7().to_string(), people[name].to_string(), id.to_string()],
+            )
+            .await;
+        }
+        id
+    }
+
+    #[tokio::test]
+    async fn leaves_what_the_filters_of_the_clients_do() {
+        let cases: SearchCases =
+            serde_json::from_str(include_str!("../../../protocol/search-cases.json")).expect("cases");
+        let app = TestApp::new();
+        let mut users = HashMap::new();
+        for name in ["anna", "ben", "carl"] {
+            users.insert(name, app.sign_up(name, false).await);
+        }
+        shared_with(&app, &users["anna"], &[&users["ben"]]).await;
+        for (id, city) in PLACES {
+            app.sql(
+                "INSERT INTO places (id, city, country, latitude, longitude) VALUES (?1, ?2, 'XX', 1, 2)",
+                (id, city),
+            )
+            .await;
+        }
+        let mut people = HashMap::new();
+        for CasePerson { name, library } in cases.people {
+            let id = Uuid::now_v7();
+            app.sql(
+                "INSERT INTO people (id, library_id, name, created_at, seq) SELECT ?1, l.id, ?2, 0, 1 FROM libraries l \
+                 WHERE l.kind = ?3 AND (l.owner_id = ?4 OR ?3 = 'shared')",
+                [id.to_string(), name.clone(), library, users["anna"].id.clone()],
+            )
+            .await;
+            people.insert(name, id);
+        }
+        let mut ids = HashMap::new();
+        let mut stacks: HashMap<String, Vec<Uuid>> = HashMap::new();
+        for asset in cases.assets {
+            let id = add_case(&app, &users[asset.by.as_str()], &asset, &people).await;
+            if let Some(name) = asset.stack {
+                stacks.entry(name).or_default().push(id);
+            }
+            assert!(ids.insert(asset.name, id).is_none(), "each has a name of its own");
+        }
+        for CaseStack { name, key } in cases.stacks {
+            stack(&app, &stacks[&name], ids[&key]).await;
+        }
+
+        for Shown { assets, mut filters } in cases.shown {
+            let expected: Vec<Uuid> = assets.iter().map(|name| ids[name]).collect();
+            if let Some(place) = filters.get_mut("place") {
+                *place = json!(place_id(place.as_str().expect("a name")));
+            }
+            for person in filters.get_mut("people").and_then(Value::as_array_mut).into_iter().flatten() {
+                *person = json!(people[person.as_str().expect("a name")]);
+            }
             assert_eq!(found(&app, &users["anna"], "", &filters).await, expected, "{filters}");
         }
     }

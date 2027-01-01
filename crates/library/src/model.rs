@@ -130,7 +130,8 @@ pub fn collection_with(key: &str) -> Option<PhotoCollection> {
 }
 
 /// Which of the user's libraries timelines show, on a server with a shared library.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum LibraryFilter {
     /// Both; a personal asset whose file the same view shows from the shared library as well is shown once, from there.
     #[default]
@@ -698,6 +699,19 @@ pub struct PlaceSummary {
     pub location: Option<elea_immich::Location>,
 }
 
+/// A place a search can ask for, of something the timeline shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchPlace {
+    /// Its GeoNames id, as [`crate::SearchFilters::place`] has it.
+    pub id: u32,
+    pub names: PlaceNames,
+    /// What it is called in German where that differs.
+    pub german: Option<PlaceNames>,
+    /// The ISO 3166 code of its country.
+    pub country_code: Option<String>,
+    pub count: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemoryKind {
     OnThisDay,
@@ -959,6 +973,8 @@ pub struct FoundNote {
 /// What a search tells beside which assets it found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
+    /// How many there are in all, which may be more than were asked for.
+    pub total: u32,
     /// Of the assets that were found by a text.
     pub notes: Vec<FoundNote>,
     /// Whether what the photos show was searched, too.

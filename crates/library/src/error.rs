@@ -242,7 +242,11 @@ pub enum ErrorKind {
     Cancelled,
     /// The browser did not bring the sign-in back in time.
     TimedOut,
-    /// The server's smart search is turned off, still getting its model ready, or cannot run it.
+    /// The server's smart search is turned off.
+    SearchDisabled,
+    /// It is still getting its model ready.
+    SearchNotReady,
+    /// It cannot run its model.
     SearchUnavailable,
     /// Too little space is left on the server.
     ServerFull,
@@ -383,7 +387,9 @@ fn refused(error: &crate::elea::Error) -> ErrorKind {
         Some(code::DOWNLOADS_NOT_ALLOWED) => ErrorKind::DownloadsForbidden,
         Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
         Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
-        Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => ErrorKind::SearchUnavailable,
+        Some(code::SEARCH_DISABLED) => ErrorKind::SearchDisabled,
+        Some(code::SEARCH_NOT_READY) => ErrorKind::SearchNotReady,
+        Some(code::SEARCH_UNAVAILABLE) => ErrorKind::SearchUnavailable,
         Some(code::INSUFFICIENT_STORAGE) => ErrorKind::ServerFull,
         Some(code::COPY_TOO_LARGE) => ErrorKind::CopiesTooLarge,
         Some(code::TOO_MANY_COPIES) => ErrorKind::TooManyCopies,
@@ -532,8 +538,8 @@ mod tests {
         assert_eq!(api(409, code::CRITERIA_GONE).kind(), ErrorKind::CriteriaGone);
         assert_eq!(api(404, code::ASSET_NOT_IN_ALBUM).kind(), ErrorKind::NotInAlbum);
         assert_eq!(api(403, code::DOWNLOADS_NOT_ALLOWED).kind(), ErrorKind::DownloadsForbidden);
-        assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
-        assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
+        assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchDisabled);
+        assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchNotReady);
         // Not offline: the server is there, its model is not.
         assert_eq!(api(503, code::SEARCH_UNAVAILABLE).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(507, code::ORIGINALS_UNAVAILABLE).kind(), ErrorKind::OriginalsAway);

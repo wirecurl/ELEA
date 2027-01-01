@@ -17,7 +17,7 @@ use crate::changes::{Change, Undo, from_json};
 use crate::error::{Error, Result};
 use crate::model::{
     AssetOrigin, AssetRow, CityNames, FavoritesSummary, LibraryFilter, Member, MemoryKind, MemorySummary, Moved,
-    PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
+    PlaceSummary, Scope, SearchPlace, SharedLibrary, Whereabouts, flags,
 };
 use crate::search::PhotoSearch;
 
@@ -1053,6 +1053,16 @@ impl Store {
         Ok(())
     }
 
+    /// How many assets that were found for `query` are not here yet.
+    pub fn unknown_results(&self, query: &str) -> Result<u32> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(
+            "SELECT COUNT(*) FROM search_results s
+             WHERE s.query = ?1 AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.id = s.asset_id)",
+        )?;
+        Ok(statement.query_row([query], |row| row.get(0))?)
+    }
+
     /// The keys of those assets among `ids` that are here, by their ids.
     pub fn keys_by_id(&self, ids: &[String]) -> Result<HashMap<String, i64>> {
         let connection = lock(&self.reader);
@@ -1145,10 +1155,10 @@ impl Store {
         let connection = lock(&self.reader);
         let mut stacks = stacks::Stacks::of_the_search(&connection, id, now)?;
         let filters = PhotoSearch::with_id(id).filters;
-        let passes = stacks::passes(&filters, "a", now);
+        let (passes, library) = (stacks::passes(&filters, "a", now), filters.library.clause());
         let mut statement = connection.prepare_cached(&format!(
             "SELECT {COLUMNS}, {STACK_COLUMNS} FROM assets a JOIN search_results s ON s.asset_id = a.id
-             WHERE s.query = :id AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive') {passes}
+             WHERE s.query = :id AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive') {passes} {library}
              ORDER BY s.position"
         ))?;
         let wanted = stacks::wanted(&filters);
@@ -1297,6 +1307,31 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         places.sort_unstable_by(|one, other| other.count.cmp(&one.count).then_with(|| one.city.cmp(&other.city)));
         Ok(places)
+    }
+
+    /// The places of what the timeline shows from the libraries the filter lets through, the one with the most first. Two
+    /// of the same name are two places.
+    pub fn search_places(&self, filter: LibraryFilter) -> Result<Vec<SearchPlace>> {
+        let connection = lock(&self.reader);
+        // Beside MAX(), SQLite takes the other columns from the row that has it.
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT a.place_id, a.city, a.region, a.city_de, a.region_de, a.country_code,
+                COUNT(DISTINCT IFNULL(a.stack_id, a.id)) AS photos, MAX(a.taken_at + a.utc_offset)
+             FROM assets a WHERE {} AND a.place_id IS NOT NULL AND a.city IS NOT NULL {}
+             GROUP BY a.place_id ORDER BY photos DESC, a.city, a.place_id",
+            visible("a"),
+            filter.clause(),
+        ))?;
+        let places = statement.query_map([], |row| {
+            Ok(SearchPlace {
+                id: row.get(0)?,
+                names: PlaceNames { city: row.get(1)?, region: row.get(2)? },
+                german: german(row, 3)?,
+                country_code: row.get(5)?,
+                count: row.get(6)?,
+            })
+        })?;
+        Ok(places.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Memories of Immich due by `now` with assets in the library, the newest first.
