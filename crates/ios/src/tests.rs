@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::marker::PhantomData;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -61,13 +62,15 @@ impl Browser for NoBrowser {
     }
 }
 
-struct App {
+struct App<'server> {
     engine: Engine,
     events: Receiver<Event>,
     directory: tempfile::TempDir,
+    /// A server that was let go of answers the next test under the same address.
+    server: PhantomData<&'server Server>,
 }
 
-impl App {
+impl App<'_> {
     fn open(vault: &Arc<MemoryVault>) -> Self {
         Self::open_in(tempfile::tempdir().expect("temp dir"), vault)
     }
@@ -77,7 +80,7 @@ impl App {
         let folder = |name: &str| directory.path().join(name).to_str().expect("a path of text").to_owned();
         let vault: Arc<dyn Vault> = Arc::clone(vault) as _;
         let engine = Engine::open(folder("data"), folder("cache"), vault, Arc::new(Ear(Mutex::new(sender))));
-        Self { engine: engine.expect("open"), events, directory }
+        Self { engine: engine.expect("open"), events, directory, server: PhantomData }
     }
 
     fn sign_in(&self, server: &str) -> Result<(), Problem> {
@@ -330,7 +333,7 @@ fn with_faces_in(edit: &Value, people: &[Value], faces: &[Value], known: &[Value
 }
 
 /// The app after its first sign-in and refresh.
-fn refreshed(server: &Server) -> App {
+fn refreshed(server: &Server) -> App<'_> {
     let app = App::open(&Arc::default());
     app.sign_in(&server.mock.uri()).expect("sign in");
     app.wait_for(|event| match event {

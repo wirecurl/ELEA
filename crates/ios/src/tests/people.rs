@@ -56,7 +56,8 @@ fn these(face: &str) -> Faces {
 
 #[test]
 fn people_show_with_their_photos_and_where_they_are_in_them() {
-    let app = refreshed(&with_people());
+    let server = with_people();
+    let app = refreshed(&server);
     let key = only_photo(&app);
     let ada = Person {
         id: ADA.into(),
@@ -93,7 +94,8 @@ fn people_show_with_their_photos_and_where_they_are_in_them() {
 
 #[test]
 fn what_is_said_about_a_person_shows_at_once_and_can_be_taken_back() {
-    let app = refreshed(&with_people());
+    let server = with_people();
+    let app = refreshed(&server);
     let engine = &app.engine;
 
     let undo = engine.rename_person(GIRL.into(), "Grace".into()).expect("a name");
@@ -119,7 +121,8 @@ fn what_is_said_about_a_person_shows_at_once_and_can_be_taken_back() {
 
 #[test]
 fn whose_a_face_is_can_be_corrected() {
-    let app = refreshed(&with_people());
+    let server = with_people();
+    let app = refreshed(&server);
     let (engine, key) = (&app.engine, only_photo(&app));
 
     let undo = engine.assign_faces(these(GIRLS_FACE), Somebody::New { name: "Grace".into() }).expect("somebody new");
@@ -143,7 +146,8 @@ fn whose_a_face_is_can_be_corrected() {
 
 #[test]
 fn somebody_nobody_found_gets_a_frame_where_there_is_room() {
-    let app = refreshed(&with_people());
+    let server = with_people();
+    let app = refreshed(&server);
     let (engine, key) = (&app.engine, only_photo(&app));
     let ada = || Somebody::Known { person: ADA.into() };
 
