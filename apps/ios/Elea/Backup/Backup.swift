@@ -52,7 +52,7 @@ final class Backup {
     /// Whose photos it was last told to back up.
     @ObservationIgnored private var owner: Account?
     @ObservationIgnored private var taking: Task<Void, Never>?
-    @ObservationIgnored private var isPrepared = false
+    @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var isListening = false
     @ObservationIgnored private var hasCaughtUp = false
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
@@ -206,16 +206,21 @@ final class Backup {
     private func leave() async {
         owner = nil
         engine = nil
-        isPrepared = false
-        if isListening || work != nil { await stop() }
+        if preparation != nil || work != nil { await stop() }
+        preparation = nil
         state = .unknown
         await instruct()
     }
 
     /// Finds what the system has from an earlier launch, and hears from now on what comes of it.
     private func prepare(_ engine: any PhoneBackupProtocol) async {
-        guard !isPrepared else { return }
-        isPrepared = true
+        // A run and the system may both ask for it at once, and neither goes on before it is done.
+        let preparation = preparation ?? Task { await recover(engine) }
+        self.preparation = preparation
+        await preparation.value
+    }
+
+    private func recover(_ engine: any PhoneBackupProtocol) async {
         try? staging.open()
         sending = Set(await sender.sending())
         let ids = Array(sending)
@@ -238,6 +243,7 @@ final class Backup {
     private func stop() async {
         work?.cancel()
         await work?.value
+        await preparation?.value
         await sender.cancel(nil)
         if let engine { _ = try? await blocking { try engine.keepSending(ids: []) } }
         sending = []

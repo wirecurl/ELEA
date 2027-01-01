@@ -428,7 +428,30 @@ struct BackupTests {
         await finished.value
         #expect(the.backup.status?.photosBackedUp == 1)
     }
+
+    @Test func `hears what came of uploads even if woken while the first run gets ready`() async throws {
+        let (opened, open) = AsyncStream<Void>.makeStream()
+        let sender = FakeSender(alive: "device/a", gate: Task { for await _ in opened { return } })
+        let the = await setup(FakePhotos("a"), sender: sender)
+        try await wait { sender.isAsked }
+        let finished = Finished()
+        let waking = Task {
+            await the.backup.finish(hear: true)
+            finished.isTrue = true
+        }
+        open.yield()
+        try await wait { the.photos.now.looks > 0 && !the.backup.isBusy }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!finished.isTrue)
+        sender.answer("device/a", 201)
+        sender.catchUp()
+        await waking.value
+        #expect(the.backup.status?.photosBackedUp == 1)
+    }
 }
+
+@MainActor
+private final class Finished { var isTrue = false }
 
 struct PlanTests {
     private func settings(photos: Bool = false, videos: Bool = false, charging: Bool = false) -> BackupSettings {
