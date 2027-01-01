@@ -1,5 +1,6 @@
-//! Finding the sky of a photo with two models. `EoMT` tells what is where, but roughly. The sky segmentation model draws the
-//! edge along twigs and roofs, but takes other bright and even things for sky. So the first says where the second counts.
+//! Finding the sky of a photo with two models. `EoMT` tells what is where, but roughly. The sky segmentation model
+//! draws the edge along twigs and roofs, but takes other bright and even things for sky. So the first says where the
+//! second counts.
 
 use elea_ml_protocol::Outcome;
 use image::RgbImage;

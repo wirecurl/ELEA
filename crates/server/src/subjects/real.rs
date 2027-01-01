@@ -1,6 +1,6 @@
 //! The real models end to end. `mise run test:ml` runs them with their files in `ELEA_TEST_SUBJECT_MODEL` and
-//! `ELEA_TEST_SKY_MODELS` on the JPEGs in `ELEA_TEST_SUBJECTS` and `ELEA_TEST_SKIES`, upright and up to 2048 px long; the
-//! name of one without what is looked for starts with `nothing`.
+//! `ELEA_TEST_SKY_MODELS` on the JPEGs in `ELEA_TEST_SUBJECTS` and `ELEA_TEST_SKIES`, upright and up to 2048 px long;
+//! the name of one without what is looked for starts with `nothing`.
 
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};

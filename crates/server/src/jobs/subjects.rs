@@ -8,8 +8,8 @@ use crate::error::Error;
 use crate::ml::FilesFailure;
 use crate::state::AppState;
 
-/// Looks at the model files at start, and downloads the one for subjects when finding them is on and it is missing. Those for
-/// the sky came later, so an admin who turned this on before is asked first.
+/// Looks at the model files at start, and downloads the one for subjects when finding them is on and it is missing.
+/// Those for the sky came later, so an admin who turned this on before is asked first.
 pub(super) async fn prepare(state: &AppState) {
     for kind in [SubjectKind::Subject, SubjectKind::Sky] {
         let looking = state.clone();

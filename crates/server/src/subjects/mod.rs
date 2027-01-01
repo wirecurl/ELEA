@@ -1,5 +1,5 @@
-//! The subjects of photos and their sky: models find where they are, for edits that change only them or only what is around
-//! them.
+//! The subjects of photos and their sky: models find where they are, for edits that change only them or only what is
+//! around them.
 
 mod finder;
 
@@ -159,8 +159,8 @@ impl Drop for Place {
 }
 
 impl Subjects {
-    /// The models that find the subject of a photo and its sky, with their files in `dir`, downloaded from `mirror` if there
-    /// is one, run by `worker`.
+    /// The models that find the subject of a photo and its sky, with their files in `dir`, downloaded from `mirror` if
+    /// there is one, run by `worker`.
     #[must_use]
     pub fn new([subject, sky]: [&'static SubjectSet; 2], mirror: Option<&Url>, dir: &Path, worker: Worker) -> Self {
         let finder = |set| Finder::new(set, mirror, dir);

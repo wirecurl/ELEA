@@ -59,8 +59,8 @@ pub enum Call {
     /// Where the subject of a photo is, an upright JPEG at `image`, found with the `BiRefNet` model in `model`.
     /// Somebody waits for it, so the other calls on photos give way.
     FindSubject { model: ModelFile, image: PathBuf },
-    /// Where the sky of a photo is, an upright JPEG at `image`, found with the `EoMT` model in `finder` and drawn to its
-    /// edges with the sky segmentation model in `drawer`. Goes first like a subject.
+    /// Where the sky of a photo is, an upright JPEG at `image`, found with the `EoMT` model in `finder` and drawn to
+    /// its edges with the sky segmentation model in `drawer`. Goes first like a subject.
     FindSky { finder: ModelFile, drawer: ModelFile, image: PathBuf },
 }
 

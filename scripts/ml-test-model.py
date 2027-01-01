@@ -18,8 +18,8 @@ half of the bar, so an upside down line reads as nothing; a grey block is a spac
 The one for subjects has the inputs and outputs of BiRefNet. What is bright is the subject and what is dark is not; of
 what is halfway it is unsure.
 
-Those for the sky have the inputs and outputs of EoMT and of the sky segmentation model. To the first, what is blue is sky and
-what is green a tree; to the second, all with much blue in it is sky, so white as well.
+Those for the sky have the inputs and outputs of EoMT and of the sky segmentation model. To the first, what is blue is sky
+and what is green a tree; to the second, all with much blue in it is sky, so white as well.
 
     python3 -m venv venv && venv/bin/pip install onnx==1.24.0 tokenizers==0.23.3 numpy
     venv/bin/python -I scripts/ml-test-model.py

@@ -1,6 +1,6 @@
-//! Where the subject of a photo and its sky are, as models found them. A map is named by the hash of its PNG and stays as
-//! long as the photo, since edits and their history name it. What was found last is kept beside the maps, so nobody waits
-//! for a model to look at a file it saw already.
+//! Where the subject of a photo and its sky are, as models found them. A map is named by the hash of its PNG and stays
+//! as long as the photo, since edits and their history name it. What was found last is kept beside the maps, so nobody
+//! waits for a model to look at a file it saw already.
 
 use elea_protocol::SubjectKind;
 use rusqlite::{Connection, OptionalExtension};
@@ -35,8 +35,7 @@ pub fn found(
     .optional()
 }
 
-/// Keeps what `model` found in the file `source` of a photo: the PNG of a map, or that there is nothing of
-/// the kind.
+/// Keeps what `model` found in the file `source` of a photo: the PNG of a map, or that there is nothing of the kind.
 pub fn keep(
     conn: &Connection,
     asset: Uuid,
@@ -91,8 +90,8 @@ pub fn size_in(conn: &Connection, library: Uuid) -> rusqlite::Result<u64> {
     )
 }
 
-/// Gives `other` the maps of `asset`, for the edits that come along, and what was found, unless it has a finding
-/// of its own.
+/// Gives `other` the maps of `asset`, for the edits that come along, and what was found, unless it has a finding of its
+/// own.
 pub(super) fn copy(conn: &Connection, asset: Uuid, other: Uuid) -> rusqlite::Result<()> {
     let ids = (asset.to_string(), other.to_string());
     conn.execute(

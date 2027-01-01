@@ -130,8 +130,8 @@ async fn look(state: &AppState, settings: &PhotoEdit) -> Result<Option<Arc<Cube>
     Ok(stored.as_deref().and_then(Cube::from_bytes).map(Arc::new))
 }
 
-/// Where the subjects are that masks are of, by the names of their maps. Without one of them nothing is drawn, so the photo
-/// shows what it did before.
+/// Where the subjects are that masks are of, by the names of their maps. Without one of them nothing is drawn, so the
+/// photo shows what it did before.
 async fn subjects(state: &AppState, asset: Uuid, settings: &PhotoEdit) -> Result<HashMap<String, Subject>, JobError> {
     let mut found = HashMap::new();
     for subject in Mask::subjects_of(settings.masks()) {

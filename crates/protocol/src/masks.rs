@@ -15,7 +15,7 @@ pub const MAX_SHAPES: usize = 24;
 /// The most strokes of a shape, and the most points all strokes of a photo have together.
 pub const MAX_STROKES: usize = 100;
 pub const MAX_STROKE_POINTS: usize = 3000;
-/// The most subjects of a photo that its masks are of, each of which is in any of them.
+/// The most subjects of a photo that its masks are of, however many masks are of each.
 pub const MAX_SUBJECTS: usize = 2;
 /// The least distance from where a gradient is whole to where it ends.
 pub const MIN_GRADIENT: f64 = 0.001;

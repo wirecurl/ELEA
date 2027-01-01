@@ -4,8 +4,8 @@
 //! something unreadable is killed; every request it had open fails, and the next one starts a new process, after a
 //! pause that grows with each crash in a row. A process left idle is stopped, which gives its memory back.
 //!
-//! Finding a subject or the sky takes far more memory than the rest. When the process ends over one, the other requests it had
-//! open are not to blame: they are told so, and there is no pause.
+//! Finding a subject or the sky takes far more memory than the rest. When the process ends over one, the other requests
+//! it had open are not to blame: they are told so, and there is no pause.
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
@@ -167,8 +167,8 @@ impl Worker {
         .await
     }
 
-    /// Runs `call` and returns the map of the subject or the sky, a PNG as base64, or `None` when there is no clear one, failing
-    /// after `timeout`.
+    /// Runs `call` and returns the map of the subject or the sky, a PNG as base64, or `None` when there is no clear
+    /// one, failing after `timeout`.
     pub(crate) async fn find_subject(&self, call: Call, timeout: Duration) -> Result<Option<String>, Failure> {
         self.answer(call, timeout, |outcome| match outcome {
             Outcome::Subject { map } => Some(map),

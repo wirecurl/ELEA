@@ -34,7 +34,8 @@ const BINS: usize = 64;
 const SHAPES: usize = 2 * MAX_MASKS;
 /// How many samples along each side the tables of a photo with masks have while something moves.
 const QUICK: usize = 17;
-/// How many maps of a subject are kept at hand: all masks of an edit drawn here are of one, but another state may be of another.
+/// How many maps of a subject are kept at hand: all masks of an edit drawn here are of one, but another state may be of
+/// another.
 const SUBJECTS: usize = 2;
 /// The table of a photo and those of its masks.
 const TABLES: usize = MAX_MASKS + 1;

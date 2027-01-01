@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Makes the recipe by which the server builds the model that tells what is where in a photo, and checks what comes of it.
+"""Makes the recipe by which the server builds the model that tells what is where in a photo, and checks it.
 
-The model is EoMT-S for the classes of COCO, as its authors publish it for transformers. It finds where the sky of a photo
-may be. ONNX Runtime does not read the published file, but all weights are pieces of it: the server downloads that file
-and joins the pieces as crates/server/src/subjects/eomt-small.recipe says, which has the graph and nothing else.
+The model is EoMT-S for the classes of COCO, as its authors publish it for transformers. It finds where the sky of a
+photo may be. ONNX Runtime does not read the published file, but all weights are pieces of it: the server downloads that
+file and joins the pieces as crates/server/src/subjects/eomt-small.recipe says, which has the graph and nothing else.
 
     python3 -m venv venv && venv/bin/pip install torch==2.16.0 transformers==5.27.1 onnx==1.24.0 onnxscript==0.7.2 \\
         onnxruntime==1.32.0 safetensors==0.8.0 numpy==2.6.0
     venv/bin/python scripts/sky-model.py <directory with config.json and model.safetensors> <built.onnx>
 
-writes the recipe and the model, prints the sizes and hashes that belong into crates/server/src/subjects/sky.rs, and fails
-when the model answers noise differently than the published one does in PyTorch. Both files are those of
+writes the recipe and the model, prints the sizes and hashes that belong into crates/server/src/subjects/mod.rs, and
+fails when the model answers noise differently than the published one does in PyTorch. Both files are those of
 https://huggingface.co/tue-mps/coco_panoptic_eomt_small_640_2x at the commit named there.
 """
 
@@ -66,8 +66,8 @@ def exported(model: Answers, target: Path) -> onnx.ModelProto:
 
 
 def bare(model: onnx.ModelProto, published: bytes) -> onnx.ModelProto:
-    """The graph without what the exporter notes about it, which includes paths of this machine, and with each weight as the
-    published file has it."""
+    """The graph without what the exporter notes about it, which includes paths of this machine, and with each weight as
+    the published file has it."""
     graph = model.graph
     weights = [value for value in load(published).values() if value.nbytes >= LARGE]
     there = {value.tobytes() for value in weights}
