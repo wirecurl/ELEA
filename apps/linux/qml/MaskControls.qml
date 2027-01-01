@@ -28,7 +28,9 @@ ColumnLayout {
         { value: MaskTool.Kind.Circle, name: "Circle", label: root.kindName(MaskTool.Kind.Circle), icon: "circle-dashed" },
         { value: MaskTool.Kind.Brush, name: "Brush", label: root.kindName(MaskTool.Kind.Brush), icon: "brush" },
         { value: MaskTool.Kind.Subject, name: "Subject", label: root.kindName(MaskTool.Kind.Subject), icon: "focus" },
-        { value: MaskTool.Kind.Background, name: "Background", label: root.kindName(MaskTool.Kind.Background), icon: "mountain" }
+        { value: MaskTool.Kind.Background, name: "Background", label: root.kindName(MaskTool.Kind.Background), icon: "wallpaper" },
+        { value: MaskTool.Kind.Sky, name: "Sky", label: root.kindName(MaskTool.Kind.Sky), icon: "cloud" },
+        { value: MaskTool.Kind.AroundSky, name: "AroundSky", label: root.kindName(MaskTool.Kind.AroundSky), icon: "mountain" }
     ]
     readonly property var joinings: [
         { value: MaskTool.Joining.Add, name: "joinAdd", label: qsTr("Add"), icon: "squares-unite" },
@@ -67,9 +69,18 @@ ColumnLayout {
             return qsTr("Subject")
         case MaskTool.Kind.Background:
             return qsTr("Background")
+        case MaskTool.Kind.Sky:
+            return qsTr("Sky")
+        case MaskTool.Kind.AroundSky:
+            return qsTr("Everything but the sky")
         default:
             return qsTr("Brush")
         }
+    }
+
+    // Whether the name already says that it is everything around something.
+    function isNamedAround(kind: int): bool {
+        return kind === MaskTool.Kind.Background || kind === MaskTool.Kind.AroundSky
     }
 
     function maskName(index: int): string {
@@ -355,8 +366,7 @@ ColumnLayout {
                         nested: true
                         iconName: shape.index === 0 ? root.kinds[shape.facts?.kind ?? 0].icon : root.joinings[shape.facts?.joining ?? 0].icon
                         text: root.shapeName(shape.index)
-                        // The background is called so because it is.
-                        note: shape.facts?.around && shape.facts.kind !== MaskTool.Kind.Background ? qsTr("Inverted") : ""
+                        note: shape.facts?.around && !root.isNamedAround(shape.facts.kind) ? qsTr("Inverted") : ""
                         chosen: root.tool.shape === shape.index
                         onClicked: root.tool.choose(entry.index, shape.index)
                     }
@@ -410,8 +420,7 @@ ColumnLayout {
         }
         Toggle {
             objectName: "invert"
-            // The background already says that it is the subject inverted.
-            on: root.tool.inverted && root.tool.names[root.tool.chosen]?.kind !== MaskTool.Kind.Background
+            on: root.tool.inverted && !root.isNamedAround(root.tool.names[root.tool.chosen]?.kind)
             iconName: "contrast"
             tip: qsTr("Invert the mask")
             onClicked: root.tool.invert()

@@ -20,11 +20,11 @@ using namespace Qt::StringLiterals;
 namespace {
 
 // In the order of their bindings in develop.frag, which begin with 1.
-enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints, Codes, Relights, Subject, PictureCount };
+enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, Tints, Codes, Relights, Subjects, PictureCount };
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
-constexpr int kUniformSize = 624;
+constexpr int kUniformSize = 656;
 // As many masks as the shader has room for: a channel of a texel for each.
 constexpr size_t kChannels = 4;
 constexpr size_t kMostMasks = 8;
@@ -79,7 +79,9 @@ public:
     // That of the photo and then of each mask, from 1 on or 0 for none.
     float relight = 0;
     std::array<float, kMostMasks> maskRelights{};
-    bool hasSubject = false;
+    int subjectCount = 0;
+    // 1 for each mask that is of the second subject.
+    std::array<float, kMostMasks> ofSecond{};
 };
 
 class DevelopShader final : public QSGMaterialShader
@@ -104,11 +106,11 @@ public:
                                  texture, clarity, dehaze, material->planes, red, green, blue, lost,
                                  redLight, greenLight, blueLight, material->isWide ? 1.0f : 0.0f};
         const std::array sensed{material->isLit ? 1.0f : 0.0f, material->relightSize, material->relight,
-                                material->hasSubject ? 1.0f : 0.0f};
+                                float(material->subjectCount)};
         static_assert(kMatrixSize + sizeof(numbers) + sizeof(material->low) + sizeof(material->high)
                           + sizeof(material->invertedRanges) + sizeof(material->invertedTints)
                           + sizeof(material->more) + sizeof(material->tinted) + sizeof(sensed)
-                          + sizeof(material->maskRelights)
+                          + sizeof(material->maskRelights) + sizeof(material->ofSecond)
                       == kUniformSize);
         buffer += kMatrixSize;
         const auto write = [&buffer](const auto &values) {
@@ -124,6 +126,7 @@ public:
         write(material->tinted);
         write(sensed);
         write(material->maskRelights);
+        write(material->ofSecond);
         return true;
     }
 
@@ -212,8 +215,8 @@ private:
             bring(Brightness, photo.brightness.isNull() ? nothing() : photo.brightness);
             bring(Tints, photo.tints.isNull() ? nothing() : photo.tints);
             bring(Coverage, photo.coverage.isNull() ? nothing() : photo.coverage);
-            bring(Subject, photo.subject.isNull() ? nothing() : photo.subject);
-            material->hasSubject = !photo.subject.isNull();
+            bring(Subjects, photo.subjects.isNull() ? nothing() : photo.subjects);
+            material->subjectCount = photo.subjectCount;
             // As with the photo.
             if (photo.codes.isNull() || !m_shown || !material->textures[Codes]
                 || m_shown->codes.constBits() != photo.codes.constBits())
@@ -235,6 +238,7 @@ private:
                 material->high[mask] = photo.maskRanges[2 * mask + 1];
                 material->invertedRanges[mask] = photo.maskInversions[2 * mask];
                 material->invertedTints[mask] = photo.maskInversions[2 * mask + 1];
+                material->ofSecond[mask] = photo.maskSubjects[mask];
                 const size_t first = mask / kChannels * kChannels * kTintNumbers + mask % kChannels;
                 for (size_t number = 0; number < kTintNumbers; ++number)
                     material->tinted[first + kChannels * number] = photo.maskTints[kTintNumbers * mask + number];

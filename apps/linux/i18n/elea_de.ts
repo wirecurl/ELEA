@@ -2302,6 +2302,14 @@
         <translation>Hintergrund</translation>
     </message>
     <message>
+        <source>Sky</source>
+        <translation>Himmel</translation>
+    </message>
+    <message>
+        <source>Everything but the sky</source>
+        <translation>Alles außer Himmel</translation>
+    </message>
+    <message>
         <source>Brush</source>
         <translation>Pinsel</translation>
     </message>
@@ -4310,6 +4318,14 @@
         <translation>Hintergrund</translation>
     </message>
     <message>
+        <source>Sky</source>
+        <translation>Himmel</translation>
+    </message>
+    <message>
+        <source>Everything but the sky</source>
+        <translation>Alles außer Himmel</translation>
+    </message>
+    <message>
         <source>Looking for the subject …</source>
         <translation>Motiv wird gesucht …</translation>
     </message>
@@ -5334,12 +5350,12 @@
         <translation>Diese Einstellungen passen nicht zum Foto.</translation>
     </message>
     <message>
-        <source>The selection of the subject of this photo is missing here. Connect to the server and open it again.</source>
-        <translation>Für dieses Foto fehlt hier die Auswahl des Motivs. Verbinde dich mit dem Server und öffne es noch einmal.</translation>
+        <source>The selection of the masks of this photo is missing here. Connect to the server and open it again.</source>
+        <translation>Für dieses Foto fehlt hier die Auswahl der Masken. Verbinde dich mit dem Server und öffne es noch einmal.</translation>
     </message>
     <message>
-        <source>The server does not have this selection of the subject.</source>
-        <translation>Diese Auswahl des Motivs gibt es auf dem Server nicht.</translation>
+        <source>The server does not have the selection of these masks.</source>
+        <translation>Die Auswahl dieser Masken gibt es auf dem Server nicht.</translation>
     </message>
     <message>
         <source>Finding subjects is turned off on this server.</source>

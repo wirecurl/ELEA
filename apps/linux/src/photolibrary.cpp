@@ -627,15 +627,16 @@ PhotoLibrary::ExportControl PhotoLibrary::exportOriginal(
     return control;
 }
 
-PhotoLibrary::SubjectSearch PhotoLibrary::findSubject(qint64 key, std::function<void(const SubjectAnswer &)> done)
+PhotoLibrary::SubjectSearch PhotoLibrary::findSubject(qint64 key, elea::bridge::SubjectKind kind,
+                                                      std::function<void(const SubjectAnswer &)> done)
 {
     const auto search =
         std::make_shared<const rust::Box<elea::bridge::SubjectSearch>>(elea::bridge::new_subject_search());
     std::erase_if(m_searches, [](const auto &ended) { return ended.expired(); });
     m_searches.push_back(search);
-    m_subjectWorker.start([this, key, search, done = std::move(done)] {
+    m_subjectWorker.start([this, key, kind, search, done = std::move(done)] {
         const auto answer =
-            std::make_shared<const elea::bridge::SubjectAnswer>(m_bridge->find_subject(key, **search));
+            std::make_shared<const elea::bridge::SubjectAnswer>(m_bridge->find_subject(key, kind, **search));
         QMetaObject::invokeMethod(this, [answer, done] { done(answer); }, Qt::QueuedConnection);
     });
     return search;
@@ -1831,9 +1832,9 @@ QString PhotoLibrary::describe(Problem problem)
     case Problem::InvalidEdit:
         return tr("These settings do not fit the photo.");
     case Problem::SubjectNotKept:
-        return tr("The selection of the subject of this photo is missing here. Connect to the server and open it again.");
+        return tr("The selection of the masks of this photo is missing here. Connect to the server and open it again.");
     case Problem::SubjectGone:
-        return tr("The server does not have this selection of the subject.");
+        return tr("The server does not have the selection of these masks.");
     case Problem::SubjectsDisabled:
         return tr("Finding subjects is turned off on this server.");
     case Problem::SubjectsNotReady:

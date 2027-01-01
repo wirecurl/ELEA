@@ -89,8 +89,8 @@ class MaskTool : public QObject
     Q_PROPERTY(bool reshaping READ isReshaping WRITE setReshaping NOTIFY changed)
 
 public:
-    // Background is all around the subject.
-    enum class Kind { Gradient, Circle, Brush, Subject, Background };
+    // Background is all around the subject, and AroundSky everything but the sky.
+    enum class Kind { Gradient, Circle, Brush, Subject, Background, Sky, AroundSky };
     Q_ENUM(Kind)
 
     enum class Joining { Add, Subtract, Within };
@@ -216,7 +216,7 @@ signals:
 private:
     static constexpr qreal kUsualBrush = 50;
 
-    // What is added once the subject is found: a mask, or with `joining` a further shape of one.
+    // What is added once the subject or the sky is found: a mask, or with `joining` a further shape of one.
     struct Wanted
     {
         Kind kind;

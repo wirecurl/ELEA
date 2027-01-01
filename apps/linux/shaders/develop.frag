@@ -35,10 +35,12 @@ layout(std140, binding = 0) uniform buf {
     // number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
     vec4 tinted[12];
     // 1 when the photo is drawn from the light behind it, how many samples the tables have that change that, which of them is
-    // the one of the photo, from 1 on or 0 for none, and 1 when a mask is of the subject.
+    // the one of the photo, from 1 on or 0 for none, and how many maps of the subject and of the sky the masks are of.
     vec4 sensed;
     // The same for each mask.
     vec4 relit[2];
+    // 1 for each that is of the second of those maps.
+    vec4 ofSecond[2];
 };
 
 layout(binding = 1) uniform highp sampler2D photo;
@@ -48,16 +50,17 @@ layout(binding = 3) uniform highp sampler2D map;
 layout(binding = 4) uniform highp sampler2D areas;
 layout(binding = 5) uniform highp sampler2D fine;
 layout(binding = 6) uniform highp sampler2D brightness;
-// Four masks in the channels, and the next ones below them. With one of the subject that is without anything of that, and
-// below follows the same with all of it.
+// Four masks in the channels, and the next ones below them. With one of a subject that is without anything of that, and
+// below follows the same with all of its own everywhere for each.
 layout(binding = 7) uniform highp sampler2D coverage;
 // How red a pixel is, and as many rows again for how yellow; a single one while no mask has a range of colours.
 layout(binding = 8) uniform highp sampler2D tints;
 // The light behind the whole photo in codes, and what the light of the photo is multiplied with by those: as the tables.
 layout(binding = 9) uniform highp sampler2D codes;
 layout(binding = 10) uniform highp sampler2D relights;
-// What tells by the colour of a pixel how far it is of the subject; a single one while no mask is.
-layout(binding = 11) uniform highp sampler2D subject;
+// What tells by the colour of a pixel how far it is of the subject or of the sky, for two of them one below the other; a
+// single one while no mask is of any.
+layout(binding = 11) uniform highp sampler2D subjects;
 
 const int SHAPER = 256;
 // Of the light of Display P3 to that of sRGB, column by column.
@@ -187,10 +190,11 @@ vec3 lit(vec3 light, float stops, float exposure)
     return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
 }
 
-// How far a pixel is of the subject.
-float partOf(ivec2 pixel, vec3 light)
+// How far a pixel is of one of so many subjects.
+float partOf(int index, int count, ivec2 pixel, vec3 light)
 {
-    return clamp((dot(between(subject, pixel), vec4(sqrt(light), 1.0)) - NEARLY) / (1.0 - 2.0 * NEARLY), 0.0, 1.0);
+    float part = dot(between(subjects, pixel, index, count), vec4(sqrt(light), 1.0));
+    return clamp((part - NEARLY) / (1.0 - 2.0 * NEARLY), 0.0, 1.0);
 }
 
 // How much of four masks there is where the photo is so bright.
@@ -293,13 +297,16 @@ void main()
             vec4 roots = vec4(sqrt(light), 1.0);
             tint = vec2(dot(between(tints, pixel, 0, 2), roots), dot(between(tints, pixel, 1, 2), roots));
         }
-        bool hasSubject = sensed.w > 0.0;
-        int sheets = hasSubject ? 2 * planeCount : planeCount;
-        float part = hasSubject ? partOf(pixel, light) : 0.0;
+        int subjectCount = int(sensed.w);
+        int sheets = subjectCount > 0 ? 2 * planeCount : planeCount;
+        float first = subjectCount > 0 ? partOf(0, subjectCount, pixel, light) : 0.0;
+        float second = subjectCount > 1 ? partOf(1, subjectCount, pixel, light) : 0.0;
         for (int plane = 0; plane < planeCount; ++plane) {
             vec4 there = between(coverage, pixel, plane, sheets);
-            if (hasSubject)
+            if (subjectCount > 0) {
+                vec4 part = mix(vec4(first), vec4(second), ofSecond[plane]);
                 there = mix(there, between(coverage, pixel, planeCount + plane, sheets), part);
+            }
             parts[plane] = there * left(plane, bright);
             if (hasTints)
                 parts[plane] *= leftIn(plane, tint);

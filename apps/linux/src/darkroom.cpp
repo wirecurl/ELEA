@@ -263,13 +263,18 @@ void Darkroom::develop(bool fine)
             // Of a slider only the numbers change.
             if (known && !known->coverage.isNull() && development->covers_as(**known->development)) {
                 photo->coverage = known->coverage;
-                photo->subject = known->subject;
+                photo->subjects = known->subjects;
+                photo->subjectCount = known->subjectCount;
+                photo->maskSubjects = known->maskSubjects;
             } else {
                 photo->coverage = toQImage(development->coverage());
                 // The alpha is a mask like the other channels, by which none of them may be multiplied.
                 photo->coverage.reinterpretAsFormat(QImage::Format_RGBA8888_Premultiplied);
-                if (development->has_subject())
-                    photo->subject = toImage(development->subject_map());
+                photo->subjectCount = int(development->subject_count());
+                if (photo->subjectCount > 0)
+                    photo->subjects = toImage(development->subject_maps());
+                const rust::Vec<float> subjects = development->mask_subjects();
+                photo->maskSubjects.assign(subjects.begin(), subjects.end());
             }
             const rust::Vec<float> ranges = development->mask_ranges();
             photo->maskRanges.assign(ranges.begin(), ranges.end());

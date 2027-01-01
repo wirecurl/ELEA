@@ -23,7 +23,7 @@ const SEARCH: Duration = Duration::from_secs(200);
 const WAITS: [Duration; 4] =
     [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8)];
 
-/// Where a subject is in its photo, for the rooms of that.
+/// Where a subject or the sky is in its photo, for the rooms of that.
 #[derive(Debug, Clone)]
 pub struct FoundSubject {
     pub subject: MaskSubject,
@@ -41,7 +41,7 @@ impl FoundSubject {
     }
 
     /// In the picture of the whole photo that masks are laid on.
-    pub(super) fn in_picture(self, picture: &Image) -> SubjectMap {
+    pub(super) fn in_picture(&self, picture: &Image) -> SubjectMap {
         draw::subject_map(picture, &self.place)
     }
 }
@@ -111,8 +111,8 @@ impl Library {
         Ok(SubjectAnswer::Found(FoundSubject::new(MaskSubject { map, kind }, place)))
     }
 
-    /// Lets the masks of a photo be drawn in a room of it. Refused with [`Error::SubjectNotKept`] where the map is neither here
-    /// nor to be had now. Blocks; call it from a worker thread.
+    /// Lets the masks of a photo be drawn in a room of it. Refused with [`Error::SubjectNotKept`] where a map of theirs is
+    /// neither here nor to be had now. Blocks; call it from a worker thread.
     pub fn learn_subject(&self, key: i64, room: &Darkroom, masks: &[Mask]) -> Result<()> {
         for subject in Mask::subjects_of(masks) {
             if !room.knows_subject(&subject.map) {
@@ -122,14 +122,9 @@ impl Library {
         Ok(())
     }
 
-    /// The subject some masks of a photo are of, if any is. An edit with more than one is not drawn here.
-    pub(super) fn subject_in(
-        &self,
-        source: Source,
-        photo: &PhotoSource,
-        masks: &[Mask],
-    ) -> Result<Option<FoundSubject>> {
-        Mask::subjects_of(masks).first().map(|subject| self.place_of(source, photo, subject)).transpose()
+    /// What the masks of a photo are of, all of it or none.
+    pub(super) fn subjects_in(&self, source: Source, photo: &PhotoSource, masks: &[Mask]) -> Result<Vec<FoundSubject>> {
+        Mask::subjects_of(masks).into_iter().map(|subject| self.place_of(source, photo, subject)).collect()
     }
 
     fn place_of(&self, source: Source, photo: &PhotoSource, subject: &MaskSubject) -> Result<FoundSubject> {

@@ -51,8 +51,10 @@ struct DevelopedPhoto
     QImage tints;
     // As Development::coverage, mask_ranges, mask_inversions, mask_tints and mask_amounts have the masks; empty without any.
     QImage coverage;
-    // As Development::subject_map has it; null unless a mask is of the subject.
-    QImage subject;
+    // As Development::subject_maps and mask_subjects have them; null and zeros unless a mask is of the subject or the sky.
+    QImage subjects;
+    int subjectCount = 0;
+    std::vector<float> maskSubjects;
     std::vector<float> maskRanges;
     std::vector<float> maskInversions;
     std::vector<float> maskTints;

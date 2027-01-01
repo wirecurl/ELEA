@@ -23,13 +23,13 @@ pub(super) fn read_edits(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Res
 }
 
 fn subjects(drawn: bool) -> Subjects {
-    if drawn { Subjects::Drawn } else { Subjects::Unknown }
+    if drawn { Subjects::All } else { Subjects::Unknown }
 }
 
-/// Lets SQL on this connection ask whether the app draws masks of the subject.
+/// Lets SQL on this connection ask whether the app draws masks of the subject and of the sky.
 pub(super) fn tell_of_subjects(connection: &Connection, subjects: Subjects) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
-    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(subjects == Subjects::Drawn))
+    connection.create_scalar_function("draws_subjects", 0, flags, move |_| Ok(subjects == Subjects::All))
 }
 
 pub(super) fn subjects_of_app(connection: &Connection) -> rusqlite::Result<Subjects> {
@@ -830,9 +830,12 @@ mod tests {
 
     #[test]
     fn a_mask_with_a_subject_is_drawn_by_an_app_that_can() {
-        let album = Album::of(Subjects::Drawn);
+        let album = Album::of(Subjects::All);
         let mut edit = json!(cropped());
-        edit["masks"] = json!([{ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -1.0 } }]);
+        edit["masks"] = json!([
+            { "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -1.0 } },
+            { "subject": { "map": "5b".repeat(32), "kind": "sky" }, "adjustments": { "exposure": 1.0 } },
+        ]);
         let store = &album.home.store;
         album.sync("pending", &edit, None);
         assert!(matches!(album.picture(), Picture::Made(_)), "both when the server tells of it and when it is read");

@@ -3,7 +3,6 @@
 use elea_color::Base;
 use elea_protocol::{
     Adjustments, CropArea, EditStyle, MAX_SUBJECTS, Mask, Perspective, PhotoEdit, RAW_PROCESS, RedEye, RetouchSpot,
-    SubjectKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -28,8 +27,6 @@ pub enum Subjects {
     /// It leaves edits with them to the server, as those of a later version.
     #[default]
     Unknown,
-    /// It draws what the photo is of, and leaves the sky and a second map to the server.
-    Drawn,
     /// It draws all that masks can be of.
     All,
 }
@@ -39,8 +36,7 @@ impl Subjects {
         match (self, &Mask::subjects_of(masks)[..]) {
             (_, []) => true,
             (Self::All, subjects) => subjects.len() <= MAX_SUBJECTS,
-            (Self::Drawn, [subject]) => subject.kind == SubjectKind::Subject,
-            _ => false,
+            (Self::Unknown, _) => false,
         }
     }
 }
@@ -642,7 +638,7 @@ pub(crate) mod tests {
                 later.is_of_a_later_version(Subjects::Unknown) && !later.is_all_known(Subjects::Unknown),
                 "{masks}"
             );
-            assert!(!later.is_of_a_later_version(Subjects::Drawn) && later.is_all_known(Subjects::Drawn), "{masks}");
+            assert!(!later.is_of_a_later_version(Subjects::All) && later.is_all_known(Subjects::All), "{masks}");
             let mut told = later.0.clone();
             told.insert(RETOUCH.to_owned(), json!([]));
             assert!(Settings::is_same_state(Some(&later), Some(&Settings(told))), "who draws it does not matter");
@@ -665,7 +661,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sky_and_a_second_subject_are_for_apps_that_draw_all_and_stay() {
+    fn the_sky_and_a_second_subject_are_for_apps_that_draw_them_and_stay() {
         let of = |map: &str, kind: &str| json!({ "subject": { "map": map.repeat(32), "kind": kind } });
         let subject = json!({ "subject": { "map": "0a".repeat(32) } });
         let third = json!([subject, of("5b", "sky"), of("77", "sky")]);
@@ -677,7 +673,10 @@ pub(crate) mod tests {
             (third, false),
         ] {
             let later = settings(&json!({ "adjustments": { "contrast": 5.0 }, "masks": masks }));
-            assert!(later.is_of_a_later_version(Subjects::Drawn) && !later.is_all_known(Subjects::Drawn), "{masks}");
+            assert!(
+                later.is_of_a_later_version(Subjects::Unknown) && !later.is_all_known(Subjects::Unknown),
+                "{masks}"
+            );
             assert_eq!(later.is_of_a_later_version(Subjects::All), !is_drawn, "{masks}");
             assert_eq!(later.is_all_known(Subjects::All), is_drawn, "{masks}");
             let after = Settings::turned_by(Some(&later), 1).expect("an edit");

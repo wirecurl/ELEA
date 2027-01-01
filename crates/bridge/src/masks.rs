@@ -9,7 +9,7 @@ use elea_library::masks::{
 use elea_library::stroke::{Brush, room_in};
 use elea_library::{
     BrightnessRange, BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, Mask, MaskHold, MaskSubject,
-    NEW_TOLERANCE, Setting, SubjectMap, TintRange,
+    NEW_TOLERANCE, Setting, SubjectKind, SubjectMap, TintRange,
 };
 
 use crate::{Darkroom, Development, Editor, FoundSubject, at, empty_image, ffi, of_index, picked, place, texels};
@@ -43,10 +43,18 @@ impl From<MaskKind> for ffi::MaskKind {
             MaskKind::Gradient => Self::Gradient,
             MaskKind::Circle => Self::Circle,
             MaskKind::Brush => Self::Brush,
-            // The desktop leaves edits with masks of the sky to the server, so it never names one.
-            MaskKind::Subject | MaskKind::Sky => Self::Subject,
-            MaskKind::Background | MaskKind::AroundSky => Self::Background,
+            MaskKind::Subject => Self::Subject,
+            MaskKind::Background => Self::Background,
+            MaskKind::Sky => Self::Sky,
+            MaskKind::AroundSky => Self::AroundSky,
         }
+    }
+}
+
+pub(crate) fn subject_kind(kind: ffi::SubjectKind) -> SubjectKind {
+    match kind {
+        ffi::SubjectKind::Sky => SubjectKind::Sky,
+        _ => SubjectKind::Subject,
     }
 }
 
@@ -163,39 +171,46 @@ impl Editor {
         masks.iter().enumerate().filter_map(summary).collect()
     }
 
-    fn subject(&self) -> Option<&MaskSubject> {
-        // All masks of a photo that is edited here are of one.
-        Mask::subjects_of(self.0.masks()).first().copied().or(self.1.as_ref())
+    /// What is known of this kind, before all else that which `mask` is of already: it takes no other.
+    fn subject<'a>(&'a self, kind: SubjectKind, mask: Option<&'a Mask>) -> Option<&'a MaskSubject> {
+        let used = mask.and_then(Mask::subject).into_iter().chain(Mask::subjects_of(self.0.masks()));
+        used.chain(&self.1).find(|subject| subject.kind == kind)
     }
 
     pub(crate) fn use_subject(&mut self, found: &FoundSubject) {
-        self.1 = found.0.as_ref().map(|found| found.subject.clone());
+        if let Some(found) = &found.0 {
+            self.1.retain(|known| known.kind != found.subject.kind);
+            self.1.push(found.subject.clone());
+        }
     }
 
-    pub(crate) fn has_subject(&self) -> bool {
-        self.subject().is_some()
+    pub(crate) fn has_subject(&self, kind: ffi::SubjectKind) -> bool {
+        self.subject(subject_kind(kind), None).is_some()
     }
 
-    /// None for a brush, which begins with its first stroke, and for a subject that is still to be found.
-    fn new_shape(&self, kind: ffi::MaskKind) -> Option<Mask> {
+    /// For a mask of its own or as a further shape of `mask`. None for a brush, which begins with its first stroke, and for
+    /// what is still to be found.
+    fn new_shape(&self, kind: ffi::MaskKind, mask: Option<&Mask>) -> Option<Mask> {
         let (geometry, size) = (self.0.geometry(), self.0.size());
+        let of = |kind, is_around| Some(masks::new_subject(self.subject(kind, mask)?.clone(), is_around));
         match kind {
             ffi::MaskKind::Gradient => Some(masks::new_gradient(&geometry, size)),
             ffi::MaskKind::Circle => Some(masks::new_circle(&geometry, size)),
-            ffi::MaskKind::Subject | ffi::MaskKind::Background => {
-                Some(masks::new_subject(self.subject()?.clone(), kind == ffi::MaskKind::Background))
-            }
+            ffi::MaskKind::Subject => of(SubjectKind::Subject, false),
+            ffi::MaskKind::Background => of(SubjectKind::Subject, true),
+            ffi::MaskKind::Sky => of(SubjectKind::Sky, false),
+            ffi::MaskKind::AroundSky => of(SubjectKind::Sky, true),
             _ => None,
         }
     }
 
     pub(crate) fn add_mask(&mut self, kind: ffi::MaskKind) -> i32 {
-        let mask = self.new_shape(kind);
+        let mask = self.new_shape(kind, None);
         place(mask.and_then(|mask| self.0.add_mask(mask)))
     }
 
     pub(crate) fn add_shape(&mut self, index: u32, kind: ffi::MaskKind, joining: ffi::MaskJoining) -> i32 {
-        let shape = self.new_shape(kind);
+        let shape = self.new_shape(kind, self.mask(index));
         place(shape.and_then(|shape| self.0.add_shape(at(index), shape, joining_of(joining))))
     }
 
@@ -437,17 +452,35 @@ impl Development {
             && ours.iter().zip(theirs).all(|(one, other)| is_same((one.coverage(), other.coverage())))
     }
 
-    fn subject(&self) -> Option<&SubjectMap> {
-        self.0.masks().iter().find_map(|mask| mask.coverage().subject()).map(Arc::as_ref)
+    /// Each once, in the order of the masks.
+    fn subjects(&self) -> Vec<&Arc<SubjectMap>> {
+        let mut subjects: Vec<&Arc<SubjectMap>> = Vec::new();
+        for map in self.0.masks().iter().filter_map(|mask| mask.coverage().subject()) {
+            if !subjects.iter().any(|known| Arc::ptr_eq(known, map)) {
+                subjects.push(map);
+            }
+        }
+        subjects
     }
 
-    pub(crate) fn has_subject(&self) -> bool {
-        self.subject().is_some()
+    pub(crate) fn subject_count(&self) -> u32 {
+        small(self.subjects().len())
     }
 
-    pub(crate) fn subject_map(&self) -> ffi::Texels {
-        self.subject()
-            .map_or_else(|| texels(1, iter::once([0.0; 4])), |map| texels(map.size().0, map.texels().iter().copied()))
+    pub(crate) fn subject_maps(&self) -> ffi::Texels {
+        let subjects = self.subjects();
+        // All are of the same photo, and so equally large.
+        match subjects.first() {
+            None => texels(1, iter::once([0.0; 4])),
+            Some(first) => texels(first.size().0, subjects.iter().flat_map(|map| map.texels().iter().copied())),
+        }
+    }
+
+    pub(crate) fn mask_subjects(&self) -> Vec<f32> {
+        let second = self.subjects().get(1).copied();
+        let is_second = |map: &Arc<SubjectMap>| second.is_some_and(|second| Arc::ptr_eq(second, map));
+        let masks = self.0.masks().iter();
+        masks.map(|mask| f32::from(u8::from(mask.coverage().subject().is_some_and(is_second)))).collect()
     }
 
     pub(crate) fn coverage(&self) -> ffi::Image {
@@ -455,7 +488,7 @@ impl Development {
         let Some(first) = masks.first() else { return empty_image() };
         let (width, height) = first.coverage().size();
         let (count, planes) = (width * height, masks.len().div_ceil(CHANNELS));
-        let ends = if self.has_subject() { 2 } else { 1 };
+        let ends = if self.subjects().is_empty() { 1 } else { 2 };
         let mut pixels = vec![0; count * CHANNELS * planes * ends];
         for (index, layer) in masks.iter().enumerate() {
             for (end, cells) in layer.coverage().ends().into_iter().take(ends).enumerate() {

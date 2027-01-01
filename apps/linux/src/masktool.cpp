@@ -19,6 +19,7 @@ using elea::bridge::MaskFull;
 using elea::bridge::MaskGrip;
 using elea::bridge::MaskJoining;
 using elea::bridge::MaskKind;
+using elea::bridge::SubjectKind;
 
 constexpr qreal kLeastBrush = 1;
 constexpr qreal kGreatestBrush = 100;
@@ -34,6 +35,10 @@ MaskTool::Kind toKind(MaskKind kind)
         return MaskTool::Kind::Subject;
     case MaskKind::Background:
         return MaskTool::Kind::Background;
+    case MaskKind::Sky:
+        return MaskTool::Kind::Sky;
+    case MaskKind::AroundSky:
+        return MaskTool::Kind::AroundSky;
     default:
         return MaskTool::Kind::Brush;
     }
@@ -50,10 +55,32 @@ MaskKind toBridge(MaskTool::Kind kind)
         return MaskKind::Subject;
     case MaskTool::Kind::Background:
         return MaskKind::Background;
+    case MaskTool::Kind::Sky:
+        return MaskKind::Sky;
+    case MaskTool::Kind::AroundSky:
+        return MaskKind::AroundSky;
     case MaskTool::Kind::Brush:
         break;
     }
     return MaskKind::Brush;
+}
+
+// What the server finds for a mask of this kind; nothing for one that is made by hand.
+std::optional<SubjectKind> foundFor(MaskTool::Kind kind)
+{
+    switch (kind) {
+    case MaskTool::Kind::Subject:
+    case MaskTool::Kind::Background:
+        return SubjectKind::Subject;
+    case MaskTool::Kind::Sky:
+    case MaskTool::Kind::AroundSky:
+        return SubjectKind::Sky;
+    case MaskTool::Kind::Gradient:
+    case MaskTool::Kind::Circle:
+    case MaskTool::Kind::Brush:
+        break;
+    }
+    return std::nullopt;
 }
 
 MaskTool::Joining toJoining(MaskJoining joining)
@@ -569,7 +596,7 @@ std::shared_ptr<const rust::Box<elea::bridge::MaskArea>> MaskTool::area() const
 
 bool MaskTool::knowsSubject() const
 {
-    return m_editor && m_editor->settings().has_subject();
+    return m_editor && m_editor->settings().has_subject(SubjectKind::Subject);
 }
 
 MaskTool::Search MaskTool::search() const
@@ -602,14 +629,15 @@ void MaskTool::stopSearch()
 
 bool MaskTool::looksFor(const Wanted &wanted)
 {
-    if ((wanted.kind != Kind::Subject && wanted.kind != Kind::Background) || knowsSubject() || !m_editor->library())
+    const auto kind = foundFor(wanted.kind);
+    if (!kind || m_editor->settings().has_subject(*kind) || !m_editor->library())
         return false;
     stopSearch();
     m_wanted = wanted;
     // Tells the answers apart: one that nobody waits for any more comes, too.
     const auto asked = std::make_shared<PhotoLibrary::SubjectSearch>();
     *asked = m_editor->library()->findSubject(
-        m_editor->key(), [self = QPointer(this), asked](const PhotoLibrary::SubjectAnswer &answer) {
+        m_editor->key(), *kind, [self = QPointer(this), asked](const PhotoLibrary::SubjectAnswer &answer) {
             if (self && self->m_running == *asked)
                 self->setAnswer(answer);
         });

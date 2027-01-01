@@ -71,7 +71,7 @@ impl PhotoState {
     }
 
     pub(crate) fn is_known(&self) -> bool {
-        self.0.as_ref().is_none_or(|edit| edit.is_all_known(Subjects::Drawn))
+        self.0.as_ref().is_none_or(|edit| edit.is_all_known(Subjects::All))
     }
 
     pub(crate) fn style(&self) -> ffi::StyleName {

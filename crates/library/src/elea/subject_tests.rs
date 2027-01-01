@@ -22,10 +22,20 @@ use crate::{
     Subjects, masks,
 };
 
-fn dark_background(map: &str) -> Vec<Mask> {
+/// A mask around each of these.
+fn dark_around(subjects: Vec<MaskSubject>) -> Vec<Mask> {
     let adjustments = MaskAdjustments { exposure: -5.0, ..MaskAdjustments::default() };
-    let subject = MaskSubject { map: map.to_owned(), kind: SubjectKind::Subject };
-    vec![Mask { adjustments, ..masks::new_subject(subject, true) }]
+    let mask = |subject| Mask { adjustments, ..masks::new_subject(subject, true) };
+    subjects.into_iter().map(mask).collect()
+}
+
+fn dark_background(map: &str) -> Vec<Mask> {
+    dark_around(vec![MaskSubject { map: map.to_owned(), kind: SubjectKind::Subject }])
+}
+
+/// All but the upper left quarter is dark with them.
+fn dark_around_both(server: &TestServer, asset: Uuid) -> Vec<Mask> {
+    dark_around([SubjectKind::Subject, SubjectKind::Sky].map(|kind| server.find_subject(asset, kind)).to_vec())
 }
 
 fn edit_there(server: &TestServer, user: &User, asset_id: Uuid, masks: Vec<Mask>) {
@@ -62,27 +72,30 @@ fn collect(directory: &Path, found: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
 }
 
 #[test]
-fn a_mask_of_the_subject_is_drawn_here_as_on_the_server_even_when_the_cache_overflows() {
+fn masks_of_the_subject_and_the_sky_are_drawn_here_as_on_the_server_even_when_the_cache_overflows() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
-    edit_there(&server, &anna, asset, dark_background(&server.find_subject(asset)));
+    edit_there(&server, &anna, asset, dark_around_both(&server, asset));
     // First with an app that draws none, as before an update.
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, asset);
     wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
     quit(library, &events);
 
-    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::Drawn);
+    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
     let mut editor = library.editor(key).expect("the editor opens");
     let room = library.darkroom(key).expect("the photo");
-    assert!(room.knows_subject(&editor.masks()[0].subject().expect("a subject").map));
+    let knows = |room: &Darkroom| editor.masks().iter().filter_map(Mask::subject).all(|of| room.knows_subject(&of.map));
+    assert!(knows(&room));
     let history = library.edit_history(key, (320, 240)).expect("the history");
     let latest = &history.last().expect("an edit").stage;
     assert!(latest.is_known);
     let bare = Darkroom::new(library.original(key).expect("the file"));
     let tile = library.stage_tile(key, &bare, latest, 40).expect("a tile");
-    assert!(tile.pixels[0] > 100 && tile.pixels[39 * 4] < 60, "bright to the left and dark to the right");
+    let at = |column: usize, row: usize| tile.pixels[(row * 40 + column) * 4];
+    assert!(at(0, 0) > 100, "bright where both are");
+    assert!([at(39, 0), at(0, 39)].iter().all(|channel| *channel < 60), "dark around each of them");
     let state = library.shown_state(key).expect("the photo");
     library.picture_in(key, state.as_ref(), ImageSize::Regular).expect("the state as a picture");
 
@@ -93,12 +106,12 @@ fn a_mask_of_the_subject_is_drawn_here_as_on_the_server_even_when_the_cache_over
         let (quarters, _) = quarters(library, key);
         quarters.map(|quarter| quarter.into_iter().all(|channel| channel < 60))
     };
-    assert_eq!(is_dark(&library), [false, true, false, true]);
+    assert_eq!(is_dark(&library), [false, true, true, true]);
     let (here, _) = quarters(&library, key);
     quit(library, &events);
 
     overflow(&paths(&directory));
-    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::Drawn);
+    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
     assert_eq!(quarters(&library, key).0, here, "what was not sent yet still shows");
     library.editor(key).expect("the editor opens without the server");
 
@@ -117,10 +130,10 @@ fn a_photo_is_never_shown_without_a_mask_whose_map_is_missing() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
-    edit_there(&server, &anna, asset, dark_background(&server.find_subject(asset)));
+    edit_there(&server, &anna, asset, dark_around_both(&server, asset));
     let directory = tempfile::tempdir().expect("temp dir");
     let secrets = MemorySecrets::default();
-    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::Drawn);
+    let (library, events) = open_for(&paths(&directory), &secrets, Subjects::All);
     library.sign_in_elea(&server.url, &anna.username, PASSWORD, DEVICE).expect("sign in");
     wait_until(&events, || library.timeline(&Scope::Library).expect("timeline").len() == 1);
     let key = key_of(&library, &Scope::Library, asset);
@@ -138,7 +151,19 @@ fn a_photo_is_never_shown_without_a_mask_whose_map_is_missing() {
 
     server.restart();
     let (there, _) = quarters(&library, key);
-    assert!(there[1].iter().all(|channel| *channel < 60), "with its map it can be drawn: {there:?}");
+    assert!(there[1].iter().all(|channel| *channel < 60), "with its maps it can be drawn: {there:?}");
+
+    server.stop();
+    library.editor(key).expect("both maps are here");
+    let sky = library.editor(key).expect("the editor").masks()[1].subject().expect("the sky").map.clone();
+    let mut maps = Vec::new();
+    collect(&paths(&directory).cache.join("media/subjects"), &mut maps);
+    assert_eq!(maps.len(), 2);
+    let (kept, _) = maps.iter().find(|(_, bytes)| named(bytes) == sky).expect("that of the sky");
+    std::fs::remove_file(kept).expect("remove");
+    assert_eq!(library.editor(key).map(drop).expect_err("no editor").kind(), ErrorKind::SubjectNotKept);
+    assert_eq!(library.darkroom(key).map(drop).expect_err("nor a room").kind(), ErrorKind::SubjectNotKept);
+    assert_eq!(stand_in(&library, key, ImageSize::Full), before, "one of them is not enough");
     quit(library, &events);
 }
 
@@ -160,7 +185,7 @@ impl Home {
             server
         });
         let directory = tempfile::tempdir().expect("temp dir");
-        let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::Drawn);
+        let (library, events) = open_for(&paths(&directory), &MemorySecrets::default(), Subjects::All);
         library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
         wait_for(&events, |event| *event == Event::RefreshFinished);
         assert!(library.account().is_some_and(|account| account.finds_subjects() && account.finds_sky()));

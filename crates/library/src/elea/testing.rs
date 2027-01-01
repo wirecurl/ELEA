@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 use elea_protocol::{
     AlbumAssets, AlbumMemberRole, AlbumMemberUpdate, AlbumName, AssetSummary, Command, CommandRequest,
-    ContributionRule, ContributionRules, FittedStyles, GuestFilePage, GuestFileState, LibraryKind, LinkAccess, Me,
-    NoticePage, NoticeSettings, PresetImport, SharedLibraryInvitation, SmartAlbum, StylesToFit, SyncPage,
+    ContributionRule, ContributionRules, FittedStyles, GuestFilePage, GuestFileState, LibraryKind, LinkAccess,
+    MaskSubject, Me, NoticePage, NoticeSettings, PresetImport, SharedLibraryInvitation, SmartAlbum, StylesToFit,
+    SubjectKind, SyncPage,
 };
 use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
 use image::{ImageDecoder, ImageEncoder};
@@ -389,15 +390,18 @@ impl TestServer {
             .expect("solved");
     }
 
-    /// Has the server find a subject in the left half of a photo that is as wide as four to three; returns the name of the
-    /// map.
-    pub fn find_subject(&self, asset: Uuid) -> String {
-        let map = left_half();
-        let sha256 = named(&map);
+    /// Has the server find the subject in the left half of a photo that is as wide as four to three, and the sky in the
+    /// upper one.
+    pub fn find_subject(&self, asset: Uuid, kind: SubjectKind) -> MaskSubject {
+        let (name, png) = match kind {
+            SubjectKind::Subject => ("subject", left_half()),
+            SubjectKind::Sky => ("sky", upper_half()),
+        };
+        let map = named(&png);
         self.database()
-            .execute("INSERT INTO subject_maps VALUES (?1, 'subject', ?2, ?3)", (asset.to_string(), &sha256, map))
+            .execute("INSERT INTO subject_maps VALUES (?1, ?2, ?3, ?4)", (asset.to_string(), name, &map, png))
             .expect("a map");
-        sha256
+        MaskSubject { map, kind }
     }
 
     fn database(&self) -> rusqlite::Connection {
@@ -841,11 +845,20 @@ impl Secrets for MemorySecrets {
 
 /// The map of a subject in the left half of a photo that is as wide as four to three.
 pub(crate) fn left_half() -> Vec<u8> {
+    subject_map(|column, _| column < 32)
+}
+
+fn upper_half() -> Vec<u8> {
+    subject_map(|_, row| row < 24)
+}
+
+fn subject_map(is_in: impl Fn(u32, u32) -> bool) -> Vec<u8> {
     let mut map = Vec::new();
     let mut encoder = png::Encoder::new(&mut map, 64, 48);
     encoder.set_color(png::ColorType::Grayscale);
     encoder.set_depth(png::BitDepth::Eight);
-    let cells: Vec<u8> = (0..48).flat_map(|_| (0..64).map(|column| if column < 32 { 255 } else { 0 })).collect();
+    let cell = |place: u32| if is_in(place % 64, place / 64) { 255 } else { 0 };
+    let cells: Vec<u8> = (0..64 * 48).map(cell).collect();
     encoder.write_header().expect("a header").write_image_data(&cells).expect("a picture");
     map
 }

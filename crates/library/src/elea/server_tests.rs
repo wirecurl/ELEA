@@ -10,7 +10,7 @@ use elea_color::Base;
 use elea_protocol::{
     Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Collection, Command, CropArea, EditState,
     EditStyle, LeaveKeep, LibraryKind, PROCESS, PeopleMerge, Perspective, PhotoEdit, PhotoEditChange, PhotoTurn,
-    StylesToFit, Vignette,
+    StylesToFit, SubjectKind, Vignette,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -2176,11 +2176,11 @@ fn a_mask_of_the_subject_shows_as_the_server_draws_it_and_stays() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
-    let map = server.find_subject(asset);
+    let subject = server.find_subject(asset, SubjectKind::Subject);
     let masks = serde_json::json!([
-        { "subject": { "map": map }, "inverted": true, "adjustments": { "exposure": -5 } },
+        { "subject": subject, "inverted": true, "adjustments": { "exposure": -5 } },
         { "circle": { "centre": [0.1, 0.1], "radii": [0.05, 0.05], "feather": 0 },
-            "parts": [{ "subtracts": true, "subject": { "map": map } }], "adjustments": { "exposure": 1 } },
+            "parts": [{ "subtracts": true, "subject": subject }], "adjustments": { "exposure": 1 } },
     ]);
     let masks: Option<Vec<crate::Mask>> = Some(serde_json::from_value(masks).expect("masks"));
     let edit = PhotoEdit { masks: masks.clone(), ..PhotoEdit::none() };

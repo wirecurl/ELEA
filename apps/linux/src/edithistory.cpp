@@ -127,6 +127,10 @@ QString kindOf(MaskKind kind)
         return EditHistory::tr("Subject");
     if (kind == MaskKind::Background)
         return EditHistory::tr("Background");
+    if (kind == MaskKind::Sky)
+        return EditHistory::tr("Sky");
+    if (kind == MaskKind::AroundSky)
+        return EditHistory::tr("Everything but the sky");
     return kind == MaskKind::Circle ? EditHistory::tr("Circle") : EditHistory::tr("Brush");
 }
 

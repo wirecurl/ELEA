@@ -80,6 +80,7 @@ rust::Box<elea::bridge::Darkroom> room(bool isWide = false)
     }
     auto room = elea::bridge::new_darkroom(kWidth, kHeight, std::move(pixels), isWide);
     room->learn_subject(*foundSubject());
+    room->learn_subject(*foundSky());
     return room;
 }
 
@@ -92,6 +93,7 @@ rust::Box<elea::bridge::SensorLight> light()
 void add(elea::bridge::Editor &settings, const Masked &masked)
 {
     settings.use_subject(*foundSubject());
+    settings.use_subject(*foundSky());
     std::int32_t place = -1;
     if (masked.kind == MaskKind::Brush) {
         const std::uint32_t next = std::uint32_t(settings.masks().size());
@@ -266,6 +268,23 @@ private slots:
                               false, {{MaskKind::Circle, MaskJoining::Subtract}}},
                              {MaskKind::Circle, {{LightSetting::Blacks, 0, 60}}, false, 0, 100, std::nullopt, 0, false, false,
                               {{MaskKind::Background, MaskJoining::Add}}}};
+        QTest::newRow("the sky") << QList<Amount>{} << QList<Masked>{{MaskKind::Sky, {{LightSetting::Exposure, 0, -1.5}}}};
+        QTest::newRow("the sky before the subject")
+            << QList<Amount>{}
+            << QList<Masked>{{MaskKind::Sky, {{LightSetting::Temperature, 0, -60}}},
+                             {MaskKind::Subject, {{LightSetting::Exposure, 0, 1.5}}}};
+        QTest::newRow("the subject and the sky with others, in ranges, in shapes and on both planes")
+            << QList<Amount>{{LightSetting::Contrast, 0, 20}}
+            << QList<Masked>{{MaskKind::Circle, {{LightSetting::Clarity, 0, 80}}},
+                             {MaskKind::Background, {{LightSetting::Exposure, 0, -1}}},
+                             {MaskKind::AroundSky, {{LightSetting::Saturation, 0, -70}}, false, 20, 70},
+                             {MaskKind::Gradient, {{LightSetting::Exposure, 0, 1}}, false, 0, 100, std::nullopt, 0, false, false,
+                              {{MaskKind::Sky, MaskJoining::Within}}},
+                             {MaskKind::Sky, {{LightSetting::Tint, 0, 60}}, true, 0, 100, QPointF(250, 60), 60},
+                             {MaskKind::Subject, {{LightSetting::Temperature, 0, 60}}, false, 0, 100, std::nullopt, 0, false,
+                              false, {{MaskKind::Circle, MaskJoining::Subtract}}},
+                             {MaskKind::Circle, {{LightSetting::Blacks, 0, 60}}, false, 0, 100, std::nullopt, 0, false, false,
+                              {{MaskKind::AroundSky, MaskJoining::Add}}}};
         QTest::newRow("as many as there may be")
             << QList<Amount>{{LightSetting::Exposure, 0, 0.4}}
             << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, -2}}},
@@ -314,6 +333,9 @@ private slots:
                              {MaskKind::Circle, {{LightSetting::Temperature, 0, 70}}, true}};
         QTest::newRow("in the subject alone")
             << cold << QList<Masked>{{MaskKind::Subject, {{LightSetting::Temperature, 0, 80}}}};
+        QTest::newRow("in the sky, with a subject in another light")
+            << cold << QList<Masked>{{MaskKind::Subject, {{LightSetting::Exposure, 0, 1}}},
+                                     {MaskKind::Sky, {{LightSetting::Temperature, 0, 80}}}};
         QTest::newRow("in all but a mask")
             << cold << QList<Masked>{{MaskKind::Circle, {{LightSetting::Temperature, 0, 80}}, true},
                                      {MaskKind::Gradient, {{LightSetting::Clarity, 0, 60}}}};
@@ -848,14 +870,14 @@ private slots:
             add(settings, {MaskKind::Subject, {{LightSetting::Exposure, 0, 1}}});
         });
         QVERIFY(!QTest::currentTestFailed());
-        QTRY_VERIFY(photo() && !photo()->subject.isNull());
-        const QImage subject = photo()->subject;
+        QTRY_VERIFY(photo() && !photo()->subjects.isNull());
+        const QImage subject = photo()->subjects;
         // Without anything of the subject, and below with all of it.
         QCOMPARE(photo()->coverage.height() % 2, 0);
 
         editor.change([](elea::bridge::Editor &settings) { settings.set_mask_amount(0, LightSetting::Exposure, 2); });
         QTRY_COMPARE(photo()->maskAmounts[3], 2.0f);
-        QCOMPARE(photo()->subject.cacheKey(), subject.cacheKey());
+        QCOMPARE(photo()->subjects.cacheKey(), subject.cacheKey());
 
         // What is hidden no longer tells the subject from what is around it.
         SpotTool tool;
@@ -865,19 +887,30 @@ private slots:
         QVERIFY(tool.press({110, 60}));
         tool.release(true);
         QTRY_COMPARE(tool.marks().size(), 1);
-        QTRY_VERIFY(photo()->subject != subject);
+        QTRY_VERIFY(photo()->subjects != subject);
         while (!tool.marks().isEmpty())
             editor.undo();
-        QTRY_COMPARE(photo()->subject, subject);
+        QTRY_COMPARE(photo()->subjects, subject);
 
         // Another room of the photo, which nobody told of the subject.
         editor.darkroom()->exchange(roomOf(photo()->photo.copy(), true));
         QTRY_VERIFY(photo()->isWide);
-        QVERIFY(!photo()->subject.isNull());
+        QVERIFY(!photo()->subjects.isNull());
+
+        // The sky comes below it, until the first map is that of the sky.
+        editor.change([](elea::bridge::Editor &settings) { add(settings, {MaskKind::Sky, {{LightSetting::Exposure, 0, 1}}}); });
+        QVERIFY(!QTest::currentTestFailed());
+        QTRY_COMPARE(photo()->subjectCount, 2);
+        QCOMPARE(photo()->subjects.height(), 2 * subject.height());
+        QCOMPARE(photo()->maskSubjects, (std::vector{0.0f, 1.0f}));
+        editor.change([](elea::bridge::Editor &settings) { settings.remove_mask(0); });
+        QTRY_COMPARE(photo()->subjectCount, 1);
+        QCOMPARE(photo()->subjects.height(), subject.height());
+        QCOMPARE(photo()->maskSubjects, std::vector{0.0f});
 
         editor.change([](elea::bridge::Editor &settings) { settings.remove_mask(0); });
         QTRY_VERIFY(photo()->maskRanges.empty());
-        QVERIFY(photo()->subject.isNull());
+        QVERIFY(photo()->subjects.isNull());
     }
 
     void detailIsExpectedWithAndWithoutAPhoto()

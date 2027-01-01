@@ -203,7 +203,7 @@ public:
         NotAPhoto,
         LaterEdit,
         InvalidEdit,
-        // The map of the subject in a mask is not kept here, and the server is out of reach.
+        // A map that the masks are of is not kept here, and the server is out of reach.
         SubjectNotKept,
         // The server has it no more.
         SubjectGone,
@@ -303,7 +303,7 @@ public:
     QThreadPool &longWorker();
     // The same for photos in full size, which are looked at meanwhile.
     QThreadPool &pictureWorker();
-    // And for searches for the subject of a photo, of which there is one at a time.
+    // And for searches for the subject of a photo or its sky, of which there is one at a time.
     QThreadPool &subjectWorker();
     // Saves an asset into a folder on a worker of its own, as it may have to wait for the server; done follows on the
     // main thread. What it returns tells how far it is and ends it.
@@ -321,8 +321,9 @@ public:
     void forgetCopies(const CopyOrder &order) const;
     using SubjectSearch = std::shared_ptr<const rust::Box<elea::bridge::SubjectSearch>>;
     using SubjectAnswer = std::shared_ptr<const elea::bridge::SubjectAnswer>;
-    // Has the server look for the subject of a photo until that is stopped. `done` comes in any case.
-    SubjectSearch findSubject(qint64 key, std::function<void(const SubjectAnswer &)> done);
+    // Has the server look for what is of this kind in a photo until that is stopped. `done` comes in any case.
+    SubjectSearch findSubject(qint64 key, elea::bridge::SubjectKind kind,
+                              std::function<void(const SubjectAnswer &)> done);
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits, or of what photos were recognised as; {count, undo} as turn() returns it.

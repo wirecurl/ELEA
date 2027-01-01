@@ -175,7 +175,7 @@ impl Library {
 
     /// Opens a photo to be edited, and has the picture for it ready. Refused with [`Error::NotAPhoto`] for a video and
     /// with [`Error::LaterEdit`] for an edit only a later version can draw, and with [`Error::SubjectNotKept`] where a mask
-    /// is of a subject whose map is neither here nor to be had now. Blocks; call it from a worker thread.
+    /// is of a subject or the sky and the map of that is neither here nor to be had now. Blocks; call it from a worker thread.
     pub fn editor(&self, key: i64) -> Result<Editor> {
         let summary = self.edit_summary(key)?;
         if self.inner.store.is_video(key)? {
@@ -187,7 +187,7 @@ impl Library {
         let picture = self.original(key)?;
         let photo = self.photo_source(key)?;
         let masks = photo.edits.shown.as_ref().map(Settings::masks).unwrap_or_default();
-        self.subject_in(Source::Anywhere, &photo, &masks).map_err(subject::missing)?;
+        self.subjects_in(Source::Anywhere, &photo, &masks).map_err(subject::missing)?;
         let size = photo.edits.file.unwrap_or((picture.width, picture.height));
         let editor = Editor::new(size, photo.edits.shown, summary.status == EditStatus::Failed);
         Ok(editor.drawn_by(self.editing()))
@@ -208,7 +208,7 @@ impl Library {
         let scale = scale(&picture, &photo);
         let room = Darkroom::scaled(picture, scale, space);
         let Some(edit) = &photo.edits.shown else { return Ok(room) };
-        if let Some(subject) = self.subject_in(Source::Anywhere, &photo, &edit.masks()).map_err(subject::missing)? {
+        for subject in self.subjects_in(Source::Anywhere, &photo, &edit.masks()).map_err(subject::missing)? {
             subject.teach(&room);
         }
         Ok(room.redone(&edit.retouching(), Amounts::from(&edit.adjustments())))
@@ -415,7 +415,7 @@ impl Library {
                 let adjustments = settings.adjustments();
                 let mut masks = settings.masks();
                 masks.retain(|mask| !mask.adjustments.is_neutral());
-                let subject = self.subject_in(source, photo, &masks)?;
+                let subjects = self.subjects_in(source, photo, &masks)?;
                 let colours = !masks.is_empty() || !adjustments.is_neutral();
                 let wide = match of {
                     ImageSize::Large | ImageSize::Full if colours => self.kept_wide_picture(photo, of),
@@ -434,7 +434,7 @@ impl Library {
                 if let Some(light) = light.filter(|_| self.has_look(&adjustments, source)) {
                     let scale = scale(&file, photo);
                     let room = Darkroom::scaled(file, scale, space).lit(Some(light));
-                    if let Some(subject) = subject {
+                    for subject in &subjects {
                         subject.teach(&room);
                     }
                     let room = room.redone(&settings.retouching(), Amounts::from(&adjustments));
@@ -451,12 +451,12 @@ impl Library {
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
                 let is_local = !Needs::of(&adjustments, &masks).nothing();
                 if is_local {
-                    self.develop(source, &mut file, settings, space, subject)?;
+                    self.develop(source, &mut file, settings, space, &subjects)?;
                 }
                 let cropped = draw::cropped(file, &Settings::geometry_of(Some(settings)))?;
                 let mut picture = bounded(cropped, longest_side(size))?;
                 if !is_local {
-                    self.develop(source, &mut picture, settings, space, None)?;
+                    self.develop(source, &mut picture, settings, space, &[])?;
                 }
                 draw::finish(&mut picture, &adjustments);
                 return Ok(picture);
@@ -546,9 +546,9 @@ impl Library {
         picture: &mut Image,
         edit: &Settings,
         space: Space,
-        subject: Option<FoundSubject>,
+        subjects: &[FoundSubject],
     ) -> Result<()> {
-        self.colour(source, picture, edit, space, subject)?;
+        self.colour(source, picture, edit, space, subjects)?;
         draw::show(picture, space);
         Ok(())
     }
@@ -559,7 +559,7 @@ impl Library {
         picture: &mut Image,
         edit: &Settings,
         space: Space,
-        subject: Option<FoundSubject>,
+        subjects: &[FoundSubject],
     ) -> Result<()> {
         let (adjustments, mut masks) = (edit.adjustments(), edit.masks());
         masks.retain(|mask| !mask.adjustments.is_neutral());
@@ -569,8 +569,12 @@ impl Library {
         let full = (picture.width, picture.height);
         // Without the light behind the photo, as close to that as its picture comes.
         let lighting = Lighting::of(edit.base());
-        let subject = subject.map(|subject| Arc::new(subject.in_picture(picture)));
-        let coverages = masks.iter().map(|mask| Coverage::new(mask, full, subject.as_ref()));
+        let maps: Vec<_> =
+            subjects.iter().map(|found| (&found.subject.map, Arc::new(found.in_picture(picture)))).collect();
+        let coverages = masks.iter().map(|mask| {
+            let subject = mask.subject().and_then(|subject| maps.iter().find(|(map, _)| **map == subject.map));
+            Coverage::new(mask, full, subject.map(|(_, map)| map))
+        });
         let coverages = coverages.collect::<std::result::Result<Vec<_>, _>>().map_err(|_| Error::SubjectNotKept)?;
         let layer = |(mask, coverage): (&Mask, Coverage)| {
             let left = lighting.left(&mask.adjustments.on(&adjustments));
