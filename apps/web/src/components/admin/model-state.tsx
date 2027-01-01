@@ -9,12 +9,35 @@ import type { ModelState as State } from '@/lib/api/schema.gen'
 import { formatBytes } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
-/** Whether a model is on the server, with its download. */
+interface Words {
+  missing: () => string
+  downloading: (of: { done: string; total: string }) => string
+  ready: () => string
+  failed: () => string
+  download: () => string
+}
+const ONE: Words = {
+  missing: m.model_missing,
+  downloading: m.model_downloading,
+  ready: m.model_ready,
+  failed: m.model_failed,
+  download: m.model_download,
+}
+const SEVERAL: Words = {
+  missing: m.models_missing,
+  downloading: m.models_downloading,
+  ready: m.models_ready,
+  failed: m.models_failed,
+  download: m.models_download,
+}
+
+/** Whether a model is on the server, or `several` that are of use only together, with the download. */
 export function ModelState({
   model,
   size,
   downloading,
   onDownload,
+  several = false,
 }: {
   model: State
   /** What is said about the size of the download. */
@@ -22,9 +45,11 @@ export function ModelState({
   downloading: boolean
   /** Without it there is no button, as while the feature is off. */
   onDownload: (() => void) | undefined
+  several?: boolean
 }) {
+  const words = several ? SEVERAL : ONE
   if (model.state === 'downloading') {
-    const shown = m.model_downloading({ done: formatBytes(model.done), total: formatBytes(model.total) })
+    const shown = words.downloading({ done: formatBytes(model.done), total: formatBytes(model.total) })
     return (
       <Item className="p-0">
         <ItemMedia variant="icon">
@@ -44,7 +69,7 @@ export function ModelState({
           <CircleCheckIcon />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{m.model_ready()}</ItemTitle>
+          <ItemTitle>{words.ready()}</ItemTitle>
         </ItemContent>
       </Item>
     )
@@ -56,14 +81,15 @@ export function ModelState({
         {failed ? <CircleAlertIcon /> : <DownloadIcon />}
       </ItemMedia>
       <ItemContent>
-        <ItemTitle>{failed ? m.model_failed() : m.model_missing()}</ItemTitle>
-        <ItemDescription className="line-clamp-none">{failed ? model.reason : size}</ItemDescription>
+        <ItemTitle>{failed ? words.failed() : words.missing()}</ItemTitle>
+        {failed && <ItemDescription className="line-clamp-none">{model.reason}</ItemDescription>}
+        <ItemDescription className="line-clamp-none">{size}</ItemDescription>
       </ItemContent>
       {onDownload && (
         <ItemActions>
           <Button variant="outline" disabled={downloading} onClick={onDownload}>
             {downloading ? <Spinner data-icon="inline-start" /> : <DownloadIcon data-icon="inline-start" />}
-            {m.model_download()}
+            {words.download()}
           </Button>
         </ItemActions>
       )}

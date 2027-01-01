@@ -253,12 +253,12 @@ export const subjectSelectionQuery = queryOptions({
   queryFn: ({ signal }) => request('get', '/api/admin/subjects', { signal }),
 })
 
-/** Turning it on fetches the model when it is not there yet. */
+/** Turning it on fetches the models that are not there yet. */
 export const updateSubjectSelection = (body: SubjectSelectionUpdate) =>
   request('patch', '/api/admin/subjects', { body })
 
-/** Fetches the model again, such as after a failed download. */
-export const downloadSubjectModel = () => request('post', '/api/admin/subjects/download')
+/** Fetches the models that are missing, such as after a failed download. */
+export const downloadSubjectModels = () => request('post', '/api/admin/subjects/download')
 
 export const snapshotsQuery = queryOptions({
   queryKey: ['admin', 'snapshots'],
