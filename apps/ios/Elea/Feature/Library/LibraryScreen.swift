@@ -5,6 +5,9 @@ enum LibraryRoute: Hashable {
     case settings
     case backup
     case leftOut
+    case people
+    case peopleReview
+    case person(String)
 }
 
 /// What there is beside the photos, albums and the search.
@@ -28,6 +31,9 @@ struct LibraryScreen: View {
                             route.append(.backup)
                         }
                     }
+                    Segments {
+                        LinkRow(icon: .lucideUsersRound, title: Text(.people)) { route.append(.people) }
+                    }
                     Unbuilt(icon: .lucideLayers)
                 }
             }
@@ -37,6 +43,14 @@ struct LibraryScreen: View {
                 case .settings: SettingsScreen(session: session, account: account, preferences: preferences)
                 case .backup: BackupScreen(backup: backup) { self.route.append(.leftOut) }
                 case .leftOut: LeftOutScreen(backup: backup)
+                case .people:
+                    PeopleScreen(session: session) {
+                        self.route.append(.person($0))
+                    } onReview: {
+                        self.route.append(.peopleReview)
+                    }
+                case .peopleReview: PeopleReviewScreen(session: session) { self.route.append(.person($0)) }
+                case .person(let id): PersonScreen(id: id, session: session)
                 }
             }
         }

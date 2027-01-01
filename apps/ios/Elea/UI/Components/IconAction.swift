@@ -68,6 +68,24 @@ extension View {
     }
 }
 
+/// Something that can be done, as an icon in the bar of the system.
+struct BarAction: View {
+    let icon: ImageResource
+    let name: LocalizedStringResource
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                Text(name)
+            } icon: {
+                Lucide(icon)
+            }
+        }
+        .tint(Palette.text)
+    }
+}
+
 /// Several things that can be done, behind one icon in the bar of the system, which gives it its shape.
 struct BarMenu<Content: View>: View {
     let icon: ImageResource

@@ -82,12 +82,6 @@ private struct AlbumTile: View {
     }
 }
 
-private struct PressedTileStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
-    }
-}
-
 extension Album {
     /// Whose it is, who else sees it, and that it fills itself.
     var about: [String] {

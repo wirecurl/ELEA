@@ -1312,6 +1312,7 @@ version = "0.1.0"
 dependencies = [
  "elea-immich",
  "elea-library",
+ "elea-protocol",
  "image",
  "serde_json",
  "tempfile",

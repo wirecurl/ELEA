@@ -313,6 +313,13 @@ final class SearchTests {
         #expect(named.askable(beside: [people[2]]).map(\.id) == ["c"])
     }
 
+    @Test func `offers nobody who is hidden, unless they are chosen already`() {
+        let (ada, bo) = (Person.sample("a"), Person.sample("b", name: "Bo", isHidden: true))
+        #expect([ada, bo].askable(beside: []) == [ada])
+        #expect([ada, bo].askable(beside: [ada]) == [ada])
+        #expect([ada, bo].askable(beside: [bo]) == [ada, bo])
+    }
+
     @Test func `finds a place by either language`() {
         let place = SearchPlace.basel.place
         for sought in ["", " basel ", "stadt", "city", "Schweiz", "switzer"] { #expect(place.isCalled(sought), "\(sought)") }

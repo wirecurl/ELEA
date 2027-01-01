@@ -114,18 +114,8 @@ struct InfoTests {
     }
 
     @Test func `says how large a file is as far as that is known`() {
-        var details = PhotoDetails(
-            fileName: "a.mov",
-            fileSize: nil,
-            width: 4032,
-            height: 3024,
-            camera: nil,
-            lens: nil,
-            description: nil,
-            place: nil,
-            contributor: nil,
-            addedToAlbumBy: nil
-        )
+        var details = PhotoDetails.sample()
+        (details.width, details.height) = (4032, 3024)
         #expect(details.measures(of: .sample(1)) == "4032 × 3024")
         #expect(details.measures(of: .sample(1, isVideo: true)) == "4032 × 3024 · 1:05")
         (details.width, details.fileSize) = (nil, .max)

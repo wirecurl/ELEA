@@ -48,8 +48,45 @@ nonisolated extension Album {
 }
 
 nonisolated extension Person {
-    static func sample(_ id: String, name: String = "Ada", isShared: Bool = false) -> Person {
-        Person(id: id, name: name, isShared: isShared, count: 1, face: nil)
+    static func sample(
+        _ id: String,
+        name: String = "Ada",
+        isHidden: Bool = false,
+        isShared: Bool = false,
+        count: UInt32 = 1
+    ) -> Person {
+        Person(id: id, name: name, isHidden: isHidden, isShared: isShared, count: count, face: nil)
+    }
+}
+
+nonisolated extension Face {
+    static func sample(
+        _ id: String,
+        person: String? = nil,
+        name: String = "",
+        frame: Frame? = Frame(left: 0.4, top: 0.2, width: 0.1, height: 0.2)
+    ) -> Face {
+        Face(id: id, person: person, name: name, frame: frame, isDrawn: false)
+    }
+}
+
+nonisolated extension PhotoDetails {
+    /// A photo nothing is known of but for its faces.
+    static func sample(guesses: [Guess] = [], drawnFaces: [String] = []) -> PhotoDetails {
+        PhotoDetails(
+            fileName: nil,
+            fileSize: nil,
+            width: nil,
+            height: nil,
+            camera: nil,
+            lens: nil,
+            description: nil,
+            place: nil,
+            contributor: nil,
+            addedToAlbumBy: nil,
+            guesses: guesses,
+            drawnFaces: drawnFaces
+        )
     }
 }
 

@@ -1339,8 +1339,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   are in [Desktop app](desktop.md).
 - **iOS:** a native SwiftUI app, a full gallery for local and server photos, with a backup of its own (see
   [Backup on iOS](#backup-on-ios)).
-  - It is being built, in `apps/ios`: signing in, the timeline, the view of single photos and videos, albums, the search,
-    the backup and the settings are there. It needs iOS 26.
+  - It is being built, in `apps/ios`: signing in, the timeline, the view of single photos and videos, albums, people, the
+    search, the backup and the settings are there. It needs iOS 26.
   - It runs on the same local library as the desktop app, `crates/library`, which reaches Swift through `crates/ios`.
     Its folders are left out of backups, since the server has all of it.
   - Signing in works as on the other devices, with the password or in the browser. The browser is the system's sheet
@@ -1350,6 +1350,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   - **Search:** the server finds photos by a text, 100 at first and then 500 more at a time, before the end is reached;
     filters alone are answered here, offline as well. What was found and is not here yet is counted and sent for. The
     last 20 texts stay on the device until somebody signs out or another person signs in.
+  - **People:** who is who is said, kept and undone as on the desktop, offline as well (see [Desktop app](desktop.md)).
+    The server's suggestions are there only while it can be reached.
   - iOS asks before an app may reach the local network and otherwise lets requests fail as if there were none. The app
     finds out and says so.
 - **Android:** a native Kotlin and Compose app, also a full gallery, in `apps/android`; `core` is its API client and

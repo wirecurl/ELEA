@@ -42,6 +42,7 @@ struct SheetText: View {
     let text: Text
 
     init(_ text: LocalizedStringResource) { self.text = Text(text) }
+    init(_ text: Text) { self.text = text }
 
     var body: some View {
         text.type(.bodyMedium)

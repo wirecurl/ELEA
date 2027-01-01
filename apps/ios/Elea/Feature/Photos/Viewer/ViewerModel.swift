@@ -17,6 +17,7 @@ final class ViewerModel {
     private(set) var isOver = false
 
     @ObservationIgnored let session: Session
+    @ObservationIgnored let dealings: PeopleDealings
     /// Those it is one of.
     @ObservationIgnored let photos: any PhotoSet
     @ObservationIgnored private var timeline: Timeline
@@ -28,6 +29,7 @@ final class ViewerModel {
     init?(key: Int64, of photos: any PhotoSet, session: Session) {
         guard let timeline = photos.timeline, let index = timeline.index(of: key) else { return nil }
         self.session = session
+        dealings = PeopleDealings(session: session)
         self.photos = photos
         self.timeline = timeline
         photo = timeline.photos[index]
@@ -127,6 +129,9 @@ final class ViewerModel {
 
     /// The album the photo is shown in, if any.
     var album: Album? { photos.album.flatMap { session.albums.state[$0] } }
+
+    /// The person whose photos these are, if they are somebody's.
+    var person: Person? { photos.person.flatMap { session.people.state[$0] } }
 
     func removeFromAlbum() async {
         guard let album = photos.album else { return }

@@ -24,6 +24,11 @@ extension Problem {
         case .SearchDisabled: String(localized: .searchDisabledTitle)
         case .SearchNotReady: String(localized: .searchNotReadyTitle)
         case .SearchUnavailable: String(localized: .searchUnavailableTitle)
+        case .PersonGone: String(localized: .refusedPersonGone)
+        case .FacesGone: String(localized: .refusedFaceGone)
+        case .PictureChanged: String(localized: .refusedPictureChanged)
+        case .PlaceTaken: String(localized: .refusedPlaceTaken)
+        case .TooManyFaces: String(localized: .refusedTooManyFaces)
         case .Failed: String(localized: .problemOther)
         }
     }

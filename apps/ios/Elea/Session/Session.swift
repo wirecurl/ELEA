@@ -21,6 +21,7 @@ final class Session {
     let notices = Notices()
     let recentSearches: RecentSearches
     @ObservationIgnored private(set) lazy var albums = Albums { [weak self] in self?.engine }
+    @ObservationIgnored private(set) lazy var people = People { [weak self] in self?.engine }
 
     @ObservationIgnored private var engine: (any EngineProtocol)?
     @ObservationIgnored private let open: @Sendable (any Listener) throws -> any EngineProtocol
@@ -127,6 +128,7 @@ final class Session {
             reread()
         // While much arrives this is told more often than all of it can be read.
         case .libraryChanged: reread()
+        case .changeRefused(let problem): notices.tell(problem.message)
         case .albumRead(let album, let problem): albums.heard(of: album, problem)
         case .refreshStarted: library.refreshStarted()
         case .refreshFinished:
@@ -151,11 +153,13 @@ final class Session {
         state = read
         if case .signedIn = read { return }
         library.forget()
+        people.forget()
     }
 
     private func reread() {
         Task { await timeline.again() }
         Task { await albums.reread() }
+        Task { await people.reread() }
         if let search { Task { await search.reread() } }
     }
 

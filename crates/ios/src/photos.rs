@@ -1,6 +1,6 @@
 use elea_library::{AlbumEntry, AssetRow, Details, ImageSize, Library, Rendition, Scope, VideoExtent, flags};
 
-use crate::{Engine, Problem};
+use crate::{Engine, Guess, Problem};
 
 /// Where photos are shown together.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -11,6 +11,8 @@ pub enum PhotoScope {
     Album { id: String },
     /// What a search found, by its [`Engine::search_id`]: the best match first, and without a text the newest.
     Search { id: String },
+    /// Those that show a person, the latest first.
+    Person { id: String },
 }
 
 impl From<PhotoScope> for Scope {
@@ -19,6 +21,7 @@ impl From<PhotoScope> for Scope {
             PhotoScope::Library => Self::Library,
             PhotoScope::Album { id } => Self::Album(id),
             PhotoScope::Search { id } => Self::Search(id),
+            PhotoScope::Person { id } => Self::Person(id),
         }
     }
 }
@@ -128,6 +131,10 @@ pub struct PhotoDetails {
     pub contributor: Option<String>,
     /// Who else added it to the album it was asked for in.
     pub added_to_album_by: Option<String>,
+    /// Who the faces nobody named may be.
+    pub guesses: Vec<Guess>,
+    /// The faces whose frames a user drew.
+    pub drawn_faces: Vec<String>,
 }
 
 /// Where a photo was taken.
@@ -152,7 +159,7 @@ fn camera(make: Option<String>, model: Option<String>) -> Option<String> {
 }
 
 fn shown(details: Details, contributor: Option<String>) -> PhotoDetails {
-    let Details { asset, german_place, .. } = details;
+    let Details { asset, german_place, suggestions, drawn, .. } = details;
     let (german_city, german_region) = german_place.map(|place| (place.city, place.region)).unzip();
     let place = asset.city.map(|city| PhotoPlace {
         city,
@@ -172,6 +179,11 @@ fn shown(details: Details, contributor: Option<String>) -> PhotoDetails {
         place,
         contributor,
         added_to_album_by: None,
+        guesses: suggestions
+            .into_iter()
+            .map(|guess| Guess { face: guess.face, person: guess.person, name: guess.name })
+            .collect(),
+        drawn_faces: drawn,
     }
 }
 

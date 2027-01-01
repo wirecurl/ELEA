@@ -2,7 +2,7 @@ use elea_library::{AssetKind, KeywordsMatch, LibraryFilter, PhotoCollection, Pho
 use time::Date;
 use uuid::Uuid;
 
-use crate::{Engine, PhotoPlace, Picture, Problem};
+use crate::{Engine, PhotoPlace, Problem};
 
 /// Which libraries are looked through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -208,18 +208,6 @@ pub struct SearchOffers {
     pub has_labels: bool,
 }
 
-/// Somebody in the photos.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct Person {
-    pub id: String,
-    /// Empty until someone names them.
-    pub name: String,
-    pub is_shared: bool,
-    pub count: u32,
-    /// What [`Engine::face`] shows them by.
-    pub face: Option<String>,
-}
-
 /// A place something was taken at.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SearchPlace {
@@ -256,35 +244,6 @@ impl Engine {
                 has_contents: collections.unwrap_or(false),
                 has_labels: library.account().is_some_and(|account| account.filters_labels()),
             })
-        })
-    }
-
-    /// Those in the photos, favourites and those with a name first, without the hidden ones.
-    pub fn people(&self, library: LibraryPart) -> Result<Vec<Person>, Problem> {
-        let people = self.ask(elea_library::Library::people)?.into_iter().filter(|person| {
-            !person.hidden
-                && match library {
-                    LibraryPart::All => true,
-                    LibraryPart::Personal => !person.shared,
-                    LibraryPart::Shared => person.shared,
-                }
-        });
-        let people = people.map(|person| Person {
-            id: person.id,
-            name: person.name,
-            is_shared: person.shared,
-            count: person.count,
-            face: person.cover,
-        });
-        Ok(people.collect())
-    }
-
-    /// The picture of a face, from the server unless this device has it.
-    pub fn face(&self, id: String) -> Result<Picture, Problem> {
-        self.ask(|library| {
-            let version = library.face_version(&id)?;
-            let image = library.face(&id)?;
-            Ok(Picture { width: image.width, height: image.height, pixels: image.pixels, version, stands_in: false })
         })
     }
 

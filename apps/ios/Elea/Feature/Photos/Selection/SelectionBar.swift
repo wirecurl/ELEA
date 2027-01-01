@@ -9,7 +9,16 @@ struct SelectionBar: View {
 
     @State private var isAdding = false
     @State private var isAsking = false
+    @State private var dealings: PeopleDealings
 
+    init(selection: Selection, photos: any PhotoSet, session: Session) {
+        self.selection = selection
+        self.photos = photos
+        self.session = session
+        _dealings = State(initialValue: PeopleDealings(session: session))
+    }
+
+    private var person: Person? { photos.person.flatMap { session.people.state[$0] } }
     private var album: Album? { photos.album.flatMap { session.albums.state[$0] } }
 
     var body: some View {
@@ -34,6 +43,7 @@ struct SelectionBar: View {
         .trashQuestion(isPresented: $isAsking, count: picked.count, isShared: picked.hasShared) {
             act { () throws(Problem) in try await session.trash(picked.keys, stacksIn: photos.scope) }
         }
+        .peopleQuestions(dealings, onPlaced: selection.end)
         .onChange(of: photos.timeline) { _, timeline in if let timeline { selection.keep(in: timeline) } }
     }
 
@@ -50,6 +60,13 @@ struct SelectionBar: View {
             IconAction(icon: .lucideImageMinus, name: .albumRemove) {
                 guard picked.areRemovable else { return session.notices.tell(String(localized: .albumRemoveForbidden)) }
                 act { () throws(Problem) in try await session.remove(picked.keys, from: album.id) }
+            }
+        }
+        if let person {
+            IconMenu(icon: .lucideUserX, name: .personNotHere) {
+                CorrectionActions(person: person, photos: picked.count, dealings: dealings, onRemove: selection.end) {
+                    .inPhotos(person: person.id, keys: picked.keys)
+                }
             }
         }
         if !picked.hasAlbumOnly {

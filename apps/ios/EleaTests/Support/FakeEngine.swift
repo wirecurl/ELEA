@@ -36,6 +36,14 @@ nonisolated final class FakeEngine: EngineProtocol {
         var wanted: [UInt32] = []
         var offers = SearchOffers(hasSharedLibrary: false, hasCollections: true, hasContents: true, hasLabels: true)
         var people: [Person] = []
+        var status = PeopleStatus(isOn: true, isAdmin: false, questions: 0)
+        var questions = PeopleQuestions(alike: [], faces: [])
+        /// Of each photo.
+        var faces: [Int64: [Face]] = [:]
+        /// By the id of the person.
+        var personPhotos: [String: [Photo]] = [:]
+        /// What was said about people, in words.
+        var said: [String] = []
         /// Of the page to sign in on; the sign-in waits until it is cancelled.
         var page: String?
     }
@@ -69,6 +77,7 @@ nonisolated final class FakeEngine: EngineProtocol {
         case .library: return now.photos
         case .album(let id): return now.albumPhotos[id] ?? []
         case .search: return now.found
+        case .person(let id): return now.personPhotos[id] ?? []
         }
     }
     func keptPicture(key: Int64, size: PictureSize) throws -> Picture? { nil }
@@ -172,6 +181,57 @@ nonisolated final class FakeEngine: EngineProtocol {
     func searchOffers() throws -> SearchOffers { now.offers }
     func people(library: LibraryPart) throws -> [Person] { now.people }
     func face(id: String) throws -> Picture { throw Problem.Failed(details: "no face") }
+    func faceVersion(id: String) throws -> UInt32 { 0 }
+    func facesOf(person: String) throws -> [String] {
+        now.faces.values.joined().filter { $0.person == person }.map(\.id)
+    }
+    func facesIn(key: Int64) throws -> PhotoFaces {
+        PhotoFaces(geometry: nil, takesFrames: true, faces: now.faces[key] ?? [])
+    }
+    func peopleStatus() throws -> PeopleStatus {
+        try fail()
+        return now.status
+    }
+    func peopleQuestions() throws -> PeopleQuestions {
+        try fail()
+        return now.questions
+    }
+    func renamePerson(person: String, name: String) throws -> String {
+        try say("\(person) is \(name)") { people in
+            guard let index = people.firstIndex(where: { $0.id == person }) else { return }
+            people[index].name = name
+        }
+    }
+    func setPersonHidden(person: String, isHidden: Bool) throws -> String {
+        try say("\(person) is \(isHidden ? "hidden" : "shown")") { people in
+            guard let index = people.firstIndex(where: { $0.id == person }) else { return }
+            people[index].isHidden = isHidden
+        }
+    }
+    func setPersonFace(person: String, face: String) throws { _ = try say("\(person) by \(face)") }
+    func mergePeople(person: String, other: String) throws -> String {
+        try say("\(other) is \(person)") { people in people.removeAll { $0.id == other } }
+    }
+    func keepPeopleApart(person: String, other: String) throws -> String { try say("\(person) is not \(other)") }
+    func assignFaces(faces: Faces, to: Somebody) throws -> String { try say("\(faces) to \(to)") }
+    func rejectFaces(faces: Faces, person: String) throws -> String { try say("\(faces) not \(person)") }
+    func addFace(key: Int64, frame: Frame, geometry: String?, of: Somebody) throws -> String { try say("\(frame) in \(key) to \(of)") }
+    func moveFace(face: String, frame: Frame, geometry: String?) throws -> String { try say("\(face) at \(frame)") }
+    func dismissFace(face: String) throws -> String { try say("\(face) is none") }
+    func undoAboutPeople(undo: String) throws {
+        try fail()
+        change { $0.undone.append(undo) }
+    }
+
+    private func say(_ said: String, _ act: (inout [Person]) -> Void = { _ in }) throws -> String {
+        try fail()
+        change {
+            $0.said.append(said)
+            act(&$0.people)
+        }
+        return said
+    }
+
     func places(library: LibraryPart) throws -> [SearchPlace] { [] }
     func keywords() throws -> [String] { [] }
 

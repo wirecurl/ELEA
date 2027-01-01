@@ -45,6 +45,18 @@ pub enum Problem {
     SearchNotReady,
     #[error("smart search cannot run")]
     SearchUnavailable,
+    /// They were made one with somebody or have no faces left.
+    #[error("the person is gone")]
+    PersonGone,
+    #[error("the faces are gone or show somebody else")]
+    FacesGone,
+    /// The photo was turned or cropped since the frame was put there.
+    #[error("the photo shows another picture")]
+    PictureChanged,
+    #[error("there is a face already")]
+    PlaceTaken,
+    #[error("the photo takes no more frames")]
+    TooManyFaces,
     #[error("{details}")]
     Failed { details: String },
 }
@@ -85,6 +97,11 @@ impl Problem {
             ErrorKind::SearchDisabled => Self::SearchDisabled,
             ErrorKind::SearchNotReady => Self::SearchNotReady,
             ErrorKind::SearchUnavailable => Self::SearchUnavailable,
+            ErrorKind::PersonGone => Self::PersonGone,
+            ErrorKind::FacesGone => Self::FacesGone,
+            ErrorKind::PictureChanged => Self::PictureChanged,
+            ErrorKind::PlaceTaken => Self::PlaceTaken,
+            ErrorKind::TooManyFaces => Self::TooManyFaces,
             _ => Self::Failed { details },
         }
     }

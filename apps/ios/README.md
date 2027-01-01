@@ -1,7 +1,7 @@
 # Elea for iOS
 
 A native SwiftUI app, GPL-3.0-only. It needs iOS 26 or newer. It is being built: signing in, the timeline, the view of
-single photos and videos, albums, the search, the backup and the settings are there; people, editing and sharing not
+single photos and videos, albums, people, the search, the backup and the settings are there; editing and sharing not
 yet.
 
 - `Elea`: the app. `Session` holds who is signed in, `Backup` sends the photos of the phone, `Feature` has the pages,

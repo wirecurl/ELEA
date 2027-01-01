@@ -83,6 +83,7 @@ struct ViewerBottomBar: View {
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $isInforming) { InfoSheet(photo: model.photo, album: model.photos.album, session: model.session) }
         .sheet(isPresented: $isAdding) { AddToAlbumSheet(keys: [model.photo.key], session: model.session) }
+        .peopleQuestions(model.dealings)
         .trashQuestion(isPresented: $isAsking, isShared: model.photo.isShared) { Task { await model.trash() } }
     }
 
@@ -93,6 +94,12 @@ struct ViewerBottomBar: View {
     private var more: some View {
         if !model.photo.isAlbumOnly {
             MenuAction(icon: .lucideSquarePlus, name: .albumAddTitle) { isAdding = true }
+        }
+        if let person = model.person {
+            // One that is looked at alone is meant alone, not with its stack.
+            CorrectionActions(person: person, photos: 1, dealings: model.dealings) { [key = model.photo.key] () throws(Problem) in
+                try await model.session.faces(of: person.id, in: key)
+            }
         }
         if model.album?.role == .owner {
             MenuAction(

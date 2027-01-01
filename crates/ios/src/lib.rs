@@ -10,15 +10,19 @@ pub use backup::{
     Answer, BackupSettings, BackupStatus, FailedFile, FileRole, PhoneAsset, PhoneBackup, PhoneFile, ReadFile, Upload,
     Verdict, WaitingAsset, Wish,
 };
+pub use people::{
+    AlikePeople, Face, Faces, Frame, Guess, PeopleQuestions, PeopleStatus, Person, PhotoFaces, Somebody, SuggestedFaces,
+};
 pub use photos::{Photo, PhotoDetails, PhotoPlace, PhotoScope, Picture, PictureSize};
 pub use problem::Problem;
 pub use search::{
-    FoundText, LibraryPart, MediaKind, Person, PictureSearch, Search, SearchOffers, SearchPlace, SearchResults,
-    TextPart, TextSource,
+    FoundText, LibraryPart, MediaKind, PictureSearch, Search, SearchOffers, SearchPlace, SearchResults, TextPart,
+    TextSource,
 };
 
 mod albums;
 mod backup;
+mod people;
 mod photos;
 mod problem;
 mod search;
@@ -61,6 +65,10 @@ pub enum Event {
     RefreshStarted,
     RefreshFinished,
     RefreshFailed {
+        problem: Problem,
+    },
+    /// The server refused a change, so it was taken back here.
+    ChangeRefused {
         problem: Problem,
     },
     /// What is in an open album was read from the server, or could not be.
@@ -185,6 +193,9 @@ fn told(event: LibraryEvent) -> Option<Event> {
         LibraryEvent::RefreshFinished => Some(Event::RefreshFinished),
         LibraryEvent::RefreshFailed(kind, details) => {
             Some(Event::RefreshFailed { problem: Problem::of_kind(kind, details, "") })
+        }
+        LibraryEvent::ChangeFailed(kind, details) => {
+            Some(Event::ChangeRefused { problem: Problem::of_kind(kind, details, "") })
         }
         LibraryEvent::AlbumRead(album, problem) => Some(Event::AlbumRead {
             album,

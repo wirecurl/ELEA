@@ -10,14 +10,15 @@ const lucide = join(here, '../../web/node_modules/lucide-react/dist/esm/icons')
 const catalog = join(here, '../Elea/Resources/Icons.xcassets')
 
 const ICONS = [
-  'aperture', 'archive', 'arrow-up-down', 'battery-charging', 'calendar', 'calendar-arrow-down', 'calendar-arrow-up',
-  'camera', 'check', 'chevron-down', 'chevron-right', 'chevrons-up-down', 'circle-check', 'circle-dot-dashed',
-  'circle-x', 'clock', 'clock-plus', 'cloud-off', 'cloud-upload', 'ellipsis-vertical', 'eye', 'eye-off', 'file',
-  'gallery-vertical-end', 'heart', 'hourglass', 'image-minus', 'images', 'info', 'layers', 'layers-2',
-  'list-filter-plus', 'log-out', 'map-pin', 'pause', 'pencil', 'play', 'plus', 'rotate-ccw-clock', 'scan', 'search',
-  'search-slash', 'search-x', 'server', 'smartphone', 'square-library', 'square-plus', 'star', 'sun-moon', 'tags',
-  'text', 'trash-2', 'triangle-alert', 'user-round', 'users', 'video', 'volume-2', 'volume-x', 'wallpaper', 'x',
-  'zap',
+  'aperture', 'archive', 'arrow-up-down', 'battery-charging', 'calendar', 'calendar-arrow-down',
+  'calendar-arrow-up', 'camera', 'check', 'chevron-down', 'chevron-right', 'chevrons-up-down', 'circle-check',
+  'circle-dot-dashed', 'circle-x', 'clock', 'clock-plus', 'cloud-off', 'cloud-upload', 'ellipsis-vertical', 'eye',
+  'eye-off', 'file', 'gallery-vertical-end', 'heart', 'hourglass', 'image-minus', 'images', 'info', 'layers',
+  'layers-2', 'list-filter-plus', 'log-out', 'map-pin', 'merge', 'pause', 'pencil', 'play', 'plus',
+  'rotate-ccw-clock', 'scan', 'search', 'search-slash', 'search-x', 'server', 'smartphone', 'sparkles',
+  'square-library', 'square-plus', 'star', 'sun-moon', 'tags', 'text', 'trash-2', 'triangle-alert',
+  'user-pen', 'user-round', 'user-round-search', 'user-x', 'users', 'users-round', 'video', 'volume-2', 'volume-x',
+  'wallpaper', 'x', 'zap',
 ]
 /** Icons that are drawn filled as well, as `<name>-filled`. */
 const FILLED = ['heart', 'star']

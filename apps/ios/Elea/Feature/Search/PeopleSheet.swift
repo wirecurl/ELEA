@@ -27,7 +27,7 @@ struct PeopleSheet: View {
         SheetPage(title: .searchPeopleTitle) {
             if let people {
                 let askable = people.askable(beside: chosen)
-                SheetText(people.isEmpty ? .searchPeopleNone : isFull ? .searchPeopleMost(SearchFilters.mostPeople) : .searchPeopleText)
+                SheetText(askable.isEmpty ? .searchPeopleNone : isFull ? .searchPeopleMost(SearchFilters.mostPeople) : .searchPeopleText)
                 ChoiceField(label: .searchPeopleFind, count: askable.count, text: $sought)
                 let matching = askable.filter { sought.isFound(in: $0.name) }
                 LazySegments(items: matching, id: \.id) { person in
@@ -39,7 +39,7 @@ struct PeopleSheet: View {
                     }
                     .disabled(isFull && !isChosen)
                 }
-                if matching.isEmpty, !people.isEmpty { SheetText(.searchPeopleNotFound) }
+                if matching.isEmpty, !askable.isEmpty { SheetText(.searchPeopleNotFound) }
             }
             if let problem { ProblemText(problem.message) }
         } footer: {
@@ -70,32 +70,12 @@ struct PeopleSheet: View {
 }
 
 extension [Person] {
-    /// Once somebody is `chosen` only those of the same library, since no photo is in both.
+    /// Once somebody is `chosen` only those of the same library, since no photo is in both. Of the hidden ones only who is
+    /// chosen already, to be taken back.
     func askable(beside chosen: [Person]) -> [Person] {
-        guard let isShared = chosen.first?.isShared else { return self }
-        return filter { $0.isShared == isShared }
-    }
-}
-
-/// The face somebody is shown by.
-struct FaceImage: View {
-    let face: String?
-    let session: Session
-
-    @State private var picture: LoadedPicture?
-
-    var body: some View {
-        Palette.inactive
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let picture {
-                    Image(uiImage: picture.image).resizable().scaledToFill()
-                } else {
-                    Lucide(.lucideUserRound, size: 20).foregroundStyle(Palette.secondaryText)
-                }
-            }
-            .clipShape(.circle)
-            .accessibilityHidden(true)
-            .task(id: face) { if let face { picture = await session.face(face) } }
+        let isShared = chosen.first?.isShared
+        return filter { person in
+            (isShared == nil || person.isShared == isShared) && (!person.isHidden || chosen.contains { $0.id == person.id })
+        }
     }
 }

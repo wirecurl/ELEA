@@ -1,7 +1,7 @@
 import EleaEngine
 import Observation
 
-/// Photos that are shown in one grid and one by one: those of the library, what is in an album or what was found.
+/// Photos that are shown in one grid and one by one: those of the library, of an album or a person, or what was found.
 protocol PhotoSet: AnyObject, Observable {
     /// Nil until it was read for the first time.
     var timeline: Timeline? { get }
@@ -13,6 +13,8 @@ protocol PhotoSet: AnyObject, Observable {
 extension PhotoSet {
     /// The album they are in, for what depends on it.
     var album: String? { if case .album(let id) = scope { id } else { nil } }
+    /// The person they show, for what can be said about that.
+    var person: String? { if case .person(let id) = scope { id } else { nil } }
 
     func texts(of key: Int64) -> [FoundText] { [] }
 }
@@ -85,7 +87,7 @@ final class OpenAlbum: PhotoSet {
 final class Albums {
     let state = AlbumsState()
     private var isWanted = false
-    private var open: [WeakAlbum] = []
+    private var open: [Weak<OpenAlbum>] = []
     private let engine: () -> (any EngineProtocol)?
     private lazy var rereading = Rereading { [weak self] in await self?.read() }
 
@@ -98,29 +100,25 @@ final class Albums {
     }
 
     func reread() async {
-        open.removeAll { $0.album == nil }
-        for album in open { Task { await album.album?.reread() } }
+        open.removeAll { $0.value == nil }
+        for album in open { Task { await album.value?.reread() } }
         if isWanted { await rereading.again() }
     }
 
     func open(_ id: String) throws(Problem) -> OpenAlbum {
         guard let engine = engine() else { throw .Failed(details: "the library is not open") }
         let album = OpenAlbum(id: id, engine: engine)
-        open.append(WeakAlbum(album: album))
+        open.append(Weak(value: album))
         Task { await album.reread() }
         return album
     }
 
     func heard(of id: String, _ problem: Problem?) {
-        for album in open.compactMap(\.album) where album.id == id { album.heard(problem) }
+        for album in open.compactMap(\.value) where album.id == id { album.heard(problem) }
     }
 
     private func read() async {
         guard let engine = engine(), let all = try? await blocking({ try engine.albums() }) else { return }
         if all != state.all { state.all = all }
     }
-}
-
-private struct WeakAlbum {
-    weak var album: OpenAlbum?
 }

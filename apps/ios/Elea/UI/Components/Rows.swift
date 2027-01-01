@@ -106,3 +106,9 @@ struct PressedRowStyle: ButtonStyle {
         configuration.label.overlay(Palette.text.opacity(configuration.isPressed ? 0.06 : 0))
     }
 }
+
+struct PressedTileStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}

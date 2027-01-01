@@ -22,6 +22,7 @@ bindings = ["uniffi/cli"]
 [dependencies]
 elea-immich.workspace = true
 elea-library.workspace = true
+elea-protocol.workspace = true
 thiserror.workspace = true
 time.workspace = true
 uniffi.workspace = true

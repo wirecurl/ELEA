@@ -10,6 +10,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 
+mod people;
+
 const DEVICE: &str = "Anna's iPhone";
 
 #[derive(Default)]
@@ -280,6 +282,11 @@ fn with_photo() -> Server {
 
 /// The same with an edit.
 fn with_edited(edit: &Value) -> Server {
+    with_faces_in(edit, &[], &[], &[])
+}
+
+/// The same with these people in the library, the faces the sync has of them and what the server knows of each face.
+fn with_faces_in(edit: &Value, people: &[Value], faces: &[Value], known: &[Value]) -> Server {
     let server = Server::of_anna();
     let id = "0197a5f2-7c1b-7000-8000-000000000001";
     let place = json!({
@@ -299,13 +306,13 @@ fn with_edited(edit: &Value) -> Server {
     });
     let sync = json!({
         "users": [], "libraries": [{ "id": id, "kind": "personal", "name": null, "members": [] }], "stacks": [],
-        "assets": [photo], "albums": [], "albumAssets": [], "tombstones": [], "cursor": "1", "hasMore": false,
+        "assets": [photo], "albums": [], "albumAssets": [], "people": people, "faces": faces, "tombstones": [], "cursor": "1", "hasMore": false,
         "trashDays": 30,
     });
     photo["contributor"] = json!({ "id": id, "name": "Anna" });
     photo["camera"] = json!({ "make": "Apple", "model": "iPhone 18 Pro", "lens": null });
     photo["keys"] = json!([]);
-    photo["faces"] = json!([]);
+    photo["faces"] = json!(known);
     for (address, answer) in [
         ("me/notices", json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false })),
         ("me/notice-settings", json!({ "trashed": true })),
