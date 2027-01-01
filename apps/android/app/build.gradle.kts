@@ -9,8 +9,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        // Provisional: the id under which the app is published is not decided yet, and it cannot change afterwards.
-        applicationId = "elea.android"
+        // Without the name of the product: that may still change, the id cannot once the app is published.
+        applicationId = "com.wirecurl.photos"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
