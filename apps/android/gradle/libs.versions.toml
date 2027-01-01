@@ -2,7 +2,7 @@
 agp = "9.5.3"
 kotlin = "2.4.21"
 compose-bom = "2026.09.00"
-activity = "1.13.0"
+activity = "1.13.1"
 browser = "1.10.0"
 exifinterface = "1.4.2"
 lifecycle = "2.11.1"
