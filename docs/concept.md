@@ -939,20 +939,24 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   told, and nothing tells two things of the same colour apart. What this needs is worked out only for a photo with such a
   mask, and takes some 10 MB however large the photo is.
 - **The subject of a photo** is a shape, too. The edit names a map by its hash: a small picture in grey that the server
-  keeps with the photo, bright where the subject is. One that was not found in this photo is refused, and all masks of a
-  photo are of one map. It tells roughly where the subject is; a guided filter by all three colour channels carries it to
-  the edges of the photo itself in every size, down to single hairs. By brightness alone a glow would be left between
-  things that are equally bright. What is nearly all or nearly nothing becomes that, else folds and highlights next to an
-  edge would show in the mask.
+  keeps with the photo, bright where the subject is. One that was not found in this photo is refused. It tells roughly
+  where the subject is; a guided filter by all three colour channels carries it to the edges of the photo itself in
+  every size, down to single hairs. By brightness alone a glow would be left between things that are equally bright.
+  What is nearly all or nearly nothing becomes that, else folds and highlights next to an edge would show in the mask.
 - **A mask with a subject is worked out twice,** with nothing of the subject and with all of it everywhere, and each pixel
   lies between the two by how much of the subject it is. So strokes, further shapes and inverting do the same as with any
   shape, while the edge stays that of the photo. A subject that is in a mask twice is the same in both places: with itself
   it is itself, and without itself nothing, also in soft hair.
+- **The sky** is a subject of its own. A mask that names its map says so with `kind: "sky"`; without a word, a map is of
+  what the photo is of, as in every edit from before. The server keeps what each map shows and refuses one that is named
+  as the other. A mask is of one subject at most, as its two workings lie between nothing and all of one, and the masks
+  of a photo together are of two. Several masks may share a map. So far nothing finds the sky, so no app offers it; the
+  server and the web app draw it, and the other apps leave such an edit, or one of two maps, to the server.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.
-- **Without its map** or with a damaged one the server does not draw the edit at all: the photo shows what it did before,
-  and the edit says that it failed.
+- **Without one of its maps** or with a damaged one the server does not draw the edit at all: the photo shows what it
+  did before, and the edit says that it failed.
 - **Subject and background:** a shape that stands for what is all around the subject is called the background where it is a
   mask of its own or added to one. Taken from a mask, and as what a mask is only within, it is always the subject.
 - **Copying light and colour**, a look, a correction and a preset leave the masks of a photo alone, and what is copied
@@ -962,8 +966,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   all strokes of a photo, which is about 35 KB. The history keeps of each step only the masks, shapes and strokes that
   changed.
 - **What an app does not know of a mask** it never draws or changes: it shows the picture of the server and turns or
-  resets the photo at most. A server knows further shapes and inverted ranges from `editing` 10 on, and subjects from 14
-  on; an older one refuses them.
+  resets the photo at most. A server knows further shapes and inverted ranges from `editing` 10 on, subjects from 14 on,
+  and the sky and a second map from 15 on; an older one refuses them.
 - **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
   photo in red, which also shows while the shape or what narrows it changes and goes as soon as a slider changes
@@ -973,11 +977,12 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   only for the chosen one and thin outlines of the others. Delete removes the chosen shape, and with the first one the
   whole mask, as the others are only something in relation to it.
 - **The subject in the web app** comes from the same plus, and so does the background, which is all but the subject. The
-  server is asked once for a photo, whose further masks take the same map. Looking for it can be given up, by undoing as
-  well, and nothing is added while a slider is held or a field is written in. A shape that is looked for is dropped when
-  another mask is chosen, and holds saving, as the mask may do something already; a mask that is looked for does not.
-  Neither has handles; the brush and all else about a mask work as on other shapes. Where admins have not turned this on,
-  only they see where to do that. If the map cannot be loaded, the editor says so in place of drawing anything else.
+  server is asked once for a photo, whose further masks take the same map. A mask of the sky takes no shape of the
+  subject. Looking for it can be given up, by undoing as well, and nothing is added while a slider is held or a field is
+  written in. A shape that is looked for is dropped when another mask is chosen, and holds saving, as the mask may do
+  something already; a mask that is looked for does not. Neither has handles; the brush and all else about a mask work
+  as on other shapes. Where admins have not turned this on, only they see where to do that. If the map cannot be loaded,
+  the editor says so in place of drawing anything else.
 - **The brush** in the web app begins a mask with its first stroke, or paints and erases on any other shape. It has
   a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
   and shown in red; light and colour follow when it ends. It keeps no more points than tell where it went, to 3 % of its
