@@ -1,14 +1,18 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, SubjectSelection, SubjectSelectionUpdate};
+use elea_protocol::{ErrorBody, ModelState, SubjectKind, SubjectSelection, SubjectSelectionUpdate};
+use rusqlite::Transaction;
 
-use super::model_state;
+use super::state_of;
 use crate::auth::Admin;
 use crate::db;
 use crate::error::Error;
 use crate::extract::Json;
-use crate::jobs::{self, Job, Priority};
+use crate::jobs::{self, Priority};
 use crate::state::AppState;
+use crate::subjects::download_of;
+
+const KINDS: [SubjectKind; 2] = [SubjectKind::Subject, SubjectKind::Sky];
 
 #[utoipa::path(
     get,
@@ -17,7 +21,7 @@ use crate::state::AppState;
     tag = "admin",
     security(("session" = []), ("device" = [])),
     responses(
-        (status = OK, description = "Whether the server finds the subjects of photos, and its model", body = SubjectSelection),
+        (status = OK, description = "Whether the server finds the subjects of photos and their sky, and its models", body = SubjectSelection),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`forbidden`", body = ErrorBody),
     )
@@ -37,7 +41,7 @@ pub(in crate::api) async fn show(
     security(("session" = []), ("device" = [])),
     request_body = SubjectSelectionUpdate,
     responses(
-        (status = OK, description = "As changed. Turning it on downloads the model when it is missing; turning it off \
+        (status = OK, description = "As changed. Turning it on downloads the models that are missing; turning it off \
           keeps the maps, and the edits with them stay as they are", body = SubjectSelection),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
@@ -54,7 +58,7 @@ pub(in crate::api) async fn update(
         .write(move |tx| {
             db::settings::set_subjects_enabled(tx, body.enabled)?;
             if body.enabled {
-                jobs::enqueue(tx, &Job::DownloadSubjectModel, Priority::Upload)?;
+                queue_downloads(tx)?;
             }
             Ok::<_, Error>(())
         })
@@ -70,8 +74,8 @@ pub(in crate::api) async fn update(
     tag = "admin",
     security(("session" = []), ("device" = [])),
     responses(
-        (status = ACCEPTED, description = "The model file is checked, and downloaded if it is missing or damaged. One \
-          put in place by `elea-server import-models` is taken without a download", body = SubjectSelection),
+        (status = ACCEPTED, description = "The files of the models are checked, and downloaded if they are missing or damaged. \
+          Those put in place by `elea-server import-models` are taken without a download", body = SubjectSelection),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),
@@ -88,25 +92,42 @@ pub(in crate::api) async fn download(
             if !db::settings::subjects_enabled(tx)? {
                 return Err(Error::conflict("subjects_disabled", "finding subjects is turned off"));
             }
-            jobs::enqueue(tx, &Job::DownloadSubjectModel, Priority::Upload)
+            queue_downloads(tx)
         })
         .await?;
-    state.subjects().models().forget_failure();
+    for kind in KINDS {
+        state.subjects().finder(kind).forget_failure();
+    }
     state.jobs_queued();
     Ok((StatusCode::ACCEPTED, axum::Json(describe(&state).await?)))
 }
 
+fn queue_downloads(tx: &Transaction<'_>) -> Result<(), Error> {
+    for kind in KINDS {
+        jobs::enqueue(tx, &download_of(kind), Priority::Upload)?;
+    }
+    Ok(())
+}
+
 async fn describe(state: &AppState) -> Result<SubjectSelection, Error> {
     let subjects = state.subjects();
-    let (enabled, download) = state
+    let (enabled, [subject, sky]) = state
         .store()
         .read(|conn| {
-            Ok::<_, Error>((db::settings::subjects_enabled(conn)?, jobs::status(conn, &Job::DownloadSubjectModel)?))
+            let download = |kind| jobs::status(conn, &download_of(kind));
+            let downloads = [download(SubjectKind::Subject)?, download(SubjectKind::Sky)?];
+            Ok::<_, Error>((db::settings::subjects_enabled(conn)?, downloads))
         })
         .await?;
+    let stands = |kind, download| -> ModelState {
+        let finder = subjects.finder(kind);
+        state_of(finder.state(), finder.download_size(), download)
+    };
     Ok(SubjectSelection {
         enabled,
-        model: model_state(subjects.models(), download),
+        model: stands(SubjectKind::Subject, subject),
+        sky: stands(SubjectKind::Sky, sky),
+        sky_size: subjects.finder(SubjectKind::Sky).download_size(),
         runtime_error: subjects.runtime_error(),
     })
 }
@@ -114,9 +135,10 @@ async fn describe(state: &AppState) -> Result<SubjectSelection, Error> {
 #[cfg(test)]
 mod tests {
     use axum::http::{Method, StatusCode};
+    use elea_protocol::SubjectKind;
     use serde_json::{Value, json};
 
-    use crate::jobs::{Job, run_now};
+    use crate::jobs::{Job, prepare, run_now};
     use crate::testing::{Session, TestApp, TestResponse, request};
 
     const URI: &str = "/api/admin/subjects";
@@ -138,20 +160,22 @@ mod tests {
         let app = TestApp::new();
         let admin = app.sign_up("admin", true).await;
         app.sql("DELETE FROM jobs", []).await;
-        let off = json!({ "enabled": false, "model": { "state": "missing" }, "runtimeError": null });
+        let missing = json!({ "state": "missing" });
+        let sky_size = app.state().subjects().finder(SubjectKind::Sky).download_size();
+        let off =
+            json!({ "enabled": false, "model": missing, "sky": missing, "skySize": sky_size, "runtimeError": null });
         let shown = show(&app, &admin).await;
         assert_eq!((shown.status, shown.json()), (StatusCode::OK, off.clone()));
         let refused = download(&app, &admin).await;
         assert_eq!((refused.status, refused.error()), (StatusCode::CONFLICT, "subjects_disabled".to_owned()));
 
         let on = patch(&app, &admin, &json!({ "enabled": true })).await;
-        let total = app.state().subjects().models().download_size();
-        let waiting = json!({ "state": "downloading", "done": 0, "total": total });
-        assert_eq!(
-            (on.status, on.json()["enabled"].clone(), on.json()["model"].clone()),
-            (StatusCode::OK, json!(true), waiting)
-        );
-        assert_eq!(app.query_text("SELECT kind || ' ' || priority FROM jobs").await, "download_subject_model 0");
+        let size = app.state().subjects().finder(SubjectKind::Subject).download_size();
+        let waiting = |total: u64| json!({ "state": "downloading", "done": 0, "total": total });
+        assert_eq!((on.status, on.json()["enabled"].clone()), (StatusCode::OK, json!(true)));
+        assert_eq!((&on.json()["model"], &on.json()["sky"]), (&waiting(size), &waiting(sky_size)));
+        let queued = "SELECT group_concat(kind || ' ' || priority, ', ' ORDER BY kind) FROM jobs";
+        assert_eq!(app.query_text(queued).await, "download_sky_models 0, download_subject_model 0");
 
         app.sql("DELETE FROM jobs", []).await;
         run_now(app.state(), Job::DownloadSubjectModel).await.expect_err("no network");
@@ -166,6 +190,27 @@ mod tests {
         app.sql("DELETE FROM jobs", []).await;
         run_now(app.state(), Job::DownloadSubjectModel).await.expect("nothing to do");
         assert_eq!(show(&app, &admin).await.json(), off, "nothing was tried");
+    }
+
+    #[tokio::test]
+    async fn who_had_it_on_before_there_was_the_sky_downloads_that_when_an_admin_says_so() {
+        let app = TestApp::new();
+        let admin = app.sign_up("admin", true).await;
+        app.turn_subjects_on().await;
+        app.sql("DELETE FROM jobs", []).await;
+
+        prepare(app.state()).await;
+
+        let ours = "SELECT count(*) FROM jobs WHERE kind IN ('download_subject_model', 'download_sky_models')";
+        assert_eq!(app.query_i64(ours, []).await, 0);
+        let shown = show(&app, &admin).await.json();
+        assert_eq!((&shown["model"]["state"], &shown["sky"]["state"]), (&json!("ready"), &json!("missing")));
+        let asked = download(&app, &admin).await;
+        assert_eq!((asked.status, &asked.json()["sky"]["state"]), (StatusCode::ACCEPTED, &json!("downloading")));
+        assert_eq!(asked.json()["model"]["state"], "ready");
+        run_now(app.state(), Job::DownloadSkyModels).await.expect_err("no network");
+        let shown = show(&app, &admin).await.json();
+        assert_eq!((&shown["model"]["state"], &shown["sky"]["state"]), (&json!("ready"), &json!("failed")));
     }
 
     #[tokio::test]

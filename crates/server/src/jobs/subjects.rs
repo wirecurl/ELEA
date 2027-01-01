@@ -1,4 +1,6 @@
-//! The job of finding subjects: downloading the model. A photo is only looked at when somebody asks for its subject.
+//! The jobs of finding subjects and the sky: downloading the models. A photo is only looked at when somebody asks.
+
+use elea_protocol::SubjectKind;
 
 use super::{Job, JobError, Priority, enqueue};
 use crate::db;
@@ -6,16 +8,19 @@ use crate::error::Error;
 use crate::ml::FilesFailure;
 use crate::state::AppState;
 
-/// Looks at the model file at start, and downloads it when finding subjects is on and it is missing.
+/// Looks at the model files at start, and downloads the one for subjects when finding them is on and it is missing. Those for
+/// the sky came later, so an admin who turned this on before is asked first.
 pub(super) async fn prepare(state: &AppState) {
-    let looking = state.clone();
-    match tokio::task::spawn_blocking(move || looking.subjects().models().check()).await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => tracing::error!(%error, "cannot look at the file of the subject model"),
-        Err(error) => tracing::error!(%error, "cannot look at the file of the subject model"),
+    for kind in [SubjectKind::Subject, SubjectKind::Sky] {
+        let looking = state.clone();
+        match tokio::task::spawn_blocking(move || looking.subjects().finder(kind).check()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::error!(%error, ?kind, "cannot look at the files of the subject models"),
+            Err(error) => tracing::error!(%error, ?kind, "cannot look at the files of the subject models"),
+        }
     }
     match enabled(state).await {
-        Ok(true) if !state.subjects().models().ready() => {
+        Ok(true) if !state.subjects().finder(SubjectKind::Subject).ready() => {
             let queued = state.store().write(|tx| enqueue(tx, &Job::DownloadSubjectModel, Priority::Backlog)).await;
             if let Err(error) = queued {
                 tracing::error!(%error, "cannot queue the download of the subject model");
@@ -27,15 +32,15 @@ pub(super) async fn prepare(state: &AppState) {
     }
 }
 
-pub(super) async fn download(state: &AppState) -> Result<(), JobError> {
-    let models = state.subjects().models();
+pub(super) async fn download(state: &AppState, kind: SubjectKind) -> Result<(), JobError> {
+    let finder = state.subjects().finder(kind);
     if !enabled(state).await? {
         return Ok(());
     }
-    if !models.ready() && !state.space().fits_derived(models.room()).await {
-        return Err(models.refuse(FilesFailure::Space { needed: models.room() }).into());
+    if !finder.ready() && !state.space().fits_derived(finder.room()).await {
+        return Err(finder.refuse(FilesFailure::Space { needed: finder.room() }).into());
     }
-    models.download().await?;
+    finder.download().await?;
     Ok(())
 }
 

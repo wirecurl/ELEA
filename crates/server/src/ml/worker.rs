@@ -4,7 +4,7 @@
 //! something unreadable is killed; every request it had open fails, and the next one starts a new process, after a
 //! pause that grows with each crash in a row. A process left idle is stopped, which gives its memory back.
 //!
-//! Finding a subject takes far more memory than the rest. When the process ends over one, the other requests it had
+//! Finding a subject or the sky takes far more memory than the rest. When the process ends over one, the other requests it had
 //! open are not to blame: they are told so, and there is no pause.
 
 use std::collections::{HashMap, VecDeque};
@@ -83,7 +83,7 @@ type Answer = Result<Outcome, Failure>;
 /// A caller waiting for an answer.
 #[derive(Debug)]
 struct Waiting {
-    /// Whether it asked for a subject.
+    /// Whether it asked for a subject or the sky.
     subject: bool,
     answer: oneshot::Sender<Answer>,
 }
@@ -167,7 +167,7 @@ impl Worker {
         .await
     }
 
-    /// Runs `call` and returns the map of the subject, a PNG as base64, or `None` when there is no clear one, failing
+    /// Runs `call` and returns the map of the subject or the sky, a PNG as base64, or `None` when there is no clear one, failing
     /// after `timeout`.
     pub(crate) async fn find_subject(&self, call: Call, timeout: Duration) -> Result<Option<String>, Failure> {
         self.answer(call, timeout, |outcome| match outcome {
@@ -200,7 +200,7 @@ impl Worker {
     }
 
     async fn run(&self, call: Call, timeout: Duration) -> Result<Outcome, Failure> {
-        let (process, id, answer) = self.register(matches!(call, Call::FindSubject { .. }))?;
+        let (process, id, answer) = self.register(matches!(call, Call::FindSubject { .. } | Call::FindSky { .. }))?;
         let frame = elea_ml_protocol::encode(&Request { id, call })
             .map_err(|error| Failure::Runtime(format!("cannot encode the request: {error}")))?;
         let written = async {

@@ -80,25 +80,33 @@ pub use space::Space;
 pub use state::AppState;
 pub use storage::{InvalidSha256, Placed, Problem, Sha256, StageError, StagedFile, Storage};
 pub use store::Store;
-pub use subjects::{BIREFNET_LITE, Subjects};
+pub use subjects::{BIREFNET_LITE, EOMT_SKYSEG, Subjects};
 pub use text::{PP_OCR, TextReader};
 
 /// Puts the files of the models found in `source`, a directory that holds them under their published names, in place
-/// for a server without internet: those of smart search, of text recognition, of face recognition, of the selection of subjects or several. Returns
-/// what they are for. Blocks.
+/// for a server without internet: those of smart search, of text recognition, of face recognition, of the selection of
+/// subjects, of that of the sky or several. Returns what they are for. Blocks.
 ///
 /// # Errors
 /// When `source` holds none of them, or a model is incomplete or not the published one.
 pub fn import_models(derived: &Derived, source: &Path) -> Result<Vec<&'static str>, ModelFailure> {
     let mut imported = Vec::new();
-    for (purpose, package) in [
-        ("smart search", &SIGLIP2.package),
-        ("text recognition", &PP_OCR.package),
-        ("face recognition", &BUFFALO_L.package),
-        ("the selection of subjects", &BIREFNET_LITE.package),
+    for (purpose, packages) in [
+        ("smart search", std::slice::from_ref(&SIGLIP2.package)),
+        ("text recognition", std::slice::from_ref(&PP_OCR.package)),
+        ("face recognition", std::slice::from_ref(&BUFFALO_L.package)),
+        ("the selection of subjects", BIREFNET_LITE.packages),
+        ("the selection of the sky", EOMT_SKYSEG.packages),
     ] {
-        if package.found_in(source)? {
-            package.import(source, &derived.models_dir())?;
+        let mut is_there = false;
+        for package in packages {
+            is_there |= package.found_in(source)?;
+        }
+        if is_there {
+            // All of them, as one alone is of no use.
+            for package in packages {
+                package.import(source, &derived.models_dir())?;
+            }
             imported.push(purpose);
         }
     }

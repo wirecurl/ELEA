@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use elea_media::{Confine, Limits, Media, Share, Tools, Workplaces};
 use elea_server::{
-    AppState, BIREFNET_LITE, BUFFALO_L, CodeReader, Config, DISPLAY_NAME, Derived, Faces, Library, PP_OCR, Passwords,
-    Progress, PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Subjects, Target, TextReader, Worker,
-    lock_data_dir, router, run_alerts, run_jobs, run_schedules,
+    AppState, BIREFNET_LITE, BUFFALO_L, CodeReader, Config, DISPLAY_NAME, Derived, EOMT_SKYSEG, Faces, Library, PP_OCR,
+    Passwords, Progress, PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Subjects, Target, TextReader,
+    Worker, lock_data_dir, router, run_alerts, run_jobs, run_schedules,
 };
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -376,7 +376,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     // Only their publisher may pass these on, so no mirror serves them.
     let faces = Faces::new(&BUFFALO_L, None, derived.models_dir(), ml.clone());
     let texts = TextReader::new(&PP_OCR, config.models_url.clone(), derived.models_dir(), ml.clone());
-    let subjects = Subjects::new(&BIREFNET_LITE, config.models_url.clone(), derived.models_dir(), ml);
+    let subjects = Subjects::new([&BIREFNET_LITE, &EOMT_SKYSEG], config.models_url.as_ref(), &derived.models_dir(), ml);
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");

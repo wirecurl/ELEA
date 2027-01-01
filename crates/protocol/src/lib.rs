@@ -73,6 +73,7 @@ pub struct Health {
 
 /// What a client needs to know about the server before anyone signs in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[expect(clippy::struct_excessive_bools, reason = "each says another thing about the server")]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInfo {
     pub version: String,
@@ -103,6 +104,9 @@ pub struct ServerInfo {
     /// for one.
     #[serde(default)]
     pub subjects: bool,
+    /// Whether the server finds the sky of a photo for a mask: that this is on and its models are ready.
+    #[serde(default)]
+    pub sky: bool,
 }
 
 /// What this version has for [`ServerInfo::copying`].
@@ -819,28 +823,34 @@ pub struct TextRecognitionUpdate {
     pub enabled: bool,
 }
 
-/// Finding the subjects of photos, as admins see it.
+/// Finding the subjects of photos and their sky, as admins see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SubjectSelection {
     pub enabled: bool,
+    /// The model that finds the subject.
     pub model: ModelState,
+    /// The models that find the sky. Without them the subject is found all the same. They are not downloaded by themselves
+    /// where this was turned on before there were any.
+    pub sky: ModelState,
+    /// How many bytes downloading the models for the sky takes.
+    pub sky_size: u64,
     /// Why the process that runs the models last failed, until it works again. English, for admins.
     pub runtime_error: Option<String>,
 }
 
-/// An admin turning finding subjects on or off.
+/// An admin turning finding subjects and the sky on or off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SubjectSelectionUpdate {
     pub enabled: bool,
 }
 
-/// What the server found when it looked for the subject of a photo.
+/// What the server found when it looked for the subject of a photo or its sky.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SubjectMap {
-    /// The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear subject.
+    /// The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear one.
     #[schema(required, pattern = "^[0-9a-f]{64}$")]
     pub map: Option<String>,
 }

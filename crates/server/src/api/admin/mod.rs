@@ -24,9 +24,13 @@ pub(super) mod users;
 /// Where the files of a model stand, as the API says it. A download that waits for its turn has begun for the admin, who
 /// would otherwise ask for it once more.
 fn model_state(models: &ModelFiles, download: Status) -> ModelState {
-    match models.state() {
+    state_of(models.state(), models.download_size(), download)
+}
+
+fn state_of(state: State, size: u64, download: Status) -> ModelState {
+    match state {
         State::Missing if matches!(download, Status::Queued { .. } | Status::Running) => {
-            ModelState::Downloading(ModelDownload { done: 0, total: models.download_size() })
+            ModelState::Downloading(ModelDownload { done: 0, total: size })
         }
         State::Missing => ModelState::Missing,
         State::Downloading { done, total } => ModelState::Downloading(ModelDownload { done, total }),

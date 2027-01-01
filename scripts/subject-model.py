@@ -7,14 +7,10 @@ needs 1.4 GB for the same result. All of its weights are pieces of the published
 and joins the pieces as crates/server/src/subjects/birefnet-lite.recipe says.
 
     python3 -m venv venv && venv/bin/pip install onnx==1.24.0 onnxruntime==1.31.0 numpy==2.5.5
-    venv/bin/python -I scripts/subject-model.py <published.onnx> <built.onnx>
+    venv/bin/python scripts/subject-model.py <published.onnx> <built.onnx>
 
 writes the recipe and the model, prints the sizes and hashes that belong into crates/server/src/subjects/mod.rs, and
 fails when the two models answer noise differently. Comparing them takes 7 GB of memory; `--no-comparison` leaves it out.
-
-A recipe is a list of pieces, each beginning with a number: twice the length of the piece, plus one when its bytes
-follow. Other pieces are of the published file, and a second number says where: how far behind the end of the last such
-piece, twice that, or before it, twice that less one. Numbers are in LEB128.
 """
 
 import hashlib
@@ -28,6 +24,7 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 import numpy
 import onnx
 from onnx import helper, numpy_helper
+from recipes import encoded
 
 RECIPE = Path(__file__).resolve().parent.parent / "crates" / "server" / "src" / "subjects" / "birefnet-lite.recipe"
 PUBLISHED = "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333"
@@ -192,26 +189,6 @@ def pieces(published: bytes, built: bytes) -> list[tuple[int, int] | bytes]:
     return joined
 
 
-def number(value: int) -> bytes:
-    encoded = bytearray()
-    while value > 0x7F:
-        encoded.append(value & 0x7F | 0x80)
-        value >>= 7
-    return bytes([*encoded, value])
-
-
-def recipe(joined: list[tuple[int, int] | bytes]) -> bytes:
-    encoded, end = b"", 0
-    for piece in joined:
-        if isinstance(piece, bytes):
-            encoded += number(len(piece) * 2 + 1) + piece
-            continue
-        start, length = piece
-        encoded += number(length * 2) + number((start - end) * 2 if start >= end else (end - start) * 2 - 1)
-        end = start + length
-    return encoded
-
-
 def apart(published: Path, built: Path) -> float:
     """How far the masks of the two models are apart at most."""
     import onnxruntime
@@ -236,7 +213,7 @@ def main() -> None:
     if b"".join(piece if isinstance(piece, bytes) else published[piece[0] : sum(piece)] for piece in joined) != built:
         sys.exit("the pieces do not make the model")
     target.write_bytes(built)
-    RECIPE.write_bytes(recipe(joined))
+    RECIPE.write_bytes(encoded(joined))
     for path, data in ((source, published), (target, built), (RECIPE, RECIPE.read_bytes())):
         print(f"{path.name}: {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
     if "--no-comparison" not in sys.argv and (difference := apart(source, target)) > TOLERANCE:

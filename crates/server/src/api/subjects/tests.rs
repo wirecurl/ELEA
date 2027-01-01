@@ -5,6 +5,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode, header};
+use elea_protocol::SubjectKind;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -48,6 +49,22 @@ async fn found(app: &TestApp, session: &Session, asset: Uuid) -> Value {
     let response = find(app, session, asset).await;
     assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
     response.json()["map"].clone()
+}
+
+async fn find_sky(app: &TestApp, session: &Session, asset: Uuid) -> TestResponse {
+    app.send(request(Method::POST, &format!("/api/assets/{asset}/subject?kind=sky")).session(session).empty()).await
+}
+
+/// A photo with a white square, which is a subject to the tiny models, below a blue sky.
+fn outside(dir: &Path, name: &str) -> std::path::PathBuf {
+    let path = dir.join(name);
+    let colour = |x: u32, y: u32| match (x, y) {
+        (_, 0..150) => [0, 0, 255],
+        (200..400, 180..380) => [255; 3],
+        _ => [0; 3],
+    };
+    image::RgbImage::from_fn(600, 400, |x, y| image::Rgb(colour(x, y))).save(&path).expect("saved");
+    path
 }
 
 async fn map(app: &TestApp, session: &Session, asset: Uuid, map: &Value) -> TestResponse {
@@ -103,7 +120,7 @@ async fn a_subject_is_looked_for_once_and_its_map_never_changes() {
 
     // Without the model only what is remembered is left.
     std::fs::remove_dir_all(app.state().derived().models_dir()).expect("removed");
-    app.state().subjects().models().check().expect("checked");
+    app.state().subjects().finder(SubjectKind::Subject).check().expect("checked");
     assert_eq!(found(&app, &anna, with).await, first);
     assert_eq!(found(&app, &anna, without).await, Value::Null, "that there is none is remembered as well");
     let new = photo(&app, &anna, &square(dir.path(), "c.jpg", 300)).await;
@@ -288,7 +305,7 @@ async fn a_damaged_model_is_downloaded_again() {
 
     assert_eq!(outcome(&find(&app, &anna, asset).await), expected(StatusCode::CONFLICT, "model_not_ready"));
     assert_eq!(app.query_text("SELECT kind FROM jobs").await, "download_subject_model");
-    assert!(!app.state().subjects().models().ready());
+    assert!(!app.state().subjects().finder(SubjectKind::Subject).ready());
     app.turn_subjects_on().await;
     assert!(found(&app, &anna, asset).await.is_string());
 }
@@ -317,4 +334,65 @@ async fn an_unreadable_preview_and_a_photo_that_goes_meanwhile_fail_only_their_r
     let (response, ()) = tokio::join!(find(&app, &anna, gone), purge);
     assert_eq!(outcome(&response), expected(StatusCode::NOT_FOUND, "asset_not_found"));
     assert_eq!(app.query_i64(MAPS, []).await, 0);
+}
+
+#[tokio::test]
+async fn the_sky_is_found_beside_the_subject_and_each_is_remembered() {
+    let app = TestApp::new();
+    app.turn_sky_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &outside(dir.path(), "a.jpg")).await;
+    let inside = photo(&app, &anna, &square(dir.path(), "b.jpg", 100)).await;
+
+    let (subject, sky) = tokio::join!(find(&app, &anna, asset), find_sky(&app, &anna, asset));
+    assert_eq!((subject.status, sky.status), (StatusCode::OK, StatusCode::OK));
+    let (subject, sky) = (subject.json()["map"].clone(), sky.json()["map"].clone());
+    assert!(subject.is_string() && sky.is_string() && subject != sky, "{subject} {sky}");
+    let picture = map(&app, &anna, asset, &sky).await;
+    assert_eq!(picture.body[16..26], [0, 0, 2, 0, 0, 0, 1, 85, 8, 0], "512 x 341 in 8-bit grey");
+    assert_eq!(find_sky(&app, &anna, inside).await.json()["map"], Value::Null);
+    let kinds =
+        "SELECT group_concat(kind || ifnull(map_sha256 > '', 0), ' ' ORDER BY kind, map_sha256) FROM subject_findings";
+    assert_eq!(app.query_text(kinds).await, "sky0 sky1 subject1");
+
+    std::fs::remove_dir_all(app.state().derived().models_dir()).expect("removed");
+    for kind in [SubjectKind::Subject, SubjectKind::Sky] {
+        app.state().subjects().finder(kind).check().expect("checked");
+    }
+    assert_eq!(find_sky(&app, &anna, asset).await.json()["map"], sky);
+    assert_eq!(found(&app, &anna, asset).await, subject);
+    assert_eq!(find_sky(&app, &anna, inside).await.json()["map"], Value::Null, "that there is none as well");
+    let unknown = request(Method::POST, &format!("/api/assets/{asset}/subject?kind=moon")).session(&anna).empty();
+    assert_eq!(outcome(&app.send(unknown).await), expected(StatusCode::BAD_REQUEST, "invalid_request"));
+}
+
+#[tokio::test]
+async fn without_the_models_for_the_sky_the_subject_is_found_as_before() {
+    let app = TestApp::new();
+    app.turn_subjects_on().await;
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = photo(&app, &anna, &outside(dir.path(), "a.jpg")).await;
+    app.sql("DELETE FROM jobs", []).await;
+    let offered = async || app.send(request(Method::GET, "/api/server").empty()).await.json()["sky"].clone();
+
+    let not_ready = expected(StatusCode::CONFLICT, "model_not_ready");
+    assert_eq!(outcome(&find_sky(&app, &anna, asset).await), not_ready);
+    assert_eq!(offered().await, false);
+    assert!(found(&app, &anna, asset).await.is_string());
+    assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0, "nothing is downloaded unasked");
+
+    app.turn_sky_on().await;
+    assert_eq!(offered().await, true);
+    std::fs::write(app.state().derived().models_dir().join("sky-drawer.onnx"), vec![0; 218]).expect("damaged");
+    assert_eq!(outcome(&find_sky(&app, &anna, asset).await), not_ready);
+    assert_eq!(app.query_text("SELECT kind FROM jobs").await, "download_sky_models");
+    assert!(!app.state().subjects().finder(SubjectKind::Sky).ready());
+    app.turn_sky_on().await;
+    assert!(find_sky(&app, &anna, asset).await.json()["map"].is_string());
+
+    app.sql("UPDATE settings SET subjects_enabled = 0", []).await;
+    assert_eq!(outcome(&find_sky(&app, &anna, asset).await), expected(StatusCode::CONFLICT, "subjects_disabled"));
+    assert_eq!(offered().await, false);
 }

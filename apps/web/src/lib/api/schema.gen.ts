@@ -7531,6 +7531,8 @@ export interface components {
              *     filters without a text.
              */
             searching?: number;
+            /** @description Whether the server finds the sky of a photo for a mask: that this is on and its models are ready. */
+            sky?: boolean;
             /**
              * @description Whether the server finds the subject of a photo for a mask. That its model is ready is only told when it is asked
              *     for one.
@@ -7882,19 +7884,30 @@ export interface components {
          * @enum {string}
          */
         SubjectKind: "subject" | "sky";
-        /** @description What the server found when it looked for the subject of a photo. */
+        /** @description What the server found when it looked for the subject of a photo or its sky. */
         SubjectMap: {
-            /** @description The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear subject. */
+            /** @description The SHA-256 of the map as lowercase hex, which names it; `null` for a photo without a clear one. */
             map: string | null;
         };
-        /** @description Finding the subjects of photos, as admins see it. */
+        /** @description Finding the subjects of photos and their sky, as admins see it. */
         SubjectSelection: {
             enabled: boolean;
+            /** @description The model that finds the subject. */
             model: components["schemas"]["ModelState"];
             /** @description Why the process that runs the models last failed, until it works again. English, for admins. */
             runtimeError?: string | null;
+            /**
+             * @description The models that find the sky. Without them the subject is found all the same. They are not downloaded by themselves
+             *     where this was turned on before there were any.
+             */
+            sky: components["schemas"]["ModelState"];
+            /**
+             * Format: int64
+             * @description How many bytes downloading the models for the sky takes.
+             */
+            skySize: number;
         };
-        /** @description An admin turning finding subjects on or off. */
+        /** @description An admin turning finding subjects and the sky on or off. */
         SubjectSelectionUpdate: {
             enabled: boolean;
         };
@@ -10887,7 +10900,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Whether the server finds the subjects of photos, and its model */
+            /** @description Whether the server finds the subjects of photos and their sky, and its models */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10929,7 +10942,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description As changed. Turning it on downloads the model when it is missing; turning it off keeps the maps, and the edits with them stay as they are */
+            /** @description As changed. Turning it on downloads the models that are missing; turning it off keeps the maps, and the edits with them stay as they are */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10976,7 +10989,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The model file is checked, and downloaded if it is missing or damaged. One put in place by `elea-server import-models` is taken without a download */
+            /** @description The files of the models are checked, and downloaded if they are missing or damaged. Those put in place by `elea-server import-models` are taken without a download */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -13045,7 +13058,10 @@ export interface operations {
     };
     find_subject: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What to look for. Left out for what the photo is of. */
+                kind?: components["schemas"]["SubjectKind"];
+            };
             header?: never;
             path: {
                 /** @description A photo */
@@ -13055,7 +13071,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The map of the subject, for `subject` of a mask, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it */
+            /** @description The map of the subject or the sky, for `subject` of a mask of this kind, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13100,7 +13116,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the model is downloaded */
+            /** @description `asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the models for this kind are downloaded */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13136,14 +13152,14 @@ export interface operations {
             path: {
                 /** @description A photo */
                 id: string;
-                /** @description The `map` of its subject, or of a mask of one of its edits */
+                /** @description The `map` of its subject or sky, or of a mask of one of its edits */
                 map: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Where the subject is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo */
+            /** @description Where the subject or the sky is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo */
             200: {
                 headers: {
                     [name: string]: unknown;

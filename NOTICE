@@ -47,6 +47,22 @@ crates/server/src/subjects/birefnet-lite.recipe, made by scripts/subject-model.p
 that needs less memory out of pieces of that file. It holds parts of the file and is under the same licence, whose text
 is beside it in LICENSE-BiRefNet.txt.
 
+Sky models
+----------
+The sky of a photo is found with two models. Neither is part of this repository or of the Docker image, and neither is
+published by this project: the server downloads them from Hugging Face once an admin turned the selection of subjects on.
+
+EoMT small by the Mobile Perception Systems Lab of TU Eindhoven (https://github.com/tue-mps/eomt), MIT licence, from
+https://huggingface.co/tue-mps/coco_panoptic_eomt_small_640_2x. It was trained with COCO, whose photos are from Flickr and
+under Creative Commons licences of several kinds, some of them for non-commercial use only.
+crates/server/src/subjects/eomt-small.recipe, made by scripts/sky-model.py, says how the server builds a model for ONNX
+Runtime out of pieces of that file. It holds how the model calculates and none of its weights. The licence is beside it in
+LICENSE-EoMT.txt.
+
+The sky segmentation model by xiongzhu666 (https://github.com/xiongzhu666/Sky-Segmentation-and-Post-processing), MIT
+licence, in the copy at https://huggingface.co/JianyuanWang/skyseg. Its author does not say which pictures it was trained
+with. The licence is in crates/server/src/subjects/LICENSE-skyseg.txt.
+
 ONNX Runtime
 ------------
 The Docker image holds ONNX Runtime by Microsoft (https://github.com/microsoft/onnxruntime), MIT licence. Its

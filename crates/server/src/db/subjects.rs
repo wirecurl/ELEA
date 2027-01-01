@@ -1,6 +1,6 @@
-//! Where the subject of a photo and its sky are, as models found them. A map is named by the hash of its PNG and stays as long as the
-//! photo, since edits and their history name it. What was found last is kept beside the maps, so nobody waits for a model
-//! to look at a file it saw already.
+//! Where the subject of a photo and its sky are, as models found them. A map is named by the hash of its PNG and stays as
+//! long as the photo, since edits and their history name it. What was found last is kept beside the maps, so nobody waits
+//! for a model to look at a file it saw already.
 
 use elea_protocol::SubjectKind;
 use rusqlite::{Connection, OptionalExtension};

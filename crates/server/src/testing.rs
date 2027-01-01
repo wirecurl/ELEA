@@ -13,7 +13,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode, header, request};
 use elea_media::{Confine, Limits, Media, Share, Tools, Workplaces};
-use elea_protocol::ResourceRole;
+use elea_protocol::{ResourceRole, SubjectKind};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -313,7 +313,12 @@ impl TestApp {
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
         let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml.clone());
         let texts = TextReader::new(text_set, config.models_url.clone(), derived.models_dir(), ml.clone());
-        let subjects = Subjects::new(&subjects::TINY, config.models_url.clone(), derived.models_dir(), ml);
+        let subjects = Subjects::new(
+            [&subjects::TINY, &subjects::TINY_SKY],
+            config.models_url.as_ref(),
+            &derived.models_dir(),
+            ml,
+        );
         let passwords = password::cheap();
         let state = AppState::new(
             "1.2.3", config, store, storage, derived, media, passwords, search, faces, texts, subjects, codes,
@@ -368,8 +373,18 @@ impl TestApp {
         let dir = self.state.derived().models_dir();
         std::fs::create_dir_all(&dir).expect("models directory");
         std::fs::copy(test_model("subject.onnx"), dir.join("subject.onnx")).expect("model file");
-        self.state.subjects().models().check().expect("check the model");
+        self.state.subjects().finder(SubjectKind::Subject).check().expect("check the model");
         self.sql("UPDATE settings SET subjects_enabled = 1", []).await;
+    }
+
+    /// The same for the sky, beside which the subject is found as before.
+    pub async fn turn_sky_on(&self) {
+        self.turn_subjects_on().await;
+        let dir = self.state.derived().models_dir();
+        for name in ["sky-finder.onnx", "sky-drawer.onnx"] {
+            std::fs::copy(test_model(name), dir.join(name)).expect("model file");
+        }
+        self.state.subjects().finder(SubjectKind::Sky).check().expect("check the models");
     }
 
     /// Puts the real files of `package` in place from the directory `variable` names. A link would lead `elea-ml` to

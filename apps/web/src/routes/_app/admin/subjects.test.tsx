@@ -12,8 +12,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const off: SubjectSelection = { enabled: false, model: { state: 'missing' }, runtimeError: null }
-const ready: SubjectSelection = { enabled: true, model: { state: 'ready' }, runtimeError: null }
+const off: SubjectSelection = {
+  enabled: false,
+  model: { state: 'missing' },
+  sky: { state: 'missing' },
+  skySize: 271_924_875,
+  runtimeError: null,
+}
+const ready: SubjectSelection = {
+  enabled: true,
+  model: { state: 'ready' },
+  sky: { state: 'ready' },
+  skySize: 271_924_875,
+  runtimeError: null,
+}
 
 function openSubjects(status: () => SubjectSelection, handlers: Parameters<typeof mockApi>[0] = {}) {
   const calls = mockApi({

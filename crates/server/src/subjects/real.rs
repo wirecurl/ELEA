@@ -1,33 +1,41 @@
-//! The real model end to end. `mise run test:ml` runs it with the model file in `ELEA_TEST_SUBJECT_MODEL` on the JPEGs in
-//! `ELEA_TEST_SUBJECTS`, upright and up to 2048 px long; the name of one without a subject starts with `nothing`.
+//! The real models end to end. `mise run test:ml` runs them with their files in `ELEA_TEST_SUBJECT_MODEL` and
+//! `ELEA_TEST_SKY_MODELS` on the JPEGs in `ELEA_TEST_SUBJECTS` and `ELEA_TEST_SKIES`, upright and up to 2048 px long; the
+//! name of one without what is looked for starts with `nothing`.
 
 use std::num::NonZeroUsize;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use elea_media::Share;
+use elea_protocol::SubjectKind;
 
-use super::{BIREFNET_LITE, Subjects};
+use super::{BIREFNET_LITE, EOMT_SKYSEG, Subjects};
 use crate::ml::Worker;
 use crate::testing::{elea_ml, measured_dir, media, peak_memory};
 
-/// What `elea-ml` asks to be free before it loads the model, in MB.
-const FREE: u64 = 1500;
+/// What was measured on the photos of a directory.
+struct Measured {
+    right: usize,
+    all: usize,
+    /// In MB.
+    peak: u64,
+}
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs the real model and photos: mise run test:ml"]
-async fn the_real_model_finds_the_subjects_of_photos() {
+/// Looks for `kind` with the models in the directory `models` names, in the photos of the one `photos` names.
+async fn measured(kind: SubjectKind, models: &str, photos: &str) -> Measured {
     let dir = tempfile::tempdir().expect("temporary directory");
-    let name = BIREFNET_LITE.package.files[0].name;
-    std::fs::copy(measured_dir("ELEA_TEST_SUBJECT_MODEL").join(name), dir.path().join(name)).expect("model file");
-    let reachable = dir.path().to_owned();
+    let sets = [&BIREFNET_LITE, &EOMT_SKYSEG];
+    let set = if kind == SubjectKind::Sky { &EOMT_SKYSEG } else { &BIREFNET_LITE };
+    for name in set.packages.iter().flat_map(|package| package.files).map(|spec| spec.name) {
+        std::fs::copy(measured_dir(models).join(name), dir.path().join(name)).expect("model file");
+    }
     let threads = NonZeroUsize::new(4).expect("threads");
-    let worker = Worker::new(elea_ml(), threads, media().confine().clone(), reachable.clone(), Share::default());
-    let subjects = Subjects::new(&BIREFNET_LITE, None, reachable, worker);
-    subjects.models().check().expect("check");
-    assert!(subjects.models().ready(), "the model file is in ELEA_TEST_SUBJECT_MODEL");
+    let worker = Worker::new(elea_ml(), threads, media().confine().clone(), dir.path().to_owned(), Share::default());
+    let subjects = Subjects::new(sets, None, dir.path(), worker);
+    subjects.finder(kind).check().expect("check");
+    assert!(subjects.finder(kind).ready(), "the model files are in {models}");
 
-    let (mut right, mut all) = (0, 0);
-    for entry in std::fs::read_dir(measured_dir("ELEA_TEST_SUBJECTS")).expect("photos") {
+    let (mut right, mut all, mut took) = (0, 0, Duration::ZERO);
+    for entry in std::fs::read_dir(measured_dir(photos)).expect("photos") {
         let path = entry.expect("entry").path();
         if path.extension().is_none_or(|extension| extension != "jpg") {
             continue;
@@ -36,13 +44,30 @@ async fn the_real_model_finds_the_subjects_of_photos() {
         let photo = dir.path().join("photo.jpg");
         std::fs::copy(&path, &photo).expect("photo");
         let started = Instant::now();
-        let found = subjects.find(photo).await.expect("an answer").is_some();
-        println!("{name}: {} in {:.1?}", if found { "a subject" } else { "nothing" }, started.elapsed());
+        let found = subjects.find(kind, photo).await.expect("an answer").is_some();
+        println!("{name}: {} in {:.1?}", if found { "a map" } else { "nothing" }, started.elapsed());
+        took += started.elapsed();
         right += usize::from(found != name.starts_with("nothing"));
         all += 1;
     }
     let peak = peak_memory(subjects.worker_pid().expect("elea-ml runs"));
-    println!("{right} of {all} photos are right, elea-ml peak {peak} MB");
+    println!("{right} of {all} photos are right, {took:.1?} in all, elea-ml peak {peak} MB");
+    Measured { right, all, peak }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real model and photos: mise run test:ml"]
+async fn the_real_model_finds_the_subjects_of_photos() {
+    let Measured { right, all, peak } =
+        measured(SubjectKind::Subject, "ELEA_TEST_SUBJECT_MODEL", "ELEA_TEST_SUBJECTS").await;
     assert!(all > 0 && right * 100 >= all * 85, "the model finds too little or too much");
-    assert!(peak < FREE, "it takes more than it makes sure of");
+    assert!(peak < 1500, "it takes more than it makes sure of");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real models and photos: mise run test:ml"]
+async fn the_real_models_find_the_sky_of_photos() {
+    let Measured { right, all, peak } = measured(SubjectKind::Sky, "ELEA_TEST_SKY_MODELS", "ELEA_TEST_SKIES").await;
+    assert!(all > 0 && right * 100 >= all * 95, "the models find too little or too much");
+    assert!(peak < 600, "they take more than they make sure of");
 }

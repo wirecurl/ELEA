@@ -1,4 +1,7 @@
-//! The subjects of photos: a model finds where they are, for edits that change only them or only what is around them.
+//! The subjects of photos and their sky: models find where they are, for edits that change only them or only what is around
+//! them.
+
+mod finder;
 
 use std::collections::HashMap;
 use std::io;
@@ -18,14 +21,16 @@ use crate::db::subjects::Finding;
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::jobs::{self, Job, Priority};
-use crate::ml::{Failure, ModelFiles, Package, Publication, Spec, Worker};
+use crate::ml::{Failure, Package, Publication, Spec, Worker};
 use crate::state::AppState;
 use crate::storage::Sha256;
+
+pub use finder::Finder;
 
 /// `BiRefNet` lite, built by `scripts/subject-model.py` to need a quarter of the memory.
 pub const BIREFNET_LITE: SubjectSet = SubjectSet {
     id: "birefnet-lite-v1",
-    package: Package {
+    packages: &[Package {
         files: &[Spec {
             name: "birefnet-lite-rows.onnx",
             path: None,
@@ -42,15 +47,52 @@ pub const BIREFNET_LITE: SubjectSet = SubjectSet {
             },
             recipe: include_bytes!("birefnet-lite.recipe"),
         },
-    },
+    }],
 };
 
-/// A model that finds subjects.
+/// `EoMT` small, which tells where sky may be and is built by `scripts/sky-model.py`, and the sky segmentation model by
+/// xiongzhu666, which draws its edges.
+pub const EOMT_SKYSEG: SubjectSet = SubjectSet {
+    id: "eomt-small-skyseg-v1",
+    packages: &[
+        Package {
+            files: &[Spec {
+                name: "eomt-small.onnx",
+                path: None,
+                size: 95_942_919,
+                sha256: "424c5a07741456a95346ba59ab784075a0eb3abc8ff14cc9a58b422b7af81f1e",
+            }],
+            publisher: "https://huggingface.co/tue-mps/coco_panoptic_eomt_small_640_2x/resolve/10f5326794a8ce7e0e975791033ae1c13aec3767/",
+            publication: Publication::Source {
+                file: Spec {
+                    name: "coco_panoptic_eomt_small_640_2x.safetensors",
+                    path: Some("model.safetensors"),
+                    size: 95_927_796,
+                    sha256: "516b0b23acace639cc27739593881dda1c0010b3bec06aae138b615717fb8855",
+                },
+                recipe: include_bytes!("eomt-small.recipe"),
+            },
+        },
+        Package {
+            files: &[Spec {
+                name: "skyseg.onnx",
+                path: None,
+                size: 175_997_079,
+                sha256: "ab9c34c64c3d821220a2886a4a06da4642ffa14d5b30e8d5339056a089aa1d39",
+            }],
+            publisher: "https://huggingface.co/JianyuanWang/skyseg/resolve/3ba8c6df1d9ba9ff26f637c7ba9568ac11a9aa7f/",
+            publication: Publication::Files,
+        },
+    ],
+};
+
+/// What finds one kind of subject.
 #[derive(Debug)]
 pub struct SubjectSet {
-    /// Kept with what was found; another model looks again.
+    /// Kept with what was found; others look again.
     pub id: &'static str,
-    pub package: Package,
+    /// Each with one model, in the order they run.
+    pub packages: &'static [Package],
 }
 
 /// How long finding a subject may take, the photo that `elea-ml` is at and loading the model included.
@@ -79,16 +121,19 @@ pub enum Trouble {
 #[derive(Debug, PartialEq, Eq)]
 pub struct TooMany;
 
-/// The model, the process that runs it, and the photos it is asked about.
+/// The models, the process that runs them, and the photos it is asked about.
 #[derive(Debug)]
 pub struct Subjects {
-    set: &'static SubjectSet,
-    models: ModelFiles,
+    subject: Finder,
+    sky: Finder,
     worker: Worker,
     /// Held while a photo is looked at.
     turn: tokio::sync::Mutex<()>,
-    asked: Arc<Mutex<HashMap<Uuid, Asked>>>,
+    asked: Arc<Mutex<HashMap<Wanted, Asked>>>,
 }
+
+/// A photo and what is looked for in it.
+type Wanted = (Uuid, SubjectKind);
 
 #[derive(Debug)]
 struct Asked {
@@ -99,8 +144,8 @@ struct Asked {
 /// A photo that is looked at or waits for that. When this goes, all who asked get the answer.
 #[derive(Debug)]
 pub struct Place {
-    asset: Uuid,
-    asked: Arc<Mutex<HashMap<Uuid, Asked>>>,
+    wanted: Wanted,
+    asked: Arc<Mutex<HashMap<Wanted, Asked>>>,
     sender: watch::Sender<Option<Answer>>,
     answer: Answer,
 }
@@ -108,25 +153,26 @@ pub struct Place {
 impl Drop for Place {
     fn drop(&mut self) {
         // First, so that nobody hangs on to what is over.
-        lock(&self.asked).remove(&self.asset);
+        lock(&self.asked).remove(&self.wanted);
         self.sender.send_replace(Some(self.answer.clone()));
     }
 }
 
 impl Subjects {
-    /// The model `set` with its file in `dir`, downloaded from `mirror` if there is one, run by `worker`.
+    /// The models that find the subject of a photo and its sky, with their files in `dir`, downloaded from `mirror` if there
+    /// is one, run by `worker`.
     #[must_use]
-    pub fn new(set: &'static SubjectSet, mirror: Option<Url>, dir: PathBuf, worker: Worker) -> Self {
-        let models = ModelFiles::new(&set.package, dir, mirror);
-        Self { set, models, worker, turn: tokio::sync::Mutex::default(), asked: Arc::default() }
+    pub fn new([subject, sky]: [&'static SubjectSet; 2], mirror: Option<&Url>, dir: &Path, worker: Worker) -> Self {
+        let finder = |set| Finder::new(set, mirror, dir);
+        let (subject, sky) = (finder(subject), finder(sky));
+        Self { subject, sky, worker, turn: tokio::sync::Mutex::default(), asked: Arc::default() }
     }
 
-    pub fn set(&self) -> &'static SubjectSet {
-        self.set
-    }
-
-    pub fn models(&self) -> &ModelFiles {
-        &self.models
+    pub fn finder(&self, kind: SubjectKind) -> &Finder {
+        match kind {
+            SubjectKind::Subject => &self.subject,
+            SubjectKind::Sky => &self.sky,
+        }
     }
 
     /// Why `elea-ml` last failed, until it works again.
@@ -134,23 +180,31 @@ impl Subjects {
         self.worker.last_error()
     }
 
-    /// Where the answer for `asset` will be, and the place of a photo that nobody asked about yet, for [`look`].
-    pub fn ask(&self, asset: Uuid, user: Uuid) -> Result<(watch::Receiver<Option<Answer>>, Option<Place>), TooMany> {
-        let mut asked = lock(&self.asked);
-        if let Some(known) = asked.get(&asset) {
+    /// Where the answer about `asset` will be, and the place of a photo that nobody asked this about yet, for [`look`].
+    pub fn ask(
+        &self,
+        asset: Uuid,
+        kind: SubjectKind,
+        user: Uuid,
+    ) -> Result<(watch::Receiver<Option<Answer>>, Option<Place>), TooMany> {
+        let (wanted, mut asked) = ((asset, kind), lock(&self.asked));
+        if let Some(known) = asked.get(&wanted) {
             return Ok((known.answer.clone(), None));
         }
         if asked.len() >= MOST || asked.values().filter(|asked| asked.user == user).count() >= MOST_OF_USER {
             return Err(TooMany);
         }
         let (sender, answer) = watch::channel(None);
-        asked.insert(asset, Asked { user, answer: answer.clone() });
-        Ok((answer, Some(Place { asset, asked: Arc::clone(&self.asked), sender, answer: Err(Trouble::Failed) })))
+        asked.insert(wanted, Asked { user, answer: answer.clone() });
+        Ok((answer, Some(Place { wanted, asked: Arc::clone(&self.asked), sender, answer: Err(Trouble::Failed) })))
     }
 
-    /// The map of the subject in the upright JPEG at `image`, or `None` when there is no clear one.
-    async fn find(&self, image: PathBuf) -> Result<Option<Vec<u8>>, Failure> {
-        let call = Call::FindSubject { model: self.models.file(0), image };
+    /// The map of what is looked for in the upright JPEG at `image`, or `None` when there is no clear one.
+    async fn find(&self, kind: SubjectKind, image: PathBuf) -> Result<Option<Vec<u8>>, Failure> {
+        let call = match kind {
+            SubjectKind::Subject => Call::FindSubject { model: self.subject.model(0), image },
+            SubjectKind::Sky => Call::FindSky { finder: self.sky.model(0), drawer: self.sky.model(1), image },
+        };
         let Some(map) = self.worker.find_subject(call, TIMEOUT).await? else { return Ok(None) };
         let png = Base64::decode_vec(&map).ok().filter(|png| is_map(png));
         Ok(Some(png.ok_or_else(|| Failure::Runtime("it answered with something else than a map".to_owned()))?))
@@ -169,30 +223,30 @@ impl Subjects {
     }
 }
 
-/// Looks for the subject of the photo at `place` once it is its turn, and keeps what is found.
+/// Looks for what is wanted at `place` once it is its turn, and keeps what is found.
 pub async fn look(state: AppState, mut place: Place) {
     let _turn = state.subjects().turn.lock().await;
-    place.answer = match find(&state, place.asset).await {
+    place.answer = match find(&state, place.wanted).await {
         Ok(answer) => answer,
         Err(error) => {
-            tracing::error!(asset = %place.asset, %error, "cannot look for the subject of a photo");
+            tracing::error!(asset = %place.wanted.0, %error, "cannot look for the subject of a photo");
             Err(Trouble::Failed)
         }
     };
 }
 
-async fn find(state: &AppState, asset: Uuid) -> Result<Answer, Error> {
+async fn find(state: &AppState, (asset, kind): Wanted) -> Result<Answer, Error> {
     let (subjects, preview) = (state.subjects(), state.derived().path(asset, Rendition::Preview));
     let Some(source) = file_hash(&preview).await? else { return Ok(Err(Trouble::PreviewMissing)) };
-    let map = match subjects.find(preview.clone()).await {
+    let map = match subjects.find(kind, preview.clone()).await {
         Ok(map) => map,
         Err(failure) => {
             tracing::warn!(%asset, error = %failure, "no subject could be looked for");
             return Ok(Err(match failure {
                 Failure::NotEnoughMemory(_) => Trouble::NotEnoughMemory,
                 Failure::ModelDamaged(_) => {
-                    subjects.models().damaged().await.map_err(Error::internal)?;
-                    state.store().write(|tx| jobs::enqueue(tx, &Job::DownloadSubjectModel, Priority::Upload)).await?;
+                    subjects.finder(kind).damaged().await.map_err(Error::internal)?;
+                    state.store().write(move |tx| jobs::enqueue(tx, &download_of(kind), Priority::Upload)).await?;
                     state.jobs_queued();
                     Trouble::ModelDamaged
                 }
@@ -204,16 +258,24 @@ async fn find(state: &AppState, asset: Uuid) -> Result<Answer, Error> {
         // It was drawn anew meanwhile, and nobody knows which one the model saw.
         return Ok(Err(Trouble::Failed));
     }
-    let model = subjects.set().id;
+    let model = subjects.finder(kind).id();
     state
         .store()
         .write(move |tx| {
             if !db::assets::exists(tx, asset)? {
                 return Ok(Err(Trouble::Gone));
             }
-            Ok::<_, Error>(Ok(db::subjects::keep(tx, asset, SubjectKind::Subject, model, &source, map.as_deref())?))
+            Ok::<_, Error>(Ok(db::subjects::keep(tx, asset, kind, model, &source, map.as_deref())?))
         })
         .await
+}
+
+/// The job that downloads what finds this.
+pub fn download_of(kind: SubjectKind) -> Job {
+    match kind {
+        SubjectKind::Subject => Job::DownloadSubjectModel,
+        SubjectKind::Sky => Job::DownloadSkyModels,
+    }
 }
 
 /// The hash of the preview at `path`, `None` when there is none.
@@ -243,17 +305,38 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 pub const TINY: SubjectSet = SubjectSet {
     id: "tiny-subject-v1",
-    package: Package {
-        files: &[Spec {
-            name: "subject.onnx",
-            path: None,
-            size: 423,
-            sha256: "7f14d21d95f0a4c2b9e9dd0fa1c792fc1af6acadf51bd678bc7a38b7bdad651b",
-        }],
-        publisher: "https://localhost/",
-        publication: Publication::Files,
-    },
+    packages: &[tiny(&[Spec {
+        name: "subject.onnx",
+        path: None,
+        size: 423,
+        sha256: "7f14d21d95f0a4c2b9e9dd0fa1c792fc1af6acadf51bd678bc7a38b7bdad651b",
+    }])],
 };
+
+/// The same for the sky, which is what is blue.
+#[cfg(test)]
+pub const TINY_SKY: SubjectSet = SubjectSet {
+    id: "tiny-sky-v1",
+    packages: &[
+        tiny(&[Spec {
+            name: "sky-finder.onnx",
+            path: None,
+            size: 1569,
+            sha256: "6b7986b5541095ac1f712dabcb0865c8efc1eed869cddeba2b0aef2baff2b0d6",
+        }]),
+        tiny(&[Spec {
+            name: "sky-drawer.onnx",
+            path: None,
+            size: 218,
+            sha256: "8a4346551b315aefd3de54fd2f06c748e041349457ec21f35ddfdd0400607371",
+        }]),
+    ],
+};
+
+#[cfg(test)]
+const fn tiny(files: &'static [Spec]) -> Package {
+    Package { files, publisher: "https://localhost/", publication: Publication::Files }
+}
 
 #[cfg(test)]
 mod real;

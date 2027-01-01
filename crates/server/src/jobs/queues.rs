@@ -77,7 +77,7 @@ const QUEUES: [Queue; 16] = [
     },
     Queue {
         name: JobQueueName::Subjects,
-        kinds: &["download_subject_model"],
+        kinds: &["download_subject_model", "download_sky_models"],
         pausable: &[],
         starts: &[],
         schedule: None,

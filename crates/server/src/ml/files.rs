@@ -522,7 +522,7 @@ mod tests {
     use crate::faces::BUFFALO_L;
     use crate::search::{SIGLIP2, TINY};
     use crate::storage::Sha256;
-    use crate::subjects::BIREFNET_LITE;
+    use crate::subjects::{BIREFNET_LITE, EOMT_SKYSEG};
     use crate::testing::test_model;
     use crate::text::PP_OCR;
 
@@ -535,7 +535,8 @@ mod tests {
     #[test]
     fn every_file_has_an_address_at_its_publisher_and_on_a_mirror() {
         let mirror: Url = "http://mirror.lan/elea/".parse().expect("a URL");
-        for package in [&SIGLIP2.package, &BUFFALO_L.package, &PP_OCR.package, &BIREFNET_LITE.package] {
+        let others = [&SIGLIP2.package, &BUFFALO_L.package, &PP_OCR.package];
+        for package in others.into_iter().chain(BIREFNET_LITE.packages).chain(EOMT_SKYSEG.packages) {
             let published = ModelFiles::new(package, "models".into(), None);
             let mirrored = ModelFiles::new(package, "models".into(), Some(mirror.clone()));
             for spec in package.published() {

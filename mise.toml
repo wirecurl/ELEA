@@ -144,6 +144,8 @@ ELEA_TEST_TEXT_MODELS = "{{config_root}}/.cache/pp-ocrv6"
 ELEA_TEST_TEXTS = "{{config_root}}/.cache/test-texts"
 ELEA_TEST_SUBJECT_MODEL = "{{config_root}}/.cache/birefnet-lite"
 ELEA_TEST_SUBJECTS = "{{config_root}}/.cache/test-subjects"
+ELEA_TEST_SKY_MODELS = "{{config_root}}/.cache/sky"
+ELEA_TEST_SKIES = "{{config_root}}/.cache/test-skies"
 
 [tasks."docker:build"]
 description = "Build the Docker image elea:dev for this machine's platform"

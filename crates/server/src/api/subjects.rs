@@ -1,10 +1,12 @@
-//! Finding the subject of a photo for an edit of it alone or of what is around it.
+//! Finding the subject of a photo or its sky for an edit of it alone or of what is around it.
 
 use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{ErrorBody, SubjectKind, SubjectMap};
 use rusqlite::Connection;
+use serde::Deserialize;
+use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
@@ -14,7 +16,7 @@ use crate::auth::Auth;
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
-use crate::extract::Path;
+use crate::extract::{Path, Query};
 use crate::jobs::{Derive, Job, Priority};
 use crate::state::AppState;
 use crate::subjects::{TooMany, Trouble, file_hash, look};
@@ -23,20 +25,30 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(find)).routes(routes!(map))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct SubjectQuery {
+    /// What to look for. Left out for what the photo is of.
+    #[serde(default)]
+    #[param(inline = false)]
+    kind: SubjectKind,
+}
+
 #[utoipa::path(
     post,
     operation_id = "find_subject",
     path = "/api/assets/{id}/subject",
     tag = "assets",
     security(("session" = []), ("device" = [])),
-    params(("id" = Uuid, Path, description = "A photo")),
+    params(("id" = Uuid, Path, description = "A photo"), SubjectQuery),
     responses(
-        (status = OK, description = "The map of the subject, for `subject` of a mask, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it", body = SubjectMap),
+        (status = OK, description = "The map of the subject or the sky, for `subject` of a mask of this kind, or `null` when the photo has no clear one. What is known comes at once, else it takes from some seconds up to a minute. Whoever gives up may ask again: the server goes on and remembers it", body = SubjectMap),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while the preview of the photo is being made, ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
-        (status = CONFLICT, description = "`asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the model is downloaded", body = ErrorBody),
+        (status = CONFLICT, description = "`asset_trashed` or `not_a_photo`; `subjects_disabled` when admins turned it off; `model_not_ready` until the models for this kind are downloaded", body = ErrorBody),
         (status = TOO_MANY_REQUESTS, description = "`too_many_subjects`: too many photos wait, of the user or of all", body = ErrorBody),
         (status = SERVICE_UNAVAILABLE, description = "`not_enough_memory` when the server has too little free for the model now, or `subject_failed`", body = ErrorBody),
     )
@@ -45,6 +57,7 @@ async fn find(
     State(state): State<AppState>,
     auth: Auth,
     Path(asset): Path<Uuid>,
+    Query(SubjectQuery { kind }): Query<SubjectQuery>,
 ) -> Result<axum::Json<SubjectMap>, Error> {
     let subjects = state.subjects();
     state
@@ -64,17 +77,16 @@ async fn find(
     let Some(source) = file_hash(&state.derived().path(asset, Rendition::Preview)).await? else {
         return Err(missing_preview(&state, asset).await?);
     };
-    let model = subjects.set().id;
-    let known = move |conn: &Connection| {
-        Ok::<_, Error>(db::subjects::found(conn, asset, SubjectKind::Subject, model, &source)?)
-    };
+    let finder = subjects.finder(kind);
+    let model = finder.id();
+    let known = move |conn: &Connection| Ok::<_, Error>(db::subjects::found(conn, asset, kind, model, &source)?);
     if let Some(map) = state.store().read(known).await? {
         return Ok(axum::Json(SubjectMap { map }));
     }
-    if !subjects.models().ready() {
+    if !finder.ready() {
         return Err(not_ready());
     }
-    let (mut answer, place) = subjects.ask(asset, auth.user).map_err(|TooMany| {
+    let (mut answer, place) = subjects.ask(asset, kind, auth.user).map_err(|TooMany| {
         Error::client(StatusCode::TOO_MANY_REQUESTS, "too_many_subjects", "too many photos wait for their subject")
     })?;
     if let Some(place) = place {
@@ -117,10 +129,10 @@ fn unavailable(code: &'static str, message: &'static str) -> Error {
     security(("session" = []), ("device" = [])),
     params(
         ("id" = Uuid, Path, description = "A photo"),
-        ("map" = String, Path, description = "The `map` of its subject, or of a mask of one of its edits"),
+        ("map" = String, Path, description = "The `map` of its subject or sky, or of a mask of one of its edits"),
     ),
     responses(
-        (status = OK, description = "Where the subject is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo", content_type = "image/png"),
+        (status = OK, description = "Where the subject or the sky is: a PNG in 8-bit grey of the shape of the photo as its file is displayed, before any turn or crop, and up to 512 pixels long. 255 is all subject, 0 is none. It never changes and stays as long as the photo", content_type = "image/png"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found` or `map_not_found`", body = ErrorBody),

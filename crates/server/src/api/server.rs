@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::State;
-use elea_protocol::{COPYING, EDITING, ErrorBody, Health, LINKING, SEARCHING, ServerInfo};
+use elea_protocol::{COPYING, EDITING, ErrorBody, Health, LINKING, SEARCHING, ServerInfo, SubjectKind};
 use rusqlite::Connection;
 
 use crate::db;
@@ -34,6 +34,7 @@ pub(super) async fn info(State(state): State<AppState>) -> Result<Json<ServerInf
         copying: COPYING,
         linking: LINKING,
         subjects,
+        sky: subjects && state.subjects().finder(SubjectKind::Sky).ready(),
     }))
 }
 
@@ -63,7 +64,7 @@ mod tests {
         assert_eq!(response.status, StatusCode::OK);
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 15, "searching": 1, "copying": 2, "linking": 1, "subjects": false })
+            json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 15, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false })
         );
 
         app.store()
@@ -80,7 +81,7 @@ mod tests {
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 15, "searching": 1, "copying": 2, "linking": 1, "subjects": false })
+            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 15, "searching": 1, "copying": 2, "linking": 1, "subjects": false, "sky": false })
         );
         app.sql("UPDATE settings SET subjects_enabled = 1", []).await;
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
