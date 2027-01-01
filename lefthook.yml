@@ -2,9 +2,15 @@
 pre-commit:
   commands:
     check:
-      run: mise run check
+      run: mise run check:changed
 
 commit-msg:
   commands:
     message:
       run: scripts/check-commit-msg.sh {1}
+
+pre-push:
+  commands:
+    checked:
+      run: mise exec -- node scripts/checks.mjs pushed
+      use_stdin: true

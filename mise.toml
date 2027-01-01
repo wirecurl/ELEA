@@ -164,12 +164,14 @@ run = [
 ]
 env = { ELEA_UPDATE_OPENAPI = "1" }
 
+[tasks."rules:check"]
+description = "Tests of what a change has checked"
+run = "node --test scripts/checks.test.mjs"
+
+[tasks."check:changed"]
+description = "Check what the staged changes touch and all that depends on it, as before each commit"
+run = "node scripts/checks.mjs changed"
+
 [tasks.check]
-description = "Format check, lint, types, tests, translations and build of everything"
-run = [
-  "mise run rust:check",
-  "mise run web:check",
-  "mise run desktop:check",
-  "mise run android:check",
-  "mise run ios:check",
-]
+description = "Format check, lint, types, tests, translations and build of everything this tree has not passed yet"
+run = "node scripts/checks.mjs all"

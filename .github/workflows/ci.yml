@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rust, web, desktop, android]
+        part: [rules, rust, web, desktop, android]
     steps:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v3

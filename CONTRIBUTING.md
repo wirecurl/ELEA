@@ -14,7 +14,10 @@ clients for desktop, web and phones. These rules apply to every change.
   else is QML on models in C++.
 - `apps/ios`: Swift 6 and SwiftUI from iOS 26 on, on the local library `crates/library`, bound through `crates/ios`
   (UniFFI) and built with Xcode.
-- `mise run check` runs format check, lint, types, tests and the build. It must pass before every commit.
+- `mise run check` runs format check, lint, types, tests and the build of everything. It must pass once for the very tip
+  that goes to `main`: the hook before a push refuses any other. Parts that the same tree passed before are not run again.
+- Before each commit `mise run check:changed` runs the same for what is staged and all that depends on it. Which path
+  needs what is said in `scripts/checks.mjs`; a path it does not know needs everything.
 
 ## Language
 
