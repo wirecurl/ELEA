@@ -124,6 +124,20 @@ final class SearchTests {
         #expect(engine.now.wanted == [100, 500, 1_000] && search.count == 10)
     }
 
+    @Test func `asks for no more than it needs while the library changes`() async throws {
+        let (session, engine) = await session(.init(found: photos(100), results: results(1_200)))
+        for _ in 0..<30 {
+            let search = try session.openSearch()
+            search.ask(for: "lake", SearchFilters())
+            for _ in 0..<100 where search.isAsking {
+                engine.tell(.libraryChanged)
+                await Task.yield()
+            }
+            try await wait { !search.isAsking }
+        }
+        #expect(engine.now.wanted == Array(repeating: 100, count: 30))
+    }
+
     @Test func `says what has yet to arrive and sends for it once`() async throws {
         let (session, engine) = await session(.init(results: results(100), unknown: 100))
         let search = try session.openSearch()

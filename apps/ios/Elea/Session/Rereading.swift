@@ -1,19 +1,23 @@
 /// Reads something each time it may have changed: once more if that is asked for while it reads, not once for each time.
 final class Rereading {
     private let read: () async -> Void
-    private var isStale = false
-    private var isReading = false
+    private var last: Task<Void, Never>?
+    /// The last one, as long as it has not begun.
+    private var next: Task<Void, Never>?
 
     init(_ read: @escaping () async -> Void) { self.read = read }
 
-    /// Returns once what was asked for is read, unless it was being read already.
+    /// Returns once it was read as it is now or later.
     func again() async {
-        isStale = true
-        guard !isReading else { return }
-        isReading = true
-        defer { isReading = false }
-        while isStale {
-            isStale = false
+        let reading = next ?? follow(last)
+        (next, last) = (reading, reading)
+        await reading.value
+    }
+
+    private func follow(_ before: Task<Void, Never>?) -> Task<Void, Never> {
+        Task {
+            await before?.value
+            next = nil
             await read()
         }
     }
