@@ -950,8 +950,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The sky** is a subject of its own. A mask that names its map says so with `kind: "sky"`; without a word, a map is of
   what the photo is of, as in every edit from before. The server keeps what each map shows and refuses one that is named
   as the other. A mask is of one subject at most, as its two workings lie between nothing and all of one, and the masks
-  of a photo together are of two. Several masks may share a map. The web app and the Android app offer it. The other apps
-  leave such an edit, or one of two maps, to the server.
+  of a photo together are of two. Several masks may share a map. All apps offer it but the one for iOS, which leaves such
+  an edit, or one of two maps, to the server.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.

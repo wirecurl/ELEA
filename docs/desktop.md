@@ -473,16 +473,20 @@ click on something grey sets the [white balance](concept.md#light-and-colour). T
   over the picture in it. While it is there the photo follows these amounts once they rest, so that the workers have
   time for it. It shows no grain. When the full size cannot be had, it says so. The original shows noise and sharpness
   as in the file.
-- **Masks of the subject** (see [Concept](concept.md#masks)): "Subject" and "Background" stand under the same plus where
-  the server is there to find it, or where a mask of the photo is of it already. While the server looks, the rest of the
-  editor goes on; Escape ends the search, and so do undo, saving, another photo and removing the mask it was for. Taken
-  from a mask or as what that is only within, there is only the subject.
-  - **The map** is kept with the pictures of the photo and is the one of them that never makes room for others, as an
-    edit that is not on the server yet is drawn with it. The SHA-256 is checked whenever it is read. Without it the photo
-    shows the last picture of the server, and the editor says what is missing instead of opening it.
-  - **On the graphics card** the masks lie in their texture twice, with nothing of the subject and with all of it, and a
-    further one tells for each pixel by its colour how far it lies between the two. A photo without such a mask is drawn
-    as before.
+- **Masks of the subject and the sky** (see [Concept](concept.md#masks)): "Subject" and "Background", "Sky" and
+  "Everything but the sky" stand under the same plus where the server said last that it finds them, or where a mask of
+  the photo is of it already. Where it does not, only admins see them, with a hint where to turn that on. What a mask or
+  the photo has no room for cannot be chosen, and the menu says why. While the server looks, the rest of the editor goes
+  on; Escape ends the search, and so do undo, saving, another photo and removing the mask it was for. Taken from a mask
+  or as what that is only within, there are only the subject and the sky themselves.
+  - **The maps** are kept with the pictures of the photo and are the ones of them that never make room for others, as an
+    edit that is not on the server yet is drawn with them. The SHA-256 is checked whenever one is read. Without all that
+    its masks name, the photo shows the last picture of the server, and the editor says what is missing instead of
+    opening it.
+  - **On the graphics card** the masks lie in their texture twice, with nothing of what they are of and with all of it,
+    and a further one tells for each pixel by its colour how far it lies between the two. A photo with two maps has both
+    in that one, below each other, and only there the second is worked out. A photo without such a mask is drawn as
+    before.
 - **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks, their colours
   or further shapes, spots, sharpness or noise reduction and refuses them. The app keeps what the server last said of
   that, so offline too it hides them in the editor. A photo that has them already is drawn with them and keeps them.
