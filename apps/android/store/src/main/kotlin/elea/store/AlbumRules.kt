@@ -234,8 +234,7 @@ public class AlbumCriteria private constructor(
             value: JsonElement,
         ): Boolean =
             try {
-                format.decodeFromJsonElement<AlbumRule>(JsonObject(mapOf(key to value)))
-                true
+                format.decodeFromJsonElement<AlbumRule>(JsonObject(mapOf(key to value))).let { true }
             } catch (_: SerializationException) {
                 false
             }
