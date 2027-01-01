@@ -16,6 +16,7 @@ import elea.engine.Part
 import elea.engine.PhotoMap
 import elea.engine.Rows
 import elea.engine.Space
+import elea.engine.SubjectEdges
 import elea.engine.TintMap
 import elea.engine.Vignette
 import java.nio.ByteBuffer
@@ -71,6 +72,10 @@ internal fun Bitmap.tintMap(): TintMap? {
         null
     }
 }
+
+/** Where the subject that was [found] in this photo, which is in the memory of the app, has its edges. */
+internal fun Bitmap.edgesOf(found: FoundSubject): SubjectEdges =
+    checkNotNull(SubjectEdges.of(found.cells, width, height)) { "a picture of that size is a map" }.also(::tell)
 
 private fun Bitmap.tell(map: PhotoMap) = strips { _, pixels, rows -> map.add(pixels, rows) }
 

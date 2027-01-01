@@ -66,6 +66,46 @@ class ShapesTest {
     }
 
     @Test
+    fun `a subject is called the background only where that is what it adds`() {
+        val subject = Mask(subject = Subject("0a".repeat(32)))
+        val background = subject.copy(inverted = true)
+        assertEquals(MaskKind.SUBJECT to MaskKind.BACKGROUND, subject.kind to background.kind)
+        assertEquals(MaskKind.SUBJECT, background.opposite().kind)
+        val mask =
+            line
+                .withFurther(subject, Joining.ADD)
+                .withFurther(background, Joining.ADD)
+                .withFurther(subject, Joining.SUBTRACT)
+                .withFurther(subject, Joining.WITHIN)
+                .withFurther(subject, Joining.ADD)
+        assertEquals(
+            listOf(
+                Triple(MaskKind.GRADIENT, null, null),
+                Triple(MaskKind.SUBJECT, Joining.ADD, 1),
+                Triple(MaskKind.BACKGROUND, Joining.ADD, null),
+                Triple(MaskKind.SUBJECT, Joining.SUBTRACT, null),
+                Triple(MaskKind.SUBJECT, Joining.WITHIN, null),
+                Triple(MaskKind.SUBJECT, Joining.ADD, 2),
+            ),
+            mask.shapeNames.map { Triple(it.kind, it.joining, it.number) },
+        )
+        assertEquals("a background says it by its name", List(6) { false }, mask.shapeNames.map { it.isAround })
+        assertEquals(listOf(false, false, true, false, false, false), List(6, mask::isAround))
+        assertEquals(
+            "what lies around it is what is left",
+            MaskKind.SUBJECT,
+            mask.joinedAs(2, Joining.SUBTRACT).shapeNames[2].kind,
+        )
+        assertEquals(background, mask.shapeAt(2))
+        assertEquals(mask, mask.withShape(1, subject))
+        assertEquals(
+            "one that is only within it never is",
+            subject,
+            line.withFurther(background, Joining.SUBTRACT).shapeAt(1),
+        )
+    }
+
+    @Test
     fun `it is told what is in the way of more`() {
         val large = (1..MOST_PARTS).fold(line) { mask, _ -> mask.withFurther(round, Joining.ADD) }
         assertNull(emptyList<Mask>().fullForMask())

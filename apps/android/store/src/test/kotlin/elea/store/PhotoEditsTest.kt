@@ -730,7 +730,7 @@ class PhotoEditsTest {
 
     @Test
     fun `what a later app made of masks is not known here, and stays`() {
-        val subject = """"subject":{"map":"${"0a".repeat(32)}"}"""
+        val subject = """"subject":{"map":"${"0a".repeat(32)}","sharp":true}"""
         val part = darkSky.replace("}}", """},"parts":[{$subject}]}""")
         listOf("""{$subject,"adjustments":{"exposure":-1.0}}""", part).forEachIndexed { index, later ->
             val number = index + 1

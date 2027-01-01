@@ -24,7 +24,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use elea_color::{
     BrightnessMap, BrightnessSurvey, Corners, Cube, DetailMap, DetailSurvey, GrainPattern, LightMap, Lut, Maps,
-    MaskLayer, Needs, Space, Survey, TintMap, TintSurvey, built_in_look_keys,
+    MaskLayer, MissingSubject, Needs, Space, Subject, SubjectMap, SubjectSurvey, Survey, TintMap, TintSurvey,
+    built_in_look_keys,
 };
 use elea_editing::draw::{self, Recipe};
 use elea_editing::{FittingProblem, Lighting};
@@ -56,6 +57,10 @@ enum Error {
     History,
     #[error("no such mask")]
     Mask,
+    #[error("no such subject")]
+    Subject,
+    #[error(transparent)]
+    MissingSubject(#[from] MissingSubject),
     #[error("no light behind the photo")]
     Light,
     #[error("it was closed")]
@@ -77,6 +82,8 @@ type Detail = Seen<DetailSurvey, DetailMap>;
 type Brightness = Seen<BrightnessSurvey, BrightnessMap>;
 /// For the colour ranges of its masks.
 type Tints = Seen<TintSurvey, TintMap>;
+/// For the masks that are of its subject.
+type Edges = Seen<SubjectSurvey, Arc<SubjectMap>>;
 
 /// Light and colour, ready to be drawn with.
 struct Development {
@@ -112,10 +119,17 @@ struct Table {
     cube: Arc<Cube>,
 }
 
+/// A subject as the server found it, whose map has these cells, 0 to 255 row by row; `None` for what is no map of one.
+fn found(env: &Env, cells: &JByteArray, across: jint, down: jint) -> Result<Option<Subject>, Error> {
+    let side = |cells: jint| u32::try_from(cells).map_err(|_| Error::Subject);
+    Ok(Subject::new((side(across)?, side(down)?), env.convert_byte_array(cells)?))
+}
+
 static LIGHTS: Held<Light> = Held::new();
 static DETAILS: Held<Detail> = Held::new();
 static BRIGHTNESSES: Held<Brightness> = Held::new();
 static TINTS: Held<Tints> = Held::new();
+static EDGES: Held<Edges> = Held::new();
 static TABLES: Held<Table> = Held::new();
 static DEVELOPMENTS: Held<Development> = Held::new();
 static VIGNETTES: Held<Vignette> = Held::new();
@@ -353,6 +367,51 @@ exported! { "elea.engine.Native"
 
     fn close_tints<'local>(_env, tints: jlong) -> () {
         TINTS.close(tints);
+        Ok(())
+    }
+
+    /// Begins to look where the edges of a photo of this size are, for the subject that was [`found`]. 0 for none.
+    fn subject_edges<'local>(
+        env,
+        cells: JByteArray<'local>,
+        across: jint,
+        down: jint,
+        width: jint,
+        height: jint,
+    ) -> jlong {
+        let Rows { full, .. } = Rows::new(0..height, width, height)?;
+        let Some(subject) = found(env, &cells, across, down)? else { return Ok(0) };
+        Ok(EDGES.keep(Edges::new(SubjectSurvey::new(subject, full), |survey| Arc::new(survey.map()))))
+    }
+
+    /// Its next rows, from the first to the last.
+    fn survey_subject_edges<'local>(
+        env,
+        edges: jlong,
+        pixels: JByteArray<'local>,
+        row: jint,
+        rows: jint,
+        width: jint,
+        height: jint,
+    ) -> () {
+        let bytes = Rows::new(row..row.saturating_add(rows), width, height)?.read(env, &pixels)?;
+        EDGES.get(edges)?.look(|survey| draw::survey_subject(survey, &bytes))
+    }
+
+    /// How many cells its map has across, once the photo is known whole.
+    fn subject_edges_width<'local>(_env, edges: jlong) -> jint {
+        jint::try_from(EDGES.get(edges)?.map()?.size().0).map_err(|_| Error::Rows)
+    }
+
+    /// The map as a texture.
+    fn subject_edges_map<'local>(env, edges: jlong) -> JByteArray<'local> {
+        let edges = EDGES.get(edges)?;
+        let map = edges.map()?;
+        Ok(env.byte_array_from_slice(&texture(map.texels().iter().copied(), map.size().0))?)
+    }
+
+    fn close_subject_edges<'local>(_env, edges: jlong) -> () {
+        EDGES.close(edges);
         Ok(())
     }
 

@@ -120,6 +120,9 @@
     <string name="edit_mask_gradient">Gradient</string>
     <string name="edit_mask_circle">Circle</string>
     <string name="edit_mask_brush">Brush</string>
+    <string name="edit_mask_subject">Subject</string>
+    <string name="edit_mask_background">Background</string>
+    <string name="edit_subject_missing">The subject of the masks can’t be loaded, so light and colour are not shown here.</string>
     <string name="edit_brush">Brush</string>
     <string name="edit_brush_about">Paint over the part of the photo that is to change.</string>
     <string name="edit_brush_paint">Paint</string>

@@ -120,6 +120,9 @@
     <string name="edit_mask_gradient">Linearer Verlauf</string>
     <string name="edit_mask_circle">Kreis</string>
     <string name="edit_mask_brush">Pinsel</string>
+    <string name="edit_mask_subject">Motiv</string>
+    <string name="edit_mask_background">Hintergrund</string>
+    <string name="edit_subject_missing">Das Motiv der Masken lässt sich nicht laden, darum erscheinen Licht und Farbe hier nicht.</string>
     <string name="edit_brush">Pinsel</string>
     <string name="edit_brush_about">Male über den Teil des Fotos, der sich ändern soll.</string>
     <string name="edit_brush_paint">Malen</string>

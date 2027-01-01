@@ -646,6 +646,15 @@ internal object Native {
     ): Long
 
     @JvmStatic
+    external fun learnSubject(
+        subject: Long,
+        name: String,
+        cells: ByteArray,
+        across: Int,
+        down: Int,
+    ): Boolean
+
+    @JvmStatic
     external fun closeSubject(subject: Long)
 
     @JvmStatic
@@ -797,6 +806,34 @@ internal object Native {
     ): Int
 
     @JvmStatic
+    external fun subjectEdges(
+        cells: ByteArray,
+        across: Int,
+        down: Int,
+        width: Int,
+        height: Int,
+    ): Long
+
+    @JvmStatic
+    external fun surveySubjectEdges(
+        edges: Long,
+        pixels: ByteArray,
+        row: Int,
+        rows: Int,
+        width: Int,
+        height: Int,
+    )
+
+    @JvmStatic
+    external fun subjectEdgesWidth(edges: Long): Int
+
+    @JvmStatic
+    external fun subjectEdgesMap(edges: Long): ByteArray
+
+    @JvmStatic
+    external fun closeSubjectEdges(edges: Long)
+
+    @JvmStatic
     external fun newMask(
         isCircle: Boolean,
         geometry: String,
@@ -860,6 +897,7 @@ internal object Native {
     external fun maskPlaces(
         width: Int,
         height: Int,
+        edges: Long,
     ): Long
 
     @JvmStatic

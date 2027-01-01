@@ -637,10 +637,12 @@ public class Library private constructor(
         withContext(Dispatchers.IO) {
             val settings = state.settings
             if (!settings.isKnown || (settings.isAdjusted && !painter.knows(settings.colour))) return@withContext null
-            // Drawing goes on without a table, which the picture would lack.
+            // The picture would lack them.
             val hasTable = settings.table?.let { presets.table(it, fetch) != null } ?: true
-            if (!hasTable) return@withContext null
-            val redrawn = settings.run { Redrawn(edit, isOfFile = true, light, masks, retouch, table, isFromLight) }
+            val hasMap = settings.map?.let { subjectMaps.map(key, it, fetch) != null } ?: true
+            if (!hasTable || !hasMap) return@withContext null
+            val redrawn =
+                settings.run { Redrawn(edit, isOfFile = true, light, masks, retouch, table, map, isFromLight) }
             painted(key, redrawn, Rendition.PREVIEW, fetch)
         }
 
@@ -678,6 +680,7 @@ public class Library private constructor(
             }
         val own = if (redrawn.isOfFile) phone.unedited(key) else null
         val table = redrawn.table?.let { sha256 -> database.look { readTable(it, sha256) } }
+        val map = redrawn.map?.let { sha256 -> database.look { readMap(it, sha256) } ?: return null }
         val longest = database.look { readAsset(it, key) }?.file?.run { maxOf(width ?: 0, height ?: 0) } ?: 0
         val sensor =
             if (redrawn.isFromLight) {
@@ -685,7 +688,7 @@ public class Library private constructor(
             } else {
                 null
             }
-        val light = redrawn.light?.let { EditLight(it, table, redrawn.masks, longest, sensor) }
+        val light = redrawn.light?.let { EditLight(it, table, redrawn.masks, longest, sensor, map) }
 
         suspend fun paint(file: File?) = file?.let { painter.draw(it, redrawn.retouch, redrawn.edit, light, side) }
 

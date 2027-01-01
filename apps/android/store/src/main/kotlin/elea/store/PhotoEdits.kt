@@ -10,6 +10,7 @@ import elea.core.RedEye
 import elea.core.Retouch
 import elea.core.RetouchSpot
 import elea.core.photoSizeOf
+import elea.core.subject
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -26,6 +27,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import okio.ByteString
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
@@ -45,6 +47,8 @@ public sealed class EditChange {
         val steps: String? = null,
         /** The names to keep it and the edit before under, which counts as a change of its own. */
         val keep: VersionNames? = null,
+        /** The map of the subject in [masks], for the phone to keep with the edit; null without one. */
+        val map: ByteString? = null,
     ) : EditChange()
 
     /** Turns photos as they are shown clockwise by so many [quarters], on top of the edits they have. */
@@ -160,6 +164,8 @@ public class EditLight(
     public val longest: Int,
     /** The light behind the photo, for an edit that starts from it and as long as the phone has it. */
     public val sensor: SensorLight.Found? = null,
+    /** The map of the subject that [masks] are of, if they are of any. */
+    public val map: ByteArray? = null,
 )
 
 /** What the server knows of edits that this has to be told. */
@@ -270,6 +276,9 @@ internal class EditSettings private constructor(
 
     /** The table that drawing them needs, by its SHA-256; null when it needs none. */
     val table: String? get() = (adjustments?.member(LOOK)?.get(LUT) as? JsonPrimitive)?.contentOrNull
+
+    /** The name of the map of the subject that masks are of; null when none is. */
+    val map: String? get() = masks.subject?.map
 
     val text: String get() = json.toString()
 
@@ -446,6 +455,8 @@ internal class Redrawn(
     val retouch: Retouch = Retouch.NONE,
     /** The table that needs, by its SHA-256; null when it needs none. */
     val table: String? = null,
+    /** The map that [masks] need, by its SHA-256; null when they need none. */
+    val map: String? = null,
     /** Whether [light] starts from the one behind the photo rather than from its picture. */
     val isFromLight: Boolean = false,
 )
@@ -462,6 +473,8 @@ private class Editing(
     val shown: EditSettings?,
     /** Whether the phone has the table that the light and colour of [wanted] may need. */
     val hasTable: Boolean,
+    /** Whether it has the map of the subject that the masks of [wanted] may be of. */
+    val hasMap: Boolean,
 ) {
     fun redrawn(): Redrawn? {
         // The photo keeps what it shows when the server cannot do it.
@@ -475,9 +488,20 @@ private class Editing(
             turns != null -> Redrawn(PhotoEdit(quarterTurns = turns), isOfFile = !isRendered)
             !wanted.isKnown -> null
             lacksLight && shown == null -> null
-            else -> litFrom(shown, wanted) ?: Redrawn(wanted.edit, isOfFile = true, light, wanted.masks, wanted.retouch)
+            else -> litFrom(shown, wanted) ?: drawnFromFile(wanted, light)
         }
     }
+
+    /** Null when that would leave out a mask without a word. */
+    private fun drawnFromFile(
+        wanted: EditSettings,
+        light: String?,
+    ): Redrawn? =
+        if (wanted.map == null || hasMap) {
+            Redrawn(wanted.edit, isOfFile = true, light, wanted.masks, wanted.retouch)
+        } else {
+            null
+        }
 
     /**
      * Has the light, colour and retouching of the picture the server shows, where that has them and all of the photo.
@@ -496,13 +520,16 @@ private class Editing(
     private fun drawsMore(wanted: EditSettings) = wanted.light != null || !wanted.retouch.isEmpty
 }
 
-private const val EDITING =
+/** The settings of a photo after the queued changes. */
+private const val WANTED = "iif(q.change_id IS NULL, e.settings, q.settings)"
+
+private val EDITING =
     """
     SELECT e.settings, e.state, e.rendering_id IS NOT NULL, e.rendered, q.change_id IS NOT NULL, q.settings,
         EXISTS (
-            SELECT 1 FROM look_tables
-            WHERE sha256 = json_extract(iif(q.change_id IS NULL, e.settings, q.settings), $TABLE_OF_LOOK)
-        )
+            SELECT 1 FROM look_tables WHERE sha256 = json_extract($WANTED, $TABLE_OF_LOOK)
+        ),
+        EXISTS (SELECT 1 FROM subject_maps WHERE sha256 = ${mapIn(WANTED)})
     FROM assets a LEFT JOIN edits e ON e.asset_id = a.id
         LEFT JOIN change_edits q ON q.asset_id = a.id
             AND q.change_id = (SELECT max(change_id) FROM change_edits WHERE asset_id = a.id)
@@ -526,6 +553,7 @@ private fun editingOf(row: SQLiteStatement): Editing {
         isRendered = isRendered,
         shown = if (isRendered) row.textOrNull(3)?.let(EditSettings::of) else EditSettings.of(PhotoEdit.NONE),
         hasTable = row.getLong(6) == 1L,
+        hasMap = row.getLong(7) == 1L,
     )
 }
 
@@ -559,7 +587,9 @@ internal fun readRedrawn(
     connection
         .query("SELECT settings, of_file FROM redrawn WHERE asset_id = ?", id) {
             val settings = EditSettings.of(it.getText(0))
-            settings.run { Redrawn(edit, isOfFile = it.getLong(1) == 1L, light, masks, retouch, table, isFromLight) }
+            settings.run {
+                Redrawn(edit, isOfFile = it.getLong(1) == 1L, light, masks, retouch, table, map, isFromLight)
+            }
         }.firstOrNull()
 
 /** The size the server gives the picture of an asset. */
@@ -704,6 +734,7 @@ internal fun enqueue(
     rules: EditRules,
 ): EditUndo? {
     val keep = (change as? EditChange.Set)?.keep
+    (change as? EditChange.Set)?.map?.let { keepMap(connection, it.sha256().hex(), it.toByteArray()) }
     val named = HashMap<String, List<Naming>>()
     val replaced =
         photosAmong(connection, keys).mapNotNull { (_, id) ->

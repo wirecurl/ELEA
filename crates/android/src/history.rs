@@ -1,5 +1,6 @@
 //! What a photo went through: the steps in the editor, which Kotlin keeps, and the edits the server has saved.
 
+use elea_color::MissingSubject;
 use elea_editing::masks::{Joining, MaskKind, MaskName};
 use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Subjects, Version, Words, steps_of, words_of};
 use elea_protocol::{CropArea, EditStyle, Mask, Perspective, PhotoEdit};
@@ -102,8 +103,9 @@ fn kind_name(kind: MaskKind) -> &'static str {
     match kind {
         MaskKind::Gradient => "GRADIENT",
         MaskKind::Circle => "CIRCLE",
-        // The app draws no subjects, so it has no words of its own for them yet.
-        MaskKind::Brush | MaskKind::Subject | MaskKind::Background => "BRUSH",
+        MaskKind::Brush => "BRUSH",
+        MaskKind::Subject => "SUBJECT",
+        MaskKind::Background => "BACKGROUND",
     }
 }
 
@@ -203,7 +205,7 @@ exported! { "elea.engine.Native"
         let size = Rows::new(0..height, width, height)?.full;
         let history: Value = serde_json::from_str(&text(env, &history)?).map_err(|_| Error::History)?;
         let entries = history.get("entries").and_then(Value::as_array).ok_or(Error::History)?;
-        Ok(HISTORIES.keep(elea_editing::versions(entries, size, Subjects::Unknown)))
+        Ok(HISTORIES.keep(elea_editing::versions(entries, size, Subjects::Drawn)))
     }
 
     fn close_history<'local>(_env, history: jlong) -> () {
@@ -257,6 +259,10 @@ exported! { "elea.engine.Native"
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
         let stage = read_stage(env, &stage)?;
         let subject = SUBJECTS.get(subject)?;
+        // It would be drawn without the mask.
+        if Mask::subject_of(stage.masks()).is_some_and(|found| !subject.room.knows_subject(&found.map)) {
+            return Err(MissingSubject.into());
+        }
         let tile = stage.tile(&subject.room, side, |adjustments| tile_lut(adjustments, table));
         let tile = tile.map_err(|_| Error::Rows)?;
         Ok(env.byte_array_from_slice(&tile.pixels)?)

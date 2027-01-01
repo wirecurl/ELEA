@@ -16,12 +16,13 @@ import elea.android.R
 import elea.core.BrightnessRange
 import elea.core.Mask
 import elea.core.PhotoSize
-import elea.engine.Cells
 import elea.engine.Colour
+import elea.engine.Coverage
 import elea.engine.DetailMap
 import elea.engine.Development
 import elea.engine.Fineness
 import elea.engine.LookTable
+import elea.engine.MaskPlaces
 import elea.engine.PhotoMasks
 import elea.engine.Sensor
 import elea.engine.Setting
@@ -66,6 +67,9 @@ internal class ShaderDeveloper(
     /** Where the last masks were, and what the shader reads that from. */
     private var covered: Pair<List<Mask>, Bitmap>? = null
 
+    /** The same for the edges of the last subject, by its name. */
+    private var edged: Pair<String, Bitmap>? = null
+
     override fun prepareDetail() {
         detail.value
     }
@@ -75,11 +79,13 @@ internal class ShaderDeveloper(
     override fun develop(
         recipe: Recipe,
         table: LookTable?,
+        subject: FoundSubject?,
         isExact: Boolean,
     ): Shown? {
         val (colour, masks) = recipe
         val fineness = if (isExact) Fineness.FINE else Fineness.LIVE
-        val drawn = if (masks.isEmpty()) null else PhotoMasks(masks, ground.places, brightness = null, tints = null)
+        val places = if (masks.isEmpty()) null else ground.placesOf(subject)
+        val drawn = places?.let { PhotoMasks(masks, it, brightness = null, tints = null) }
         val development =
             colour.run {
                 Development
@@ -91,27 +97,47 @@ internal class ShaderDeveloper(
             if (recipe.evensLight) map else null,
             if (recipe.changesDetail) detail.value else null,
             colour,
-            if (masks.isEmpty()) null else drawn(recipe),
+            places?.let { drawn(recipe, it, subject) },
         )
     }
 
-    private fun drawn(recipe: Recipe) =
-        Masks(
-            recipe.masks,
-            coverageOf(recipe.masks),
-            if (recipe.hasRanges) brightness else null,
-            if (recipe.hasTints) tints else null,
-        )
+    private fun drawn(
+        recipe: Recipe,
+        places: MaskPlaces,
+        subject: FoundSubject?,
+    ) = Masks(
+        recipe.masks,
+        coverageOf(recipe.masks, places),
+        subject?.let(::edgesOf),
+        if (recipe.hasRanges) brightness else null,
+        if (recipe.hasTints) tints else null,
+    )
 
-    private fun coverageOf(masks: List<Mask>): Bitmap =
+    private fun edgesOf(subject: FoundSubject): Bitmap =
+        synchronized(covering) {
+            edged?.takeIf { it.first == subject.name }?.second
+                ?: ground
+                    .edgesOf(subject)
+                    .texture()
+                    .toBitmap()
+                    .also { edged = subject.name to it }
+        }
+
+    private fun coverageOf(
+        masks: List<Mask>,
+        places: MaskPlaces,
+    ): Bitmap =
         synchronized(covering) {
             // Whatever else is changed about them is no part of where they are.
             val shapes = masks.map { it.copy(brightness = null, color = null, adjustments = emptyMap()) }
             covered?.takeIf { it.first == shapes }?.second
-                ?: shapes.map(ground.places::coverage).toBitmap().also { covered = shapes to it }
+                ?: shapes.map(places::coverage).toBitmap().also { covered = shapes to it }
         }
 
-    override fun draw(area: MaskArea): Bitmap = ground.draw(area)
+    override fun draw(
+        area: MaskArea,
+        subject: FoundSubject?,
+    ): Bitmap = ground.draw(area, subject)
 
     override fun close() {
         ground.close()
@@ -122,6 +148,8 @@ internal class ShaderDeveloper(
     private class Masks(
         masks: List<Mask>,
         val coverage: Bitmap,
+        /** Null when none of them is of the subject. */
+        val edges: Bitmap?,
         val brightness: Bitmap?,
         val tints: Bitmap?,
     ) {
@@ -195,6 +223,8 @@ internal class ShaderDeveloper(
             shader.setFloatUniform("evenLight", evenLight)
             shader.setMap("brightness", masks?.brightness ?: table)
             shader.setMap("coverage", masks?.coverage ?: table)
+            shader.setMap("subject", masks?.edges ?: table)
+            shader.setIntUniform("hasSubject", if (masks?.edges == null) 0 else 1)
             shader.setMap("tints", masks?.tints ?: table)
             shader.setIntUniform("hasTints", if (masks?.tints == null) 0 else 1)
             shader.setIntUniform("planes", masks?.planes ?: 0)
@@ -294,19 +324,27 @@ private class Tables(
     }
 }
 
-/** Three masks in the colours of each plane, one plane below the other. */
-private fun List<Cells>.toBitmap(): Bitmap {
-    val (width, height) = first().run { width to height }
-    val planes = chunked(CHANNELS)
-    val texels = ByteArray(planes.size * width * height * Int.SIZE_BYTES)
-    for ((plane, masks) in planes.withIndex()) {
-        val first = plane * width * height * Int.SIZE_BYTES
-        masks.forEachIndexed { channel, mask ->
-            mask.bytes.forEachIndexed { cell, covered -> texels[first + cell * Int.SIZE_BYTES + channel] = covered }
+/**
+ * Three masks in the colours of each plane, one plane below the other. If one is of the subject, they are there twice: on
+ * the left without that, and on the right with all of it everywhere.
+ */
+private fun List<Coverage>.toBitmap(): Bitmap {
+    val without = map { it.without }
+    val ends = if (all { it.with == null }) listOf(without) else listOf(without, map { it.with ?: it.without })
+    val (width, height) = without.first().run { width to height }
+    val across = width * ends.size
+    val down = (size + CHANNELS - 1) / CHANNELS * height
+    val texels = ByteArray(across * down * Int.SIZE_BYTES)
+    ends.forEachIndexed { end, masks ->
+        masks.forEachIndexed { index, mask ->
+            val first = (index / CHANNELS * height * across + end * width) * Int.SIZE_BYTES + index % CHANNELS
+            mask.bytes.forEachIndexed { cell, covered ->
+                texels[first + (cell / width * across + cell % width) * Int.SIZE_BYTES] = covered
+            }
         }
     }
     for (alpha in Int.SIZE_BYTES - 1 until texels.size step Int.SIZE_BYTES) texels[alpha] = -1
-    return createBitmap(width, planes.size * height).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(texels)) }
+    return createBitmap(across, down).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(texels)) }
 }
 
 /** Has the shader find the [map] of a photo between the middles of its cells. */

@@ -63,6 +63,8 @@ private val MaskKind.icon: Int
             MaskKind.GRADIENT -> R.drawable.lucide_square_axis_horizontal
             MaskKind.CIRCLE -> R.drawable.lucide_circle_dashed
             MaskKind.BRUSH -> R.drawable.lucide_brush
+            MaskKind.SUBJECT -> R.drawable.lucide_square_user
+            MaskKind.BACKGROUND -> R.drawable.lucide_wallpaper
         }
 
 private val Joining.icon: Int
@@ -298,7 +300,7 @@ private fun AddMask(
 private fun Kinds(
     isEnabled: Boolean,
     onChoose: (MaskKind) -> Unit,
-) = MaskKind.entries.forEach { kind ->
+) = listOf(MaskKind.GRADIENT, MaskKind.CIRCLE, MaskKind.BRUSH).forEach { kind ->
     Entry(stringResource(kind.label), kind.icon, enabled = isEnabled) { onChoose(kind) }
 }
 
@@ -322,7 +324,9 @@ private fun MoreOfMask(
                 HorizontalDivider()
                 MenuTitle(stringResource(R.string.edit_mask_whole))
             }
-            Entry(stringResource(R.string.edit_mask_invert), R.drawable.lucide_contrast, isOn = mask.inverted) {
+            // The name of a background says it already.
+            val isInverted = mask.inverted && mask.kind != MaskKind.BACKGROUND
+            Entry(stringResource(R.string.edit_mask_invert), R.drawable.lucide_contrast, isOn = isInverted) {
                 close(tool::invert)
             }
             val canCopy = tool.fullForCopy == null
@@ -348,7 +352,7 @@ private fun ColumnScope.OfShape(
             Entry(stringResource(it.label), it.icon, isOn = shape.joining == it) { onClose { tool.join(it) } }
         }
     }
-    val isInverted = tool.alone?.inverted == true
+    val isInverted = tool.alone?.inverted == true && shape.kind != MaskKind.BACKGROUND
     Entry(stringResource(R.string.edit_shape_invert), R.drawable.lucide_contrast, isOn = isInverted) {
         onClose(tool::invertShape)
     }

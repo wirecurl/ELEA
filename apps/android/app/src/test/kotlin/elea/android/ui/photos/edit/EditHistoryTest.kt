@@ -3,9 +3,11 @@ package elea.android.ui.photos.edit
 import androidx.compose.runtime.snapshots.Snapshot
 import elea.android.ui.photos.edit.EditHistory.Place
 import elea.android.ui.photos.edit.EditHistory.Reading
+import elea.core.Mask
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.Subject
 import elea.engine.Colour
 import elea.engine.Phrase
 import elea.engine.Pixels
@@ -41,6 +43,7 @@ class EditHistoryTest {
     ) : HistoryStore {
         var asked = 0
         var tables = 0
+        var subjects = 0
 
         override suspend fun saved(): String? {
             asked += 1
@@ -49,6 +52,11 @@ class EditHistoryTest {
 
         override suspend fun table(sha256: String): ByteArray? {
             tables += 1
+            return null
+        }
+
+        override suspend fun subject(name: String): FoundSubject? {
+            subjects += 1
             return null
         }
     }
@@ -231,8 +239,20 @@ class EditHistoryTest {
             assertSame(tile, history.tile(newest))
             assertNull(history.tile(gone))
             assertEquals(1 to 1, photos to store.tables)
+            assertEquals(0, store.subjects)
             history.goTo(gone)
             assertEquals("it can be gone back to all the same", listOf(Place.Since(1)), history.current)
+        }
+
+    @Test
+    fun `a tile is not drawn without the subject of its masks`() =
+        runTest {
+            val mask = Mask(subject = Subject(SHA), adjustments = mapOf("exposure" to 1.0))
+            store.answer = CompletableDeferred(entries())
+            val history = history(EditorState(bright.copy(masks = listOf(mask))))
+            read(history)
+            assertNull(history.tile(history.rows.first()))
+            assertEquals(1, store.subjects)
         }
 
     @Test

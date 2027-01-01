@@ -182,6 +182,11 @@ pub fn survey_tints(survey: &mut TintSurvey, pixels: &[u8]) {
     survey.add_8(&colors(pixels));
 }
 
+/// As [`survey`], for where the edges are that a subject ends at.
+pub fn survey_subject(survey: &mut SubjectSurvey, pixels: &[u8]) {
+    survey.add_8(&colors(pixels));
+}
+
 /// Changes light and colour. With maps or masks the picture has to show the whole photo they are of.
 pub fn develop(picture: &mut Image, recipe: Recipe) {
     let full = (picture.width, picture.height);

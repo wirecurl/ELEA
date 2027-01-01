@@ -1,9 +1,12 @@
 package elea.android.ui.photos.edit
 
+import elea.core.Mask
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.Subject
 import elea.core.VideoTrim
+import elea.engine.Cells
 import elea.engine.Colour
 import elea.engine.Setting
 import elea.store.EditChange
@@ -17,6 +20,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -241,6 +245,22 @@ class PhotoEditsTest {
             assertEquals(listOf("$change of [1]", "draw 1"), store.done)
             assertEquals(listOf(Edited.SAVED_AS to "Upright"), told.map { it.what to it.name })
             assertNotNull(told.single().undo)
+        }
+
+    @Test
+    fun `the map of the subject is saved with the masks that are of it`() =
+        runTest {
+            val edits = edits()
+            val masks = listOf(Mask(subject = Subject("0a".repeat(32))))
+            val trail = trail(PhotoEdit.NONE).with(Step(PhotoDraft(PhotoSize(400, 300)), masks = masks))
+            val content = byteArrayOf(1, 2)
+            for ((name, map) in listOf("0a" to content.toByteString(), "0b" to null)) {
+                store.done.clear()
+                edits.save(1, trail, subject = FoundSubject(name.repeat(32), content, Cells(1, content)))
+                runCurrent()
+                val change = EditChange.Set(PhotoEdit.NONE, "{}", masks, steps = trail.toSend(), map = map)
+                assertEquals(listOf("$change of [1]", "draw 1"), store.done)
+            }
         }
 
     @Test

@@ -22,6 +22,7 @@ import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.core.ApiException
 import elea.core.VideoTrim
+import elea.core.subject
 import elea.store.EditChange
 import elea.store.Library
 import elea.store.PhotoState
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okio.ByteString.Companion.toByteString
 
 /** What was done to how photos look. */
 internal enum class Edited {
@@ -204,12 +206,13 @@ internal class PhotoEdits(
 
     /**
      * Has the photo with this [key] look as the [trail] shows it, and [keep]s it as a version if there are names for that.
-     * That lasts until there is a picture of it.
+     * That lasts until there is a picture of it. Masks of a [subject] keep its map on the phone.
      */
     fun save(
         key: Long,
         trail: Trail,
         keep: VersionNames? = null,
+        subject: FoundSubject? = null,
     ) = saving {
         val shown = trail.shown
         if (keep != null && shown.isLike(trail.steps.first())) {
@@ -225,7 +228,8 @@ internal class PhotoEdits(
                 else -> Edited.SAVED
             }
         val (draft, colour, masks, retouch) = shown
-        val change = EditChange.Set(draft.edit, colour.text, masks, retouch, steps, keep)
+        val map = subject?.takeIf { it.name == masks.subject?.map }?.content?.toByteString()
+        val change = EditChange.Set(draft.edit, colour.text, masks, retouch, steps, keep, map)
         change(what, change, longArrayOf(key), keep?.name.orEmpty()).also { store.draw(key) }
     }
 

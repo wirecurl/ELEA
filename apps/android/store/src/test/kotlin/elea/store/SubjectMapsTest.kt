@@ -2,6 +2,10 @@ package elea.store
 
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.Area
+import elea.core.Mask
+import elea.core.PhotoEdit
+import elea.core.Subject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -16,6 +20,7 @@ import okio.ByteString.Companion.encodeUtf8
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -28,7 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
-/** The maps of subjects: how the phone gets them and keeps them for edits. */
+/** The maps of subjects: how the phone gets them, keeps them for edits and draws with them. */
 class SubjectMapsTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -46,6 +51,7 @@ class SubjectMapsTest {
     private val map = "a cat".encodeUtf8()
     private val name = map.sha256().hex()
     private val path = "/api/assets/${id(1)}/subject"
+    private val masks = listOf(Mask(subject = Subject(name), adjustments = mapOf("exposure" to 1.0)))
 
     @Before
     fun start() {
@@ -63,12 +69,15 @@ class SubjectMapsTest {
                         .Builder()
                         .code(status)
                         .body(body)
+                        .apply { if (asks.endsWith("/preview")) addHeader("Content-Type", "image/jpeg") }
                         .apply { if (request.method == "POST") headersDelay(200, TimeUnit.MILLISECONDS) }
                         .build()
                 }
             }
         server.startOnLoopback()
         answers["GET $path/$name"] = 200 to map.utf8()
+        answers["GET /api/assets/${id(1)}/preview"] = 200 to "shown"
+        answers["GET /api/assets/${id(1)}/unedited/preview"] = 200 to "file"
     }
 
     @After
@@ -103,6 +112,8 @@ class SubjectMapsTest {
         }
 
     private suspend fun Library.key(index: Int = 0) = timeline(TimelineView.LIBRARY).first().key(index)
+
+    private suspend fun Library.preview() = image(key(), Rendition.PREVIEW, fetch = false)?.readText()
 
     private fun <T> database(use: (Database) -> T): T =
         Database(folder.root.resolve("libraries/$ME/library.sqlite")).use(use)
@@ -147,6 +158,62 @@ class SubjectMapsTest {
             assertNull(library.subjectMaps.map(key, "0b".repeat(32)))
             assertNull("which would be another address", library.subjectMaps.map(key, "../../assets"))
             assertEquals(List(2) { "GET $path/$name" } + "GET $path/${"0b".repeat(32)}", asked)
+        }
+
+    @Test
+    fun `an edit keeps its map, and is drawn with it once the server is gone`() {
+        test { library ->
+            library.image(library.key(), Rendition.PREVIEW)
+            answers.clear()
+            library
+                .edit(EditChange.Set(PhotoEdit(quarterTurns = 1), "{}", masks, map = map), longArrayOf(library.key()))
+            assertEquals("shown by 1 within 1.0 at 2048 in {} around a cat for 400 pixels", library.preview())
+            assertEquals("nobody has to ask for it", emptyList<String>(), asked)
+        }
+        assertEquals("while it waits", listOf("a cat"), kept())
+    }
+
+    @Test
+    fun `without its map a photo shows what the server has, never itself without the mask`() =
+        test { library ->
+            library.image(library.key(), Rendition.PREVIEW)
+            library.edit(EditChange.Set(PhotoEdit(quarterTurns = 1), "{}", masks), longArrayOf(library.key()))
+            val asset = checkNotNull(library.asset(library.key()).first())
+            assertFalse(asset.isRedrawn)
+            assertEquals(400 to 300, asset.width to asset.height)
+            assertEquals("shown", library.preview())
+            assertEquals(
+                "though it knows the edit",
+                listOf(true, masks),
+                asset.edit?.run { listOf(isKnown, this.masks) },
+            )
+        }
+
+    @Test
+    fun `turning or cutting what the server drew takes no map`() {
+        val settings = settings(more = masksOf(name))
+        assets = listOf(photo(1, settings))
+        test { library ->
+            library.image(library.key(), Rendition.PREVIEW)
+            library.edit(EditChange.Turn(1), longArrayOf(library.key()))
+            assertEquals("shown by 1 within 1.0 at 2048", library.preview())
+            val edit = checkNotNull(library.asset(library.key()).first()?.edit)
+            val half = PhotoEdit(crop = Area(0.0, 0.0, 0.5, 1.0))
+            library.edit(EditChange.Set(half, edit.colour, edit.masks), longArrayOf(library.key()))
+            assertEquals("shown by 0 within 0.5 at 2048", library.preview())
+        }
+    }
+
+    @Test
+    fun `a state is drawn with its map, which is fetched, or not at all`() =
+        test { library ->
+            val state = PhotoState(PhotoEdit.NONE, "{}", masks)
+            assertNull(library.drawnAs(library.key(), state, fetch = false))
+            answers.remove("GET $path/$name")
+            assertNull("nobody has it", library.drawnAs(library.key(), state))
+            answers["GET $path/$name"] = 200 to map.utf8()
+            val drawn = library.drawnAs(library.key(), state)?.decodeToString()
+            assertEquals("a cat for 400 pixels", drawn?.substringAfter(" around "))
         }
 
     @Test

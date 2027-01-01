@@ -9,6 +9,7 @@ import elea.core.Mask
 import elea.core.MaskKind
 import elea.core.MaskPart
 import elea.core.Place
+import elea.core.Subject
 import elea.core.TintRange
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -18,11 +19,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sqrt
 
 private const val WIDTH = 400
 private const val HEIGHT = 300
 private const val ALL = """{"left":0.0,"top":0.0,"width":1.0,"height":1.0}"""
+private const val MAP = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
 private const val PLAIN = """{"mirrored":false,"quarterTurns":0,"straighten":0.0,"crop":$ALL}"""
 
 class MasksTest {
@@ -175,11 +181,12 @@ class MasksTest {
     @Test
     fun `a stroke shows where it is while it is drawn as well as afterwards`() {
         MaskPlaces(WIDTH, HEIGHT).use { places ->
-            val before = places.coverage(round)
+            val before = places.coverage(round).without
             assertEquals(WIDTH to HEIGHT, before.width to before.height)
             val drawn = places.area(round, 0, stroke, null, null)
             assertEquals(0 to 255, before.at(100, 80) to drawn.at(100, 80))
-            assertArrayEquals(places.coverage(round.copy(strokes = listOf(stroke))).bytes, drawn.bytes)
+            assertArrayEquals(places.coverage(round.copy(strokes = listOf(stroke))).without.bytes, drawn.bytes)
+            assertNull("which is all of it", places.coverage(round).with)
         }
         MaskPlaces(WIDTH, HEIGHT).use { places ->
             val within = MaskPart(subtracts = true, inverted = true)
@@ -266,6 +273,159 @@ class MasksTest {
         actual: Place,
     ) = assertTrue("$message: $actual", abs(expected.x - actual.x) < 1e-6 && abs(expected.y - actual.y) < 1e-6)
 
+    /** The dark half of the photo, whose edge is softer in the map of the server. */
+    private val half = Mask(subject = Subject(MAP))
+    private val found = Cells(200, ByteArray(200 * 150) { if (it % 200 < 100) -1 else 0 })
+
+    private fun edges(pixels: ByteArray = photo) =
+        checkNotNull(SubjectEdges.of(found, WIDTH, HEIGHT)).also { it.add(pixels, whole) }
+
+    @Test
+    fun `a mask of the subject reaches to its edge in the photo, and that of the background from there on`() {
+        edges().use { edges ->
+            MaskPlaces(WIDTH, HEIGHT, edges).use { places ->
+                val area = places.area(half, 0, null, null, null)
+                val (within, beyond) = area.at(199, 150) to area.at(200, 150)
+                assertTrue("$within and $beyond", within > 240 && beyond < 15)
+                val around = places.area(half.copy(inverted = true), 0, null, null, null)
+                assertEquals(255 - within to 255 - beyond, around.at(199, 150) to around.at(200, 150))
+                val darker = photo.copyOf()
+                val masks = PhotoMasks(listOf(half.with(Setting.EXPOSURE, -1.0)), places, null, null)
+                checkNotNull(Development.of("{}", Space.SRGB, null, null, masks = masks)).use { it.draw(darker, whole) }
+                assertTrue(darker.at(190, 150) < 40)
+                assertEquals(210, darker.at(210, 150))
+            }
+        }
+    }
+
+    @Test
+    fun `a shader finds the mask of a subject from its texture and both ends of the coverage`() {
+        // Hardly any colour and noise in it, where what a pixel is multiplied with gets large.
+        val noisy =
+            ByteArray(photo.size) {
+                if (it % 4 == 3) -1 else (photo[it - it % 4] + it / 4 * 7919 % 5 + it % 4).toByte()
+            }
+        val mixed = half.copy(parts = listOf(MaskPart(subtracts = true, circle = round.circle)))
+        edges(noisy).use { edges ->
+            val texture = edges.texture()
+            val numbers = ByteBuffer.wrap(texture.texels).order(ByteOrder.nativeOrder()).asShortBuffer()
+
+            fun number(
+                column: Int,
+                row: Int,
+                channel: Int,
+            ) = halfOf(numbers[(row * texture.width + column) * 4 + channel])
+
+            /** Between the middles of the cells, as a graphics chip has it. */
+            fun numberAt(
+                x: Int,
+                y: Int,
+                channel: Int,
+            ): Float {
+                val (left, across) = placeOf(x, WIDTH, texture.width)
+                val (above, down) = placeOf(y, HEIGHT, texture.height)
+                val (upper, lower) =
+                    listOf(above, above + 1).map { row ->
+                        val ends =
+                            listOf(left, left + 1).map { number(it.coerceAtMost(texture.width - 1), row, channel) }
+                        ends[0] + (ends[1] - ends[0]) * across
+                    }
+                return upper + (lower - upper) * down
+            }
+            MaskPlaces(WIDTH, HEIGHT, edges).use { places ->
+                val coverage = places.coverage(mixed)
+                val with = checkNotNull(coverage.with)
+                assertEquals("nothing of it, nothing of the mask", 0, coverage.without.bytes.count { it.toInt() != 0 })
+                val area = places.area(mixed, 0, null, null, null)
+                var most = 0f
+                for (y in 5 until HEIGHT - 5 step 7) {
+                    for (x in 0 until WIDTH) {
+                        val roots = List(3) { sqrt(lightOf(noisy[(y * WIDTH + x) * 4 + it])) }
+                        val sum =
+                            roots.indices.sumOf { (roots[it] * numberAt(x, y, it)).toDouble() } + numberAt(x, y, 3)
+                        val part = ((sum - 0.1) / 0.8).coerceIn(0.0, 1.0)
+                        val none = coverage.without.at(x, y)
+                        val shown = none + part * (with.at(x, y) - none)
+                        most = maxOf(most, abs(shown - area.at(x, y)).toFloat())
+                    }
+                }
+                assertTrue("$most", most <= 1.5f)
+            }
+        }
+    }
+
+    /** The cell before a pixel, and how far it is from there to the next one. */
+    private fun placeOf(
+        pixel: Int,
+        pixels: Int,
+        cells: Int,
+    ): Pair<Int, Float> {
+        val place = ((pixel + 0.5f) / pixels * cells - 0.5f).coerceIn(0f, cells - 1f)
+        val before = place.toInt().coerceAtMost(cells - 2)
+        return before to place - before
+    }
+
+    private fun halfOf(bits: Short): Float {
+        val number = bits.toInt()
+        val (exponent, rest) = (number shr 10 and 0x1f) to (number and 0x3ff) / 1024f
+        val size = if (exponent == 0) rest * 2f.pow(-14) else (1 + rest) * 2f.pow(exponent - 15)
+        return if (number < 0) -size else size
+    }
+
+    private fun lightOf(code: Byte): Float {
+        val value = (code.toInt() and 0xff) / 255f
+        return if (value <= 0.04045f) value / 12.92f else ((value + 0.055f) / 1.055f).pow(2.4f)
+    }
+
+    @Test
+    fun `without its subject a mask is not drawn at all`() {
+        assertThrows(RuntimeException::class.java) { drawn(listOf(half.with(Setting.EXPOSURE, -1.0))) }
+        MaskPlaces(WIDTH, HEIGHT).use { places ->
+            assertThrows(RuntimeException::class.java) { places.area(half, 0, null, null, null) }
+            assertThrows(RuntimeException::class.java) { places.coverage(half) }
+        }
+        assertNull("no map has as many", SubjectEdges.of(Cells(2000, ByteArray(2000)), WIDTH, HEIGHT))
+        assertNull("nor rows that are not full", SubjectEdges.of(Cells(40, ByteArray(50)), WIDTH, HEIGHT))
+    }
+
+    @Test
+    fun `a tile needs the subject of its masks`() {
+        val pixels = Pixels(WIDTH, HEIGHT, photo)
+        val stage = Stage(PLAIN, Colour.PLAIN.text, listOf(half.with(Setting.EXPOSURE, -3.0)), isKnown = true)
+        elea.engine.Subject(pixels, pixels).use { subject ->
+            assertThrows(RuntimeException::class.java) { subject.tile(stage, 8, null) }
+            assertFalse(subject.learn(MAP, Cells(40, ByteArray(0))))
+            assertTrue(subject.learn(MAP, found))
+            val tile = subject.tile(stage, 8, null).bytes.map { it.toInt() and 0xff }
+            assertTrue("$tile", tile[0] < 20)
+            assertEquals(210, tile[7 * 4])
+        }
+    }
+
+    @Test
+    fun `the history tells of the subject and of its background`() {
+        val background = half.copy(inverted = true)
+        val stages =
+            listOf(
+                emptyList(),
+                listOf(half),
+                listOf(half, background),
+                listOf(half, background.copy(parts = listOf(MaskPart(subtracts = true, subject = Subject(MAP))))),
+            ).map { Stage(PLAIN, Colour.PLAIN.text, it, isKnown = true) }
+        val second = MaskName(MaskKind.BACKGROUND, 1)
+        assertEquals(
+            listOf(
+                Phrase.MaskAdded(MaskName(MaskKind.SUBJECT, 1)),
+                Phrase.MaskAdded(second),
+                Phrase.ShapeAdded(second, Joining.SUBTRACT, MaskKind.SUBJECT),
+            ),
+            Stage.words(stages, WIDTH, HEIGHT).drop(1).map { it.phrases.single() },
+        )
+        assertEquals(second, stages[2].masks.nameOf(1))
+        assertThrows(IllegalArgumentException::class.java) { newMask(MaskKind.SUBJECT, PLAIN, WIDTH, HEIGHT) }
+        assertNull("nothing to take hold of", half.outline(PLAIN, WIDTH, HEIGHT))
+    }
+
     @Test
     fun `a brush paints finer where the photo is larger, and only as long as there is room`() {
         val brush = Brush(size = 50.0, softness = 30.0, erases = true)
@@ -344,9 +504,11 @@ class MasksTest {
             """{"id":1,"action":"edited","style":null,"createdAt":"2026-05-01T10:00:01Z","edit":
                 {"mirrored":false,"quarterTurns":0,"straighten":0,"crop":$ALL,"masks":[$mask]}}"""
         val circle = """"circle":{"centre":[0.5,0.375],"radii":[0.2,0.1],"feather":50}"""
-        val subject = """"subject":{"map":"${"0a".repeat(32)}"}"""
-        val later = listOf("""{$circle,"sky":true}""", """{$circle,"parts":[{$subject}]}""")
-        for ((mask, isKnown) in listOf("{$circle}" to true) + later.map { it to false }) {
+        val subject = """"subject":{"map":"$MAP"}"""
+        val sharp = """"subject":{"map":"$MAP","sharp":true}"""
+        val known = listOf("{$circle}", """{$circle,"parts":[{$subject}]}""")
+        val later = listOf("""{$circle,"sky":true}""", """{$circle,"parts":[{$sharp}]}""")
+        for ((mask, isKnown) in known.map { it to true } + later.map { it to false }) {
             History("""{"entries":[${entry(mask)}],"later":0}""", WIDTH, HEIGHT).use {
                 assertEquals(mask, isKnown, it.versions.last().isKnown)
                 val stage = it.stage(it.versions.lastIndex)

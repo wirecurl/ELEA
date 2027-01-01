@@ -166,7 +166,7 @@ internal fun PhotoEditor(
                 LaunchedEffect(photo, ranges) { ranges.follow { at, colour -> photo.retouched.rangesAt(at, colour) } }
                 val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
                 val magnifier = rememberMagnifier(state, zoom)
-                val darkroom = rememberDarkroom(photo, state, library, masks::area, magnifier::excerpt)
+                val darkroom = rememberDarkroom(photo, state, library, asset.key, masks::area, magnifier::excerpt)
                 val tint = remember(masks) { PhotoPicker(masks::tint) }
                 LaunchedEffect(photo, tint, darkroom) {
                     tint.follow { if (darkroom.canTint()) photo.retouched.tintAt(it) else Unpicked.TOO_LARGE }
@@ -216,7 +216,7 @@ internal fun PhotoEditor(
                     onClose,
                 ) { names ->
                     state.end()
-                    edits.save(asset.key, state.trail, names)
+                    edits.save(asset.key, state.trail, names, darkroom.subject)
                 }
             }
 
@@ -230,14 +230,15 @@ internal fun PhotoEditor(
 }
 
 /**
- * Shows the [photo] in the light and colour of the [state], and draws the [area] of a mask. An [excerpt] of the photo it
- * shows alike.
+ * Shows the [photo] with this [key] in the light and colour of the [state], and draws the [area] of a mask. An [excerpt]
+ * of the photo it shows alike.
  */
 @Composable
 internal fun rememberDarkroom(
     photo: Source.Ready,
     state: EditorState,
     library: Library,
+    key: Long,
     area: () -> MaskArea? = { null },
     excerpt: () -> Excerpt? = { null },
 ): Darkroom {
@@ -245,7 +246,8 @@ internal fun rememberDarkroom(
     val resources = LocalContext.current.applicationContext.resources
     val darkroom =
         retain(photo) {
-            Darkroom({ sha256, fetch -> unlessRefused { library.presets.table(sha256, fetch) } })
+            val table: FindTable = { sha256, fetch -> unlessRefused { library.presets.table(sha256, fetch) } }
+            Darkroom(table, subjectsOf(library, key))
         }
     val isLive = retain { drawsLive(resources) }
     LaunchedEffect(darkroom, state) {
@@ -511,7 +513,7 @@ private fun Editor(
             names = null
             waits = true
         }
-        if (darkroom.isLacking) LackingNote()
+        darkroom.lacking?.let { LackingNote(it) }
     }
     val stage: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
@@ -929,9 +931,9 @@ private fun MoreMenu(
 
 /** Says why the photo looks plain here. */
 @Composable
-internal fun LackingNote() =
+internal fun LackingNote(lack: Lack) =
     Text(
-        stringResource(R.string.edit_light_stays),
+        stringResource(lack.text),
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,

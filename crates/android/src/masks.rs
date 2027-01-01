@@ -1,6 +1,7 @@
 //! Masks of a photo while they are made. Kotlin keeps them as the server has them, and asks here where they lie and what
 //! becomes of them when they are dragged and painted.
 
+use std::slice;
 use std::sync::Arc;
 
 use elea_color::{Coverage, Lut, MaskLayer, Space};
@@ -17,7 +18,7 @@ use serde_json::json;
 use crate::colour::text;
 use crate::export::exported;
 use crate::held::Held;
-use crate::{BRIGHTNESSES, Error, Rows, TINTS, table_for};
+use crate::{BRIGHTNESSES, EDGES, Error, Rows, TINTS, table_for};
 
 /// What is worked out of the masks of one photo.
 pub(crate) struct Places {
@@ -174,10 +175,11 @@ exported! { "elea.engine.Native"
         }
     }
 
-    /// Keeps what is worked out of the masks of a photo of this size.
-    fn mask_places<'local>(_env, width: jint, height: jint) -> jlong {
+    /// Keeps what is worked out of the masks of a photo of this size, of whose subject `edges` is the map, or 0.
+    fn mask_places<'local>(_env, width: jint, height: jint, edges: jlong) -> jlong {
         let full = Rows::new(0..height, width, height)?.full;
-        Ok(PLACES.keep(Places { coverages: Coverages::new(full, None), tables: Recent::new(MAX_MASKS + 1) }))
+        let subject = if edges == 0 { None } else { Some(Arc::clone(EDGES.get(edges)?.map()?)) };
+        Ok(PLACES.keep(Places { coverages: Coverages::new(full, subject), tables: Recent::new(MAX_MASKS + 1) }))
     }
 
     fn close_mask_places<'local>(_env, places: jlong) -> () {
@@ -188,13 +190,17 @@ exported! { "elea.engine.Native"
     /// How many cells there are across, which is the same for all masks.
     fn coverage_width<'local>(_env, places: jlong) -> jint {
         let empty = Mask::default();
-        jint::try_from(PLACES.get(places)?.coverages.of(&empty).map_err(|_| Error::Mask)?.size().0).map_err(|_| Error::Rows)
+        jint::try_from(PLACES.get(places)?.coverages.of(&empty)?.size().0).map_err(|_| Error::Rows)
     }
 
-    /// How much of a mask is in each cell, in 255 steps, without its ranges.
+    /// How much of a mask is in each cell, in 255 steps, without its ranges: with nothing of the subject anywhere, and for a
+    /// mask that is of that the same once more with all of it everywhere.
     fn coverage<'local>(env, places: jlong, mask: JString<'local>) -> JByteArray<'local> {
-        let mask = read(env, &mask)?;
-        cells(env, &*PLACES.get(places)?.coverages.of(&mask).map_err(|_| Error::Mask)?)
+        let mask: Mask = read(env, &mask)?;
+        let coverage = PLACES.get(places)?.coverages.of(&mask)?;
+        let [without, with] = coverage.ends();
+        let is_of_subject = Mask::subject_of(slice::from_ref(&mask)).is_some();
+        Ok(env.byte_array_from_slice(&[without, if is_of_subject { with } else { &[] }].concat())?)
     }
 
     /// The same with its ranges, for which `brightness` and `tints` are maps or 0 while there is none, and with a `stroke`
@@ -214,8 +220,7 @@ exported! { "elea.engine.Native"
             places.coverages.of(&mask).map(|coverage| Coverage::clone(&coverage))
         } else {
             places.coverages.with_stroke(&mask, place(shape)?, &read::<BrushStroke>(env, &stroke)?)
-        }
-        .map_err(|_| Error::Mask)?;
+        }?;
         if let Some(range) = mask.brightness.filter(|_| brightness != 0) {
             area = area.within(range, BRIGHTNESSES.get(brightness)?.map()?);
         }

@@ -7,7 +7,7 @@ public data class ShapeName(
     val joining: Joining?,
     /** Among those of the same name, from 1 on; null when it is the only one. */
     val number: Int?,
-    /** Whether what it stands for is all around it. */
+    /** Whether what it stands for is all around it, unless its kind says so already. */
     val isAround: Boolean,
 )
 
@@ -37,9 +37,9 @@ private fun MaskPart.joinedAs(joining: Joining) =
 /** The shape at an [index] as a mask of its own, 0 being that of the mask itself; null where there is none. */
 public fun Mask.shapeAt(index: Int): Mask? =
     if (index == 0) {
-        Mask(gradient, circle, strokes, inverted)
+        Mask(gradient, circle, subject, strokes, inverted)
     } else {
-        parts.getOrNull(index - 1)?.run { Mask(gradient, circle, strokes, inverted) }
+        parts.getOrNull(index - 1)?.run { Mask(gradient, circle, subject, strokes, inverted) }
     }
 
 /** With this [shape], given as a mask of its own, in the place of one it has. It does the same to those before it. */
@@ -48,9 +48,9 @@ public fun Mask.withShape(
     shape: Mask,
 ): Mask =
     if (index == 0) {
-        copy(gradient = shape.gradient, circle = shape.circle, strokes = shape.strokes, inverted = shape.inverted)
+        shape.let { copy(it.gradient, it.circle, it.subject, it.strokes, it.inverted) }
     } else {
-        withPart(index) { shape.run { MaskPart(it.subtracts, inverted, gradient, circle, strokes) } }
+        withPart(index) { shape.run { MaskPart(it.subtracts, inverted, gradient, circle, subject, strokes) } }
     }
 
 private fun Mask.withPart(
@@ -58,12 +58,14 @@ private fun Mask.withPart(
     change: (MaskPart) -> MaskPart,
 ) = copy(parts = parts.mapIndexed { at, part -> if (at == index - 1) change(part) else part })
 
-/** With a further [shape], given as a mask of its own. */
+/** With a further [shape], given as a mask of its own. Only one that is added may be all around what it stands for. */
 public fun Mask.withFurther(
     shape: Mask,
     joining: Joining,
-): Mask =
-    shape.run { MaskPart(false, false, gradient, circle, strokes) }.let { copy(parts = parts + it.joinedAs(joining)) }
+): Mask {
+    val part = shape.run { MaskPart(false, false, gradient, circle, subject, strokes) }.joinedAs(joining)
+    return copy(parts = parts + part.copy(inverted = part.inverted || (joining == Joining.ADD && shape.inverted)))
+}
 
 /** With one of its further shapes doing something else to those before it. */
 public fun Mask.joinedAs(
@@ -80,15 +82,18 @@ public fun Mask.withoutPart(index: Int): Mask = copy(parts = parts.filterIndexed
 public fun Mask.isAround(index: Int): Boolean =
     if (index == 0) inverted else parts.getOrNull(index - 1)?.run { inverted && !subtracts } == true
 
+/** Of what kind the shape at an [index] is, 0 being that of the mask itself; null where there is none. */
+private fun Mask.kindAt(index: Int): MaskKind? = shapeAt(index)?.copy(inverted = isAround(index))?.kind
+
 /** What its shapes are called, with a number where the rest does not tell them apart. */
 public val Mask.shapeNames: List<ShapeName>
     get() {
         val joinings = listOf(null) + parts.map { it.joining }
-        val names = joinings.mapIndexed { index, joining -> checkNotNull(shapeAt(index)).kind to joining }
+        val names = joinings.mapIndexed { index, joining -> checkNotNull(kindAt(index)) to joining }
         return names.mapIndexed { index, name ->
             val number =
                 names.take(index + 1).count { it == name }.takeIf { names.count { other -> other == name } > 1 }
-            ShapeName(name.first, name.second, number, isAround(index))
+            ShapeName(name.first, name.second, number, isAround(index) && name.first != MaskKind.BACKGROUND)
         }
     }
 

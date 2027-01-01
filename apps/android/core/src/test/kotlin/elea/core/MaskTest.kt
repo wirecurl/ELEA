@@ -11,6 +11,8 @@ import org.junit.Test
 class MaskTest {
     private val gradient = """{"gradient":{"from":[0.5,0.1],"to":[0.5,0.4]}"""
 
+    private val map = "0a".repeat(32)
+
     private fun known(vararg masks: String) =
         Mask.allKnown(Json.parseToJsonElement(masks.joinToString(",", prefix = "[", postfix = "]")))
 
@@ -22,6 +24,9 @@ class MaskTest {
                 """{"circle":{"centre":[0.5,0.3],"radii":[0.2,0.1],"angle":30.0,"feather":50.0}}""",
                 """{"strokes":[{"radius":0.1,"softness":50.0,"erases":true,"points":[[0.1,0.2],[0.3,0.4]]}],""" +
                     """"brightness":{"low":20.0,"high":100.0},"color":{"red":0.1,"yellow":-0.05,"tolerance":30.0}}""",
+                """{"subject":{"map":"$map"}}""",
+                """{"subject":{"map":"$map"},"strokes":[{"radius":0.1,"softness":50.0,"points":[[0.1,0.2]]}],""" +
+                    """"inverted":true,"parts":[{"subtracts":true,"subject":{"map":"$map"}}]}""",
             )
         val read = checkNotNull(known(*masks.toTypedArray()))
         val combined =
@@ -35,7 +40,7 @@ class MaskTest {
             Json.encodeToJsonElement(checkNotNull(known(combined)).single()),
         )
         assertEquals(MaskKind.entries, read.map { it.kind })
-        assertEquals(listOf(false, true, true), read.map { it.isNeutral })
+        assertEquals(listOf(false, true, true, true, true), read.map { it.isNeutral })
         assertEquals(
             Place(0.1, 0.2),
             read[2]
@@ -50,7 +55,8 @@ class MaskTest {
     @Test
     fun `what a later app says of masks makes them unknown`() {
         assertEquals(1, known("$gradient}")?.size)
-        assertNull("a field", known("""$gradient,"subject":true}"""))
+        assertNull("a field", known("""$gradient,"glow":true}"""))
+        assertNull("of a subject", known("""{"subject":{"map":"$map","sharp":true}}"""))
         assertNull("an amount", known("""$gradient,"adjustments":{"grain":10.0}}"""))
         assertNull("in a part of one", known("""{"circle":{"centre":[0,0],"radii":[1,1],"feather":1,"corners":2}}"""))
         assertNull("of a colour", known("""$gradient,"color":{"red":0,"yellow":0,"tolerance":1,"hue":1}}"""))
@@ -66,6 +72,17 @@ class MaskTest {
         assertNull("more parts than there can be", known(parts(MOST_PARTS + 1)))
         assertEquals(3, known(*Array(3) { parts(MOST_PARTS) })?.size)
         assertNull("more shapes than there can be", known(*Array(3) { parts(MOST_PARTS) }, "$gradient}"))
+    }
+
+    @Test
+    fun `all masks of a photo are of the same subject`() {
+        val other = "0b".repeat(32)
+
+        fun of(map: String) = """{"subject":{"map":"$map"}}"""
+        assertEquals(Subject(map), known("$gradient}", of(map), """$gradient,"parts":[${of(map)}]}""")?.subject)
+        assertNull(known("$gradient}").orEmpty().subject)
+        assertNull("of two", known(of(map), of(other)))
+        assertNull("in a part", known(of(map), """$gradient,"parts":[${of(other)}]}"""))
     }
 
     @Test

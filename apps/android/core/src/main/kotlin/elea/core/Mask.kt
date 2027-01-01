@@ -47,6 +47,10 @@ public enum class MaskKind {
     GRADIENT,
     CIRCLE,
     BRUSH,
+    SUBJECT,
+
+    /** All around the subject. */
+    BACKGROUND,
 }
 
 /** A part of a photo with light and colour of its own, as in the protocol crate (`masks.rs`). */
@@ -54,6 +58,7 @@ public enum class MaskKind {
 public data class Mask(
     val gradient: Gradient? = null,
     val circle: Circle? = null,
+    val subject: Subject? = null,
     val strokes: List<BrushStroke> = emptyList(),
     val inverted: Boolean = false,
     /** Further shapes, which add to it or take away from it in turn. */
@@ -70,6 +75,7 @@ public data class Mask(
             when {
                 gradient != null -> MaskKind.GRADIENT
                 circle != null -> MaskKind.CIRCLE
+                subject != null -> if (inverted) MaskKind.BACKGROUND else MaskKind.SUBJECT
                 else -> MaskKind.BRUSH
             }
 
@@ -110,6 +116,7 @@ public data class Mask(
             try {
                 Json.decodeFromJsonElement<List<Mask>>(masks).takeIf { all ->
                     all.size <= MOST_MASKS &&
+                        all.subjects.distinct().size <= 1 &&
                         all.sumOf { 1 + it.parts.size } <= MOST_SHAPES &&
                         all.all { it.parts.size <= MOST_PARTS && it.adjustments.keys.all(AMOUNTS::contains) }
                 }
@@ -119,6 +126,12 @@ public data class Mask(
     }
 }
 
+private val List<Mask>.subjects: List<Subject>
+    get() = flatMap { mask -> listOfNotNull(mask.subject) + mask.parts.mapNotNull { it.subject } }
+
+/** The one that masks of a photo are of. All that are of any are of the same. */
+public val List<Mask>.subject: Subject? get() = subjects.firstOrNull()
+
 /** A further shape of a mask. One that is taken away and inverted leaves the mask only within it. */
 @Serializable
 public data class MaskPart(
@@ -126,6 +139,7 @@ public data class MaskPart(
     val inverted: Boolean = false,
     val gradient: Gradient? = null,
     val circle: Circle? = null,
+    val subject: Subject? = null,
     val strokes: List<BrushStroke> = emptyList(),
 )
 
@@ -155,6 +169,13 @@ public data class Circle(
     val angle: Double = 0.0,
     /** On how many percent of the way to its middle it fades. */
     val feather: Double,
+)
+
+/** What the server found a photo to be of. */
+@Serializable
+public data class Subject(
+    /** The SHA-256 of the picture that says where it is. */
+    val map: String,
 )
 
 @Serializable

@@ -6,6 +6,7 @@ import elea.core.MaskKind
 import elea.core.Place
 import elea.core.TintRange
 import elea.core.isAround
+import elea.core.subject
 import kotlinx.serialization.Serializable
 
 /** What a mask can change, in the order in which it is offered. */
@@ -74,7 +75,7 @@ public fun Mask.outline(
     width: Int,
     height: Int,
 ): MaskOutline? {
-    if (kind == MaskKind.BRUSH) return null
+    if (gradient == null && circle == null) return null
     val reach = (width + height).toDouble()
     val numbers = Native.maskOutline(shape, geometry, width, height, reach)
     return MaskOutline(kind, numbers.places)
@@ -97,7 +98,7 @@ public fun newMask(
     width: Int,
     height: Int,
 ): Mask {
-    require(kind != MaskKind.BRUSH) { "a mask of the brush begins with a stroke" }
+    require(kind == MaskKind.GRADIENT || kind == MaskKind.CIRCLE) { "only these lie where the photo is not asked" }
     return FORMAT.decodeFromString(Native.newMask(kind == MaskKind.CIRCLE, geometry, width, height))
 }
 
@@ -182,7 +183,7 @@ public data class Brush(
 }
 
 /** What each of some cells of a photo has, in rows of [width]. */
-public class Cells internal constructor(
+public class Cells(
     public val width: Int,
     public val bytes: ByteArray,
 ) {
@@ -239,16 +240,65 @@ public val TintRange.rows: FloatArray get() = Native.tintRows(red, yellow, toler
 /** What its colour looks like, as Android has colours. */
 public val TintRange.swatch: Int get() = Native.swatch(red, yellow) or (0xff shl 24)
 
-/** Where the masks of a photo of this size are. It keeps what takes a while to work out. */
+/** Where the subject of a photo is, down to its edges, for the masks that are of it. */
+public class SubjectEdges private constructor(
+    internal val number: Long,
+) : PhotoMap {
+    override fun add(
+        pixels: ByteArray,
+        rows: Rows,
+    ): Unit = Native.surveySubjectEdges(number, pixels, rows.first, rows.count, rows.width, rows.height)
+
+    /**
+     * How much of the subject a pixel is follows from the roots of its light times the first three numbers plus the fourth.
+     */
+    public fun texture(): Texture = Texture(Native.subjectEdgesWidth(number), Native.subjectEdgesMap(number))
+
+    override fun close(): Unit = Native.closeSubjectEdges(number)
+
+    public companion object {
+        /** For a photo of this size, in which the subject [is][found] as the server found it; null for what is no map. */
+        public fun of(
+            found: Cells,
+            width: Int,
+            height: Int,
+        ): SubjectEdges? =
+            Native
+                .subjectEdges(found.bytes, found.width, found.height, width, height)
+                .takeIf { it != 0L }
+                ?.let(::SubjectEdges)
+    }
+}
+
+/** How much of a mask is where as if nothing were of the subject of the photo, and as if all were. */
+public class Coverage internal constructor(
+    public val without: Cells,
+    /** Null for a mask that is not of the subject. */
+    public val with: Cells?,
+)
+
+/**
+ * Where the masks of a photo of this size are, for those of its [subject][edges] with where that is. It keeps what takes a
+ * while to work out.
+ */
 public class MaskPlaces(
     width: Int,
     height: Int,
+    edges: SubjectEdges? = null,
 ) : AutoCloseable {
-    internal val number = Native.maskPlaces(width, height)
+    internal val number = Native.maskPlaces(width, height, edges?.number ?: 0L)
     private val across by lazy { Native.coverageWidth(number) }
 
     /** How much of a [mask] is where, in 255 steps, without its ranges. */
-    public fun coverage(mask: Mask): Cells = Cells(across, Native.coverage(number, mask.text))
+    public fun coverage(mask: Mask): Coverage {
+        val cells = Native.coverage(number, mask.text)
+        if (listOf(mask).subject == null) return Coverage(Cells(across, cells), null)
+        val (without, with) =
+            listOf(0, 1).map { cells.size / 2 * it }.map {
+                cells.copyOfRange(it, it + cells.size / 2)
+            }
+        return Coverage(Cells(across, without), Cells(across, with))
+    }
 
     /**
      * The same as it shows: with each of its ranges once there is a map for it, and a [stroke] that is being drawn in one

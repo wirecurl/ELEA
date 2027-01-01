@@ -72,6 +72,8 @@ internal val MaskKind.label: Int
             MaskKind.GRADIENT -> R.string.edit_mask_gradient
             MaskKind.CIRCLE -> R.string.edit_mask_circle
             MaskKind.BRUSH -> R.string.edit_mask_brush
+            MaskKind.SUBJECT -> R.string.edit_mask_subject
+            MaskKind.BACKGROUND -> R.string.edit_mask_background
         }
 
 private fun MaskName.told(

@@ -1975,11 +1975,12 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   before "Save". What was saved is asked for each time, so offline there are only the steps. The steps wait with the
   edit for the server, and an edit the server refuses with them goes again without them.
 - **While a slider moves,** `crates/editing` makes a table with 33 steps a side for each frame, and a shader looks the
-  photo up in it. Before Android 13 an app has no such shader: there the processor draws the photo with at most a
-  megapixel and a table of 17 steps. Once the finger rests, both use the table of the server. A photo in Display P3 is
-  developed as such from the phone's own file, else from the server's preview for editors. The editor opens with the
-  preview in sRGB and takes the other one, once it is there, while no slider is held. With a server that has none, and
-  offline if it was never loaded, it stays with sRGB. The tiles of looks and of the history always do.
+  photo up in it. The shader works out the edges of a subject as well, from the same numbers as the server, so they stay
+  sharp in an enlarged photo. Before Android 13 an app has no such shader: there the processor draws the photo with at
+  most a megapixel and a table of 17 steps. Once the finger rests, both use the table of the server. A photo in Display
+  P3 is developed as such from the phone's own file, else from the server's preview for editors. The editor opens with
+  the preview in sRGB and takes the other one, once it is there, while no slider is held. With a server that has none,
+  and offline if it was never loaded, it stays with sRGB. The tiles of looks and of the history always do.
 - **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
   editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
   original.

@@ -7,14 +7,14 @@ use elea_editing::{Darkroom, Development, Ground, Image, Lighting, Offer, Preset
 use elea_protocol::{Adjustments, EditStyle, Exposing, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
-use jni::sys::{jdouble, jint, jlong};
+use jni::sys::{jboolean, jdouble, jint, jlong};
 use serde_json::{Value, json};
 
 use crate::colour::{exposing_from, read, text, written};
 use crate::export::exported;
 use crate::held::Held;
 use crate::retouch::Retouch;
-use crate::{Error, Rows, table_for, table_named};
+use crate::{Error, Rows, found, table_for, table_named};
 
 /// Samples along each side of a table for something as small as a tile.
 const TILE_TABLE: usize = 17;
@@ -233,6 +233,20 @@ exported! { "elea.engine.Native"
         let room = Darkroom::new(image(env, &photo, width, height)?);
         let thumbnail = image(env, &thumbnail, thumbnail_width, thumbnail_height)?;
         Ok(SUBJECTS.keep(Subject { room, thumbnail }))
+    }
+
+    /// Lets masks be of the subject that has this `name`, whose map has these cells. Says whether it is a map of one.
+    fn learn_subject<'local>(
+        env,
+        subject: jlong,
+        name: JString<'local>,
+        cells: JByteArray<'local>,
+        across: jint,
+        down: jint,
+    ) -> jboolean {
+        let Some(found) = found(env, &cells, across, down)? else { return Ok(false) };
+        SUBJECTS.get(subject)?.room.learn_subject(&text(env, &name)?, found);
+        Ok(true)
     }
 
     fn close_subject<'local>(_env, subject: jlong) -> () {

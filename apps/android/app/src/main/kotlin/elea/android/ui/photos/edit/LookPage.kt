@@ -116,7 +116,7 @@ private fun Choice(
     }
     val example = found ?: return Absent(isMissing, { attempt += 1 }, run::close, R.string.cancel)
     val state = rememberEditorState(example.asset, example.photo, library)
-    val darkroom = rememberDarkroom(example.photo, state, library)
+    val darkroom = rememberDarkroom(example.photo, state, library, example.asset.key)
     val looks = rememberLooks(example.photo, state, library, example.asset.key)
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -133,7 +133,7 @@ private fun Choice(
                 Stage(example, library, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
                     Bar(title, run::close)
-                    if (darkroom.isLacking) LackingNote()
+                    darkroom.lacking?.let { LackingNote(it) }
                     BoxWithConstraints(Modifier.weight(1f), Alignment.Center) {
                         if (run.isRunning) {
                             Progress(run, labels)
@@ -156,7 +156,7 @@ private fun Choice(
         } else {
             Column {
                 Bar(title, run::close)
-                if (darkroom.isLacking) LackingNote()
+                darkroom.lacking?.let { LackingNote(it) }
                 Stage(example, library, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
                 // As high as the controls it takes the place of, so that the photo stays put.
                 var least by remember { mutableIntStateOf(0) }

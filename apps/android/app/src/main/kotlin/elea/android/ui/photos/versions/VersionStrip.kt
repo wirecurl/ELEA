@@ -65,6 +65,7 @@ import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.edit.EDITS
 import elea.android.ui.photos.edit.PhotoEdits
 import elea.android.ui.photos.edit.StageTiles
+import elea.android.ui.photos.edit.subjectsOf
 import elea.android.ui.photos.edit.toBitmap
 import elea.android.ui.photos.edit.toPixels
 import elea.android.ui.photos.edit.unlessRefused
@@ -349,6 +350,7 @@ internal fun rememberTiles(
                 side,
                 Dispatchers.Default.limitedParallelism(1),
                 table = { unlessRefused { library.presets.table(it) } },
+                findSubject = { subjectsOf(library, asset.key)(it, true) },
                 photo = {
                     unlessRefused { uneditedOf(library, PhoneImages(context, library.phone), asset.key) }?.toPixels()
                 },

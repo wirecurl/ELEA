@@ -135,6 +135,15 @@ public class Subject(
             thumbnail.height,
         )
 
+    /**
+     * Lets masks be of the subject that the server [found] in the photo and has under this [name]. Without it a stage with
+     * such a mask has no [tile]. Says whether it is a map of one.
+     */
+    public fun learn(
+        name: String,
+        found: Cells,
+    ): Boolean = Native.learnSubject(number, name, found.bytes, found.width, found.height)
+
     /** The middle of the photo as it was at a [stage], as a square, in its look if it has one that needs a [table]. */
     public fun tile(
         stage: Stage,

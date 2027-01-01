@@ -9,6 +9,8 @@ import elea.core.Mask
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
+import elea.core.Subject
+import elea.engine.Cells
 import elea.engine.Colour
 import elea.engine.LookTable
 import elea.engine.Setting
@@ -36,6 +38,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+private const val MAP = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class DarkroomTest {
     private data class Drawn(
@@ -52,6 +56,7 @@ class DarkroomTest {
 
     private data class Masked(
         val masks: List<Mask>,
+        val subject: FoundSubject? = null,
     ) : Shown {
         override fun drawOn(
             canvas: Canvas,
@@ -76,17 +81,21 @@ class DarkroomTest {
         override fun develop(
             recipe: Recipe,
             table: LookTable?,
+            subject: FoundSubject?,
             isExact: Boolean,
         ): Shown? {
             val (colour, masks) = recipe
-            if (masks.isNotEmpty()) return Masked(masks)
+            if (masks.isNotEmpty()) return Masked(masks, subject)
             val drawn = Drawn(colour[Setting.EXPOSURE], isExact)
             made += drawn
             val lacksTable = LookTable.neededBy(colour.adjustments) != table?.sha256
             return drawn.takeIf { it.exposure < 5 && !lacksTable }
         }
 
-        override fun draw(area: MaskArea): Bitmap = error("nobody asks for one")
+        override fun draw(
+            area: MaskArea,
+            subject: FoundSubject?,
+        ): Bitmap = error("nobody asks for one")
 
         override fun close() {
             isClosed = true
@@ -114,11 +123,26 @@ class DarkroomTest {
         return here[sha256]
     }
 
+    /** The same for the subjects of masks. */
+    private val subjectsHere = mutableMapOf<String, FoundSubject>()
+    private val subjectsThere = mutableMapOf<String, FoundSubject>()
+
+    private suspend fun findSubject(
+        name: String,
+        fetch: Boolean,
+    ): FoundSubject? {
+        if (fetch) {
+            delay(1000)
+            subjectsThere[name]?.let { subjectsHere[name] = it }
+        }
+        return subjectsHere[name]
+    }
+
     private fun exposure(stops: Double) = Colour.PLAIN.with(Setting.EXPOSURE, stops)
 
     private fun TestScope.darkroom(): Darkroom {
         val room =
-            Darkroom(::find, StandardTestDispatcher(testScheduler))
+            Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
         val open = {
             opened += 1
             developer
@@ -139,7 +163,7 @@ class DarkroomTest {
             val room = darkroom()
             assertSame(plain, room.shown)
             advanceTimeBy(1000)
-            assertFalse(room.isLacking)
+            assertNull(room.lacking)
             assertEquals(0, opened)
         }
 
@@ -187,7 +211,7 @@ class DarkroomTest {
         runTest {
             val pixels = MutableStateFlow(0)
             colours.value = exposure(1.0)
-            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
+            val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
             backgroundScope.launch(frames) { room.develop(plain, { developer }, colours.map(::Recipe), pixels) }
             advanceTimeBy(200)
             assertEquals(1, developer.made.count { it.isExact })
@@ -219,6 +243,7 @@ class DarkroomTest {
                     override fun develop(
                         recipe: Recipe,
                         table: LookTable?,
+                        subject: FoundSubject?,
                         isExact: Boolean,
                     ): Shown? {
                         // The finger moves on while it is drawn.
@@ -226,10 +251,10 @@ class DarkroomTest {
                             colours.value = exposure(3.0)
                             runCurrent()
                         }
-                        return developer.develop(recipe, table, isExact)
+                        return developer.develop(recipe, table, subject, isExact)
                     }
                 }
-            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
+            val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
             backgroundScope.launch(frames) { room.develop(plain, { slow }, colours.map(::Recipe)) }
             runCurrent()
             frame()
@@ -244,10 +269,10 @@ class DarkroomTest {
             colours.value = exposure(5.0)
             frame()
             assertSame(plain, room.shown)
-            assertTrue(room.isLacking)
+            assertEquals(Lack.LOOK, room.lacking)
             colours.value = exposure(4.0)
             frame()
-            assertFalse(room.isLacking)
+            assertNull(room.lacking)
         }
 
     @Test
@@ -259,17 +284,17 @@ class DarkroomTest {
             colours.value = Colour.of("""{"adjustments":${look.format("1.0")}}""")
             val room = darkroom()
             assertEquals(Drawn(1.0), room.shown)
-            assertTrue(room.isLacking)
+            assertEquals(Lack.LOOK, room.lacking)
             advanceTimeBy(1100)
-            assertTrue(room.isLacking)
+            assertEquals(Lack.LOOK, room.lacking)
             advanceTimeBy(100)
             assertEquals(Drawn(1.0, isExact = true), room.shown)
-            assertFalse(room.isLacking)
+            assertNull(room.lacking)
 
             frame()
             colours.value = Colour.of("""{"adjustments":${look.format("2.0")}}""")
             runCurrent()
-            assertEquals("now the phone has it", Drawn(2.0) to false, room.shown to room.isLacking)
+            assertEquals("now the phone has it", Drawn(2.0) to null, room.shown to room.lacking)
         }
 
     /** Of a look that changes nothing. */
@@ -288,11 +313,51 @@ class DarkroomTest {
             val mask = Mask(Gradient(Place(0.5, 0.1), Place(0.5, 0.4)), adjustments = mapOf("exposure" to 1.0))
             val still = Step(PhotoDraft(PhotoSize(400, 300)), masks = listOf(mask.copy(adjustments = emptyMap())))
             assertTrue("one that changes nothing yet is not worth it", still.recipe.isPlain)
-            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
+            val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
             val step = still.copy(masks = still.masks + mask)
             backgroundScope.launch(frames) { room.develop(plain, { developer }, flowOf(step.recipe)) }
             runCurrent()
             assertEquals(Masked(listOf(mask)), room.shown)
+        }
+
+    private val ofSubject = Mask(subject = Subject(MAP), adjustments = mapOf("exposure" to 1.0))
+    private val found = FoundSubject(MAP, ByteArray(0), Cells(1, ByteArray(1)))
+
+    @Test
+    fun `masks of a subject wait for its map, and are asked for only once`() =
+        runTest {
+            subjectsThere[MAP] = found
+            val recipes = MutableStateFlow(Recipe(exposure(1.0)))
+            val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
+            backgroundScope.launch(frames) { room.develop(plain, { developer }, recipes) }
+            runCurrent()
+            frame()
+            recipes.value = Recipe(exposure(1.0), listOf(ofSubject))
+            runCurrent()
+            assertEquals("what was there stays meanwhile", Drawn(1.0) to null, room.shown to room.lacking)
+            advanceTimeBy(1200)
+            assertEquals(Masked(listOf(ofSubject), found), room.shown)
+            assertSame(found, room.subject)
+            subjectsHere.clear()
+            val darker = ofSubject.copy(adjustments = mapOf("exposure" to -1.0))
+            recipes.value = Recipe(masks = listOf(darker))
+            frame()
+            assertEquals("no longer looked for", Masked(listOf(darker), found), room.shown)
+            assertNull(room.lacking)
+        }
+
+    @Test
+    fun `without the map of the subject nothing of the recipe shows, and that is said`() =
+        runTest {
+            val recipes = MutableStateFlow(Recipe(exposure(2.0), listOf(ofSubject)))
+            val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
+            backgroundScope.launch(frames) { room.develop(plain, { developer }, recipes) }
+            advanceTimeBy(1200)
+            assertEquals(plain to Lack.SUBJECT, room.shown to room.lacking)
+            assertEquals(emptyList<Drawn>(), developer.made)
+            recipes.value = Recipe(exposure(2.0))
+            frame()
+            assertEquals(Drawn(2.0) to null, room.shown to room.lacking)
         }
 
     @Test
@@ -309,6 +374,7 @@ class DarkroomTest {
                         developed.await()
                         null
                     },
+                    ::findSubject,
                     StandardTestDispatcher(testScheduler),
                 )
             backgroundScope.launch(frames) {
@@ -339,7 +405,7 @@ class DarkroomTest {
     @Test
     fun `nothing is left open`() =
         runTest {
-            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
+            val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
             assertNull(room.shown)
             colours.value = exposure(1.0)
             val work = backgroundScope.launch(frames) { room.develop(plain, { developer }, colours.map(::Recipe)) }
@@ -356,16 +422,18 @@ class DarkroomTest {
 
         fun constants(path: String) =
             constant.findAll(File(path).readText()).associate { it.groupValues[1] to it.groupValues[2].toFloat() }
+        val shader = constants("src/main/res/raw/develop.agsl")
         val server =
             listOf("color/src/even", "color/src/grid", "color/src/detail", "color/src/local", "color/src/brightness")
+                .plus("color/src/subject")
                 .plus("protocol/src/adjustments")
                 .map { constants("../../../crates/$it.rs") }
                 .reduce { all, more ->
-                    assertEquals("a name for two numbers", emptySet<String>(), all.keys intersect more.keys)
+                    val twice = all.keys intersect more.keys intersect shader.keys
+                    assertEquals("a name for two numbers", emptySet<String>(), twice)
                     all + more
                 }
-        val shader = constants("src/main/res/raw/develop.agsl")
-        assertEquals(22, shader.size)
+        assertEquals(23, shader.size)
         assertEquals(server.filterKeys { it in shader }, shader)
     }
 }

@@ -20,6 +20,7 @@ import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Projection
 import elea.core.Retouch
+import elea.core.subject
 import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.LookTable
@@ -142,6 +143,7 @@ internal class BitmapPainter(
     ): Bitmap? {
         val adjustments = colour.adjustments
         val recipe = Recipe(masks = light.masks.filterNot { it.isNeutral })
+        val subject = recipe.masks.subject?.let { FoundSubject.of(it.map, light.map ?: return null) ?: return null }
         val open = ArrayList<AutoCloseable>()
 
         fun <T : AutoCloseable> T.closedLater() = also(open::add)
@@ -155,7 +157,8 @@ internal class BitmapPainter(
             val tints = if (recipe.hasTints) photo.tintMap()?.closedLater() ?: return null else null
             val masks =
                 recipe.masks.ifEmpty { null }?.let {
-                    PhotoMasks(it, MaskPlaces(photo.width, photo.height).closedLater(), brightness, tints)
+                    val edges = subject?.let(photo::edgesOf)?.closedLater()
+                    PhotoMasks(it, MaskPlaces(photo.width, photo.height, edges).closedLater(), brightness, tints)
                 }
             val behind = light.sensor?.let(SensorPicture::of)
             val sensor = behind?.let { Sensor.of(it.rendering) }?.closedLater()

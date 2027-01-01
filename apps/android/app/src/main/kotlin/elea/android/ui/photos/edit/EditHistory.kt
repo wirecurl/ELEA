@@ -43,6 +43,9 @@ internal interface HistoryStore {
 
     /** Null when it cannot be had. */
     suspend fun table(sha256: String): ByteArray?
+
+    /** The subject that masks have under this [name]; null when it cannot be had. */
+    suspend fun subject(name: String): FoundSubject?
 }
 
 internal class LibraryHistory(
@@ -52,6 +55,8 @@ internal class LibraryHistory(
     override suspend fun saved() = unlessRefused { library.editHistory(key) }
 
     override suspend fun table(sha256: String) = unlessRefused { library.presets.table(sha256) }
+
+    override suspend fun subject(name: String) = subjectsOf(library, key)(name, true)
 }
 
 /** What a photo can be gone back to: the steps since it was opened, and the edits that were ever saved. */
@@ -112,7 +117,7 @@ internal class EditHistory(
 
     /** The ids of those that could be. */
     private var keepable: Set<Long> by mutableStateOf(emptySet())
-    private val drawn = StageTiles(side, desk, store::table) { photo() }
+    private val drawn = StageTiles(side, desk, store::table, store::subject) { photo() }
     private var isClosed = false
     private val tiles =
         object : LinkedHashMap<Stage, Pixels>(MOST_TILES, 0.75f, true) {

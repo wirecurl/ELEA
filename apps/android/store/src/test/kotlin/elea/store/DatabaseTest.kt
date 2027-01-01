@@ -66,7 +66,7 @@ class DatabaseTest {
     }
 
     @Test
-    fun `a store from before subjects could be masked keeps its looks, its edits and what waits`() {
+    fun `a store from before subjects could be masked keeps its looks, its edits and what waits, and draws them`() {
         val table = "ab".repeat(32)
         val look = ""","adjustments":{"look":{"name":"Fjord","lut":"$table","strength":50.0}}"""
         val turned = settings(quarterTurns = 1, more = look)
@@ -96,6 +96,7 @@ class DatabaseTest {
                 )
                 val edits = listOf(1, 2, 3).map { number -> checkNotNull(readEdit(it, id(number))) }
                 assertEquals(listOf(0, 1, 1), edits.map { edit -> edit.settings.quarterTurns })
+                assertEquals("which it knows by now", listOf(true, true, true), edits.map { edit -> edit.isKnown })
                 assertEquals(0L, it.query("SELECT count(*) FROM subject_maps") { row -> row.getLong(0) }.single())
             }
             assertEquals(
