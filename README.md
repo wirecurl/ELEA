@@ -81,13 +81,13 @@ of `BIREFNET_LITE` in `crates/server/src/subjects/mod.rs`, and put upright JPEGs
 ## Running with Docker
 
 `ghcr.io/wirecurl/elea` holds the server, `elea-ml` with ONNX Runtime, the web app and the media tools, for
-`linux/amd64` and `linux/arm64`. `0.8.1` is that release, `0.8` the newest one of 0.8 and `latest` the newest of all.
+`linux/amd64` and `linux/arm64`. `0.9.0` is that release, `0.9` the newest one of 0.9 and `latest` the newest of all.
 
 ```yaml
 # compose.yml
 services:
   elea:
-    image: ghcr.io/wirecurl/elea:0.8.1
+    image: ghcr.io/wirecurl/elea:0.9.0
     restart: unless-stopped
     ports:
       - "127.0.0.1:8470:8470"
