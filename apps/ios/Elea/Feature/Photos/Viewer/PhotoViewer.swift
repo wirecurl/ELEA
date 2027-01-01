@@ -6,7 +6,9 @@ import UIKit
 final class PhotoViewer: UIViewController {
     /// As wide as the bars get.
     private static let barWidth: CGFloat = 480
-    private static let margin: CGFloat = 12
+    static let margin: CGFloat = 12
+    /// What each bar takes of the height with the room around it.
+    static let barRoom: CGFloat = 4 + 58 + margin
 
     private let model: ViewerModel
     private let loader: PictureLoader
@@ -39,7 +41,8 @@ final class PhotoViewer: UIViewController {
         }
         options.interactiveDismissShouldBegin = { [weak self] context in
             // Sideways leads to the next photo, and an enlarged one is moved about.
-            context.willBegin && self?.page?.isEnlarged != true && context.velocity.dy > abs(context.velocity.dx)
+            context.willBegin && self?.model.framer == nil && self?.page?.isEnlarged != true
+                && context.velocity.dy > abs(context.velocity.dx)
         }
         preferredTransition = .zoom(options: options) { [weak self, weak grid] _ in
             self.flatMap { grid?.picture(of: $0.model.photo.key) }
@@ -115,13 +118,17 @@ final class PhotoViewer: UIViewController {
         if model.follow(timeline) {
             // The pager keeps the pages beside this one, which may be others now.
             pager.dataSource = nil
-            pager.dataSource = self
         }
+        // While a frame is put, no finger leads to another photo.
+        let source = model.framer == nil ? self : nil
+        if pager.dataSource !== source { pager.dataSource = source }
         if page?.photo.key != shown.key, model.photo.key == shown.key {
             pager.setViewControllers([page(for: shown)], direction: .forward, animated: !UIAccessibility.isReduceMotionEnabled)
         }
         page?.show(shown)
         page?.playback = playback
+        page?.framer = model.framer
+        model.spot = page?.spot
         if wasRefreshing, !isRefreshing { page?.retry() }
         wasRefreshing = isRefreshing
         let isPreview = page?.isPreview == true
@@ -149,6 +156,9 @@ final class PhotoViewer: UIViewController {
             guard let self, model.photo.isLive else { return }
             if isHeld { model.playMotion() } else { model.stop() }
         }
+        let overlay = UIHostingController(rootView: PhotoOverlay(model: model, photo: photo, spot: page.spot))
+        overlay.safeAreaRegions = []
+        page.cover(with: overlay)
         return page
     }
 
@@ -158,7 +168,7 @@ final class PhotoViewer: UIViewController {
     }
 
     override func accessibilityPerformEscape() -> Bool {
-        close()
+        escaped()
         return true
     }
 
@@ -170,12 +180,12 @@ final class PhotoViewer: UIViewController {
         ]
     }
 
-    @objc private func escaped() { close() }
+    @objc private func escaped() { if model.framer == nil { close() } else { model.endFraming() } }
     @objc private func wentBack() { turn(by: -1) }
     @objc private func wentOn() { turn(by: 1) }
 
     private func turn(by step: Int) {
-        guard !isTurning, let next = model.neighbor(of: model.photo.key, by: step) else { return }
+        guard !isTurning, model.framer == nil, let next = model.neighbor(of: model.photo.key, by: step) else { return }
         pager.setViewControllers([page(for: next)], direction: step > 0 ? .forward : .reverse, animated: false)
         model.turn(to: next)
     }

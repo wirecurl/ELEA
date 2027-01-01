@@ -29,7 +29,7 @@ struct MainScreen: View {
     var body: some View {
         GeometryReader { window in
             let insets = window.safeAreaInsets
-            let floatingOffset = max(insets.bottom - 12, 16) - insets.bottom
+            let floatingOffset = insets.floatingOffset
             pages
                 .environment(\.floatingOffset, floatingOffset)
                 .environment(\.statusBarHeight, insets.top)

@@ -26,7 +26,23 @@ final class PhotoPage: UIViewController {
     /// The photo is held, or no longer.
     var onHold: (Bool) -> Void = { _ in }
 
+    /// Where the photo is on the page, for what lies on it.
+    let spot = PhotoSpot()
+    /// Puts a frame around somebody, for which a finger no longer does anything else.
+    var framer: Framer? {
+        didSet {
+            guard framer !== oldValue else { return }
+            for gesture in [twice, hold] { gesture.isEnabled = framer == nil }
+            drag.isEnabled = framer != nil
+        }
+    }
+
     private let pictures: any PictureSource
+    private let twice = UITapGestureRecognizer()
+    private let hold = UILongPressGestureRecognizer()
+    private let drag = UIPanGestureRecognizer()
+    private var overlay: UIViewController?
+    private var follower: CADisplayLink?
     private let scroll = ZoomView()
     private let picture = PictureView()
     private let film = AVPlayerLayer()
@@ -56,6 +72,53 @@ final class PhotoPage: UIViewController {
 
     override func loadView() { view = scroll }
 
+    /// Puts `overlay` over the page. It stays where it is while the photo moves below it, as `spot` tells.
+    func cover(with overlay: UIViewController) {
+        self.overlay = overlay
+        addChild(overlay)
+        overlay.view.backgroundColor = .clear
+        overlay.view.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(overlay.view)
+        let frame = scroll.frameLayoutGuide
+        NSLayoutConstraint.activate([
+            overlay.view.topAnchor.constraint(equalTo: frame.topAnchor),
+            overlay.view.bottomAnchor.constraint(equalTo: frame.bottomAnchor),
+            overlay.view.leadingAnchor.constraint(equalTo: frame.leadingAnchor),
+            overlay.view.trailingAnchor.constraint(equalTo: frame.trailingAnchor),
+        ])
+        overlay.didMove(toParent: self)
+    }
+
+    private func locate() {
+        guard overlay != nil else { return }
+        // On the way from one size to another only what is shown knows where it is.
+        let isMoving = follower != nil
+        let content = isMoving ? picture.layer.presentation() ?? picture.layer : picture.layer
+        let window = isMoving ? scroll.layer.presentation() ?? scroll.layer : scroll.layer
+        let photo = content.frame.offsetBy(dx: -window.bounds.minX, dy: -window.bounds.minY)
+        if photo != spot.photo { spot.photo = photo }
+    }
+
+    private func follow() {
+        guard overlay != nil, follower == nil else { return }
+        let follower = CADisplayLink(target: self, selector: #selector(followed))
+        follower.add(to: .main, forMode: .common)
+        self.follower = follower
+    }
+
+    @objc private func followed() { locate() }
+
+    private func stopFollowing() {
+        follower?.invalidate()
+        follower = nil
+        locate()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        stopFollowing()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         scroll.delegate = self
@@ -75,18 +138,25 @@ final class PhotoPage: UIViewController {
         picture.layer.addSublayer(film)
         film.videoGravity = .resizeAspect
         film.isHidden = true
-        scroll.addSubview(picture)
+        // Below what covers the page already.
+        scroll.insertSubview(picture, at: 0)
         spinner.color = .white
         spinner.layer.shadowOpacity = 0.5
         spinner.layer.shadowRadius = 4
         spinner.layer.shadowOffset = .zero
 
-        let twice = UITapGestureRecognizer(target: self, action: #selector(tappedTwice))
+        twice.addTarget(self, action: #selector(tappedTwice))
         twice.numberOfTapsRequired = 2
         let once = UITapGestureRecognizer(target: self, action: #selector(tapped))
         once.require(toFail: twice)
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
-        for gesture in [twice, once, hold] { scroll.addGestureRecognizer(gesture) }
+        hold.addTarget(self, action: #selector(held))
+        drag.addTarget(self, action: #selector(dragged))
+        drag.maximumNumberOfTouches = 1
+        drag.isEnabled = false
+        drag.delegate = self
+        // A finger that takes hold of nothing moves the photo.
+        scroll.panGestureRecognizer.require(toFail: drag)
+        for gesture in [twice, once, hold, drag] { scroll.addGestureRecognizer(gesture) }
         describe()
         load()
     }
@@ -98,6 +168,12 @@ final class PhotoPage: UIViewController {
         CATransaction.setDisableActions(true)
         film.frame = picture.bounds
         CATransaction.commit()
+        let page = CGRect(origin: .zero, size: scroll.bounds.size)
+        // Not those of the page, which has others while it comes in from the side.
+        let free = page.inset(by: view.window?.safeAreaInsets ?? .zero).insetBy(dx: PhotoViewer.margin, dy: PhotoViewer.barRoom)
+        if spot.page != page { spot.page = page }
+        if spot.free != free { spot.free = free }
+        locate()
     }
 
     override func updateProperties() {
@@ -157,9 +233,24 @@ final class PhotoPage: UIViewController {
         isPreview = false
     }
 
-    @objc private func tapped() { onTap() }
+    @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+        if let framer { framer.tap(at: gesture.location(in: overlay?.view)) } else { onTap() }
+    }
+
+    @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
+        guard let (start, distance) = way(of: gesture) else { return }
+        if gesture.state == .began || gesture.state == .changed { framer?.drag(from: start, by: distance) }
+    }
+
+    /// Where on the page a finger came down, and how far it went.
+    private func way(of drag: UIPanGestureRecognizer) -> (start: CGPoint, distance: CGSize)? {
+        guard let page = overlay?.view else { return nil }
+        let (now, way) = (drag.location(in: page), drag.translation(in: page))
+        return (CGPoint(x: now.x - way.x, y: now.y - way.y), CGSize(width: way.x, height: way.y))
+    }
 
     @objc private func tappedTwice(_ gesture: UITapGestureRecognizer) {
+        follow()
         guard !isEnlarged else { return scroll.setZoomScale(1, animated: true) }
         let point = gesture.location(in: picture)
         let size = CGSize(width: scroll.bounds.width / Self.closeUp, height: scroll.bounds.height / Self.closeUp)
@@ -178,6 +269,17 @@ final class PhotoPage: UIViewController {
 
 extension PhotoPage: UIScrollViewDelegate {
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { locate() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { locate() }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { follow() }
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { stopFollowing() }
+}
+
+extension PhotoPage: UIGestureRecognizerDelegate {
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard gesture === drag else { return true }
+        return way(of: drag).map { framer?.grasp(at: $0.start) == true } ?? false
+    }
 }
 
 private final class PictureView: UIImageView {

@@ -9,6 +9,8 @@ final class PeopleState {
     fileprivate(set) var all: [Person]?
     /// What the server says about its recognition; nil until it answered.
     fileprivate(set) var status: PeopleStatus?
+    /// What was said here not to be so.
+    private(set) var denied: Set<Denial> = []
     /// Who became somebody else here, by their ids, until the library has them as themselves again.
     fileprivate private(set) var merged: [String: String] = [:]
 
@@ -35,6 +37,9 @@ final class PeopleState {
         for person in all where merged[person.id] != nil && merged[person.id] == self.merged[person.id] { parted(person.id) }
         if all != self.all { self.all = all }
     }
+
+    func deny(_ guess: Guess) { denied.insert(Denial(face: guess.face, person: guess.person)) }
+    func allow(_ guess: Guess) { denied.remove(Denial(face: guess.face, person: guess.person)) }
 }
 
 /// The photos that show a person, kept up to date for as long as somebody holds on to them.
@@ -67,6 +72,7 @@ final class People {
     let state = PeopleState()
     private var isWanted = false
     private var open: [Weak<OpenPerson>] = []
+    private var faces: [Weak<OpenFaces>] = []
     private let engine: () -> (any EngineProtocol)?
     private lazy var rereading = Rereading { [weak self] in await self?.read() }
 
@@ -80,7 +86,9 @@ final class People {
 
     func reread() async {
         open.removeAll { $0.value == nil }
+        faces.removeAll { $0.value == nil }
         for person in open { Task { await person.value?.reread() } }
+        for faces in faces { Task { await faces.value?.reread() } }
         if isWanted { await rereading.again() }
     }
 
@@ -90,6 +98,16 @@ final class People {
         open.append(Weak(value: person))
         Task { await person.reread() }
         return person
+    }
+
+    /// The faces in the photo with this key, the same for all who show them at a time.
+    func faces(in key: Int64) throws(Problem) -> OpenFaces {
+        if let open = faces.lazy.compactMap(\.value).first(where: { $0.key == key }) { return open }
+        guard let engine = engine() else { throw .Failed(details: "the library is not open") }
+        let open = OpenFaces(key: key, state: state, engine: engine)
+        faces.append(Weak(value: open))
+        Task { await open.reread() }
+        return open
     }
 
     /// Asks the server whether it looks for faces and how many questions it has.

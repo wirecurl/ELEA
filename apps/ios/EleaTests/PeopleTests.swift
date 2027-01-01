@@ -122,6 +122,91 @@ struct PeopleTests {
         #expect(try await session.faces(of: "ada", in: 1) == .these(ids: ["a", "d"]))
     }
 
+    @Test func `takes guesses back that were denied, until that is undone`() async throws {
+        let guess = Guess(face: "a", person: "ada", name: "Ada")
+        let details = PhotoDetails.sample(guesses: [guess, Guess(face: "b", person: "ben", name: "Ben")], drawnFaces: ["b"])
+        let (session, engine) = await session(
+            .init(details: details, faces: [1: [.sample("a"), .sample("b", person: "cleo", name: "Cleo")]])
+        )
+        let faces = try session.people.faces(in: 1)
+        #expect(try session.people.faces(in: 1) === faces)
+        await faces.ask()
+        try await wait { faces.all.count == 2 }
+        #expect(faces.all.map(\.guess) == [guess, nil], "who is known needs no guess")
+        #expect(faces.all.map(\.isDrawn) == [false, true])
+
+        try await session.deny(guess)
+        #expect(faces.all[0].guess == nil && engine.now.said.count == 1)
+        await session.notices.undo()
+        #expect(faces.all[0].guess == guess)
+
+        engine.change { $0.problem = .FacesGone }
+        await #expect(throws: Problem.FacesGone) { try await session.deny(guess) }
+        #expect(faces.all[0].guess == guess)
+    }
+
+    @Test func `follows the faces in a photo, and asks again for guesses that could not be had`() async throws {
+        let (session, engine) = await session(.init(faces: [1: [.sample("a")]]))
+        let faces = try session.people.faces(in: 1)
+        await faces.ask()
+        try await wait { faces.all.count == 1 }
+        engine.change {
+            $0.details = .sample(guesses: [Guess(face: "a", person: "ada", name: "Ada")])
+            $0.faces[1] = [.sample("a"), .sample("b")]
+        }
+        engine.tell(.libraryChanged)
+        try await wait { faces.all.count == 2 }
+        await faces.ask()
+        #expect(faces.all[0].guess?.name == "Ada")
+    }
+
+    @Test func `knows a frame as drawn after the sync, and asks about faces that came since`() async throws {
+        var drawn = Face.sample("b", person: "ben", name: "Ben")
+        drawn.isDrawn = true
+        let (session, engine) = await session(.init(details: .sample(), faces: [1: [.sample("a")]]))
+        let faces = try session.people.faces(in: 1)
+        await faces.ask()
+        try await wait { faces.all.count == 1 }
+        engine.change { $0.faces[1] = [.sample("a"), drawn] }
+        engine.tell(.libraryChanged)
+        try await wait { faces.all.count == 2 }
+        #expect(faces.all.map(\.isDrawn) == [false, true])
+
+        engine.change {
+            $0.faces[1] = [.sample("a"), .sample("b", person: "ben", name: "Ben"), .sample("c")]
+            $0.details = .sample(guesses: [Guess(face: "c", person: "ada", name: "Ada")])
+        }
+        engine.tell(.libraryChanged)
+        try await wait { faces.all.last?.guess?.name == "Ada" }
+        #expect(faces.all.map(\.isDrawn) == [false, true, false])
+    }
+
+    @Test func `lists who is known first, and whom an edit cut away last`() {
+        let face = { (face: Face, guess: Guess?) in PhotoFace(face: face, guess: guess, isDrawn: false) }
+        let unknown = face(.sample("a"), nil)
+        let guessed = face(.sample("b"), Guess(face: "b", person: "ada", name: "Ada"))
+        let named = face(.sample("c", person: "ben", name: "Ben"), nil)
+        let away = face(.sample("d", person: "cleo", name: "Cleo", frame: nil), nil)
+        let nobody = face(.sample("e", frame: nil), nil)
+        let sorted = SortedFaces([unknown, guessed, nobody, away, named])
+        #expect(sorted.known == [guessed, named] && sorted.unknown == [unknown] && sorted.away == [away])
+        #expect(!sorted.isEmpty && SortedFaces([nobody]).isEmpty)
+    }
+
+    @Test func `names a group as a whole, and a face of somebody known on its own`() async {
+        let group = Person.sample("group", name: "")
+        let (session, _) = await session(.init(people: [group, .sample("ada")]))
+        await session.people.want()
+        let dealings = PeopleDealings(session: session)
+        let face = { PhotoFace(face: .sample("a", person: $0, name: $1), guess: nil, isDrawn: false) }
+        dealings.ask(whoIs: face("group", ""), isShared: false)
+        #expect(dealings.question == .name(group))
+        for known in [face("ada", "Ada"), face(nil, "")] {
+            dealings.ask(whoIs: known, isShared: true)
+            #expect(dealings.question == .whose(known, isShared: true))
+        }
+    }
+
     @Test func `says why something was not done`() async throws {
         let (session, engine) = await session(.init(problem: .FacesGone))
         let dealings = PeopleDealings(session: session)

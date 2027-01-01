@@ -227,6 +227,8 @@ final class PhotoGridController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         var safe = view.window?.safeAreaInsets ?? view.safeAreaInsets
+        // A sheet begins below the status bar.
+        safe.top = max(0, safe.top - view.convert(view.bounds, to: nil).minY)
         safe.top += bars.top
         safe.bottom += bars.bottom
         photos.frame = view.bounds

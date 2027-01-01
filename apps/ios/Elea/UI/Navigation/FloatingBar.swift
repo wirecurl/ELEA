@@ -8,6 +8,11 @@ extension EnvironmentValues {
     @Entry var statusBarHeight: CGFloat = 0
 }
 
+extension EdgeInsets {
+    /// `floatingOffset` in a window with these.
+    var floatingOffset: CGFloat { max(bottom - 12, 16) - bottom }
+}
+
 /// The tabs float above the content as a pill of glass, the open one inverted
 /// and named. Slide along the pill, and the tab under the finger opens on
 /// letting go.

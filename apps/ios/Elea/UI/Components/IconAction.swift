@@ -4,14 +4,22 @@ import SwiftUI
 struct IconAction: View {
     let icon: ImageResource
     let name: LocalizedStringResource
+    /// What it switches is on.
+    var isOn = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Lucide(icon).foregroundStyle(Palette.text).frame(width: 46, height: 46).contentShape(.rect)
+            Lucide(icon)
+                .foregroundStyle(isOn ? Palette.inverseText : Palette.text)
+                .frame(width: 46, height: 46)
+                // As the open tab, which shows on the glass over any photo.
+                .background { if isOn { Circle().fill(Palette.text).padding(4) } }
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .iconName(name, icon)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

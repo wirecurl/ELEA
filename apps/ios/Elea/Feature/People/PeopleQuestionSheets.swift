@@ -2,7 +2,7 @@ import EleaEngine
 import SwiftUI
 
 extension View {
-    /// Asks what `dealings` has to ask. `onPlaced` is told once photos were given to somebody.
+    /// Asks what `dealings` has to ask. `onPlaced` is told once photos or a frame were given to somebody.
     func peopleQuestions(_ dealings: PeopleDealings, onPlaced: @escaping () -> Void = {}) -> some View {
         modifier(PeopleQuestionSheets(dealings: dealings, onPlaced: onPlaced))
     }
@@ -71,6 +71,24 @@ private struct PeopleQuestionSheets: ViewModifier {
                 onPerson: { give(faces, to: .known(person: $0.id), photos, called: $0.label) },
                 onName: { give(faces, to: .new(name: $0), photos, called: $0) }
             )
+        case .whose(let face, let isShared):
+            WhoSheet(
+                session: session,
+                title: .personNameTitle,
+                isShared: isShared,
+                except: face.face.person,
+                face: face.id,
+                onPerson: { assign(face, to: .known(person: $0.id), done: .faceAssigned($0.label)) },
+                onName: { assign(face, to: .new(name: $0), done: .personNamed($0)) }
+            )
+        case .framed(let face):
+            WhoSheet(
+                session: session,
+                title: .personNameTitle,
+                isShared: face.isShared,
+                onPerson: { add(face, of: .known(person: $0.id)) },
+                onName: { add(face, of: .new(name: $0)) }
+            )
         }
     }
 
@@ -81,6 +99,19 @@ private struct PeopleQuestionSheets: ViewModifier {
     private func give(_ faces: Faces, to somebody: Somebody, _ photos: Int, called name: String) {
         dealings.act { () throws(Problem) in
             try await session.assign(faces, to: somebody, done: String(localized: .personPhotosMoved(photos, name)))
+            onPlaced()
+        }
+    }
+
+    private func assign(_ face: PhotoFace, to somebody: Somebody, done: LocalizedStringResource) {
+        dealings.act { () throws(Problem) in
+            try await session.assign(.these(ids: [face.id]), to: somebody, done: String(localized: done))
+        }
+    }
+
+    private func add(_ face: NewFace, of somebody: Somebody) {
+        dealings.act { () throws(Problem) in
+            try await session.add(face, of: somebody)
             onPlaced()
         }
     }

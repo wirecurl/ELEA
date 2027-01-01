@@ -13,11 +13,23 @@ final class ViewerModel {
     var isPreview = false
     /// Why the last change was not made.
     private(set) var problem: Problem?
+    /// Who is who shows on the photos, until the viewer closes.
+    private(set) var showsNames = false
+    /// The one face that is shown while the others are not, by its id.
+    private(set) var pointed: String?
+    /// The frame that is put around somebody now.
+    private(set) var framer: Framer?
+    /// The faces in the photo shown, once somebody wanted them.
+    private(set) var faces: OpenFaces?
+    /// Whose photos show over this one.
+    var shownPerson: String?
     /// Nothing is left to show.
     private(set) var isOver = false
 
     @ObservationIgnored let session: Session
     @ObservationIgnored let dealings: PeopleDealings
+    /// Where the photo shown is on its page.
+    @ObservationIgnored var spot: PhotoSpot?
     /// Those it is one of.
     @ObservationIgnored let photos: any PhotoSet
     @ObservationIgnored private var timeline: Timeline
@@ -48,6 +60,8 @@ final class ViewerModel {
         guard photo.key != self.photo.key else { return }
         self.photo = photo
         problem = nil
+        (faces, pointed, framer) = (nil, nil, nil)
+        if showsNames { wantFaces() }
         begin()
     }
 
@@ -75,6 +89,51 @@ final class ViewerModel {
         let isLeft = { (photo: Photo) in timeline.index(of: photo.key) != nil }
         let left = old.photos[place...].first(where: isLeft) ?? old.photos[..<place].last(where: isLeft)
         return left.flatMap { timeline.index(of: $0.key) }.map { timeline.photos[$0] }
+    }
+
+    /// What an album alone shows has people only for whose photo it is, and a video has them nowhere in particular.
+    var canShowNames: Bool { !photo.isVideo && !photo.isAlbumOnly }
+    var showsFaces: Bool { showsBars && canShowNames && playback == nil && (showsNames || pointed != nil) }
+    /// Frames can be put on the photo and moved.
+    var canFrame: Bool { canShowNames && faces?.found?.takesFrames == true }
+
+    func wantFaces() {
+        if faces == nil, !photo.isAlbumOnly { faces = try? session.people.faces(in: photo.key) }
+    }
+
+    func toggleNames() {
+        showsNames = !showsNames && pointed == nil
+        pointed = nil
+        if showsNames { wantFaces() }
+    }
+
+    /// Shows where a face is.
+    func point(at face: PhotoFace) {
+        showsBars = true
+        pointed = face.id
+    }
+
+    /// Has the user frame somebody to add, or a face anew.
+    func frame(_ face: PhotoFace?) {
+        guard canFrame, let found = faces?.found, let spot else { return }
+        stop()
+        showsBars = true
+        framer = Framer(face: face, in: found, spot: spot)
+    }
+
+    func endFraming() { framer = nil }
+
+    /// Keeps a frame that was moved, or asks who is in one that is new.
+    func submitFrame() {
+        guard let framer, let frame = framer.frame else { return }
+        if let face = framer.face {
+            dealings.act { () throws(Problem) in
+                try await self.session.move(face.id, to: frame, geometry: framer.geometry)
+                self.endFraming()
+            }
+        } else {
+            dealings.ask(.framed(NewFace(key: photo.key, frame: frame, geometry: framer.geometry, isShared: photo.isShared)))
+        }
     }
 
     /// Plays the photo shown if it is a video.

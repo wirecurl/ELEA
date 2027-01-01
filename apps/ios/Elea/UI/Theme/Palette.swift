@@ -19,6 +19,10 @@ nonisolated enum Palette {
     static let inactive = adaptive(0xE9E9E9, 0x262626)
     static let error = adaptive(0xD02C2A, 0xFA686A)
 
+    /// What is drawn on a photo, and its edge, so that it shows on any.
+    static let mark = Color(uiColor: UIColor(hex: 0xFCFCFC))
+    static let markEdge = Color.black.opacity(0.6)
+
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
     }

@@ -3,13 +3,20 @@ import SwiftUI
 
 /// What is known of a photo: at once what the timeline has, and the rest from the server.
 struct InfoSheet: View {
-    let photo: Photo
-    /// The one it is shown in.
-    let album: String?
-    let session: Session
+    let model: ViewerModel
 
     @State private var details: PhotoDetails?
     @State private var problem: Problem?
+    @State private var dealings: PeopleDealings
+    @State private var shownPerson: String?
+    @Environment(\.dismiss) private var dismiss
+
+    init(model: ViewerModel) {
+        self.model = model
+        _dealings = State(initialValue: PeopleDealings(session: model.session))
+    }
+
+    private var photo: Photo { model.photo }
 
     var body: some View {
         ScrollView {
@@ -19,6 +26,19 @@ struct InfoSheet: View {
                     .foregroundStyle(Palette.text)
                     .padding(.horizontal, Metrics.titleMargin - Metrics.pageMargin)
                     .accessibilityAddTraits(.isHeader)
+                if let description = details?.description, !description.isEmpty {
+                    Segments { RowText(icon: .lucideText, title: Text(verbatim: description)).cardRow() }
+                }
+                if let faces = model.faces {
+                    PeopleInPhoto(
+                        faces: faces,
+                        isShared: photo.isShared,
+                        dealings: dealings,
+                        onShow: { shownPerson = $0 },
+                        onPoint: { face in leave { model.point(at: face) } },
+                        onFrame: model.canFrame ? { face in leave { model.frame(face) } } : nil
+                    )
+                }
                 Segments { rows }
                 if let problem {
                     ProblemText(problem.message)
@@ -32,16 +52,31 @@ struct InfoSheet: View {
         .background(Palette.page)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .task {
-            do throws(Problem) { details = try await session.details(of: photo.key, in: album) } catch { problem = error }
+        .overlay(alignment: .bottom) { NoticePill(notices: model.session.notices).padding(.bottom, 12) }
+        .personSheet($shownPerson, session: model.session)
+        .peopleQuestions(dealings)
+        .task(id: photo.key) {
+            (details, problem) = (nil, nil)
+            model.wantFaces()
+            await model.session.people.want()
+            do throws(Problem) {
+                let details = try await model.session.details(of: photo.key, in: model.photos.album)
+                self.details = details
+                model.faces?.take(details)
+            } catch {
+                problem = error
+            }
         }
+    }
+
+    /// Goes back to the photo for what is done there.
+    private func leave(for action: () -> Void) {
+        dismiss()
+        action()
     }
 
     @ViewBuilder
     private var rows: some View {
-        if let description = details?.description, !description.isEmpty {
-            RowText(icon: .lucideText, title: Text(verbatim: description)).cardRow()
-        }
         let taken = Date(clock: photo.taken)
         FactRow(
             icon: .lucideCalendar,

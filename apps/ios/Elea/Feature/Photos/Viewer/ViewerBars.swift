@@ -7,12 +7,27 @@ struct ViewerTopBar: View {
     let onClose: () -> Void
 
     var body: some View {
+        if let framer = model.framer {
+            if framer.isCovered(by: ViewerFramingBar.room) { ViewerFramingBar(model: model, framer: framer) }
+        } else {
+            bar
+        }
+    }
+
+    private var bar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 4) {
                 IconAction(icon: .lucideX, name: .close, action: onClose)
                 PhotoTitle(photo: model.photo)
                 if model.photo.isLive {
                     IconAction(icon: .lucideCircleDotDashed, name: .livePlay, action: model.playMotion)
+                }
+                if model.showsNames, model.canFrame {
+                    IconAction(icon: .lucideUserPlus, name: .faceAdd) { model.frame(nil) }
+                }
+                if model.canShowNames {
+                    let isOn = model.showsNames || model.pointed != nil
+                    IconAction(icon: .lucideScanFace, name: .viewerNames, isOn: isOn, action: model.toggleNames)
                 }
             }
             .floatingActions()
@@ -24,6 +39,25 @@ struct ViewerTopBar: View {
             if model.isPreview { FloatingNote(text: Text(.previewOnly)) }
             if let problem = model.problem { FloatingNote(text: Text(verbatim: problem.message)) }
         }
+    }
+}
+
+/// What to do with the frame around somebody, at the foot of the screen, or at the top where it would be in the way.
+private struct ViewerFramingBar: View {
+    /// More than it takes with what is between it and the edge.
+    static let room: CGFloat = 170
+
+    let model: ViewerModel
+    let framer: Framer
+
+    var body: some View {
+        FramingBar(
+            isPlaced: framer.frame != nil,
+            isMove: framer.face != nil,
+            isDone: framer.isDone,
+            onCancel: model.endFraming,
+            onSubmit: model.submitFrame
+        )
     }
 }
 
@@ -55,8 +89,25 @@ struct ViewerBottomBar: View {
     @State private var isAdding = false
 
     var body: some View {
+        @Bindable var model = model
         VStack(spacing: 8) {
             NoticePill(notices: model.session.notices)
+            if let framer = model.framer {
+                if !framer.isCovered(by: ViewerFramingBar.room) { ViewerFramingBar(model: model, framer: framer) }
+            } else {
+                bar
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .sheet(isPresented: $isInforming) { InfoSheet(model: model) }
+        .sheet(isPresented: $isAdding) { AddToAlbumSheet(keys: [model.photo.key], session: model.session) }
+        .personSheet($model.shownPerson, session: model.session)
+        .peopleQuestions(model.dealings, onPlaced: model.endFraming)
+        .trashQuestion(isPresented: $isAsking, isShared: model.photo.isShared) { Task { await model.trash() } }
+    }
+
+    private var bar: some View {
+        VStack(spacing: 8) {
             FoundTexts(texts: model.photos.texts(of: model.photo.key))
             if model.photo.isVideo, let playback = model.playback, playback.phase == .ready {
                 PlaybackBar(playback: playback, onMute: model.mute)
@@ -80,11 +131,6 @@ struct ViewerBottomBar: View {
             }
             .floatingActions()
         }
-        .frame(maxWidth: .infinity)
-        .sheet(isPresented: $isInforming) { InfoSheet(photo: model.photo, album: model.photos.album, session: model.session) }
-        .sheet(isPresented: $isAdding) { AddToAlbumSheet(keys: [model.photo.key], session: model.session) }
-        .peopleQuestions(model.dealings)
-        .trashQuestion(isPresented: $isAsking, isShared: model.photo.isShared) { Task { await model.trash() } }
     }
 
     private var hasMore: Bool { !model.photo.isAlbumOnly || model.album?.role == .owner || canRemove }

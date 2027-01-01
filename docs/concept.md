@@ -1351,7 +1351,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
     filters alone are answered here, offline as well. What was found and is not here yet is counted and sent for. The
     last 20 texts stay on the device until somebody signs out or another person signs in.
   - **People:** who is who is said, kept and undone as on the desktop, offline as well (see [Desktop app](desktop.md)).
-    The server's suggestions are there only while it can be reached.
+    Only the server knows its suggestions and which frames users drew, so offline neither are its suggestions there, nor
+    does the app offer to move a frame it has not heard of as drawn since it was opened.
   - iOS asks before an app may reach the local network and otherwise lets requests fail as if there were none. The app
     finds out and says so.
 - **Android:** a native Kotlin and Compose app, also a full gallery, in `apps/android`; `core` is its API client and
@@ -1728,10 +1729,10 @@ same they need:
   so an app that keeps cut-outs has to fetch it again once the place changes.
 - **Undoing:** `undoPeopleEdit`, as for every change of people.
 
-The Android app does so. A photo opens without names: a button in the viewer shows them until the viewer closes, along
-with the bars, and the info can point at a single face. Somebody is added by a tap on their face, and the frame then
-fitted by its corners; two fingers move the photo below it. A screen reader puts the frame down, moves and sizes it with
-actions instead.
+The apps for Android and iOS do so. A photo opens without names: a button in the viewer shows them until the viewer
+closes, along with the bars, and the info can point at a single face. Somebody is added by a tap on their face, and the
+frame then fitted by its corners; two fingers move the photo below it. A screen reader puts the frame down, moves and
+sizes it with actions instead.
 
 ### Text in photos
 

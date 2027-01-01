@@ -1,3 +1,4 @@
+import CoreGraphics
 import EleaEngine
 import Foundation
 import Testing
@@ -97,6 +98,71 @@ struct ViewerModelTests {
         #expect(engine.now.favorites == [1: true, 2: false])
         await model.trash()
         #expect(engine.now.trashed == [2])
+    }
+
+    @Test func `shows names until it closes, and where one face is only on that photo`() async throws {
+        let (model, engine) = try await viewer(of: 1, [.sample(1), .sample(2), .sample(3, isVideo: true)])
+        engine.change { $0.faces = [1: [.sample("a")], 2: [.sample("b")]] }
+        #expect(!model.showsFaces && model.faces == nil)
+        model.point(at: PhotoFace(face: .sample("a"), guess: nil, isDrawn: false))
+        #expect(model.showsFaces && !model.showsNames)
+        model.toggleNames()
+        #expect(!model.showsFaces, "what shows one face puts it away")
+        model.toggleNames()
+        try await wait { model.faces?.all.map(\.id) == ["a"] }
+        model.turn(to: .sample(2))
+        #expect(model.showsFaces && model.pointed == nil)
+        try await wait { model.faces?.all.map(\.id) == ["b"] }
+        model.turn(to: .sample(3, isVideo: true))
+        #expect(model.showsNames && !model.showsFaces && !model.canFrame)
+        model.turn(to: .sample(1))
+        model.showsBars = false
+        #expect(!model.showsFaces)
+    }
+
+    @Test func `adds somebody in the frame put around them`() async throws {
+        let (model, engine) = try await viewer(of: 1, [.sample(1), .sample(2)])
+        let spot = PhotoSpot()
+        spot.photo = CGRect(x: 0, y: 0, width: 400, height: 300)
+        model.spot = spot
+        model.frame(nil)
+        #expect(model.framer == nil, "the faces are not known yet")
+        model.wantFaces()
+        try await wait { model.canFrame }
+        model.frame(nil)
+        model.submitFrame()
+        #expect(model.dealings.question == nil)
+        let framer = try #require(model.framer)
+        framer.tap(at: CGPoint(x: 200, y: 150))
+        model.submitFrame()
+        let frame = try #require(framer.frame)
+        let added = NewFace(key: 1, frame: frame, geometry: nil, isShared: false)
+        #expect(model.dealings.question == .framed(added) && model.framer != nil)
+        model.turn(to: .sample(2))
+        #expect(model.framer == nil)
+
+        try await model.session.add(added, of: .new(name: "Ada"))
+        #expect(engine.now.said.count == 1 && model.session.notices.current?.undo != nil)
+    }
+
+    @Test func `keeps the frame that is moved until that is done`() async throws {
+        let (model, engine) = try await viewer(of: 1, [.sample(1)])
+        engine.change { $0.faces = [1: [.sample("a")]] }
+        let spot = PhotoSpot()
+        spot.photo = CGRect(x: 0, y: 0, width: 400, height: 300)
+        model.spot = spot
+        model.wantFaces()
+        try await wait { model.canFrame && model.faces?.all.isEmpty == false }
+        model.frame(model.faces?.all.first)
+        model.framer?.move(by: CGSize(width: 40, height: 0))
+        engine.change { $0.problem = .PictureChanged }
+        model.submitFrame()
+        try await wait { model.dealings.problem == .PictureChanged }
+        #expect(model.framer != nil)
+        engine.change { $0.problem = nil }
+        model.submitFrame()
+        try await wait { model.framer == nil }
+        #expect(engine.now.said.count == 1)
     }
 }
 

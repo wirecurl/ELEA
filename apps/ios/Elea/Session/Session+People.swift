@@ -48,6 +48,39 @@ extension Session {
         try await say(done) { try $0.rejectFaces(faces: faces, person: person) }
     }
 
+    /// Says that a face is not who the server takes it for.
+    func deny(_ guess: Guess) async throws(Problem) {
+        let people = people.state
+        people.deny(guess)
+        do throws(Problem) {
+            try await say(String(localized: .faceNotNamed(guess.name))) {
+                try $0.rejectFaces(faces: .these(ids: [guess.face]), person: guess.person)
+            } onUndo: {
+                people.allow(guess)
+            }
+        } catch {
+            people.allow(guess)
+            throw error
+        }
+    }
+
+    /// Says that a face is none, or takes the frame away that a user drew.
+    func dismiss(_ face: PhotoFace) async throws(Problem) {
+        try await say(String(localized: face.isDrawn ? .faceFrameRemoved : .faceDismissed)) { [id = face.id] in try $0.dismissFace(face: id)
+        }
+    }
+
+    /// Puts a frame around somebody nobody found.
+    func add(_ face: NewFace, of somebody: Somebody) async throws(Problem) {
+        try await say(String(localized: .faceAdded)) {
+            try $0.addFace(key: face.key, frame: face.frame, geometry: face.geometry, of: somebody)
+        }
+    }
+
+    func move(_ face: String, to frame: Frame, geometry: String?) async throws(Problem) {
+        try await say(String(localized: .faceFrameMoved)) { try $0.moveFace(face: face, frame: frame, geometry: geometry) }
+    }
+
     /// What the server is not sure about, for which it has to be asked.
     func peopleQuestions() async throws(Problem) -> PeopleQuestions {
         let engine = try opened

@@ -13,6 +13,9 @@ final class PeopleDealings {
         case cover(Person)
         /// Who is in so many photos instead of the person.
         case instead(Person, Faces, photos: Int)
+        /// Who a face is, of a photo of the shared library or the personal one.
+        case whose(PhotoFace, isShared: Bool)
+        case framed(NewFace)
     }
 
     var question: Question?
@@ -42,6 +45,16 @@ final class PeopleDealings {
     }
 }
 
+/// A frame a user put around somebody nobody found.
+struct NewFace: Equatable {
+    /// The photo.
+    let key: Int64
+    let frame: Frame
+    /// The turn and crop of the photo it was put in.
+    let geometry: String?
+    let isShared: Bool
+}
+
 extension PeopleDealings.Question: Identifiable {
     var id: String {
         switch self {
@@ -49,6 +62,8 @@ extension PeopleDealings.Question: Identifiable {
         case .merge(let person): "merge \(person.id)"
         case .cover(let person): "cover \(person.id)"
         case .instead(let person, _, _): "instead \(person.id)"
+        case .whose(let face, _): "whose \(face.id)"
+        case .framed: "framed"
         }
     }
 }
