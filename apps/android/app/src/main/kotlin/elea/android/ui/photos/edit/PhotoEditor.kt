@@ -224,7 +224,7 @@ internal fun PhotoEditor(
                     onClose,
                 ) { names ->
                     state.end()
-                    edits.save(asset.key, state.trail, names, darkroom.subject)
+                    edits.save(asset.key, state.trail, names, darkroom.subjects)
                 }
             }
 

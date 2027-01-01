@@ -5,6 +5,7 @@ import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Subject
+import elea.core.SubjectKind
 import elea.core.VideoTrim
 import elea.engine.Cells
 import elea.engine.Colour
@@ -248,19 +249,19 @@ class PhotoEditsTest {
         }
 
     @Test
-    fun `the map of the subject is saved with the masks that are of it`() =
+    fun `the maps of subjects are saved with the masks that are of them`() =
         runTest {
             val edits = edits()
-            val masks = listOf(Mask(subject = Subject("0a".repeat(32))))
+            val names = listOf("0a", "0b", "0c").map { it.repeat(32) }
+            val masks = listOf(Mask(subject = Subject(names[0])), Mask(subject = Subject(names[1], SubjectKind.SKY)))
             val trail = trail(PhotoEdit.NONE).with(Step(PhotoDraft(PhotoSize(400, 300)), masks = masks))
-            val content = byteArrayOf(1, 2)
-            for ((name, map) in listOf("0a" to content.toByteString(), "0b" to null)) {
-                store.done.clear()
-                edits.save(1, trail, subject = FoundSubject(name.repeat(32), content, Cells(1, content)))
-                runCurrent()
-                val change = EditChange.Set(PhotoEdit.NONE, "{}", masks, steps = trail.toSend(), map = map)
-                assertEquals(listOf("$change of [1]", "draw 1"), store.done)
-            }
+            val found =
+                names.mapIndexed { at, name -> FoundSubject(name, byteArrayOf(at.toByte()), Cells(1, ByteArray(1))) }
+            edits.save(1, trail, subjects = found)
+            runCurrent()
+            val maps = found.take(2).map { it.content.toByteString() }
+            val change = EditChange.Set(PhotoEdit.NONE, "{}", masks, steps = trail.toSend(), maps = maps)
+            assertEquals("but not one that was looked at only", listOf("$change of [1]", "draw 1"), store.done)
         }
 
     @Test

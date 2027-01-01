@@ -222,7 +222,7 @@ internal object WritingPainter : EditPainter {
         light
             ?.let {
                 " in ${adjustmentsIn(it.colour)}${it.table?.decodeToString()?.let { table -> " of $table" }.orEmpty()}"
-            }?.plus(light.map?.let { " around ${it.decodeToString()}" }.orEmpty())
+            }?.plus(light.maps.values.joinToString("") { " around ${it.decodeToString()}" })
             ?.plus(light.sensor?.let { " from ${it.picture.readText()}" }.orEmpty())
             ?.plus(" for ${light.longest} pixels")
             .orEmpty()

@@ -9,7 +9,7 @@ import elea.store.Library
 /** The longest side of a map, as in `crates/color/src/subject.rs`. */
 private const val MOST_CELLS = 1024
 
-/** Where the server found the subject of a photo, by the [name] that masks have for it. */
+/** Where the server found a subject of a photo, by the [name] that masks have for it. */
 internal class FoundSubject(
     val name: String,
     /** The picture in grey, as it is kept. */

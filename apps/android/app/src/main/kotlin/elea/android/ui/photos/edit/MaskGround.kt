@@ -49,33 +49,25 @@ internal class MaskGround(
 ) : AutoCloseable {
     private val map = lazy { photo.brightnessMap() }
     private val colours = lazy { photo.tintMap() }
-    private val coverages = HashMap<String?, Places>()
+    private val places = MaskPlaces(photo.width, photo.height)
+
+    /** Those of the subjects that [places] knows, by their names. */
+    private val edges = HashMap<String, SubjectEdges>()
     val brightness: BrightnessMap get() = map.value
 
     /** Null when there is no memory for it. */
     val tints: TintMap? get() = colours.value
 
-    /** Where masks are, for which those of a [subject] need that. */
-    fun placesOf(subject: FoundSubject?): MaskPlaces = of(subject).places
-
-    fun edgesOf(subject: FoundSubject): SubjectEdges = checkNotNull(of(subject).edges) { "it has a subject" }
-
-    private fun of(subject: FoundSubject?) =
-        synchronized(coverages) {
-            coverages.getOrPut(subject?.name) { Places(photo, subject?.let(photo::edgesOf)) }
-        }
-
-    private class Places(
-        photo: Bitmap,
-        val edges: SubjectEdges?,
-    ) : AutoCloseable {
-        val places = MaskPlaces(photo.width, photo.height, edges)
-
-        override fun close() {
-            places.close()
-            edges?.close()
-        }
+    /** Where masks are, also those of these [subjects]. */
+    fun placesWith(subjects: List<FoundSubject>): MaskPlaces {
+        subjects.forEach(::edgesOf)
+        return places
     }
+
+    fun edgesOf(subject: FoundSubject): SubjectEdges =
+        synchronized(edges) {
+            edges.getOrPut(subject.name) { photo.edgesOf(subject).also { places.learn(subject.name, it) } }
+        }
 
     /** How much of a mask is where, for laying a colour over the photo. */
     fun draw(
@@ -85,7 +77,7 @@ internal class MaskGround(
         val (mask, shape, stroke, room) = area
         val brightness = if (mask.brightness == null) null else brightness
         val tints = if (mask.color == null) null else tints
-        val cells = placesOf(subject).area(mask, shape, stroke?.within(room), brightness, tints)
+        val cells = placesWith(listOfNotNull(subject)).area(mask, shape, stroke?.within(room), brightness, tints)
         return createBitmap(cells.width, cells.height, Bitmap.Config.ALPHA_8).also {
             it.copyPixelsFromBuffer(ByteBuffer.wrap(cells.bytes))
         }
@@ -93,6 +85,7 @@ internal class MaskGround(
 
     override fun close() {
         listOf(map, colours).filter { it.isInitialized() }.forEach { it.value?.close() }
-        coverages.values.forEach { it.close() }
+        places.close()
+        edges.values.forEach { it.close() }
     }
 }

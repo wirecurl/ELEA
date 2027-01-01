@@ -9,11 +9,11 @@ uniform shader fine;
 // What the sensor saw behind the photo, in the codes of `crates/color/src/raw.rs`.
 uniform shader behind;
 uniform shader brightness;
-// Three masks in the colours, and the next ones below them. With a subject on the left without it, and on the right with
-// all of it everywhere.
+// Three masks in the colours, and the next ones below them. With a subject on the left without any, and on the right
+// with all of its own everywhere for each.
 uniform shader coverage;
-// How much of the subject a pixel is, by the roots of its light.
-uniform shader subject;
+// How much of a subject a pixel is, by the roots of its light. A second subject is below the first one.
+uniform shader subjects;
 // How red a pixel is, and below that how yellow.
 uniform shader tints;
 // Where the first pixel of it lies on the photo, from 0 to 1, and how far one goes on along a row and a column.
@@ -26,7 +26,7 @@ uniform float2 areasSize;
 uniform float2 fineSize;
 uniform float2 brightnessSize;
 uniform float2 coverageSize;
-uniform float2 subjectSize;
+uniform float2 subjectsSize;
 uniform float2 tintsSize;
 uniform float tableSize;
 // How far below each table the one is that says what other light changes before it, if there is one: for the table of the
@@ -53,7 +53,9 @@ uniform float4x4 more[3];
 // number of each, then the second and so on up to the sixth. All of them are 0 without such a range.
 uniform float3 tinted[18];
 uniform int hasTints;
-uniform int hasSubject;
+uniform int subjectCount;
+// 1 for each mask that is of the second one.
+uniform float3 ofSecond[3];
 // The light in the haze, and how many stops the photo gets darker without it.
 uniform float4 haze;
 // Of the space the photo and the table are in.
@@ -166,15 +168,26 @@ vec3 lit(vec3 light, float stops, float exposure)
 // How much there is of three masks at a place, wherever it is how bright: without a subject for 0, with all of it for 1.
 vec3 coveredWith(float end, int plane, vec2 place)
 {
-    vec2 size = coverageSize / vec2(hasSubject > 0 ? 2.0 : 1.0, float(planes));
+    vec2 size = coverageSize / vec2(subjectCount > 0 ? 2.0 : 1.0, float(planes));
     return coverage.eval(clamp(place * size, vec2(0.5), size - 0.5) + vec2(end, float(plane)) * size).rgb;
 }
 
-// The same where a pixel is so much of the subject.
-vec3 covered(int plane, vec2 place, float part)
+// The same where a pixel is so much of the first subject and so much of the second one.
+vec3 covered(int plane, vec2 place, vec2 there)
 {
     vec3 without = coveredWith(0.0, plane, place);
-    return hasSubject > 0 ? mix(without, coveredWith(1.0, plane, place), part) : without;
+    if (subjectCount == 0)
+        return without;
+    return mix(without, coveredWith(1.0, plane, place), mix(vec3(there.x), vec3(there.y), ofSecond[plane]));
+}
+
+// How much of the first or the second subject a pixel is, by the roots of its light.
+float subjectIn(float index, vec2 place, vec3 roots)
+{
+    float height = subjectsSize.y / float(subjectCount);
+    vec2 cell = vec2(place.x * subjectsSize.x, clamp(place.y * height, 0.5, height - 0.5) + index * height);
+    float part = dot(vec4(subjects.eval(cell)), vec4(roots, 1.0));
+    return clamp((part - NEARLY) / (1.0 - 2.0 * NEARLY), 0.0, 1.0);
 }
 
 // How red a pixel is or how yellow, in the upper or the lower half of the map, by the roots of its light.
@@ -251,17 +264,17 @@ half4 main(float2 at)
         vec2 tint = vec2(0.0);
         if (hasTints > 0)
             tint = vec2(tintIn(0.0, place, sqrt(light)), tintIn(1.0, place, sqrt(light)));
-        float part = 0.0;
-        if (hasSubject > 0) {
-            part = dot(vec4(subject.eval(place * subjectSize)), vec4(sqrt(light), 1.0));
-            part = clamp((part - NEARLY) / (1.0 - 2.0 * NEARLY), 0.0, 1.0);
-        }
+        vec2 there = vec2(0.0);
+        if (subjectCount > 0)
+            there.x = subjectIn(0.0, place, sqrt(light));
+        if (subjectCount > 1)
+            there.y = subjectIn(1.0, place, sqrt(light));
         for (int plane = 0; plane < 3; plane++) {
             if (plane >= planes)
                 break;
             vec3 left = smoothstep(0.0, 1.0, 1.0 + (bright - low[plane]) / FADING)
                 * (1.0 - smoothstep(0.0, 1.0, (bright - high[plane]) / FADING));
-            parts[plane] = covered(plane, place, part) * abs(invertedRanges[plane] - left);
+            parts[plane] = covered(plane, place, there) * abs(invertedRanges[plane] - left);
             vec3 along = tinted[6 * plane] * tint.x + tinted[6 * plane + 1] * tint.y + tinted[6 * plane + 2];
             vec3 beside = tinted[6 * plane + 3] * tint.x + tinted[6 * plane + 4] * tint.y + tinted[6 * plane + 5];
             left = 1.0 - smoothstep(0.0, 1.0, sqrt(along * along + beside * beside) - 1.0);

@@ -6,6 +6,7 @@ import elea.core.Area
 import elea.core.Mask
 import elea.core.PhotoEdit
 import elea.core.Subject
+import elea.core.SubjectKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -63,7 +64,12 @@ class SubjectMapsTest {
                         val page = page(assets, listOf(library()), tombstones = tombstones)
                         return MockResponse.Builder().body(page).build()
                     }
-                    if ("/subject" in asks) asked += asks
+                    if ("/subject" in asks) {
+                        asked += asks +
+                            request.url.encodedQuery
+                                ?.let { "?$it" }
+                                .orEmpty()
+                    }
                     val (status, body) = answers[asks] ?: (404 to """{"error":"map_not_found","message":""}""")
                     return MockResponse
                         .Builder()
@@ -166,7 +172,10 @@ class SubjectMapsTest {
             library.image(library.key(), Rendition.PREVIEW)
             answers.clear()
             library
-                .edit(EditChange.Set(PhotoEdit(quarterTurns = 1), "{}", masks, map = map), longArrayOf(library.key()))
+                .edit(
+                    EditChange.Set(PhotoEdit(quarterTurns = 1), "{}", masks, maps = listOf(map)),
+                    longArrayOf(library.key()),
+                )
             assertEquals("shown by 1 within 1.0 at 2048 in {} around a cat for 400 pixels", library.preview())
             assertEquals("nobody has to ask for it", emptyList<String>(), asked)
         }
@@ -188,6 +197,27 @@ class SubjectMapsTest {
                 asset.edit?.run { listOf(isKnown, this.masks) },
             )
         }
+
+    @Test
+    fun `an edit with two maps is drawn with both of them, and not with one`() {
+        val sky = "a sky".encodeUtf8()
+        val both = masks + Mask(subject = Subject(sky.sha256().hex(), SubjectKind.SKY))
+        val turned = PhotoEdit(quarterTurns = 1)
+        test { library ->
+            library.image(library.key(), Rendition.PREVIEW)
+            library.edit(EditChange.Set(PhotoEdit.NONE, "{}", both, maps = listOf(map)), longArrayOf(library.key()))
+            assertEquals("shown", library.preview())
+            library.edit(EditChange.Set(turned, "{}", both, maps = listOf(map, sky)), longArrayOf(library.key()))
+            val drawn = "shown by 1 within 1.0 at 2048 in {} around a cat around a sky for 400 pixels"
+            assertEquals(drawn, library.preview())
+            val state = PhotoState(turned, "{}", both)
+            assertEquals(
+                "a cat around a sky for 400 pixels",
+                library.drawnAs(library.key(), state, fetch = false)?.decodeToString()?.substringAfter(" around "),
+            )
+        }
+        assertEquals("while it waits", listOf("a cat", "a sky"), kept())
+    }
 
     @Test
     fun `turning or cutting what the server drew takes no map`() {

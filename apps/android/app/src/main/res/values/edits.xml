@@ -122,7 +122,9 @@
     <string name="edit_mask_brush">Brush</string>
     <string name="edit_mask_subject">Subject</string>
     <string name="edit_mask_background">Background</string>
-    <string name="edit_subject_missing">The subject of the masks can’t be loaded, so light and colour are not shown here.</string>
+    <string name="edit_mask_sky">Sky</string>
+    <string name="edit_mask_around_sky">Everything but the sky</string>
+    <string name="edit_subject_missing">The selection of the masks can’t be loaded, so light and colour are not shown here.</string>
     <string name="edit_subject_searching">Looking for the subject …</string>
     <string name="edit_subject_searching_about">This may take some seconds.</string>
     <string name="edit_subject_cancel">Cancel the search for the subject</string>
@@ -142,7 +144,7 @@
     <string name="edit_brush_full">No further stroke fits: a shape has at most 100, and winding ones take more room.</string>
     <string name="edit_mask_name">%1$s %2$s</string>
     <string name="edit_mask_area">Show area</string>
-    <string name="edit_mask_area_missing">The subject of this mask can’t be loaded, so its area is not shown.</string>
+    <string name="edit_mask_area_missing">The selection of this mask can’t be loaded, so its area is not shown.</string>
     <string name="edit_mask_invert">Invert the mask</string>
     <string name="edit_mask_duplicate">Duplicate the mask</string>
     <string name="edit_mask_delete">Delete the mask</string>

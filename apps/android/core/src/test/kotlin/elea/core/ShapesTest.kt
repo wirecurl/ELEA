@@ -116,4 +116,12 @@ class ShapesTest {
         assertNull(listOf(large, large, line).fullForMask())
         assertEquals(Full.SHAPES to Full.SHAPES, List(3) { large }.let { it.fullForMask() to it.fullForShape(line) })
     }
+
+    @Test
+    fun `the sky is called so, and what is around it by a name of its own`() {
+        val sky = Mask(subject = Subject("0b".repeat(32), SubjectKind.SKY))
+        assertEquals(MaskKind.SKY to MaskKind.AROUND_SKY, sky.kind to sky.opposite().kind)
+        val mask = line.withFurther(sky.opposite(), Joining.ADD).withFurther(sky, Joining.WITHIN)
+        assertEquals(listOf(MaskKind.GRADIENT, MaskKind.AROUND_SKY, MaskKind.SKY), mask.shapeNames.map { it.kind })
+    }
 }

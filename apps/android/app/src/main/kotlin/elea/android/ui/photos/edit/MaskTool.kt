@@ -15,13 +15,14 @@ import elea.core.MaskKind
 import elea.core.PhotoDraft
 import elea.core.ShapeName
 import elea.core.Subject
+import elea.core.SubjectKind
 import elea.core.TintRange
 import elea.core.fullForMask
 import elea.core.fullForShape
 import elea.core.joinedAs
 import elea.core.shapeAt
 import elea.core.shapeNames
-import elea.core.subject
+import elea.core.subjects
 import elea.core.withFurther
 import elea.core.withShape
 import elea.core.withoutPart
@@ -211,8 +212,8 @@ internal class MaskTool(
         view = view.copy(showsArea = true)
     }
 
-    /** The name of the map that the masks of the photo are of, which is the same for all of them. */
-    val subject: String? get() = masks.subject?.map
+    /** The name of the map of what the photo is of, if its masks are of that. */
+    val subject: String? get() = masks.subjects.firstOrNull { it.kind == SubjectKind.SUBJECT }?.map
     val count: Int get() = masks.size
 
     /**

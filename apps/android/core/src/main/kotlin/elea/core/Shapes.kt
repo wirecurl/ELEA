@@ -93,7 +93,7 @@ public val Mask.shapeNames: List<ShapeName>
         return names.mapIndexed { index, name ->
             val number =
                 names.take(index + 1).count { it == name }.takeIf { names.count { other -> other == name } > 1 }
-            ShapeName(name.first, name.second, number, isAround(index) && name.first != MaskKind.BACKGROUND)
+            ShapeName(name.first, name.second, number, isAround(index) && !name.first.isAround)
         }
     }
 

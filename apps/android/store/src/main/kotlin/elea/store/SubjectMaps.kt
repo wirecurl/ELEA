@@ -12,8 +12,8 @@ import kotlin.time.Duration.Companion.minutes
 private val LONGEST_SEARCH = 4.minutes
 
 /**
- * Where the subject of a photo is, as a picture in grey that the server found. Its name in masks is its SHA-256. The
- * phone keeps what an edit needs, so that it can draw that without the server.
+ * Where the subject of a photo or its sky is, as a picture in grey that the server found. Its name in masks is its
+ * SHA-256. The phone keeps what an edit needs, so that it can draw that without the server.
  */
 public class SubjectMaps internal constructor(
     private val api: ApiClient,
@@ -57,14 +57,20 @@ public class SubjectMaps internal constructor(
 }
 
 /**
- * The name of the map that the masks in some [settings] are of, in SQL; NULL without one. All of a photo are of the same.
- * Points of strokes are many, so only settings that mention a subject are gone through.
+ * All there is to the masks in some [settings], in SQL, if any of them is of a subject. Points of strokes are many, so
+ * others are not gone through.
  */
-internal fun mapIn(settings: String): String =
+private fun treeOf(settings: String) =
+    """json_tree(iif(instr($settings, '"subject"') > 0, $settings, '{}'), '$.masks')"""
+
+/** What of that is the name of a map. */
+private const val IS_MAP = "key = 'map' AND path LIKE '%.subject' AND atom IS NOT NULL"
+
+/** Whether the phone has every map that the masks in some [settings] are of, in SQL. */
+internal fun hasMapsFor(settings: String): String =
     """
-    (
-        SELECT atom FROM json_tree(iif(instr($settings, '"subject"') > 0, $settings, '{}'), '$.masks')
-        WHERE key = 'map' AND path LIKE '%.subject' LIMIT 1
+    NOT EXISTS (
+        SELECT 1 FROM ${treeOf(settings)} WHERE $IS_MAP AND atom NOT IN (SELECT sha256 FROM subject_maps)
     )
     """
 
@@ -81,23 +87,19 @@ internal fun keepMap(
 ): Unit = connection.run("INSERT OR IGNORE INTO subject_maps (sha256, content) VALUES (?, ?)", sha256, content)
 
 /** Leaves only the maps that a photo the user does not hide needs for its edit, a waiting one or a version. */
-internal fun dropMaps(connection: SQLiteConnection) {
-    val edit = mapIn("e.settings")
+internal fun dropMaps(connection: SQLiteConnection): Unit =
     connection.run(
         """
         DELETE FROM subject_maps WHERE sha256 NOT IN (
-            SELECT map FROM (
-                SELECT $edit AS map, asset_id FROM edits e
-                UNION ALL SELECT $edit, asset_id FROM change_edits e
-                UNION ALL SELECT ${mapIn("v.settings")}, v.asset_id
-                    FROM (
-                        SELECT a.id AS asset_id, json_extract(value, '$.settings') AS settings
-                        FROM assets a, json_each(a.versions) WHERE a.versions IS NOT NULL
-                        UNION ALL SELECT c.asset_id, json_extract(value, '$.settings')
-                        FROM change_versions c, json_each(c.namings)
-                    ) v
-            ) WHERE map IS NOT NULL AND asset_id IN (SELECT id FROM assets WHERE trashed <> $AS_HIDDEN)
+            SELECT atom FROM (
+                SELECT asset_id, settings FROM edits
+                UNION ALL SELECT asset_id, settings FROM change_edits
+                UNION ALL SELECT a.id, json_extract(value, '$.settings')
+                    FROM assets a, json_each(a.versions) WHERE a.versions IS NOT NULL
+                UNION ALL SELECT c.asset_id, json_extract(value, '$.settings')
+                    FROM change_versions c, json_each(c.namings)
+            ) s, ${treeOf("s.settings")}
+            WHERE $IS_MAP AND asset_id IN (SELECT id FROM assets WHERE trashed <> $AS_HIDDEN)
         )
         """,
     )
-}

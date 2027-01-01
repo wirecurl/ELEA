@@ -21,7 +21,7 @@ import elea.android.R
 import elea.core.Mask
 import elea.core.PhotoSize
 import elea.core.Retouch
-import elea.core.subject
+import elea.core.subjects
 import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.Fineness
@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -206,9 +207,6 @@ private fun Piece.fills(
     return RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()).contains(seen)
 }
 
-/** The name of the one that it is of; null for none. */
-private val Mask.subjectName: String? get() = listOf(this).subject?.map
-
 /** Finds the bytes of the table of an imported look, on the server only if it is to `fetch` them. */
 internal typealias FindTable = suspend (sha256: String, fetch: Boolean) -> ByteArray?
 
@@ -219,7 +217,7 @@ internal enum class Lack(
     /** This phone cannot draw all of it. */
     LOOK(R.string.edit_light_stays),
 
-    /** The map of the subject that its masks are of cannot be had. */
+    /** The map of a subject that its masks are of cannot be had. */
     SUBJECT(R.string.edit_subject_missing),
 
     /** That of the chosen mask cannot be had, which the photo itself does not need. */
@@ -298,9 +296,9 @@ internal class Darkroom(
     /** Why that does not show; null when it does, and when [lacking] says it already. */
     val lackingOfArea: Lack? get() = Lack.AREA.takeIf { lacksArea && lacking != Lack.SUBJECT }
 
-    /** The last subject that masks were of, which is mostly that of the next ones too. */
-    private val subjects = MutableStateFlow<FoundSubject?>(null)
-    val subject: FoundSubject? get() = subjects.value
+    /** The subjects that masks were of, by their names. */
+    private val known = MutableStateFlow<Map<String, FoundSubject>>(emptyMap())
+    val subjects: Collection<FoundSubject> get() = known.value.values
 
     /** Held while one is fetched, for the photo and the [area] mostly need the same. */
     private val fetching = Mutex()
@@ -376,13 +374,13 @@ internal class Darkroom(
                     }
                 }
                 launch {
-                    combine(areas, subjects, ::Pair).conflate().collect { (wanted, subject) ->
-                        area = wanted?.let { draw(it, subject, developer.value) }
+                    combine(areas, known, ::Pair).conflate().collect { (wanted, known) ->
+                        area = wanted?.let { draw(it, known, developer.value) }
                         withFrameNanos {}
                     }
                 }
                 // Beside it, as no other mask and no stroke is to wait for the server.
-                launch { areas.map { it?.mask?.subjectName }.distinctUntilChanged().collectLatest(::findForArea) }
+                launch { areas.map { it?.mask?.anySubject?.map }.distinctUntilChanged().collectLatest(::findForArea) }
                 // Beside the other one, which must not wait for it when the finger moves on.
                 launch {
                     LastTable(find).use { table ->
@@ -410,14 +408,14 @@ internal class Darkroom(
         }
     }
 
-    /** Null for one of another subject than the one there is. */
+    /** Null for one of a subject that is not [known]. */
     private fun draw(
         area: MaskArea,
-        subject: FoundSubject?,
+        known: Map<String, FoundSubject>,
         developer: Developer,
     ): Bitmap? {
-        val name = area.mask.subjectName ?: return developer.draw(area, null)
-        return subject?.takeIf { it.name == name }?.let { developer.draw(area, it) }
+        val name = area.mask.anySubject?.map ?: return developer.draw(area, null)
+        return known[name]?.let { developer.draw(area, it) }
     }
 
     /** Has the subject with this [name] there for the [area], of which the photo may show nothing yet. */
@@ -434,10 +432,9 @@ internal class Darkroom(
         name: String,
         fetch: Boolean,
     ): FoundSubject? {
-        fun known() = subject?.takeIf { it.name == name }
-
-        suspend fun find() = known() ?: findSubject(name, fetch)?.also { subjects.value = it }
-        return known() ?: if (fetch) fetching.withLock { find() } else find()
+        suspend fun find() =
+            known.value[name] ?: findSubject(name, fetch)?.also { known.update { all -> all + (name to it) } }
+        return known.value[name] ?: if (fetch) fetching.withLock { find() } else find()
     }
 
     @Synchronized
@@ -454,9 +451,9 @@ internal class Darkroom(
         table: LastTable,
         isExact: Boolean,
     ): Shown? {
-        val name = recipe.masks.subject?.map
-        val subject = name?.let { subjectOf(it, fetch = isExact) }
-        val lacksSubject = name != null && subject == null
+        val names = recipe.masks.subjects.map { it.map }
+        val subjects = names.mapNotNull { subjectOf(it, fetch = isExact) }
+        val lacksSubject = subjects.size < names.size
         // What shows stays until it is sure that there is none.
         if (lacksSubject && !isExact) return null
 
@@ -466,7 +463,7 @@ internal class Darkroom(
         ) = when {
             recipe.isPlain -> plain
             lacksSubject -> null
-            else -> developer.value.develop(recipe, table, subject, isExact)
+            else -> developer.value.develop(recipe, table, subjects, isExact)
         }
 
         val whole = developed(recipe, table.of(recipe.colour, fetch = isExact))
@@ -530,13 +527,13 @@ internal interface Developer : AutoCloseable {
     fun prepareTints(): Boolean
 
     /**
-     * Null when it cannot draw [recipe] with the [table] there is. Masks of a [subject] come with that. Rough ones are
-     * asked for one after the other.
+     * Null when it cannot draw [recipe] with the [table] there is. All [subjects] that its masks are of come with it.
+     * Rough ones are asked for one after the other.
      */
     fun develop(
         recipe: Recipe,
         table: LookTable?,
-        subject: FoundSubject?,
+        subjects: List<FoundSubject>,
         isExact: Boolean,
     ): Shown?
 
@@ -585,7 +582,7 @@ internal class PixelDeveloper(
     override fun develop(
         recipe: Recipe,
         table: LookTable?,
-        subject: FoundSubject?,
+        subjects: List<FoundSubject>,
         isExact: Boolean,
     ): Shown? {
         val fineness = if (isExact) Fineness.FINE else Fineness.QUICK
@@ -593,7 +590,10 @@ internal class PixelDeveloper(
         val detail = if (recipe.changesDetail) detail.value else null
         val brightness = if (recipe.hasRanges) ground.brightness else null
         val tints = if (recipe.hasTints) ground.tints else null
-        val masks = recipe.masks.ifEmpty { null }?.let { PhotoMasks(it, ground.placesOf(subject), brightness, tints) }
+        val masks =
+            recipe.masks.ifEmpty { null }?.let {
+                PhotoMasks(it, ground.placesWith(subjects), brightness, tints)
+            }
         val development =
             recipe.colour.run {
                 Development.of(adjustments, photo.space, even, detail, table, fineness, masks, base, sensor)

@@ -67,8 +67,8 @@ internal class ShaderDeveloper(
     /** Where the last masks were, and what the shader reads that from. */
     private var covered: Pair<List<Mask>, Bitmap>? = null
 
-    /** The same for the edges of the last subject, by its name. */
-    private var edged: Pair<String, Bitmap>? = null
+    /** The same for the edges of the last subjects, by their names. */
+    private var edged: Pair<List<String>, Bitmap>? = null
 
     override fun prepareDetail() {
         detail.value
@@ -79,12 +79,12 @@ internal class ShaderDeveloper(
     override fun develop(
         recipe: Recipe,
         table: LookTable?,
-        subject: FoundSubject?,
+        subjects: List<FoundSubject>,
         isExact: Boolean,
     ): Shown? {
         val (colour, masks) = recipe
         val fineness = if (isExact) Fineness.FINE else Fineness.LIVE
-        val places = if (masks.isEmpty()) null else ground.placesOf(subject)
+        val places = if (masks.isEmpty()) null else ground.placesWith(subjects)
         val drawn = places?.let { PhotoMasks(masks, it, brightness = null, tints = null) }
         val development =
             colour.run {
@@ -97,30 +97,33 @@ internal class ShaderDeveloper(
             if (recipe.evensLight) map else null,
             if (recipe.changesDetail) detail.value else null,
             colour,
-            places?.let { drawn(recipe, it, subject) },
+            places?.let { drawn(recipe, it, subjects) },
         )
     }
 
     private fun drawn(
         recipe: Recipe,
         places: MaskPlaces,
-        subject: FoundSubject?,
+        subjects: List<FoundSubject>,
     ) = Masks(
         recipe.masks,
         coverageOf(recipe.masks, places),
-        subject?.let(::edgesOf),
+        subjects.map { it.name },
+        subjects.ifEmpty { null }?.let(::edgesOf),
         if (recipe.hasRanges) brightness else null,
         if (recipe.hasTints) tints else null,
     )
 
-    private fun edgesOf(subject: FoundSubject): Bitmap =
+    /** One below the other. */
+    private fun edgesOf(subjects: List<FoundSubject>): Bitmap =
         synchronized(covering) {
-            edged?.takeIf { it.first == subject.name }?.second
-                ?: ground
-                    .edgesOf(subject)
-                    .texture()
+            val names = subjects.map { it.name }
+            edged?.takeIf { it.first == names }?.second
+                ?: subjects
+                    .map { ground.edgesOf(it).texture() }
+                    .run { first().over(drop(1)) }
                     .toBitmap()
-                    .also { edged = subject.name to it }
+                    .also { edged = names to it }
         }
 
     private fun coverageOf(
@@ -148,7 +151,8 @@ internal class ShaderDeveloper(
     private class Masks(
         masks: List<Mask>,
         val coverage: Bitmap,
-        /** Null when none of them is of the subject. */
+        subjects: List<String>,
+        /** Of each of the [subjects], one below the other; null without any. */
         val edges: Bitmap?,
         val brightness: Bitmap?,
         val tints: Bitmap?,
@@ -160,6 +164,11 @@ internal class ShaderDeveloper(
         /** 1 for a range that leaves everything but what it tells. */
         val invertedRanges = FloatArray(MOST_PLANES * CHANNELS)
         val invertedTints = FloatArray(MOST_PLANES * CHANNELS)
+
+        val subjectCount = subjects.size
+
+        /** 1 for a mask that is of the second one. */
+        val ofSecond = FloatArray(MOST_PLANES * CHANNELS)
 
         /** What each adds to the amounts of the photo, those of a plane in the columns of a matrix. */
         val more = FloatArray(MOST_PLANES * COLUMNS * COLUMNS)
@@ -173,6 +182,7 @@ internal class ShaderDeveloper(
                 low[index] = (range.low / 100).toFloat()
                 high[index] = (range.high / 100).toFloat()
                 if (range.inverted) invertedRanges[index] = 1f
+                if (subjects.indexOf(mask.anySubject?.map) == 1) ofSecond[index] = 1f
                 val column = (index / CHANNELS * COLUMNS + index % CHANNELS) * COLUMNS
                 amountsOf(mask::get).copyInto(more, column)
                 val rows = mask.color?.let { if (tints == null) NOWHERE else it.rows } ?: continue
@@ -223,8 +233,8 @@ internal class ShaderDeveloper(
             shader.setFloatUniform("evenLight", evenLight)
             shader.setMap("brightness", masks?.brightness ?: table)
             shader.setMap("coverage", masks?.coverage ?: table)
-            shader.setMap("subject", masks?.edges ?: table)
-            shader.setIntUniform("hasSubject", if (masks?.edges == null) 0 else 1)
+            shader.setMap("subjects", masks?.edges ?: table)
+            shader.setIntUniform("subjectCount", masks?.subjectCount ?: 0)
             shader.setMap("tints", masks?.tints ?: table)
             shader.setIntUniform("hasTints", if (masks?.tints == null) 0 else 1)
             shader.setIntUniform("planes", masks?.planes ?: 0)
@@ -233,6 +243,7 @@ internal class ShaderDeveloper(
                 shader.setFloatUniform("high", high)
                 shader.setFloatUniform("invertedRanges", invertedRanges)
                 shader.setFloatUniform("invertedTints", invertedTints)
+                shader.setFloatUniform("ofSecond", ofSecond)
                 shader.setFloatUniform("more", more)
                 shader.setFloatUniform("tinted", tinted)
             }
@@ -325,7 +336,7 @@ private class Tables(
 }
 
 /**
- * Three masks in the colours of each plane, one plane below the other. If one is of the subject, they are there twice: on
+ * Three masks in the colours of each plane, one plane below the other. If one is of a subject, they are there twice: on
  * the left without that, and on the right with all of it everywhere.
  */
 private fun List<Coverage>.toBitmap(): Bitmap {

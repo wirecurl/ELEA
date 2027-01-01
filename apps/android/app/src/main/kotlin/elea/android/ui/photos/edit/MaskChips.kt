@@ -66,6 +66,8 @@ private val MaskKind.icon: Int
             MaskKind.BRUSH -> R.drawable.lucide_brush
             MaskKind.SUBJECT -> R.drawable.lucide_square_user
             MaskKind.BACKGROUND -> R.drawable.lucide_wallpaper
+            MaskKind.SKY -> R.drawable.lucide_cloud
+            MaskKind.AROUND_SKY -> R.drawable.lucide_mountain
         }
 
 private val Joining.icon: Int
@@ -268,6 +270,7 @@ private fun AddMask(
             MaskKind.BRUSH -> tool.beginBrush(joining)
             MaskKind.SUBJECT -> subjects?.search?.add(tool, isBackground = false, joining)
             MaskKind.BACKGROUND -> subjects?.search?.add(tool, isBackground = true, joining)
+            MaskKind.SKY, MaskKind.AROUND_SKY -> Unit
         }
     }
     Box {
@@ -322,6 +325,9 @@ private fun Kinds(
 
             // Taking away the background is keeping only the subject, and the other way round.
             MaskKind.BACKGROUND -> hasSubjects && (joining == null || joining == Joining.ADD)
+
+            // Only other apps can add these yet.
+            MaskKind.SKY, MaskKind.AROUND_SKY -> false
         }
     }.forEach { kind -> Entry(stringResource(kind.label), kind.icon, enabled = isEnabled) { onChoose(kind) } }
 
@@ -356,7 +362,7 @@ private fun MoreOfMask(
                 MenuTitle(stringResource(R.string.edit_mask_whole))
             }
             // The name of a background says it already.
-            val isInverted = mask.inverted && mask.kind != MaskKind.BACKGROUND
+            val isInverted = mask.inverted && !mask.kind.isAround
             Entry(stringResource(R.string.edit_mask_invert), R.drawable.lucide_contrast, isOn = isInverted) {
                 close(tool::invert)
             }
@@ -383,7 +389,7 @@ private fun ColumnScope.OfShape(
             Entry(stringResource(it.label), it.icon, isOn = shape.joining == it) { onClose { tool.join(it) } }
         }
     }
-    val isInverted = tool.alone?.inverted == true && shape.kind != MaskKind.BACKGROUND
+    val isInverted = tool.alone?.inverted == true && !shape.kind.isAround
     Entry(stringResource(R.string.edit_shape_invert), R.drawable.lucide_contrast, isOn = isInverted) {
         onClose(tool::invertShape)
     }

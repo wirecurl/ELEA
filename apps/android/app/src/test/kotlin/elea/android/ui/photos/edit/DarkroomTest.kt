@@ -10,6 +10,7 @@ import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.core.Place
 import elea.core.Subject
+import elea.core.SubjectKind
 import elea.engine.Cells
 import elea.engine.Colour
 import elea.engine.LookTable
@@ -64,7 +65,7 @@ class DarkroomTest {
 
     private data class Masked(
         val masks: List<Mask>,
-        val subject: FoundSubject? = null,
+        val subjects: List<FoundSubject> = emptyList(),
     ) : Shown {
         override fun drawOn(
             canvas: Canvas,
@@ -90,11 +91,11 @@ class DarkroomTest {
         override fun develop(
             recipe: Recipe,
             table: LookTable?,
-            subject: FoundSubject?,
+            subjects: List<FoundSubject>,
             isExact: Boolean,
         ): Shown? {
             val (colour, masks) = recipe
-            if (masks.isNotEmpty()) return Masked(masks, subject)
+            if (masks.isNotEmpty()) return Masked(masks, subjects)
             val drawn = Drawn(colour[Setting.EXPOSURE], isExact)
             made += drawn
             val lacksTable = LookTable.neededBy(colour.adjustments) != table?.sha256
@@ -257,7 +258,7 @@ class DarkroomTest {
                     override fun develop(
                         recipe: Recipe,
                         table: LookTable?,
-                        subject: FoundSubject?,
+                        subjects: List<FoundSubject>,
                         isExact: Boolean,
                     ): Shown? {
                         // The finger moves on while it is drawn.
@@ -265,7 +266,7 @@ class DarkroomTest {
                             colours.value = exposure(3.0)
                             runCurrent()
                         }
-                        return developer.develop(recipe, table, subject, isExact)
+                        return developer.develop(recipe, table, subjects, isExact)
                     }
                 }
             val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
@@ -350,13 +351,13 @@ class DarkroomTest {
             runCurrent()
             assertEquals("what was there stays meanwhile", Drawn(1.0) to null, room.shown to room.lacking)
             advanceTimeBy(1200)
-            assertEquals(Masked(listOf(ofSubject), found), room.shown)
-            assertSame(found, room.subject)
+            assertEquals(Masked(listOf(ofSubject), listOf(found)), room.shown)
+            assertEquals(listOf(found), room.subjects.toList())
             subjectsHere.clear()
             val darker = ofSubject.copy(adjustments = mapOf("exposure" to -1.0))
             recipes.value = Recipe(masks = listOf(darker))
             frame()
-            assertEquals("no longer looked for", Masked(listOf(darker), found), room.shown)
+            assertEquals("no longer looked for", Masked(listOf(darker), listOf(found)), room.shown)
             assertNull(room.lacking)
         }
 
@@ -372,6 +373,32 @@ class DarkroomTest {
             recipes.value = Recipe(exposure(2.0))
             frame()
             assertEquals(Drawn(2.0) to null, room.shown to room.lacking)
+        }
+
+    @Test
+    fun `masks of two subjects wait for both, which are kept for the next ones`() =
+        runTest {
+            val sky = FoundSubject("0b".repeat(32), ByteArray(0), Cells(1, ByteArray(1)))
+            val ofSky = Mask(subject = Subject(sky.name, SubjectKind.SKY), adjustments = mapOf("exposure" to -1.0))
+            subjectsThere[MAP] = found
+            val recipes = MutableStateFlow(Recipe(masks = listOf(ofSubject, ofSky)))
+            val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
+            backgroundScope.launch(frames) { room.develop(plain, { developer }, recipes) }
+            advanceTimeBy(2200)
+            assertEquals("one is not enough", plain to Lack.SUBJECT, room.shown to room.lacking)
+            subjectsThere[sky.name] = sky
+            recipes.value = Recipe(exposure(1.0), listOf(ofSubject, ofSky))
+            repeat(2) {
+                advanceTimeBy(1200)
+                frame()
+            }
+            assertEquals(Masked(listOf(ofSubject, ofSky), listOf(found, sky)) to null, room.shown to room.lacking)
+            subjectsHere.clear()
+            recipes.value = Recipe(masks = listOf(ofSky))
+            frame()
+            assertEquals("the other one does not bother it", Masked(listOf(ofSky), listOf(sky)), room.shown)
+            assertEquals(setOf(found, sky), room.subjects.toSet())
+            assertEquals("the first one once, the second once it was there", 3, fetches)
         }
 
     private fun areaOf(mask: Mask) = MaskArea(mask, shape = 0, stroke = null, room = 1)
@@ -443,7 +470,7 @@ class DarkroomTest {
                 frame()
             }
             assertSame(picture, room.area)
-            assertEquals(Masked(listOf(ofSubject), found) to null, room.shown to room.lacking)
+            assertEquals(Masked(listOf(ofSubject), listOf(found)) to null, room.shown to room.lacking)
         }
 
     @Test
@@ -455,7 +482,7 @@ class DarkroomTest {
                 advanceTimeBy(1000)
                 frame()
             }
-            assertEquals(Masked(listOf(ofSubject), found), room.shown)
+            assertEquals(Masked(listOf(ofSubject), listOf(found)), room.shown)
             assertSame(picture, room.area)
             assertEquals(1, fetches)
         }

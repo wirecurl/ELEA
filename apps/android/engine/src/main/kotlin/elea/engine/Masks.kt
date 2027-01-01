@@ -6,7 +6,6 @@ import elea.core.MaskKind
 import elea.core.Place
 import elea.core.TintRange
 import elea.core.isAround
-import elea.core.subject
 import kotlinx.serialization.Serializable
 
 /** What a mask can change, in the order in which it is offered. */
@@ -240,7 +239,7 @@ public val TintRange.rows: FloatArray get() = Native.tintRows(red, yellow, toler
 /** What its colour looks like, as Android has colours. */
 public val TintRange.swatch: Int get() = Native.swatch(red, yellow) or (0xff shl 24)
 
-/** Where the subject of a photo is, down to its edges, for the masks that are of it. */
+/** Where a subject of a photo is, down to its edges, for the masks that are of it. */
 public class SubjectEdges private constructor(
     internal val number: Long,
 ) : PhotoMap {
@@ -270,29 +269,31 @@ public class SubjectEdges private constructor(
     }
 }
 
-/** How much of a mask is where as if nothing were of the subject of the photo, and as if all were. */
+/** How much of a mask is where as if nothing were of the subject it is of, and as if all were. */
 public class Coverage internal constructor(
     public val without: Cells,
-    /** Null for a mask that is not of the subject. */
+    /** Null for a mask that is not of any. */
     public val with: Cells?,
 )
 
-/**
- * Where the masks of a photo of this size are, for those of its [subject][edges] with where that is. It keeps what takes a
- * while to work out.
- */
+/** Where the masks of a photo of this size are. It keeps what takes a while to work out. */
 public class MaskPlaces(
     width: Int,
     height: Int,
-    edges: SubjectEdges? = null,
 ) : AutoCloseable {
-    internal val number = Native.maskPlaces(width, height, edges?.number ?: 0L)
+    internal val number = Native.maskPlaces(width, height)
     private val across by lazy { Native.coverageWidth(number) }
+
+    /** Lets masks be of the subject that they have under this [name], which goes up to these [edges]. */
+    public fun learn(
+        name: String,
+        edges: SubjectEdges,
+    ): Unit = Native.learnEdges(number, name, edges.number)
 
     /** How much of a [mask] is where, in 255 steps, without its ranges. */
     public fun coverage(mask: Mask): Coverage {
         val cells = Native.coverage(number, mask.text)
-        if (listOf(mask).subject == null) return Coverage(Cells(across, cells), null)
+        if (mask.anySubject == null) return Coverage(Cells(across, cells), null)
         val (without, with) =
             listOf(0, 1).map { cells.size / 2 * it }.map {
                 cells.copyOfRange(it, it + cells.size / 2)

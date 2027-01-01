@@ -10,6 +10,7 @@ import elea.core.MaskKind
 import elea.core.MaskPart
 import elea.core.Place
 import elea.core.Subject
+import elea.core.SubjectKind
 import elea.core.TintRange
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -29,6 +30,7 @@ private const val WIDTH = 400
 private const val HEIGHT = 300
 private const val ALL = """{"left":0.0,"top":0.0,"width":1.0,"height":1.0}"""
 private const val MAP = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+private const val SKY = "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
 private const val PLAIN = """{"mirrored":false,"quarterTurns":0,"straighten":0.0,"crop":$ALL}"""
 
 class MasksTest {
@@ -283,7 +285,8 @@ class MasksTest {
     @Test
     fun `a mask of the subject reaches to its edge in the photo, and that of the background from there on`() {
         edges().use { edges ->
-            MaskPlaces(WIDTH, HEIGHT, edges).use { places ->
+            MaskPlaces(WIDTH, HEIGHT).use { places ->
+                places.learn(MAP, edges)
                 val area = places.area(half, 0, null, null, null)
                 val (within, beyond) = area.at(199, 150) to area.at(200, 150)
                 assertTrue("$within and $beyond", within > 240 && beyond < 15)
@@ -332,7 +335,8 @@ class MasksTest {
                     }
                 return upper + (lower - upper) * down
             }
-            MaskPlaces(WIDTH, HEIGHT, edges).use { places ->
+            MaskPlaces(WIDTH, HEIGHT).use { places ->
+                places.learn(MAP, edges)
                 val coverage = places.coverage(mixed)
                 val with = checkNotNull(coverage.with)
                 assertEquals("nothing of it, nothing of the mask", 0, coverage.without.bytes.count { it.toInt() != 0 })
@@ -389,6 +393,30 @@ class MasksTest {
     }
 
     @Test
+    fun `each mask is of its own subject, and needs that one`() {
+        val above = Cells(200, ByteArray(200 * 150) { if (it < 200 * 75) -1 else 0 })
+        val sky = Mask(subject = Subject(SKY, SubjectKind.SKY))
+        checkNotNull(SubjectEdges.of(above, WIDTH, HEIGHT)).use { ofSky ->
+            ofSky.add(photo, whole)
+            edges().use { edges ->
+                MaskPlaces(WIDTH, HEIGHT).use { places ->
+                    places.learn(MAP, edges)
+                    assertThrows(RuntimeException::class.java) { places.area(sky, 0, null, null, null) }
+                    places.learn(SKY, ofSky)
+                    val (left, top) = listOf(half, sky).map { places.area(it, 0, null, null, null) }
+                    val corners = listOf(50 to 50, 350 to 50, 50 to 250, 350 to 250)
+                    assertEquals(listOf(255, 0, 255, 0), corners.map { (x, y) -> left.at(x, y) })
+                    assertEquals(listOf(255, 255, 0, 0), corners.map { (x, y) -> top.at(x, y) })
+                }
+                val (first, second) = edges.texture() to ofSky.texture()
+                val both = first.over(listOf(second))
+                assertEquals(first.width to first.height + second.height, both.width to both.height)
+                assertArrayEquals(first.texels + second.texels, both.texels)
+            }
+        }
+    }
+
+    @Test
     fun `a tile needs the subject of its masks`() {
         val pixels = Pixels(WIDTH, HEIGHT, photo)
         val stage = Stage(PLAIN, Colour.PLAIN.text, listOf(half.with(Setting.EXPOSURE, -3.0)), isKnown = true)
@@ -424,6 +452,18 @@ class MasksTest {
         assertEquals(second, stages[2].masks.nameOf(1))
         assertThrows(IllegalArgumentException::class.java) { newMask(MaskKind.SUBJECT, PLAIN, WIDTH, HEIGHT) }
         assertNull("nothing to take hold of", half.outline(PLAIN, WIDTH, HEIGHT))
+    }
+
+    @Test
+    fun `the history tells of the sky and of everything but it`() {
+        val sky = Mask(subject = Subject(SKY, SubjectKind.SKY))
+        val stages =
+            listOf(emptyList(), listOf(half), listOf(half, sky), listOf(half, sky, sky.copy(inverted = true)))
+                .map { Stage(PLAIN, Colour.PLAIN.text, it, isKnown = true) }
+        assertEquals(
+            listOf(MaskKind.SUBJECT, MaskKind.SKY, MaskKind.AROUND_SKY).map { Phrase.MaskAdded(MaskName(it, 1)) },
+            Stage.words(stages, WIDTH, HEIGHT).drop(1).map { it.phrases.single() },
+        )
     }
 
     @Test
@@ -506,7 +546,8 @@ class MasksTest {
         val circle = """"circle":{"centre":[0.5,0.375],"radii":[0.2,0.1],"feather":50}"""
         val subject = """"subject":{"map":"$MAP"}"""
         val sharp = """"subject":{"map":"$MAP","sharp":true}"""
-        val known = listOf("{$circle}", """{$circle,"parts":[{$subject}]}""")
+        val sky = """"subject":{"map":"$SKY","kind":"sky"}"""
+        val known = listOf(subject, sky).map { """{$circle,"parts":[{$it}]}""" } + "{$circle}"
         val later = listOf("""{$circle,"sky":true}""", """{$circle,"parts":[{$sharp}]}""")
         for ((mask, isKnown) in known.map { it to true } + later.map { it to false }) {
             History("""{"entries":[${entry(mask)}],"later":0}""", WIDTH, HEIGHT).use {

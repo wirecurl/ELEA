@@ -1,6 +1,7 @@
 package elea.core
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.DoubleArraySerializer
@@ -17,6 +18,9 @@ public const val MOST_MASKS: Int = 8
 /** The most parts of a mask beside its own shape, and the most shapes of all masks of a photo together. */
 public const val MOST_PARTS: Int = 7
 public const val MOST_SHAPES: Int = 24
+
+/** The most subjects of a photo that its masks are of, however many are of each. */
+public const val MOST_SUBJECTS: Int = 2
 
 /** A place in the photo as its file is displayed, in parts of its longer side from its upper left corner. */
 @Serializable(PlaceText::class)
@@ -43,14 +47,19 @@ internal object PlaceText : KSerializer<Place> {
     }
 }
 
-public enum class MaskKind {
+public enum class MaskKind(
+    /** What the server finds for it; null for what is made by hand. */
+    public val finds: SubjectKind? = null,
+    /** Whether it is all around that. */
+    public val isAround: Boolean = false,
+) {
     GRADIENT,
     CIRCLE,
     BRUSH,
-    SUBJECT,
-
-    /** All around the subject. */
-    BACKGROUND,
+    SUBJECT(SubjectKind.SUBJECT),
+    BACKGROUND(SubjectKind.SUBJECT, isAround = true),
+    SKY(SubjectKind.SKY),
+    AROUND_SKY(SubjectKind.SKY, isAround = true),
 }
 
 /** A part of a photo with light and colour of its own, as in the protocol crate (`masks.rs`). */
@@ -75,7 +84,7 @@ public data class Mask(
             when {
                 gradient != null -> MaskKind.GRADIENT
                 circle != null -> MaskKind.CIRCLE
-                subject != null -> if (inverted) MaskKind.BACKGROUND else MaskKind.SUBJECT
+                subject != null -> MaskKind.entries.first { it.finds == subject.kind && it.isAround == inverted }
                 else -> MaskKind.BRUSH
             }
 
@@ -84,6 +93,9 @@ public data class Mask(
      * round.
      */
     public fun opposite(): Mask = copy(inverted = !inverted, parts = parts.map { it.copy(subtracts = !it.subtracts) })
+
+    /** The one that it is of, whichever of its shapes is. */
+    val anySubject: Subject? get() = subject ?: parts.firstNotNullOfOrNull { it.subject }
 
     /** Whether it changes nothing yet. */
     val isNeutral: Boolean get() = adjustments.values.all { it == 0.0 }
@@ -116,7 +128,8 @@ public data class Mask(
             try {
                 Json.decodeFromJsonElement<List<Mask>>(masks).takeIf { all ->
                     all.size <= MOST_MASKS &&
-                        all.subjects.distinct().size <= 1 &&
+                        all.subjects.size <= MOST_SUBJECTS &&
+                        all.all { listOf(it).subjects.size <= 1 } &&
                         all.sumOf { 1 + it.parts.size } <= MOST_SHAPES &&
                         all.all { it.parts.size <= MOST_PARTS && it.adjustments.keys.all(AMOUNTS::contains) }
                 }
@@ -126,11 +139,9 @@ public data class Mask(
     }
 }
 
-private val List<Mask>.subjects: List<Subject>
-    get() = flatMap { mask -> listOfNotNull(mask.subject) + mask.parts.mapNotNull { it.subject } }
-
-/** The one that masks of a photo are of. All that are of any are of the same. */
-public val List<Mask>.subject: Subject? get() = subjects.firstOrNull()
+/** Those that masks of a photo are of, each once. */
+public val List<Mask>.subjects: List<Subject>
+    get() = flatMap { mask -> listOfNotNull(mask.subject) + mask.parts.mapNotNull { it.subject } }.distinct()
 
 /** A further shape of a mask. One that is taken away and inverted leaves the mask only within it. */
 @Serializable
@@ -171,11 +182,24 @@ public data class Circle(
     val feather: Double,
 )
 
-/** What the server found a photo to be of. */
+/** What of a photo the server finds. */
+@Serializable
+public enum class SubjectKind {
+    /** What the photo is of. */
+    @SerialName("subject")
+    SUBJECT,
+
+    @SerialName("sky")
+    SKY,
+}
+
+/** What the server found in a photo. */
 @Serializable
 public data class Subject(
     /** The SHA-256 of the picture that says where it is. */
     val map: String,
+    /** What that shows. The server never writes it for what the photo is of, and neither does this app. */
+    val kind: SubjectKind = SubjectKind.SUBJECT,
 )
 
 @Serializable

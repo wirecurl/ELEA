@@ -1,9 +1,10 @@
 //! Masks of a photo while they are made. Kotlin keeps them as the server has them, and asks here where they lie and what
 //! becomes of them when they are dragged and painted.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, PoisonError, RwLock};
 
-use elea_color::{Coverage, Lut, MaskLayer, Space};
+use elea_color::{Coverage, Lut, MaskLayer, MissingSubject, Space};
 use elea_editing::masks::{self, GradientEnd, MaskGrip, MaskMap, MaskOutline, Radius, ShapePlace};
 use elea_editing::stroke::{Brush, room_in};
 use elea_editing::{Coverages, Lighting, Recent, draw};
@@ -21,13 +22,27 @@ use crate::{BRIGHTNESSES, EDGES, Error, Rows, TINTS, table_for};
 
 /// What is worked out of the masks of one photo.
 pub(crate) struct Places {
+    full: (u32, u32),
+    /// Of the masks without a subject.
     coverages: Coverages,
+    /// Of those with one, by the name of its map.
+    of_subjects: RwLock<HashMap<String, Arc<Coverages>>>,
     tables: Recent<(Adjustments, Space, usize), Lut>,
 }
 
 pub(crate) static PLACES: Held<Places> = Held::new();
 
 impl Places {
+    fn covering<T>(
+        &self,
+        mask: &Mask,
+        find: impl FnOnce(&Coverages) -> Result<T, MissingSubject>,
+    ) -> Result<T, MissingSubject> {
+        let Some(subject) = mask.subject() else { return find(&self.coverages) };
+        let known = self.of_subjects.read().unwrap_or_else(PoisonError::into_inner).get(&subject.map).cloned();
+        find(&*known.ok_or(MissingSubject)?)
+    }
+
     /// Those of `masks` that change something, on a photo with the light and colour `photo` in this `lighting`; `None`
     /// without the `table` the look of that needs.
     pub fn layers(
@@ -42,7 +57,7 @@ impl Places {
         let layer = |mask: &Mask| {
             let settings = mask.adjustments.on(photo);
             let lut = self.lut(&lighting.left(&settings), space, size, table)?;
-            let layer = MaskLayer::new(mask, photo, lut, self.coverages.of(mask).ok()?);
+            let layer = MaskLayer::new(mask, photo, lut, self.covering(mask, |coverages| coverages.of(mask)).ok()?);
             Some(layer.relit(lighting.relight(&settings)))
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
@@ -174,11 +189,21 @@ exported! { "elea.engine.Native"
         }
     }
 
-    /// Keeps what is worked out of the masks of a photo of this size, of whose subject `edges` is the map, or 0.
-    fn mask_places<'local>(_env, width: jint, height: jint, edges: jlong) -> jlong {
+    /// Keeps what is worked out of the masks of a photo of this size.
+    fn mask_places<'local>(_env, width: jint, height: jint) -> jlong {
         let full = Rows::new(0..height, width, height)?.full;
-        let subject = if edges == 0 { None } else { Some(Arc::clone(EDGES.get(edges)?.map()?)) };
-        Ok(PLACES.keep(Places { coverages: Coverages::new(full, subject), tables: Recent::new(MAX_MASKS + 1) }))
+        let coverages = Coverages::new(full, None);
+        let tables = Recent::new(MAX_MASKS + 1);
+        Ok(PLACES.keep(Places { full, coverages, of_subjects: RwLock::default(), tables }))
+    }
+
+    /// Lets masks be of the subject that has this `name`, whose edges are these.
+    fn learn_edges<'local>(env, places: jlong, name: JString<'local>, edges: jlong) -> () {
+        let places = PLACES.get(places)?;
+        let coverages = Coverages::new(places.full, Some(Arc::clone(EDGES.get(edges)?.map()?)));
+        let mut known = places.of_subjects.write().unwrap_or_else(PoisonError::into_inner);
+        known.insert(text(env, &name)?, Arc::new(coverages));
+        Ok(())
     }
 
     fn close_mask_places<'local>(_env, places: jlong) -> () {
@@ -196,7 +221,7 @@ exported! { "elea.engine.Native"
     /// mask that is of that the same once more with all of it everywhere.
     fn coverage<'local>(env, places: jlong, mask: JString<'local>) -> JByteArray<'local> {
         let mask: Mask = read(env, &mask)?;
-        let coverage = PLACES.get(places)?.coverages.of(&mask)?;
+        let coverage = PLACES.get(places)?.covering(&mask, |coverages| coverages.of(&mask))?;
         let [without, with] = coverage.ends();
         let is_of_subject = mask.subject().is_some();
         Ok(env.byte_array_from_slice(&[without, if is_of_subject { with } else { &[] }].concat())?)
@@ -216,9 +241,10 @@ exported! { "elea.engine.Native"
         let mask: Mask = read(env, &mask)?;
         let places = PLACES.get(places)?;
         let mut area = if stroke.is_null() {
-            places.coverages.of(&mask).map(|coverage| Coverage::clone(&coverage))
+            places.covering(&mask, |coverages| coverages.of(&mask)).map(|coverage| Coverage::clone(&coverage))
         } else {
-            places.coverages.with_stroke(&mask, place(shape)?, &read::<BrushStroke>(env, &stroke)?)
+            let (shape, stroke) = (place(shape)?, read::<BrushStroke>(env, &stroke)?);
+            places.covering(&mask, |coverages| coverages.with_stroke(&mask, shape, &stroke))
         }?;
         if let Some(range) = mask.brightness.filter(|_| brightness != 0) {
             area = area.within(range, BRIGHTNESSES.get(brightness)?.map()?);

@@ -18,6 +18,12 @@ public class Texture internal constructor(
 ) {
     public val height: Int get() = texels.size / (width * TEXEL)
 
+    /** With [others] of the same width below it. */
+    public fun over(others: List<Texture>): Texture {
+        require(others.all { it.width == width }) { "they lie below each other" }
+        return Texture(width, others.fold(texels) { all, other -> all + other.texels })
+    }
+
     private companion object {
         const val TEXEL = 8
     }
@@ -897,8 +903,14 @@ internal object Native {
     external fun maskPlaces(
         width: Int,
         height: Int,
-        edges: Long,
     ): Long
+
+    @JvmStatic
+    external fun learnEdges(
+        places: Long,
+        name: String,
+        edges: Long,
+    )
 
     @JvmStatic
     external fun closeMaskPlaces(places: Long)

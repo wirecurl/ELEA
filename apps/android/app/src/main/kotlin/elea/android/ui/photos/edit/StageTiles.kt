@@ -1,6 +1,6 @@
 package elea.android.ui.photos.edit
 
-import elea.core.subject
+import elea.core.subjects
 import elea.engine.Colour
 import elea.engine.LookTable
 import elea.engine.Pixels
@@ -33,7 +33,7 @@ internal class StageTiles(
         if (!stage.isKnown) return null
         val sha256 = LookTable.neededBy(Colour.of(stage.colour).adjustments)
         val bytes = sha256?.let { table(it) ?: return null }
-        val found = stage.masks.subject?.let { findSubject(it.map) ?: return null }
+        val found = stage.masks.subjects.map { findSubject(it.map) ?: return null }
         return withContext(desk) {
             asking.withLock {
                 if (subject == null && !isClosed) {
@@ -42,7 +42,7 @@ internal class StageTiles(
                 }
             }
             val about = subject ?: return@withContext null
-            found?.let { about.learn(it.name, it.cells) }
+            for (each in found) about.learn(each.name, each.cells)
             val table = sha256?.let { LookTable.of(it, checkNotNull(bytes)) }
             table.use { about.tile(stage, side, it) }
         }
