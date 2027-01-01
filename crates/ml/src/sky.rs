@@ -9,7 +9,7 @@ use ort::session::Session;
 use ort::value::Tensor;
 
 use crate::eomt;
-use crate::map::{self, Shares};
+use crate::map::{self, Shares, step};
 use crate::models::{Failed, runtime};
 use crate::photo;
 
@@ -81,12 +81,6 @@ fn around(shares: &Shares, choose: fn(f32, f32) -> f32) -> Shares {
         (0..height).map(|y| line((0..width).map(|x| shares.get_pixel(x, y).0[0]).collect())).collect();
     let columns: Vec<Vec<f32>> = (0..width as usize).map(|x| line(rows.iter().map(|row| row[x]).collect())).collect();
     Shares::from_fn(width, height, |x, y| image::Luma([columns[x as usize][y as usize]]))
-}
-
-/// From 0 at `from` and below to 1 at `to` and above, without a bend.
-fn step(value: f32, from: f32, to: f32) -> f32 {
-    let part = ((value - from) / (to - from)).clamp(0.0, 1.0);
-    part * part * (3.0 - 2.0 * part)
 }
 
 #[cfg(test)]

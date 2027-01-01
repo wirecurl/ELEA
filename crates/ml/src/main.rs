@@ -13,6 +13,7 @@ mod faces;
 mod map;
 mod memory;
 mod models;
+mod persons;
 mod photo;
 mod sky;
 mod subject;

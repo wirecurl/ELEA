@@ -49,6 +49,12 @@ pub fn scaled(shares: &Shares, (width, height): (u32, u32)) -> Shares {
     resize(shares, width, height, FilterType::Triangle)
 }
 
+/// From 0 at `from` and below to 1 at `to` and above, without a bend.
+pub fn step(value: f32, from: f32, to: f32) -> f32 {
+    let part = ((value - from) / (to - from)).clamp(0.0, 1.0);
+    part * part * (3.0 - 2.0 * part)
+}
+
 /// The map as a PNG in 8-bit grey, as base64.
 pub fn encoded(shares: &Shares) -> Result<String, Failed> {
     let map = GrayImage::from_fn(shares.width(), shares.height(), |x, y| Luma([grey(shares.get_pixel(x, y).0[0])]));

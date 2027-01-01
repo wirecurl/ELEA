@@ -23,6 +23,7 @@ use crate::clip::{ImageTower, TextTower};
 use crate::codes;
 use crate::faces::FaceModels;
 use crate::memory::Memory;
+use crate::persons;
 use crate::photo;
 use crate::sky;
 use crate::subject::SubjectModel;
@@ -37,7 +38,7 @@ const GIVE_WAY: Duration = Duration::from_secs(30);
 /// What the subject model takes for a moment, with some to spare: to load and run, and to run once it is loaded.
 const TO_LOAD: u64 = 1_500_000_000;
 const TO_RUN: u64 = 1_100_000_000;
-/// The same for each of the models that find the sky.
+/// The same for each of the models that find the sky and persons.
 const SKY: u64 = 600_000_000;
 /// Where ONNX Runtime is unless `ORT_DYLIB_PATH` names it: on the library path.
 const RUNTIME: &str = "libonnxruntime.so";
@@ -122,7 +123,11 @@ impl Models {
             }
             Call::ReadCodes { image } => codes::read(&image),
             Call::FindSubject { model, image } => self.find_subject(model, &image),
-            Call::FindSky { finder, drawer, image } => self.find_sky(&finder, &drawer, &image),
+            Call::FindSky { finder, drawer, image } => self.first(|| self.find_sky(&finder, &drawer, &image)),
+            Call::FindPersons { finder, image } => self.first(|| {
+                let photo = photo::decode(&image)?;
+                persons::find(&mut self.passing_session(&finder)?, &photo)
+            }),
             Call::EmbedText { model, tokenizer, text } => Self::with_model(
                 &mut lock(&self.text),
                 vec![model, tokenizer],
@@ -175,26 +180,29 @@ impl Models {
     }
 
     fn find_sky(&self, finder: &ModelFile, drawer: &ModelFile, image: &Path) -> Result<Outcome, Failed> {
+        let photo = photo::decode(image)?;
+        // Each of the two is gone before the other loads.
+        let Some(guess) = sky::guess(&mut self.passing_session(finder)?, &photo)? else {
+            return Ok(Outcome::Subject { map: None });
+        };
+        sky::refined(&mut self.passing_session(drawer)?, &photo, &guess)
+    }
+
+    /// Runs `find`, which somebody waits for, before the calls for indexing and without a model for photos beside it.
+    fn first(&self, find: impl FnOnce() -> Result<Outcome, Failed>) -> Result<Outcome, Failed> {
         let first = First::new(self);
         let mut slot = lock(&self.photo);
-        // Each of the two is gone before the other loads, and so is whatever was here. Both load faster than they run.
         *slot = None;
-        let found = self.sky_in(finder, drawer, image);
+        let found = find();
         drop(first);
         found
     }
 
-    fn sky_in(&self, finder: &ModelFile, drawer: &ModelFile, image: &Path) -> Result<Outcome, Failed> {
-        let photo = photo::decode(image)?;
-        let session = |model: &ModelFile| {
-            verify(model)?;
-            self.need(SKY)?;
-            self.frugal_session(&model.path)
-        };
-        let Some(guess) = sky::guess(&mut session(finder)?, &photo)? else {
-            return Ok(Outcome::Subject { map: None });
-        };
-        sky::refined(&mut session(drawer)?, &photo, &guess)
+    /// A session for one call, of a model that loads faster than it runs.
+    fn passing_session(&self, model: &ModelFile) -> Result<Session, Failed> {
+        verify(model)?;
+        self.need(SKY)?;
+        self.frugal_session(&model.path)
     }
 
     /// Makes sure that `bytes` are free, letting go of the model for search texts when that helps.

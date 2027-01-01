@@ -131,7 +131,7 @@ mod tests {
         };
         let (half, whole) = (mirror(false).await, mirror(true).await);
         let first = finder(&half);
-        assert_eq!((first.state(), first.download_size(), first.room()), (State::Missing, 1569 + 218, 1569 + 218));
+        assert_eq!((first.state(), first.download_size(), first.room()), (State::Missing, 3229 + 218, 3229 + 218));
 
         first.download().await.expect_err("the second is not there");
         assert!(matches!(first.state(), State::Failed(reason) if reason.contains("sky-drawer.onnx")));

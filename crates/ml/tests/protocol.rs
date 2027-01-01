@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use base64ct::{Base64, Encoding};
-use elea_ml_protocol::{Call, Code, Face, Failure, MAX_CODES, ModelFile, Outcome, PREFIX, Request, Response, TextLine};
+use elea_ml_protocol::{
+    Call, Code, Face, Failure, MAX_CODES, ModelFile, Outcome, PREFIX, Person, Request, Response, TextLine,
+};
 use rxing::qrcode::QRCodeWriter;
 use rxing::{BarcodeFormat, Writer};
 use sha2::{Digest, Sha256};
@@ -202,6 +204,17 @@ fn find_subject(image: PathBuf) -> Call {
 
 fn find_sky(image: PathBuf) -> Call {
     Call::FindSky { finder: file(testdata("sky-finder.onnx")), drawer: file(testdata("sky-drawer.onnx")), image }
+}
+
+fn find_persons(image: PathBuf) -> Call {
+    Call::FindPersons { finder: file(testdata("sky-finder.onnx")), image }
+}
+
+fn persons(outcome: Outcome) -> Vec<Person> {
+    match outcome {
+        Outcome::Persons { persons } => persons,
+        other => panic!("expected persons, not {other:?}"),
+    }
 }
 
 fn map(outcome: Outcome) -> Option<image::DynamicImage> {
@@ -490,7 +503,8 @@ fn without_enough_memory_no_subject_is_looked_for_and_the_rest_goes_on() {
     let blue = photo(dir.path(), "blue.jpg", [0, 0, 255]);
     assert!(map(ml.call(find_sky(blue.clone()))).is_some(), "the sky needs less than a subject");
     limit("2050000000");
-    assert_eq!(failure(&ml.call(find_sky(blue))), Failure::NotEnoughMemory);
+    assert_eq!(failure(&ml.call(find_sky(blue.clone()))), Failure::NotEnoughMemory);
+    assert_eq!(failure(&ml.call(find_persons(blue))), Failure::NotEnoughMemory);
 }
 
 /// A photo with something of each colour from a height on, down to the next one.
@@ -553,6 +567,76 @@ fn a_photo_without_a_sky_has_no_map_and_a_broken_one_fails() {
     }
 }
 
+/// A black photo with a rectangle in a colour from each place on.
+fn group((width, height): (u32, u32), people: &[([u32; 4], [u8; 3])]) -> image::RgbImage {
+    image::RgbImage::from_fn(width, height, |x, y| {
+        let is_within = |&&([left, top, width, height], _): &&([u32; 4], [u8; 3])| {
+            (left..left + width).contains(&x) && (top..top + height).contains(&y)
+        };
+        image::Rgb(people.iter().find(is_within).map_or([0; 3], |&(_, colour)| colour))
+    })
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const MAGENTA: [u8; 3] = [255, 0, 255];
+const YELLOW: [u8; 3] = [255, 255, 0];
+
+#[test]
+fn finds_each_person_of_a_photo_from_left_to_right() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let (left, right) = ([200, 160, 200, 480], [400, 80, 320, 640]);
+    for (name, colours) in [("one.jpg", [MAGENTA, RED]), ("other.jpg", [RED, MAGENTA])] {
+        let people = [(left, colours[0]), (right, colours[1]), ([880, 80, 240, 640], YELLOW)];
+        let found = persons(ml.call(find_persons(saved(dir.path(), name, &group((1200, 800), &people)))));
+
+        assert_eq!(found.len(), 2, "{name}: it is less sure of the yellow one");
+        for (person, [left, top, width, height]) in found.iter().zip([left, right]) {
+            let [left, top, width, height] = [(left, 1200), (top, 800), (width, 1200), (height, 800)]
+                .map(|(part, side)| f64::from(part) / f64::from(side));
+            for (found, expected) in
+                [(person.left, left), (person.top, top), (person.width, width), (person.height, height)]
+            {
+                assert!((f64::from(found) - expected).abs() < 0.015, "{name}: {found} {expected}");
+            }
+        }
+        let maps = found.into_iter().map(|person| {
+            let map = map(Outcome::Subject { map: Some(person.map) }).expect("a map");
+            assert_eq!((map.color(), (map.width(), map.height())), (image::ColorType::L8, (512, 341)), "{name}");
+            [300, 560, 1000].map(|x| map.to_luma8().get_pixel(x * 512 / 1200, 170).0[0])
+        });
+        assert_eq!(maps.collect::<Vec<_>>(), [[255, 0, 0], [0, 255, 0]], "{name}");
+    }
+}
+
+#[test]
+fn a_photo_without_clear_persons_has_none_and_a_broken_one_fails() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    for (name, photo) in [
+        ("white.jpg", image::RgbImage::from_pixel(640, 480, image::Rgb([255; 3]))),
+        ("unsure.jpg", image::RgbImage::from_pixel(640, 480, image::Rgb(YELLOW))),
+        ("far.jpg", group((1200, 800), &[([600, 400, 40, 70], RED)])),
+        ("pixel.jpg", image::RgbImage::new(1, 1)),
+        ("sliver.jpg", image::RgbImage::new(3000, 2)),
+    ] {
+        assert_eq!(persons(ml.call(find_persons(saved(dir.path(), name, &photo)))), [], "{name}");
+    }
+    let red = photo(dir.path(), "red.jpg", RED);
+    let [Person { left, top, width, height, .. }] = &persons(ml.call(find_persons(red.clone())))[..] else {
+        panic!("one person");
+    };
+    assert_eq!([left, top, width, height], [&0.0, &0.0, &1.0, &1.0], "nothing but somebody");
+
+    let broken = dir.path().join("broken.jpg");
+    std::fs::write(&broken, b"\xff\xd8 not really a JPEG").expect("written");
+    assert_eq!(failure(&ml.call(find_persons(broken))), Failure::ImageUnreadable);
+    let damaged = ModelFile { sha256: "00".repeat(32), ..file(testdata("sky-finder.onnx")) };
+    for (finder, expected) in [(file(testdata("visual.onnx")), Failure::Runtime), (damaged, Failure::ModelDamaged)] {
+        assert_eq!(failure(&ml.call(Call::FindPersons { finder, image: red.clone() })), expected);
+    }
+}
+
 #[test]
 fn characters_of_another_recogniser_are_damage() {
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -582,6 +666,7 @@ fn the_models_for_photos_take_turns_in_memory() {
         assert_eq!(lines(ml.call(read_text(portrait.clone()))), []);
         assert!(map(ml.call(find_subject(portrait.clone()))).is_some());
         assert!(map(ml.call(find_sky(portrait.clone()))).is_none());
+        assert_eq!(persons(ml.call(find_persons(portrait.clone()))), []);
     }
 }
 

@@ -321,8 +321,8 @@ pub const TINY_SKY: SubjectSet = SubjectSet {
         tiny(&[Spec {
             name: "sky-finder.onnx",
             path: None,
-            size: 1569,
-            sha256: "6b7986b5541095ac1f712dabcb0865c8efc1eed869cddeba2b0aef2baff2b0d6",
+            size: 3229,
+            sha256: "8341619e761b87b283684e9ea8e4ed73aefcebc13ea63b2f1e9776280cad0ca1",
         }]),
         tiny(&[Spec {
             name: "sky-drawer.onnx",

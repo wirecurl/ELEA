@@ -12,12 +12,12 @@ use crate::models::{Failed, runtime};
 const SIDE: u32 = 640;
 const CELLS: u32 = SIDE / 4;
 /// How many things something may be to it: the classes of COCO, and none.
-const CLASSES: usize = 134;
+pub const CLASSES: usize = 134;
 
 /// What it sees in a photo.
 pub struct Seen<'a> {
     /// How sure it is of each class, for each thing.
-    classes: &'a [[f32; CLASSES]],
+    pub classes: &'a [[f32; CLASSES]],
     /// Where each thing is, before this is a share.
     places: &'a [f32],
     /// How large the photo is within the square.
@@ -25,13 +25,19 @@ pub struct Seen<'a> {
 }
 
 impl Seen<'_> {
+    /// How much each place is the thing at `index`.
+    pub fn place(&self, index: usize) -> Result<Shares, Failed> {
+        let cells = (CELLS * CELLS) as usize;
+        self.cut(self.places[index * cells..][..cells].iter().map(|&value| share(value)).collect())
+    }
+
     /// How much each place is of `class`, whatever things are there.
     pub fn whole(&self, class: usize) -> Result<Shares, Failed> {
         let cells = (CELLS * CELLS) as usize;
         let mut sum = vec![0.0; cells];
         for (classes, place) in self.classes.iter().zip(self.places.chunks_exact(cells)) {
             for (sum, &value) in sum.iter_mut().zip(place) {
-                *sum += classes[class] / (1.0 + (-value).exp());
+                *sum += classes[class] * share(value);
             }
         }
         self.cut(sum)
@@ -41,6 +47,10 @@ impl Seen<'_> {
         let (width, height) = self.within;
         Ok(crop_imm(&map::shares((CELLS, CELLS), square)?, 0, 0, width, height).to_image())
     }
+}
+
+fn share(value: f32) -> f32 {
+    1.0 / (1.0 + (-value).exp())
 }
 
 /// What `read` makes of what the model sees in `photo`.

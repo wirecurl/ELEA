@@ -12,8 +12,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The longest frame either side sends or accepts. A request carries paths and a short text, a response at most the
-/// embeddings of [`MAX_FACES`] faces or the text of a full page.
-pub const MAX_FRAME: usize = 1024 * 1024;
+/// maps of [`MAX_PERSONS`] persons.
+pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 
 /// The most faces one photo answers with, the largest first: what a frame holds, and more than a household names.
 pub const MAX_FACES: usize = 80;
@@ -28,6 +28,9 @@ pub const MAX_CODE_CHARACTERS: usize = 7_089;
 
 /// The longest side of the map of a subject or the sky, in pixels.
 pub const MAP_SIDE: u32 = 512;
+
+/// The most persons one photo answers with, the largest first: more than a menu shows at once.
+pub const MAX_PERSONS: usize = 10;
 
 /// The length prefix of a frame.
 pub const PREFIX: usize = 4;
@@ -62,6 +65,9 @@ pub enum Call {
     /// Where the sky of a photo is, an upright JPEG at `image`, found with the `EoMT` model in `finder` and drawn to
     /// its edges with the sky segmentation model in `drawer`. Goes first like a subject.
     FindSky { finder: ModelFile, drawer: ModelFile, image: PathBuf },
+    /// Where each person in a photo is, an upright JPEG at `image`, found with the `EoMT` model in `finder`. Goes first
+    /// like a subject.
+    FindPersons { finder: ModelFile, image: PathBuf },
 }
 
 /// A file of a model, which `elea-ml` checks against its SHA-256 before it loads it.
@@ -105,6 +111,10 @@ pub enum Outcome {
     Subject {
         map: Option<String>,
     },
+    /// At most [`MAX_PERSONS`], from left to right. Where two meet, their maps fade into each other.
+    Persons {
+        persons: Vec<Person>,
+    },
     Failed {
         failure: Failure,
         message: String,
@@ -128,6 +138,19 @@ pub struct Face {
     pub clarity: f32,
     /// Of unit length; the cosine of two says how alike the faces are.
     pub embedding: Vec<f32>,
+}
+
+/// A person in a photo: where somebody is, not who.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Person {
+    /// As that of [`Outcome::Subject`].
+    pub map: String,
+    /// The box around the person within the photo, as fractions of its width and height.
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 /// A line of text in a photo.
@@ -281,11 +304,15 @@ mod tests {
     }
 
     #[test]
-    fn a_map_that_hardly_compresses_fits_a_frame() {
+    fn maps_that_hardly_compress_fit_a_frame() {
         // A pixel takes a byte and base64 four for three; the rest of a PNG is far below a kilobyte.
         let map = "A".repeat((usize::try_from(MAP_SIDE * MAP_SIDE).expect("small") + 1024) * 4 / 3);
-        let response = Response { id: u64::MAX, outcome: Outcome::Subject { map: Some(map) } };
-        assert_eq!(round_trip(&response), response);
+        let side = 0.123_456_78;
+        let person = Person { map: map.clone(), left: side, top: side, width: side, height: side };
+        for outcome in [Outcome::Subject { map: Some(map) }, Outcome::Persons { persons: vec![person; MAX_PERSONS] }] {
+            let response = Response { id: u64::MAX, outcome };
+            assert_eq!(round_trip(&response), response);
+        }
     }
 
     #[test]
@@ -308,10 +335,10 @@ mod tests {
 
     #[test]
     fn oversized_and_malformed_frames_are_refused() {
-        assert!(matches!(length([0, 0x10, 0, 1]), Err(FrameError::TooLong(1_048_577))));
+        assert!(matches!(length([0, 0x40, 0, 1]), Err(FrameError::TooLong(4_194_305))));
         assert!(matches!(length([0xff; 4]), Err(FrameError::TooLong(_))));
-        assert_eq!(length([0, 0x10, 0, 0]).expect("the longest frame"), MAX_FRAME);
-        let long = Response { id: 1, outcome: Outcome::Embedding { values: vec![0.123_456_78; 200_000] } };
+        assert_eq!(length([0, 0x40, 0, 0]).expect("the longest frame"), MAX_FRAME);
+        let long = Response { id: 1, outcome: Outcome::Embedding { values: vec![0.123_456_78; 800_000] } };
         assert!(matches!(encode(&long), Err(FrameError::TooLong(_))));
         for json in [
             &b"{}"[..],
