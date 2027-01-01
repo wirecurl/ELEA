@@ -4,15 +4,17 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { isApiError, isTransient } from '@/lib/api/client'
 import { findSubjectMap, serverInfoQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
-import { fullWords, MASK_NAMES } from '@/lib/mask-names'
-import { type Joining, mainSubject, MAX_SUBJECTS, sameSubject, subjectsOf } from '@/lib/masks'
+import type { MaskSubject, SubjectKind } from '@/lib/api/schema.gen'
+import { fullWords, MASK_NAMES, SUBJECT_MASKS } from '@/lib/mask-names'
+import { type Joining, MAX_SUBJECTS, subjectOfKind, subjectsOf } from '@/lib/masks'
 import { m } from '@/paraglide/messages'
 
 import { watchHands } from './hands'
 import type { MaskTool } from './use-masks'
 
-/** What a found subject is to become. */
+/** What is to be found, and what it is to become. */
 interface Wanted {
+  kind: SubjectKind
   isBackground: boolean
   /** For a further shape of the mask that was chosen, else for a mask. */
   joining?: Joining
@@ -35,17 +37,30 @@ export interface SubjectNotice {
 const PASSING = ['model_not_ready', 'too_many_subjects', 'not_ready']
 /** Trying again right away would not change that. */
 const LASTING = ['not_enough_memory']
+/** What the server finds no longer. */
+const GONE = ['subjects_disabled', 'model_not_ready']
+/** What is said of the subject elsewhere. */
+const SKY_ERRORS: Record<string, () => string> = {
+  subjects_disabled: m.error_sky_disabled,
+  model_not_ready: m.error_sky_not_ready,
+  too_many_subjects: m.error_too_many_skies,
+  not_enough_memory: m.error_sky_memory,
+  subject_failed: m.error_sky_failed,
+}
 
 function noticeOf(error: unknown, wanted: Search): SubjectNotice {
   const isOneOf = (codes: string[]) => codes.some((code) => isApiError(error, code))
   const mayPass = isOneOf(PASSING) || (isTransient(error) && !isOneOf(LASTING))
-  return { words: errorMessage(error), again: mayPass ? wanted : undefined }
+  const ofSky = wanted.kind === 'sky' && isApiError(error) ? SKY_ERRORS[error.code] : undefined
+  return { words: ofSky?.() ?? errorMessage(error), again: mayPass ? wanted : undefined }
 }
 
-/** Finds the subject of a photo and makes it a mask, or a further shape of the chosen one. */
+/** Finds the subject of a photo or its sky and makes it a mask, or a further shape of the chosen one. */
 export function useSubject(assetId: string, tool: MaskTool) {
   const queryClient = useQueryClient()
-  const { mutateAsync: find } = useMutation({ mutationFn: (signal: AbortSignal) => findSubjectMap(assetId, signal) })
+  const { mutateAsync: find } = useMutation({
+    mutationFn: ({ kind, signal }: { kind: SubjectKind; signal: AbortSignal }) => findSubjectMap(assetId, kind, signal),
+  })
   const [held, setSearch] = useState<Search>()
   const [heldNotice, setNotice] = useState<SubjectNotice>()
   const [added, setAdded] = useState<string>()
@@ -71,31 +86,45 @@ export function useSubject(assetId: string, tool: MaskTool) {
     setNotice(undefined)
     setAdded(undefined)
   }
-  // What was found for one mask is that of the others, too.
-  const main = mainSubject(tool.masks)
-  const known = main?.map
-  const add = (map: string, { isBackground, joining }: Wanted) => {
+  /** The only subject a further shape of the chosen mask can be of, if it has one. */
+  const ownOf = (joins: boolean): MaskSubject | undefined =>
+    joins && tool.mask ? subjectsOf([tool.mask])[0] : undefined
+  const isOf = (subject: MaskSubject, kind: SubjectKind) => (subject.kind ?? 'subject') === kind
+  /** What was found for one mask is that of the others, too. */
+  const knownFor = ({ kind, joining }: Wanted): MaskSubject | undefined => {
+    const own = ownOf(joining !== undefined)
+    return own && isOf(own, kind) ? own : subjectOfKind(tool.masks, kind)
+  }
+  /** Why no mask can be of this kind, or no further shape of the chosen one. */
+  const blocked = (kind: SubjectKind, joins: boolean): string | undefined => {
+    const own = ownOf(joins)
+    if (own) return isOf(own, kind) ? undefined : m.edit_subject_other()
+    const isFull = !subjectOfKind(tool.masks, kind) && subjectsOf(tool.masks).length >= MAX_SUBJECTS
+    return isFull ? m.edit_subjects_most() : undefined
+  }
+  const add = (subject: MaskSubject, { kind, isBackground, joining }: Wanted) => {
     const full = tool.full[joining ? 'shape' : 'mask']
-    if (full) return setNotice({ words: fullWords(full) })
-    tool.addSubject(map, isBackground, joining)
-    setAdded(m.history_mask_added({ name: MASK_NAMES[isBackground ? 'background' : 'subject']() }))
+    const words = full ? fullWords(full) : blocked(kind, joining !== undefined)
+    if (words !== undefined) return setNotice({ words })
+    tool.addSubject(subject, isBackground, joining)
+    setAdded(m.history_mask_added({ name: MASK_NAMES[SUBJECT_MASKS[kind][isBackground ? 1 : 0]]() }))
   }
   const end = useEffectEvent((wanted: Search, map: string | null) => {
     setSearch(undefined)
-    if (map === null) setNotice({ words: m.edit_subject_none() })
-    else add(known ?? map, wanted)
+    const { kind } = wanted
+    if (map === null) setNotice({ words: kind === 'sky' ? m.edit_sky_none() : m.edit_subject_none() })
+    else add(knownFor(wanted) ?? (kind === 'sky' ? { map, kind } : { map }), wanted)
   })
   const fail = useEffectEvent((wanted: Search, error: unknown) => {
     setSearch(undefined)
     setNotice(noticeOf(error, wanted))
-    // It was turned off since the editor asked.
-    if (isApiError(error, 'subjects_disabled'))
+    if (GONE.some((code) => isApiError(error, code)))
       void queryClient.invalidateQueries({ queryKey: serverInfoQuery.queryKey })
   })
   useEffect(() => {
     if (!search) return
     const ending = new AbortController()
-    find(ending.signal).then(
+    find({ kind: search.kind, signal: ending.signal }).then(
       // What is dragged or written must not become that of another mask.
       ({ map }) => !ending.signal.aborted && whenLetGo.current?.(() => !ending.signal.aborted && end(search, map)),
       (error: unknown) => !ending.signal.aborted && fail(search, error),
@@ -110,15 +139,11 @@ export function useSubject(assetId: string, tool: MaskTool) {
     added,
     add: (wanted: Wanted) => {
       hush()
+      const known = knownFor(wanted)
       if (known) add(known, wanted)
       else setSearch({ ...wanted, assetId, chosen: tool.chosen, count: tool.masks.length })
     },
-    /** Whether there may be a mask of the subject, or a shape of it in the chosen mask, which is of no other then. */
-    fits: (joins: boolean): boolean => {
-      const [own] = joins && tool.mask ? subjectsOf([tool.mask]) : []
-      if (own) return main !== undefined && sameSubject(own, main)
-      return main !== undefined || subjectsOf(tool.masks).length < MAX_SUBJECTS
-    },
+    blocked,
     hush,
     /** Gives up what is looked for. Whether there was something. */
     drop: (): boolean => {

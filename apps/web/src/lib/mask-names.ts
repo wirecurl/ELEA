@@ -1,4 +1,4 @@
-import type { BrightnessRange, Mask, MaskPart } from '@/lib/api/schema.gen'
+import type { BrightnessRange, Mask, MaskPart, SubjectKind } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
 import { isAround, type Joining, joiningOf, type MaskAmount, MAX_MASKS, MAX_PARTS, MAX_SHAPES, shapesOf } from './masks'
@@ -17,6 +17,12 @@ export const MASK_NAMES: Record<MaskKind, () => string> = {
   aroundSky: m.edit_mask_around_sky,
 }
 
+/** What a mask of a subject is, and one of all but that. */
+export const SUBJECT_MASKS = {
+  subject: ['subject', 'background'],
+  sky: ['sky', 'aroundSky'],
+} as const satisfies Record<SubjectKind, readonly [MaskKind, MaskKind]>
+
 export const maskAmountName = (name: MaskAmount): string => AMOUNT_NAMES[name]()
 
 export const JOINING_NAMES: Record<Joining, () => string> = {
@@ -26,8 +32,7 @@ export const JOINING_NAMES: Record<Joining, () => string> = {
 }
 
 export function kindOf(shape: MaskPart): MaskKind {
-  if (shape.subject?.kind === 'sky') return isAround(shape) ? 'aroundSky' : 'sky'
-  if (shape.subject) return isAround(shape) ? 'background' : 'subject'
+  if (shape.subject) return SUBJECT_MASKS[shape.subject.kind ?? 'subject'][isAround(shape) ? 1 : 0]
   return shape.gradient ? 'gradient' : shape.circle ? 'circle' : 'brush'
 }
 

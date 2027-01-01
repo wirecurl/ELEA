@@ -29,7 +29,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { Mask } from '@/lib/api/schema.gen'
+import type { Mask, SubjectKind } from '@/lib/api/schema.gen'
 import {
   fullWords,
   JOINING_NAMES,
@@ -40,6 +40,7 @@ import {
   rangeWords,
   shapeNames,
   shapeNote,
+  SUBJECT_MASKS,
 } from '@/lib/mask-names'
 import { type Joining, JOININGS, joiningOf, shapesOf } from '@/lib/masks'
 import type { Draft, Size } from '@/lib/photo-edit'
@@ -50,7 +51,7 @@ import type { MaskTool } from './use-masks'
 import type { SubjectTool } from './use-subject'
 
 const KINDS = ['gradient', 'circle', 'brush'] as const
-const SUBJECTS = ['subject', 'background'] as const
+const SUBJECTS = ['subject', 'sky'] as const
 const KIND_ICONS: Record<MaskKind, LucideIcon> = {
   gradient: SquareSplitVerticalIcon,
   circle: CircleDashedIcon,
@@ -66,6 +67,11 @@ const JOINING_ICONS: Record<Joining, LucideIcon> = {
   within: SquaresIntersectIcon,
 }
 
+/** What the server finds in the photo. `off` tells those who can change it that it does not, and everyone else nothing. */
+export type Offers = Partial<Record<SubjectKind, 'found' | 'off'>>
+
+const OFF: Record<SubjectKind, () => string> = { subject: m.edit_subject_off, sky: m.edit_sky_off }
+
 /**
  * Adds a mask, or where it `joins` them a shape of the chosen one. What that is to do comes first and then its kind, in
  * the same menu: one beside it would lie over its entries on a narrow screen.
@@ -74,11 +80,12 @@ export function AddMask({
   tool,
   joins,
   subject,
+  offers,
 }: {
   tool: MaskTool
   joins: boolean
-  /** Finds the subject of the photo. `off` tells those who can turn it on that it is, and everyone else nothing. */
-  subject: SubjectTool | 'off' | undefined
+  subject: SubjectTool
+  offers: Offers
 }) {
   const [joining, setJoining] = useState<Joining>()
   const canJoin = joins && tool.mask !== undefined && tool.begins !== 'mask'
@@ -101,18 +108,22 @@ export function AddMask({
           onChoose={() => (kind === 'brush' ? tool.beginBrush(joining) : tool.add(kind, joining))}
         />
       ))}
-      {subject === 'off' && !joining && <KindItem kind="subject" blocked={m.edit_subject_off()} />}
-      {typeof subject === 'object' &&
-        subject.fits(joining !== undefined) &&
+      {SUBJECTS.flatMap((kind) => {
+        const [itself, rest] = SUBJECT_MASKS[kind]
+        if (offers[kind] === undefined) return []
+        if (offers[kind] === 'off') return joining ? [] : <KindItem key={itself} kind={itself} blocked={OFF[kind]()} />
+        const reason = subject.blocked(kind, joining !== undefined)
+        if (reason) return <KindItem key={itself} kind={itself} blocked={reason} />
         // Taking away the background is keeping only the subject, and the other way round.
-        SUBJECTS.filter((kind) => kind === 'subject' || !joining || joining === 'add').map((kind) => (
+        return (!joining || joining === 'add' ? [itself, rest] : [itself]).map((each) => (
           <KindItem
-            key={kind}
-            kind={kind}
+            key={each}
+            kind={each}
             blocked={blocked}
-            onChoose={() => subject.add({ isBackground: kind === 'background', joining })}
+            onChoose={() => subject.add({ kind, isBackground: each === rest, joining })}
           />
-        ))}
+        ))
+      })}
     </DropdownMenuGroup>
   )
   return (

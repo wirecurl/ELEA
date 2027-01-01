@@ -6,6 +6,7 @@ import type {
   MaskCircle,
   MaskPart,
   MaskSubject,
+  SubjectKind,
   TintRange,
 } from '@/lib/api/schema.gen'
 
@@ -136,9 +137,9 @@ export function subjectsOf(masks: readonly Mask[]): MaskSubject[] {
   return subjects.filter((subject, index) => subjects.findIndex((other) => sameSubject(subject, other)) === index)
 }
 
-/** What the photo is of, where one of its masks is of that. */
-export const mainSubject = (masks: readonly Mask[]): MaskSubject | undefined =>
-  subjectsOf(masks).find(({ kind = 'subject' }) => kind === 'subject')
+/** The subject of this kind that masks are of, if any is. */
+export const subjectOfKind = (masks: readonly Mask[], wanted: SubjectKind): MaskSubject | undefined =>
+  subjectsOf(masks).find(({ kind = 'subject' }) => kind === wanted)
 
 /** One shape of a mask: its own is the first, those of its parts follow. */
 export const shapeAt = (mask: Mask, index: number): MaskPart | undefined => shapesOf([mask])[index]

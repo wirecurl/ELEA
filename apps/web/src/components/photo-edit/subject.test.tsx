@@ -19,13 +19,16 @@ const map = '0a'.repeat(32)
 const line: Mask = { gradient: { from: [0.5, 0.1], to: [0.5, 0.4] } }
 const withMasks = (...masks: Mask[]) => edited({ settings: { ...UNEDITED, masks } })
 const [SUBJECT, BACKGROUND, GRADIENT] = [m.edit_mask_subject(), m.edit_mask_background(), m.edit_mask_gradient()]
+const [SKY, AROUND_SKY] = [m.edit_mask_sky(), m.edit_mask_around_sky()]
 const SEARCH = 'POST /api/assets/a/subject'
+const SEARCH_SKY = `${SEARCH}?kind=sky`
 
 const server = (extra: object) => ({
   'GET /api/server': () =>
     json(200, { version: '1.0.0', needsSetup: false, passkeys: false, copying: 2, linking: 1, ...extra }),
 })
 const able = server({ editing: 14, subjects: true })
+const ableOfSky = server({ editing: 15, subjects: true, sky: true })
 
 /** A server that answers a search when the test says so. */
 function heldSearch() {
@@ -243,7 +246,7 @@ describe('the subject of a photo in the editor', () => {
     expect(searches(calls)).toHaveLength(0)
   })
 
-  it('leaves the sky of a photo as it is and offers none', async () => {
+  it('leaves the sky of a photo as it is, and offers none on a server before there was one', async () => {
     const sky = { subject: { map: '5b'.repeat(32), kind: 'sky' as const } }
     const calls = api(withMasks(sky, { ...sky, inverted: true }), { ...able, [SEARCH]: () => json(200, { map }) })
     const { user } = renderApp('/photos/a')
@@ -255,7 +258,9 @@ describe('the subject of a photo in the editor', () => {
     await user.keyboard('{Escape}')
     // A mask is of one subject.
     await openMenu(user, editor, m.edit_shape_add())
-    expect([entry(SUBJECT), entry(BACKGROUND)]).toEqual([null, null])
+    expect(entry(SUBJECT)?.getAttribute('aria-disabled')).toBe('true')
+    expect(entry(SUBJECT)?.textContent).toContain(m.edit_subject_other())
+    expect(entry(BACKGROUND)).toBeNull()
     await user.keyboard('{Escape}')
     await addMask(user, editor, SUBJECT)
     await waitFor(() => expect(names(editor)).toEqual([...ofSky, named(SUBJECT, 1)]))
@@ -272,7 +277,9 @@ describe('the subject of a photo in the editor', () => {
     const { user } = renderApp('/photos/a')
     const editor = await openMasks(user)
     await openMenu(user, editor)
-    expect([entry(SUBJECT), entry(BACKGROUND)]).toEqual([null, null])
+    expect(entry(SUBJECT)?.getAttribute('aria-disabled')).toBe('true')
+    expect(entry(SUBJECT)?.textContent).toContain(m.edit_subjects_most())
+    expect(entry(BACKGROUND)).toBeNull()
   })
 
   it('waits until nothing is held that is about another mask', async () => {
@@ -338,5 +345,161 @@ describe('the subject of a photo in the editor', () => {
     expect(commandsIn(calls)[0]).toMatchObject({
       edit: { masks: [{ parts: [{ subject: { map }, subtracts: true }] }] },
     })
+  })
+})
+
+describe('the sky of a photo in the editor', () => {
+  const skyMap = '5b'.repeat(32)
+  const sky = { map: skyMap, kind: 'sky' as const }
+
+  it('becomes a mask, as does all around it, and is looked for only once', async () => {
+    const calls = api(null, { ...ableOfSky, [SEARCH_SKY]: () => json(200, { map: skyMap }) })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await addMask(user, editor, SKY)
+    await waitFor(() => expect(names(editor)).toEqual([named(SKY, 1)]))
+    expect(says(editor, m.history_mask_added({ name: SKY }))).toBe(true)
+    await addMask(user, editor, AROUND_SKY)
+    expect(names(editor)).toEqual([named(SKY, 1), named(AROUND_SKY, 1)])
+    expect(calls.filter(({ method, path }) => `${method} ${path}`.startsWith(SEARCH))).toHaveLength(1)
+    const { edit } = await saved(user, editor, calls)
+    expect(edit.masks).toEqual([{ subject: sky }, { subject: sky, inverted: true }])
+  })
+
+  it('is found beside the subject, each with its own search', async () => {
+    const calls = api(null, {
+      ...ableOfSky,
+      [SEARCH]: () => json(200, { map }),
+      [SEARCH_SKY]: () => json(200, { map: skyMap }),
+    })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await addMask(user, editor, SUBJECT)
+    await waitFor(() => expect(names(editor)).toEqual([named(SUBJECT, 1)]))
+    await addMask(user, editor, SKY)
+    await waitFor(() => expect(names(editor)).toEqual([named(SUBJECT, 1), named(SKY, 1)]))
+    await addMask(user, editor, BACKGROUND)
+    await addMask(user, editor, AROUND_SKY)
+    const { edit } = await saved(user, editor, calls)
+    expect(edit.masks).toEqual([
+      { subject: { map } },
+      { subject: sky },
+      { subject: { map }, inverted: true },
+      { subject: sky, inverted: true },
+    ])
+  })
+
+  it('is a further shape of a mask that is not of the subject', async () => {
+    const calls = api(withMasks(line, { subject: { map } }), {
+      ...ableOfSky,
+      [SEARCH_SKY]: () => json(200, { map: skyMap }),
+    })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await openMenu(user, editor, m.edit_shape_within())
+    expect([entry(SKY) !== null, entry(AROUND_SKY)]).toEqual([true, null])
+    await user.click(screen.getByRole('menuitem', { name: SKY }))
+    await within(editor).findByRole('list', { name: m.edit_shapes() })
+
+    await user.click(button(editor, named(SUBJECT, 1)))
+    await openMenu(user, editor, m.edit_shape_subtract())
+    expect(entry(SKY)?.getAttribute('aria-disabled')).toBe('true')
+    expect(entry(SKY)?.textContent).toContain(m.edit_subject_other())
+    expect(entry(SUBJECT)?.getAttribute('aria-disabled')).not.toBe('true')
+    await user.keyboard('{Escape}')
+    const { edit } = await saved(user, editor, calls)
+    expect(edit.masks?.[0]?.parts).toEqual([{ subject: sky, subtracts: true, inverted: true }])
+  })
+
+  it('can be given up by a button that names it', async () => {
+    const answers: ((answer: Response) => void)[] = []
+    api(null, { ...ableOfSky, [SEARCH_SKY]: () => new Promise<Response>((resolve) => answers.push(resolve)) })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await addMask(user, editor, SKY)
+    expect([says(editor, m.edit_sky_searching()), isSearching(editor)]).toEqual([true, false])
+    await user.click(button(editor, m.edit_sky_cancel()))
+    expect(says(editor, m.edit_sky_searching())).toBe(false)
+    await act(async () => answers.shift()?.(json(200, { map: skyMap })))
+    expect(names(editor)).toEqual([])
+  })
+
+  it.each([
+    ['none', () => json(200, { map: null }), m.edit_sky_none(), false],
+    ['no model yet', () => apiError(409, 'model_not_ready'), m.error_sky_not_ready(), true],
+    ['too many others', () => apiError(429, 'too_many_subjects'), m.error_too_many_skies(), true],
+    ['a failure', () => apiError(503, 'subject_failed'), m.error_sky_failed(), true],
+    ['too little memory', () => apiError(503, 'not_enough_memory'), m.error_sky_memory(), false],
+    ['nobody to find it any more', () => apiError(409, 'subjects_disabled'), m.error_sky_disabled(), false],
+    ['no connection', () => Promise.reject(new TypeError('offline')), m.error_network(), true],
+  ])('says so in its own words when there is %s', async (_, refusal, words, canRetry) => {
+    let answer: () => Response | Promise<Response> = refusal
+    api(null, { ...ableOfSky, [SEARCH_SKY]: () => answer() })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await addMask(user, editor, AROUND_SKY)
+    await waitFor(() => expect(says(editor, words)).toBe(true))
+    expect(names(editor)).toEqual([])
+    const retry = within(editor).queryByRole('button', { name: m.error_retry() })
+    expect(retry !== null).toBe(canRetry)
+    if (!retry) return
+    answer = () => json(200, { map: skyMap })
+    await user.click(retry)
+    await waitFor(() => expect(names(editor)).toEqual([named(AROUND_SKY, 1)]))
+  })
+
+  it.each([
+    ['nobody on an older server', { editing: 14, subjects: true, sky: true }, true, 'none'],
+    ['nobody but admins while its models are missing', { editing: 15, subjects: true, sky: false }, false, 'none'],
+    ['admins, who can download them', { editing: 15, subjects: true, sky: false }, true, 'hint'],
+    ['nobody while the switch for both is off', { editing: 15, subjects: false, sky: false }, true, 'none'],
+    ['everybody while it is found', { editing: 15, subjects: true, sky: true }, false, 'both'],
+  ])('is shown to %s', async (_, info, isAdmin, shown) => {
+    api(withMasks(line), { ...server(info), 'GET /api/me': () => json(200, { ...me, isAdmin }) })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await openMenu(user, editor)
+    expect(entry(AROUND_SKY) !== null).toBe(shown === 'both')
+    expect(entry(SKY) !== null).toBe(shown !== 'none')
+    expect(entry(SKY)?.getAttribute('aria-disabled') === 'true').toBe(shown === 'hint')
+    expect(entry(SKY)?.textContent?.includes(m.edit_sky_off()) ?? false).toBe(shown === 'hint')
+  })
+
+  it('stays as it is and serves further masks where its models are gone', async () => {
+    const calls = api(
+      withMasks({ subject: sky, adjustments: { exposure: -1 } }),
+      server({ editing: 15, subjects: true, sky: false }),
+    )
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    fireEvent.change(within(settingsFor(editor, named(SKY, 1))).getByRole('slider', { name: m.edit_exposure() }), {
+      target: { value: '1' },
+    })
+    await addMask(user, editor, AROUND_SKY)
+    expect(names(editor)).toEqual([named(SKY, 1), named(AROUND_SKY, 1)])
+    const { edit } = await saved(user, editor, calls)
+    expect(edit.masks).toEqual([
+      { subject: sky, adjustments: { exposure: 1 } },
+      { subject: sky, inverted: true },
+    ])
+  })
+
+  it('is not added to a mask that became one of the subject meanwhile', async () => {
+    const answers: ((answer: Response) => void)[] = []
+    const calls = api(withMasks(line), {
+      ...ableOfSky,
+      [SEARCH]: () => json(200, { map }),
+      [SEARCH_SKY]: () => new Promise<Response>((resolve) => answers.push(resolve)),
+    })
+    const { user } = renderApp('/photos/a')
+    const editor = await openMasks(user)
+    await join(user, editor, m.edit_shape_add(), SUBJECT)
+    await within(editor).findByRole('list', { name: m.edit_shapes() })
+    await user.click(button(editor, m.edit_undo()))
+    await join(user, editor, m.edit_shape_add(), SKY)
+    await user.click(button(editor, m.edit_redo()))
+    await act(async () => answers.shift()?.(json(200, { map: skyMap })))
+    expect(says(editor, m.edit_subject_other())).toBe(true)
+    expect((await saved(user, editor, calls)).edit.masks?.[0]?.parts).toEqual([{ subject: { map } }])
   })
 })

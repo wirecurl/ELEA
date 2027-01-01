@@ -36,7 +36,7 @@ import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
 import { assetQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
-import type { Adjustments, EditStyle, VersionNames } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, SubjectKind, VersionNames } from '@/lib/api/schema.gen'
 import { baseAfter, carried, mostActing, settledBase, slider } from '@/lib/base'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { rangeOf, whiteOf } from '@/lib/color/pick'
@@ -56,7 +56,7 @@ import {
   undone,
   wentTo,
 } from '@/lib/edit-steps'
-import { hasShape, mainSubject } from '@/lib/masks'
+import { hasShape, subjectOfKind } from '@/lib/masks'
 import {
   type Draft,
   draftOf,
@@ -95,6 +95,7 @@ import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
 import { MaskControls } from './mask-controls'
+import type { Offers } from './mask-list'
 import { RetouchControls } from './retouch-controls'
 import { useAim } from './use-aim'
 import { useCopyColour } from './use-copy-colour'
@@ -351,9 +352,15 @@ function Editor({
     onSettle: settle,
   })
   const subject = useSubject(assetId, tool)
-  const { subjects = false, editing = 0 } = server.data ?? {}
+  const { subjects = false, sky = false, editing = 0 } = server.data ?? {}
   const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
-  const canFind = subjects || mainSubject(tool.masks) !== undefined
+  const offerOf = (kind: SubjectKind, isFound: boolean, tells: boolean) =>
+    isFound || subjectOfKind(tool.masks, kind) ? 'found' : tells ? 'off' : undefined
+  const offers: Offers = {
+    subject: editing >= MASK_SUBJECTS ? offerOf('subject', subjects, isAdmin) : undefined,
+    // One switch turns on both, so what is said of the subject is enough while that is off.
+    sky: editing >= MASK_SKY ? offerOf('sky', sky, isAdmin && subjects) : undefined,
+  }
   const hush = () => {
     spots.hush()
     eyes.hush()
@@ -770,7 +777,8 @@ function Editor({
                 tool={masks}
                 tint={(server.data?.editing ?? 0) >= MASK_COLOURS ? tint : undefined}
                 joins={editing >= MASK_SHAPES}
-                subject={editing < MASK_SUBJECTS ? undefined : canFind ? subject : isAdmin ? 'off' : undefined}
+                subject={subject}
+                offers={offers}
                 onSettle={settle}
                 onGone={() => ref.current?.focus()}
               />
@@ -812,6 +820,8 @@ const MASK_COLOURS = 8
 const MASK_SHAPES = 10
 /** From which on a mask can be of the subject of the photo. */
 const MASK_SUBJECTS = 14
+/** From which on one can be of its sky. */
+const MASK_SKY = 15
 /** How much a key makes the brush larger. */
 const SIZE_STEP = 5
 // The part that is left goes at once, or both would share the height for a moment and the new one scroll.

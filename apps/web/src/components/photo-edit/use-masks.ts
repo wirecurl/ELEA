@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import type { BrushStroke, Mask, MaskPart } from '@/lib/api/schema.gen'
+import type { BrushStroke, Mask, MaskPart, MaskSubject } from '@/lib/api/schema.gen'
 import type { Full } from '@/lib/mask-names'
 import { newShape } from '@/lib/mask-shape'
 import {
@@ -67,8 +67,8 @@ export interface MaskTool {
   setShape: (shape: MaskPart, subject?: string) => void
   /** With `joining` a further shape of the chosen mask, else a mask. */
   add: (kind: 'gradient' | 'circle', joining?: Joining) => void
-  /** The subject in a map, or all but that. */
-  addSubject: (map: string, isBackground: boolean, joining?: Joining) => void
+  /** What is found in a map, or all but that. */
+  addSubject: (subject: MaskSubject, isBackground: boolean, joining?: Joining) => void
   beginBrush: (joining?: Joining) => void
   addStroke: (stroke: BrushStroke) => void
   invert: () => void
@@ -179,8 +179,8 @@ export function useMasks({
     add: (kind, joining) => {
       if (draft && size) place(newShape(kind, draft, size), joining)
     },
-    addSubject: (map, isBackground, joining) =>
-      place({ subject: { map }, ...(isBackground && { inverted: true }) }, joining),
+    addSubject: (subject, isBackground, joining) =>
+      place({ subject, ...(isBackground && { inverted: true }) }, joining),
     beginBrush: (joining) => {
       if (!draft) return
       const place = joining ? { mask: chosen, shape: count(chosen) } : { mask: masks.length, shape: 0 }

@@ -14,7 +14,7 @@ import { m } from '@/paraglide/messages'
 import { AmountSlider } from './amount-slider'
 import { BrightnessSlider } from './brightness-slider'
 import { EDITOR_KEYS } from './editor-shortcuts'
-import { AddMask, MaskList } from './mask-list'
+import { AddMask, MaskList, type Offers } from './mask-list'
 import { EXPOSURE_RANGE, TRACKS } from './slider-ranges'
 import { SubjectState } from './subject-state'
 import { TintControls } from './tint-controls'
@@ -31,6 +31,7 @@ export function MaskControls({
   tint,
   joins,
   subject,
+  offers,
   onSettle,
   onGone,
 }: {
@@ -42,8 +43,9 @@ export function MaskControls({
   tint: Pick<Picker, 'isOn' | 'toggle'> | undefined
   /** Whether the server knows masks of several shapes, and all but a range. */
   joins: boolean
-  /** Finds the subject of the photo, where the server does. */
-  subject: SubjectTool | 'off' | undefined
+  /** Finds the subject of the photo and its sky, where the server does. */
+  subject: SubjectTool
+  offers: Offers
   onSettle: () => void
   /** Hears when what has the focus goes. */
   onGone: () => void
@@ -61,9 +63,9 @@ export function MaskControls({
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium">{m.edit_masks()}</h3>
-        <AddMask tool={tool} joins={joins} subject={subject} />
+        <AddMask tool={tool} joins={joins} subject={subject} offers={offers} />
       </div>
-      {typeof subject === 'object' && <SubjectState tool={subject} onGone={onGone} />}
+      <SubjectState tool={subject} onGone={onGone} />
       {isEmpty && (
         <Empty className="p-6">
           <EmptyHeader>
