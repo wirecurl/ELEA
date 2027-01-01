@@ -87,10 +87,12 @@ LABEL org.opencontainers.image.title="Elea" \
       org.opencontainers.image.source="https://github.com/wirecurl/ELEA" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 # The server reads the zone TZ names from tzdata; without it every zone but UTC is unknown.
+# ffmpeg brings the drivers of Mesa along, 190 MB that are only loaded to draw on a screen.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg libgomp1 libimage-exiftool-perl \
       libjpeg62-turbo libstdc++6 libvips-tools tzdata zlib1g \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm /usr/lib/*-linux-gnu/libLLVM* /usr/lib/*-linux-gnu/libgallium-* /usr/lib/*-linux-gnu/libz3.so*
 RUN groupadd --gid 10001 elea \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin elea \
     && mkdir /data /derived \
