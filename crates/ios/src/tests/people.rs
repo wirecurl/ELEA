@@ -46,10 +46,6 @@ fn seen(app: &App, key: i64) -> Vec<String> {
     app.engine.faces_in(key).expect("faces").faces.into_iter().map(|face| face.name).collect()
 }
 
-fn only_photo(app: &App) -> i64 {
-    app.engine.photos(PhotoScope::Library).expect("photos")[0].key
-}
-
 fn these(face: &str) -> Faces {
     Faces::These { ids: vec![face.into()] }
 }

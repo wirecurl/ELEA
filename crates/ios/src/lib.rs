@@ -10,6 +10,7 @@ pub use backup::{
     Answer, BackupSettings, BackupStatus, FailedFile, FileRole, PhoneAsset, PhoneBackup, PhoneFile, ReadFile, Upload,
     Verdict, WaitingAsset, Wish,
 };
+pub use edits::{EditStatus, Edited};
 pub use people::{
     AlikePeople, Face, Faces, Frame, Guess, PeopleQuestions, PeopleStatus, Person, PhotoFaces, Somebody, SuggestedFaces,
 };
@@ -22,6 +23,7 @@ pub use search::{
 
 mod albums;
 mod backup;
+mod edits;
 mod people;
 mod photos;
 mod problem;

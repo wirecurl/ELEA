@@ -44,6 +44,8 @@ nonisolated final class FakeEngine: EngineProtocol {
         var personPhotos: [String: [Photo]] = [:]
         /// What was said about people, in words.
         var said: [String] = []
+        /// How far the edits are, of the photos that have one.
+        var edits: [Int64: EditStatus] = [:]
         /// Of the page to sign in on; the sign-in waits until it is cancelled.
         var page: String?
     }
@@ -219,6 +221,18 @@ nonisolated final class FakeEngine: EngineProtocol {
     func moveFace(face: String, frame: Frame, geometry: String?) throws -> String { try say("\(face) at \(frame)") }
     func dismissFace(face: String) throws -> String { try say("\(face) is none") }
     func undoAboutPeople(undo: String) throws {
+        try fail()
+        change { $0.undone.append(undo) }
+    }
+
+    func editStatus(key: Int64) throws -> EditStatus { now.edits[key] ?? .none }
+    func resetEdits(keys: [Int64]) throws -> Edited {
+        try fail()
+        let edited = keys.filter { now.edits[$0] != nil }
+        change { answers in for key in edited { answers.edits[key] = nil } }
+        return Edited(count: UInt32(edited.count), undo: edited.isEmpty ? "" : "edits of \(edited)")
+    }
+    func undoEdits(undo: String) throws {
         try fail()
         change { $0.undone.append(undo) }
     }

@@ -11,6 +11,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 
+mod edits;
 mod people;
 
 const DEVICE: &str = "Anna's iPhone";
@@ -341,6 +342,10 @@ fn refreshed(server: &Server) -> App<'_> {
         event => *event == Event::RefreshFinished,
     });
     app
+}
+
+fn only_photo(app: &App) -> i64 {
+    app.engine.photos(PhotoScope::Library).expect("photos")[0].key
 }
 
 #[test]
