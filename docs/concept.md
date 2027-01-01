@@ -1417,7 +1417,8 @@ server has signed the device out, and are deleted when the user signs out or som
 
 ### Backup on iOS
 
-The user turns the backup on and lets the app see their photos. It takes the whole photo library of the phone, without
+The user lets the app see their photos and turns the backup on, once they agreed to how many photos and videos go to
+which server and account. An account that signs in later begins with the backup off. It takes the whole photo library of the phone, without
 what others share in albums and without hidden photos; screenshots can be left out. The record of what is backed up,
 the pauses and what the server is asked are in `crates/library`; the app has what only iOS can do.
 

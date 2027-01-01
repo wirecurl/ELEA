@@ -59,6 +59,16 @@ extension Hold {
     }
 }
 
+extension BackupProposal {
+    /// What goes where, and that what is added later goes there as well.
+    func text(tellsOfNew: Bool) -> String {
+        let facts = String(
+            localized: .backupConfirmFacts(counted(photos: photos, videos: videos), serverName(account.server), account.username)
+        )
+        return tellsOfNew ? facts + "\n\n" + String(localized: .backupConfirmNew) : facts
+    }
+}
+
 /// So many photos and so many videos, without those there are none of.
 func counted(photos: UInt32, videos: UInt32) -> String {
     let photo = String(localized: .backupPhotoCount(Int(photos)))

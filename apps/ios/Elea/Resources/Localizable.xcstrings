@@ -1025,6 +1025,57 @@
         }
       }
     },
+    "backup_confirm_facts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu sichern: %1$@\nServer: %2$@\nKonto: %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To back up: %1$@\nServer: %2$@\nAccount: %3$@"
+          }
+        }
+      }
+    },
+    "backup_confirm_new" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was du ab jetzt aufnimmst, folgt von selbst, auch wenn die App geschlossen ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you take from now on follows by itself, also while the app is closed."
+          }
+        }
+      }
+    },
+    "backup_confirm_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicherung einschalten?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on the backup?"
+          }
+        }
+      }
+    },
     "backup_done" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -89,21 +89,31 @@ struct BackupTests {
         #expect(names(in: the.staging.folder).isEmpty)
     }
 
-    @Test func `nothing is looked at while it is off, until it is turned on`() async throws {
+    @Test func `nothing is looked at while it is off, and nothing sent before the person agreed to how much goes where`() async throws {
         let engine = FakePhoneBackup()
         engine.change { $0.settings.isOn = false }
-        let the = await setup(FakePhotos("a", access: .unasked), engine: engine)
+        let photos = FakePhotos("a", access: .unasked)
+        photos.change { $0.assets.append(("v", true)) }
+        let the = await setup(photos, engine: engine, courier: FakeCourier())
         try await wait { the.backup.state == .off }
         #expect(the.photos.now.looks == 0)
 
         the.photos.change { $0.decision = .denied }
-        await the.backup.turnOn()
+        #expect(try await the.backup.propose() == nil)
         #expect(the.backup.access == .denied)
-        #expect(!the.engine.now.settings.isOn)
+        #expect(the.photos.now.looks == 0)
 
         the.photos.change { $0.access = .all }
-        await the.backup.turnOn()
-        try await wait { the.sender.all.count == 1 }
+        let proposal = try #require(try await the.backup.propose())
+        #expect(proposal == BackupProposal(account: FakeEngine.anna, photos: 1, videos: 1))
+        the.backup.wake()
+        try await wait { !the.backup.isBusy }
+        #expect(the.backup.state == .off)
+        #expect(the.photos.now.reads.isEmpty && the.sender.all.isEmpty && the.engine.now.begins == 0)
+        #expect(the.courier.now.errand == nil)
+
+        await the.backup.turnOn(proposal)
+        try await wait { the.sender.all.count == 2 && the.courier.now.errand != nil }
 
         await the.backup.change { $0.isOn = false }
         #expect(the.backup.state == .off)
@@ -255,6 +265,57 @@ struct BackupTests {
         the.backup.wake()
         try await wait { !the.backup.isBusy }
         #expect(the.photos.now.reads == ["a"])
+    }
+
+    @Test(arguments: ["https://photos.example.com/", "https://elsewhere.example.com/"])
+    func `whoever signs in next has to agree anew`(server: String) async throws {
+        let courier = FakeCourier()
+        let the = await setup(FakePhotos("a"), courier: courier)
+        try await wait { the.sender.all.count == 1 && courier.now.errand != nil }
+        let proposal = BackupProposal(account: FakeEngine.anna, photos: 1, videos: 0)
+
+        try await the.session.signOut()
+        // As the library forgets it with the account.
+        the.engine.change {
+            $0 = .init(
+                settings: .init(isOn: false, photosOverMobile: false, videosOverMobile: false, onlyWhileCharging: false, screenshots: true)
+            )
+        }
+        try await the.session.signIn(server: server, username: "ben", password: "")
+        try await wait { the.backup.state == .off }
+        #expect(courier.now.errand == nil, "the extension sends nothing for the account before")
+
+        await the.backup.turnOn(proposal)
+        the.photos.add("b")
+        the.backup.wake()
+        try await wait { !the.backup.isBusy }
+        #expect(the.backup.state == .off, "that was for another account")
+        #expect(the.sender.all.count == 1)
+        #expect(courier.now.errand == nil)
+
+        let another = try #require(try await the.backup.propose())
+        #expect(another.account.server == server && another.account.username == "ben")
+        await the.backup.turnOn(another)
+        try await wait { the.sender.all.count == 3 && courier.now.errand != nil }
+    }
+
+    @Test func `says why it cannot tell what there is to back up`() async throws {
+        let engine = FakePhoneBackup(.init(statusProblem: .Failed(details: "the record does not open")))
+        engine.change { $0.settings.isOn = false }
+        let the = await setup(FakePhotos("a"), engine: engine)
+        try await wait { the.session.state == .signedIn(FakeEngine.anna) }
+        await #expect(throws: Problem.Failed(details: "the record does not open")) {
+            for _ in 0..<100 where try await the.backup.propose() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+    }
+
+    @Test func `the question names what goes where, and new photos only if the app will see them`() {
+        let account = Account(server: "https://photos.example.com/", name: "Anna", username: "anna", isExpired: false)
+        let proposal = BackupProposal(account: account, photos: 2, videos: 1)
+        for part in [counted(photos: 2, videos: 1), "photos.example.com", "anna"] {
+            #expect(proposal.text(tellsOfNew: false).contains(part))
+        }
+        #expect(proposal.text(tellsOfNew: true).count > proposal.text(tellsOfNew: false).count)
     }
 
     @Test func `the courier has the errand for as long as the settings let it`() async throws {

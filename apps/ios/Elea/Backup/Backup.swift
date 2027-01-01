@@ -3,6 +3,13 @@ import Foundation
 import Observation
 import UIKit
 
+/// What turning the backup on sends, and where to, for the person to agree to.
+struct BackupProposal: Equatable {
+    let account: Account
+    let photos: UInt32
+    let videos: UInt32
+}
+
 /// Backs up the photos of the phone: finds what is new, reads each file once and hands it to the system to send.
 ///
 /// Nothing here looks around by the clock. A run begins when the app opens or the system wakes it, when a photo is
@@ -95,10 +102,18 @@ final class Backup {
     var settings: BackupSettings? { if case .on(let settings, _) = state { settings } else { nil } }
     var status: BackupStatus? { if case .on(_, let status) = state { status } else { nil } }
 
-    /// Asks for the photos if nobody did yet, and turns the backup on if there are any to see.
-    func turnOn() async {
+    /// Asks for the photos if nobody did yet, and finds out what there is to back up. Nothing if the app may not see them.
+    func propose() async throws(Problem) -> BackupProposal? {
         if photos.access == .unasked { access = await photos.ask() } else { access = photos.access }
-        guard access.isAny else { return }
+        guard access.isAny, let engine, case .signedIn(let account) = session.state else { return nil }
+        try await look(engine)
+        let status = try await blocking { try engine.status() }
+        return BackupProposal(account: account, photos: status.photosLeft, videos: status.videosLeft)
+    }
+
+    /// Turns the backup on as the person agreed to, which says nothing about another account.
+    func turnOn(_ proposal: BackupProposal) async {
+        guard session.state == .signedIn(proposal.account) else { return }
         await change { $0.isOn = true }
     }
 
@@ -283,7 +298,7 @@ final class Backup {
     }
 
     /// Takes in what changed in the photo library.
-    private func look(_ engine: any PhoneBackupProtocol) async throws {
+    private func look(_ engine: any PhoneBackupProtocol) async throws(Problem) {
         let photos = photos
         try await blocking {
             switch try photos.changes(since: try engine.seen()) {

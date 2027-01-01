@@ -392,6 +392,25 @@ fn the_backup_goes_with_the_account() {
 }
 
 #[test]
+fn whoever_signs_in_over_an_expired_account_begins_without_a_backup() {
+    let (server, another) = (TestServer::start(), TestServer::start());
+    let ben = server.add_user("ben");
+    for (there, user) in [(&server, &ben), (&another, another.admin())] {
+        let mut phone = Phone::new(&server);
+        phone.put("a", 1, vec![(ResourceRole::Photo, jpeg(1))]);
+        server.revoke_devices(server.admin());
+        assert!(matches!(phone.backup().begin(), Err(Error::Elea(elea::Error::SignedOut))));
+        let before = phone.backup();
+
+        phone.sign_in(there, user);
+        let backup = phone.backup();
+        assert_eq!(backup.settings().expect("settings"), BackupSettings::default());
+        assert_eq!((backup.seen().expect("seen"), next(&backup, ALL)), (None, Vec::new()));
+        assert!(backup.access().uploads.starts_with(&there.url) && before.access() != backup.access());
+    }
+}
+
+#[test]
 fn a_server_that_is_away_is_left_alone_for_longer_each_time() {
     let mut server = TestServer::start();
     let mut phone = Phone::new(&server);

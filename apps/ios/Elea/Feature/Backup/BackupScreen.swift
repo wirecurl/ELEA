@@ -29,6 +29,8 @@ struct BackupScreen: View {
 private struct Introduction: View {
     let backup: Backup
     @State private var isBusy = false
+    @State private var proposal: BackupProposal?
+    @State private var problem: Problem?
 
     var body: some View {
         VStack(spacing: 24) {
@@ -40,18 +42,53 @@ private struct Introduction: View {
             if backup.access == .denied {
                 AccessCard(title: .backupAccessTitle, text: .backupAccessText)
             } else {
-                ActionButton(title: .backupStart, isBusy: isBusy) {
-                    Task {
-                        isBusy = true
-                        await backup.turnOn()
-                        isBusy = false
-                    }
+                ActionButton(title: .backupStart, isBusy: isBusy) { run(propose) }
+                if let problem {
+                    Text(verbatim: problem.message).type(.bodyMedium).foregroundStyle(Palette.error).multilineTextAlignment(.center)
                 }
             }
         }
         .frame(maxWidth: 420)
         .frame(maxWidth: .infinity)
         .padding(.top, 32)
+        .alert(Text(.backupConfirmTitle), isPresented: isAsking, presenting: proposal) { proposal in
+            Button {
+                run { await backup.turnOn(proposal) }
+            } label: {
+                Text(.backupStart)
+            }
+            Button(role: .cancel) {
+            } label: {
+                Text(.cancel)
+            }
+        } message: {
+            Text(verbatim: $0.text(tellsOfNew: backup.access == .all))
+        }
+    }
+
+    private var isAsking: Binding<Bool> {
+        Binding {
+            proposal != nil
+        } set: {
+            if !$0 { proposal = nil }
+        }
+    }
+
+    private func run(_ work: @escaping () async -> Void) {
+        Task {
+            isBusy = true
+            await work()
+            isBusy = false
+        }
+    }
+
+    private func propose() async {
+        do throws(Problem) {
+            problem = nil
+            proposal = try await backup.propose()
+        } catch {
+            problem = error
+        }
     }
 }
 

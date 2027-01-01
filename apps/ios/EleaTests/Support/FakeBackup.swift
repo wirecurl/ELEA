@@ -30,6 +30,8 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
         var known: Set<String> = []
         /// What the next request to the server fails with.
         var problem: Problem?
+        /// What the record on this device fails with.
+        var statusProblem: Problem?
         var wishes: [Wish] = []
         var begins = 0
         var reports = 0
@@ -149,6 +151,7 @@ nonisolated final class FakePhoneBackup: PhoneBackupProtocol {
 
     func status() throws -> BackupStatus {
         let now = now
+        if let problem = now.statusProblem { throw problem }
         let left = now.waiting.filter { !now.done.contains($0.localId) && !now.gone.contains($0.localId) }
         return BackupStatus(
             photosLeft: UInt32(left.count { !$0.isVideo }),
