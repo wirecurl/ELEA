@@ -76,7 +76,9 @@ show. Put the three files of `PP_OCR` in `crates/server/src/text/mod.rs` into `.
 there, and JPEGs into `.cache/test-texts`, beside `letter.jpg` a `letter.txt` with the words in it and nothing beside
 those without text. Build the subject model into `.cache/birefnet-lite` with `scripts/subject-model.py` under the name
 of `BIREFNET_LITE` in `crates/server/src/subjects/mod.rs`, and put upright JPEGs of up to 2048 px into
-`.cache/test-subjects`, with names that start with `nothing` for those without a subject.
+`.cache/test-subjects`, with names that start with `nothing` for those without a subject. For the sky it is the same with
+`scripts/sky-model.py` and `skyseg.onnx` in `.cache/sky`, under the names of `EOMT_SKYSEG`, and with photos in
+`.cache/test-skies`.
 
 ## Running with Docker
 
@@ -337,9 +339,26 @@ rebuilds it to a form that needs far less memory.
 A server without internet takes `BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx` from
 `https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/` with `elea-server import-models` as above.
 
-Nothing runs in the background: the server looks at a photo when somebody asks for its subject while editing, which takes
-some seconds, and keeps the answer. `elea-ml` needs 1.5 GB of free memory for that. With less it says so and does not
-try. Turning it off changes no photo that was edited with it.
+The sky is found with two more models, which the same page turns on. They take 272 MB, which the server downloads from
+Hugging Face, or from `ELEA_MODELS_URL`, and checks by SHA-256:
+
+- [EoMT small](https://github.com/tue-mps/eomt) by the Mobile Perception Systems Lab of TU Eindhoven, MIT licence. It was
+  trained with COCO, photos from Flickr under Creative Commons licences, some of them for non-commercial use only.
+- The [sky segmentation model](https://github.com/xiongzhu666/Sky-Segmentation-and-Post-processing) by xiongzhu666, MIT
+  licence. **Its author does not say which pictures it was trained with.**
+
+A server that found subjects before there was the sky downloads them only when an admin says so there, and finds subjects
+as before until then. No app offers the sky yet. Without internet, `elea-server import-models` takes both files at once,
+which are to have these names, as on a mirror:
+
+| File | From `https://huggingface.co/` |
+|---|---|
+| `coco_panoptic_eomt_small_640_2x.safetensors` | `tue-mps/coco_panoptic_eomt_small_640_2x/resolve/10f5326794a8ce7e0e975791033ae1c13aec3767/model.safetensors` |
+| `skyseg.onnx` | `JianyuanWang/skyseg/resolve/3ba8c6df1d9ba9ff26f637c7ba9568ac11a9aa7f/skyseg.onnx` |
+
+Nothing runs in the background: the server looks at a photo when somebody asks for its subject or its sky while editing,
+which takes some seconds, and keeps the answer. `elea-ml` needs 1.5 GB of free memory for a subject and 600 MB for the
+sky. With less it says so and does not try. Turning it off changes no photo that was edited with it.
 
 ## Maintenance
 

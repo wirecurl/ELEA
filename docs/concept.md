@@ -950,8 +950,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The sky** is a subject of its own. A mask that names its map says so with `kind: "sky"`; without a word, a map is of
   what the photo is of, as in every edit from before. The server keeps what each map shows and refuses one that is named
   as the other. A mask is of one subject at most, as its two workings lie between nothing and all of one, and the masks
-  of a photo together are of two. Several masks may share a map. So far nothing finds the sky, so no app offers it; the
-  server and the web app draw it, and the other apps leave such an edit, or one of two maps, to the server.
+  of a photo together are of two. Several masks may share a map. The server finds it, but no app offers it yet;
+  the server and the web app draw it, and the other apps leave such an edit, or one of two maps, to the server.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.
@@ -2604,6 +2604,23 @@ Choices made when building stage 1, with the reason for each.
     for up to 30 s. In a container of 1.52 GB photo after photo goes through, those of 4096 px as well. The whole server
     with search, faces and text on, 36 photos of 24 megapixels arriving, takes 2.4 GB at most in a container of 4 GB, and
     a subject 9 s on four processors; it works with 2 GB too, and with 1.5 GB only subjects are refused.
+- **Sky models:** two small models find the sky (272 MB, both MIT), as neither is enough. EoMT small, trained with COCO,
+  tells what is where in a photo at 640 px, but its edges are rough at twigs and leaves. The sky segmentation model
+  (U²-Net) draws fine edges at 320 px, but takes other bright and even things for sky, up to 87 % of a photo without any.
+  So its map counts near what the first one takes for sky, and between leaves where the sky is clear elsewhere. Of 83
+  photos, 32 with sky and 6 doubtful ones, every sky was found and one without was taken for it, an aquarium. Less than
+  1 % of a photo is no sky. Fog behind bare trees is found in part, and a sky that a window mirrors counts.
+  - **From where:** both come from Hugging Face, pinned by commit, size and SHA-256. EoMT is published as weights only,
+    so as with the subject model the repository holds a recipe, of 40 KB and without any weight: `scripts/sky-model.py`
+    exports the model, and the server joins the pieces. Its answers are those of the published model in PyTorch.
+  - **One after the other:** `elea-ml` lets go of each model before it loads the next, and keeps none, as loading takes
+    less than running. On two cores of a desktop processor a photo takes 1 to 2 s and `elea-ml` 400 MB at most; it does
+    not begin a model with less than 600 MB free. A photo without sky needs only the first one.
+  - **The same rules** as for the subject hold for asking, `POST /api/assets/{id}/subject?kind=sky`, and for what is kept;
+    a photo has a finding and maps of each kind. They share the setting, the turn and the limits of who waits.
+  - **Nobody downloads it unasked:** turning the setting on fetches all models. Where it was on before, the page for
+    admins says what is missing and how large it is, and one click fetches it. `sky` of `GET /api/server` tells apps
+    whether the models are there, so none offers what would fail.
 - **Finding faces:** a job looks at the 2048 px previews of photos the current model has not seen, the newest first,
   16 a run, after the search index has caught up, since `elea-ml` holds one image model at a time. Videos are left out:
   their poster frame seldom shows a face well. Every photo of a stack is looked at, but a person counts and shows a
