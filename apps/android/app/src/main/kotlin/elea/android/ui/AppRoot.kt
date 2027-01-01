@@ -330,7 +330,7 @@ private fun SignedInApp(
                     composable<GuestsRoute> { GuestsPage(guests, library, nav::back) }
                     composable<SettingsRoute> { SettingsPage(app, account, nav) }
                     composable<BackupRoute> { BackupPage(app.backup, library, account, nav) }
-                    composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
+                    composable<BackupSetupRoute> { BackupSetup(app.backup, account, nav) }
                     composable<BackupFoldersRoute> { BackupFoldersPage(app.backup, nav) }
                     composable<BackupFailedRoute> { BackupFailedPage(app.backup, nav) }
                     if (canFreeSpace) composable<FreeSpaceRoute> { FreeSpacePage(library, nav) }

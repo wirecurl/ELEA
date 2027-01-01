@@ -1,6 +1,7 @@
 package elea.android.ui.backup
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -38,12 +39,13 @@ fun BackupFoldersPage(
     FolderPage(backup, settings, nav::back)
 }
 
-/** The folders with media, to choose from. During the setup, [onStart] goes on from here. */
+/** The folders with media, to choose from. During the setup, [onStart] goes on from here and [target] says where to. */
 @Composable
 internal fun FolderPage(
     backup: Backup,
     settings: BackupSettings,
     onBack: () -> Unit,
+    target: String? = null,
     onStart: (() -> Unit)? = null,
 ) {
     val revision by backup.revision.collectAsStateWithLifecycle()
@@ -68,7 +70,11 @@ internal fun FolderPage(
             onStart?.let {
                 item {
                     Readable {
-                        Box(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+                        Column(
+                            Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp),
+                            Arrangement.spacedBy(16.dp),
+                        ) {
+                            target?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                             Button(
                                 it,
                                 Modifier.fillMaxWidth().heightIn(min = 52.dp),

@@ -16,6 +16,7 @@
     <string name="backup_location_without">Back up without places</string>
     <string name="backup_folders">Folders</string>
     <string name="backup_folders_text">Choose what is backed up. You can change it at any time.</string>
+    <string name="backup_target">Server: %1$s\nAccount: %2$s</string>
     <string name="backup_folders_camera">Camera</string>
     <string name="backup_folders_none">No folder chosen</string>
     <string name="backup_folders_none_text">Choose at least one folder to back up.</string>

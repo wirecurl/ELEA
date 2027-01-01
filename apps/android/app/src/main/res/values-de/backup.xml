@@ -16,6 +16,7 @@
     <string name="backup_location_without">Ohne Orte sichern</string>
     <string name="backup_folders">Ordner</string>
     <string name="backup_folders_text">Wähle aus, was gesichert wird. Du kannst es jederzeit ändern.</string>
+    <string name="backup_target">Server: %1$s\nKonto: %2$s</string>
     <string name="backup_folders_camera">Kamera</string>
     <string name="backup_folders_none">Kein Ordner ausgewählt</string>
     <string name="backup_folders_none_text">Wähle mindestens einen Ordner aus, der gesichert werden soll.</string>

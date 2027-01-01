@@ -35,6 +35,7 @@ import elea.android.ui.components.Readable
 import elea.android.ui.components.pageScroll
 import elea.backup.Backup
 import elea.backup.BackupSettings
+import elea.core.SessionState
 
 private enum class Step { MEDIA, LOCATION, FOLDERS, NOTIFICATIONS, BATTERY }
 
@@ -63,6 +64,7 @@ private fun Context.isSettled(
 @Composable
 fun BackupSetup(
     backup: Backup,
+    account: SessionState.SignedIn,
     nav: Nav,
 ) {
     val settings by backup.settings.collectAsStateWithLifecycle()
@@ -102,7 +104,8 @@ fun BackupSetup(
         }
 
         Step.FOLDERS -> {
-            FolderPage(backup, settings, nav::back) {
+            val target = stringResource(R.string.backup_target, account.api.server.host, account.me.username)
+            FolderPage(backup, settings, nav::back, target) {
                 backup.change { it.copy(on = true) }
                 next()
             }
