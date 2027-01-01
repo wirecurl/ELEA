@@ -284,6 +284,12 @@ impl Mask {
         strict(masks).ok().flatten().filter(|masks| Self::are_valid(masks))
     }
 
+    /// The subject it is of.
+    #[must_use]
+    pub fn subject(&self) -> Option<&MaskSubject> {
+        self.shapes().find_map(|shape| shape.subject)
+    }
+
     /// The subject in the masks of a photo, all of which are of one map.
     #[must_use]
     pub fn subject_of(masks: &[Self]) -> Option<&MaskSubject> {
@@ -618,6 +624,8 @@ struct StrictAdjustments {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use serde_json::{Value, json};
 
     use super::*;
@@ -833,7 +841,8 @@ mod tests {
         assert!(Mask::are_valid(&both(&one, &one)) && !Mask::are_valid(&both(&one, &other)));
         assert!(!Mask::are_valid(&[Mask { parts: vec![part(&other)], ..mask(&one) }]));
         assert_eq!(Mask::subject_of(&both(&other, &one)), Some(&other));
-        assert_eq!(Mask::subject_of(&[round]), None);
+        assert_eq!(both(&other, &one)[0].subject(), Some(&other));
+        assert_eq!((Mask::subject_of(slice::from_ref(&round)), round.subject()), (None, None));
     }
 
     #[test]

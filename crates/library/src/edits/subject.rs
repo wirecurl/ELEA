@@ -41,7 +41,7 @@ impl FoundSubject {
 
     /// In the picture of the whole photo that masks are laid on.
     pub(super) fn in_picture(self, picture: &Image) -> SubjectMap {
-        draw::subject_map(picture, self.place)
+        draw::subject_map(picture, &self.place)
     }
 }
 

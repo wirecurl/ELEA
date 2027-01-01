@@ -1,7 +1,6 @@
 //! Masks of a photo while they are made. Kotlin keeps them as the server has them, and asks here where they lie and what
 //! becomes of them when they are dragged and painted.
 
-use std::slice;
 use std::sync::Arc;
 
 use elea_color::{Coverage, Lut, MaskLayer, Space};
@@ -199,7 +198,7 @@ exported! { "elea.engine.Native"
         let mask: Mask = read(env, &mask)?;
         let coverage = PLACES.get(places)?.coverages.of(&mask)?;
         let [without, with] = coverage.ends();
-        let is_of_subject = Mask::subject_of(slice::from_ref(&mask)).is_some();
+        let is_of_subject = mask.subject().is_some();
         Ok(env.byte_array_from_slice(&[without, if is_of_subject { with } else { &[] }].concat())?)
     }
 

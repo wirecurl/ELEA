@@ -11,6 +11,7 @@
 )]
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use elea_protocol::{Adjustments, BrightnessRange, BrushStroke, Mask, MaskCircle, MaskGradient, MaskShape, TintRange};
@@ -135,7 +136,7 @@ impl MaskLayer {
 
     /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
     /// with `steps` samples along each side. `imported` is the table of the look of `photo`, and `rendering` what the camera
-    /// made of the light where that is at hand. `subject` is the map of the subject in them.
+    /// made of the light where that is at hand. `subjects` has the map of each subject they are of, by its name.
     #[expect(clippy::too_many_arguments, reason = "all that a photo and its masks are drawn with")]
     pub fn all(
         masks: &[Mask],
@@ -145,13 +146,14 @@ impl MaskLayer {
         space: Space,
         steps: usize,
         full: (u32, u32),
-        subject: Option<&Arc<SubjectMap>>,
+        subjects: &HashMap<String, Arc<SubjectMap>>,
     ) -> Result<Vec<Self>, NotDrawn> {
         let layer = |mask: &Mask| {
             let settings = mask.adjustments.on(photo);
             let relight = rendering.and_then(|rendering| Relight::new(rendering, space, &settings));
             let settings = if rendering.is_some() { beside_light(&settings) } else { settings };
             let lut = Lut::new(&Develop::new(&settings, imported.cloned())?, space, steps);
+            let subject = mask.subject().and_then(|subject| subjects.get(&subject.map));
             let layer = Self::new(mask, photo, Arc::new(lut), Arc::new(Coverage::new(mask, full, subject)?));
             Ok(layer.relit(relight.map(|relight| Arc::new(relight.table(steps)))))
         };
@@ -597,7 +599,8 @@ mod tests {
             })
             .collect();
         let photo = Adjustments { exposure: 0.5, ..Adjustments::default() };
-        let layers = MaskLayer::all(&masks, &photo, None, None, Space::Srgb, 17, (40, 30), None).expect("no look");
+        let layers =
+            MaskLayer::all(&masks, &photo, None, None, Space::Srgb, 17, (40, 30), &HashMap::new()).expect("no look");
         assert_eq!(layers.iter().map(|layer| layer.adjustments.exposure).collect::<Vec<_>>(), [1.5]);
         assert_eq!(layers[0].coverage.size(), (40, 30));
     }

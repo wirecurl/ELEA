@@ -83,7 +83,7 @@ type Brightness = Seen<BrightnessSurvey, BrightnessMap>;
 /// For the colour ranges of its masks.
 type Tints = Seen<TintSurvey, TintMap>;
 /// For the masks that are of its subject.
-type Edges = Seen<SubjectSurvey, Arc<SubjectMap>>;
+type Edges = Seen<(Subject, SubjectSurvey), Arc<SubjectMap>>;
 
 /// Light and colour, ready to be drawn with.
 struct Development {
@@ -381,7 +381,7 @@ exported! { "elea.engine.Native"
     ) -> jlong {
         let Rows { full, .. } = Rows::new(0..height, width, height)?;
         let Some(subject) = found(env, &cells, across, down)? else { return Ok(0) };
-        Ok(EDGES.keep(Edges::new(SubjectSurvey::new(subject, full), |survey| Arc::new(survey.map()))))
+        Ok(EDGES.keep(Edges::new((subject, SubjectSurvey::new(full)), |(subject, survey)| Arc::new(survey.edges().map(&subject)))))
     }
 
     /// Its next rows, from the first to the last.
@@ -395,7 +395,7 @@ exported! { "elea.engine.Native"
         height: jint,
     ) -> () {
         let bytes = Rows::new(row..row.saturating_add(rows), width, height)?.read(env, &pixels)?;
-        EDGES.get(edges)?.look(|survey| draw::survey_subject(survey, &bytes))
+        EDGES.get(edges)?.look(|(_, survey)| draw::survey_subject(survey, &bytes))
     }
 
     /// How many cells its map has across, once the photo is known whole.

@@ -1,5 +1,6 @@
 //! Pictures in vips' own format, uncompressed: a header of 64 bytes, the pixels row by row, and metadata as XML.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::FileExt;
@@ -158,13 +159,14 @@ impl Raster {
         self.depth.filter(|_| self.channels == 3).ok_or_else(|| unexpected("not a picture in colour"))
     }
 
-    /// What the picture has where, as far as that is needed. It has three channels. `subject` is where one was found in it.
+    /// What the picture has where, as far as that is needed. It has three channels. `subjects` is where those
+    /// of its masks were found in it, by the names of their maps.
     pub fn survey(
         self,
         picture: &Path,
         space: Space,
         needs: Needs,
-        subject: Option<Subject>,
+        subjects: &HashMap<String, Subject>,
     ) -> Result<Surveyed, Error> {
         let depth = self.colored()?;
         let full = (self.width, self.height);
@@ -172,7 +174,7 @@ impl Raster {
         let mut detail = needs.detail.then(|| DetailSurvey::new(full, space));
         let mut brightness = needs.brightness.then(|| BrightnessSurvey::new(full, space));
         let mut tints = needs.tints.then(|| TintSurvey::new(full, space));
-        let mut subject = subject.filter(|_| needs.subject).map(|subject| SubjectSurvey::new(subject, full));
+        let mut edges = (needs.subject && !subjects.is_empty()).then(|| SubjectSurvey::new(full));
         self.go_through(picture, |part| {
             if let Some(survey) = &mut light {
                 match depth {
@@ -198,19 +200,21 @@ impl Raster {
                     Depth::Sixteen => survey.add_16(part),
                 }
             }
-            if let Some(survey) = &mut subject {
+            if let Some(survey) = &mut edges {
                 match depth {
                     Depth::Eight => survey.add_8(part),
                     Depth::Sixteen => survey.add_16(part),
                 }
             }
         })?;
+        let edges = edges.map(SubjectSurvey::edges);
+        let map = |(name, subject): (&String, &Subject)| Some((name.clone(), Arc::new(edges.as_ref()?.map(subject))));
         Ok(Surveyed {
             light: light.map(Survey::map),
             detail: detail.map(DetailSurvey::map),
             brightness: brightness.map(BrightnessSurvey::map),
             tints: tints.map(TintSurvey::map),
-            subject: subject.map(|survey| Arc::new(survey.map())),
+            subjects: subjects.iter().filter_map(map).collect(),
         })
     }
 
@@ -289,7 +293,7 @@ pub struct Surveyed {
     detail: Option<DetailMap>,
     brightness: Option<BrightnessMap>,
     tints: Option<TintMap>,
-    subject: Option<Arc<SubjectMap>>,
+    subjects: HashMap<String, Arc<SubjectMap>>,
 }
 
 impl Surveyed {
@@ -302,8 +306,8 @@ impl Surveyed {
         }
     }
 
-    pub fn subject(&self) -> Option<&Arc<SubjectMap>> {
-        self.subject.as_ref()
+    pub fn subjects(&self) -> &HashMap<String, Arc<SubjectMap>> {
+        &self.subjects
     }
 }
 

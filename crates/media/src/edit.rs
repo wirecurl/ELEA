@@ -1,5 +1,6 @@
 //! Edited photos, drawn from the original as [`PhotoEdit`] defines them.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -39,8 +40,8 @@ pub struct Start<'a> {
 pub struct Named {
     /// The table of its look, when that is an imported one.
     pub look: Option<Arc<Cube>>,
-    /// The subject its masks are of.
-    pub subject: Option<Subject>,
+    /// The subjects its masks are of, by the names of their maps.
+    pub subjects: HashMap<String, Subject>,
 }
 
 /// Where the pictures of an edited photo go, under the rules of [`Renditions`].
@@ -405,7 +406,7 @@ impl<'a> Steps<'a> {
         space: Space,
     ) -> Result<(), Error> {
         let (adjustments, masks) = (edit.adjustments.clone(), edit.masks().to_vec());
-        let Named { look, subject } = named.clone();
+        let Named { look, subjects } = named.clone();
         let picture = self.picture.clone();
         let threads = self.media.limits.threads_awaited.get();
         let light = light.map(|Light { codes, rendering }| (codes, rendering.clone()));
@@ -422,12 +423,12 @@ impl<'a> Steps<'a> {
                     Ok(())
                 });
             }
-            let surveyed = raster.survey(&picture, space, needs, subject)?;
+            let surveyed = raster.survey(&picture, space, needs, &subjects)?;
             let full = (raster.width, raster.height);
             let rendering = light.as_ref().map(|(_, rendering)| rendering);
-            let subject = surveyed.subject();
+            let subjects = surveyed.subjects();
             let masks =
-                MaskLayer::all(&masks, &adjustments, look.as_ref(), rendering, space, Lut::SIZE, full, subject)?;
+                MaskLayer::all(&masks, &adjustments, look.as_ref(), rendering, space, Lut::SIZE, full, subjects)?;
             let local = LocalLight::new(&adjustments, space, &lut, &masks, surveyed.maps(), full);
             let Some((codes, rendering)) = &light else {
                 return raster.change(&picture, threads, |depth, pixels, first| {

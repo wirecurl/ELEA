@@ -156,10 +156,10 @@ pub fn tint_map(picture: &Image, space: Space) -> TintMap {
 
 /// Where the `subject` of a whole photo is, down to its edges, for the masks that are of it.
 #[must_use]
-pub fn subject_map(picture: &Image, subject: Subject) -> SubjectMap {
-    let mut survey = SubjectSurvey::new(subject, (picture.width, picture.height));
+pub fn subject_map(picture: &Image, subject: &Subject) -> SubjectMap {
+    let mut survey = SubjectSurvey::new((picture.width, picture.height));
     survey.add_8(&colors(&picture.pixels));
-    survey.map()
+    survey.edges().map(subject)
 }
 
 /// Adds the next pixels of a photo, RGBA, to what is known of it.
@@ -376,6 +376,8 @@ fn bicubic(distance: f64) -> f64 {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::collections::HashMap;
+
     use elea_color::{Relight, Rendering, beside_light};
     use elea_protocol::{BrightnessRange, CropArea, Grain, Mask, MaskAdjustments, MaskCircle};
     use image::Rgba;
@@ -556,8 +558,8 @@ pub(crate) mod tests {
             (simple, vec![mask]),
         ] {
             let lut = lut(&settings, None, SPACE, 17).expect("no look");
-            let layers =
-                MaskLayer::all(&masks, &settings, None, None, SPACE, 17, (width, height), None).expect("no look");
+            let layers = MaskLayer::all(&masks, &settings, None, None, SPACE, 17, (width, height), &HashMap::new())
+                .expect("no look");
             let needs = Needs::of(&settings, &masks);
             let own = OwnMaps::of(&photo, needs, SPACE);
             let recipe = Recipe { masks: &layers, ..plain(&settings, SPACE, &lut, own.maps()) };
@@ -663,7 +665,8 @@ pub(crate) mod tests {
             let steps = Lut::SIZE;
             let lut = lut(&beside_light(adjustments), None, Space::Srgb, steps).expect("no look");
             let relight = Relight::new(&rendering, Space::Srgb, adjustments).map(|relight| relight.table(steps));
-            let layers = MaskLayer::all(masks, adjustments, None, Some(&rendering), Space::Srgb, steps, full, None);
+            let layers =
+                MaskLayer::all(masks, adjustments, None, Some(&rendering), Space::Srgb, steps, full, &HashMap::new());
             let layers = layers.expect("no look");
             let maps = OwnMaps::of(&picture, Needs::of(adjustments, masks), Space::Srgb);
             let light = |codes| Some(Light { relight: relight.as_ref(), codes });

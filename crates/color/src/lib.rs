@@ -86,6 +86,6 @@ pub use raw::{Areas, FullMap, FullSurvey, MOST_LIGHT, Miss, Relight, Rendering, 
 pub use sensor::SensorColors;
 pub use share::shared;
 pub use space::Space;
-pub use subject::{MissingSubject, Subject, SubjectMap, SubjectSurvey};
+pub use subject::{Edges, MissingSubject, Subject, SubjectMap, SubjectSurvey};
 pub use tint::{TintMap, TintSurvey, Tints, swatch};
 pub use vignette::{Corners, Shape};

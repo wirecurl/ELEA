@@ -1,6 +1,8 @@
 //! What the light on the sensor is good for, on a camera and photos made up here. `raw-cases.json` holds what becomes of
 //! one of them, for the tests of every other implementation.
 
+use std::collections::HashMap;
+
 use elea_color::{
     DetailSurvey, Develop, FullMap, FullSurvey, LocalLight, Lut, MOST_LIGHT, Maps, MaskLayer, Miss, Relight, Rendering,
     Sample, Space, Survey, beside_light, coded, uncoded,
@@ -87,7 +89,8 @@ fn drawn_on(
     let lut = Lut::new(&develop, Space::Srgb, Lut::SIZE);
     let relight = Relight::new(rendering, Space::Srgb, adjustments).map(|relight| relight.table(Lut::SIZE));
     let masks =
-        MaskLayer::all(masks, adjustments, None, Some(rendering), Space::Srgb, Lut::SIZE, full, None).expect("no look");
+        MaskLayer::all(masks, adjustments, None, Some(rendering), Space::Srgb, Lut::SIZE, full, &HashMap::new())
+            .expect("no look");
     let local = LocalLight::new(adjustments, Space::Srgb, &lut, &masks, Maps::default(), full).relit(relight.as_ref());
     let mut deep: Vec<u8> = picture.iter().flat_map(|level| (u16::from(*level) * 257).to_ne_bytes()).collect();
     local.relight_8(&mut picture, &codes, 0);
@@ -544,8 +547,8 @@ fn the_cases_are_what_other_light_makes() {
         let develop = Develop::new(&beside_light(&own), None).expect("no look");
         let lut = Lut::new(&develop, Space::Srgb, Lut::SIZE);
         let relight = Relight::new(&camera, Space::Srgb, &own).map(|relight| relight.table(Lut::SIZE));
-        let layers =
-            MaskLayer::all(&masked, &own, None, Some(&camera), Space::Srgb, Lut::SIZE, full, None).expect("no look");
+        let layers = MaskLayer::all(&masked, &own, None, Some(&camera), Space::Srgb, Lut::SIZE, full, &HashMap::new())
+            .expect("no look");
         let mut drawn = pixels.clone();
         LocalLight::new(&own, Space::Srgb, &lut, &layers, maps, full)
             .relit(relight.as_ref())

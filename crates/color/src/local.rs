@@ -8,6 +8,8 @@
 )]
 
 use std::borrow::Cow;
+use std::ptr;
+use std::sync::Arc;
 
 use elea_protocol::{Adjustments, MAX_AMOUNT, MAX_EXPOSURE, MAX_MASKS, Mask};
 
@@ -79,7 +81,7 @@ pub struct LocalLight<'a> {
     masks: Vec<Masked<'a>>,
     brightness: Option<&'a BrightnessMap>,
     tints: Option<&'a TintMap>,
-    subject: Option<&'a SubjectMap>,
+    subjects: Vec<Found<'a>>,
     /// Width and height of the photo.
     full: (usize, usize),
     luminance: [f32; 3],
@@ -116,6 +118,14 @@ struct Masked<'a> {
     layer: &'a MaskLayer,
     /// What the mask adds to the amounts of the photo.
     more: Amounts,
+}
+
+/// A subject that masks are of.
+#[derive(Debug)]
+struct Found<'a> {
+    map: &'a SubjectMap,
+    /// 1 for the masks that are of it, 0 for the others.
+    masks: Parts,
 }
 
 #[derive(Debug)]
@@ -231,10 +241,18 @@ struct Covered {
 }
 
 impl Covered {
-    /// That at a pixel of `width`, with so much of the subject.
-    fn at(&self, column: usize, width: usize, subject: Option<f32>) -> Parts {
+    /// That at a pixel of `width`, with so much of each of the `subjects`.
+    fn at<'a>(&self, column: usize, width: usize, subjects: impl Iterator<Item = (f32, &'a Parts)>) -> Parts {
         let none = at(&self.none, column, width);
-        subject.map_or(none, |part| mixed(none, at(&self.all, column, width), part))
+        let mut parts = none;
+        let mut all = None;
+        for (share, masks) in subjects {
+            let all = all.get_or_insert_with(|| at(&self.all, column, width));
+            for (index, part) in parts.iter_mut().enumerate() {
+                *part += (all[index] - none[index]) * masks[index] * share;
+            }
+        }
+        parts
     }
 }
 
@@ -263,6 +281,16 @@ impl<'a> LocalLight<'a> {
                 Masked { table: Table::new(&layer.lut, together.exposure), layer, more }
             })
             .collect();
+        let mut subjects: Vec<Found<'_>> = Vec::new();
+        for (index, mask) in masks.iter().enumerate() {
+            let Some(map) = mask.layer.coverage.subject() else { continue };
+            let known = subjects.iter().position(|found| ptr::eq(found.map, Arc::as_ptr(map)));
+            let known = known.unwrap_or_else(|| {
+                subjects.push(Found { map, masks: Parts::default() });
+                subjects.len() - 1
+            });
+            subjects[known].masks[index] = 1.0;
+        }
         let detailed = |Amounts { texture, clarity, dehaze, .. }: Amounts| {
             [texture, clarity, dehaze].iter().any(|amount| *amount != 0.0)
         };
@@ -278,8 +306,7 @@ impl<'a> LocalLight<'a> {
             }),
             brightness: maps.brightness.filter(|_| masks.iter().any(|mask| mask.layer.range.is_some())),
             tints: maps.tints.filter(|_| masks.iter().any(|mask| mask.layer.tints.is_some())),
-            // That of all of them, as a photo has only one.
-            subject: masks.iter().find_map(|mask| mask.layer.coverage.subject()).map(AsRef::as_ref),
+            subjects,
             masks,
             full,
             luminance: luminance_of(space),
@@ -345,7 +372,9 @@ impl<'a> LocalLight<'a> {
             let covered = self.covered(row);
             let brightness = covered.as_ref().and(self.brightness).map(|map| map.row(row, height));
             let tints = covered.as_ref().and(self.tints).map(|map| map.row(row, height));
-            let subject = covered.as_ref().and(self.subject).map(|map| map.row(row, height));
+            let subjects: Vec<_> = (covered.iter().flat_map(|_| &self.subjects))
+                .map(|found| (found.map.row(row, height), &found.masks))
+                .collect();
             for (column, pixel) in (start..).zip(line) {
                 let mut light = read(pixel);
                 let code = codes.next();
@@ -356,8 +385,9 @@ impl<'a> LocalLight<'a> {
                         slope * luminance.sqrt() + offset
                     });
                     let tint = tints.as_ref().map(|cells| tint_of(at(cells, column, width), light));
-                    let subject = subject.as_ref().map(|cells| subject::part_of(at(cells, column, width), light));
-                    self.parts(cells.at(column, width, subject), brightness, tint)
+                    let subjects = (subjects.iter())
+                        .map(|(cells, masks)| (subject::part_of(at(cells, column, width), light), *masks));
+                    self.parts(cells.at(column, width, subjects), brightness, tint)
                 });
                 let amounts = parts.as_ref().map_or(self.amounts, |parts| self.amounts_at(parts));
                 let own = stops(luminance);

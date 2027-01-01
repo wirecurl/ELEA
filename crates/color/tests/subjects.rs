@@ -26,10 +26,10 @@ fn left_of(edge: u32, fading: u32) -> Subject {
     Subject::new((512, 384), (0..384).flat_map(|_| (0..512).map(cell)).collect()).expect("a map")
 }
 
-fn map(subject: Subject, full: (u32, u32), pixels: &[u8]) -> Arc<SubjectMap> {
-    let mut survey = SubjectSurvey::new(subject, full);
+fn map(subject: &Subject, full: (u32, u32), pixels: &[u8]) -> Arc<SubjectMap> {
+    let mut survey = SubjectSurvey::new(full);
     survey.add_8(pixels);
-    Arc::new(survey.map())
+    Arc::new(survey.edges().map(subject))
 }
 
 fn of_subject(more: Value) -> Mask {
@@ -39,7 +39,7 @@ fn of_subject(more: Value) -> Mask {
 }
 
 /// What is in the cells of a row in the middle, 0 to 255.
-fn across(full: (u32, u32), pixels: &[u8], subject: Subject) -> Vec<u8> {
+fn across(full: (u32, u32), pixels: &[u8], subject: &Subject) -> Vec<u8> {
     let map = map(subject, full, pixels);
     let coverage = Coverage::new(&of_subject(json!({})), full, Some(&map)).expect("its map");
     let (width, height) = coverage.size();
@@ -51,7 +51,7 @@ fn it_ends_at_the_edge_of_the_photo_in_every_size() {
     // Equally bright on both sides, with the edge between cells 511 and 512, two of which are one of the map.
     let row = |full: (u32, u32), edge: u32| {
         let pixels = photo(full, |column, _| if column < full.0 / 2 { RED } else { GREEN });
-        across(full, &pixels, left_of(edge, 4))
+        across(full, &pixels, &left_of(edge, 4))
     };
     for full in [(4000, 3000), (2048, 1536), (1024, 768)] {
         let cells = row(full, 256);
@@ -75,7 +75,7 @@ fn what_a_photo_shows_beside_the_edge_does_not_show_in_the_mask() {
         (false, true) => [205, 190, 180],
         (false, false) => [170, 158, 150],
     });
-    let cells = across(full, &pixels, left_of(256, 3));
+    let cells = across(full, &pixels, &left_of(256, 3));
     let far = |cells: &[u8], of: u8| cells.iter().map(|part| part.abs_diff(of)).max();
     assert_eq!((far(&cells[..496], 255), far(&cells[528..], 0)), (Some(0), Some(0)));
     assert!(far(&cells[..510], 255) < Some(40) && far(&cells[514..], 0) < Some(40), "{:?}", &cells[496..528]);
@@ -87,7 +87,7 @@ fn it_stays_where_it_is_under_a_photo_of_another_shape() {
     let covered = |full: (u32, u32), subject: (u32, u32)| {
         let pixels = photo(full, |_, _| [128; 3]);
         let whole = Subject::new(subject, vec![255; (subject.0 * subject.1) as usize]).expect("a map");
-        let coverage = Coverage::new(&of_subject(json!({})), full, Some(&map(whole, full, &pixels))).expect("its map");
+        let coverage = Coverage::new(&of_subject(json!({})), full, Some(&map(&whole, full, &pixels))).expect("its map");
         let (width, cells) = (coverage.size().0, coverage.cells());
         let is_there = |part: &&u8| **part > 127;
         (cells[..width].iter().filter(is_there).count(), cells.iter().step_by(width).filter(is_there).count())
@@ -108,7 +108,7 @@ fn it_stays_where_it_is_under_a_photo_of_another_shape() {
 fn a_brush_goes_over_it_and_ranges_narrow_it() {
     let full = (1000, 750);
     let pixels = photo(full, |column, _| if column < 500 { [200, 60, 60] } else { [40, 60, 130] });
-    let map = map(left_of(256, 4), full, &pixels);
+    let map = map(&left_of(256, 4), full, &pixels);
     let new = |mask: &Mask| Coverage::new(mask, full, Some(&map)).expect("its map");
     let at = |coverage: &Coverage, column: usize, row: usize| coverage.cells()[row * 1000 + column];
     let stroke = |erases| BrushStroke { radius: 0.1, softness: 0.0, erases, points: vec![[0.5, 0.2]] };
@@ -155,9 +155,9 @@ fn only_a_map_is_taken_for_one() {
 fn the_smallest_photos_have_a_map() {
     for full in [(1, 1), (1, 7), (3, 2)] {
         let subject = Subject::new((512, 3), vec![200; 1536]).expect("a map");
-        let mut survey = SubjectSurvey::new(subject, full);
+        let mut survey = SubjectSurvey::new(full);
         survey.add_16(&vec![0x40; (full.0 * full.1 * 6) as usize]);
-        let map = survey.map();
+        let map = survey.edges().map(&subject);
         assert_eq!(map.size(), (full.0 as usize, full.1 as usize));
         assert!(map.texels().iter().flatten().all(|number| number.is_finite()));
     }
@@ -166,7 +166,7 @@ fn the_smallest_photos_have_a_map() {
 #[test]
 fn a_graphics_card_gets_what_is_there_without_the_subject_and_with_all_of_it() {
     let full = (400, 300);
-    let map = map(left_of(256, 4), full, &photo(full, |_, _| GREEN));
+    let map = map(&left_of(256, 4), full, &photo(full, |_, _| GREEN));
     let coverage = |mask: &Mask| Coverage::new(mask, full, Some(&map)).expect("its map");
     let circle = json!({ "centre": [0.5, 0.375], "radii": [0.1, 0.1], "angle": 0.0, "feather": 50.0 });
     let round = coverage(&serde_json::from_value(json!({ "circle": circle })).expect("a mask"));

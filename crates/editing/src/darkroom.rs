@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::slice;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use elea_color::{
@@ -287,9 +286,9 @@ impl Darkroom {
         mask: &Mask,
         find: impl FnOnce(&Coverages) -> Result<T, MissingSubject>,
     ) -> Result<T, MissingSubject> {
-        let Some(subject) = Mask::subject_of(slice::from_ref(mask)) else { return find(&self.known.coverages) };
+        let Some(subject) = mask.subject() else { return find(&self.known.coverages) };
         let coverages = self.of_subjects.get(subject.map.clone(), |map| {
-            let map = draw::subject_map(&self.picture, self.subject(map).ok_or(MissingSubject)?);
+            let map = draw::subject_map(&self.picture, &self.subject(map).ok_or(MissingSubject)?);
             Ok(Coverages::new((self.picture.width, self.picture.height), Some(Arc::new(map))))
         })?;
         find(&coverages)

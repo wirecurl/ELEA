@@ -49,11 +49,21 @@ pub struct SubjectMap {
     parts: Vec<u8>,
 }
 
-/// Collects the pixels of a photo, row by row in pieces of any length, for its [`SubjectMap`].
+/// Collects the pixels of a photo, row by row in pieces of any length, for the maps of its subjects.
 #[derive(Debug)]
 pub struct SubjectSurvey {
-    subject: Subject,
     means: Means<3>,
+}
+
+/// What a photo shows, for carrying subjects to its edges.
+#[derive(Debug)]
+pub struct Edges {
+    /// How many cells a coverage has, and the light in each.
+    shown: (usize, usize),
+    lights: Vec<[f32; 3]>,
+    /// The same for the coefficients, as roots of light.
+    size: (usize, usize),
+    roots: Vec<[f32; 3]>,
 }
 
 impl Subject {
@@ -101,9 +111,9 @@ impl Subject {
 impl SubjectSurvey {
     /// For a photo of `full` pixels across and down, neither of which is 0.
     #[must_use]
-    pub fn new(subject: Subject, full: (u32, u32)) -> Self {
+    pub fn new(full: (u32, u32)) -> Self {
         let full = sides(full);
-        Self { subject, means: Means::new(full, cells_of(full, brightness::SIDE)) }
+        Self { means: Means::new(full, cells_of(full, brightness::SIDE)) }
     }
 
     /// The next pixels of 8 bits per channel, red, green and blue in turn.
@@ -116,23 +126,33 @@ impl SubjectSurvey {
         light_of_16(pixels).for_each(|light| self.means.add(light));
     }
 
-    /// The map, once all pixels were added.
+    /// What they show, once all were added.
     #[must_use]
-    pub fn map(self) -> SubjectMap {
+    pub fn edges(self) -> Edges {
         let shown = self.means.size();
-        let fine = self.means.done();
+        let lights = self.means.done();
         let size = cells_of(shown, SIDE);
         let mut coarse = Means::new(shown, size);
-        for light in &fine {
+        for light in &lights {
             coarse.add(*light);
         }
-        let roots: Vec<_> = coarse.done().iter().map(|light| light.map(f32::sqrt)).collect();
-        let targets: Vec<_> = self.subject.in_cells(size).into_iter().map(|part| [part]).collect();
-        let cells = followed(&roots, &targets, size.0, (size.0.max(size.1) / EDGES).max(1), FLAT);
+        let roots = coarse.done().iter().map(|light| light.map(f32::sqrt)).collect();
+        Edges { shown, lights, size, roots }
+    }
+}
+
+impl Edges {
+    /// Where a subject is in the photo.
+    #[must_use]
+    pub fn map(&self, subject: &Subject) -> SubjectMap {
+        let Self { shown, lights, size, roots } = self;
+        let (shown, size) = (*shown, *size);
+        let targets: Vec<_> = subject.in_cells(size).into_iter().map(|part| [part]).collect();
+        let cells = followed(roots, &targets, size.0, (size.0.max(size.1) / EDGES).max(1), FLAT);
         let cells: Vec<_> = cells.into_iter().map(|[cell]| cell).collect();
         let parts = (0..shown.1).flat_map(|row| {
             let cells = row_of(&cells, size, row, shown.1);
-            let lights = &fine[row * shown.0..][..shown.0];
+            let lights = &lights[row * shown.0..][..shown.0];
             (0..shown.0)
                 .map(|column| {
                     let part = part_of(crate::local::at(&cells, column, shown.0), lights[column]);

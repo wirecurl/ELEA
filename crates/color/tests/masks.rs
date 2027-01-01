@@ -1,6 +1,7 @@
 //! Masks. `mask-cases.json` holds what they make of a picture that is made up of areas, for the tests of every other
 //! implementation.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use elea_color::{
@@ -67,11 +68,34 @@ fn found() -> Found {
     }
 }
 
+/// What is above the house and the meadow, with a soft edge that reaches into both, and less of it in the cloud.
+fn sky() -> Found {
+    Found {
+        width: 512,
+        height: 341,
+        areas: vec![
+            [0, 0, 512, 284, 110],
+            [0, 0, 512, 280, 255],
+            [300, 26, 126, 50, 170],
+            [101, 109, 183, 232, 70],
+            [104, 112, 177, 229, 0],
+        ],
+    }
+}
+
+/// The names of the maps of [`found`] and [`sky`].
+fn names() -> [String; 2] {
+    ["0a", "5b"].map(|name| name.repeat(32))
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Cases {
     scene: Scene,
     subject: Found,
     masks: Vec<Case>,
+    /// Those of a photo whose masks are of two subjects.
+    sky: Found,
+    skies: Vec<Case>,
 }
 
 /// A house in front of the evening sky, larger than a mask has cells.
@@ -237,11 +261,42 @@ fn tints(pixels: &[u8], full: (u32, u32)) -> TintMap {
     survey.map()
 }
 
+/// Masks of two subjects: side by side, where both fade, all around them, with other shapes, and one of them twice.
+fn of_two_subjects() -> Vec<(Value, Value)> {
+    let [subject, sky] = names().map(|map| json!({"map": map}));
+    let (darker, warmer) = (json!({"exposure": -1.5}), json!({"exposure": 0.6, "temperature": 40, "saturation": 30}));
+    let line = json!({"radius": 0.08, "softness": 40, "points": [[0.1, 0.1], [0.65, 0.12], [0.5, 0.5]]});
+    let of = |masks: Value| (json!({}), masks);
+    vec![
+        of(json!([{"subject": subject, "adjustments": warmer}, {"subject": sky, "adjustments": darker}])),
+        of(json!([{"subject": sky, "adjustments": darker}, {"subject": subject, "adjustments": warmer}])),
+        of(json!([
+            {"subject": sky, "inverted": true, "adjustments": warmer},
+            {"subject": subject, "inverted": true, "adjustments": darker},
+        ])),
+        of(json!([
+            {"subject": sky, "strokes": [line], "parts": [{"circle": circle(), "subtracts": true}], "adjustments": darker},
+            {"gradient": gradient(), "parts": [{"subject": subject, "subtracts": true, "inverted": true}],
+                "adjustments": warmer},
+            {"circle": circle(), "adjustments": {"tint": 30}},
+            {"circle": circle(), "parts": [{"subject": sky}], "adjustments": {"exposure": 0.3}},
+            {"subject": sky, "inverted": true, "adjustments": {"saturation": -40}},
+        ])),
+        (
+            json!({"exposure": 0.2, "clarity": 20, "evenLight": 30}),
+            json!([
+                {"subject": sky, "brightness": {"low": 60, "high": 100}, "adjustments": {"dehaze": 40, "exposure": -0.5}},
+                {"subject": subject, "color": {"red": 0, "yellow": 0, "tolerance": 40}, "adjustments": {"texture": 50}},
+            ]),
+        ),
+    ]
+}
+
 fn subject_map(pixels: &[u8], full: (u32, u32), found: &Found) -> Arc<SubjectMap> {
-    let mut survey = SubjectSurvey::new(found.subject(), full);
+    let mut survey = SubjectSurvey::new(full);
     // In pieces that end within a row.
     pixels.chunks(3 * 1000).for_each(|piece| survey.add_8(piece));
-    Arc::new(survey.map())
+    Arc::new(survey.edges().map(&found.subject()))
 }
 
 /// Draws a picture with everything it may need. `draw` gets what changes the pixels.
@@ -260,8 +315,9 @@ fn with_masks(
     let tints = tints(pixels, full);
     let maps = Maps { light: Some(&light), detail: Some(&detail), brightness: Some(&brightness), tints: Some(&tints) };
     let lut = Lut::new(&Develop::new(&settings, None).expect("a known look"), Space::Srgb, Lut::SIZE);
-    let subject = subject_map(pixels, full, &found());
-    let layers = MaskLayer::all(&masks(masked), &settings, None, None, Space::Srgb, Lut::SIZE, full, Some(&subject))
+    let maps_of = [found(), sky()].map(|found| subject_map(pixels, full, &found));
+    let subjects = names().into_iter().zip(maps_of).collect();
+    let layers = MaskLayer::all(&masks(masked), &settings, None, None, Space::Srgb, Lut::SIZE, full, &subjects)
         .expect("a known look");
     draw(&LocalLight::new(&settings, Space::Srgb, &lut, &layers, maps, full));
 }
@@ -299,27 +355,36 @@ fn the_cases_are_what_masks_make() {
     let scene = evening();
     let full = (scene.width, scene.height);
     let (pixels, places) = (scene.pixels(), places(&scene));
-    let cases = settings().into_iter().chain(of_subjects()).map(|(adjustments, masks)| {
+    let case = |(adjustments, masks): (Value, Value)| {
         let drawn = drawn(&pixels, full, (&adjustments, &masks));
         let pixels = places.iter().map(|place| (*place, at(&drawn, scene.width, *place))).collect();
         Case { adjustments, masks, pixels }
-    });
-    let actual = Cases { masks: cases.collect(), subject: found(), scene };
+    };
+    let cases = settings().into_iter().chain(of_subjects()).map(case).collect();
+    let skies = of_two_subjects().into_iter().map(case).collect();
+    let actual = Cases { masks: cases, subject: found(), sky: sky(), skies, scene };
     if std::env::var_os("ELEA_UPDATE_COLOR_CASES").is_some() {
-        let cases: Vec<_> = actual.masks.iter().map(|case| serde_json::to_string(case).expect("JSON")).collect();
+        let lines = |cases: &[Case]| {
+            let cases: Vec<_> = cases.iter().map(|case| serde_json::to_string(case).expect("JSON")).collect();
+            cases.join(",\n")
+        };
         let scene = serde_json::to_string(&actual.scene).expect("JSON");
-        let subject = serde_json::to_string(&actual.subject).expect("JSON");
+        let [subject, sky] = [&actual.subject, &actual.sky].map(|found| serde_json::to_string(found).expect("JSON"));
+        let (cases, skies) = (lines(&actual.masks), lines(&actual.skies));
         std::fs::write(
             FILE,
-            format!("{{\"scene\":{scene},\n\"subject\":{subject},\n\"masks\":[\n{}\n]}}\n", cases.join(",\n")),
+            format!(
+                "{{\"scene\":{scene},\n\"subject\":{subject},\n\"masks\":[\n{cases}\n],\n\"sky\":{sky},\n\"skies\":[\n{skies}\n]}}\n"
+            ),
         )
         .expect("writable");
         return;
     }
     let expected: Cases =
         serde_json::from_str(&std::fs::read_to_string(FILE).expect("mask-cases.json")).expect("readable cases");
-    assert_eq!(actual.masks.len(), expected.masks.len());
-    for (actual, expected) in actual.masks.iter().zip(&expected.masks) {
+    assert_eq!((actual.masks.len(), actual.skies.len()), (expected.masks.len(), expected.skies.len()));
+    let expected = expected.masks.iter().chain(&expected.skies);
+    for (actual, expected) in actual.masks.iter().chain(&actual.skies).zip(expected) {
         assert_eq!((&actual.adjustments, &actual.masks), (&expected.adjustments, &expected.masks));
         assert_eq!(actual.pixels.len(), expected.pixels.len());
         for ((place, found), (wanted_place, wanted)) in actual.pixels.iter().zip(&expected.pixels) {
@@ -451,8 +516,9 @@ fn a_mask_with_a_range_waits_for_the_map() {
     let mut tinted = mask.clone();
     mask["brightness"] = json!({"low": 0, "high": 40});
     tinted["color"] = json!({"red": 0, "yellow": 0, "tolerance": 100});
-    let layers = MaskLayer::all(&masks(&json!([mask, tinted])), &settings, None, None, Space::Srgb, 17, full, None)
-        .expect("no look");
+    let layers =
+        MaskLayer::all(&masks(&json!([mask, tinted])), &settings, None, None, Space::Srgb, 17, full, &HashMap::new())
+            .expect("no look");
     let lut = Lut::new(&Develop::new(&settings, None).expect("no look"), Space::Srgb, 17);
     let mut drawn = pixels.clone();
     LocalLight::new(&settings, Space::Srgb, &lut, &layers, Maps::default(), full).apply_8(&mut drawn, 0);
@@ -487,11 +553,13 @@ fn only_masks_that_change_something_need_a_map() {
 
 #[test]
 fn a_mask_is_never_drawn_without_the_map_of_its_subject() {
-    let map = "0a".repeat(32);
-    let all = |masks: &Value| {
-        MaskLayer::all(&self::masks(masks), &Adjustments::default(), None, None, Space::Srgb, 17, (60, 40), None)
+    let [map, other] = names();
+    let full = (60, 40);
+    let drawn_with = |masks: &Value, subjects: &HashMap<String, Arc<SubjectMap>>| {
+        MaskLayer::all(&self::masks(masks), &Adjustments::default(), None, None, Space::Srgb, 17, full, subjects)
             .map(|layers| layers.len())
     };
+    let all = |masks: &Value| drawn_with(masks, &HashMap::new());
     for shapes in [
         json!({"subject": {"map": map}, "adjustments": {"exposure": 1}}),
         json!({"circle": circle(), "parts": [{"subject": {"map": map}}], "adjustments": {"exposure": 1}}),
@@ -499,6 +567,15 @@ fn a_mask_is_never_drawn_without_the_map_of_its_subject() {
         assert_eq!(all(&json!([everywhere(&json!({"exposure": 1})), shapes])), Err(NotDrawn::Subject(MissingSubject)));
     }
     assert_eq!(all(&json!([{"subject": {"map": map}}])), Ok(0), "it changes nothing");
+
+    let both = [&map, &other].map(|map| json!({"subject": {"map": map}, "adjustments": {"exposure": 1}}));
+    let there = subject_map(&[90; 3 * 60 * 40], full, &found());
+    for name in [&map, &other] {
+        let one = HashMap::from([(name.clone(), Arc::clone(&there))]);
+        assert_eq!(drawn_with(&json!(both), &one), Err(NotDrawn::Subject(MissingSubject)), "only {name} is there");
+    }
+    let two = HashMap::from([(map, Arc::clone(&there)), (other, there)]);
+    assert_eq!(drawn_with(&json!(both), &two), Ok(2));
 }
 
 /// Whatever is between nothing and all of the subject: a mask that has it twice is not one of a fainter one.
@@ -528,4 +605,26 @@ fn a_subject_is_the_same_wherever_a_mask_has_it() {
         0,
         "all but it",
     );
+}
+
+/// Each mask does with another beside it what it does alone, whichever subject comes first.
+#[test]
+fn every_mask_is_of_its_own_subject() {
+    let scene = evening();
+    let full = (scene.width, scene.height);
+    let pixels = scene.pixels();
+    let drawn = |masks: &[&Value]| drawn(&pixels, full, (&json!({}), &json!(masks)));
+    let [subject, sky] = names().map(|map| json!({"subject": {"map": map}, "adjustments": {"exposure": -1}}));
+    let mut around = sky.clone();
+    around["inverted"] = json!(true);
+    let plain = drawn(&[]);
+    for (one, other) in [(&subject, &sky), (&sky, &subject), (&around, &subject), (&around, &sky)] {
+        let (first, second) = (drawn(&[one]), drawn(&[other]));
+        assert!(first != second && first != plain && second != plain);
+        for (at, both) in drawn(&[one, other]).into_iter().enumerate() {
+            let [both, first, second, plain] = [both, first[at], second[at], plain[at]].map(i16::from);
+            let expected = (first + second - plain).clamp(0, 255);
+            assert!((both - expected).abs() <= 2, "{both} instead of {expected} at byte {at}");
+        }
+    }
 }

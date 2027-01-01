@@ -1,5 +1,6 @@
 //! Draws edits with the real vips and compares them with the cases every client is tested against.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -942,7 +943,7 @@ async fn a_mask_is_drawn_with_the_imported_look_of_its_photo() {
     darker["exposure"] = serde_json::json!(-0.5);
     let darker = PhotoEdit { adjustments: serde_json::from_value(darker).expect("adjustments"), ..PhotoEdit::none() };
     let (media, out) = (media(), Out::new());
-    let named = Named { look: Some(cube), subject: None };
+    let named = Named { look: Some(cube), ..Named::default() };
     let mut drawn = Vec::new();
     for edit in [&masked, &darker] {
         out.draw_with(&media, &photo, edit, named.clone()).await.expect("drawn");
@@ -968,7 +969,7 @@ async fn a_subject_lies_in_the_whole_photo_however_it_is_cropped_and_stored() {
     let masks = serde_json::json!([{ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -2 } }]);
     let edit = PhotoEdit { masks: Some(serde_json::from_value(masks).expect("masks")), ..PhotoEdit::none() };
     let cells = (0..200).flat_map(|_| (0..300).map(|column| if column < 182 { 0 } else { 255 })).collect();
-    let named = Named { look: None, subject: Subject::new((300, 200), cells) };
+    let named = Named { look: None, subjects: HashMap::from([("0a".repeat(32), subject(cells))]) };
 
     let missing = out.draw(&media, &photo, &edit).await;
     assert!(matches!(missing, Err(Error::MissingSubject(_))), "{missing:?}");
@@ -996,6 +997,53 @@ async fn a_subject_lies_in_the_whole_photo_however_it_is_cropped_and_stored() {
             assert!(fits, "{at:?} was {before} and is {after}: {}, {edit:?}", photo.display());
         }
     }
+}
+
+/// The window of [`room`] and the wall beside it, each with a mask of its own.
+#[tokio::test]
+async fn masks_of_two_subjects_are_drawn_where_each_of_them_is() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let deep = dir.path().join("deep.tif");
+    let sixteen = dir.path().join("deep.v");
+    tool("vips", ["linear".as_ref(), photo.as_os_str(), sixteen.as_os_str(), "257".as_ref(), "0".as_ref()]);
+    tool("vips", ["cast".as_ref(), sixteen.as_os_str(), deep.as_os_str(), OsStr::new("ushort")]);
+    let (media, out) = (media(), Out::new());
+    let [window, wall] = ["0a", "5b"].map(|name| name.repeat(32));
+    let masks = serde_json::json!([
+        { "subject": { "map": wall }, "adjustments": { "exposure": 1 } },
+        { "subject": { "map": window }, "adjustments": { "exposure": -2 } },
+    ]);
+    let edit = PhotoEdit { masks: Some(serde_json::from_value(masks).expect("masks")), ..PhotoEdit::none() };
+    let right_of = |edge: u32, right: u8| {
+        let cell = move |column: u32| if column < edge { 255 - right } else { right };
+        subject((0..200).flat_map(|_| (0..300).map(cell)).collect())
+    };
+    let subjects = HashMap::from([(window.clone(), right_of(180, 255)), (wall.clone(), right_of(180, 0))]);
+
+    for name in [&window, &wall] {
+        let mut subjects = subjects.clone();
+        subjects.remove(name);
+        let missing = out.draw_with(&media, &photo, &edit, Named { look: None, subjects }).await;
+        assert!(matches!(missing, Err(Error::MissingSubject(_))), "{missing:?}");
+        assert_eq!(out.files(), 0);
+    }
+
+    let plain = Pixels::read(&photo);
+    for photo in [&photo, &deep] {
+        let named = Named { look: None, subjects: subjects.clone() };
+        out.draw_with(&media, photo, &edit, named).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        for (at, is_window) in [((740, 100), true), ((1100, 300), true), ((700, 100), false), ((620, 300), false)] {
+            let (before, after) = (plain.at(at)[1], drawn.at(at)[1]);
+            let fits = if is_window { after < before - 80 } else { after > before + 8 };
+            assert!(fits, "{at:?} was {before} and is {after}: {}", photo.display());
+        }
+    }
+}
+
+fn subject(cells: Vec<u8>) -> Subject {
+    Subject::new((300, 200), cells).expect("a map")
 }
 
 /// One that shows its patch as it is.

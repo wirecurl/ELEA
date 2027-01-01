@@ -1,12 +1,13 @@
 //! Drawing edited photos, always from the file as it arrived.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use elea_color::{Cube, Relight, Subject};
 use elea_media::{EditedFiles, EditedPicture, Metadata, Named, Renditions, SensorData, Start, read_subject};
-use elea_protocol::{Mask, MaskSubject, PhotoEdit};
+use elea_protocol::{Mask, PhotoEdit};
 use uuid::Uuid;
 
 use super::{JobError, light, trash};
@@ -96,7 +97,7 @@ pub(super) async fn render(
     let metadata = serde_json::from_str(&source.metadata)?;
     let metadata = Metadata { parsed: elea_media::parse(&metadata)?, raw: metadata };
     let original = intact(state, source.sha256).await?;
-    let named = Named { look: look(state, settings).await?, subject: subject(state, asset, settings).await? };
+    let named = Named { look: look(state, settings).await?, subjects: subjects(state, asset, settings).await? };
     let light = if settings.raw.is_some() && Relight::is_asked_for(&settings.adjustments, settings.masks()) {
         let light = light::behind(state, source, raw).await?;
         if light.is_none() {
@@ -129,11 +130,23 @@ async fn look(state: &AppState, settings: &PhotoEdit) -> Result<Option<Arc<Cube>
     Ok(stored.as_deref().and_then(Cube::from_bytes).map(Arc::new))
 }
 
-/// Where the subject is that masks are of. Without its map they are not drawn, so the photo shows what it did before.
-async fn subject(state: &AppState, asset: Uuid, settings: &PhotoEdit) -> Result<Option<Subject>, JobError> {
-    let Some(MaskSubject { map }) = Mask::subject_of(settings.masks()).cloned() else { return Ok(None) };
-    let stored = state.store().read(move |conn| Ok::<_, Error>(db::subjects::map(conn, asset, &map)?)).await?;
-    Ok(stored.as_deref().and_then(read_subject))
+/// Where the subjects are that masks are of, by the names of their maps. Without one of them nothing is drawn, so the photo
+/// shows what it did before.
+async fn subjects(state: &AppState, asset: Uuid, settings: &PhotoEdit) -> Result<HashMap<String, Subject>, JobError> {
+    let named: Vec<String> =
+        settings.masks().iter().filter_map(Mask::subject).map(|subject| subject.map.clone()).collect();
+    let mut found = HashMap::with_capacity(named.len());
+    for map in named {
+        if found.contains_key(&map) {
+            continue;
+        }
+        let name = map.clone();
+        let stored = state.store().read(move |conn| Ok::<_, Error>(db::subjects::map(conn, asset, &name)?)).await?;
+        if let Some(subject) = stored.as_deref().and_then(read_subject) {
+            found.insert(map, subject);
+        }
+    }
+    Ok(found)
 }
 
 /// Apps keep the pictures of an asset for as long as its thumbhash stays the same, which it may when little was cut
