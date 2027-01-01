@@ -43,7 +43,7 @@ export function ModelState({
   /** What is said about the size of the download. */
   size: string
   downloading: boolean
-  /** Without it there is no button, as while the feature is off. */
+  /** Only while the feature is on. Without it there is no button, and a failed download is no more than a missing model. */
   onDownload: (() => void) | undefined
   several?: boolean
 }) {
@@ -74,7 +74,7 @@ export function ModelState({
       </Item>
     )
   }
-  const failed = model.state === 'failed'
+  const failed = onDownload !== undefined && model.state === 'failed'
   return (
     <Item className="p-0">
       <ItemMedia variant="icon" className={failed ? 'text-destructive' : undefined}>

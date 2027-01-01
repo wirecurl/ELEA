@@ -77,6 +77,16 @@ describe('the selection of subjects', () => {
     expect(screen.queryByText(/^Turning it on downloads/)).toBeNull()
   })
 
+  it('shows a download that failed before as missing models while it is off', async () => {
+    const failed = { state: 'failed', reason: 'the connection broke off' } as const
+    openSubjects(() => ({ ...off, model: failed, sky: failed }))
+    await enabled()
+    expect(within(part(m.subjects_subject())).getByText(m.model_missing())).toBeTruthy()
+    expect(within(part(m.subjects_sky())).getByText(m.models_missing())).toBeTruthy()
+    expect(screen.getByText(m.subjects_sky_size({ size: '271.9 MB' }))).toBeTruthy()
+    expect(screen.queryByText('the connection broke off')).toBeNull()
+  })
+
   it('turns on without another question, and follows the download until the model is there', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let status = off
