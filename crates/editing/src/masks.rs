@@ -7,6 +7,7 @@ use std::iter;
 use elea_protocol::{
     BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MAX_MASKS, MAX_PARTS, MAX_SHAPES, MIN_GRADIENT,
     Mask, MaskAdjustments, MaskCircle, MaskGradient, MaskPart, MaskShape, MaskSubject, PhotoEdit, Projection,
+    SubjectKind,
 };
 
 use crate::colour::Setting;
@@ -44,6 +45,9 @@ pub enum MaskKind {
     Subject,
     /// All around the subject.
     Background,
+    Sky,
+    /// Everything but the sky.
+    AroundSky,
 }
 
 /// What a mask of a photo is called: its kind, and its number among those of that kind, from 1 on.
@@ -201,8 +205,12 @@ fn kind_of_shape(shape: &MaskShape<'_>, is_around: bool) -> MaskKind {
     match (shape.gradient, shape.circle, shape.subject) {
         (Some(_), ..) => MaskKind::Gradient,
         (_, Some(_), _) => MaskKind::Circle,
-        (_, _, Some(_)) if is_around => MaskKind::Background,
-        (_, _, Some(_)) => MaskKind::Subject,
+        (_, _, Some(subject)) => match (subject.kind, is_around) {
+            (SubjectKind::Subject, false) => MaskKind::Subject,
+            (SubjectKind::Subject, true) => MaskKind::Background,
+            (SubjectKind::Sky, false) => MaskKind::Sky,
+            (SubjectKind::Sky, true) => MaskKind::AroundSky,
+        },
         _ => MaskKind::Brush,
     }
 }
@@ -336,7 +344,7 @@ pub fn new_circle(edit: &PhotoEdit, size: (u32, u32)) -> Mask {
     Mask { circle: Some(circle), ..Mask::default() }
 }
 
-/// The subject of a photo in its `map`, or all around it, which changes nothing yet.
+/// What of a photo is in its `map`, or all around that, which changes nothing yet.
 #[must_use]
 pub fn new_subject(map: MaskSubject, is_around: bool) -> Mask {
     Mask { subject: Some(map), inverted: is_around, ..Mask::default() }
@@ -576,7 +584,7 @@ pub(crate) fn within_reach(place: [f64; 2]) -> [f64; 2] {
 #[cfg(test)]
 mod tests {
     use elea_color::Coverage;
-    use elea_protocol::{BrushStroke, MAX_PARTS, Perspective, SubjectKind, TintRange};
+    use elea_protocol::{BrushStroke, MAX_PARTS, Perspective, TintRange};
 
     use super::*;
 
@@ -909,6 +917,11 @@ mod tests {
         let masks = [subject.clone(), background.clone(), subject.clone()];
         let numbers = [0, 1, 2].map(|index| mask_name(&masks, index).map(|name| name.number));
         assert_eq!(numbers, [Some(1), Some(1), Some(2)]);
+        let map = MaskSubject { map: "5b".repeat(32), kind: SubjectKind::Sky };
+        let [sky, around] = [false, true].map(|is_around| new_subject(map.clone(), is_around));
+        assert_eq!((kind_of(&sky), kind_of(&around)), (MaskKind::Sky, MaskKind::AroundSky));
+        let both = [subject.clone(), sky.clone()];
+        assert_eq!(mask_name(&both, 1).map(|name| name.number), Some(1), "each kind is counted alone");
 
         let joined = |alone: &Mask, joining| with_further(gradient(), alone.clone(), joining);
         for (alone, joining, kind) in [
@@ -916,10 +929,14 @@ mod tests {
             (&background, Joining::Add, MaskKind::Background),
             (&subject, Joining::Subtract, MaskKind::Subject),
             (&subject, Joining::Within, MaskKind::Subject),
+            (&sky, Joining::Add, MaskKind::Sky),
+            (&around, Joining::Add, MaskKind::AroundSky),
+            (&sky, Joining::Subtract, MaskKind::Sky),
+            (&sky, Joining::Within, MaskKind::Sky),
         ] {
             let mask = joined(alone, joining);
-            let name =
-                ShapeName { kind, joining: Some(joining), number: None, is_around: kind == MaskKind::Background };
+            let is_around = matches!(kind, MaskKind::Background | MaskKind::AroundSky);
+            let name = ShapeName { kind, joining: Some(joining), number: None, is_around };
             assert_eq!((shape_names(&mask)[1], kind_of_part(&mask.parts[0])), (name, kind), "{joining:?}");
             assert_eq!(joining_of(&mask.parts[0]), joining);
         }

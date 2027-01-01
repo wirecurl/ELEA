@@ -43,8 +43,9 @@ impl From<MaskKind> for ffi::MaskKind {
             MaskKind::Gradient => Self::Gradient,
             MaskKind::Circle => Self::Circle,
             MaskKind::Brush => Self::Brush,
-            MaskKind::Subject => Self::Subject,
-            MaskKind::Background => Self::Background,
+            // The desktop leaves edits with masks of the sky to the server, so it never names one.
+            MaskKind::Subject | MaskKind::Sky => Self::Subject,
+            MaskKind::Background | MaskKind::AroundSky => Self::Background,
         }
     }
 }

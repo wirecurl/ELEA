@@ -942,6 +942,13 @@ mod tests {
         assert_eq!((told.stage.is_known, told.words.phrases), (true, names.map(Phrase::MaskAdded).to_vec()));
         let left = first(Subjects::Unknown);
         assert_eq!((left.stage.is_known, left.words), (false, Words::one(Phrase::Unknown)));
+
+        edit["masks"][1]["subject"] = json!({ "map": "5b".repeat(32), "kind": "sky" });
+        let entry = json!({ "id": 1, "action": "edited", "createdAt": "soon", "edit": edit });
+        let first = |subjects| versions(std::slice::from_ref(&entry), (3000, 2000), subjects).remove(0);
+        let names = [MaskKind::Subject, MaskKind::AroundSky].map(|kind| MaskName { kind, number: 1 });
+        assert_eq!(first(Subjects::All).words.phrases, names.map(Phrase::MaskAdded));
+        assert_eq!(first(Subjects::Drawn).words, Words::one(Phrase::Unknown));
     }
 
     #[test]

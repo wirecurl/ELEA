@@ -10,7 +10,8 @@ use elea_color::{
 };
 use elea_detail::{Amounts, Detail};
 use elea_protocol::{
-    Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, MaskPart, MaskShape, PhotoEdit, TintRange,
+    Adjustments, BrushStroke, MAX_AMOUNT, MAX_MASKS, MAX_SUBJECTS, Mask, MaskAdjustments, MaskPart, MaskShape,
+    PhotoEdit, TintRange,
 };
 use elea_retouch::{Area, Finder, Picture};
 use image::imageops;
@@ -34,9 +35,8 @@ const BINS: usize = 64;
 const SHAPES: usize = 2 * MAX_MASKS;
 /// How many samples along each side the tables of a photo with masks have while something moves.
 const QUICK: usize = 17;
-/// How many maps of a subject are kept at hand: all masks of an edit drawn here are of one, but another state may be of
-/// another.
-const SUBJECTS: usize = 2;
+/// How many maps of subjects are kept at hand: those of the masks of an edit, and as many for another state.
+const SUBJECTS: usize = 2 * MAX_SUBJECTS;
 /// The table of a photo and those of its masks.
 const TABLES: usize = MAX_MASKS + 1;
 

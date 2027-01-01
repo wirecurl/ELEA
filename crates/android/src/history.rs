@@ -106,6 +106,8 @@ fn kind_name(kind: MaskKind) -> &'static str {
         MaskKind::Brush => "BRUSH",
         MaskKind::Subject => "SUBJECT",
         MaskKind::Background => "BACKGROUND",
+        MaskKind::Sky => "SKY",
+        MaskKind::AroundSky => "AROUND_SKY",
     }
 }
 

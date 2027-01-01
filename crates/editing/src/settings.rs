@@ -2,7 +2,8 @@
 
 use elea_color::Base;
 use elea_protocol::{
-    Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit, RAW_PROCESS, RedEye, RetouchSpot, SubjectKind,
+    Adjustments, CropArea, EditStyle, MAX_SUBJECTS, Mask, Perspective, PhotoEdit, RAW_PROCESS, RedEye, RetouchSpot,
+    SubjectKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -21,21 +22,24 @@ const RETOUCH: &str = "retouch";
 const EYES: &str = "eyes";
 const RAW: &str = "raw";
 
-/// What an app does with masks of the subject of a photo.
+/// What an app does with masks of the subject of a photo and of its sky.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Subjects {
     /// It leaves edits with them to the server, as those of a later version.
     #[default]
     Unknown,
+    /// It draws what the photo is of, and leaves the sky and a second map to the server.
     Drawn,
+    /// It draws all that masks can be of.
+    All,
 }
 
 impl Subjects {
-    /// No app draws the sky yet, nor two maps in one photo.
     fn draws(self, masks: &[Mask]) -> bool {
-        match Mask::subjects_of(masks)[..] {
-            [] => true,
-            [subject] => self == Self::Drawn && subject.kind == SubjectKind::Subject,
+        match (self, &Mask::subjects_of(masks)[..]) {
+            (_, []) => true,
+            (Self::All, subjects) => subjects.len() <= MAX_SUBJECTS,
+            (Self::Drawn, [subject]) => subject.kind == SubjectKind::Subject,
             _ => false,
         }
     }
@@ -661,17 +665,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_sky_and_a_second_subject_are_left_to_the_server_and_stay() {
+    fn the_sky_and_a_second_subject_are_for_apps_that_draw_all_and_stay() {
         let of = |map: &str, kind: &str| json!({ "subject": { "map": map.repeat(32), "kind": kind } });
         let subject = json!({ "subject": { "map": "0a".repeat(32) } });
-        for masks in [
-            json!([of("5b", "sky")]),
-            json!([subject, of("5b", "sky")]),
-            json!([subject, { "subject": { "map": "5b".repeat(32) } }]),
-            json!([of("5b", "moon")]),
+        let third = json!([subject, of("5b", "sky"), of("77", "sky")]);
+        for (masks, is_drawn) in [
+            (json!([of("5b", "sky")]), true),
+            (json!([subject, of("5b", "sky")]), true),
+            (json!([subject, { "subject": { "map": "5b".repeat(32) } }]), true),
+            (json!([of("5b", "moon")]), false),
+            (third, false),
         ] {
             let later = settings(&json!({ "adjustments": { "contrast": 5.0 }, "masks": masks }));
             assert!(later.is_of_a_later_version(Subjects::Drawn) && !later.is_all_known(Subjects::Drawn), "{masks}");
+            assert_eq!(later.is_of_a_later_version(Subjects::All), !is_drawn, "{masks}");
+            assert_eq!(later.is_all_known(Subjects::All), is_drawn, "{masks}");
             let after = Settings::turned_by(Some(&later), 1).expect("an edit");
             assert_eq!(Settings::to_send(Some(&after)).0["masks"], masks);
         }
