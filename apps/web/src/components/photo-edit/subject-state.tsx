@@ -4,18 +4,25 @@ import { type ReactNode, useEffectEvent, useLayoutEffect, useRef } from 'react'
 import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import type { SingleKind } from '@/lib/masks'
+import type { SubjectKind } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
 import type { SubjectTool } from './use-subject'
 
-const SEARCHING: Record<SingleKind, () => string> = {
+const SEARCHING: Record<SubjectKind, () => string> = {
   subject: m.edit_subject_searching,
   sky: m.edit_sky_searching,
+  person: m.edit_persons_searching,
 }
-const CANCEL: Record<SingleKind, () => string> = { subject: m.edit_subject_cancel, sky: m.edit_sky_cancel }
+const CANCEL: Record<SubjectKind, () => string> = {
+  subject: m.edit_subject_cancel,
+  sky: m.edit_sky_cancel,
+  person: m.edit_persons_cancel,
+}
 
-/** That a subject or the sky is looked for, or why there is none. `onGone` hears when a button goes that has the focus. */
+/**
+ * That something is looked for in the photo, or why there is none. `onGone` hears when a button goes that has the focus.
+ */
 export function SubjectState({ tool, onGone }: { tool: SubjectTool; onGone: () => void }) {
   const { search, notice, added } = tool
   return (
@@ -52,7 +59,8 @@ export function SubjectState({ tool, onGone }: { tool: SubjectTool; onGone: () =
   )
 }
 
-function Row({ onGone, children }: { onGone: () => void; children: ReactNode }) {
+/** What takes the place of a list entry for a while. */
+export function Row({ onGone, children }: { onGone: () => void; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null)
   const tell = useEffectEvent(onGone)
   useLayoutEffect(() => {

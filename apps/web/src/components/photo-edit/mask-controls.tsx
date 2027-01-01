@@ -15,10 +15,12 @@ import { AmountSlider } from './amount-slider'
 import { BrightnessSlider } from './brightness-slider'
 import { EDITOR_KEYS } from './editor-shortcuts'
 import { AddMask, MaskList, type Offers } from './mask-list'
+import { PersonChoice } from './person-choice'
 import { EXPOSURE_RANGE, TRACKS } from './slider-ranges'
 import { SubjectState } from './subject-state'
 import { TintControls } from './tint-controls'
 import type { MaskTool } from './use-masks'
+import type { PersonTool } from './use-persons'
 import type { Picker } from './use-picker'
 import type { SubjectTool } from './use-subject'
 
@@ -31,6 +33,7 @@ export function MaskControls({
   tint,
   joins,
   subject,
+  persons,
   offers,
   onSettle,
   onGone,
@@ -43,8 +46,10 @@ export function MaskControls({
   tint: Pick<Picker, 'isOn' | 'toggle'> | undefined
   /** Whether the server knows masks of several shapes, and all but a range. */
   joins: boolean
-  /** Finds the subject of the photo and its sky, where the server does. */
+  /** Finds the subject of the photo, its sky and its persons, where the server does. */
   subject: SubjectTool
+  /** Those of whom one is to be chosen. */
+  persons: PersonTool | undefined
   offers: Offers
   onSettle: () => void
   /** Hears when what has the focus goes. */
@@ -66,6 +71,9 @@ export function MaskControls({
         <AddMask tool={tool} joins={joins} subject={subject} offers={offers} />
       </div>
       <SubjectState tool={subject} onGone={onGone} />
+      {persons && draft && size && (
+        <PersonChoice assetId={assetId} tool={persons} draft={draft} size={size} onGone={onGone} />
+      )}
       {isEmpty && (
         <Empty className="p-6">
           <EmptyHeader>
@@ -84,7 +92,7 @@ export function MaskControls({
       {mask && shape && tool.begins !== 'mask' && (
         <section aria-label={name} className="flex flex-col gap-2">
           <div className="flex items-center gap-1 pt-1">
-            <h3 className="min-w-0 flex-1 truncate text-sm font-medium">{name}</h3>
+            <h3 className="line-clamp-2 min-w-0 flex-1 text-sm font-medium text-balance">{name}</h3>
             <IconButton
               label={m.edit_mask_area()}
               aria-pressed={tool.showsArea}

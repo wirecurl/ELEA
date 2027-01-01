@@ -1,11 +1,22 @@
 import type { BrightnessRange, Mask, MaskPart, SubjectKind } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
-import { isAround, type Joining, joiningOf, type MaskAmount, MAX_MASKS, MAX_PARTS, MAX_SHAPES, shapesOf } from './masks'
+import {
+  isAround,
+  type Joining,
+  joiningOf,
+  type MaskAmount,
+  MAX_MASKS,
+  MAX_PARTS,
+  MAX_SHAPES,
+  shapesOf,
+  subjectsOf,
+} from './masks'
 import { AMOUNT_NAMES } from './setting-names'
 
 /** What a shape is; the background is all but the subject of the photo. */
-export type MaskKind = 'gradient' | 'circle' | 'brush' | 'subject' | 'background' | 'sky' | 'aroundSky'
+export type MaskKind =
+  'gradient' | 'circle' | 'brush' | 'subject' | 'background' | 'sky' | 'aroundSky' | 'person' | 'aroundPerson'
 
 export const MASK_NAMES: Record<MaskKind, () => string> = {
   gradient: m.edit_mask_gradient,
@@ -15,14 +26,15 @@ export const MASK_NAMES: Record<MaskKind, () => string> = {
   background: m.edit_mask_background,
   sky: m.edit_mask_sky,
   aroundSky: m.edit_mask_around_sky,
+  person: m.edit_mask_person,
+  aroundPerson: m.edit_mask_around_person,
 }
 
 /** What a mask of a subject is, and one of all but that. */
 export const SUBJECT_MASKS = {
   subject: ['subject', 'background'],
   sky: ['sky', 'aroundSky'],
-  // Edits with a mask of a person are left to the server, so none is ever named.
-  person: ['subject', 'background'],
+  person: ['person', 'aroundPerson'],
 } as const satisfies Record<SubjectKind, readonly [MaskKind, MaskKind]>
 
 export const maskAmountName = (name: MaskAmount): string => AMOUNT_NAMES[name]()
@@ -38,9 +50,19 @@ export function kindOf(shape: MaskPart): MaskKind {
   return shape.gradient ? 'gradient' : shape.circle ? 'circle' : 'brush'
 }
 
-/** What a mask of a photo is called: its kind, and its number among those of that kind. */
+/**
+ * What a mask of a photo is called: its kind, and its number among those of that kind. That of a person is the number
+ * of the person, which all but them has as well.
+ */
 export function maskName(masks: readonly Mask[], index: number): string {
   const kind = kindOf(masks[index])
+  if (kind === 'person' || kind === 'aroundPerson') {
+    const persons = subjectsOf(masks.flatMap(({ subject }) => (subject?.kind === 'person' ? { subject } : [])))
+    const number = persons.findIndex(({ map }) => map === masks[index].subject?.map) + 1
+    return kind === 'person'
+      ? m.edit_mask_name({ kind: MASK_NAMES.person(), number })
+      : m.edit_mask_around_person_name({ number })
+  }
   const number = masks.slice(0, index + 1).filter((mask) => kindOf(mask) === kind).length
   return m.edit_mask_name({ kind: MASK_NAMES[kind](), number })
 }

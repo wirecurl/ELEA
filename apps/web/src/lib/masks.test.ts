@@ -49,6 +49,7 @@ describe('a mask', () => {
     expect(sameMasks([{ subject }], [{ subject: { map: '0b'.repeat(32) } }])).toBe(false)
     expect(sameMasks([{ subject }], [{ subject: { ...subject, kind: 'subject' } }])).toBe(true)
     expect(sameMasks([{ subject }], [{ subject: { ...subject, kind: 'sky' } }])).toBe(false)
+    expect(sameMasks([{ subject }], [{ subject: { ...subject, kind: 'person' } }])).toBe(false)
     expect(sameMasks(masks, masks.toReversed())).toBe(false)
     expect(sameMasks(masks, masks.slice(0, 1))).toBe(false)
     expect(sameMasks([{ gradient }], [{ gradient, brightness: { low: 0, high: 50 } }])).toBe(false)
@@ -146,6 +147,7 @@ describe('masks this version knows', () => {
     ).toBe(true)
     expect(areMasks([{ subject }, { circle, parts: [{ subject: sky, inverted: true }] }, { subject: sky }])).toBe(true)
     expect(areMasks([{ subject }, { subject: { map: '0b'.repeat(32) } }])).toBe(true)
+    expect(areMasks(['0b', '0c'].map((map) => ({ subject: { map: map.repeat(32), kind: 'person' } })))).toBe(true)
     expect(areMasks(Array.from({ length: MAX_MASKS }, () => full))).toBe(true)
   })
 
@@ -162,6 +164,10 @@ describe('masks this version knows', () => {
     ['a field more in a subject', [{ subject: { ...subject, kind: 'dog' } }]],
     ['three maps', [{ subject }, { subject: sky }, { subject: { map: '0b'.repeat(32) } }]],
     ['two subjects in one mask', [{ subject, parts: [{ subject: sky }] }]],
+    [
+      'two persons in one mask',
+      [{ subject: { ...subject, kind: 'person' }, parts: [{ subject: { map: '0b'.repeat(32), kind: 'person' } }] }],
+    ],
     ['one map as two subjects in one mask', [{ subject, parts: [{ subject: { ...subject, kind: 'sky' } }] }]],
     ['a field more', [{ ...full, name: 'Sky' }]],
     ['a field more in a circle', [{ circle: { ...circle, corners: 4 } }]],

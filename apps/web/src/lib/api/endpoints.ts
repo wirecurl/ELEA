@@ -654,6 +654,10 @@ export const findSubjectMap = (id: string, kind: SingleKind, signal: AbortSignal
     signal,
   })
 
+/** Has the server tell the persons of a photo apart, in the same way. */
+export const findPersons = (id: string, signal: AbortSignal) =>
+  request('post', '/api/assets/{id}/persons', { params: { id }, signal })
+
 /** The map of a subject of the photo, which its name tells from any other. */
 export const subjectUrl = (id: string, map: string) => `${assetPath(id)}/subject/${encodeURIComponent(map)}`
 

@@ -12,6 +12,8 @@ import {
   SquareSplitVerticalIcon,
   SquaresUniteIcon,
   SquareUserIcon,
+  UserIcon,
+  UserXIcon,
   WallpaperIcon,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -29,7 +31,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { Mask } from '@/lib/api/schema.gen'
+import type { Mask, SubjectKind } from '@/lib/api/schema.gen'
 import {
   fullWords,
   JOINING_NAMES,
@@ -42,7 +44,7 @@ import {
   shapeNote,
   SUBJECT_MASKS,
 } from '@/lib/mask-names'
-import { type Joining, JOININGS, joiningOf, shapesOf, type SingleKind } from '@/lib/masks'
+import { type Joining, JOININGS, joiningOf, shapesOf } from '@/lib/masks'
 import type { Draft, Size } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
@@ -51,7 +53,7 @@ import type { MaskTool } from './use-masks'
 import type { SubjectTool } from './use-subject'
 
 const KINDS = ['gradient', 'circle', 'brush'] as const
-const SUBJECTS = ['subject', 'sky'] as const
+const SUBJECTS = ['subject', 'sky', 'person'] as const
 const KIND_ICONS: Record<MaskKind, LucideIcon> = {
   gradient: SquareSplitVerticalIcon,
   circle: CircleDashedIcon,
@@ -60,6 +62,8 @@ const KIND_ICONS: Record<MaskKind, LucideIcon> = {
   background: WallpaperIcon,
   sky: CloudIcon,
   aroundSky: MountainIcon,
+  person: UserIcon,
+  aroundPerson: UserXIcon,
 }
 const JOINING_ICONS: Record<Joining, LucideIcon> = {
   add: SquaresUniteIcon,
@@ -68,9 +72,14 @@ const JOINING_ICONS: Record<Joining, LucideIcon> = {
 }
 
 /** What the server finds in the photo. `off` tells those who can change it that it does not, and everyone else nothing. */
-export type Offers = Partial<Record<SingleKind, 'found' | 'off'>>
+export type Offers = Partial<Record<SubjectKind, 'found' | 'off'>>
 
-const OFF: Record<SingleKind, () => string> = { subject: m.edit_subject_off, sky: m.edit_sky_off }
+/** The models for the sky find persons, too. */
+const OFF: Record<SubjectKind, () => string> = {
+  subject: m.edit_subject_off,
+  sky: m.edit_sky_off,
+  person: m.edit_sky_off,
+}
 
 /**
  * Adds a mask, or where it `joins` them a shape of the chosen one. What that is to do comes first and then its kind, in

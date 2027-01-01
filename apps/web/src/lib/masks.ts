@@ -62,7 +62,10 @@ const tidyCircle = ({ centre, radii, angle, feather }: MaskCircle): MaskCircle =
   feather,
 })
 
-const tidySubject = ({ map, kind }: MaskSubject): MaskSubject => ({ map, ...(kind === 'sky' && { kind }) })
+const tidySubject = ({ map, kind }: MaskSubject): MaskSubject => ({
+  map,
+  ...(kind !== undefined && kind !== 'subject' && { kind }),
+})
 
 /** What a mask and each of its parts has: a gradient, a circle, the subject or none of them, with strokes on it. */
 export type MaskShape = Omit<MaskPart, 'subtracts'>
@@ -131,7 +134,7 @@ export const shapesOf = (masks: readonly Mask[]): MaskShape[] => masks.flatMap((
 export const sameSubject = (a: MaskSubject, b: MaskSubject): boolean =>
   a.map === b.map && (a.kind ?? 'subject') === (b.kind ?? 'subject')
 
-/** What a photo has one of at most, so that its kind tells which map is meant. */
+/** What a photo has one of at most, so that its kind tells which map is meant. Persons it may have several of. */
 export type SingleKind = Exclude<SubjectKind, 'person'>
 
 /** The subjects that masks are of, each once. */
@@ -197,6 +200,7 @@ const amount = between(-MAX_AMOUNT, MAX_AMOUNT)
 const place = isPair(between(-REACH, REACH))
 /** The name of a map of a subject. */
 const isMap: Check = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+const isSubjectKind: Check = (value) => value === 'subject' || value === 'sky' || value === 'person'
 const isSwitch: Check = (value) => typeof value === 'boolean'
 const shapeFields: Record<string, Check> = {
   gradient: fields({ from: place, to: place }, ['from', 'to']),
@@ -205,7 +209,7 @@ const shapeFields: Record<string, Check> = {
     'radii',
     'feather',
   ]),
-  subject: fields({ map: isMap, kind: (value) => value === 'subject' || value === 'sky' }, ['map']),
+  subject: fields({ map: isMap, kind: isSubjectKind }, ['map']),
   strokes: (value) =>
     Array.isArray(value) &&
     value.length <= MAX_STROKES &&

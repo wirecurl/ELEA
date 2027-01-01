@@ -331,11 +331,12 @@ everything the models found; database snapshots made before still hold it until 
 ## Subject selection
 
 Elea can find the subject of a photo, a person, an animal or a thing, for an edit of just that or of what is around it.
-It finds the sky in the same way. Both are off until an admin turns them on on the Subject selection page of
-administration. The model for the subject is [BiRefNet lite](https://github.com/ZhengPeng7/BiRefNet) by Peng Zheng,
-under the MIT licence; some of the pictures it was trained with are released for research or non-commercial use only, in
-which its author sees no restriction for the use of the model. The server downloads it (224 MB) from its release on
-GitHub, or from `ELEA_MODELS_URL`, checks its SHA-256 and rebuilds it to a form that needs far less memory.
+It finds the sky in the same way, and the single persons of a group. All of it is off until an admin turns it on on the
+Subject selection page of administration. The model for the subject is
+[BiRefNet lite](https://github.com/ZhengPeng7/BiRefNet) by Peng Zheng, under the MIT licence; some of the pictures it
+was trained with are released for research or non-commercial use only, in which its author sees no restriction for the
+use of the model. The server downloads it (224 MB) from its release on GitHub, or from `ELEA_MODELS_URL`, checks its
+SHA-256 and rebuilds it to a form that needs far less memory.
 
 A server without internet takes `BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx` from
 `https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/` with `elea-server import-models` as above.
@@ -358,9 +359,13 @@ mirror:
 | `coco_panoptic_eomt_small_640_2x.safetensors` | `tue-mps/coco_panoptic_eomt_small_640_2x/resolve/10f5326794a8ce7e0e975791033ae1c13aec3767/model.safetensors` |
 | `skyseg.onnx` | `JianyuanWang/skyseg/resolve/3ba8c6df1d9ba9ff26f637c7ba9568ac11a9aa7f/skyseg.onnx` |
 
-Nothing runs in the background: the server looks at a photo when somebody asks for its subject or its sky while editing,
-which takes some seconds, and keeps the answer. `elea-ml` needs 1.5 GB of free memory for a subject and 600 MB for the
-sky. With less it says so and does not try. Turning it off changes no photo that was edited with it.
+EoMT also finds the persons, so a server with the models for the sky needs nothing else for them. **It tells persons
+apart and recognises nobody:** it says where in a photo somebody is, compares no faces and is independent of
+[Faces](#faces). So far only the web app offers it; the others show such photos as the server draws them.
+
+Nothing runs in the background: the server looks at a photo when somebody asks for one of these while editing, which
+takes some seconds, and keeps the answer. `elea-ml` needs 1.5 GB of free memory for a subject and 600 MB for the sky or
+persons. With less it says so and does not try. Turning it off changes no photo that was edited with it.
 
 ## Maintenance
 

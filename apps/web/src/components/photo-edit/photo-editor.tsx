@@ -36,7 +36,7 @@ import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { tidy } from '@/lib/adjustments'
 import { assetQuery, meQuery, serverInfoQuery } from '@/lib/api/endpoints'
-import type { Adjustments, EditStyle, VersionNames } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, SubjectKind, VersionNames } from '@/lib/api/schema.gen'
 import { baseAfter, carried, mostActing, settledBase, slider } from '@/lib/base'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { rangeOf, whiteOf } from '@/lib/color/pick'
@@ -56,7 +56,7 @@ import {
   undone,
   wentTo,
 } from '@/lib/edit-steps'
-import { hasShape, type SingleKind, subjectOfKind } from '@/lib/masks'
+import { hasShape, subjectOfKind } from '@/lib/masks'
 import {
   type Draft,
   draftOf,
@@ -105,6 +105,7 @@ import { useEyes } from './use-eyes'
 import { useLut } from './use-lut'
 import { type MaskTool, useMasks } from './use-masks'
 import { useMagnifier } from './use-magnifier'
+import { usePersons } from './use-persons'
 import { usePhotoEdits } from './use-photo-edits'
 import { LeapsContext } from './use-let-go'
 import { usePicker } from './use-picker'
@@ -326,6 +327,7 @@ function Editor({
   }
   const show = (next: Part) => {
     stopPicking()
+    if (next !== 'masks') subject.dropPersons()
     setPart(next)
   }
   const level = useLevel(image, draft, (found) => {
@@ -352,22 +354,25 @@ function Editor({
     onSettle: settle,
   })
   const subject = useSubject(assetId, tool)
-  const { subjects = false, sky = false, editing = 0 } = server.data ?? {}
+  const persons = usePersons(assetId, subject, draft, size)
+  const { subjects = false, sky = false, persons: findsPersons = false, editing = 0 } = server.data ?? {}
   const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
-  const offerOf = (kind: SingleKind, isFound: boolean, tells: boolean) =>
-    isFound || subjectOfKind(tool.masks, kind) ? 'found' : tells ? 'off' : undefined
+  const offerOf = (kind: SubjectKind, isFound: boolean, tells: boolean) =>
+    isFound || (kind !== 'person' && subjectOfKind(tool.masks, kind)) ? 'found' : tells ? 'off' : undefined
   const offers: Offers = {
     subject: editing >= MASK_SUBJECTS ? offerOf('subject', subjects, isAdmin) : undefined,
     // One switch turns on both, so what is said of the subject is enough while that is off.
     sky: editing >= MASK_SKY ? offerOf('sky', sky, isAdmin && subjects) : undefined,
+    person: editing >= MASK_PERSONS ? offerOf('person', findsPersons, isAdmin && subjects) : undefined,
   }
   const hush = () => {
     spots.hush()
     eyes.hush()
     subject.hush()
   }
-  // A mask that has yet to come changes nothing, a shape of one that is there may.
-  const isSearching = spots.waiting.length > 0 || eyes.waiting.length > 0 || subject.search?.joining !== undefined
+  // A mask that has yet to come changes nothing, a shape of one that is there may. Of which person nobody said yet.
+  const isShapeSearched = subject.search?.joining !== undefined && subject.search.kind !== 'person'
+  const isSearching = spots.waiting.length > 0 || eyes.waiting.length > 0 || isShapeSearched
   /** What is only being looked for goes first. */
   const undo = () => {
     letGo()
@@ -444,7 +449,8 @@ function Editor({
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
     if (!isOwn(event)) return
     // Not the whole editor.
-    if ((white.isOn || aim.isOn || tint.isOn) && event.key === 'Escape') stopPicking()
+    if (persons && event.key === 'Escape') persons.stop()
+    else if ((white.isOn || aim.isOn || tint.isOn) && event.key === 'Escape') stopPicking()
     else if (!canvas.current?.onHoldKey(event)) return
     event.preventDefault()
     event.stopPropagation()
@@ -508,14 +514,16 @@ function Editor({
   const edit: EditState | undefined = settings && { edit: settings, style: draft.style }
   const named = edit && sameState(edit, before) ? versionOf(versions, edit)?.name : undefined
   const isOriginal = size !== undefined && draft !== undefined && sameState(stateOf(draft, size), { edit: UNEDITED })
-  const pickingNote = white.isOn
-    ? m.edit_white_about()
-    : tint.isOn
-      ? m.edit_mask_tint_about()
-      : aim.isOn &&
-        (!aim.aimed
-          ? m.edit_aim_about()
-          : aim.aimed.map((name) => RANGE_NAMES[name]()).join(', ') || m.edit_aim_colourless())
+  const pickingNote = persons
+    ? m.edit_persons_tap()
+    : white.isOn
+      ? m.edit_white_about()
+      : tint.isOn
+        ? m.edit_mask_tint_about()
+        : aim.isOn &&
+          (!aim.aimed
+            ? m.edit_aim_about()
+            : aim.aimed.map((name) => RANGE_NAMES[name]()).join(', ') || m.edit_aim_colourless())
   const counted = picture && <Histogram picture={picture} lut={lut} vignette={adjustments.vignette} />
   const states = now && source && (
     <EditHistory
@@ -555,7 +563,7 @@ function Editor({
           label={m.edit_undo()}
           shortcut={EDITOR_KEYS.undo}
           icon={Undo2Icon}
-          inactive={!now || !(isSearching || subject.search || canUndo(now))}
+          inactive={!now || !(isSearching || subject.search || subject.choice || canUndo(now))}
           onClick={undo}
         />
         <ActionButton
@@ -671,11 +679,20 @@ function Editor({
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
               lut={isPlain(colours) && !draft?.style ? undefined : lut}
               // Its red would hide the colours to choose from.
-              masks={part === 'masks' ? { tool: masks, showsArea: !tint.isOn } : undefined}
+              masks={part === 'masks' && !persons ? { tool: masks, showsArea: !tint.isOn } : undefined}
+              persons={persons}
               spots={part === 'retouch' && !isOnEyes && !comparing ? spots : undefined}
               eyes={part === 'retouch' && isOnEyes && !comparing ? eyes : undefined}
               image={image}
-              onPick={white.isOn ? white.pick : tint.isOn ? tint.pick : undefined}
+              onPick={
+                persons
+                  ? (place) => persons.choose(persons.at(place))
+                  : white.isOn
+                    ? white.pick
+                    : tint.isOn
+                      ? tint.pick
+                      : undefined
+              }
               aim={aim.isOn ? aim : undefined}
               magnifier={part === 'detail' && !comparing ? magnifier : undefined}
               caption={
@@ -778,6 +795,7 @@ function Editor({
                 tint={(server.data?.editing ?? 0) >= MASK_COLOURS ? tint : undefined}
                 joins={editing >= MASK_SHAPES}
                 subject={subject}
+                persons={persons}
                 offers={offers}
                 onSettle={settle}
                 onGone={() => ref.current?.focus()}
@@ -822,6 +840,8 @@ const MASK_SHAPES = 10
 const MASK_SUBJECTS = 14
 /** From which on one can be of its sky. */
 const MASK_SKY = 15
+/** From which on one can be of one of its persons. */
+const MASK_PERSONS = 16
 /** How much a key makes the brush larger. */
 const SIZE_STEP = 5
 // The part that is left goes at once, or both would share the height for a moment and the new one scroll.

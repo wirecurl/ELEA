@@ -40,6 +40,7 @@ import { Magnifier } from './magnifier'
 import { MaskArea, type ShowCells } from './mask-area'
 import { MaskFrame, OtherShapes } from './mask-frame'
 import { reachOf } from './near'
+import { PersonLayer } from './person-layer'
 import { SpotLayer } from './spot-layer'
 import type { AimTool } from './use-aim'
 import { useCloseUp, useCut } from './use-close-up'
@@ -47,6 +48,7 @@ import type { Eyes } from './use-eyes'
 import { useFullPhoto } from './use-full-photo'
 import type { MagnifierTool } from './use-magnifier'
 import type { MaskTool } from './use-masks'
+import type { PersonTool } from './use-persons'
 import type { Spots } from './use-spots'
 import { useSubjectMap } from './use-subject-map'
 import { useStageZoom } from './use-stage-zoom'
@@ -94,6 +96,7 @@ export function EditorCanvas({
   ground,
   lut,
   masks,
+  persons,
   spots,
   eyes,
   image,
@@ -123,6 +126,8 @@ export function EditorCanvas({
   /** Light and colour, unless they are neutral. */
   lut: Lut | undefined
   masks: MasksOnPhoto | undefined
+  /** Those of whom one is to be chosen, while that is so. */
+  persons: PersonTool | undefined
   /** The spots, while these are being set. */
   spots: Spots | undefined
   /** The red eyes, while these are. */
@@ -223,7 +228,7 @@ export function EditorCanvas({
         className={cn(
           'relative min-h-0 flex-1 overflow-hidden bg-viewer select-none',
           !cropping && 'touch-none',
-          (onPick ?? eyes) && 'cursor-crosshair',
+          ((onPick && !persons) || eyes) && 'cursor-crosshair',
           aim && 'cursor-ns-resize',
         )}
       >
@@ -359,6 +364,16 @@ export function EditorCanvas({
             size={size}
             scale={scale}
             corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
+          />
+        )}
+        {persons && place && draft && size && view && corner && scale > 0 && !comparing && (
+          <PersonLayer
+            tool={persons}
+            draft={draft}
+            size={size}
+            scale={scale}
+            corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
+            style={place}
           />
         )}
         {aim && draft && size && view && corner && scale > 0 && !comparing && (

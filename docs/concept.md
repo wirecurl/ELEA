@@ -990,6 +990,15 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   it can be changed without the models, and further ones take their map. A mask of the subject takes no shape of the
   sky, nor the other way round, and a photo no third map; the entry in the menu says why. Where only the models for the
   sky are missing, admins see where to download them.
+- **Persons in the web app** are two further entries of that plus, one person or everything but one. The server is asked
+  for all of them at once, and then one is to be chosen: each is tinted on the photo with a letter, from left to right
+  as it lies there, and the panel has a cut-out of each, of somebody tall the head and shoulders. A tap on either takes
+  them. The pointer and the focus show on the photo who a cut-out is, the arrow keys go through them, Enter takes one and
+  Esc ends the choice alone, as leaving the masks does. That masks can be of two selections at most is said there before,
+  and when there are two already, only persons with a mask can be chosen. Without at least two persons there is nothing to
+  choose: for one, the editor points to the subject. Masks are numbered by person, so "Person 1" and "Everything but
+  person 1" are about the same one, in the order they were chosen. The choice has letters, so that no person has two
+  numbers.
 - **The brush** in the web app begins a mask with its first stroke, or paints and erases on any other shape. It has
   a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
   and shown in red; light and colour follow when it ends. It keeps no more points than tell where it went, to 3 % of its
