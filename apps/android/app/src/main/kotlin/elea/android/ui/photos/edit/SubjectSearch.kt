@@ -231,12 +231,9 @@ internal class SubjectSearch(
         tool: MaskTool,
         isHeld: () -> Boolean,
     ) = snapshotFlow { found?.takeUnless { isLost(it.wanted, tool) } }.collectLatest { found ->
+        if (found == null) return@collectLatest
         // It would end what a finger is doing.
-        if (found !=
-            null
-        ) {
-            onceLetGo(isHeld) { if (this.found == found && !isLost(found.wanted, tool)) end(tool, found) }
-        }
+        onceLetGo(isHeld) { if (this.found == found && !isLost(found.wanted, tool)) end(tool, found) }
     }
 
     /** Drops what is for a mask that is no longer the chosen one of [tool], until it is cancelled. */
