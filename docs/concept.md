@@ -950,8 +950,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The sky** is a subject of its own. A mask that names its map says so with `kind: "sky"`; without a word, a map is of
   what the photo is of, as in every edit from before. The server keeps what each map shows and refuses one that is named
   as the other. A mask is of one subject at most, as its two workings lie between nothing and all of one, and the masks
-  of a photo together are of two. Several masks may share a map. The server finds it, but no app offers it yet;
-  the server and the web app draw it, and the other apps leave such an edit, or one of two maps, to the server.
+  of a photo together are of two. Several masks may share a map. So far only the web app offers it. The other apps leave
+  such an edit, or one of two maps, to the server.
 - **Under a photo of another shape,** such as one that was cropped on a phone since, the map stays where it is in parts of
   the longer side, as all shapes do. Sides that are off by a hundredth count as the same, as they do when a duplicate takes
   over an edit.
@@ -977,12 +977,16 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   only for the chosen one and thin outlines of the others. Delete removes the chosen shape, and with the first one the
   whole mask, as the others are only something in relation to it.
 - **The subject in the web app** comes from the same plus, and so does the background, which is all but the subject. The
-  server is asked once for a photo, whose further masks take the same map. A mask of the sky takes no shape of the
-  subject. Looking for it can be given up, by undoing as well, and nothing is added while a slider is held or a field is
-  written in. A shape that is looked for is dropped when another mask is chosen, and holds saving, as the mask may do
-  something already; a mask that is looked for does not. Neither has handles; the brush and all else about a mask work
-  as on other shapes. Where admins have not turned this on, only they see where to do that. If the map cannot be loaded,
-  the editor says so in place of drawing anything else.
+  server is asked once for a photo, whose further masks take the same map. Looking for it can be given up, by undoing as
+  well, and nothing is added while a slider is held or a field is written in. A shape that is looked for is dropped when
+  another mask is chosen, and holds saving, as the mask may do something already; a mask that is looked for does not.
+  Neither has handles; the brush and all else about a mask work as on other shapes. Where admins have not turned this
+  on, only they see where to do that. If the map cannot be loaded, the editor says so in place of drawing anything else.
+- **The sky in the web app** is found in the same way, as the sky or as everything but that, where `GET /api/server`
+  says that its models are there. What may go wrong is told of the sky and not of a subject. Masks that a photo has of
+  it can be changed without the models, and further ones take their map. A mask of the subject takes no shape of the
+  sky, nor the other way round, and a photo no third map; the entry in the menu says why. Where only the models for the
+  sky are missing, admins see where to download them.
 - **The brush** in the web app begins a mask with its first stroke, or paints and erases on any other shape. It has
   a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
   and shown in red; light and colour follow when it ends. It keeps no more points than tell where it went, to 3 % of its

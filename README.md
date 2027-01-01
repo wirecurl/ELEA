@@ -330,11 +330,11 @@ everything the models found; database snapshots made before still hold it until 
 ## Subject selection
 
 Elea can find the subject of a photo, a person, an animal or a thing, for an edit of just that or of what is around it.
-It is off until an admin turns it on on the Subject selection page of administration. The model is
-[BiRefNet lite](https://github.com/ZhengPeng7/BiRefNet) by Peng Zheng, under the MIT licence; some of the pictures it was
-trained with are released for research or non-commercial use only, in which its author sees no restriction for the use of
-the model. The server downloads it (224 MB) from its release on GitHub, or from `ELEA_MODELS_URL`, checks its SHA-256 and
-rebuilds it to a form that needs far less memory.
+It finds the sky in the same way. Both are off until an admin turns them on on the Subject selection page of
+administration. The model for the subject is [BiRefNet lite](https://github.com/ZhengPeng7/BiRefNet) by Peng Zheng,
+under the MIT licence; some of the pictures it was trained with are released for research or non-commercial use only, in
+which its author sees no restriction for the use of the model. The server downloads it (224 MB) from its release on
+GitHub, or from `ELEA_MODELS_URL`, checks its SHA-256 and rebuilds it to a form that needs far less memory.
 
 A server without internet takes `BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx` from
 `https://github.com/ZhengPeng7/BiRefNet/releases/download/v1/` with `elea-server import-models` as above.
@@ -347,9 +347,10 @@ Hugging Face, or from `ELEA_MODELS_URL`, and checks by SHA-256:
 - The [sky segmentation model](https://github.com/xiongzhu666/Sky-Segmentation-and-Post-processing) by xiongzhu666, MIT
   licence. **Its author does not say which pictures it was trained with.**
 
-A server that found subjects before there was the sky downloads them only when an admin says so there, and finds subjects
-as before until then. No app offers the sky yet. Without internet, `elea-server import-models` takes both files at once,
-which are to have these names, as on a mirror:
+A server that found subjects before there was the sky downloads them only when an admin says so there, and finds
+subjects as before until then. The web app offers the sky, the other apps do not yet and show such photos as the server
+draws them. Without internet, `elea-server import-models` takes both files at once, which are to have these names, as on
+a mirror:
 
 | File | From `https://huggingface.co/` |
 |---|---|
