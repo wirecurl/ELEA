@@ -200,6 +200,10 @@ fn find_subject(image: PathBuf) -> Call {
     Call::FindSubject { model: file(testdata("subject.onnx")), image }
 }
 
+fn find_sky(image: PathBuf) -> Call {
+    Call::FindSky { finder: file(testdata("sky-finder.onnx")), drawer: file(testdata("sky-drawer.onnx")), image }
+}
+
 fn map(outcome: Outcome) -> Option<image::DynamicImage> {
     let Outcome::Subject { map } = outcome else { panic!("expected a subject, not {outcome:?}") };
     let png = Base64::decode_vec(&map?).expect("base64");
@@ -481,7 +485,72 @@ fn without_enough_memory_no_subject_is_looked_for_and_the_rest_goes_on() {
     limit("2800000000");
     assert!(map(ml.call(find_subject(white.clone()))).is_some(), "a model that is loaded needs less");
     limit("2550000000");
-    assert_eq!(failure(&ml.call(find_subject(white))), Failure::NotEnoughMemory);
+    assert_eq!(failure(&ml.call(find_subject(white.clone()))), Failure::NotEnoughMemory);
+
+    let blue = photo(dir.path(), "blue.jpg", [0, 0, 255]);
+    assert!(map(ml.call(find_sky(blue.clone()))).is_some(), "the sky needs less than a subject");
+    limit("2050000000");
+    assert_eq!(failure(&ml.call(find_sky(blue))), Failure::NotEnoughMemory);
+}
+
+/// A photo with something of each colour from a height on, down to the next one.
+fn landscape((width, height): (u32, u32), colours: &[(u32, [u8; 3])]) -> image::RgbImage {
+    let colour = |y: u32| colours.iter().rev().find(|(top, _)| y >= *top).map_or([0; 3], |&(_, colour)| colour);
+    image::RgbImage::from_fn(width, height, |_, y| image::Rgb(colour(y)))
+}
+
+#[test]
+fn finds_the_sky_of_a_photo_and_says_where_it_is() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    // The model for edges takes white for sky as well, and only the other one says that it is a wall.
+    let colours = [(0, [0, 0, 255]), (300, [90, 60, 0]), (500, [255; 3])];
+
+    for (name, size, map_size) in [
+        ("wide.jpg", (1200, 800), (512, 341)),
+        ("high.jpg", (750, 1000), (384, 512)),
+        ("small.jpg", (90, 800), (58, 512)),
+    ] {
+        let photo = saved(dir.path(), name, &landscape(size, &colours));
+        let found = map(ml.call(find_sky(photo))).expect("a sky");
+        assert_eq!((found.color(), (found.width(), found.height())), (image::ColorType::L8, map_size), "{name}");
+        let found = found.into_luma8();
+        let at = |y: u32| found.get_pixel(map_size.0 / 2, y * map_size.1 / size.1).0[0];
+        assert_eq!([at(0), at(150), at(280)], [255; 3], "{name}");
+        assert_eq!([at(320), at(450), at(520), at(size.1 - 1)], [0; 4], "{name}");
+    }
+}
+
+#[test]
+fn a_photo_without_a_sky_has_no_map_and_a_broken_one_fails() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    for (name, photo) in [
+        ("white.jpg", image::RgbImage::from_pixel(640, 480, image::Rgb([255; 3]))),
+        ("black.jpg", image::RgbImage::new(640, 480)),
+        ("tree.jpg", image::RgbImage::from_pixel(640, 480, image::Rgb([0, 255, 0]))),
+        ("strip.jpg", landscape((1000, 1000), &[(0, [0, 0, 255]), (4, [0; 3])])),
+        ("pixel.jpg", image::RgbImage::new(1, 1)),
+        ("sliver.jpg", image::RgbImage::new(3000, 2)),
+    ] {
+        assert!(map(ml.call(find_sky(saved(dir.path(), name, &photo)))).is_none(), "{name}");
+    }
+    let blue = photo(dir.path(), "blue.jpg", [0, 0, 255]);
+    assert!(map(ml.call(find_sky(blue.clone()))).is_some(), "nothing but sky");
+
+    let broken = dir.path().join("broken.jpg");
+    std::fs::write(&broken, b"\xff\xd8 not really a JPEG").expect("written");
+    assert_eq!(failure(&ml.call(find_sky(broken))), Failure::ImageUnreadable);
+    let [finder, drawer, other] =
+        ["sky-finder.onnx", "sky-drawer.onnx", "visual.onnx"].map(|name| file(testdata(name)));
+    let damaged = ModelFile { sha256: "00".repeat(32), ..drawer.clone() };
+    for (finder, drawer, expected) in [
+        (other.clone(), drawer, Failure::Runtime),
+        (finder.clone(), other, Failure::Runtime),
+        (finder, damaged, Failure::ModelDamaged),
+    ] {
+        assert_eq!(failure(&ml.call(Call::FindSky { finder, drawer, image: blue.clone() })), expected);
+    }
 }
 
 #[test]
@@ -512,6 +581,7 @@ fn the_models_for_photos_take_turns_in_memory() {
         assert_eq!(faces(ml.call(find_faces(portrait.clone()))).len(), 1);
         assert_eq!(lines(ml.call(read_text(portrait.clone()))), []);
         assert!(map(ml.call(find_subject(portrait.clone()))).is_some());
+        assert!(map(ml.call(find_sky(portrait.clone()))).is_none());
     }
 }
 

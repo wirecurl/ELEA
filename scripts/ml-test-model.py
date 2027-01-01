@@ -18,6 +18,9 @@ half of the bar, so an upside down line reads as nothing; a grey block is a spac
 The one for subjects has the inputs and outputs of BiRefNet. What is bright is the subject and what is dark is not; of
 what is halfway it is unsure.
 
+Those for the sky have the inputs and outputs of EoMT and of the sky segmentation model. To the first, what is blue is sky and
+what is green a tree; to the second, all with much blue in it is sky, so white as well.
+
     python3 -m venv venv && venv/bin/pip install onnx==1.24.0 tokenizers==0.23.3 numpy
     venv/bin/python -I scripts/ml-test-model.py
 """
@@ -306,6 +309,54 @@ def subject():
     return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
 
 
+def sky_finder():
+    """Finds two things: the sky, which is where the photo is much more blue than red, and a tree, where it is green."""
+    classes = numpy.zeros((1, 2, 134), numpy.float32)
+    classes[0, 0, 119] = classes[0, 1, 116] = 1
+    graph = helper.make_graph(
+        [
+            helper.make_node("Mul", ["photo", "deviation"], ["scaled"]),
+            helper.make_node("Add", ["scaled", "mean"], ["colours"]),
+            helper.make_node("AveragePool", ["colours"], ["cells"], kernel_shape=[4, 4], strides=[4, 4]),
+            helper.make_node("Conv", ["cells", "than_red", "threshold"], ["masks"]),
+            helper.make_node("Identity", ["found"], ["classes"]),
+        ],
+        "sky_finder",
+        [helper.make_tensor_value_info("photo", TensorProto.FLOAT, [1, 3, 640, 640])],
+        [
+            helper.make_tensor_value_info("classes", TensorProto.FLOAT, [1, 2, 134]),
+            helper.make_tensor_value_info("masks", TensorProto.FLOAT, [1, 2, 160, 160]),
+        ],
+        [
+            constant("deviation", numpy.reshape([0.229, 0.224, 0.225], (1, 3, 1, 1))),
+            constant("mean", numpy.reshape([0.485, 0.456, 0.406], (1, 3, 1, 1))),
+            constant("than_red", numpy.reshape([-24, 0, 24, -24, 24, 0], (2, 3, 1, 1))),
+            constant("threshold", [-12, -12]),
+            constant("found", classes),
+        ],
+    )
+    return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
+
+
+def sky_drawer():
+    """Answers with how much of each pixel is sky: all where there is more blue than half."""
+    size = [1, 3, 320, 320]
+    graph = helper.make_graph(
+        [
+            helper.make_node("Conv", ["input.1", "blue", "threshold"], ["brighter"]),
+            helper.make_node("Sigmoid", ["brighter"], ["sky"]),
+        ],
+        "sky_drawer",
+        [helper.make_tensor_value_info("input.1", TensorProto.FLOAT, size)],
+        [helper.make_tensor_value_info("sky", TensorProto.FLOAT, [1, 1, *size[2:]])],
+        [
+            constant("blue", numpy.reshape([0, 0, 24 * 0.225], (1, 3, 1, 1))),
+            constant("threshold", [24 * (0.406 - 0.5)]),
+        ],
+    )
+    return helper.make_model(graph, opset_imports=OPSET, ir_version=IR_VERSION)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     built = tokenizer()
@@ -319,6 +370,8 @@ def main():
         ("text-detector.onnx", text_detector()),
         ("text-recogniser.onnx", text_recogniser()),
         ("subject.onnx", subject()),
+        ("sky-finder.onnx", sky_finder()),
+        ("sky-drawer.onnx", sky_drawer()),
     ]:
         onnx.checker.check_model(model, full_check=True)
         onnx.save(model, OUT / name)

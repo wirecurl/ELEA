@@ -26,7 +26,7 @@ pub const MAX_CHARACTERS: usize = 20_000;
 pub const MAX_CODES: usize = 20;
 pub const MAX_CODE_CHARACTERS: usize = 7_089;
 
-/// The longest side of the map of a subject, in pixels.
+/// The longest side of the map of a subject or the sky, in pixels.
 pub const MAP_SIDE: u32 = 512;
 
 /// The length prefix of a frame.
@@ -59,6 +59,9 @@ pub enum Call {
     /// Where the subject of a photo is, an upright JPEG at `image`, found with the `BiRefNet` model in `model`.
     /// Somebody waits for it, so the other calls on photos give way.
     FindSubject { model: ModelFile, image: PathBuf },
+    /// Where the sky of a photo is, an upright JPEG at `image`, found with the `EoMT` model in `finder` and drawn to its
+    /// edges with the sky segmentation model in `drawer`. Goes first like a subject.
+    FindSky { finder: ModelFile, drawer: ModelFile, image: PathBuf },
 }
 
 /// A file of a model, which `elea-ml` checks against its SHA-256 before it loads it.
@@ -98,7 +101,7 @@ pub enum Outcome {
         codes: Vec<Code>,
     },
     /// A PNG in 8-bit grey as base64, of the shape of the photo and at most [`MAP_SIDE`] long: 255 where it is all
-    /// subject, 0 where it is none. `None` for a photo without a clear subject.
+    /// subject or sky, 0 where it is none. `None` for a photo without a clear one.
     Subject {
         map: Option<String>,
     },

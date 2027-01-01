@@ -13,6 +13,7 @@ mod map;
 mod memory;
 mod models;
 mod photo;
+mod sky;
 mod subject;
 mod text;
 
