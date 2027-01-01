@@ -33,9 +33,11 @@ private struct PhotoTitle: View {
     var body: some View {
         let taken = Date(clock: photo.taken)
         VStack(alignment: .leading, spacing: 0) {
-            Text(taken, format: .clock.day().month(.wide).year()).type(.labelLarge).foregroundStyle(Palette.text)
-            Text(taken, format: .clock.weekday(.wide).hour().minute()).type(.bodySmall).foregroundStyle(Palette.secondaryText)
+            Text(taken, format: .clock.day().month(.wide).year()).type(.labelLarge)
+            Text(taken, format: .clock.weekday(.wide).hour().minute()).type(.bodySmall)
         }
+        // Greys are lost on the glass over some photos.
+        .foregroundStyle(Palette.text)
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, 12)

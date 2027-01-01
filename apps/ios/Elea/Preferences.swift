@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import SwiftUI
+import UIKit
 
 /// How the person wants the app on this device.
 @Observable
@@ -8,9 +8,9 @@ final class Preferences {
     enum Theme: String, CaseIterable {
         case system, light, dark
 
-        var colorScheme: ColorScheme? {
+        var style: UIUserInterfaceStyle {
             switch self {
-            case .system: nil
+            case .system: .unspecified
             case .light: .light
             case .dark: .dark
             }

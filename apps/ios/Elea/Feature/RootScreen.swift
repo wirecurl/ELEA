@@ -22,7 +22,24 @@ struct RootScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.page.ignoresSafeArea())
         .tint(Palette.accent)
-        .preferredColorScheme(preferences.theme.colorScheme)
+        .background(WindowStyle(style: preferences.theme.style))
+    }
+}
+
+/// Gives the whole window the theme, which SwiftUI would keep from what UIKit presents, and from the sheets over that.
+private struct WindowStyle: UIViewRepresentable {
+    let style: UIUserInterfaceStyle
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ probe: Probe, context: Context) { probe.style = style }
+
+    final class Probe: UIView {
+        var style = UIUserInterfaceStyle.unspecified { didSet { window?.overrideUserInterfaceStyle = style } }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            window?.overrideUserInterfaceStyle = style
+        }
     }
 }
 

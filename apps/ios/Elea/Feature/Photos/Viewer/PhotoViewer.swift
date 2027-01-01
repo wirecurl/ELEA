@@ -215,8 +215,6 @@ extension PhotoGridController {
         guard let pictures = try? session.pictures, let model = ViewerModel(key: key, of: photos, session: session) else { return }
         let viewer = PhotoViewer(model: model, loader: loader, pictures: pictures)
         viewer.grow(from: self)
-        // The theme chosen in the app reaches only what SwiftUI presents.
-        viewer.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
         present(viewer, animated: true)
     }
 }
