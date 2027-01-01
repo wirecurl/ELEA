@@ -526,7 +526,7 @@ private fun Editor(
             names = null
             waits = true
         }
-        darkroom.lacking?.let { LackingNote(it) }
+        listOfNotNull(darkroom.lacking, darkroom.lackingOfArea).forEach { LackingNote(it) }
     }
     val stage: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
@@ -943,7 +943,7 @@ private fun MoreMenu(
     }
 }
 
-/** Says why the photo looks plain here. */
+/** Says what does not show here. */
 @Composable
 internal fun LackingNote(lack: Lack) =
     Text(

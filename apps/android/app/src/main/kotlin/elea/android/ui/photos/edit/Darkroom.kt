@@ -41,10 +41,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import kotlin.coroutines.CoroutineContext
@@ -202,10 +206,13 @@ private fun Piece.fills(
     return RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()).contains(seen)
 }
 
+/** The name of the one that it is of; null for none. */
+private val Mask.subjectName: String? get() = listOf(this).subject?.map
+
 /** Finds the bytes of the table of an imported look, on the server only if it is to `fetch` them. */
 internal typealias FindTable = suspend (sha256: String, fetch: Boolean) -> ByteArray?
 
-/** Why a photo shows without what it is to have of light and colour. */
+/** What of an edit does not show, and why. */
 internal enum class Lack(
     @StringRes val text: Int,
 ) {
@@ -214,6 +221,9 @@ internal enum class Lack(
 
     /** The map of the subject that its masks are of cannot be had. */
     SUBJECT(R.string.edit_subject_missing),
+
+    /** That of the chosen mask cannot be had, which the photo itself does not need. */
+    AREA(R.string.edit_mask_area_missing),
 }
 
 /** What light and colour a photo gets: all of it by its [colour], and parts of it by its [masks] besides. */
@@ -282,10 +292,21 @@ internal class Darkroom(
     var lacking: Lack? by mutableStateOf(null)
         private set
 
+    /** Whether the map for the [area] that was last asked for cannot be had. */
+    private var lacksArea by mutableStateOf(false)
+
+    /** Why that does not show; null when it does, and when [lacking] says it already. */
+    val lackingOfArea: Lack? get() = Lack.AREA.takeIf { lacksArea && lacking != Lack.SUBJECT }
+
     /** The last subject that masks were of, which is mostly that of the next ones too. */
-    @Volatile
-    var subject: FoundSubject? = null
-        private set
+    private val subjects = MutableStateFlow<FoundSubject?>(null)
+    val subject: FoundSubject? get() = subjects.value
+
+    /** Held while one is fetched, for the photo and the [area] mostly need the same. */
+    private val fetching = Mutex()
+
+    /** The one that came only after the photo had been shown without it. */
+    private val late = MutableStateFlow<FoundSubject?>(null)
 
     /** The photo as it was last [shown], with the last excerpt; null without one. */
     var near: Shown? by mutableStateOf(null)
@@ -355,15 +376,17 @@ internal class Darkroom(
                     }
                 }
                 launch {
-                    areas.conflate().collect { wanted ->
-                        area = wanted?.let { draw(it, developer.value) }
+                    combine(areas, subjects, ::Pair).conflate().collect { (wanted, subject) ->
+                        area = wanted?.let { draw(it, subject, developer.value) }
                         withFrameNanos {}
                     }
                 }
+                // Beside it, as no other mask and no stroke is to wait for the server.
+                launch { areas.map { it?.mask?.subjectName }.distinctUntilChanged().collectLatest(::findForArea) }
                 // Beside the other one, which must not wait for it when the finger moves on.
                 launch {
                     LastTable(find).use { table ->
-                        combine(recipes, pixels) { recipe, _ -> recipe }.collectLatest {
+                        combine(recipes, pixels, late) { recipe, _, _ -> recipe }.collectLatest {
                             delay(SETTLED)
                             show(it, photo, developer, table, isExact = true)?.let { shown -> made.value = shown }
                         }
@@ -382,27 +405,39 @@ internal class Darkroom(
             }
         } finally {
             area = null
+            lacksArea = false
             if (developer.isInitialized()) developer.value.close()
         }
     }
 
-    /** Null for one of a subject that is not there. */
-    private suspend fun draw(
+    /** Null for one of another subject than the one there is. */
+    private fun draw(
         area: MaskArea,
+        subject: FoundSubject?,
         developer: Developer,
     ): Bitmap? {
-        val masks = listOf(area.mask)
-        val subject = subjectOf(masks, fetch = false)
-        return if (masks.subject == null || subject != null) developer.draw(area, subject) else null
+        val name = area.mask.subjectName ?: return developer.draw(area, null)
+        return subject?.takeIf { it.name == name }?.let { developer.draw(area, it) }
     }
 
-    /** What the [masks] are of; null for nothing and when it cannot be had. */
+    /** Has the subject with this [name] there for the [area], of which the photo may show nothing yet. */
+    private suspend fun findForArea(name: String?) {
+        lacksArea = false
+        if (name == null) return
+        val found = subjectOf(name, fetch = true)
+        lacksArea = found == null
+        if (found != null && lacking == Lack.SUBJECT) late.value = found
+    }
+
+    /** Null when it cannot be had. */
     private suspend fun subjectOf(
-        masks: List<Mask>,
+        name: String,
         fetch: Boolean,
     ): FoundSubject? {
-        val name = masks.subject?.map ?: return null
-        return subject?.takeIf { it.name == name } ?: findSubject(name, fetch)?.also { subject = it }
+        fun known() = subject?.takeIf { it.name == name }
+
+        suspend fun find() = known() ?: findSubject(name, fetch)?.also { subjects.value = it }
+        return known() ?: if (fetch) fetching.withLock { find() } else find()
     }
 
     @Synchronized
@@ -419,8 +454,9 @@ internal class Darkroom(
         table: LastTable,
         isExact: Boolean,
     ): Shown? {
-        val subject = subjectOf(recipe.masks, fetch = isExact)
-        val lacksSubject = recipe.masks.subject != null && subject == null
+        val name = recipe.masks.subject?.map
+        val subject = name?.let { subjectOf(it, fetch = isExact) }
+        val lacksSubject = name != null && subject == null
         // What shows stays until it is sure that there is none.
         if (lacksSubject && !isExact) return null
 

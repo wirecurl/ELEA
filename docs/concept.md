@@ -1927,7 +1927,8 @@ nothing has to scroll, the curve itself; a tap sets a point and a second one tak
   asks once more when the user comes back, and the server takes up where it is. The map comes before the mask is added
   and stays on the phone as long as an edit, a waiting change or a version names it, so such a photo is drawn offline as
   well. Without the map the phone never draws the photo without the mask: the grid and the viewer keep the server's
-  picture, and the editor shows the photo without light and colour and says why.
+  picture, and the editor shows the photo without light and colour and says why. A mask that changes nothing yet takes
+  nothing from the photo: there the editor says that its area cannot be shown.
 - **[Retouching](#retouching)** takes all that one finger does on the photo. It takes hold of what is closest within
   20 dp: the source of the chosen spot, the spot or the dot of another. What it covers shows in a loupe above it, at the
   top of the photo beside it, with no other mark than a line around the brush, the spot or the source it drags. A screen

@@ -142,6 +142,7 @@
     <string name="edit_brush_full">Kein weiterer Strich passt: Eine Form hat höchstens 100, und verschlungene brauchen mehr Platz.</string>
     <string name="edit_mask_name">%1$s %2$s</string>
     <string name="edit_mask_area">Bereich zeigen</string>
+    <string name="edit_mask_area_missing">Das Motiv dieser Maske lässt sich nicht laden, darum wird ihr Bereich nicht gezeigt.</string>
     <string name="edit_mask_invert">Maske umkehren</string>
     <string name="edit_mask_duplicate">Maske duplizieren</string>
     <string name="edit_mask_delete">Maske löschen</string>

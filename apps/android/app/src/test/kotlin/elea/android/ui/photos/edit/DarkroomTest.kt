@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
@@ -42,6 +43,13 @@ private const val MAP = "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DarkroomTest {
+    /** One without pixels: tests have none of Android, whose own way to make one fails there. */
+    private val picture =
+        Class.forName("sun.misc.Unsafe").run {
+            val unsafe = getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+            getMethod("allocateInstance", Class::class.java).invoke(unsafe, Bitmap::class.java) as Bitmap
+        }
+
     private data class Drawn(
         val exposure: Double,
         val isExact: Boolean = false,
@@ -66,8 +74,9 @@ class DarkroomTest {
         ) = Unit
     }
 
-    private class Fake : Developer {
+    private inner class Fake : Developer {
         val made = mutableListOf<Drawn>()
+        val areas = mutableListOf<Pair<Mask, FoundSubject?>>()
         var prepared = 0
         var isClosed = false
         var hasRoom = true
@@ -95,7 +104,10 @@ class DarkroomTest {
         override fun draw(
             area: MaskArea,
             subject: FoundSubject?,
-        ): Bitmap = error("nobody asks for one")
+        ): Bitmap {
+            areas += area.mask to subject
+            return picture
+        }
 
         override fun close() {
             isClosed = true
@@ -126,6 +138,7 @@ class DarkroomTest {
     /** The same for the subjects of masks. */
     private val subjectsHere = mutableMapOf<String, FoundSubject>()
     private val subjectsThere = mutableMapOf<String, FoundSubject>()
+    private var fetches = 0
 
     private suspend fun findSubject(
         name: String,
@@ -133,6 +146,7 @@ class DarkroomTest {
     ): FoundSubject? {
         if (fetch) {
             delay(1000)
+            fetches += 1
             subjectsThere[name]?.let { subjectsHere[name] = it }
         }
         return subjectsHere[name]
@@ -358,6 +372,92 @@ class DarkroomTest {
             recipes.value = Recipe(exposure(2.0))
             frame()
             assertEquals(Drawn(2.0) to null, room.shown to room.lacking)
+        }
+
+    private fun areaOf(mask: Mask) = MaskArea(mask, shape = 0, stroke = null, room = 1)
+
+    private fun TestScope.darkroom(
+        recipe: Recipe,
+        areas: Flow<MaskArea?>,
+    ): Darkroom {
+        val room = Darkroom(::find, ::findSubject, StandardTestDispatcher(testScheduler))
+        backgroundScope.launch(frames) { room.develop(plain, { developer }, flowOf(recipe), areas = areas) }
+        runCurrent()
+        return room
+    }
+
+    @Test
+    fun `where a mask of a subject is shows once its map is there, though it changes nothing yet`() =
+        runTest {
+            subjectsThere[MAP] = found
+            val still = ofSubject.copy(adjustments = emptyMap())
+            val other = Mask(Gradient(Place(0.5, 0.1), Place(0.5, 0.4)))
+            val areas = MutableStateFlow<MaskArea?>(areaOf(still))
+            val room = darkroom(Recipe(exposure(1.0)), areas)
+            assertNull(room.area)
+            areas.value = areaOf(other)
+            frame()
+            assertEquals("another one does not wait for it", listOf(other to null), developer.areas)
+            assertSame(picture, room.area)
+            areas.value = areaOf(still)
+            frame()
+            assertNull("nor does it show in place of this one", room.area)
+            repeat(2) {
+                advanceTimeBy(1100)
+                frame()
+            }
+            assertEquals(still to found, developer.areas.last())
+            assertSame(picture, room.area)
+        }
+
+    @Test
+    fun `where a mask is cannot be shown without the map, which takes nothing from the photo`() =
+        runTest {
+            val areas = MutableStateFlow<MaskArea?>(areaOf(ofSubject.copy(adjustments = emptyMap())))
+            val room = darkroom(Recipe(exposure(1.0)), areas)
+            assertNull("nobody knows yet", room.lackingOfArea)
+            advanceTimeBy(1100)
+            assertEquals(Lack.AREA, room.lackingOfArea)
+            assertEquals(Drawn(1.0, isExact = true) to null, room.shown to room.lacking)
+            areas.value = null
+            frame()
+            assertNull("nobody asks for it", room.lackingOfArea)
+            assertNull(room.area)
+            assertEquals(emptyList<Any>(), developer.areas)
+        }
+
+    @Test
+    fun `a map that comes only for the area serves the photo, too`() =
+        runTest {
+            val areas = MutableStateFlow<MaskArea?>(null)
+            val room = darkroom(Recipe(masks = listOf(ofSubject)), areas)
+            advanceTimeBy(1200)
+            assertEquals(plain to Lack.SUBJECT, room.shown to room.lacking)
+            areas.value = areaOf(ofSubject)
+            frame()
+            assertNull("the photo says it", room.lackingOfArea)
+            advanceTimeBy(900)
+            subjectsThere[MAP] = found
+            repeat(2) {
+                advanceTimeBy(200)
+                frame()
+            }
+            assertSame(picture, room.area)
+            assertEquals(Masked(listOf(ofSubject), found) to null, room.shown to room.lacking)
+        }
+
+    @Test
+    fun `the photo and the area ask for the map together`() =
+        runTest {
+            subjectsThere[MAP] = found
+            val room = darkroom(Recipe(masks = listOf(ofSubject)), flowOf(areaOf(ofSubject)))
+            repeat(3) {
+                advanceTimeBy(1000)
+                frame()
+            }
+            assertEquals(Masked(listOf(ofSubject), found), room.shown)
+            assertSame(picture, room.area)
+            assertEquals(1, fetches)
         }
 
     @Test
