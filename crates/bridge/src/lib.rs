@@ -69,6 +69,7 @@ mod ffi {
         stands_in: bool,
     }
 
+    #[repr(u32)]
     enum ServerKind {
         Immich,
         Elea,
@@ -121,6 +122,7 @@ mod ffi {
     }
 
     /// Which of the user's libraries timelines show.
+    #[repr(u32)]
     enum LibraryFilter {
         All,
         Personal,
@@ -217,6 +219,7 @@ mod ffi {
 
     /// What people without an account do through a link.
     #[derive(Clone, Copy)]
+    #[repr(u32)]
     enum LinkAccess {
         View,
         ViewAndAdd,
@@ -296,6 +299,7 @@ mod ffi {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum RuleScope {
         All,
         Personal,
@@ -303,6 +307,7 @@ mod ffi {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum RuleTime {
         Any,
         Year,
@@ -311,6 +316,7 @@ mod ffi {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum RuleKind {
         Any,
         Photos,
@@ -318,6 +324,7 @@ mod ffi {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum Criterion {
         Scope,
         People,
@@ -425,6 +432,7 @@ mod ffi {
         newest: Vec<i64>,
     }
 
+    #[repr(u32)]
     enum ScopeKind {
         Library,
         Favorites,
@@ -444,6 +452,7 @@ mod ffi {
     }
 
     /// What the user decides about files of guests.
+    #[repr(u32)]
     enum GuestDecision {
         Accept,
         Refuse,
@@ -451,6 +460,7 @@ mod ffi {
         Delete,
     }
 
+    #[repr(u32)]
     enum GuestFileState {
         /// The server still looks at it.
         Checking,
@@ -460,6 +470,7 @@ mod ffi {
     }
 
     /// What the user has already.
+    #[repr(u32)]
     enum GuestDuplicate {
         None,
         Same,
@@ -517,6 +528,7 @@ mod ffi {
         is_current: bool,
     }
 
+    #[repr(u32)]
     enum HiddenAction {
         Unhide,
         Trash,
@@ -541,12 +553,14 @@ mod ffi {
         leaving_albums: u32,
     }
 
+    #[repr(u32)]
     enum AlbumOrder {
         Oldest,
         Newest,
         Added,
     }
 
+    #[repr(u32)]
     enum AlbumRole {
         /// Made it: names, shares and deletes it, and takes any photo out.
         Owner,
@@ -597,6 +611,7 @@ mod ffi {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum CollectionsState {
         Known,
         /// The library has yet to fetch where some photos belong.
@@ -646,6 +661,7 @@ mod ffi {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum PinKind {
         Favorites,
         /// The page of all places.
@@ -671,6 +687,7 @@ mod ffi {
 
     /// What a server recognises in a photo and the user can correct.
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum PhotoContent {
         Document,
         Receipt,
@@ -684,6 +701,7 @@ mod ffi {
         all: Vec<PhotoContent>,
     }
 
+    #[repr(u32)]
     enum RecognitionState {
         /// Turned off with the smart search. What was found stays.
         Off,
@@ -817,6 +835,7 @@ mod ffi {
     }
 
     /// Whether an asset shows another picture than its file and how far that is.
+    #[repr(u32)]
     enum EditStatus {
         None,
         Ready,
@@ -857,6 +876,7 @@ mod ffi {
 
     /// Whether a video shows only a part of itself, and how far the server is with the video of that part, which is all
     /// that others get.
+    #[repr(u32)]
     enum TrimState {
         None,
         Pending,
@@ -875,6 +895,7 @@ mod ffi {
         delay_ms: u64,
     }
 
+    #[repr(u32)]
     enum TrimStep {
         Trimmed,
         Reset,
@@ -972,6 +993,7 @@ mod ffi {
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[repr(u32)]
     enum FullSizeState {
         Ready,
         /// The server is making it: it can be asked for again in a moment.
@@ -1001,6 +1023,7 @@ mod ffi {
         file: Vec<u8>,
     }
 
+    #[repr(u32)]
     enum CropRatio {
         Free,
         /// That of the photo.
@@ -1012,6 +1035,7 @@ mod ffi {
     }
 
     /// What came of levelling a photo by its lines.
+    #[repr(u32)]
     enum Levelling {
         Changed,
         /// It was so already.
@@ -1021,6 +1045,7 @@ mod ffi {
     }
 
     /// What came of picking something in a photo.
+    #[repr(u32)]
     enum Pick {
         Done,
         TooBright,
@@ -1040,6 +1065,7 @@ mod ffi {
 
     /// A number of an edit, most of them of light and colour. Those of a range and of a tone go with an index: the
     /// ranges in the order of their hues from red, the tones as dark, middle, light and all.
+    #[repr(u32)]
     enum LightSetting {
         Exposure,
         Contrast,
@@ -1082,6 +1108,7 @@ mod ffi {
         TiltHorizontal,
     }
 
+    #[repr(u32)]
     enum MaskKind {
         Gradient,
         Circle,
@@ -1095,12 +1122,14 @@ mod ffi {
     }
 
     /// What the server finds in a photo for masks.
+    #[repr(u32)]
     enum SubjectKind {
         Subject,
         Sky,
     }
 
     /// What a further shape does to those before it.
+    #[repr(u32)]
     enum MaskJoining {
         Add,
         Subtract,
@@ -1110,6 +1139,7 @@ mod ffi {
     /// What is in the way of a further mask or shape: nothing, that there are as many masks as can be, that this one has
     /// as many shapes as it can, or that all of them together have. For one of the subject or the sky also that the masks
     /// are of as many of these as they can and of none of its kind, or that this one is of the other.
+    #[repr(u32)]
     enum MaskFull {
         Nothing,
         Masks,
@@ -1153,6 +1183,7 @@ mod ffi {
 
     /// What a mask is dragged by: all of it, an end of its gradient, a side or the whole edge of its circle, or what
     /// turns that.
+    #[repr(u32)]
     enum MaskGrip {
         Whole,
         From,
@@ -1201,6 +1232,7 @@ mod ffi {
 
     /// What there is to say about what was done to the spots of a photo last: what one shows may not fit, nothing in
     /// the photo fits, or it takes no more of them.
+    #[repr(u32)]
     enum SpotNotice {
         Nothing,
         Poor,
@@ -1210,6 +1242,7 @@ mod ffi {
 
     /// What a pointer would take hold of: what the crop leaves out, the photo, the mark of a spot or an eye, or the chosen
     /// spot or what that shows.
+    #[repr(u32)]
     enum Under {
         Outside,
         Photo,
@@ -1250,6 +1283,7 @@ mod ffi {
     }
 
     /// What there is to say about what was done to the red eyes of a photo last: no pupil is there, or it takes no more.
+    #[repr(u32)]
     enum EyeNotice {
         Nothing,
         NoPupil,
@@ -1279,6 +1313,7 @@ mod ffi {
     }
 
     /// Which channels a tone curve bends.
+    #[repr(u32)]
     enum CurveChannel {
         All,
         Red,
@@ -1287,6 +1322,7 @@ mod ffi {
     }
 
     /// Settings that are taken back together.
+    #[repr(u32)]
     enum LightSection {
         Curves,
         Ranges,
@@ -1336,6 +1372,7 @@ mod ffi {
         room: Box<Darkroom>,
     }
 
+    #[repr(u32)]
     enum WideState {
         Ready,
         /// To be asked for again in a moment.
@@ -1350,6 +1387,7 @@ mod ffi {
         room: Box<Darkroom>,
     }
 
+    #[repr(u32)]
     enum LightState {
         Ready,
         /// To be asked for again in a moment.
@@ -1368,6 +1406,7 @@ mod ffi {
         light: Box<SensorLight>,
     }
 
+    #[repr(u32)]
     enum SubjectState {
         Found,
         /// Nothing in the photo stands out from the rest, or it has no sky.
@@ -1384,6 +1423,7 @@ mod ffi {
     }
 
     /// What a preset sets that is not drawn as the program it is from would.
+    #[repr(u32)]
     enum PresetNoteKind {
         Profile,
         LookTable,
@@ -1439,6 +1479,7 @@ mod ffi {
     }
 
     /// Why styles are not fitted to a photo, for now or at all.
+    #[repr(u32)]
     enum FittingProblem {
         None,
         Offline,
@@ -1448,6 +1489,7 @@ mod ffi {
     }
 
     /// What a change of a photo did, or a part of that.
+    #[repr(u32)]
     enum PhraseKind {
         Nothing,
         /// Something only a later version knows.
@@ -1653,6 +1695,7 @@ mod ffi {
         original: Moment,
     }
 
+    #[repr(u32)]
     enum CorrectionKind {
         /// To `moment`.
         Time,
@@ -1728,6 +1771,7 @@ mod ffi {
         longitude: f64,
     }
 
+    #[repr(u32)]
     enum MemoryKind {
         OnThisDay,
         Birthday,
@@ -1771,6 +1815,7 @@ mod ffi {
         previews: Vec<i64>,
     }
 
+    #[repr(u32)]
     enum AlertKind {
         /// A disk of the server fills up.
         Space,
@@ -1785,6 +1830,7 @@ mod ffi {
     }
 
     /// What waits for space on a disk of the server.
+    #[repr(u32)]
     enum Shortage {
         Low,
         DerivedWaits,
@@ -1792,6 +1838,7 @@ mod ffi {
     }
 
     /// What a disk of the server holds. One with several of these goes by the first.
+    #[repr(u32)]
     enum Disk {
         Originals,
         Database,
@@ -1853,6 +1900,7 @@ mod ffi {
         trashed: bool,
     }
 
+    #[repr(u32)]
     enum ImageSize {
         Small,
         Regular,
@@ -1860,7 +1908,7 @@ mod ffi {
         Full,
     }
 
-    #[repr(u8)]
+    #[repr(u32)]
     enum ErrorKind {
         None,
         Offline,
@@ -2015,6 +2063,7 @@ mod ffi {
     }
 
     /// Where a row of text is from; `Photo` is written in it.
+    #[repr(u32)]
     enum FoundIn {
         Caption,
         FileName,
@@ -2042,6 +2091,7 @@ mod ffi {
     }
 
     /// Whether a search looked at what the photos show, or why it did not.
+    #[repr(u32)]
     enum PictureSearch {
         Searched,
         Disabled,
@@ -2191,7 +2241,7 @@ mod ffi {
         message: String,
     }
 
-    #[repr(u8)]
+    #[repr(u32)]
     enum EventKind {
         Changed,
         RefreshStarted,
@@ -6266,4 +6316,19 @@ fn image_size(size: ffi::ImageSize) -> elea_library::ImageSize {
 
 fn empty_image() -> ffi::Image {
     ffi::Image { width: 0, height: 0, pixels: Vec::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    /// GCC up to 13 hands over an enum of 8 bits without clearing the rest of the register, which Rust relies on: it then
+    /// takes one value for another.
+    #[test]
+    fn enums_fill_the_register_they_are_passed_in() {
+        let lines: Vec<_> = include_str!("lib.rs").lines().collect();
+        let enums = lines.windows(2).filter(|pair| pair[1].starts_with("    enum "));
+        let narrow: Vec<_> =
+            enums.clone().filter(|pair| pair[0].trim() != "#[repr(u32)]").map(|pair| pair[1]).collect();
+        assert!(enums.count() > 0, "the enums of the bridge are not found any more");
+        assert!(narrow.is_empty(), "without #[repr(u32)]: {narrow:?}");
+    }
 }

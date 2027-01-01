@@ -6,8 +6,8 @@
 
 namespace elea::bridge {
 
-enum class EventKind : std::uint8_t;
-enum class ErrorKind : std::uint8_t;
+enum class EventKind : std::uint32_t;
+enum class ErrorKind : std::uint32_t;
 
 // Receives library events on a library thread until the library is dropped; implementations hand them to the UI
 // thread.
