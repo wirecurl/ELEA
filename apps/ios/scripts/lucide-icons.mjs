@@ -13,7 +13,7 @@ const ICONS = [
   'aperture', 'archive', 'arrow-up-down', 'ban', 'battery-charging', 'bookmark-plus', 'calendar',
   'calendar-arrow-down', 'calendar-arrow-up', 'camera', 'check', 'chevron-down', 'chevron-right', 'chevrons-up-down',
   'circle-check', 'circle-dot-dashed', 'circle-x', 'clock', 'clock-plus', 'cloud-off', 'cloud-upload', 'columns-2',
-  'ellipsis-vertical', 'eye', 'eye-off', 'file', 'gallery-vertical-end', 'heart', 'hourglass', 'image-minus',
+  'crop', 'ellipsis-vertical', 'eye', 'eye-off', 'file', 'gallery-vertical-end', 'heart', 'hourglass', 'image-minus',
   'images', 'info', 'layers', 'layers-2', 'list-filter-plus', 'log-out', 'map-pin', 'merge', 'palette', 'pause',
   'pencil', 'play', 'plus', 'redo-2', 'rotate-ccw', 'rotate-ccw-clock', 'scan', 'scan-face', 'search', 'search-slash',
   'search-x', 'server', 'sliders-horizontal', 'smartphone', 'sparkles', 'square-dashed', 'square-library',

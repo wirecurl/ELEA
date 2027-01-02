@@ -54,6 +54,9 @@ final class EditDesk {
     let preview: EditPreview
     let looks: Looks
     private(set) var state: EditState
+    private(set) var crop: CropState
+    /// Whether the photo is being cropped.
+    private(set) var isReshaping = false
     private var amounts: [Amount: Double] = [:]
     /// Nothing changes meanwhile, as it would not be saved with the rest.
     private(set) var isSaving = false { didSet { looks.isHeld = isSaving } }
@@ -66,11 +69,11 @@ final class EditDesk {
     init(_ editor: PhotoEditor, session: Session, developer: Developer, side: UInt32) {
         self.editor = editor
         self.session = session
-        state = editor.state()
+        (state, crop) = (editor.state(), editor.crop())
         preview = EditPreview(of: editor, by: developer)
         looks = Looks(for: editor, session: session, side: side)
         looks.onChange = { [weak self] in self?.changed() }
-        readAmounts()
+        readState()
     }
 
     func grip(of amount: Amount) -> DialGrip {
@@ -100,19 +103,39 @@ final class EditDesk {
 
     private func value(of amount: Amount) -> Double { amounts[amount] ?? 0 }
 
-    private func remember() -> () -> Void {
+    func remember() -> () -> Void {
         let moment = editor.moment()
         return { self.step { $0.returnTo(moment: moment) } }
     }
 
-    private func letGo() {
+    /// Changes how the photo is cut or lies in one step.
+    func cut(_ act: (PhotoEditor) -> Void) {
+        reshape(act)
+        letGo()
+    }
+
+    /// Changes what of the photo shows and how it lies, until `letGo` in one step.
+    func reshape(_ act: (PhotoEditor) -> Void) {
+        guard !isSaving else { return }
+        act(editor)
+        isReshaping = true
+        problem = nil
+        // The picture is the same meanwhile: only where it lies is another.
+        readState()
+    }
+
+    /// The end of a drag.
+    func letGo() {
         editor.letGo()
-        state = editor.state()
+        if isReshaping { preview.changed() }
+        isReshaping = false
+        readState()
         // What they were fitted to is another now, which takes too long to follow a finger.
         looks.followEdit()
     }
 
-    private func readAmounts() {
+    private func readState() {
+        (state, crop) = (editor.state(), editor.crop())
         for amount in EditPart.allCases.flatMap(\.amounts) { amounts[amount] = editor.amount(amount: amount) }
     }
 
@@ -130,8 +153,7 @@ final class EditDesk {
 
     private func changed() {
         problem = nil
-        state = editor.state()
-        readAmounts()
+        readState()
         // What is compared is what was there before.
         if !state.hasColour { preview.isPlain = false }
         preview.changed()

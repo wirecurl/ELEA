@@ -5,14 +5,21 @@ import SwiftUI
 struct EditPage: View {
     let desk: EditDesk
     let onClose: () -> Void
+    @State private var table: CropTable
     @State private var asks = false
     @State private var isKeeping = false
     @State private var part = EditPart.looks
     @State private var chosen: [EditPart: Amount] = [:]
     @State private var stageWidth: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let low: CGFloat = 480
     private static let panel: CGFloat = 360
+
+    init(desk: EditDesk, onClose: @escaping () -> Void) {
+        (self.desk, self.onClose) = (desk, onClose)
+        _table = State(initialValue: CropTable(desk))
+    }
 
     var body: some View {
         GeometryReader { page in
@@ -66,34 +73,52 @@ struct EditPage: View {
     private func controls(isBeside: Bool) -> some View {
         switch part {
         case .looks: LookControls(desk: desk, isGrid: isBeside) { isKeeping = true }
+        case .crop: EmptyView()
         case .light, .colour: AmountControls(desk: desk, amounts: part.amounts, isList: isBeside, chosen: $chosen[part])
         }
     }
 
     /// What a swipe over the photo turns.
     private var turned: DialGrip? {
-        if part == .looks { return desk.looks.laid?.isMixable == true ? desk.strength : nil }
-        return (chosen[part] ?? part.amounts.first).map(desk.grip)
+        switch part {
+        case .looks: desk.looks.laid?.isMixable == true ? desk.strength : nil
+        case .crop: nil
+        case .light, .colour: (chosen[part] ?? part.amounts.first).map(desk.grip)
+        }
     }
 
-    private var parts: some View { TabPill(places: EditPart.allCases, selected: part) { part = $0 } }
+    private var parts: some View {
+        TabPill(places: EditPart.allCases, selected: part) { next in
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { part = next }
+        }
+    }
 
     private var stage: some View {
-        EditStage(preview: desk.preview)
-            .contentShape(.rect)
+        CropStage(desk: desk, table: table, isCropping: part == .crop)
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.width
             } action: {
                 stageWidth = $0
             }
-            .gesture(StageGesture(touches: EditTouches(desk: desk, grip: turned, width: stageWidth)))
-            .accessibilityElement()
-            .accessibilityLabel(Text(.editPhoto))
-            .accessibilityAddTraits(.isImage)
+            .overlay { touched }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) { notes.padding(.bottom, 12) }
+    }
+
+    /// Takes the fingers, which do something else while the photo is cropped.
+    @ViewBuilder private var touched: some View {
+        if part == .crop {
+            CropSurface(hands: table).accessibilityHidden(true)
+        } else {
+            Color.clear
+                .contentShape(.rect)
+                .gesture(StageGesture(touches: EditTouches(desk: desk, grip: turned, width: stageWidth)))
+                .accessibilityElement()
+                .accessibilityLabel(Text(.editPhoto))
+                .accessibilityAddTraits(.isImage)
+        }
     }
 
     private var notes: some View {

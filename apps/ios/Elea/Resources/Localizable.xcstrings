@@ -2474,6 +2474,23 @@
         }
       }
     },
+    "edit_crop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuschnitt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crop"
+          }
+        }
+      }
+    },
     "edit_discard" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2912,6 +2929,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shows it without light and colour"
+          }
+        }
+      }
+    },
+    "edit_side_bottom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untere Seite des Zuschnitts"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bottom side of the crop"
+          }
+        }
+      }
+    },
+    "edit_side_left" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linke Seite des Zuschnitts"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left side of the crop"
+          }
+        }
+      }
+    },
+    "edit_side_right" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechte Seite des Zuschnitts"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Right side of the crop"
+          }
+        }
+      }
+    },
+    "edit_side_top" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obere Seite des Zuschnitts"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top side of the crop"
           }
         }
       }

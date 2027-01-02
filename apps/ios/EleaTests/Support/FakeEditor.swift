@@ -27,6 +27,9 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var strengths: [Double] = []
         var drags = 0
         var amounts: [Amount: Double] = [:]
+        /// How the photo lies, and what was done to that, one after the other.
+        var crop = SampleSettings(name: "plain", adjustments: "").edit.crop(width: 4000, height: 3000)
+        var reshapes: [String] = []
         var saves = 0
         var problem: Problem?
         var presets: [String] = []
@@ -78,10 +81,14 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
     }
 
     override func state() -> EditState { now.state }
-    override func moment() -> EditMoment { FakeMoment(now.amounts) }
+    override func moment() -> EditMoment { FakeMoment(now.amounts, now.crop) }
     override func returnTo(moment: EditMoment) {
         guard let moment = moment as? FakeMoment else { return }
-        change { $0.amounts = moment.amounts }
+        change {
+            $0.amounts = moment.amounts
+            $0.crop = moment.crop
+            $0.reshapes.append("back")
+        }
     }
     override func undo() { change { $0.ground += 1 } }
     override func redo() { change { $0.ground += 1 } }
@@ -124,6 +131,23 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         }
     }
     override func letGo() { change { $0.drags += 1 } }
+
+    override func crop() -> CropState { now.crop }
+    override func grabCrop() { change { $0.reshapes.append("grab") } }
+    override func dragCrop(grip: CropGrip, x: Double, y: Double) {
+        change {
+            $0.reshapes.append("drag \(grip.across) \(grip.down) by \(Int(x.rounded())) \(Int(y.rounded()))")
+            if grip.across == 1 { $0.crop.crop.width = 4000 + x }
+        }
+    }
+    override func zoomCrop(factor: Double, x: Double, y: Double) {
+        change {
+            $0.reshapes.append("zoom \((factor * 100).rounded() / 100) at \(Int(x.rounded())) \(Int(y.rounded()))")
+            $0.crop.crop.width /= factor
+            $0.crop.crop.height /= factor
+        }
+    }
+
     override func setStrength(strength: Double) {
         change {
             $0.strengths.append(strength)
@@ -174,9 +198,10 @@ nonisolated private final class FakeLook: FittedLook, @unchecked Sendable {
 
 nonisolated private final class FakeMoment: EditMoment, @unchecked Sendable {
     let amounts: [Amount: Double]
+    let crop: CropState
 
-    init(_ amounts: [Amount: Double]) {
-        self.amounts = amounts
+    init(_ amounts: [Amount: Double], _ crop: CropState) {
+        (self.amounts, self.crop) = (amounts, crop)
         super.init(noHandle: NoHandle())
     }
 
