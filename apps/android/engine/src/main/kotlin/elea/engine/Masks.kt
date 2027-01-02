@@ -290,6 +290,9 @@ public class MaskPlaces(
         edges: SubjectEdges,
     ): Unit = Native.learnEdges(number, name, edges.number)
 
+    /** Frees what there is of the subject that masks have under this [name]. */
+    public fun forget(name: String): Unit = Native.forgetEdges(number, name)
+
     /** How much of a [mask] is where, in 255 steps, without its ranges. */
     public fun coverage(mask: Mask): Coverage {
         val cells = Native.coverage(number, mask.text)

@@ -206,6 +206,14 @@ exported! { "elea.engine.Native"
         Ok(())
     }
 
+    /// Frees what there is of the subject that has this `name`.
+    fn forget_edges<'local>(env, places: jlong, name: JString<'local>) -> () {
+        let places = PLACES.get(places)?;
+        let mut known = places.of_subjects.write().unwrap_or_else(PoisonError::into_inner);
+        known.remove(&text(env, &name)?);
+        Ok(())
+    }
+
     fn close_mask_places<'local>(_env, places: jlong) -> () {
         PLACES.close(places);
         Ok(())

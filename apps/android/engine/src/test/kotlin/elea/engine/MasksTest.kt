@@ -407,6 +407,9 @@ class MasksTest {
                     val corners = listOf(50 to 50, 350 to 50, 50 to 250, 350 to 250)
                     assertEquals(listOf(255, 0, 255, 0), corners.map { (x, y) -> left.at(x, y) })
                     assertEquals(listOf(255, 255, 0, 0), corners.map { (x, y) -> top.at(x, y) })
+                    places.forget(SKY)
+                    assertThrows(RuntimeException::class.java) { places.area(sky, 0, null, null, null) }
+                    assertArrayEquals(left.bytes, places.area(half, 0, null, null, null).bytes)
                 }
                 val (first, second) = edges.texture() to ofSky.texture()
                 val both = first.over(listOf(second))

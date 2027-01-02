@@ -43,6 +43,12 @@ internal data class MaskArea(
     val room: Int,
 )
 
+/**
+ * Each takes some megabytes, and a photo can have ten persons. Never fewer than can be drawn at the same time: two each
+ * for what the photo was and what it becomes, and one that is shown.
+ */
+private const val MOST_EDGES = 6
+
 /** What is worked out of a [photo] for its masks, once it is asked for. */
 internal class MaskGround(
     private val photo: Bitmap,
@@ -51,8 +57,16 @@ internal class MaskGround(
     private val colours = lazy { photo.tintMap() }
     private val places = MaskPlaces(photo.width, photo.height)
 
-    /** Those of the subjects that [places] knows, by their names. */
-    private val edges = HashMap<String, SubjectEdges>()
+    /** Those of the subjects that [places] knows, by their names, the one used last at the end. */
+    private val edges =
+        object : LinkedHashMap<String, SubjectEdges>(MOST_EDGES, 0.75f, true) {
+            override fun removeEldestEntry(eldest: Map.Entry<String, SubjectEdges>): Boolean {
+                if (size <= MOST_EDGES) return false
+                places.forget(eldest.key)
+                eldest.value.close()
+                return true
+            }
+        }
     val brightness: BrightnessMap get() = map.value
 
     /** Null when there is no memory for it. */

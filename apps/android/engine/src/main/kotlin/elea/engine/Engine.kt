@@ -919,6 +919,12 @@ internal object Native {
     )
 
     @JvmStatic
+    external fun forgetEdges(
+        places: Long,
+        name: String,
+    )
+
+    @JvmStatic
     external fun closeMaskPlaces(places: Long)
 
     @JvmStatic
