@@ -328,6 +328,9 @@ public class Colour private constructor(
     /** With its style as it is instead of fitted to the photo, as strong as it was. */
     public fun withExactStyle(): Colour = Colour(Native.laidExactly(text))
 
+    /** Whether this app knows all it does. What it does not it cannot show, but keeps. */
+    public val isAllKnown: Boolean get() = Native.isAllKnown(text)
+
     /** What is left to show of it where its look cannot be drawn. */
     public fun withoutLook(): Colour = Colour(Native.withoutLook(text))
 

@@ -272,6 +272,7 @@
     <string name="edit_discard">Discard</string>
     <string name="edit_go_on">Keep editing</string>
     <string name="edit_light_stays">Light and colour stay as they are when you save, but this phone can’t show them yet.</string>
+    <string name="edit_light_later">A newer version of the app changed more about light and colour than this one shows. All of it is kept.</string>
     <string name="edit_unknown_title">Edited with a newer version</string>
     <string name="edit_unknown_text">This photo has settings that this version of the app does not know and would lose. They stay when you turn the photo. To crop it here, go back to the original first.</string>
     <string name="action_turn_left">Turn left</string>

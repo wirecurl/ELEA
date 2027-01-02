@@ -543,7 +543,8 @@ private fun Editor(
             names = null
             waits = true
         }
-        listOfNotNull(darkroom.lacking, darkroom.lackingOfArea).forEach { LackingNote(it) }
+        val later = Lack.LATER.takeUnless { state.colour.isAllKnown }
+        listOfNotNull(later, darkroom.lacking, darkroom.lackingOfArea).forEach { LackingNote(it) }
     }
     val stage: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
@@ -749,12 +750,13 @@ private fun Tools(
                         else -> LookSpace.BELOW
                     }
                 val whole = if (isHigh) Modifier.fillMaxSize().then(low) else room
+                val onKeep = { if (state.colour.isAllKnown) desk.presets.open() else onTell(R.string.preset_later) }
                 val improving =
                     Improving(desk.improvements) {
                         desk.improvements.laid?.let { desk.masks.choose(it.masks.first()) }
                         onMasks()
                     }
-                LookControls(state, desk.looks, labels, desk.presets::open, onTell, place, whole, improving)
+                LookControls(state, desk.looks, labels, onKeep, onTell, place, whole, improving)
             }
 
             tab == EditorTab.MASKS -> {

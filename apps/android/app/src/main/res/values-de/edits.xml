@@ -272,6 +272,7 @@
     <string name="edit_discard">Verwerfen</string>
     <string name="edit_go_on">Weiter bearbeiten</string>
     <string name="edit_light_stays">Licht und Farbe bleiben beim Speichern erhalten, dieses Telefon kann sie aber noch nicht zeigen.</string>
+    <string name="edit_light_later">Eine neuere Version der App hat an Licht und Farbe mehr geändert, als diese zeigt. Alles bleibt erhalten.</string>
     <string name="edit_unknown_title">Mit einer neueren Version bearbeitet</string>
     <string name="edit_unknown_text">Dieses Foto hat Einstellungen, die diese Version der App nicht kennt und verlieren würde. Beim Drehen bleiben sie erhalten. Um es hier zuzuschneiden, kehre erst zum Original zurück.</string>
     <string name="action_turn_left">Nach links drehen</string>

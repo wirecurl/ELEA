@@ -449,6 +449,9 @@ internal object Native {
     external fun colour(colour: String): String
 
     @JvmStatic
+    external fun isAllKnown(colour: String): Boolean
+
+    @JvmStatic
     external fun adjustments(colour: String): String
 
     @JvmStatic

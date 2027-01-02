@@ -217,6 +217,9 @@ internal enum class Lack(
     /** This phone cannot draw all of it. */
     LOOK(R.string.edit_light_stays),
 
+    /** A newer app changed light and colour in ways this one does not know. */
+    LATER(R.string.edit_light_later),
+
     /** The map of a subject that its masks are of cannot be had. */
     SUBJECT(R.string.edit_subject_missing),
 

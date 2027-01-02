@@ -72,6 +72,7 @@
     <string name="preset_note_hdr">HDR</string>
     <string name="preset_note_parametric_curve">the parametric curve</string>
     <string name="preset_note_other">other settings (%1$s)</string>
+    <string name="preset_later">Not saved: this photo was edited with a newer version of the app, and the preset would lack what this one does not know.</string>
     <string name="preset_offline">Not saved: presets are kept on your server, which can’t be reached right now.</string>
     <string name="preset_too_many">You have as many presets as there may be. Delete some first.</string>
     <plurals name="looks_later">

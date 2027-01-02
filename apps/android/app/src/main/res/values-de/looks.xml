@@ -72,6 +72,7 @@
     <string name="preset_note_hdr">HDR</string>
     <string name="preset_note_parametric_curve">die parametrische Kurve</string>
     <string name="preset_note_other">weitere Einstellungen (%1$s)</string>
+    <string name="preset_later">Nicht gespeichert: Dieses Foto wurde mit einer neueren Version der App bearbeitet, und im Preset würde fehlen, was diese nicht kennt.</string>
     <string name="preset_offline">Nicht gespeichert: Presets liegen auf deinem Server, der gerade nicht erreichbar ist.</string>
     <string name="preset_too_many">Mehr Presets gehen nicht. Lösche zuerst einige.</string>
     <plurals name="looks_later">

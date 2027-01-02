@@ -113,6 +113,11 @@ exported! { "elea.engine.Native"
         Ok(env.new_string(written(&colour))?)
     }
 
+    /// Whether this version knows all it does.
+    fn is_all_known<'local>(env, colour: JString<'local>) -> jboolean {
+        Ok(read(&text(env, &colour)?).is_all_known())
+    }
+
     /// The part of it that is drawn.
     fn adjustments<'local>(env, colour: JString<'local>) -> JString<'local> {
         let [adjustments, _] = read(&text(env, &colour)?).json();

@@ -94,6 +94,23 @@ class ColourTest {
     }
 
     @Test
+    fun `what only a later app knows is told apart, whatever is done to the rest`() {
+        val known = """{"adjustments": {"contrast": 5.0}, "style": {"strength": 50.0, "fitted": {"contrast": 10.0}}}"""
+        for (text in listOf("{}", known)) assertTrue(text, Colour.of(text).isAllKnown)
+        val later =
+            listOf(
+                """{"adjustments": {"haze": 5}}""",
+                """{"adjustments": {"contrast": 5.0, "grain": {"amount": 5.0, "colour": 1}}}""",
+                known.replace("50.0", """50.0, "grain": 2"""),
+            )
+        for (text in later) {
+            val colour = Colour.of(text)
+            assertFalse(text, colour.isAllKnown)
+            assertFalse(text, colour.with(Setting.CLARITY, 3.0).isAllKnown)
+        }
+    }
+
+    @Test
     fun `what is changed by hand is changed under the style too, and what a later version wrote stays`() {
         val before =
             """
