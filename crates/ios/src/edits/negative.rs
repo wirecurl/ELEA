@@ -158,7 +158,7 @@ fn picture(image: &Image) -> Picture {
     Picture { width: image.width, height: image.height, pixels: image.pixels.clone(), version: 0, stands_in: false }
 }
 
-fn texels((width, height): (usize, usize), cells: impl Iterator<Item = [f32; 4]>) -> Texels {
+pub(super) fn texels((width, height): (usize, usize), cells: impl Iterator<Item = [f32; 4]>) -> Texels {
     Texels { width: count(width), height: count(height), halves: halves(cells) }
 }
 
@@ -238,7 +238,7 @@ pub(super) fn grain(grain: &Grain, width: u32, height: u32) -> Option<Vec<u8>> {
 /// For comparing what the app draws with what the core does, which is what the server draws.
 #[cfg(any(test, feature = "comparison"))]
 mod comparison {
-    use elea_color::Cube;
+    use elea_color::{Cube, Subject};
     use elea_editing::{SensorLight, draw};
     use elea_library::{Editor, Lut, Settings};
     use elea_protocol::Adjustments;
@@ -330,6 +330,15 @@ mod comparison {
             let light =
                 SensorLight::told(image(codes), cases["rendering"].to_string().as_bytes()).expect("a rendering");
             Arc::new(Self { room: Arc::new(self.room.lit(Some(light))), sensor: self.sensor + 1 })
+        }
+
+        /// Lets masks be of a subject that is where the `cells` say, in rows of this width.
+        ///
+        /// # Panics
+        /// When these are no rows.
+        pub fn learn(&self, map: &str, width: u32, cells: Vec<u8>) {
+            let height = u32::try_from(cells.len()).expect("few cells") / width;
+            self.room.learn_subject(map, Subject::new((width, height), cells).expect("whole rows"));
         }
 
         /// Coarse is how it is drawn while a slider moves.

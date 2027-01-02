@@ -27,7 +27,7 @@ nonisolated struct DevelopTests {
         for (isWide, isLit) in [(false, false), (true, false), (false, true)] {
             var sample = sample
             sample.isLit = isLit
-            let photo = Negative.of(picture: .scene, isWide: isWide)
+            let photo = Negative.of(picture: .scene, isWide: isWide).taught()
             let negative = isLit ? photo.lit(codes: .scene) : photo
             let drawn = try await developer.picture(of: sample.scene(of: negative, by: developer))
             let core = negative.drawnAs(edit: sample.edit)

@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use elea_color::{Coverage, MaskLayer};
+use elea_color::{Coverage, MaskLayer, SubjectMap};
 use elea_library::Development as Developed;
 
-use super::negative::{Table, count};
+use super::negative::{Table, Texels, count, texels};
 
 /// A mask that changes something.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -15,6 +15,8 @@ pub struct Layer {
     /// As that of a [`Development`](super::Development).
     pub relight: Option<Table>,
     pub cover: Arc<Cover>,
+    /// What the server found in the photo that it is of.
+    pub subject: Option<Arc<Found>>,
     pub brightness: Option<BrightnessLeft>,
     pub tints: Option<TintsLeft>,
     /// What it adds to texture, clarity, dehazing and exposure of the photo.
@@ -43,7 +45,11 @@ pub struct TintsLeft {
 #[derive(Debug, uniffi::Object)]
 pub struct Cover(Arc<Coverage>);
 
-/// Cells in rows, each a byte.
+/// The edges of something the server found in a photo. It is the same one as long as the photo is.
+#[derive(Debug, uniffi::Object)]
+pub struct Found(Arc<SubjectMap>);
+
+/// Cells in rows, each two bytes: how much of the mask there is with nothing of its subject and with all of it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Cells {
     pub width: u32,
@@ -59,8 +65,22 @@ impl Cover {
     }
 
     pub fn cells(&self) -> Cells {
-        let (width, height) = self.0.size();
-        Cells { width: count(width), height: count(height), bytes: self.0.cells().into_owned() }
+        let ((width, height), [none, all]) = (self.0.size(), self.0.ends());
+        let bytes = none.iter().zip(all).flat_map(|(none, all)| [*none, *all]).collect();
+        Cells { width: count(width), height: count(height), bytes }
+    }
+}
+
+#[uniffi::export]
+impl Found {
+    /// As that of a [`Cover`].
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// What takes the roots of the light of a pixel and 1 to how much of it a pixel is.
+    pub fn edges(&self) -> Texels {
+        texels(self.0.size(), self.0.texels().iter().copied())
     }
 }
 
@@ -76,6 +96,7 @@ fn layer(mask: &MaskLayer, more: [f64; 4]) -> Layer {
         table: mask.lut().into(),
         relight: mask.relight().map(Table::from),
         cover: Arc::new(Cover(Arc::clone(mask.coverage()))),
+        subject: mask.coverage().subject().map(|map| Arc::new(Found(Arc::clone(map)))),
         brightness: (range || low > 0.0 || high < 1.0).then_some(BrightnessLeft { low, high, is_inverted: range }),
         tints: rows
             .iter()

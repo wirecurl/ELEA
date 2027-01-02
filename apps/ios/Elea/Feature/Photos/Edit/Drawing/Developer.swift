@@ -81,7 +81,10 @@ nonisolated final class Developer: Sendable {
             ].map { $0?.texture },
             range: 0..<12
         )
-        for (start, textures) in [(12, layers.map(\.cover)), (20, layers.map(\.table)), (28, layers.map(\.relight))] {
+        let further = [
+            (12, scene.look.edges), (14, layers.map(\.cover)), (22, layers.map(\.table)), (30, layers.map(\.relight)),
+        ]
+        for (start, textures) in further {
             encoder.setFragmentTextures(textures.map { $0?.texture }, range: start..<(start + textures.count))
         }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -141,6 +144,8 @@ nonisolated struct DevelopLook: Sendable {
     let development: Development
     /// The masks of that, one by one.
     let layers: [DevelopLayer]
+    /// Of the subjects of those.
+    let edges: [FilledTexture?]
     /// The shapers of their tables, and then those of what changes the light behind them.
     let shapers: FilledBuffer
 }
@@ -148,6 +153,8 @@ nonisolated struct DevelopLook: Sendable {
 /// A mask.
 nonisolated struct DevelopLayer: Sendable {
     let cover: FilledTexture?
+    /// Which of the subjects it is of.
+    let subject: Int?
     let table: FilledTexture?
     let relight: FilledTexture?
 }
@@ -194,13 +201,14 @@ nonisolated struct DevelopScene: Sendable {
         numbers.isLit = development.isLit
         numbers.hasCodes = photo.codes != nil
         numbers.masks = UInt32(development.masks.count)
+        numbers.subjects = UInt32(look.edges.count)
         numbers.hasBrightness = photo.brightness != nil
         numbers.hasTints = photo.reds != nil
         return numbers
     }
 
     var masks: [DevelopMask] {
-        look.development.masks.map { layer in
+        zip(look.development.masks, look.layers).map { layer, drawn in
             var mask = DevelopMask()
             mask.more = SIMD4(layer.more)
             if let brightness = layer.brightness {
@@ -212,6 +220,7 @@ nonisolated struct DevelopScene: Sendable {
                 mask.isTintInverted = tints.isInverted ? 1 : 0
             }
             mask.relightSamples = photo.codes == nil ? 0 : layer.relight?.size ?? 0
+            mask.subject = drawn.subject.map { UInt32($0 + 1) } ?? 0
             return mask
         }
     }
@@ -273,16 +282,21 @@ nonisolated extension Developer {
 
     /// How much of a mask is where.
     func cover(_ cells: Cells) throws(DrawingProblem) -> FilledTexture {
-        let texture = try texture(.r8Unorm, Int(cells.width), Int(cells.height))
-        texture.fill(with: cells.bytes, rowBytes: Int(cells.width))
+        let texture = try texture(.rg8Unorm, Int(cells.width), Int(cells.height))
+        texture.fill(with: cells.bytes, rowBytes: Int(cells.width) * 2)
         return FilledTexture(texture)
     }
 
-    /// With the covers of its masks.
-    func look(_ development: Development, covers: [FilledTexture]) throws(DrawingProblem) -> DevelopLook {
+    /// With what says where its masks are, one by one, and the edges of the subjects that these are of.
+    func look(
+        _ development: Development,
+        places: [(cover: FilledTexture, subject: Int?)],
+        edges: [FilledTexture]
+    ) throws(DrawingProblem) -> DevelopLook {
         var layers: [DevelopLayer] = []
-        for (mask, cover) in zip(development.masks, covers) {
-            layers.append(DevelopLayer(cover: cover, table: try samples(of: mask.table), relight: try mask.relight.map(samples)))
+        for (mask, (cover, subject)) in zip(development.masks, places) {
+            let (table, relight) = (try samples(of: mask.table), try mask.relight.map(samples))
+            layers.append(DevelopLayer(cover: cover, subject: subject, table: table, relight: relight))
         }
         let length = development.table.shaper.count
         let none = Data(count: length)
@@ -292,6 +306,7 @@ nonisolated extension Developer {
             relight: try development.relight.map(samples),
             development: development,
             layers: layers,
+            edges: edges,
             shapers: try buffer(shapers.isEmpty ? none : shapers)
         )
     }

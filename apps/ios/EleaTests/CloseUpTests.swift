@@ -158,6 +158,12 @@ struct CloseUpTests {
                 #"{"circle":{"centre":[0.4,0.35],"radii":[0.3,0.25],"angle":0,"feather":70},"adjustments":{"temperature":60,"exposure":-1}}"#
             ]
         ),
+        SampleSettings(
+            name: "subject",
+            adjustments: #""process":2"#,
+            isLit: true,
+            masks: [#"{"subject":{"map":"\#(String(repeating: "a", count: 64))"},"adjustments":{"temperature":60,"exposure":-1}}"#]
+        ),
     ]
 
     @Test(arguments: lit)
@@ -165,15 +171,16 @@ struct CloseUpTests {
         let codes = Picture.scene.halved
         editor.change {
             $0.edit = sample.edit
-            $0.negative = Negative.of(picture: Picture.scene.halved, isWide: false).lit(codes: codes)
+            $0.negative = Negative.of(picture: Picture.scene.halved, isWide: false).taught().lit(codes: codes)
             $0.files = [.file(bytes: file)]
         }
         try await show()
         try await settled { preview.scene?.closeUp != nil && preview.scene?.look.development.table.size == 65 }
         #expect(preview.scene?.photo.codes != nil)
-        let core = Negative.of(picture: .scene, isWide: false).lit(codes: codes).drawnAs(edit: sample.edit)
+        let core = Negative.of(picture: .scene, isWide: false).taught().lit(codes: codes).drawnAs(edit: sample.edit)
         let gap = try Gap(between: seen(drawn), and: core.part(PixelArea(left: 100, top: 60, right: 460, bottom: 420)))
-        #expect(gap.mean < 0.35 && gap.most <= 3, "\(sample.name): \(gap)")
+        // The edges of a subject come from the smaller picture here, and from all pixels there.
+        #expect(gap.mean < 0.35 && (gap.most <= 3 || gap.most <= 5 && gap.beyond < 0.0005), "\(sample.name): \(gap)")
     }
 
     @Test func `while all of it shows the file is left alone`() async throws {

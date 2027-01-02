@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Secrets};
+use elea_library::{BrowserPages, Event as LibraryEvent, Library, Paths, Secrets, Subjects};
 
 pub use albums::{Album, AlbumChange, AlbumOrder, AlbumRole};
 pub use backup::{
@@ -13,9 +13,9 @@ pub use backup::{
 pub use edits::{
     Amount, BrightnessLeft, Cells, Channel, ColourPart, ColourRange, Corners, Cover, CropBox, CropGrip, CropState,
     Curve, CurvePoint, Detail, Development, Drawing, EditLock, EditMoment, EditSection, EditState, EditStatus, Edited,
-    FitProblem, Fitted, FittedLook, Framing, GrainShape, LaidLook, Layer, Levelling, Light, LightSearch, LookKind,
-    LookOffer, LookOffers, Negative, Opening, PhotoEditor, Picking, PixelArea, Ratio, Refinement, Scale, Table, Texels,
-    TintsLeft, Tone, Unedited, Widening, needed_to_refine, refine_part, scale_of,
+    FitProblem, Fitted, FittedLook, Found, Framing, GrainShape, LaidLook, Layer, Levelling, Light, LightSearch,
+    LookKind, LookOffer, LookOffers, Negative, Opening, PhotoEditor, Picking, PixelArea, Ratio, Refinement, Scale,
+    Table, Texels, TintsLeft, Tone, Unedited, Widening, needed_to_refine, refine_part, scale_of,
 };
 pub use people::{
     AlikePeople, Face, Faces, Frame, Guess, PeopleQuestions, PeopleStatus, Person, PhotoFaces, Somebody, SuggestedFaces,
@@ -131,8 +131,8 @@ impl Engine {
                 listener.heard(event);
             }
         });
-        let library =
-            Library::open(paths, Box::new(Keychain(vault)), events).map_err(|error| Problem::of(&error, ""))?;
+        let library = Library::open_for(paths, Box::new(Keychain(vault)), events, Subjects::All)
+            .map_err(|error| Problem::of(&error, ""))?;
         Ok(Self { library: Arc::new(library) })
     }
 

@@ -128,6 +128,26 @@ struct EditPreviewTests {
     }
 
     @Test
+    func takesTheEdgesOfASubjectOnceForAllItsMasks() async throws {
+        func edit(_ exposure: Int) -> SampleEdit {
+            let masks = ["a", "a", "b"].map { #"{"subject":{"map":"\#(String(repeating: $0, count: 64))"},"adjustments":{"exposure":1}}"# }
+            return SampleSettings(name: "masked", adjustments: #""exposure":\#(exposure)"#, masks: masks).edit
+        }
+        var edges: [ObjectIdentifier?] { (preview.scene?.look.edges ?? []).map { $0.map { ObjectIdentifier($0.texture) } } }
+        editor.change {
+            $0.negative = Negative.of(picture: .scene, isWide: false).taught(); $0.edit = edit(0)
+        }
+        preview.stage = PixelSize(width: 360, height: 360)
+        try await settled { edges.count == 2 }
+        let first = edges
+        #expect(preview.scene?.look.layers.map(\.subject) == [0, 0, 1])
+        editor.change { $0.edit = edit(1) }
+        preview.changed()
+        try await settled { preview.scene?.look.development.exposure == 1 }
+        #expect(edges == first)
+    }
+
+    @Test
     func takesThePhotoAnewWhenTheEditAsksForAnother() async throws {
         preview.stage = PixelSize(width: 360, height: 360)
         try await settled { editor.now.drawn == [.coarse, .fine] }

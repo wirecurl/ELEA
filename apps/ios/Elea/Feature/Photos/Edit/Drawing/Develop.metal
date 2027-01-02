@@ -28,6 +28,10 @@ constant float HAZED = 0.3;
 constant float FADING = 0.2;
 constant float MAX_EXPOSURE = 5.0;
 constant uint MOST_MASKS = 8;
+// Of those that masks of one edit are of.
+constant uint MOST_SUBJECTS = 2;
+// As `NEARLY` of the core: what is this close to none or all of a subject is that.
+constant float NEARLY = 0.1;
 
 // As `DevelopNumbers` in Swift.
 struct Numbers {
@@ -58,6 +62,7 @@ struct Numbers {
     // Of both of them.
     uint shapes;
     uint masks;
+    uint subjects;
     bool isWide;
     // Whether a darker exposure is one of that light.
     bool isLit;
@@ -83,6 +88,8 @@ struct Mask {
     float isTintInverted;
     // As in `Numbers`.
     uint relightSamples;
+    // Which one it is of: 0 if none.
+    uint subject;
 };
 
 constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -265,9 +272,11 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
                                 constant float *maskShapers [[buffer(4)]],
                                 texture2d<float> brightness [[texture(9)]], texture2d<float> reds [[texture(10)]],
                                 texture2d<float> yellows [[texture(11)]],
-                                array<texture2d<float>, MOST_MASKS> covers [[texture(12)]],
-                                array<texture3d<float>, MOST_MASKS> maskTables [[texture(20)]],
-                                array<texture3d<float>, MOST_MASKS> maskRelights [[texture(28)]])
+                                array<texture2d<float>, MOST_SUBJECTS> edges [[texture(12)]],
+                                array<texture2d<float>, MOST_MASKS> covers [[texture(14)]],
+                                array<texture3d<float>, MOST_MASKS> maskTables [[texture(22)]],
+                                // The simulator lets none begin later.
+                                array<texture3d<float>, MOST_MASKS> maskRelights [[texture(30)]])
 {
     float3 spot = float3(in.position.xy, 1.0);
     float2 place = (numbers.placing * spot).xy;
@@ -289,8 +298,15 @@ fragment float4 developFragment(Corner in [[stage_in]], constant Numbers &number
             float4 roots = float4(sqrt(light), 1.0);
             tint = float2(dot(reds.sample(smooth, at), roots), dot(yellows.sample(smooth, at), roots));
         }
+        // How much the place is of each subject, and nothing of none.
+        float found[MOST_SUBJECTS + 1] = { 0.0 };
+        for (uint index = 0; index < numbers.subjects; index++) {
+            float part = dot(edges[index].sample(smooth, at), float4(sqrt(light), 1.0));
+            found[index + 1] = saturate((part - NEARLY) / (1.0 - 2.0 * NEARLY));
+        }
         for (uint index = 0; index < numbers.masks; index++) {
-            parts[index] = covers[index].sample(smooth, at).r * left(masks[index], bright, tint);
+            float2 cover = covers[index].sample(smooth, at).rg;
+            parts[index] = mix(cover.x, cover.y, found[masks[index].subject]) * left(masks[index], bright, tint);
             amounts += parts[index] * masks[index].more;
         }
         amounts = clamp(amounts, float4(-1.0, -1.0, -1.0, -MAX_EXPOSURE), float4(1.0, 1.0, 1.0, MAX_EXPOSURE));

@@ -90,9 +90,9 @@ fn lock_in(app: &App) -> Option<EditLock> {
 
 #[test]
 fn a_photo_that_cannot_be_edited_here_says_why() {
-    let mask = json!({ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": 1 } });
+    let retouched = json!([{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }]);
     for (further, lock) in [
-        (json!({ "masks": [mask] }), EditLock::NotYet),
+        (json!({ "retouch": retouched }), EditLock::NotYet),
         // Another app made it from the sensor data of a file that is not there any more.
         (json!({ "raw": 1, "adjustments": { "temperature": 30 } }), EditLock::LightAway),
         (json!({ "adjustments": { "haze": 3 } }), EditLock::Later),
@@ -126,8 +126,9 @@ fn masks_are_drawn_with_the_light_and_colour_of_the_photo() {
     assert_eq!(before.brightness, Some(BrightnessLeft { low: 0.2, high: 1.0, is_inverted: false }));
     assert!(before.tints.is_some_and(|tints| tints.rows.len() == 6 && !tints.is_inverted));
     let Cells { width, height, bytes } = before.cover.cells();
-    assert_eq!(bytes.len(), (width * height) as usize);
-    assert!(bytes.contains(&0) && bytes.contains(&255));
+    assert_eq!(bytes.len(), (width * height * 2) as usize);
+    assert!(bytes.contains(&0) && bytes.contains(&255) && bytes.as_chunks().0.iter().all(|[none, all]| none == all));
+    assert!(before.subject.is_none());
 
     editor.set_amount(Amount::Exposure, 2.0);
     let after = layer(true);
@@ -926,6 +927,16 @@ fn a_photo_gets_all_its_colours_when_the_server_has_them() {
     assert!(!editor.drawing(false).needs_negative, "it is as sharp as the edit wants");
 }
 
+#[test]
+fn a_photo_with_all_its_colours_still_has_what_its_masks_are_of() {
+    let server = with_pictures(&brighter_subject("subject"));
+    server.answers("GET", &map_address(), left_half());
+    let editor = opened(&refreshed(&server));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/unedited/preview"), drawn([90; 3]));
+    assert_eq!(editor.widen(), Widening::Widened);
+    assert!(editor.drawing(true).development.masks.remove(0).subject.is_some());
+}
+
 /// The server with a photo whose file came with a RAW.
 fn with_raw(further: &Value) -> Server {
     let mut photo = photo_with(&edit(further, "ready"));
@@ -1303,4 +1314,138 @@ fn a_drawing_tells_how_sharp_it_is_to_be() {
     assert_eq!((sharp.sharpness, sharp.noise, sharp.colour_noise), (40.0, 0.0, 0.0));
     editor.set_amount(Amount::Sharpness, 0.0);
     assert_eq!(editor.drawing(false).refinement, None);
+}
+
+/// Names the map below, as its SHA-256.
+const LEFT: &str = "3becfef5f8b3aff37987bb2be14407b51d8d9a172e4c8776746248dfb0b9e293";
+
+/// The subject is the left half of the photo: a PNG of 8 by 4 cells.
+fn left_half() -> ResponseTemplate {
+    let map = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x08\x00\x00\x00\x04\x08\x00\x00\x00\x00\x96\xa6!,\x00\x00\x00\x10\
+        IDATx\xdac\xf8\x0f\x04\x0c \x80\x9b\x01\x00>\xf3\x0f\xf1t\x08)\x9e\x00\x00\x00\x00IEND\xaeB`\x82";
+    ResponseTemplate::new(200).set_body_raw(map, "image/png")
+}
+
+fn map_address() -> String {
+    format!("/api/assets/{PHOTO}/subject/{LEFT}")
+}
+
+/// An edit that makes what the server found in the photo much brighter.
+fn brighter_subject(kind: &str) -> Value {
+    json!({ "masks": [{ "subject": { "map": LEFT, "kind": kind }, "adjustments": { "exposure": 5 } }] })
+}
+
+#[test]
+fn masks_of_what_the_server_found_open_with_their_map_and_then_without_the_server() {
+    for kind in ["subject", "sky", "person", "everyone"] {
+        let server = with_pictures(&brighter_subject(kind));
+        server.answers("GET", &map_address(), left_half());
+        let app = refreshed(&server);
+        let of = |editor: &PhotoEditor| {
+            let layer = editor.drawing(true).development.masks.remove(0);
+            layer.subject.expect("what it is of")
+        };
+        let editor = opened(&app);
+        let found = of(&editor);
+        let Texels { width, height, halves } = found.edges();
+        assert_eq!(halves.len(), (width * height * 8) as usize);
+        let Cells { bytes, .. } = editor.drawing(true).development.masks[0].cover.cells();
+        assert!(bytes.as_chunks().0.iter().all(|cell| *cell == [0, 255]), "none of it beside the {kind}");
+        assert!(of(&editor).is_same(&found));
+
+        server.runtime.block_on(server.mock.reset());
+        server.answers("POST", "/api/commands", ResponseTemplate::new(503));
+        assert_eq!(lock_in(&app), None, "the {kind} is kept");
+    }
+}
+
+#[test]
+fn a_photo_says_whether_the_map_of_a_mask_may_still_come() {
+    let missing = ResponseTemplate::new(404).set_body_json(json!({ "error": "map_not_found", "message": "" }));
+    for (answer, lock) in [(missing, EditLock::MapGone), (ResponseTemplate::new(503), EditLock::MapAway)] {
+        let server = with_pictures(&brighter_subject("subject"));
+        answers_once(&server, &map_address(), answer);
+        server.answers("GET", &map_address(), left_half());
+        let app = refreshed(&server);
+        assert_eq!(lock_in(&app), Some(lock));
+        assert_eq!(lock_in(&app), None, "it was here the next time");
+    }
+}
+
+#[test]
+fn a_photo_is_not_shown_without_a_mask_whose_map_is_missing() {
+    let server = with_pictures(&brighter_subject("subject"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), drawn([100; 3]));
+    answers_once(&server, &map_address(), ResponseTemplate::new(503));
+    server.answers("GET", &map_address(), left_half());
+    let app = refreshed(&server);
+    let key = only_photo(&app);
+    assert!(app.engine.picture(key, PictureSize::Tile).is_err());
+    assert!(app.engine.kept_picture(key, PictureSize::Tile).expect("an answer").is_none_or(|kept| kept.stands_in));
+    let shown = app.engine.picture(key, PictureSize::Tile).expect("the picture");
+    let at = |column: usize| shown.pixels[column * 4];
+    assert!(at(0) > 200 && at(7).abs_diff(100) < 4, "drawn here until the server has done it: {:?}", shown.pixels);
+    assert!(!shown.stands_in);
+}
+
+/// Has an app that draws no masks of what the server found sign in and do that, as before an update.
+fn before_the_update<T>(
+    server: &Server,
+    directory: &tempfile::TempDir,
+    vault: &Arc<MemoryVault>,
+    does: impl FnOnce(&Library, i64) -> T,
+) -> T {
+    let (sender, events) = channel();
+    let paths = Paths { data: directory.path().join("data"), cache: directory.path().join("cache") };
+    let heard = Box::new(move |event| drop(sender.send(event)));
+    let library = Library::open(paths, Box::new(Keychain(Arc::clone(vault) as _)), heard).expect("open");
+    library.sign_in_elea(&server.mock.uri(), "anna", "a password", DEVICE).expect("sign in");
+    while events.recv_timeout(Duration::from_secs(10)).expect("event in time") != LibraryEvent::RefreshFinished {}
+    let key = library.timeline(&PhotoScope::Library.into()).expect("photos")[0].key;
+    does(&library, key)
+}
+
+#[test]
+fn an_edit_that_was_closed_before_an_update_opens_after_it_with_all_there_is() {
+    let server = with_pictures(&brighter_subject("person"));
+    server.answers("GET", &map_address(), left_half());
+    let (directory, vault) = (tempfile::tempdir().expect("temp dir"), Arc::default());
+    let edit = before_the_update(&server, &directory, &vault, |library, key| {
+        assert!(matches!(library.editor(key), Err(elea_library::Error::LaterEdit)));
+        library.shown_state(key).expect("the photo").expect("an edit")
+    });
+
+    let app = App::open_in(directory, &vault);
+    let (key, library) = (only_photo(&app), &app.engine.library);
+    assert_eq!(library.shown_state(key).expect("the photo").as_ref(), Some(&edit));
+    let editor = opened(&app);
+    editor.set_amount(Amount::Contrast, 20.0);
+    editor.save().expect("saved");
+    let after = library.shown_state(key).expect("the photo").expect("an edit");
+    assert_eq!(after.masks(), edit.masks());
+    assert!((after.adjustments().contrast - 20.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn a_photo_turned_offline_before_an_update_keeps_its_masks_after_it() {
+    let server = with_pictures(&brighter_subject("subject"));
+    let (directory, vault) = (tempfile::tempdir().expect("temp dir"), Arc::default());
+    let before = before_the_update(&server, &directory, &vault, |library, key| {
+        is_away(&server);
+        library.turn(&[key], 1).expect("turned");
+        library.shown_state(key).expect("the photo").expect("an edit")
+    });
+    assert_eq!((elea_library::Settings::geometry_of(Some(&before)).quarter_turns, before.masks().len()), (1, 1));
+
+    let app = App::open_in(directory, &vault);
+    let (key, library) = (only_photo(&app), &app.engine.library);
+    assert_eq!(app.engine.unsent_changes(), Ok(1));
+    assert_eq!(library.shown_state(key).expect("the photo").as_ref(), Some(&before));
+    assert!(app.engine.open_editor(key).is_err(), "neither the photo nor the map is here");
+    is_back(&server, &edit(&brighter_subject("subject"), "pending"));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
+    server.answers("GET", &map_address(), left_half());
+    let editor = opened(&app);
+    assert_eq!(editor.drawing(false).framing.width, 4, "it lies on its side");
+    assert!(editor.drawing(false).development.masks.remove(0).subject.is_some());
 }

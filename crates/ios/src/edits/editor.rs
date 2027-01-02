@@ -1,7 +1,9 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elea_editing::SensorLight;
-use elea_library::{Amounts, Base, Darkroom, Editor, Library, LightBehind, Settings, Subjects, WideRoom};
+use elea_library::{
+    Amounts, Base, Darkroom, Editor, Error, ErrorKind, Library, LightBehind, Settings, Subjects, WideRoom,
+};
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, Mask, PhotoEdit};
 
 use super::Edited;
@@ -21,6 +23,10 @@ pub enum EditLock {
     LookAway,
     /// The same for the light on the sensor that the edit starts from.
     LightAway,
+    /// The same for where the subject, the sky or a person of a mask is in the photo.
+    MapAway,
+    /// The server has that no more.
+    MapGone,
 }
 
 /// What comes of opening a photo to edit it.
@@ -125,12 +131,20 @@ pub struct EditMoment(Editor);
 
 /// The one place that decides what opens here: only what comes out of a [`Drawing`] as the server draws it.
 fn lock_of(edit: &Settings) -> Option<EditLock> {
-    // Subjects included, which are not drawn here but no later version is needed for.
     if !edit.is_all_known(Subjects::All) {
         return Some(EditLock::Later);
     }
-    let is_drawn = edit.masks().iter().all(|mask| mask.subject().is_none()) && edit.retouching().is_empty();
-    (!is_drawn).then_some(EditLock::NotYet)
+    (!edit.retouching().is_empty()).then_some(EditLock::NotYet)
+}
+
+/// What the photo is locked for if it is the map of a mask that it does not open without.
+fn without_map(error: &Error) -> Option<Opening> {
+    let lock = match error.kind() {
+        ErrorKind::SubjectNotKept => EditLock::MapAway,
+        ErrorKind::SubjectGone => EditLock::MapGone,
+        _ => return None,
+    };
+    Some(Opening::Locked { lock })
 }
 
 pub(super) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -147,8 +161,11 @@ impl Engine {
             if let Some(lock) = edit.as_ref().and_then(lock_of) {
                 return Ok(Opening::Locked { lock });
             }
-            let opened = self.ask(|library| Ok((library.editor(key)?, library.darkroom(key)?)));
-            let opened = opened.map(|(editor, room)| self.lit(key, editor, room));
+            let opened = self.ask(|library| {
+                let opened = library.editor(key).and_then(|editor| Ok((editor, library.darkroom(key)?)));
+                opened.map(Ok).or_else(|error| without_map(&error).map(Err).ok_or(error))
+            });
+            let opened = opened.map(|opened| opened.and_then(|(editor, room)| self.lit(key, editor, room)));
             // Pictures may have been fetched for that, and another device may have edited the photo in the meantime.
             if self.ask(|library| library.shown_state(key))? == edit {
                 break opened?;
@@ -251,6 +268,7 @@ impl PhotoEditor {
         match self.library.wide_room(self.key) {
             WideRoom::Ready(room) => {
                 let _making = lock(&self.making);
+                room.learn_subjects_of(&lock(&self.negative).room);
                 self.hold(&room, self.amounts());
                 Widening::Widened
             }
@@ -379,6 +397,10 @@ mod tests {
             json!({ "adjustments": finish }),
             json!({ "masks": [masked(&json!({ "gradient": { "from": [0, 0], "to": [0, 1] } }))] }),
             json!({ "masks": [masked(&json!({ "strokes": [{ "radius": 0.1, "softness": 50, "points": [[0.5, 0.5]] }] }))] }),
+            json!({ "masks": [{ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": -1 } }] }),
+            json!({ "masks": [found("sky")] }),
+            json!({ "masks": [found("person")] }),
+            json!({ "masks": [found("everyone")] }),
             json!({ "raw": elea_protocol::RAW_PROCESS, "adjustments": { "exposure": -1, "process": 2 } }),
         ] {
             assert_eq!(lock_with(&further), None, "{further}");
@@ -399,12 +421,7 @@ mod tests {
 
     #[test]
     fn what_this_app_cannot_draw_yet_stays_locked() {
-        let light = json!({ "exposure": -1 });
         for further in [
-            json!({ "masks": [{ "subject": { "map": "0a".repeat(32) }, "adjustments": light }] }),
-            json!({ "masks": [found("sky")] }),
-            json!({ "masks": [found("person")] }),
-            json!({ "masks": [found("everyone")] }),
             json!({ "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.5]], "from": [0.1, 0] }] }] }),
             json!({ "eyes": [{ "at": [0.5, 0.5], "radius": 0.01, "least": 2 }] }),
         ] {

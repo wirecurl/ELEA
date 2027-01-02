@@ -429,30 +429,6 @@ fn pictured((width, height): (u32, u32), colour: [u8; 3]) -> ResponseTemplate {
 }
 
 #[test]
-fn a_photo_with_a_mask_of_its_subject_shows_as_the_server_has_it() {
-    let edit = |mask: Value| {
-        let whole = json!({ "left": 0, "top": 0, "width": 1, "height": 1 });
-        json!({
-            "settings": {
-                "mirrored": false, "quarterTurns": 0, "straighten": 0, "crop": whole, "masks": [mask],
-            },
-            "state": "pending", "rendering": null,
-        })
-    };
-    let subject = json!({ "subject": { "map": "0a".repeat(32) }, "adjustments": { "exposure": 5 } });
-    let all = json!({ "gradient": { "from": [2, 0], "to": [3, 0] }, "adjustments": { "exposure": 5 } });
-    let shown = |mask: Value| {
-        let server = with_edited(&edit(mask));
-        server.answers("GET", &format!("/api/assets/{PHOTO}/thumbnail"), drawn([100; 3]));
-        let app = refreshed(&server);
-        let key = app.engine.photos(PhotoScope::Library).expect("photos").pop().expect("a photo").key;
-        app.engine.picture(key, PictureSize::Tile).expect("the picture").pixels[0]
-    };
-    assert!(shown(subject).abs_diff(100) < 3);
-    assert!(shown(all) > 200, "others are drawn here until the server has done it");
-}
-
-#[test]
 fn an_album_is_made_filled_and_deleted() {
     let server = with_photo();
     let app = refreshed(&server);

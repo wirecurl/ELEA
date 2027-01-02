@@ -18,7 +18,7 @@ pub use editor::{
     Drawing, EditLock, EditMoment, EditState, GrainShape, Light, LightSearch, Opening, PhotoEditor, Widening,
 };
 pub use looks::{FitProblem, Fitted, FittedLook, LaidLook, LookKind, LookOffer, LookOffers};
-pub use masks::{BrightnessLeft, Cells, Cover, Layer, TintsLeft};
+pub use masks::{BrightnessLeft, Cells, Cover, Found, Layer, TintsLeft};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Table, Texels};
 pub use pick::Picking;
 

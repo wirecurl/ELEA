@@ -44,7 +44,7 @@ struct PhotoEditingTests {
         let editing = PhotoEditing(.sample(1), session: session, side: 2, pause: .zero)
         await editing.open()
         guard case .locked(.lightAway) = editing.state else { throw Problem.Failed(details: "\(editing.state)") }
-        #expect(EditLock.lightAway.mayPass && !EditLock.notYet.mayPass)
+        #expect(EditLock.lightAway.mayPass && EditLock.mapAway.mayPass && !EditLock.mapGone.mayPass && !EditLock.notYet.mayPass)
         engine.change { $0.makings = 3 }
         await editing.open()
         guard case .ready = editing.state else { throw Problem.Failed(details: "\(editing.state)") }

@@ -11,6 +11,7 @@ actor Darkroom {
     private var photo: DevelopPhoto?
     /// Of the masks there were last.
     private var covers: [(cover: Cover, texture: FilledTexture)] = []
+    private var subjects: [(subject: Found, edges: FilledTexture)] = []
     private var grain: Grained?
     private var pixels: CloseUpPixels?
     private var closeUp: Refined?
@@ -80,17 +81,28 @@ actor Darkroom {
 
     private func look(_ development: Development) throws(DrawingProblem) -> DevelopLook {
         // Those of an edit that is compared with the photo come back.
-        guard !development.masks.isEmpty else { return try developer.look(development, covers: []) }
+        guard !development.masks.isEmpty else { return try developer.look(development, places: [], edges: []) }
         var now: [(cover: Cover, texture: FilledTexture)] = []
+        var found: [(subject: Found, edges: FilledTexture)] = []
         for mask in development.masks {
             if let known = covers.first(where: { $0.cover.isSame(other: mask.cover) }) {
                 now.append(known)
             } else {
                 now.append((mask.cover, try developer.cover(mask.cover.cells())))
             }
+            guard let subject = mask.subject, !found.contains(where: { $0.subject.isSame(other: subject) }) else { continue }
+            if let known = subjects.first(where: { $0.subject.isSame(other: subject) }) {
+                found.append(known)
+            } else {
+                found.append((subject, try developer.map(subject.edges())))
+            }
         }
-        covers = now
-        return try developer.look(development, covers: now.map(\.texture))
+        (covers, subjects) = (now, found)
+        let places = zip(development.masks, now).map { mask, cover in
+            let subject = mask.subject.flatMap { subject in found.firstIndex { $0.subject.isSame(other: subject) } }
+            return (cover: cover.texture, subject: subject)
+        }
+        return try developer.look(development, places: places, edges: found.map(\.edges))
     }
 
     /// Takes the photo from the editor anew with the next picture.

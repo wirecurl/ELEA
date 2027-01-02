@@ -122,6 +122,8 @@ private struct LockedPage: View {
         case .notYet: .editLockedNotYet
         case .lookAway: .editLockedLookAway
         case .lightAway: .editLockedLightAway
+        case .mapAway: .editLockedMapAway
+        case .mapGone: .editLockedMapGone
         }
     }
 }
@@ -130,8 +132,8 @@ extension EditLock {
     /// Whether it may be gone the next time.
     var mayPass: Bool {
         switch self {
-        case .later, .notYet: false
-        case .lookAway, .lightAway: true
+        case .later, .notYet, .mapGone: false
+        case .lookAway, .lightAway, .mapAway: true
         }
     }
 }

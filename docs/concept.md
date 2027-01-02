@@ -1417,9 +1417,9 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
     filters alone are answered here, offline as well. What was found and is not here yet is counted and sent for. The
     last 20 texts stay on the device until somebody signs out or another person signs in.
   - **Editing** is the editor of `crates/editing`, drawn with Metal from its numbers; tests hold that against the core. An
-    edit that would not be drawn exactly does not open: one from a later version, one with a mask of what the server
-    found, retouching or red eyes, and one whose look, or the light of a RAW it starts from, is not here and cannot be
-    fetched. Such a photo shows as the server has it, and can go back to its original.
+    edit that would not be drawn exactly does not open: one from a later version, one with retouching or red eyes, and one
+    whose look, map of a subject or light of a RAW is not here and cannot be fetched. Such a photo shows as the server
+    has it, and can go back to its original.
   - **People:** who is who is said, kept and undone as on the desktop, offline as well (see [Desktop app](desktop.md)).
     Only the server knows its suggestions and which frames users drew, so offline neither are its suggestions there, nor
     does the app offer to move a frame it has not heard of as drawn since it was opened.
@@ -2122,6 +2122,9 @@ retouching and red eyes, versions and the history are still to come. Where it is
   forgets how an app turned the screen, so nothing has to be given back at the next start.
 - **An edit from the light of a RAW** opens only with that light. Where the server cannot say whether there is some, the
   photo stays closed and says so, as it would look different here from everywhere else.
+- **Without the map of a subject**, the sky or a person the photo stays closed instead of showing without light and
+  colour. It says whether the server cannot be reached, and then offers to try again, or has no such map. Until the map
+  is here the grid and the viewer go on with the last picture there is.
 - **Close up** what shows is read from the file with some of what is around it, in no more detail than the screen has.
   It takes at most 32 MB, less on a device with less memory, and is let go of ten seconds after all of the photo shows or
   when iOS wants memory back. While the sharpness or the noise changes only what is in sight is drawn anew.

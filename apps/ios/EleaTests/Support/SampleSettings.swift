@@ -74,6 +74,9 @@ nonisolated struct SampleSettings: CustomTestStringConvertible, Sendable {
     private static let gradient = #""gradient":{"from":[0.2,0.1],"to":[0.7,0.6]}"#
     private static let stroke = #""strokes":[{"radius":0.08,"softness":40,"points":[[0.2,0.6],[0.5,0.3],[0.9,0.5]]}]"#
 
+    private static let subject = #""subject":{"map":"\#(String(repeating: "a", count: 64))"}"#
+    private static let sky = #""subject":{"map":"\#(String(repeating: "b", count: 64))","kind":"sky"}"#
+
     static let masked = [
         Self(name: "circle", adjustments: #""contrast":20"#, masks: [#"{\#(circle),"adjustments":{"exposure":-1.5,"saturation":-40}}"#]),
         Self(
@@ -108,6 +111,16 @@ nonisolated struct SampleSettings: CustomTestStringConvertible, Sendable {
             masks: [
                 #"{\#(circle),"adjustments":{"clarity":60,"texture":50,"exposure":-1}}"#,
                 #"{\#(gradient),"adjustments":{"dehaze":60,"texture":-80}}"#,
+            ]
+        ),
+        Self(name: "subject", adjustments: #""contrast":20"#, masks: [#"{\#(subject),"adjustments":{"exposure":-2}}"#]),
+        Self(
+            name: "sky and subject",
+            adjustments: "",
+            masks: [
+                #"{\#(sky),"inverted":true,"parts":[{\#(circle),"subtracts":true}],"brightness":{"low":30,"high":90},"adjustments":{"exposure":1}}"#,
+                #"{\#(subject),"parts":[{\#(stroke)}],"adjustments":{"temperature":50,"saturation":-60}}"#,
+                #"{\#(subject),"inverted":true,"adjustments":{"shadows":40}}"#,
             ]
         ),
         Self(
@@ -236,5 +249,24 @@ nonisolated struct Gap: CustomStringConvertible {
 
     var description: String {
         "mean \(mean.formatted(.number.precision(.fractionLength(3)))), most \(most), beyond one step \((beyond * 100).formatted(.number.precision(.fractionLength(3)))) %"
+    }
+}
+
+nonisolated extension Negative {
+    /// Knows the subject and the sky of the samples: a disc beside the middle, and what is above a slope.
+    func taught() -> Negative {
+        let (width, height) = (48, 36)
+        func cells(_ isIn: (Int, Int) -> Bool) -> Data {
+            Data((0..<height).flatMap { row in (0..<width).map { isIn($0, row) ? 255 : 0 } })
+        }
+        learn(
+            map: String(repeating: "a", count: 64),
+            width: UInt32(width),
+            cells: cells { column, row in
+                (column - 20) * (column - 20) + (row - 18) * (row - 18) < 130
+            }
+        )
+        learn(map: String(repeating: "b", count: 64), width: UInt32(width), cells: cells { column, row in row * 3 < 30 + column })
+        return self
     }
 }

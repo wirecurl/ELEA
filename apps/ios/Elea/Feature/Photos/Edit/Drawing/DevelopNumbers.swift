@@ -20,6 +20,7 @@ nonisolated struct DevelopNumbers {
     var relightSamples: UInt32 = 0
     var shapes: UInt32 = 0
     var masks: UInt32 = 0
+    var subjects: UInt32 = 0
     var isWide = false
     var isLit = false
     var isOpen = false
@@ -38,6 +39,7 @@ nonisolated struct DevelopMask {
     var isRangeInverted: Float = 0
     var isTintInverted: Float = 0
     var relightSamples: UInt32 = 0
+    var subject: UInt32 = 0
 }
 
 /// What the numbers of a photo mean.
