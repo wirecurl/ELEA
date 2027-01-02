@@ -64,6 +64,9 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
         var known: [Sought] = []
         var offer = Offer.ready
         var searchLimit: MaskLimit?
+        /// Who is found, and who of them is at any place.
+        var persons: [PersonState] = []
+        var tapped: String?
         var takesStroke = true
         var strokes: [String] = []
         var saves = 0
@@ -393,6 +396,10 @@ nonisolated final class FakeEditor: PhotoEditor, @unchecked Sendable {
             return finding
         }
     }
+    override func persons(index: UInt32?) -> [PersonState] { now.persons }
+    override func personAt(x: Double, y: Double) -> String? { now.tapped }
+    override func personArea(map: String) -> MaskArea? { MaskArea(width: 2, height: 1, bytes: Data([0, 200])) }
+    override func personPicture(map: String, aspect: Double, height: UInt32) -> Picture? { .scene }
     override func drawsTints() -> Bool { now.drawsTints }
     override func setMaskRange(index: UInt32, low: Double, high: Double) {
         change {
@@ -531,4 +538,19 @@ nonisolated extension FakeEditor.Answers {
 
 nonisolated extension CurvePoint {
     fileprivate var inWholeNumbers: CurvePoint { CurvePoint(from: from.rounded(), to: to.rounded()) }
+}
+
+nonisolated extension NewMask {
+    fileprivate var kind: MaskKind {
+        switch self {
+        case .gradient: .gradient
+        case .circle: .circle
+        case .subject: .subject
+        case .background: .background
+        case .sky: .sky
+        case .aroundSky: .aroundSky
+        case .person: .person
+        case .aroundPerson: .aroundPerson
+        }
+    }
 }

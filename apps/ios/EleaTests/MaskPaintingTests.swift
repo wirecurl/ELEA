@@ -20,7 +20,16 @@ struct MaskPaintingTests {
     }
 
     private var touches: EditTouches {
-        EditTouches(desk: desk, tools: PhotoTools(desk), masking: masking, grip: masking.grip, zoom: zoom, onTurn: { _ in }, motion: nil)
+        EditTouches(
+            desk: desk,
+            tools: PhotoTools(desk),
+            masking: masking,
+            search: nil,
+            grip: masking.grip,
+            zoom: zoom,
+            onTurn: { _ in },
+            motion: nil
+        )
     }
 
     /// The point of the stage at a part of the photo.

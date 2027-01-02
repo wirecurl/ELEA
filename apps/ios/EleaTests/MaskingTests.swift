@@ -134,6 +134,7 @@ struct MaskingTests {
                 desk: desk,
                 tools: PhotoTools(desk),
                 masking: masking,
+                search: nil,
                 grip: masking.grip,
                 zoom: zoom,
                 onTurn: { _ in },

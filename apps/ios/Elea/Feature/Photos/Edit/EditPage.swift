@@ -99,6 +99,7 @@ struct EditPage: View {
         .onChange(of: part) {
             sections.tools.stop()
             masking.pickTint(false)
+            search.dropPersons()
             followPhoto()
         }
         .onChange(of: lies, followPhoto)
@@ -119,7 +120,7 @@ struct EditPage: View {
             search.drop()
         }
         .onChange(of: chosen) { sections.tools.stop() }
-        .accessibilityAction(.escape) { if isFull { isFull = false } else { close() } }
+        .accessibilityAction(.escape) { if search.choice != nil { search.drop() } else if isFull { isFull = false } else { close() } }
     }
 
     private func bar(isNarrow: Bool) -> some View {
@@ -174,7 +175,7 @@ struct EditPage: View {
         switch part {
         case .looks: desk.looks.laid?.isMixable == true ? desk.strength : nil
         case .crop: nil
-        case .masks: masking.grip
+        case .masks: search.choice == nil ? masking.grip : nil
         case .light, .colour, .detail: if case .amount(let amount) = chosen[part] ?? part.first { desk.grip(of: amount) } else { nil }
         }
     }
@@ -189,9 +190,11 @@ struct EditPage: View {
 
     private var stage: some View {
         CropStage(desk: desk, table: table, zoom: zoom, isCropping: part == .crop)
-            .overlay { if part == .masks, let place = zoom.shown { MaskStage(masking: masking, place: place) } }
+            .overlay { masks }
             .overlay { touched }
-            .overlay { if part == .masks, let place = zoom.shown { MaskForReaders(masking: masking, place: place) } }
+            .overlay {
+                if part == .masks, search.choice == nil, let place = zoom.shown { MaskForReaders(masking: masking, place: place) }
+            }
             .padding(.horizontal, isFull ? 0 : 8)
             .padding(.vertical, isFull ? 0 : 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -203,6 +206,17 @@ struct EditPage: View {
             .overlay(alignment: .bottom) { notes.padding(.horizontal, 8).padding(.bottom, 12) }
     }
 
+    /// Where they are, or who can be chosen for one.
+    @ViewBuilder private var masks: some View {
+        if part == .masks, let place = zoom.shown {
+            if let choice = search.choice {
+                PersonStage(choice: choice, place: place).opacity(desk.preview.isPlain ? 0 : 1)
+            } else {
+                MaskStage(masking: masking, place: place)
+            }
+        }
+    }
+
     /// Takes the fingers, which do something else while the photo is cropped.
     @ViewBuilder private var touched: some View {
         if part == .crop {
@@ -212,6 +226,7 @@ struct EditPage: View {
                 desk: desk,
                 tools: sections.tools,
                 masking: part == .masks ? masking : nil,
+                search: part == .masks ? search : nil,
                 grip: turned,
                 zoom: zoom,
                 onTurn: follow,
@@ -336,9 +351,9 @@ struct EditBar: View {
     private var close: some View { IconAction(icon: .lucideX, name: .editClose, action: onClose) }
 
     @ViewBuilder private var steps: some View {
-        // What is looked for was the last thing somebody did.
+        // What is looked for or to be chosen was the last thing somebody did.
         IconAction(icon: .lucideUndo2, name: .undo) { if !search.drop() { desk.undo() } }
-            .disabled(!desk.state.canUndo && search.wanted == nil)
+            .disabled(!desk.state.canUndo && !search.isOpen)
         IconAction(icon: .lucideRedo2, name: .editRedo, action: desk.redo).disabled(!desk.state.canRedo)
     }
 

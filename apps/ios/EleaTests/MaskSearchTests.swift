@@ -26,18 +26,18 @@ struct MaskSearchTests {
     }
 
     @Test func `what the server finds becomes a mask that is chosen, and is looked for once`() async throws {
-        search.add(.subject, .subject)
-        #expect(search.wanted?.new == .subject && masking.all.isEmpty && !search.isAwaited, "saving does not wait for it")
+        search.add(.subject)
+        #expect(search.wanted?.sought == .subject && masking.all.isEmpty && !search.isAwaited, "saving does not wait for it")
         answer()
         try await until { search.wanted == nil }
         #expect(masking.mask?.kind == .subject && masking.showsArea && search.notice == nil)
-        search.add(.background, .subject)
+        search.add(.subject, isAround: true)
         #expect(search.wanted == nil && masking.index == 1 && masking.mask?.kind == .background && editor.now.sought == [.subject])
     }
 
     @Test func `while a finger is on the editor nothing is added`() async throws {
         desk.isTouched = true
-        search.add(.sky, .sky)
+        search.add(.sky)
         answer()
         try await until { !editor.now.sought.isEmpty }
         try await Task.sleep(for: .milliseconds(50))
@@ -48,7 +48,7 @@ struct MaskSearchTests {
     }
 
     @Test func `what is given up does not come any more`() async throws {
-        search.add(.subject, .subject)
+        search.add(.subject)
         #expect(search.drop() && search.wanted == nil && !search.drop())
         answer()
         try await until { !editor.now.sought.isEmpty }
@@ -58,7 +58,7 @@ struct MaskSearchTests {
 
     @Test func `a shape is part of the edit that saving waits for`() async throws {
         masking.add(.circle)
-        search.add(.sky, .sky, joining: .subtract)
+        search.add(.sky, joining: .subtract)
         #expect(search.isAwaited)
         async let isWhole = search.settle()
         answer()
@@ -69,7 +69,7 @@ struct MaskSearchTests {
     @Test func `saving stops where a shape is not found`() async throws {
         editor.change { $0.findings = [.nothingClear] }
         masking.add(.circle)
-        search.add(.sky, .sky, joining: .add)
+        search.add(.sky, joining: .add)
         let wanted = try #require(search.wanted)
         async let isWhole = search.settle()
         answer()
@@ -82,7 +82,7 @@ struct MaskSearchTests {
     @Test func `a shape for a mask that is no longer chosen is dropped`() async throws {
         masking.add(.circle)
         masking.add(.gradient)
-        search.add(.sky, .sky, joining: .add)
+        search.add(.sky, joining: .add)
         search.follow()
         #expect(search.wanted != nil, "it is still the one")
         masking.choose(0)
@@ -95,12 +95,12 @@ struct MaskSearchTests {
 
     @Test func `what failed can be tried again where that may help`() async throws {
         editor.change { $0.findings = [.failed(problem: .busy), .failed(problem: .turnedOff)] }
-        search.add(.subject, .subject)
+        search.add(.subject)
         answer()
         try await until { search.notice != nil }
         #expect(search.notice?.canPass == true)
         search.retry()
-        #expect(search.notice == nil && search.wanted?.new == .subject)
+        #expect(search.notice == nil && search.wanted?.sought == .subject)
         answer()
         try await until { search.notice != nil }
         #expect(search.notice?.canPass == false)
@@ -108,7 +108,7 @@ struct MaskSearchTests {
 
     @Test func `a connection that broke while nobody saw the app is made again once somebody does`() async throws {
         editor.change { $0.findings = [.failed(problem: .offline), .found, .failed(problem: .offline)] }
-        search.add(.subject, .subject)
+        search.add(.subject)
         search.disappear()
         answer()
         try await until { editor.now.sought.count == 1 }
@@ -119,14 +119,14 @@ struct MaskSearchTests {
         try await until { search.wanted == nil }
         #expect(masking.mask?.kind == .subject)
 
-        search.add(.sky, .sky)
+        search.add(.sky)
         answer()
         try await until { search.notice != nil }
         #expect(editor.now.sought.count == 3, "somebody saw it break")
     }
 
     @Test func `what the photo takes no more of is said`() async throws {
-        search.add(.subject, .subject)
+        search.add(.subject)
         editor.change { $0.searchLimit = .subjects(most: 2) }
         answer()
         try await until { search.wanted == nil }

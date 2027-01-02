@@ -117,6 +117,7 @@ struct PhotoToolsTests {
             desk: desk,
             tools: tools,
             masking: nil,
+            search: nil,
             grip: desk.grip(of: .contrast),
             zoom: StageZoom(desk),
             onTurn: { _ in },

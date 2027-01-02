@@ -1,6 +1,7 @@
 import EleaEngine
 import Foundation
 import Observation
+import UIKit
 
 /// A photo that somebody wants to edit.
 @Observable
@@ -334,6 +335,23 @@ final class EditDesk {
     func find(_ sought: Sought, _ search: SubjectSearch) async -> Finding {
         let editor = editor
         return (try? await blocking { editor.find(sought: sought, search: search) }) ?? .stopped
+    }
+
+    /// Who was found to be chosen for a mask of its own, or for a further shape of one.
+    func persons(for mask: Int?) -> [PersonState] { editor.persons(index: mask.map(UInt32.init)) }
+
+    /// Names who is at a place.
+    func person(at place: CGPoint) -> String? { editor.personAt(x: place.x, y: place.y) }
+
+    /// Where somebody is in what the crop leaves of the photo, and what they look like in a picture of this shape and so many
+    /// pixels high.
+    func shape(of person: String, cut: CGSize, height: CGFloat) async -> (CGImage?, UIImage?) {
+        let editor = editor
+        let shape = try? await blocking {
+            let picture = editor.personPicture(map: person, aspect: cut.width / cut.height, height: UInt32(height))
+            return (editor.personArea(map: person).flatMap(CGImage.covering), picture.flatMap(LoadedPicture.init)?.image)
+        }
+        return shape ?? (nil, nil)
     }
 
     /// Where a mask is.

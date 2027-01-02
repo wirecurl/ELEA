@@ -1878,8 +1878,8 @@ fn a_photo_turned_offline_before_an_update_keeps_its_masks_after_it() {
 /// What the server says of itself while it finds the subject and the sky of photos, or nothing.
 fn finding(finds: bool) -> ResponseTemplate {
     let info = json!({
-        "version": "0.9.0", "needsSetup": false, "passkeys": true, "editing": elea_protocol::SKY_SINCE,
-        "subjects": finds, "sky": finds,
+        "version": "0.9.0", "needsSetup": false, "passkeys": true, "editing": elea_protocol::PERSONS_SINCE,
+        "subjects": finds, "sky": finds, "persons": finds,
     });
     ResponseTemplate::new(200).set_body_json(info)
 }
@@ -2003,9 +2003,129 @@ fn what_cannot_be_looked_for_is_offered_to_nobody_who_could_not_change_that() {
         let me = json!({ "id": id, "username": "anna", "name": "Anna", "isAdmin": is_admin, "personalLibraryId": id });
         answers_first(&server, "GET", "/api/me", ResponseTemplate::new(200).set_body_json(me));
         let editor = opened(&refreshed(&server));
-        assert_eq!((editor.offer(Sought::Subject), editor.offer(Sought::Sky)), (offer, Offer::None), "{is_admin}");
+        let offers = [Sought::Subject, Sought::Sky, Sought::Person].map(|sought| editor.offer(sought));
+        assert_eq!(offers, [offer, Offer::None, Offer::None], "{is_admin}");
     }
     let server = with_photo();
     server.answers("GET", &format!("/api/assets/{PHOTO}/preview"), drawn([120; 3]));
     assert_eq!(opened(&refreshed(&server)).offer(Sought::Subject), Offer::None, "the server is too old");
+}
+
+/// Names the map below.
+const RIGHT: &str = "bc1e0e9cf626b87031edee9a0ab290c4f15b12e8d8d349884844b57a6ec0f409";
+
+/// Somebody in the last three of the 8 columns of a photo.
+fn right_end() -> ResponseTemplate {
+    let map = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x08\x00\x00\x00\x04\x08\x00\x00\x00\x00\x96\xa6!,\x00\x00\x00\x14\
+        IDATx\x9ccd\x00\x81\xff\x0c\x0cL`\x06\x036\x06\x00\x1e\x96\x01\x07\xe1\xb3#z\x00\x00\x00\x00IEND\xaeB`\x82";
+    ResponseTemplate::new(200).set_body_raw(map, "image/png")
+}
+
+fn persons_address() -> String {
+    format!("/api/assets/{PHOTO}/persons")
+}
+
+/// The server with a photo in which it finds the first so many of two persons.
+fn with_persons(count: usize) -> Server {
+    let server = with_found(finding(true));
+    let mut persons = vec![
+        json!({ "map": LEFT, "left": 0, "top": 0, "width": 0.5, "height": 1 }),
+        json!({ "map": RIGHT, "left": 0.625, "top": 0, "width": 0.375, "height": 1 }),
+    ];
+    persons.truncate(count);
+    let answer = json!({ "persons": persons, "everyone": null });
+    server.answers("POST", &persons_address(), ResponseTemplate::new(200).set_body_json(answer));
+    server.answers("GET", &format!("/api/assets/{PHOTO}/subject/{RIGHT}"), right_end());
+    server
+}
+
+fn who(editor: &PhotoEditor, index: Option<u32>) -> Vec<(String, bool, PersonSide)> {
+    editor.persons(index).into_iter().map(|person| (person.map, person.is_free, person.side)).collect()
+}
+
+#[test]
+fn one_of_several_persons_is_chosen_for_a_mask() {
+    let server = with_persons(2);
+    let editor = opened(&refreshed(&server));
+    let (one, other) = (|| NewMask::Person { map: LEFT.into() }, || NewMask::AroundPerson { map: RIGHT.into() });
+    assert_eq!((editor.offer(Sought::Person), editor.knows(Sought::Person, None)), (Offer::Ready, false));
+    assert_eq!((editor.persons(None), editor.add_mask(one())), (vec![], None), "they are not found yet");
+
+    assert_eq!(editor.find(Sought::Person, &SubjectSearch::new()), Finding::Found);
+    assert!(editor.knows(Sought::Person, None) && !editor.state().can_undo);
+    assert_eq!(who(&editor, None), [(LEFT.into(), true, PersonSide::Left), (RIGHT.into(), true, PersonSide::Right)]);
+    assert_eq!((editor.add_mask(one()), editor.add_mask(other())), (Some(0), Some(1)));
+    let names: Vec<_> = editor.masks().masks.into_iter().map(|mask| (mask.kind, mask.number)).collect();
+    assert_eq!(names, [(MaskKind::Person, 1), (MaskKind::AroundPerson, 2)]);
+    let of = |index| {
+        let area = editor.mask_area(index).expect("an area");
+        (area.bytes[0], area.bytes[area.width as usize - 1])
+    };
+    assert_eq!((of(0), of(1)), ((255, 0), (255, 0)));
+    assert_eq!(editor.add_mask(NewMask::Person { map: "ab".repeat(32) }), None, "nobody of them");
+}
+
+#[test]
+fn only_persons_there_is_room_for_can_be_chosen() {
+    let server = with_persons(2);
+    let editor = opened(&refreshed(&server));
+    for sought in [Sought::Person, Sought::Sky] {
+        assert_eq!(editor.find(sought, &SubjectSearch::new()), Finding::Found);
+    }
+    let free = |index| who(&editor, index).into_iter().map(|(_, is_free, _)| is_free).collect::<Vec<_>>();
+    assert_eq!(editor.add_mask(NewMask::Sky), Some(0));
+    assert_eq!((free(None), free(Some(0))), (vec![true, true], vec![false, false]), "that one is of the sky");
+    assert_eq!(editor.add_mask(NewMask::Person { map: RIGHT.into() }), Some(1));
+    assert_eq!((free(None), free(Some(1))), (vec![false, true], vec![false, true]));
+    assert_eq!(editor.limit_for(Sought::Person, None), None, "there is still one to choose");
+    assert_eq!(editor.add_mask(NewMask::Person { map: LEFT.into() }), None);
+    assert_eq!(editor.add_shape(1, NewMask::AroundPerson { map: LEFT.into() }, MaskJoining::Add), None);
+    assert_eq!(editor.add_shape(1, NewMask::AroundPerson { map: RIGHT.into() }, MaskJoining::Add), Some(1));
+}
+
+#[test]
+fn persons_are_shown_where_the_photo_lies() {
+    let server = with_persons(2);
+    let editor = opened(&refreshed(&server));
+    assert_eq!(editor.find(Sought::Person, &SubjectSearch::new()), Finding::Found);
+    let area = editor.person_area(RIGHT).expect("an area");
+    let row = &area.bytes[..area.width as usize];
+    assert_eq!((row[0], row[row.len() / 2], row[row.len() - 1]), (0, 0, 255));
+    let picture = editor.person_picture(RIGHT, 0.75, 240).expect("a picture");
+    assert_eq!((picture.width, picture.height), (3, 4));
+    assert!(picture.pixels[..3].iter().all(|channel| channel.abs_diff(120) < 3), "{:?}", picture.pixels);
+    let small = editor.person_picture(LEFT, 0.75, 2).expect("a picture");
+    assert_eq!((small.width, small.height), (2, 2), "all there is of the photo above and below them");
+    assert_eq!((editor.person_area("ab"), editor.person_picture("ab", 0.75, 240)), (None, None));
+    for person in editor.persons(None) {
+        let MaskPoint { x, y } = person.middle.expect("they show");
+        assert_eq!(editor.person_at(x, y), Some(person.map));
+    }
+    assert_eq!((editor.person_at(0.55, 0.5), editor.person_at(1.1, 0.5)), (None, None));
+
+    editor.mirror();
+    editor.let_go();
+    assert_eq!(who(&editor, None), [(RIGHT.into(), true, PersonSide::Left), (LEFT.into(), true, PersonSide::Right)]);
+    assert_eq!(editor.person_at(0.1, 0.5).as_deref(), Some(RIGHT));
+
+    editor.grab_crop();
+    editor.drag_crop(CropGrip { across: -1, down: 0 }, 150.0, 0.0);
+    editor.let_go();
+    let shown: Vec<_> = editor.persons(None).iter().map(|person| person.middle.is_some()).collect();
+    assert_eq!(shown, [false, true]);
+}
+
+#[test]
+fn a_photo_without_several_persons_has_nobody_to_choose() {
+    for (count, finding) in [(0, Finding::NothingClear), (1, Finding::Alone)] {
+        let server = with_persons(count);
+        let editor = opened(&refreshed(&server));
+        assert_eq!(editor.find(Sought::Person, &SubjectSearch::new()), finding);
+        assert_eq!((editor.knows(Sought::Person, None), editor.persons(None)), (false, vec![]));
+    }
+    let server = with_persons(2);
+    answers_first(&server, "POST", &persons_address(), refusing(429, "too_many_subjects"));
+    let editor = opened(&refreshed(&server));
+    let busy = Finding::Failed { problem: SearchProblem::Busy };
+    assert_eq!(editor.find(Sought::Person, &SubjectSearch::new()), busy);
 }

@@ -8,6 +8,7 @@ mod masking;
 mod masks;
 mod negative;
 mod painting;
+mod persons;
 mod pick;
 mod ranges;
 mod search;
@@ -29,6 +30,7 @@ pub use masking::{
 pub use masks::{BrightnessLeft, Cells, Cover, Found, Layer, TintsLeft};
 pub use negative::{Corners, Detail, Development, Framing, Negative, Table, Texels};
 pub use painting::{MaskBrush, Painting};
+pub use persons::{PersonSide, PersonState};
 pub use pick::Picking;
 pub use ranges::{MaskRange, MaskTint, usual_tolerance};
 pub use search::{Finding, Offer, SearchProblem, Sought, SubjectSearch};

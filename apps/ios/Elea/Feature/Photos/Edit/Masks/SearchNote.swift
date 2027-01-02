@@ -34,13 +34,14 @@ struct SearchNote: View {
 }
 
 extension Sought {
-    static let all = [Self.subject, .sky]
+    static let all = [Self.subject, .sky, .person]
 
     /// As a mask, and all but that.
-    var new: (itself: NewMask, around: NewMask) {
+    var kinds: (itself: MaskKind, around: MaskKind) {
         switch self {
         case .subject: (.subject, .background)
         case .sky: (.sky, .aroundSky)
+        case .person: (.person, .aroundPerson)
         }
     }
 
@@ -48,7 +49,7 @@ extension Sought {
     var off: LocalizedStringResource {
         switch self {
         case .subject: .editSubjectOff
-        case .sky: .editSkyOff
+        case .sky, .person: .editSkyOff
         }
     }
 
@@ -56,6 +57,7 @@ extension Sought {
         switch self {
         case .subject: .editSubjectSearching
         case .sky: .editSkySearching
+        case .person: .editPersonsSearching
         }
     }
 
@@ -63,19 +65,39 @@ extension Sought {
         switch self {
         case .subject: .editSubjectCancel
         case .sky: .editSkyCancel
+        case .person: .editPersonsCancel
         }
     }
-}
 
-extension NewMask {
-    nonisolated var kind: MaskKind {
+    fileprivate var none: LocalizedStringResource {
         switch self {
-        case .gradient: .gradient
-        case .circle: .circle
-        case .subject: .subject
-        case .background: .background
-        case .sky: .sky
-        case .aroundSky: .aroundSky
+        case .subject: .editSubjectNone
+        case .sky: .editSkyNone
+        case .person: .editPersonsNone
+        }
+    }
+
+    fileprivate func told(_ problem: SearchProblem) -> LocalizedStringResource {
+        switch problem {
+        case .turnedOff: either(.editSubjectDisabled, .editSkyDisabled, .editPersonsDisabled)
+        case .noModel: either(.editSubjectNoModel, .editSkyNoModel, .editPersonsNoModel)
+        case .busy: either(.editSubjectBusy, .editSkyBusy, .editPersonsBusy)
+        case .noMemory: either(.editSubjectNoMemory, .editSkyNoMemory, .editPersonsNoMemory)
+        case .originalsAway: .problemOriginalsAway
+        case .offline: .editSubjectOffline
+        case .failed: either(.editSubjectFailed, .editSkyFailed, .editPersonsFailed)
+        }
+    }
+
+    private func either(
+        _ subject: LocalizedStringResource,
+        _ sky: LocalizedStringResource,
+        _ person: LocalizedStringResource
+    ) -> LocalizedStringResource {
+        switch self {
+        case .subject: subject
+        case .sky: sky
+        case .person: person
         }
     }
 }
@@ -84,7 +106,7 @@ extension MaskSearch.Notice {
     /// Whether asking again may change it.
     var canPass: Bool {
         switch self {
-        case .none, .full, .failed(.turnedOff, _), .failed(.noMemory, _): false
+        case .none, .alone, .full, .failed(.turnedOff, _), .failed(.noMemory, _): false
         case .failed: true
         }
     }
@@ -92,20 +114,9 @@ extension MaskSearch.Notice {
     var told: LocalizedStringResource {
         switch self {
         case .full(let limit): limit.told
-        case .none(let wanted): wanted.sought == .sky ? .editSkyNone : .editSubjectNone
-        case .failed(let problem, let wanted): Self.told(problem, isOfSky: wanted.sought == .sky)
-        }
-    }
-
-    private static func told(_ problem: SearchProblem, isOfSky: Bool) -> LocalizedStringResource {
-        switch problem {
-        case .turnedOff: isOfSky ? .editSkyDisabled : .editSubjectDisabled
-        case .noModel: isOfSky ? .editSkyNoModel : .editSubjectNoModel
-        case .busy: isOfSky ? .editSkyBusy : .editSubjectBusy
-        case .noMemory: isOfSky ? .editSkyNoMemory : .editSubjectNoMemory
-        case .originalsAway: .problemOriginalsAway
-        case .offline: .editSubjectOffline
-        case .failed: isOfSky ? .editSkyFailed : .editSubjectFailed
+        case .none(let wanted): wanted.sought.none
+        case .alone: .editPersonsOne
+        case .failed(let problem, let wanted): wanted.sought.told(problem)
         }
     }
 }

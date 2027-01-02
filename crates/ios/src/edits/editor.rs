@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use elea_editing::SensorLight;
 use elea_library::{
-    Amounts, Base, Darkroom, Editor, Error, ErrorKind, FoundSubject, Library, LightBehind, MaskSubject, Settings,
-    WideRoom,
+    Amounts, Base, Darkroom, Editor, Error, ErrorKind, FoundPerson, FoundSubject, Library, LightBehind, MaskSubject,
+    Settings, WideRoom,
 };
 use elea_protocol::{Adjustments, Grain, MAX_AMOUNT, Mask, PhotoEdit};
 
@@ -126,6 +126,8 @@ pub struct PhotoEditor {
     pub(super) seated: Mutex<Option<Arc<Seated>>>,
     /// What the server found in the photo since it was opened.
     pub(super) found: Mutex<Vec<MaskSubject>>,
+    /// The same of its persons, if there are several.
+    pub(super) persons: Mutex<Vec<FoundPerson>>,
 }
 
 /// A photo that is being edited as it was at some moment, with all its steps.
@@ -193,6 +195,7 @@ impl Engine {
             making: Mutex::default(),
             seated: Mutex::default(),
             found: Mutex::default(),
+            persons: Mutex::default(),
         };
         Ok(Opening::Ready { editor: Arc::new(editor) })
     }
@@ -358,12 +361,18 @@ impl PhotoEditor {
 
     /// Lets masks be of what the server found.
     pub(super) fn learn(&self, found: &FoundSubject) {
-        // A negative that is being made has what the last one knew.
-        let _making = lock(&self.making);
-        found.teach(&lock(&self.negative).room);
+        self.teach([found]);
         let mut all = lock(&self.found);
         all.retain(|known| known.kind != found.subject.kind);
         all.push(found.subject.clone());
+    }
+
+    /// Has the photo drawn with masks of this.
+    pub(super) fn teach<'a>(&self, found: impl IntoIterator<Item = &'a FoundSubject>) {
+        // A negative that is being made has what the last one knew.
+        let _making = lock(&self.making);
+        let room = Arc::clone(&lock(&self.negative).room);
+        found.into_iter().for_each(|found| found.teach(&room));
     }
 
     fn light(&self, light: Option<SensorLight>) {

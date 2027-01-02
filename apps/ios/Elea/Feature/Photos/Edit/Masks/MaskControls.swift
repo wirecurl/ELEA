@@ -13,6 +13,10 @@ struct MaskControls: View {
     @State private var showsMasks = false
 
     var body: some View {
+        if let choice = search.choice { PersonControls(search: search, choice: choice, place: place) } else { masks }
+    }
+
+    @ViewBuilder private var masks: some View {
         switch place {
         case .below, .low:
             VStack(spacing: place == .low ? 0 : 4) {
@@ -320,20 +324,21 @@ struct MaskControls: View {
     private func found(_ sought: Sought, joining: MaskJoining?) -> some View {
         switch desk.offer(sought) {
         case .none: EmptyView()
-        case .turnedOff: if joining == nil { Blocked(new: sought.new.itself, reason: sought.off) }
+        case .turnedOff: if joining == nil { Blocked(kind: sought.kinds.itself, reason: sought.off) }
         case .ready:
             if let limit = desk.limit(for: sought, in: joining == nil ? nil : masking.index) {
-                Blocked(new: sought.new.itself, reason: limit.told)
+                Blocked(kind: sought.kinds.itself, reason: limit.told)
             } else {
-                add(sought.new.itself, sought, joining: joining)
+                add(sought, isAround: false, joining: joining)
                 // Taking away what is around something is keeping only that, and the other way round.
-                if joining == nil || joining == .add { add(sought.new.around, sought, joining: joining) }
+                if joining == nil || joining == .add { add(sought, isAround: true, joining: joining) }
             }
         }
     }
 
-    private func add(_ new: NewMask, _ sought: Sought, joining: MaskJoining?) -> some View {
-        MenuAction(icon: new.kind.icon, name: new.kind.name) { search.add(new, sought, joining: joining) }
+    private func add(_ sought: Sought, isAround: Bool, joining: MaskJoining?) -> some View {
+        let kind = isAround ? sought.kinds.around : sought.kinds.itself
+        return MenuAction(icon: kind.icon, name: kind.name) { search.add(sought, isAround: isAround, joining: joining) }
     }
 }
 
@@ -343,15 +348,15 @@ private extension MaskTint {
 
 /// A mask there cannot be, and why.
 private struct Blocked: View {
-    let new: NewMask
+    let kind: MaskKind
     let reason: LocalizedStringResource
 
     var body: some View {
         Button {
         } label: {
-            Text(new.kind.name)
+            Text(kind.name)
             Text(reason)
-            Image(new.kind.icon)
+            Image(kind.icon)
         }
         .disabled(true)
     }
@@ -427,7 +432,8 @@ extension MaskKind {
         case .background: .editMaskBackground
         case .sky: .editMaskSky
         case .aroundSky: .editMaskAroundSky
-        case .person, .aroundPerson: .editMaskPerson
+        case .person: .editMaskPerson
+        case .aroundPerson: .editMaskAroundPerson
         case .everyone: .editMaskEveryone
         case .aroundEveryone: .editMaskAroundEveryone
         }

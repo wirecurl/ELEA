@@ -8,6 +8,7 @@ struct EditTouches: StageTouches {
     let tools: PhotoTools
     /// Nil while its controls do not show.
     let masking: Masking?
+    let search: MaskSearch?
     /// Nil while the controls have no number.
     let grip: DialGrip?
     let zoom: StageZoom
@@ -19,10 +20,10 @@ struct EditTouches: StageTouches {
     private static let marks = UISelectionFeedbackGenerator()
     private static let stops = UIImpactFeedbackGenerator(style: .medium)
 
-    var takesAll: Bool { masking?.paints == true }
+    var takesAll: Bool { masking?.paints == true || search?.choice != nil }
 
     func stroke(at point: CGPoint) -> Stroke? {
-        if masking?.picksTint == true { return nil }
+        if masking?.picksTint == true || search?.choice != nil { return nil }
         if let masking, masking.paints { return zoom.shown.flatMap { masking.stroke(at: point, in: $0) } }
         if tools.tool == .ranges {
             return place(at: point).flatMap { tools.stroke(at: $0, onTick: Self.feel) }.flatMap(told)
@@ -38,6 +39,10 @@ struct EditTouches: StageTouches {
     func hold(_ isHeld: Bool) { desk.preview.isPlain = isHeld && desk.state.hasColour }
 
     func tap(at point: CGPoint) -> Bool {
+        if let search, let choice = search.choice {
+            if let person = place(at: point).flatMap(choice.at) { search.choose(person) }
+            return true
+        }
         if takesAll {
             guard let stroke = stroke(at: point) else { return true }
             stroke.begin(at: point)

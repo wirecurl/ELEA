@@ -20,7 +20,7 @@ struct EditSavingTests {
         saving = EditSaving(desk, once: search)
         editor.change { $0.state.isWorthSaving = true }
         masking.add(.circle)
-        search.add(.sky, .sky, joining: .subtract)
+        search.add(.sky, joining: .subtract)
     }
 
     /// Answers the search, and lets go of what is saved then.

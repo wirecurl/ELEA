@@ -1,30 +1,27 @@
-//! Having the server look for the subject of a photo or for its sky, to make masks of.
+//! Having the server look for the subject of a photo, for its sky or for its persons, to make masks of.
 
-use elea_library::{ErrorKind, Mask, MaskSubject, SubjectAnswer, masks};
+use elea_library::{Error, ErrorKind, Mask, MaskSubject, PersonsAnswer, SubjectAnswer, masks};
 use elea_protocol::SubjectKind;
 
 use super::editor::{PhotoEditor, lock};
 use super::masking::{MaskLimit, NewMask, limit_of};
 
-/// What the server finds at most one of in a photo.
+/// What the server finds in a photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum Sought {
     Subject,
     Sky,
-}
-
-impl From<Sought> for elea_library::Sought {
-    fn from(sought: Sought) -> Self {
-        match sought {
-            Sought::Subject => Self::Subject,
-            Sought::Sky => Self::Sky,
-        }
-    }
+    /// One of several, who is to be chosen of [`PhotoEditor::persons`] then.
+    Person,
 }
 
 impl From<Sought> for SubjectKind {
     fn from(sought: Sought) -> Self {
-        elea_library::Sought::from(sought).into()
+        match sought {
+            Sought::Subject => Self::Subject,
+            Sought::Sky => Self::Sky,
+            Sought::Person => Self::Person,
+        }
     }
 }
 
@@ -59,8 +56,10 @@ impl SubjectSearch {
 pub enum Finding {
     /// From now on there can be masks of it.
     Found,
-    /// Nothing in the photo stands out from the rest, or it has no sky.
+    /// Nothing in the photo stands out from the rest, or it has no sky or nobody in it.
     NothingClear,
+    /// There is one person only, whom the subject is as well.
+    Alone,
     Stopped,
     Failed {
         problem: SearchProblem,
@@ -102,6 +101,8 @@ impl PhotoEditor {
         let (draws, finds, misses) = match sought {
             Sought::Subject => (account.draws_subjects(), account.finds_subjects(), account.misses_subjects()),
             Sought::Sky => (account.draws_sky(), account.finds_sky(), account.misses_sky()),
+            // Of whom there are masks already says nothing of the others.
+            Sought::Person => (false, account.finds_persons(), account.misses_persons()),
         };
         if finds || (draws && self.knows(sought, None)) {
             Offer::Ready
@@ -114,7 +115,10 @@ impl PhotoEditor {
 
     /// Whether it is found already for a further mask, or for a further shape of the mask at `index`.
     pub fn knows(&self, sought: Sought, index: Option<u32>) -> bool {
-        self.known(sought.into(), index).is_some()
+        match sought {
+            Sought::Subject | Sought::Sky => self.known(sought.into(), index).is_some(),
+            Sought::Person => !lock(&self.persons).is_empty(),
+        }
     }
 
     /// What is in the way of such a mask or shape, beside how many of them there are.
@@ -126,18 +130,41 @@ impl PhotoEditor {
 
     /// Has the server look for it, which may take minutes. Blocks.
     pub fn find(&self, sought: Sought, search: &SubjectSearch) -> Finding {
-        let found = match self.library.find_subject(self.key, sought.into(), &search.0) {
-            Ok(SubjectAnswer::Found(found)) => found,
-            Ok(SubjectAnswer::NothingClear) => return Finding::NothingClear,
-            Ok(SubjectAnswer::Stopped) => return Finding::Stopped,
-            Err(error) => return Finding::Failed { problem: error.kind().into() },
+        let finding = match sought {
+            Sought::Subject => self.find_one(elea_library::Sought::Subject, search),
+            Sought::Sky => self.find_one(elea_library::Sought::Sky, search),
+            Sought::Person => self.find_persons(search),
         };
-        self.learn(&found);
-        Finding::Found
+        finding.unwrap_or_else(|error| Finding::Failed { problem: error.kind().into() })
     }
 }
 
 impl PhotoEditor {
+    fn find_one(&self, sought: elea_library::Sought, search: &SubjectSearch) -> Result<Finding, Error> {
+        Ok(match self.library.find_subject(self.key, sought, &search.0)? {
+            SubjectAnswer::Found(found) => {
+                self.learn(&found);
+                Finding::Found
+            }
+            SubjectAnswer::NothingClear => Finding::NothingClear,
+            SubjectAnswer::Stopped => Finding::Stopped,
+        })
+    }
+
+    fn find_persons(&self, search: &SubjectSearch) -> Result<Finding, Error> {
+        let PersonsAnswer::Found(found) = self.library.find_persons(self.key, &search.0)? else {
+            return Ok(Finding::Stopped);
+        };
+        Ok(match found.persons.len() {
+            0 => Finding::NothingClear,
+            1 => Finding::Alone,
+            _ => {
+                self.meet(found);
+                Finding::Found
+            }
+        })
+    }
+
     /// Before all else what the mask at `index` is of already: it takes no other.
     pub(super) fn known(&self, kind: SubjectKind, index: Option<u32>) -> Option<MaskSubject> {
         let editor = lock(&self.editor);
@@ -161,6 +188,8 @@ impl PhotoEditor {
             NewMask::Background => of(SubjectKind::Subject, true),
             NewMask::Sky => of(SubjectKind::Sky, false),
             NewMask::AroundSky => of(SubjectKind::Sky, true),
+            NewMask::Person { map } => Some(masks::new_subject(self.somebody(&map)?, false)),
+            NewMask::AroundPerson { map } => Some(masks::new_subject(self.somebody(&map)?, true)),
         }
     }
 }

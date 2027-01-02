@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use elea_color::Coverage;
+use elea_color::{Coverage, Subject};
 use elea_library::masks::{
     self, Full, GradientEnd, Joining, MaskGrip as Held, MaskKind as Kind, MaskMap, Radius, ShapePlace,
 };
@@ -69,7 +69,7 @@ impl From<Kind> for MaskKind {
 }
 
 /// What a new mask or shape is that does not begin with a stroke.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum NewMask {
     Gradient,
     Circle,
@@ -77,6 +77,13 @@ pub enum NewMask {
     Background,
     Sky,
     AroundSky,
+    /// Somebody of [`PhotoEditor::persons`] by the name of their map.
+    Person {
+        map: String,
+    },
+    AroundPerson {
+        map: String,
+    },
 }
 
 /// What is in the way of a further mask or shape, with how many there can be of it.
@@ -288,11 +295,11 @@ impl View {
         Self { map: editor.mask_map(), crop: editor.state().crop }
     }
 
-    fn seen(&self, [x, y]: [f64; 2]) -> MaskPoint {
+    pub(super) fn seen(&self, [x, y]: [f64; 2]) -> MaskPoint {
         MaskPoint { x: (x - self.crop.left) / self.crop.width, y: (y - self.crop.top) / self.crop.height }
     }
 
-    fn in_frame(&self, x: f64, y: f64) -> [f64; 2] {
+    pub(super) fn in_frame(&self, x: f64, y: f64) -> [f64; 2] {
         [self.crop.left + x * self.crop.width, self.crop.top + y * self.crop.height]
     }
 
@@ -324,7 +331,15 @@ impl View {
     pub(super) fn area_in(&self, coverage: &Coverage, editor: &Editor) -> MaskArea {
         let (width, height) = editor.size();
         let long = f64::from(width.max(height));
-        self.area(coverage, [width, height].map(|side| f64::from(side) / long))
+        self.area(coverage.size(), &coverage.cells(), [width, height].map(|side| f64::from(side) / long))
+    }
+
+    /// Of what the server found, whose map is made for the shape of its photo.
+    #[expect(clippy::cast_precision_loss, reason = "a few cells")]
+    pub(super) fn area_of(&self, found: &Subject) -> MaskArea {
+        let (width, height) = found.size();
+        let long = width.max(height) as f64;
+        self.area(found.size(), found.cells(), [width, height].map(|side| side as f64 / long))
     }
 
     /// Of a photo whose sides are such parts of its longer one.
@@ -334,10 +349,9 @@ impl View {
         clippy::cast_precision_loss,
         reason = "places among a few cells"
     )]
-    fn area(&self, coverage: &Coverage, sides: [f64; 2]) -> MaskArea {
+    fn area(&self, size: (usize, usize), cells: &[u8], sides: [f64; 2]) -> MaskArea {
         let scale = AREA_SIDE / self.crop.width.max(self.crop.height);
         let [width, height] = [self.crop.width, self.crop.height].map(|side| (side * scale).round().max(1.0) as usize);
-        let (size, cells) = (coverage.size(), coverage.cells());
         let part = |index: usize, count: usize| (index as f64 + 0.5) / count as f64;
         // The two cells around a place and how far it is on the way from the first to the second.
         let between = |place: f64, count: usize| {

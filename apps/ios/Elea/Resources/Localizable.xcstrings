@@ -3494,6 +3494,23 @@
         }
       }
     },
+    "edit_mask_around_person" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles außer Person"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything but one person"
+          }
+        }
+      }
+    },
     "edit_mask_around_person_name" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4323,6 +4340,312 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Orientation"
+          }
+        }
+      }
+    },
+    "edit_persons_busy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es warten schon zu viele Fotos auf ihre Personen. Versuche es gleich noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many photos are waiting to have their persons told apart. Try again in a moment."
+          }
+        }
+      }
+    },
+    "edit_persons_cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personensuche abbrechen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel the search for persons"
+          }
+        }
+      }
+    },
+    "edit_persons_choose" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle eine Person, hier oder auf dem Foto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a person, here or on the photo."
+          }
+        }
+      }
+    },
+    "edit_persons_disabled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Personenauswahl ist auf diesem Server ausgeschaltet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telling persons apart is turned off on this server."
+          }
+        }
+      }
+    },
+    "edit_persons_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Personen im Foto konnten nicht gesucht werden. Versuche es noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The persons in the photo could not be looked for. Try again."
+          }
+        }
+      }
+    },
+    "edit_persons_full" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Masken dieses Fotos enthalten schon zwei verschiedene Auswahlen. Wählbar ist nur, wer schon eine Maske hat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The masks of this photo are of two selections already. Only a person who has a mask can be chosen."
+          }
+        }
+      }
+    },
+    "edit_persons_leave" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle die Person, die ausgenommen wird, hier oder auf dem Foto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the person to leave out, here or on the photo."
+          }
+        }
+      }
+    },
+    "edit_persons_left" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "links"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "left"
+          }
+        }
+      }
+    },
+    "edit_persons_limit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Masken eines Fotos zusammen können höchstens zwei verschiedene Auswahlen enthalten: Motiv, Himmel oder Personen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All masks of a photo together can be of two selections at most: subject, sky or persons."
+          }
+        }
+      }
+    },
+    "edit_persons_middle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "middle"
+          }
+        }
+      }
+    },
+    "edit_persons_name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person %1$@, %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "edit_persons_no_memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat gerade zu wenig freien Arbeitsspeicher, um Personen zu finden. Versuche es später noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has too little free memory to tell persons apart right now. Try again later."
+          }
+        }
+      }
+    },
+    "edit_persons_no_model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Modelle für Personen sind noch nicht auf dem Server. Versuche es später noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The models that tell persons apart are not on the server yet. Try again later."
+          }
+        }
+      }
+    },
+    "edit_persons_none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesem Foto sind keine Personen zu erkennen. Du kannst jemanden stattdessen mit dem Pinsel ausmalen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No persons were found in this photo. You can paint over somebody with the brush instead."
+          }
+        }
+      }
+    },
+    "edit_persons_one" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesem Foto ist nur eine Person zu erkennen. Nimm dafür „Motiv“ oder „Hintergrund“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only one person was found in this photo. Choose “Subject” or “Background” for them instead."
+          }
+        }
+      }
+    },
+    "edit_persons_right" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rechts"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "right"
+          }
+        }
+      }
+    },
+    "edit_persons_searching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personen werden gesucht …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for persons …"
+          }
+        }
+      }
+    },
+    "edit_persons_stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niemanden wählen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose nobody"
           }
         }
       }
