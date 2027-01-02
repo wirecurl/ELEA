@@ -17,8 +17,11 @@ protocol StageTouches {
     func stroke(at point: CGPoint) -> Stroke?
     /// Whether a finger lies still.
     func hold(_ isHeld: Bool)
-    /// A finger that did nothing else lifts.
-    func tap(at point: CGPoint)
+    /// A finger that did nothing else lifts. Says whether that did something; otherwise two of them are a double tap.
+    func tap(at point: CGPoint) -> Bool
+    func doubleTap(at point: CGPoint)
+    /// Several fingers went on.
+    func pinch(_ pinch: Pinch)
 }
 
 /// Makes out what fingers want on the photo, with times in seconds.
@@ -30,6 +33,15 @@ final class StageFingers {
     /// How far a finger goes before it is a stroke, and the part of that which is still lying still.
     private static let slop: CGFloat = 8
     private static let still: CGFloat = 2
+    /// How close together two taps are one double tap, in time from landing to landing and in place.
+    private static let twice: TimeInterval = 0.5
+    private static let reach: CGFloat = 48
+
+    /// Where and when a finger landed that did nothing but tap.
+    struct Tap {
+        let point: CGPoint
+        let time: TimeInterval
+    }
 
     private enum Meaning {
         case open, stroke, hold
@@ -38,16 +50,18 @@ final class StageFingers {
     }
 
     private let touches: StageTouches
-    private let start: CGPoint
+    private let landing: Tap
+    private let last: Tap?
     private var meaning = Meaning.open
     private var stroke: Stroke?
     private var rest: CGPoint
     private var restsSince: TimeInterval
     private var strokesSince: TimeInterval
 
-    init(_ touches: StageTouches, at point: CGPoint, time: TimeInterval) {
-        self.touches = touches
-        (start, rest) = (point, point)
+    /// The first finger lands, after a `last` tap that may be one of two.
+    init(_ touches: StageTouches, at point: CGPoint, time: TimeInterval, after last: Tap? = nil) {
+        (self.touches, self.last) = (touches, last)
+        (landing, rest) = (Tap(point: point, time: time), point)
         (restsSince, strokesSince) = (time, time)
     }
 
@@ -67,10 +81,10 @@ final class StageFingers {
         if count > 1, meaning != .many {
             leave(isLost: meaning == .open || (meaning == .stroke && !isSure(now)))
             meaning = .many
-        } else if meaning == .open, distance(point, start) > Self.slop {
+        } else if meaning == .open, distance(point, landing.point) > Self.slop {
             meaning = .stroke
             strokesSince = now
-            stroke = touches.stroke(at: start)
+            stroke = touches.stroke(at: landing.point)
             stroke?.begin(at: point)
         } else if meaning == .open, distance(point, rest) > Self.still {
             (rest, restsSince) = (point, now)
@@ -78,12 +92,16 @@ final class StageFingers {
         stroke?.move(to: point, isSure: isSure(now))
     }
 
-    /// Ends what they do, as if it had never begun if that is lost.
-    func leave(isLost: Bool) {
+    /// Ends what they do, as if it had never begun if that is lost. Tells of a tap that may be the first of two.
+    @discardableResult
+    func leave(isLost: Bool) -> Tap? {
         if meaning == .hold { touches.hold(false) }
-        if meaning == .open, !isLost { touches.tap(at: start) }
         if isLost { stroke?.cancel() } else { stroke?.end() }
         stroke = nil
+        guard meaning == .open, !isLost, !touches.tap(at: landing.point) else { return nil }
+        guard let last, landing.time - last.time < Self.twice, distance(landing.point, last.point) < Self.reach else { return landing }
+        touches.doubleTap(at: landing.point)
+        return nil
     }
 
     private func isSure(_ now: TimeInterval) -> Bool { now - strokesSince >= Self.together }

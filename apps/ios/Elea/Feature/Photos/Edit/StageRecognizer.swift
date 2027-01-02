@@ -6,6 +6,8 @@ final class StageRecognizer: UIGestureRecognizer {
     var touches: StageTouches
     private var fingers: StageFingers?
     private var first: UITouch?
+    private var places: [UITouch: CGPoint] = [:]
+    private var tapped: StageFingers.Tap?
     private var waiting: Task<Void, Never>?
 
     init(_ touches: StageTouches) {
@@ -16,7 +18,7 @@ final class StageRecognizer: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         if fingers == nil, let touch = touches.first {
             first = touch
-            fingers = StageFingers(self.touches, at: touch.location(in: view), time: touch.timestamp)
+            fingers = StageFingers(self.touches, at: touch.location(in: view), time: touch.timestamp, after: tapped)
             wait()
         }
         follow(event)
@@ -35,7 +37,10 @@ final class StageRecognizer: UIGestureRecognizer {
 
     private func follow(_ event: UIEvent) {
         guard let first else { return }
-        fingers?.move(to: first.location(in: view), of: pressed(event), at: event.timestamp)
+        let before = places
+        places = pressed(event)
+        fingers?.move(to: first.location(in: view), of: places.count, at: event.timestamp)
+        if let pinch = Pinch(from: before, to: places) { touches.pinch(pinch) }
         if state == .possible, fingers?.patience(at: event.timestamp) == nil {
             state = .began
         } else if state != .possible {
@@ -44,19 +49,21 @@ final class StageRecognizer: UIGestureRecognizer {
     }
 
     private func lift(from event: UIEvent, isLost: Bool) {
-        guard pressed(event) == 0 else { return }
+        places = pressed(event)
+        guard places.isEmpty else { return }
         leave(isLost: isLost)
         state = state == .possible ? .failed : isLost ? .cancelled : .ended
     }
 
-    private func pressed(_ event: UIEvent) -> Int {
-        event.touches(for: self)?.count { $0.phase != .ended && $0.phase != .cancelled } ?? 0
+    private func pressed(_ event: UIEvent) -> [UITouch: CGPoint] {
+        let touches = (event.touches(for: self) ?? []).filter { $0.phase != .ended && $0.phase != .cancelled }
+        return Dictionary(uniqueKeysWithValues: touches.map { ($0, $0.location(in: view)) })
     }
 
     private func leave(isLost: Bool) {
         waiting?.cancel()
-        fingers?.leave(isLost: isLost)
-        (fingers, first, waiting) = (nil, nil, nil)
+        if let fingers { tapped = fingers.leave(isLost: isLost) }
+        (fingers, first, waiting, places) = (nil, nil, nil, [:])
     }
 
     /// A finger that lies still tells nothing.

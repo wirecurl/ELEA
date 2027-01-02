@@ -106,16 +106,19 @@ struct PhotoToolsTests {
         #expect(desk.preview.part(at: CGPoint(x: 100, y: 375), on: size) == CGPoint(x: 0.25, y: 0.75))
         #expect(desk.preview.part(at: CGPoint(x: 100, y: 149), on: size) == nil)
         #expect(desk.preview.part(at: CGPoint(x: 100, y: 451), on: size) == nil)
+        let shown = CGRect(x: -400, y: -300, width: 1600, height: 1200)
+        #expect(desk.preview.part(at: CGPoint(x: 400, y: 0), on: size, shown: shown) == CGPoint(x: 0.5, y: 0.25), "enlarged")
         desk.close()
     }
 
     @Test func `over the photo the tool that is on comes before the chosen number`() {
         desk.preview.stage = PixelSize(width: 0, height: 0)
-        let touches = EditTouches(desk: desk, tools: tools, grip: desk.grip(of: .contrast), size: CGSize(width: 400, height: 600))
+        let touches = EditTouches(desk: desk, tools: tools, grip: desk.grip(of: .contrast), zoom: StageZoom(desk), motion: nil)
         #expect(touches.stroke(at: .zero) is DialStroke)
         tools.turn(.white, isOn: true)
         #expect(touches.stroke(at: .zero) is DialStroke, "a swipe is no tap")
         tools.turn(.ranges, isOn: true)
         #expect(touches.stroke(at: .zero) == nil, "beside the photo there is nothing to change")
+        #expect(!touches.tap(at: .zero), "nor to tap")
     }
 }

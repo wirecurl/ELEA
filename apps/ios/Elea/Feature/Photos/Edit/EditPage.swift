@@ -11,7 +11,7 @@ struct EditPage: View {
     @State private var part = EditPart.looks
     @State private var chosen: [EditPart: EditChoice] = [:]
     @State private var sections: SectionTables
-    @State private var stageSize = CGSize.zero
+    @State private var zoom: StageZoom
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let low: CGFloat = 480
@@ -21,6 +21,7 @@ struct EditPage: View {
         (self.desk, self.onClose) = (desk, onClose)
         _table = State(initialValue: CropTable(desk))
         _sections = State(initialValue: SectionTables(desk))
+        _zoom = State(initialValue: StageZoom(desk))
     }
 
     var body: some View {
@@ -62,6 +63,7 @@ struct EditPage: View {
             await desk.preview.widen()
         }
         .task(id: desk.session.presetChanges) { await desk.looks.read() }
+        .onChange(of: zoom.scale) { desk.preview.enlargement = zoom.scale }
         .onChange(of: part) { sections.tools.stop() }
         .onChange(of: chosen) { sections.tools.stop() }
         .accessibilityAction(.escape, close)
@@ -93,17 +95,14 @@ struct EditPage: View {
 
     private var parts: some View {
         TabPill(places: EditPart.allCases, selected: part) { next in
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { part = next }
+            withAnimation(motion) { part = next }
         }
     }
 
+    private var motion: Animation? { reduceMotion ? nil : .smooth(duration: 0.3) }
+
     private var stage: some View {
-        CropStage(desk: desk, table: table, isCropping: part == .crop)
-            .onGeometryChange(for: CGSize.self) {
-                $0.size
-            } action: {
-                stageSize = $0
-            }
+        CropStage(desk: desk, table: table, zoom: zoom, isCropping: part == .crop)
             .overlay { touched }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -116,7 +115,7 @@ struct EditPage: View {
         if part == .crop {
             TouchSurface { CropRecognizer(table) }.accessibilityHidden(true)
         } else {
-            let touches = EditTouches(desk: desk, tools: sections.tools, grip: turned, size: stageSize)
+            let touches = EditTouches(desk: desk, tools: sections.tools, grip: turned, zoom: zoom, motion: motion)
             TouchSurface {
                 StageRecognizer(touches)
             } update: {
@@ -124,7 +123,21 @@ struct EditPage: View {
             }
             .accessibilityElement()
             .accessibilityLabel(Text(.editPhoto))
+            .accessibilityValue(Text(verbatim: zoom.scale.formatted(.percent.precision(.fractionLength(0)))))
             .accessibilityAddTraits(.isImage)
+            .accessibilityActions { zooming }
+        }
+    }
+
+    /// What two fingers do, for who cannot use them here.
+    @ViewBuilder private var zooming: some View {
+        Button(action: { zoom.grow(isLarger: true) }, label: { Text(.makeLarger) })
+        if zoom.isEnlarged {
+            Button(action: { zoom.grow(isLarger: false) }, label: { Text(.makeSmaller) })
+            Button(action: { zoom.step(across: -1, down: 0) }, label: { Text(.moveLeft) })
+            Button(action: { zoom.step(across: 1, down: 0) }, label: { Text(.moveRight) })
+            Button(action: { zoom.step(across: 0, down: -1) }, label: { Text(.moveUp) })
+            Button(action: { zoom.step(across: 0, down: 1) }, label: { Text(.moveDown) })
         }
     }
 

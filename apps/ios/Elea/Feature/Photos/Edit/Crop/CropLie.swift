@@ -17,6 +17,10 @@ nonisolated struct CropLie: Equatable {
         middle = CGPoint(x: room.midX, y: room.midY)
     }
 
+    init(of crop: CropBox, filling place: CGRect) {
+        self.init(scale: place.width / crop.width, middle: CGPoint(x: place.midX, y: place.midY))
+    }
+
     func rect(of crop: CropBox) -> CGRect {
         let (width, height) = (crop.width * scale, crop.height * scale)
         return CGRect(x: middle.x - width / 2, y: middle.y - height / 2, width: width, height: height)

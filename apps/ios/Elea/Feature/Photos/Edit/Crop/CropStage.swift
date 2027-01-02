@@ -8,12 +8,13 @@ struct CropStage: View {
 
     let desk: EditDesk
     let table: CropTable
+    let zoom: StageZoom
     let isCropping: Bool
-    @State private var size = CGSize.zero
 
     var body: some View {
         let margin = isCropping ? Self.margin : 0
-        let room = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
+        let enlarged = isCropping ? nil : zoom.place
+        let room = CGRect(origin: .zero, size: zoom.size).insetBy(dx: margin, dy: margin)
         Group {
             if room.isEmpty || room.isNull {
                 EditStage(preview: desk.preview)
@@ -24,8 +25,9 @@ struct CropStage: View {
                     isMoving: table.isTouched || desk.isReshaping,
                     turned: table.turned,
                     flips: table.flips,
-                    lie: table.lie(in: room),
+                    lie: enlarged.map { CropLie(of: desk.crop.crop, filling: $0) } ?? table.lie(in: room),
                     openness: isCropping ? 1 : 0,
+                    closeness: enlarged == nil ? 0 : 1,
                     turning: table.turned,
                     flipping: table.flips
                 )
@@ -34,7 +36,7 @@ struct CropStage: View {
         .onGeometryChange(for: CGSize.self) {
             $0.size
         } action: {
-            size = $0
+            zoom.size = $0
         }
         .onChange(of: room, initial: true) { table.room = room }
         .overlay { if isCropping { CropForReaders(desk: desk, table: table, crop: table.lie(in: room).rect(of: desk.crop.crop)) } }
@@ -53,31 +55,42 @@ private struct SpreadStage: View, Animatable {
     var lie: CropLie
     /// 0 to 1.
     var openness: Double
+    /// 1 while it is enlarged, and above 0 on the way there and back. Else it fits, whatever size the stage takes.
+    var closeness: Double
     /// On their way to `turned` and `flips`.
     var turning: Double
     var flipping: Double
 
     typealias Pair = AnimatablePair<Double, Double>
 
-    var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, CGPoint.AnimatableData> {
-        get { AnimatablePair(AnimatablePair(Pair(lie.scale, openness), Pair(turning, flipping)), lie.middle.animatableData) }
+    var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, AnimatablePair<CGPoint.AnimatableData, Double>> {
+        get {
+            AnimatablePair(
+                AnimatablePair(Pair(lie.scale, openness), Pair(turning, flipping)),
+                AnimatablePair(lie.middle.animatableData, closeness)
+            )
+        }
         set {
             (lie.scale, openness) = (newValue.first.first.first, newValue.first.first.second)
             (turning, flipping) = (newValue.first.second.first, newValue.first.second.second)
-            lie.middle.animatableData = newValue.second
+            (lie.middle.animatableData, closeness) = (newValue.second.first, newValue.second.second)
         }
     }
 
     private var swing: Swing { Swing(degrees: turning - turned, across: 1 - 2 * min(abs(flips - flipping), 1)) }
 
     var body: some View {
-        EditStage(preview: preview, spread: openness > 0 ? SpreadPhoto(crop: crop, lie: lie, swing: swing) : nil)
-            .overlay {
-                if openness > 0 {
-                    CropLines(crop: lie.rect(of: crop.crop), isMoving: isMoving, openness: openness).allowsHitTesting(false)
-                }
+        EditStage(
+            preview: preview,
+            spread: openness > 0 ? SpreadPhoto(crop: crop, lie: lie, swing: swing) : nil,
+            enlarged: closeness > 0 ? lie.rect(of: crop.crop) : nil
+        )
+        .overlay {
+            if openness > 0 {
+                CropLines(crop: lie.rect(of: crop.crop), isMoving: isMoving, openness: openness).allowsHitTesting(false)
             }
-            .clipped()
+        }
+        .clipped()
     }
 }
 

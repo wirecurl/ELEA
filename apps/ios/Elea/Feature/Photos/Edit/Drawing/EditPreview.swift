@@ -18,6 +18,11 @@ final class EditPreview {
         didSet { if stage != oldValue { changed() } }
     }
 
+    /// How many times larger than fitting it shows. Grain is found for that once fingers rest.
+    @ObservationIgnored var enlargement = 1.0 {
+        didSet { if enlargement != oldValue, scene?.grain != nil, following == nil { rest() } }
+    }
+
     @ObservationIgnored let developer: Developer
     @ObservationIgnored private let editor: PhotoEditor
     @ObservationIgnored private let darkroom: Darkroom
@@ -36,14 +41,13 @@ final class EditPreview {
         darkroom = Darkroom(editor: editor, developer: developer)
     }
 
-    /// What part of the picture is at a point of its view of a size, 0 to 1 across and down; nil beside it.
-    func part(at point: CGPoint, on size: CGSize) -> CGPoint? {
+    /// What part of the picture is at a point of its view of a size, 0 to 1 across and down; nil beside it. It fits in there
+    /// unless it is `shown` elsewhere.
+    func part(at point: CGPoint, on size: CGSize, shown: CGRect? = nil) -> CGPoint? {
         guard let scene, size.width > 0, stage.width > 0 else { return nil }
-        let (place, density) = (scene.place(on: stage), Double(stage.width) / size.width)
-        let part = CGPoint(
-            x: (point.x * density - Double(place.left)) / Double(place.size.width),
-            y: (point.y * density - Double(place.top)) / Double(place.size.height)
-        )
+        let density = Double(stage.width) / size.width
+        let place = shown ?? scene.place(on: stage).rectangle.applying(CGAffineTransform(scaleX: 1 / density, y: 1 / density))
+        let part = CGPoint(x: (point.x - place.minX) / place.width, y: (point.y - place.minY) / place.height)
         return CGRect(x: 0, y: 0, width: 1, height: 1).contains(part) ? part : nil
     }
 
@@ -83,8 +87,14 @@ final class EditPreview {
             await show(.coarse)
         }
         following = nil
-        guard !isClosed else { return }
         // By itself, for the next change has to find nobody asleep.
+        rest()
+    }
+
+    /// Makes a fine picture unless something changes soon.
+    private func rest() {
+        resting?.cancel()
+        guard !isClosed else { return }
         resting = Task { [weak self] in
             guard (try? await Task.sleep(for: Self.pause)) != nil else { return }
             await self?.show(.fine)
@@ -93,7 +103,7 @@ final class EditPreview {
 
     private func show(_ detail: Detailing) async {
         do throws(DrawingProblem) {
-            let scene = try await darkroom.scene(detail, plain: isPlain, on: stage)
+            let scene = try await darkroom.scene(detail, plain: isPlain, on: stage, enlarged: enlargement)
             guard !Task.isCancelled else { return }
             self.scene = scene
             problem = nil

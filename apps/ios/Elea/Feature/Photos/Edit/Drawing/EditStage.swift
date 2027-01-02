@@ -7,11 +7,13 @@ import SwiftUI
 struct EditStage: UIViewRepresentable {
     let preview: EditPreview
     var spread: SpreadPhoto?
+    /// Where the picture is while it is larger than fitting.
+    var enlarged: CGRect?
 
     func makeUIView(context: Context) -> EditStageView { EditStageView(preview: preview) }
 
     func updateUIView(_ view: EditStageView, context: Context) {
-        (view.scene, view.spread) = (preview.scene, spread)
+        (view.scene, view.spread, view.enlarged) = (preview.scene, spread, enlarged)
     }
 
     static func dismantleUIView(_ view: EditStageView, coordinator: ()) { view.stop() }
@@ -27,6 +29,10 @@ final class EditStageView: UIView {
 
     var spread: SpreadPhoto? {
         didSet { if spread != oldValue { needsPicture() } }
+    }
+
+    var enlarged: CGRect? {
+        didSet { if enlarged != oldValue { needsPicture() } }
     }
 
     private let preview: EditPreview
@@ -89,8 +95,8 @@ final class EditStageView: UIView {
             let place = spread.place(on: bounds.size, density: traitCollection.displayScale)
             preview.developer.draw(spread.scene(of: scene), at: place, of: drawable.texture, with: commands)
         } else {
-            let place = scene.place(on: preview.stage)
-            let rectangle = CGRect(x: place.left, y: place.top, width: place.size.width, height: place.size.height)
+            let density = traitCollection.displayScale
+            let rectangle = enlarged?.applying(CGAffineTransform(scaleX: density, y: density)) ?? scene.place(on: preview.stage).rectangle
             preview.developer.draw(scene, at: scene.filling(rectangle), of: drawable.texture, with: commands)
         }
         commands.addCompletedHandler { [weak self] _ in

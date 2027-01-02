@@ -46,8 +46,6 @@ final class CropFingers<Finger: Hashable> {
     func move(to current: [Finger: CGPoint], at now: TimeInterval) {
         let before = places
         places = current
-        // One that just landed has not moved yet.
-        let both = current.keys.filter { before[$0] != nil }
         if current.count > 1, !pinches {
             pinches = true
             if let drags, grip != nil {
@@ -55,11 +53,8 @@ final class CropFingers<Finger: Hashable> {
                 if now - drags < StageFingers.together { hands.takeBack() } else { hands.letGo() }
             }
         }
-        if both.count > 1 {
-            let (old, new) = (both.compactMap { before[$0] }, both.compactMap { current[$0] })
-            let (from, to) = (middle(old), middle(new))
-            let (wasApart, isApart) = (spread(old, from), spread(new, to))
-            hands.pinch(at: from, by: distance(from, to), factor: wasApart > 0 && isApart > 0 ? isApart / wasApart : 1)
+        if let pinch = Pinch(from: before, to: current) {
+            hands.pinch(at: pinch.centre, by: pinch.distance, factor: pinch.factor)
         } else if !pinches, let point = current[first], let last = before[first] {
             let way = distance(start, point)
             if drags == nil, hypot(way.width, way.height) > slop {
@@ -72,16 +67,6 @@ final class CropFingers<Finger: Hashable> {
     }
 
     func end() { hands.end() }
-
-    private func middle(_ points: [CGPoint]) -> CGPoint {
-        let count = CGFloat(points.count)
-        return CGPoint(x: points.map(\.x).reduce(0, +) / count, y: points.map(\.y).reduce(0, +) / count)
-    }
-
-    /// How far points are from their middle.
-    private func spread(_ points: [CGPoint], _ middle: CGPoint) -> CGFloat {
-        points.map { hypot($0.x - middle.x, $0.y - middle.y) }.reduce(0, +) / CGFloat(points.count)
-    }
 
     private func distance(_ from: CGPoint, _ to: CGPoint) -> CGSize { CGSize(width: to.x - from.x, height: to.y - from.y) }
 }

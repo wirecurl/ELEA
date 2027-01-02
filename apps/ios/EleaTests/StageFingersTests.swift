@@ -9,13 +9,19 @@ struct StageFingersTests {
     private final class Log: StageTouches, Stroke {
         var told: [String] = []
         var hasStroke = true
+        var takesTaps = false
 
         func stroke(at point: CGPoint) -> Stroke? {
             told.append("stroke \(Int(point.x))")
             return hasStroke ? self : nil
         }
         func hold(_ isHeld: Bool) { told.append(isHeld ? "hold" : "lift") }
-        func tap(at point: CGPoint) { told.append("tap \(Int(point.x))") }
+        func tap(at point: CGPoint) -> Bool {
+            told.append("tap \(Int(point.x))")
+            return takesTaps
+        }
+        func doubleTap(at point: CGPoint) { told.append("double tap \(Int(point.x))") }
+        func pinch(_ pinch: Pinch) { told.append("pinch") }
         func begin(at point: CGPoint) { told.append("begin \(Int(point.x))") }
         func move(to point: CGPoint, isSure: Bool) { told.append("move \(Int(point.x))" + (isSure ? "" : "?")) }
         func end() { told.append("end") }
@@ -102,5 +108,38 @@ struct StageFingersTests {
         let fingers = fingers()
         fingers.move(to: at(150), of: 1, at: 10.1)
         #expect(log.told == ["stroke 100"] && fingers.patience(at: 10.2) == nil)
+    }
+
+    /// Two taps, the second one so much later and further to the right. What came of them both, and of the last one.
+    private func taps(after pause: TimeInterval, by way: CGFloat) -> ([String], StageFingers.Tap?) {
+        log.told = []
+        let first = fingers().leave(isLost: false)
+        let second = StageFingers(log, at: at(100 + way), time: 10 + pause, after: first).leave(isLost: false)
+        return (log.told, second)
+    }
+
+    @Test func `two taps close together are a double tap, which is not the first of another`() {
+        let (told, left) = taps(after: 0.3, by: 20)
+        #expect(told == ["tap 100", "tap 120", "double tap 120"] && left == nil)
+        for (pause, way) in [(0.6, 20.0), (0.3, 60.0)] {
+            let (told, left) = taps(after: pause, by: way)
+            #expect(told.count == 2 && left?.point == at(100 + way), "it may be the first of two itself")
+        }
+    }
+
+    @Test func `a tap that did something is not the first of two`() {
+        log.takesTaps = true
+        let (told, left) = taps(after: 0.3, by: 0)
+        #expect(told == ["tap 100", "tap 100"] && left == nil)
+    }
+
+    @Test func `a swipe, a held finger and one that is lost are not the first of two`() {
+        let swipe = fingers()
+        swipe.move(to: at(120), of: 1, at: 10.1)
+        #expect(swipe.leave(isLost: false) == nil)
+        let held = fingers()
+        held.lieStill()
+        #expect(held.leave(isLost: false) == nil)
+        #expect(fingers().leave(isLost: true) == nil)
     }
 }
